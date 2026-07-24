@@ -31,7 +31,12 @@ import { ENTRYPOINT } from "../../clients.js"
 import type { AccountLock } from "../../db/advisoryLock.js"
 import { HttpError } from "../../httpError.js"
 import { opAllowlist } from "../opAllowlist.js"
+import type { ReserveDeployParams, ReserveDeployResult } from "../../stores/PgClaimStore.js"
 import { bundlerAllowlistConfig, type BundlerConfig } from "./config.js"
+
+export interface DeployQuotaStore {
+  reserveDeploy(p: ReserveDeployParams): Promise<ReserveDeployResult>
+}
 
 export interface DeployResult {
   account: Address
@@ -74,6 +79,7 @@ export class BundlerService {
     private readonly publicClient: PublicClient,
     private readonly beneficiary: Address,
     private readonly withAccountLock: AccountLock,
+    private readonly deploys: DeployQuotaStore,
   ) {}
 
   get bundlerEOA(): Address {
@@ -102,7 +108,18 @@ export class BundlerService {
    * reject, a liveness wrinkle, not the unrecoverable CREATE2 hazard deploy has. A single
    * relay worker is the cross-process answer when needed.
    */
-  async deploy(bootstrap: Address): Promise<DeployResult> {
+  async deploy(bootstrap: Address, keyId: string): Promise<DeployResult> {
+    // Per-device deploy cap, checked before any chain work so an over-quota caller
+    // costs zero gas.
+    const reservation = await this.deploys.reserveDeploy({
+      keyId,
+      bootstrap,
+      quotaPerDevice: this.config.deployQuotaPerDevice,
+    })
+    if (reservation.kind === "quota_exceeded") {
+      throw new HttpError(429, "per-device deploy quota exceeded")
+    }
+
     const account = await predictAccountAddress(this.publicClient, this.config.factory, bootstrap)
     // Cross-process per-account lock first, then the in-process EOA serializer.
     return this.withAccountLock(account, () =>

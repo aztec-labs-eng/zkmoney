@@ -208,6 +208,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       publicClient,
       bundlerSigner.address,
       withAccountLock(pool),
+      claimStore,
     )
     app.use("/bundler", createBundlerRouter(bundlerService, gateDeps))
   }

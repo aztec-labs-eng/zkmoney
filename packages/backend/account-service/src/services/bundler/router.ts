@@ -69,7 +69,7 @@ export function createBundlerRouter(
     deployGate,
     async (req, res) => {
       try {
-        const out = await service.deploy(req.body.bootstrap)
+        const out = await service.deploy(req.body.bootstrap, req.body.keyId)
         res.json(out)
       } catch (err) {
         respondError(res, err, "bundler/deploy")

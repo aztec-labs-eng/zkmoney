@@ -72,6 +72,17 @@ export type ReserveSponsorshipResult =
 
 export type FinalizeSponsorshipResult = { kind: "finalized" } | { kind: "superseded" }
 
+export interface ReserveDeployParams {
+  keyId: string
+  bootstrap: Address
+  quotaPerDevice: number
+}
+
+export type ReserveDeployResult =
+  | { kind: "reserved" } // recorded, under quota
+  | { kind: "already" } // known bootstrap - idempotent retry, no new count
+  | { kind: "quota_exceeded" } // a new bootstrap would exceed the device's quota
+
 type RowDecisionKind = "conflict" | "replay" | "inflight" | "redrive" | "reissue" | "exhausted"
 
 interface ExistingRowState {
@@ -321,6 +332,51 @@ export class PgClaimStore {
       const resolved = await result
       await client.query("COMMIT")
       return resolved
+    } catch (err) {
+      await client.query("ROLLBACK")
+      throw err
+    } finally {
+      client.release()
+    }
+  }
+
+  /**
+   * Cap the distinct bootstraps one device may deploy. A repeat of a known bootstrap
+   * is `already` (no new count). The per-device advisory lock makes the count+insert
+   * atomic across the device's bootstraps - the (key_id,bootstrap) PK alone only
+   * serializes one.
+   */
+  async reserveDeploy(p: ReserveDeployParams): Promise<ReserveDeployResult> {
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [p.keyId])
+
+      const boot = hexToBuf(p.bootstrap)
+      const existing = await client.query(
+        "SELECT 1 FROM bundler_deploys WHERE key_id = $1 AND bootstrap = $2",
+        [p.keyId, boot],
+      )
+      if (existing.rows.length > 0) {
+        await client.query("COMMIT")
+        return { kind: "already" }
+      }
+
+      const counted = await client.query(
+        "SELECT count(*)::int AS n FROM bundler_deploys WHERE key_id = $1",
+        [p.keyId],
+      )
+      if ((counted.rows[0].n as number) >= p.quotaPerDevice) {
+        await client.query("ROLLBACK")
+        return { kind: "quota_exceeded" }
+      }
+
+      await client.query("INSERT INTO bundler_deploys (key_id, bootstrap) VALUES ($1, $2)", [
+        p.keyId,
+        boot,
+      ])
+      await client.query("COMMIT")
+      return { kind: "reserved" }
     } catch (err) {
       await client.query("ROLLBACK")
       throw err

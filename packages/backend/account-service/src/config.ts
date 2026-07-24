@@ -104,6 +104,9 @@ export interface AccountServiceConfig {
   perOpMaxCostWei: bigint
   /** Per-device global signup quota (§4.2 Sybil backstop). */
   signupQuotaPerDevice: number
+  /** Per-device deploy cap; keep <= signupQuotaPerDevice - a device shouldn't
+   * deploy more accounts than it can onboard. */
+  deployQuotaPerDevice: number
   /** Operator funding monitor (§4.4) — alarm-only by default. */
   funding: FundingConfig
 }
@@ -269,6 +272,7 @@ export function loadConfig(): AccountServiceConfig {
     gasCaps,
     perOpMaxCostWei: BigInt(process.env.OXIDE_ACCOUNT_PER_OP_MAX_COST_WEI ?? "430000000000000000"),
     signupQuotaPerDevice: parseInt(process.env.OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE ?? "3", 10),
+    deployQuotaPerDevice: parseInt(process.env.OXIDE_ACCOUNT_DEPLOY_QUOTA_PER_DEVICE ?? "3", 10),
     funding: {
       enabled: process.env.OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED === "true",
       pollIntervalMs: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_POLL_INTERVAL_MS ?? "60000", 10),

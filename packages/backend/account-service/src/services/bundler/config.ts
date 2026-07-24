@@ -16,6 +16,7 @@ export interface BundlerConfig {
   gasCaps: GasCaps
   paymasterVerificationGasLimit: bigint
   paymasterPostOpGasLimit: bigint
+  deployQuotaPerDevice: number
 }
 
 export function bundlerConfigFrom(config: AccountServiceConfig): BundlerConfig {
@@ -35,6 +36,7 @@ export function bundlerConfigFrom(config: AccountServiceConfig): BundlerConfig {
     gasCaps: config.gasCaps,
     paymasterVerificationGasLimit: config.paymasterVerificationGasLimit,
     paymasterPostOpGasLimit: config.paymasterPostOpGasLimit,
+    deployQuotaPerDevice: config.deployQuotaPerDevice,
   }
 }
 
