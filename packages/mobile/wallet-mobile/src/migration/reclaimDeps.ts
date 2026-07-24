@@ -19,6 +19,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS } from "@obsidion/core/constants"
 import { RegistryTagResolver, type RegistryTagResolution } from "@obsidion/front-core"
 import { resolveSipaAddress } from "@obsidion/sdk"
+import { logger } from "@/utils/logger"
 
 /** The exit's L1 recipient resolver — the refund is delivered here directly. */
 export interface ReclaimViaSipaDeps {
@@ -127,7 +128,7 @@ export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipa
       // prior loop's account) — re-point it, then re-read. A no-op heal falls through to the
       // fail-closed asserts.
       if (recordNeedsHeal(res, p.v5Account) && p.selfHealRecord) {
-        console.log(
+        logger.log(
           `[MigrationExit] Registry record for "${p.userTag}" is stale — re-pointing to this wallet…`,
         )
         await p.selfHealRecord()

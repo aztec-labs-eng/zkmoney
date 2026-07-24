@@ -4,6 +4,7 @@
 // app restarts — the self-heal's on-chain stale check is the authoritative retry trigger; this is
 // only the UI marker. Mirrors migrationCompleted.ts.
 import AsyncStorage from "@react-native-async-storage/async-storage"
+import { logger } from "@/utils/logger"
 
 const KEY = "@obsidion/migration/addressUpdatePending"
 
@@ -54,7 +55,7 @@ export async function runInFlowAddressUpdate(args: {
     await clearAddressUpdatePending(args.account)
     args.onPhase(null)
   } catch (err) {
-    console.warn("[MigrationFlow] registry address update failed (retries via self-heal):", err)
+    logger.warn("[MigrationFlow] registry address update failed (retries via self-heal):", err)
     await setAddressUpdatePending(args.account)
     args.onPhase("addressUpdatePending")
   }

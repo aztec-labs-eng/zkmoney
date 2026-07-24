@@ -56,6 +56,7 @@ const BOOTED: BootedRuntime = {
     accountAddress: "0x" + "11".repeat(32),
     l2TokenAddress: "0x" + "22".repeat(32),
     getBlockNumber: async () => 42,
+    setDescriptors: () => {},
     enumerateFrozenNotes: async () => ({ noteCount: 2, totalAmount: "300" }),
     buildProof: async (l1Recipient: string) => ({
       amount: 300n,
@@ -130,6 +131,23 @@ describe("mobileV4Prover (wired runtime)", () => {
   const bootedWith = (over: Record<string, unknown>): BootedRuntime => ({
     ...BOOTED,
     runtime: { ...BOOTED.runtime, ...over } as BootedRuntime["runtime"],
+  })
+
+  // The runtime is process-cached, so stale boot-time descriptors would survive a retry —
+  // every enumeration must push freshly-resolved sets first.
+  it("re-resolves descriptors into the cached runtime on every enumeration", async () => {
+    const setDescriptors = vi.fn()
+    const row = { link: "l", taggingSecret: "t", txHash: "0xrow" }
+    const getPaylinkDescriptors = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([row])
+    const { prover } = makeDeviceV4Prover(
+      { ...freshDeps(), getPaylinkDescriptors },
+      async () => bootedWith({ setDescriptors }),
+    )
+    await prover.enumerateFrozenNotes()
+    await prover.enumerateFrozenNotes()
+    expect(setDescriptors).toHaveBeenCalledTimes(2)
+    expect(setDescriptors).toHaveBeenNthCalledWith(1, [], [])
+    expect(setDescriptors).toHaveBeenNthCalledWith(2, [row], [])
   })
 
   const payload = (unitKey: string, batch: number) => ({

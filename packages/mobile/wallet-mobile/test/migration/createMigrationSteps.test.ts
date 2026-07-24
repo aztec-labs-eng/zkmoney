@@ -427,6 +427,25 @@ describe("createMigrationSteps — escrow exit units", () => {
     ...over,
   })
 
+  // A build-failed escrow reads empty+transient — it must block done and count an attempt,
+  // exactly like a transient deposit (silent drop would strand the frozen paylink).
+  it("transient escrow → failed with the attempt counted", async () => {
+    const { prover } = unitProver([
+      accountOutcome(),
+      escrow("0xa", { outcome: "empty", amount: "0", reason: "transient" }),
+    ])
+    const s = steps({ prover })
+    const final = await advanceMigration(
+      rec(),
+      s,
+      async () => {},
+      () => 0,
+    )
+    expect(final.phase).toBe("failed")
+    expect(final.failedFrom).toBe("exiting")
+    expect(final.depositAttempts).toEqual({ "0xa": 1 })
+  })
+
   // AE1: account 100 + two escrows of 10 — record amount is the raw aggregate "120".
   it("aggregates account + escrow amounts into the record total (AE1)", async () => {
     const { prover } = unitProver([accountOutcome({ amount: "100" }), escrow("0xa"), escrow("0xb")])
@@ -644,6 +663,16 @@ describe("createMigrationSteps — deposit exit units", () => {
       },
     ],
     [{ key: "0xs:1", kind: "vault", outcome: "exited", amount: "5", landed: false }],
+    [
+      {
+        key: "0xa",
+        kind: "escrow",
+        outcome: "empty",
+        reason: "already-claimed",
+        amount: "0",
+        landed: false,
+      },
+    ],
     [
       {
         key: "0xs:1",

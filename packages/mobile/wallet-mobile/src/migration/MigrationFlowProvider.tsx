@@ -33,6 +33,7 @@ import { markMigrationCompleted } from "./migrationCompleted"
 import { isAddressUpdatePending, runInFlowAddressUpdate } from "./addressUpdatePending"
 import { formatMigrationAmount } from "./formatAmount"
 import { TOKEN_DECIMALS } from "../wallet/config"
+import { logger } from "@/utils/logger"
 
 const STORAGE_KEY = "@obsidion/migration/active"
 
@@ -104,21 +105,21 @@ export function MigrationFlowProvider({
       if (!steps) {
         // Deferred: the frozen generation, or the v5 account + profile tag needed to resolve the
         // SIPA recipient, aren't ready yet. createSteps re-runs when those load and drive re-fires.
-        console.warn(
+        logger.warn(
           "[MigrationFlow] steps not available yet (v5 account/tag or frozen gen not ready) — deferring",
         )
         return
       }
       runningRef.current = true
       onRunningChange?.(true)
-      console.log(`[MigrationFlow] drive: id=${rec.localId} from phase=${rec.phase}`)
+      logger.log(`[MigrationFlow] drive: id=${rec.localId} from phase=${rec.phase}`)
       try {
         const final = await advanceMigration(rec, steps, async (r) => {
-          console.log(`[MigrationFlow] phase → ${r.phase}${r.error ? ` (error: ${r.error})` : ""}`)
+          logger.log(`[MigrationFlow] phase → ${r.phase}${r.error ? ` (error: ${r.error})` : ""}`)
           await persist(r)
           setRecord(r)
         })
-        console.log(
+        logger.log(
           `[MigrationFlow] settled: phase=${final.phase}${
             final.error ? ` error=${final.error}` : ""
           }`,

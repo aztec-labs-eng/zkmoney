@@ -23,6 +23,7 @@ import { PasskeyAPIMobile } from "../platform/passkey/PasskeyAPIMobile"
 import { AccountServiceClient } from "../platform/accountService/AccountServiceClient"
 import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
+import { logger } from "@/utils/logger"
 
 export interface RegistryAddressUpdateDeps {
   manifestUrl: string
@@ -63,12 +64,12 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
 
   return async () => {
     if (isTestAccount) {
-      console.log("[MigrationAddressUpdate] test account — skipping registry address update")
+      logger.log("[MigrationAddressUpdate] test account — skipping registry address update")
       return
     }
     const webauthnData = await getWebAuthnData()
     if (!webauthnData) {
-      console.warn("[MigrationAddressUpdate] no passkey on the current account — skipping")
+      logger.warn("[MigrationAddressUpdate] no passkey on the current account — skipping")
       return
     }
     if (!accountServiceUrl) throw new Error("registry address update requires ACCOUNT_SERVICE_URL")

@@ -27,6 +27,7 @@ import type { V4DepositCandidateDescriptor, V4PaylinkDescriptor } from "@obsidio
 import type { ExitRequestInputs } from "./buildExitRequest"
 import type { MobileV4Prover } from "./v4StackDeps"
 import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain"
+import { logger } from "@/utils/logger"
 
 // The TEE co-signature is remote (enclave), never a device secret. The runtime
 // builds a RemoteTeeSigner from the manifest enclaveUrl and the request field is
@@ -75,12 +76,12 @@ export interface DeviceV4ProverDeps {
   resolveL1Recipient: () => Promise<string>
   /**
    * Stored paylink rows to exit as escrow units (decode-gated via eligibleEscrowRows).
-   * Resolved at boot so a retry re-reads the live rows.
+   * Re-resolved before every enumeration so a retry re-reads the live rows.
    */
   getPaylinkDescriptors?: () => Promise<V4PaylinkDescriptor[]>
   /**
    * Swept-deposit exit candidates (front-core's enumerateDepositExitCandidates over the
-   * frozen portal). Resolved at boot so a retry re-reads live records.
+   * frozen portal). Re-resolved before every enumeration so a retry re-reads live records.
    */
   getDepositCandidates?: () => Promise<V4DepositCandidateDescriptor[]>
 }
@@ -111,7 +112,7 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
   const current = manifest.versions?.v4?.current
   const pinned = deps.frozen.expectedGitSha
   if (pinned && current?.gitSha && current.gitSha !== pinned) {
-    console.warn(
+    logger.warn(
       `[v4exit] frozen manifest gitSha ${current.gitSha} != pinned ${pinned} — oxide redeployed the v4 band since this build's pins were cut`,
     )
   }
@@ -126,7 +127,7 @@ async function fetchFrozenEnclaveUrl(deps: DeviceV4ProverDeps): Promise<string> 
  * native generation to v4 — call `restoreCanonicalToolchain` when the exit settles.
  */
 async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
-  console.log(`[v4exit] boot: gen=${deps.frozen.version} node=${deps.frozen.nodeUrl}`)
+  logger.log(`[v4exit] boot: gen=${deps.frozen.version} node=${deps.frozen.nodeUrl}`)
   // Checked before the auth prompt and any proving: the exit payload cannot be built without it,
   // and failing here names the missing pin instead of surfacing as a relayer that never executes.
   if (!deps.frozen.exitSubsidyManager) {
@@ -152,7 +153,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
       deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
       deps.getDepositCandidates?.() ?? Promise.resolve([]),
     ])
-  console.log(
+  logger.log(
     `[v4exit] toolchain bound (AMBIENT now v4); enclaveUrl=${enclaveUrl}; ` +
       `${paylinkDescriptors.length} paylink escrow descriptor(s), ${depositCandidates.length} deposit candidate(s)`,
   )
@@ -190,7 +191,7 @@ async function bootRuntime(deps: DeviceV4ProverDeps): Promise<BootedRuntime> {
     depositCandidates,
   })
 
-  console.log(
+  logger.log(
     `[v4exit] runtime ready: account=${runtime.accountAddress} token=${runtime.l2TokenAddress} l1Recipient=${l1Recipient}`,
   )
   return { runtime, secretKeyHex: secretKey.toString(), l1Recipient }
@@ -239,7 +240,15 @@ export function makeDeviceV4Prover(
       return (await getBooted()).runtime.getBlockNumber()
     },
     async enumerateFrozenNotes() {
-      return (await getBooted()).runtime.enumerateFrozenNotes()
+      const { runtime } = await getBooted()
+      // The booted runtime is process-cached — re-resolve the descriptor sets so a retry
+      // enumerates live rows/sweeps, not the first boot's snapshot.
+      const [paylinkDescriptors, depositCandidates] = await Promise.all([
+        deps.getPaylinkDescriptors?.() ?? Promise.resolve([]),
+        deps.getDepositCandidates?.() ?? Promise.resolve([]),
+      ])
+      runtime.setDescriptors(paylinkDescriptors, depositCandidates)
+      return runtime.enumerateFrozenNotes()
     },
     async buildProof(request) {
       const { runtime } = await getBooted()

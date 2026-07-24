@@ -19,6 +19,7 @@ import {
   isCanonicalToolchainActive,
   withCanonicalToolchainLease,
 } from "../platform/generationToolchain"
+import { logger } from "@/utils/logger"
 
 /** A single exit request measures ~9,572 B; anything larger is a payload-shape change. */
 const EXPECTED_TIER_METHOD = "broadcast_l1_operation_16k"
@@ -98,7 +99,7 @@ async function ensureFeeContractsRegistered(): Promise<void> {
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionFPC)
   await contractService
     .registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-    .catch((err) => console.warn("v4 exit: sponsor FPC registration failed (continuing):", err))
+    .catch((err) => logger.warn("v4 exit: sponsor FPC registration failed (continuing):", err))
 }
 
 /** Register the broadcaster in the PXE. `at()` is a pure wrapper — it registers nothing. */

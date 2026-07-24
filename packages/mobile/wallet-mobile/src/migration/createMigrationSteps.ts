@@ -40,6 +40,7 @@ import {
 } from "./v4StackDeps"
 import type { BroadcastedOperation } from "./broadcastExitOperation"
 import { withFrozenToolchainLease } from "../platform/generationToolchain"
+import { logger } from "@/utils/logger"
 
 export interface CreateMigrationStepsArgs {
   /** The frozen generation's on-chain rollup version. */
@@ -87,8 +88,9 @@ export interface CreateMigrationStepsArgs {
 }
 
 // FAIL-CLOSED (the frozen realm is integrity-untrusted): only exact matches to the closed
-// outcome enum are consumed. A reason is only valid on an empty deposit unit. Anything
-// unrecognized terminalizes — the fail-safe direction is retry, never drop, never done.
+// outcome enum are consumed. A reason is only valid on an empty deposit unit, or as
+// "transient" on an empty escrow unit (a build-failure mask). Anything unrecognized
+// terminalizes — the fail-safe direction is retry, never drop, never done.
 const UNIT_KINDS = new Set(["account", "escrow", "deposit"])
 const UNIT_OUTCOMES = new Set(["exited", "empty"])
 const UNIT_REASONS = new Set(["already-claimed", "transient"])
@@ -96,11 +98,15 @@ const UNIT_REASONS = new Set(["already-claimed", "transient"])
 function validateOutcomes(outcomes: MobileV4UnitOutcome[]): MobileV4UnitOutcome[] {
   for (const o of outcomes) {
     // A masked deposit (empty) MUST name its reason — a reasonless deposit+empty is the exact
-    // silent-drop shape fail-closed refuses. Every other unit must carry no reason at all.
+    // silent-drop shape fail-closed refuses. An empty escrow MAY read "transient" (its unit
+    // build failed); every other unit must carry no reason at all.
     const isDepositEmpty = o.kind === "deposit" && o.outcome === "empty"
+    const isEscrowEmpty = o.kind === "escrow" && o.outcome === "empty"
     const reasonOk = isDepositEmpty
       ? o.reason !== undefined && UNIT_REASONS.has(o.reason)
-      : o.reason === undefined
+      : isEscrowEmpty
+        ? o.reason === undefined || o.reason === "transient"
+        : o.reason === undefined
     if (!UNIT_KINDS.has(o.kind) || !UNIT_OUTCOMES.has(o.outcome) || !reasonOk) {
       throw new Error(
         `v4 exit: unrecognized unit outcome (key=${o.key} kind=${o.kind} outcome=${o.outcome} reason=${o.reason}) — refusing to proceed`,
@@ -111,10 +117,12 @@ function validateOutcomes(outcomes: MobileV4UnitOutcome[]): MobileV4UnitOutcome[
 }
 
 /**
- * Bounded-attempts bookkeeping for transient deposits — the single counter site. A transient
- * below the bound counts an attempt and lands in `retryKeys` (the caller terminalizes with the
- * patched counts); at the bound it converts to a named residual and the run proceeds without it.
- * Counts are never reset, so the conversion is idempotent across re-runs.
+ * Bounded-attempts bookkeeping for transient units (deposits and build-failed escrows) — the
+ * single counter site. A transient below the bound counts an attempt and lands in `retryKeys`
+ * (the caller terminalizes with the patched counts); at the bound it converts to a named
+ * residual and the run proceeds without it. An escrow residual names the row txHash in the
+ * `sipaAddress` slot (unit keys are txHash for escrows, `sipa:leaf` for deposits). Counts are
+ * never reset, so the conversion is idempotent across re-runs.
  */
 function tallyTransients(
   outcomes: MobileV4UnitOutcome[],
@@ -156,7 +164,7 @@ const transientError = (
   residuals: MigrationResidual[],
 ) =>
   new MigrationStepError(
-    `v4 exit: deposit unit(s) ${retryKeys.join(", ")} failed transiently — tap retry`,
+    `v4 exit: unit(s) ${retryKeys.join(", ")} failed transiently — tap retry`,
     { depositAttempts: attempts, residuals },
   )
 
@@ -253,7 +261,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       try {
         await markMigrated(o.key)
       } catch (err) {
-        console.warn(
+        logger.warn(
           `[MigrationExit] migrated flip failed for row ${o.key} (re-asserted next pass):`,
           err,
         )
@@ -272,9 +280,9 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
         try {
           const stack = getGenerationStack(frozenVersion)
           // Mirrors MigrationService.exitFrozenGeneration — pure stack orchestration.
-          console.log(`[MigrationExit] syncToFreeze (gen ${frozenVersion})…`)
+          logger.log(`[MigrationExit] syncToFreeze (gen ${frozenVersion})…`)
           const freezeBlock = await stack.syncToFreeze()
-          console.log(`[MigrationExit] freezeBlock=${freezeBlock}; enumerating exit units…`)
+          logger.log(`[MigrationExit] freezeBlock=${freezeBlock}; enumerating exit units…`)
           const enumeration = await stack.enumerateFrozenNotes()
           // Prove BEFORE reading outcomes: a deposit's benign/transient class is only set
           // during the build attempt, and the amount / attempt bookkeeping below must see it.
@@ -282,23 +290,23 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           // swallow it (the classification now lives on the units); any other error is real.
           if (enumeration.noteCount > 0) {
             const request = await buildRequest()
-            console.log(
+            logger.log(
               `[MigrationExit] request assembled (recipient ${request.l1Recipient}); building escape proofs…`,
             )
             try {
               const result = await stack.buildExitProof(request)
-              console.log(
+              logger.log(
                 `[MigrationExit] proofs built: aggregate=${result.amount} in ${result.provingMs}ms`,
               )
               onProof?.(result)
             } catch (err) {
               const message = err instanceof Error ? err.message : String(err)
               if (!/nothing to exit this round/.test(message)) throw err
-              console.log("[MigrationExit] every provable unit masked (benign/transient/landed)")
+              logger.log("[MigrationExit] every provable unit masked (benign/transient/landed)")
             }
           }
           const outcomes = validateOutcomes(await prover.unitOutcomes())
-          console.log(
+          logger.log(
             `[MigrationExit] ${outcomes.length} unit(s): ` +
               outcomes
                 .map((o) => `${o.key.slice(0, 10)}=${o.outcome}${o.landed ? "/landed" : ""}`)
@@ -318,7 +326,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           // Benign (already-claimed) and escaped deposits are empty and complete the same way;
           // their value is never claimed by the amount.
           if (outcomes.every((o) => o.outcome === "empty")) {
-            console.log(
+            logger.log(
               "[MigrationExit] nothing to exit (all units empty) — completing with amount 0",
             )
             return { amount: "0", freezeBlock, ...extras }
@@ -332,8 +340,8 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
             .toString()
           return { amount, freezeBlock, ...extras }
         } catch (err) {
-          console.error("[MigrationExit] buildExit failed:", err)
-          if (err instanceof Error && err.stack) console.error("[MigrationExit] stack:", err.stack)
+          logger.error("[MigrationExit] buildExit failed:", err)
+          if (err instanceof Error && err.stack) logger.error("[MigrationExit] stack:", err.stack)
           return rethrowHumanized(err)
         }
       })
@@ -404,9 +412,9 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
 
       let broadcast
       try {
-        console.log(`[MigrationExit] broadcasting ${payload.unitKey} batch ${payload.batch}…`)
+        logger.log(`[MigrationExit] broadcasting ${payload.unitKey} batch ${payload.batch}…`)
         broadcast = await broadcastOperation(payload)
-        console.log(`[MigrationExit] broadcast operationId=${broadcast.operationId}`)
+        logger.log(`[MigrationExit] broadcast operationId=${broadcast.operationId}`)
       } catch (err) {
         return rethrowHumanized(err)
       }
@@ -417,7 +425,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       try {
         await withFrozenToolchain(async () => flipLandedRows(await prover.unitOutcomes()))
       } catch (err) {
-        console.warn("[MigrationExit] post-broadcast row flip failed (re-asserted later):", err)
+        logger.warn("[MigrationExit] post-broadcast row flip failed (re-asserted later):", err)
       }
 
       return {
@@ -460,7 +468,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
                   if (spent) return { ...entry, state: "executed" as const }
                   if (entry.state === "stale") return entry
                   if (finalized >= entry.broadcastAtL2Block) {
-                    console.log(
+                    logger.log(
                       `[MigrationExit] ${unitKey} batch ${batch} went stale (payload no longer served) — rebuildable`,
                     )
                     return { ...entry, state: "stale" as const }
@@ -486,7 +494,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       try {
         await withFrozenToolchain(async () => flipLandedRows(await prover.unitOutcomes()))
       } catch (err) {
-        console.warn("[MigrationReclaim] final row-flip pass failed (non-fatal):", err)
+        logger.warn("[MigrationReclaim] final row-flip pass failed (non-fatal):", err)
       }
     },
   }

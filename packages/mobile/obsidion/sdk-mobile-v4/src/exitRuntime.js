@@ -383,8 +383,8 @@ export async function createV4ExitRuntime(args) {
   const teeSigner = await RemoteTeeSigner.connect(args.enclaveUrl, portal)
   console.log("[v4exit] RemoteTeeSigner connected")
 
-  const descriptors = args.paylinkDescriptors ?? []
-  const depositDescriptors = args.depositCandidates ?? []
+  let descriptors = args.paylinkDescriptors ?? []
+  let depositDescriptors = args.depositCandidates ?? []
 
   // Exit units: the account unit, one per paylink descriptor, one per deposit candidate.
   // A note unit carries its candidates (pre-spent-filter, the landed evidence), refundable
@@ -600,10 +600,12 @@ export async function createV4ExitRuntime(args) {
   }
 
   // Enumerate every unit's candidates and derive its refundable set. A per-descriptor
-  // build failure (unparseable link, reconstruct/discover error, codec divergence, a
-  // v5-era row that passed local eligibility) DROPS that escrow unit with a warning —
-  // it must not abort the account exit or sibling escrows (same skip-not-fail philosophy
-  // as the front-core decode gate). A prove/submit failure later still fails the record.
+  // build failure (PXE sync hiccup, reconstruct/discover error, codec divergence, a
+  // v5-era row that passed local eligibility) masks that escrow unit as TRANSIENT —
+  // it must not abort the account exit or sibling escrows, but it must also never let
+  // the record complete with the paylink still frozen: the host's bounded-attempts
+  // tally retries it and writes it off as a named residual at the cap. Malformed links
+  // are already screened by the front-core decode gate before a descriptor gets here.
   async function runEnumeration() {
     const accountOwner = account.getAddress()
     const accountNotes = await discoverOwnerNotes(wallet.pxe, token.address, accountOwner, [
@@ -622,7 +624,16 @@ export async function createV4ExitRuntime(args) {
       try {
         built.push(await buildEscrowUnit(descriptor))
       } catch (err) {
-        console.warn(`[v4exit] escrow unit skipped (build failed): ${err?.message ?? "unknown"}`)
+        console.warn(`[v4exit] escrow unit masked transient (build failed): ${err?.message ?? "unknown"}`)
+        built.push({
+          key: descriptor.txHash,
+          kind: "escrow",
+          resolver: null,
+          candidates: [],
+          notes: [],
+          proof: null,
+          transient: true,
+        })
       }
     }
     // A deposit descriptor is authoritative value the host already enumerated from L1 — an
@@ -908,6 +919,13 @@ export async function createV4ExitRuntime(args) {
 
     async getBlockNumber() {
       return Number(await node.getBlockNumber())
+    },
+
+    // The runtime outlives a single drive (it holds the store's one sqlite connection) —
+    // this lets a retry enumerate live rows/sweeps instead of the boot-time snapshot.
+    setDescriptors(paylinkDescriptors, depositCandidates) {
+      descriptors = paylinkDescriptors ?? []
+      depositDescriptors = depositCandidates ?? []
     },
 
     async enumerateFrozenNotes() {

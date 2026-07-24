@@ -6,8 +6,11 @@
 // No-op when the legacy files are gone or the target store already exists.
 
 import RNFS from "react-native-fs"
+import { logger } from "@/utils/logger"
 
-const SQLITE_SUFFIXES = ["", "-wal", "-shm"]
+// Main file LAST: its presence at the destination is the done-check, so a crash mid-adoption
+// leaves it at the legacy name and the next boot resumes (already-moved sidecars are skipped).
+const SQLITE_SUFFIXES = ["-wal", "-shm", ""]
 
 export async function adoptLegacyPxeStore(
   networkName: string,
@@ -31,12 +34,12 @@ export async function adoptLegacyPxeStore(
         await RNFS.moveFile(from, `${prefixedBase}${suffix}`)
       }
     }
-    console.log(
+    logger.log(
       `[adoptLegacyPxeStore] adopted ${networkName}_pxe_data → ${generationPrefix}_pxe_data`,
     )
   } catch (e) {
     // Fail open: a failed adoption must not brick boot — the store opens
     // fresh under the prefixed name and the legacy files stay recoverable.
-    console.warn("[adoptLegacyPxeStore] adoption failed, continuing:", e)
+    logger.warn("[adoptLegacyPxeStore] adoption failed, continuing:", e)
   }
 }

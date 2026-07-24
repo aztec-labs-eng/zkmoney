@@ -21,8 +21,9 @@ export interface V4ExitProofMaterial {
  * paylink row's create txHash for escrows, `sipaAddress:leafIndex` for deposits. `amount`
  * is the unit's candidate sum (raw base units, survives landing). `exited` means exitable
  * value was found; `empty` means none (v5-era paylink, pre-freeze spend, nothing to
- * migrate) — or, with `reason: "already-claimed"`, a deposit whose claim nullifier is in
- * the frozen tree (benign: masked empty everywhere, the reason only rides the DTO).
+ * migrate) — or a masked unit whose reason rides the DTO: `"already-claimed"` for a deposit
+ * whose claim nullifier is in the frozen tree (benign), `"transient"` for a deposit or
+ * escrow whose unit build failed (retryable by the host's bounded-attempts tally).
  */
 export interface V4ExitUnitOutcome {
   key: string
@@ -70,6 +71,14 @@ export interface V4ExitRuntime {
   /** The frozen registry's AssertedToken L2 address (0x 32-byte hex). */
   l2TokenAddress: string
   getBlockNumber(): Promise<number>
+  /**
+   * Replace the descriptor sets ahead of a re-enumeration — the runtime outlives a single
+   * drive, so a retry must not enumerate the boot-time snapshot.
+   */
+  setDescriptors(
+    paylinkDescriptors: V4PaylinkDescriptor[],
+    depositCandidates: V4DepositCandidateDescriptor[],
+  ): void
   /** Enumerates every exit unit (account + escrows + deposits); totals are the exitable sets'. */
   enumerateFrozenNotes(): Promise<V4ExitEnumeration>
   /**

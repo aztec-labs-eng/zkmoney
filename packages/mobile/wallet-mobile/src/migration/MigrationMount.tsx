@@ -67,6 +67,7 @@ import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain
 import { MigrationFlowProvider } from "./MigrationFlowProvider"
 import { MigrationProgressOverlay } from "./MigrationProgressOverlay"
 import { makeRegistryAddressUpdate } from "./registryAddressUpdate"
+import { logger } from "@/utils/logger"
 
 export function MigrationMount({ children }: { children: React.ReactNode }) {
   const { currentNetwork, obsidionWallet } = useAztecContext()
@@ -79,7 +80,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       .then((t) => {
         if (!cancelled) setOxideTuple(t)
       })
-      .catch((err) => console.warn("[MigrationMount] oxide tuple resolution failed:", err))
+      .catch((err) => logger.warn("[MigrationMount] oxide tuple resolution failed:", err))
     return () => {
       cancelled = true
     }

@@ -54,6 +54,22 @@ describe("adoptLegacyPxeStore", () => {
     expect(files.has("/lib/sandbox_pxe_data")).toBe(false)
   })
 
+  // Sidecars move before the main file (the done-check), so a crash mid-adoption leaves the
+  // main file at the legacy name and the next boot finishes the job.
+  it("resumes a crashed adoption (sidecar moved, main file still legacy)", async () => {
+    files.add("/lib/testnet_pxe_data")
+    files.add("/lib/testnet_pxe_data-shm")
+    files.add("/lib/v5_testnet_pxe_data-wal") // moved by the crashed attempt
+
+    await adoptLegacyPxeStore("testnet", "v5_testnet")
+
+    expect(files.has("/lib/v5_testnet_pxe_data")).toBe(true)
+    expect(files.has("/lib/v5_testnet_pxe_data-wal")).toBe(true)
+    expect(files.has("/lib/v5_testnet_pxe_data-shm")).toBe(true)
+    expect(files.has("/lib/testnet_pxe_data")).toBe(false)
+    expect(files.has("/lib/testnet_pxe_data-shm")).toBe(false)
+  })
+
   it("fails open: an RNFS error does not throw out of boot", async () => {
     const rnfs = (await import("react-native-fs")).default
     files.add("/lib/testnet_pxe_data")

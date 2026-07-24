@@ -103,13 +103,11 @@ describe("eligibleEscrowRows", () => {
     expect(rows[0].txHash).toBe("0xrow")
   })
 
-  it("excludes claimed, refunded, migrated, and refund-in-flight rows", async () => {
+  it("excludes migrated and refund-in-flight rows", async () => {
     vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue(decodedParams())
     markRefundInFlight("0xinflight")
     try {
       const rows = await eligibleEscrowRows([
-        escrowRow({ txHash: "0xa", isClaimed: true }),
-        escrowRow({ txHash: "0xb", isRefunded: true }),
         escrowRow({ txHash: "0xc", isMigrated: true }),
         escrowRow({ txHash: "0xd", payToEmailSecret: "0xinflight" }),
       ])
@@ -117,6 +115,17 @@ describe("eligibleEscrowRows", () => {
     } finally {
       clearRefundInFlight("0xinflight")
     }
+  })
+
+  // Local claim/refund flags can reflect pending-chain txs demoted at cutover — the exit runtime
+  // decides spentness from frozen chain state, so these rows must still cross the seam.
+  it("includes locally-claimed and locally-refunded rows", async () => {
+    vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue(decodedParams())
+    const rows = await eligibleEscrowRows([
+      escrowRow({ txHash: "0xa", isClaimed: true }),
+      escrowRow({ txHash: "0xb", isRefunded: true }),
+    ])
+    expect(rows.map((r) => r.txHash)).toEqual(["0xa", "0xb"])
   })
 
   it("excludes rows missing material or a create txHash", async () => {
