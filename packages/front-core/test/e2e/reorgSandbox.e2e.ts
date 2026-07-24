@@ -323,9 +323,20 @@ describe("reorg e2e (sandbox)", () => {
     }
     await waitFor("demote outcome", () => outcomesFor(tx.hash).some((o) => o.type === "demoted"))
     // Give the sequencer every chance to re-include: re-gossip the original tx and supply
-    // fresh activity (the sandbox only builds blocks on activity).
+    // fresh activity (the sandbox only builds blocks on activity). Best-effort — the automine
+    // sequencer usually re-includes the restored tx at the same height within ms (see
+    // includeAndReorg), so by now its nullifier is often already on-chain and re-gossip throws
+    // "Existing nullifier". That IS the recovery the re-confirm wait below asserts, so tolerate
+    // it; any other send error is unexpected and still surfaces.
     const pooled = await node.getTxByHash(txHashObjs.get(tx.hash))
-    if (pooled) await node.sendTx(pooled)
+    if (pooled) {
+      try {
+        await node.sendTx(pooled)
+      } catch (err) {
+        const msg = String((err as { message?: string })?.message ?? err)
+        if (!msg.includes("Existing nullifier")) throw err
+      }
+    }
     await nudgeBlockBuild()
 
     const reconfirmed = await waitUntil(
