@@ -1,7 +1,7 @@
 /**
- * Broadcast one v4 exit payload as a v5 L2 transaction.
+ * Broadcast a batch of v4 exit payloads as one v5 L2 transaction.
  *
- * The payload is built with the frozen v4 fork bound; this runs after the canonical toolchain is
+ * The payloads are built with the frozen v4 fork bound; this runs after the canonical toolchain is
  * restored, because the broadcast is an ordinary v5 transaction proved on the v5 stack. The two
  * windows are what make the exit work in one binary — see `generationToolchain`'s lease.
  */
@@ -9,7 +9,7 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { encodePacked, keccak256, type Hex } from "viem"
-import { NO_WAIT } from "@aztec/aztec.js/contracts"
+import { BatchCall, NO_WAIT } from "@aztec/aztec.js/contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { ContractService, DEFAULT_CONTRACTS, SIPABroadcasterContract } from "@obsidion/sdk"
 
@@ -23,6 +23,13 @@ import { logger } from "@/utils/logger"
 
 /** A single exit request measures ~9,572 B; anything larger is a payload-shape change. */
 const EXPECTED_TIER_METHOD = "broadcast_l1_operation_16k"
+
+/**
+ * Broadcast calls per v5 transaction: the account entrypoint's 5-slot AppPayload minus the
+ * sponsor-FPC fee call the wallet merges into slot 0. The test-account fee path uses no app call
+ * (5 slots free), but sizing to 4 covers both.
+ */
+export const MAX_EXIT_CALLS_PER_TX = 4
 
 export interface BroadcastExitOperationDeps {
   /** The user's canonical v5 wallet — the broadcast is sent from their own account. */
@@ -116,10 +123,19 @@ async function registerBroadcaster(
   return SIPABroadcasterContract.at(address, artifact as never, deps.wallet as never)
 }
 
-export async function broadcastExitOperation(
+export async function broadcastExitOperations(
   deps: BroadcastExitOperationDeps,
-  payload: MobileV4ExitPayload,
-): Promise<BroadcastedOperation> {
+  payloads: MobileV4ExitPayload[],
+): Promise<BroadcastedOperation[]> {
+  if (payloads.length === 0) {
+    throw new Error("v4 exit: broadcast called with no payloads")
+  }
+  if (payloads.length > MAX_EXIT_CALLS_PER_TX) {
+    throw new Error(
+      `v4 exit: ${payloads.length} payloads exceed the ${MAX_EXIT_CALLS_PER_TX}-call budget of one ` +
+        `entrypoint transaction (5 slots minus the fee call)`,
+    )
+  }
   // The artifact loader is no protection here: it selects on the static canonical manifest value
   // and memoizes, so it hands back the v5 artifact whichever fork is bound. Assert the binding.
   if (!isCanonicalToolchainActive()) {
@@ -129,16 +145,19 @@ export async function broadcastExitOperation(
     )
   }
 
-  const calldata = Buffer.from(payload.calldata.replace(/^0x/, ""), "hex")
-  const { tier, bytesLen, fields } = encodeL1OperationCalldata(calldata)
-  if (tier.method !== EXPECTED_TIER_METHOD) {
-    // A larger tier means more field arguments on a private call — a materially bigger circuit to
-    // prove on device. Fail loudly rather than silently paying for it.
-    throw new Error(
-      `v4 exit: payload is ${calldata.length} bytes and selected ${tier.method}; the exit is sized ` +
-        `for ${EXPECTED_TIER_METHOD} and its cost model assumes it`,
-    )
-  }
+  const encoded = payloads.map((payload) => {
+    const calldata = Buffer.from(payload.calldata.replace(/^0x/, ""), "hex")
+    const { tier, bytesLen, fields } = encodeL1OperationCalldata(calldata)
+    if (tier.method !== EXPECTED_TIER_METHOD) {
+      // A larger tier means more field arguments on a private call — a materially bigger circuit to
+      // prove on device. Fail loudly rather than silently paying for it.
+      throw new Error(
+        `v4 exit: payload for ${payload.unitKey} is ${calldata.length} bytes and selected ` +
+          `${tier.method}; the exit is sized for ${EXPECTED_TIER_METHOD} and its cost model assumes it`,
+      )
+    }
+    return { payload, tier, bytesLen, fields }
+  })
 
   return withCanonicalToolchainLease(async () => {
     await ensureFeeContractsRegistered()
@@ -150,14 +169,17 @@ export async function broadcastExitOperation(
     // oxide-client's `broadcastL1Operation` makes. Inlined because that module ships only as
     // TypeScript source in the vendored workspace — importing it would mean building the vendored
     // yarn tree in-tree, which mixes module realms and breaks cross-package instanceof.
-    const interaction = (broadcaster.methods as Record<string, (...a: unknown[]) => unknown>)[
-      tier.method
-    ](
-      EthAddress.fromString(payload.target),
-      EthAddress.fromString(payload.payoutToken),
-      bytesLen,
-      fields,
-    ) as { send(opts: Record<string, unknown>): Promise<{ txHash: { toString(): string } }> }
+    const interactions = encoded.map(({ payload, tier, bytesLen, fields }) =>
+      (broadcaster.methods as Record<string, (...a: unknown[]) => unknown>)[tier.method](
+        EthAddress.fromString(payload.target),
+        EthAddress.fromString(payload.payoutToken),
+        bytesLen,
+        fields,
+      ),
+    )
+    // One entrypoint transaction: the fee call plus these calls fill the 5-slot payload. All
+    // operations land atomically or not at all.
+    const batch = new BatchCall(deps.wallet as never, interactions as never[])
 
     let txHash
     try {
@@ -166,10 +188,8 @@ export async function broadcastExitOperation(
       // NO_WAIT is required for `send` to resolve to the tx handle — without it the call waits
       // for checkpointing and returns a receipt instead.
       const sendOptions = await deps.wallet.getDefaultSendOptions(deps.sender)
-      txHash = (await interaction.send({ ...sendOptions, wait: NO_WAIT })).txHash
+      txHash = (await batch.send({ ...sendOptions, wait: NO_WAIT })).txHash
     } catch (err) {
-      // First `.send()` ever issued against this contract — only `.simulate()` runs today, so the
-      // sponsor-zk fee path is unexercised here and its failure is worth naming.
       const message = err instanceof Error ? err.message : String(err)
       if (/FeeUnavailable/i.test(message)) {
         throw new Error(
@@ -183,14 +203,15 @@ export async function broadcastExitOperation(
     // Finality is measured against the block the broadcast landed in, so wait for the node to
     // report it mined rather than recording the tip at send time. A tip snapshot would read as
     // already-finalized on a fast chain and mark the operation stale before anyone could see it.
+    // One transaction, one block — every operation in the batch shares it.
     const broadcastAtL2Block = await waitForInclusionBlock(deps.node, txHash.toString())
 
-    return {
+    return encoded.map(({ payload }) => ({
       unitKey: payload.unitKey,
       batch: payload.batch,
       operationId: computeOperationId(payload),
       broadcastAtL2Block,
       nullifiers: payload.nullifiers,
-    }
+    }))
   })
 }
