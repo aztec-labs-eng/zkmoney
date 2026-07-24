@@ -1,0 +1,140 @@
+name: CI — Reorg E2E
+
+# Standalone shard for the forced-L1-rollback e2e. Restores the same
+# contract-artifacts cache ci-sandbox populates; only a cold miss (contract
+# source changed) compiles contracts here.
+#
+# Manual-dispatch only for now: the suite is reliable against a warmed local
+# network but has three deterministic failure modes on a virgin chain (see
+# docs/reorg-verification.md "Known fresh-chain instability") — and a CI runner
+# is always a virgin chain. Flip to push/pull_request once those are resolved.
+
+on:
+  workflow_dispatch:
+
+env:
+  AZTEC_VERSION: 5.0.1
+  USE_LOCAL_ARTIFACT: "true"
+
+jobs:
+  reorg-e2e:
+    name: Reorg E2E (forced L1 rollbacks)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry (needed by Aztec installer)
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      # Same key expression as ci-sandbox's build-contracts job so warm caches are shared
+      # across the two workflows.
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml',
+            'pnpm-workspace.yaml', 'vendor/oxide/noir-projects/**/src/**/*.nr',
+            'vendor/oxide/noir-projects/**/Nargo.toml') }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prod=false
+
+      - name: Build contracts (cache miss only)
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: pnpm build-contracts
+
+      # The prover delay keeps recent blocks unproven so forced rollbacks can unwind them
+      # (see docs/reorg-verification.md — Automated harness).
+      - name: Start Aztec Sandbox (prover delayed)
+        env:
+          PROVER_TEST_DELAY_MS: "120000"
+        run: |
+          aztec start --local-network &
+          echo "Waiting for sandbox to be ready..."
+          for i in $(seq 1 120); do
+            if curl -s -X POST http://localhost:8080 \
+              -H "Content-Type: application/json" \
+              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
+              2>/dev/null | grep -q "result"; then
+              echo "Sandbox is ready after ~${i}s"
+              break
+            fi
+            if [ "$i" -eq 120 ]; then
+              echo "ERROR: Sandbox did not become ready within 120s"
+              exit 1
+            fi
+            sleep 1
+          done
+
+      - name: Build sdk chain
+        run: cd packages/front-core && pnpm build:sdk
+
+      - name: Run reorg e2e
+        run: cd packages/front-core && pnpm test:e2e:reorg
+
+      - name: Stop background processes
+        if: always()
+        run: |
+          pkill -f "aztec start" || true
+          jobs -p | xargs -r kill || true
