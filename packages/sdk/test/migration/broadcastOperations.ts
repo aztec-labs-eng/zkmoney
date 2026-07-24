@@ -8,7 +8,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import type { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Contract } from "@aztec/aztec.js/contracts"
+import { BatchCall, Contract } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -25,8 +25,9 @@ export interface EmittedL1Operation {
 }
 
 /**
- * Broadcast each operation from the harness wallet, one transaction apiece — the app publishes
- * one per step invocation, and batching here would test a shape nothing ships.
+ * Broadcast the operations from the harness wallet in chunks of 4 per transaction — the same
+ * `MAX_EXIT_CALLS_PER_TX` batching the app ships (entrypoint slots minus the fee call).
+ * Returns one tx hash per batch.
  */
 export async function broadcastOperations(operations: EmittedL1Operation[]): Promise<string[]> {
   const broadcasterAddress = process.env.MIGRATION_SIPA_BROADCASTER
@@ -62,11 +63,17 @@ export async function broadcastOperations(operations: EmittedL1Operation[]): Pro
   const broadcaster = await Contract.at(address, artifact, wallet)
 
   const txHashes: string[] = []
-  for (const op of operations) {
-    const { tier, bytesLen, fields } = encodeL1OperationCalldata(op.calldata)
+  for (let i = 0; i < operations.length; i += 4) {
+    const chunk = operations.slice(i, i + 4)
+    const calls = chunk.map((op) => {
+      const { tier, bytesLen, fields } = encodeL1OperationCalldata(op.calldata)
+      return broadcaster.methods[tier.method](op.target, op.payoutToken, bytesLen, fields)
+    })
     // Wait for the broadcast to mine — the relayer scans the v5 rollup's logs for it.
-    const receipt = await broadcaster.methods[tier.method](op.target, op.payoutToken, bytesLen, fields)
-      .send({ from: from.getAddress(), fee: { paymentMethod } })
+    const receipt = await new BatchCall(wallet, calls).send({
+      from: from.getAddress(),
+      fee: { paymentMethod },
+    })
     txHashes.push(String(receipt.txHash))
   }
   return txHashes

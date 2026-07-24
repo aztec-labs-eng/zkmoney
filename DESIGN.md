@@ -929,8 +929,10 @@ ABI-encoded `Pool.processWithdrawals` naming the frozen portal, the exit Subsidy
 request, and zeroed reward floors. Routing through the Pool is mandatory rather than a choice: the
 portal's `processWithdrawal` requires `msg.sender == POOL`, and a direct portal call is forced to tip
 zero, which leaves an executor's payout at zero and so can never be picked up. One payload per call is
-deliberate — the caller broadcasts one operation per invocation, so proving every batch up front would
-spend v4 TEE work and single-use SIPA resolutions on payloads that are then discarded. `batch` indexes
+deliberate — the caller fills its per-transaction batch by calling repeatedly with an accumulating
+unit-skip set, so proving stays lazy: only payloads that will be broadcast in the current round are
+built, and no v4 TEE work or single-use SIPA resolution is spent on a payload that gets discarded.
+`batch` indexes
 the note-slice being refunded, derived from on-chain nullifier spentness over
 `MAX_FROZEN_NOTES_PER_REFUND` rather than counted client-side, so retrying an unexecuted batch reuses
 its index while an executed one advances it, with no bookkeeping to survive a restart. Batch sequencing
@@ -942,8 +944,8 @@ boundary. The recipient is resolved there per payload rather than reused from th
 a resolved SIPA address is single-use, so each operation binds its own, re-passing the resolver's
 canonical-rollup / is-self / self-heal gates.
 
-The phase machine models the gap between publishing and execution. `withdrawing` publishes one
-operation per invocation and stays there while payloads remain; once none do, the record enters
+The phase machine models the gap between publishing and execution. `withdrawing` fills up to 4
+distinct-unit payloads per invocation — the account entrypoint's 5-slot `AppPayload` minus the sponsor-FPC fee call — and broadcasts them as ONE v5 `BatchCall` transaction (`MAX_EXIT_CALLS_PER_TX`), stale rebuilds drained first. A batch carries at most one slice per unit: a unit's round index derives from on-chain spent count, which only advances after landing. On a mid-fill proof failure the step stops filling, broadcasts what proved, and surfaces the failure only after those entries are persisted (`broadcast-many` with `entries` + `failure`), so a retry never discards or rebroadcasts a live operation; a first-payload failure skips the broadcast entirely. Batching trades privacy for cost: up to 4 single-use SIPA payout addresses ride one public transaction and are therefore correlated as one migration, where separate transactions left them unlinkable — accepted for one fee and one inclusion wait per batch. The machine stays in `withdrawing` while payloads remain; once none do, the record enters
 **`awaitingExecution`** — persisted, non-terminal, and non-self-advancing, because completion is a
 third party's L1 transaction. `advanceMigration` yields there rather than looping, and
 `MigrationFlowProvider` re-drives on mount and on `AppState` → active, the same triggers the paylink
