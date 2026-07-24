@@ -32,6 +32,13 @@ function arg(name) {
 const attachmentsDir = arg("attachments")
 const outDir = arg("out")
 
+// xcresulttool suggests "<attachment name>_<idx>_<UUID>.<ext>" — strip its suffix and any
+// extension so the attachment name set by the test is what names and captions the shot.
+const cleanName = (s) =>
+  s
+    .replace(/_\d+_[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}/g, "")
+    .replace(/\.(png|jpe?g|heic|txt)$/i, "")
+
 function collectManifestEntries(node, found) {
   if (Array.isArray(node)) {
     for (const item of node) collectManifestEntries(item, found)
@@ -40,7 +47,7 @@ function collectManifestEntries(node, found) {
       typeof node.exportedFileName === "string" &&
       typeof node.suggestedHumanReadableName === "string"
     ) {
-      found.push({ file: node.exportedFileName, name: node.suggestedHumanReadableName })
+      found.push({ file: node.exportedFileName, name: cleanName(node.suggestedHumanReadableName) })
     }
     for (const value of Object.values(node)) collectManifestEntries(value, found)
   }

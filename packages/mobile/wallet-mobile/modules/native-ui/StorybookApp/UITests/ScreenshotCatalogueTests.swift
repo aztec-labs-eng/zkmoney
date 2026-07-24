@@ -128,14 +128,19 @@ final class ScreenshotCatalogueTests: XCTestCase {
       }
       scrollIntoView(app, element: row)
       guard row.isHittable else { continue }
+      // "NativeUIKit/<File>.swift:<line>" — fallback shot name for pages that hide the nav bar.
+      let lineRef = row.label.components(separatedBy: ":").last ?? "\(index + 1)"
       row.tap()
 
       // Preview content loads lazily on appear; give it a beat to render.
       Thread.sleep(forTimeInterval: 1.5)
 
-      let navTitle = app.navigationBars.firstMatch.identifier
+      // Full-bleed screens hide the navigation bar; querying .identifier on a matchless
+      // firstMatch is a throwing snapshot lookup that aborts the test, so gate on .exists.
+      let navBar = app.navigationBars.firstMatch
+      let navTitle = navBar.exists ? navBar.identifier : ""
       shotCounter += 1
-      let title = navTitle.isEmpty ? "preview-\(index + 1)" : navTitle
+      let title = navTitle.isEmpty ? "L\(lineRef)" : navTitle
       let shot = XCTAttachment(screenshot: app.screenshot())
       shot.name = String(format: "%03d %@ — %@", shotCounter, stem, title)
       shot.lifetime = .keepAlways
@@ -157,6 +162,12 @@ final class ScreenshotCatalogueTests: XCTestCase {
     for attempt in 0..<3 {
       if !field.waitForExistence(timeout: 10) {
         popToRoot(app)
+        if attempt == 1, !field.exists {
+          // Stuck on a page the pop swipe can't escape — cold relaunch and pop the auto-opened page.
+          app.terminate()
+          app.launch()
+          popToRoot(app)
+        }
         continue
       }
       if !field.isHittable {
@@ -186,17 +197,27 @@ final class ScreenshotCatalogueTests: XCTestCase {
     }
   }
 
-  /// Pops one pushed page. The pushed page's only leading nav-bar button is Back.
+  /// Pops one pushed page. The back button lives in the nav bar, which full-bleed screens hide —
+  /// fall back to the interactive left-edge pop swipe.
   @MainActor
   private func popOnce(_ app: XCUIApplication) {
     let back = app.navigationBars.firstMatch.buttons.firstMatch
-    if back.waitForExistence(timeout: 5) {
+    if back.waitForExistence(timeout: 3) {
       back.tap()
+    } else {
+      edgeSwipeBack(app)
     }
   }
 
+  @MainActor
+  private func edgeSwipeBack(_ app: XCUIApplication) {
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+    start.press(forDuration: 0.05, thenDragTo: end)
+  }
+
   /// StorybookKit auto-opens the last visited page on launch; pop until the root search field
-  /// is reachable.
+  /// is reachable, escaping nav-bar-less pages via the edge swipe.
   @MainActor
   private func popToRoot(_ app: XCUIApplication) {
     for _ in 0..<4 {
@@ -205,7 +226,7 @@ final class ScreenshotCatalogueTests: XCTestCase {
       if back.exists {
         back.tap()
       } else {
-        return
+        edgeSwipeBack(app)
       }
     }
   }
