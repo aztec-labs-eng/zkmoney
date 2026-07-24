@@ -58,6 +58,10 @@ export type { TeeSigner }
  */
 const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 20_000
 
+/** Mirrors `ACCOUNT_MAX_CALLS` in `contracts/alpha/lib/src/payloads.nr` — the entrypoint AppPayload
+ *  holds this many FunctionCalls. */
+export const ACCOUNT_MAX_CALLS = 5
+
 /**
  * Logger for the asserted-token / oxide TEE dispatch path. Surfaces enough
  * shape information (operation kinds, contract / signer addresses, anchor
@@ -357,6 +361,18 @@ export async function buildTeeOperation(
   } = args
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
+  }
+
+  // The finalized batch is [reset_randomness_index, ...ops, publish_da], and the wallet merges one
+  // more fee call (sponsor-ZK FPC) into the same AppPayload. Overflowing ACCOUNT_MAX_CALLS fails
+  // deep in payload encoding with an unhelpful error, so guard here before any proving work.
+  const batchCallCount = operations.length + 2
+  if (batchCallCount + 1 > ACCOUNT_MAX_CALLS) {
+    throw new Error(
+      `TEE batch of ${operations.length} operation(s) needs ${batchCallCount} entrypoint calls ` +
+        `(reset_randomness_index + ops + publish_da) plus the fee call, exceeding ACCOUNT_MAX_CALLS = ` +
+        `${ACCOUNT_MAX_CALLS}. Split the operations across transactions.`,
+    )
   }
 
   const { wallet, node, paymentMethod } = ctx
