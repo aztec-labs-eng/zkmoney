@@ -3,7 +3,7 @@ import SwiftUI
 
 // STAGED, UNVERIFIED (needs an Xcode build). Hosts MigrationStartSheetView in a
 // UIHostingController and wires the EventDispatchers to closures. Mirrors
-// NativeMigrationPromptExpoView; the ViewModel lives beside the ContentView.
+// NativeMigrationTerminalCardsExpoView; the ViewModel lives beside the ContentView.
 public final class NativeMigrationStartSheetExpoView: ExpoView {
     private var hostingController: UIHostingController<MigrationStartSheetView>?
     let viewModel = MigrationStartSheetViewModel()

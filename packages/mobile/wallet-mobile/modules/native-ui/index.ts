@@ -1292,8 +1292,8 @@ export interface NativeTxDetailViewProps extends ViewProps {
   onCancelReclaim?: () => void
 }
 
-// ─── NativeMigrationPromptView — STAGED, UNVERIFIED (needs a device build) ──
-export interface NativeMigrationPromptViewProps extends ViewProps {
+// ─── NativeMigrationTerminalCardsView — STAGED, UNVERIFIED (needs a device build) ──
+export interface NativeMigrationTerminalCardsViewProps extends ViewProps {
   visible: boolean
   /**
    * Mirrors the MigrationFlowPhase union (+ "idle"), incl. the post-migration address-update.
@@ -1692,9 +1692,9 @@ function resolveViews() {
       errorModal: requireNativeViewManager<NativeErrorModalViewProps>(
         "NativeErrorModal",
       ) as React.ComponentType<NativeErrorModalViewProps>,
-      migrationPrompt: requireNativeViewManager<NativeMigrationPromptViewProps>(
-        "NativeMigrationPrompt",
-      ) as React.ComponentType<NativeMigrationPromptViewProps>,
+      migrationTerminalCards: requireNativeViewManager<NativeMigrationTerminalCardsViewProps>(
+        "NativeMigrationTerminalCards",
+      ) as React.ComponentType<NativeMigrationTerminalCardsViewProps>,
       migrationToast: requireNativeViewManager<NativeMigrationToastViewProps>(
         "NativeMigrationToast",
       ) as React.ComponentType<NativeMigrationToastViewProps>,
@@ -1739,7 +1739,7 @@ function resolveViews() {
     story: Fallback as React.ComponentType<NativeStoryViewProps>,
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
     errorModal: Fallback as React.ComponentType<NativeErrorModalViewProps>,
-    migrationPrompt: Fallback as React.ComponentType<NativeMigrationPromptViewProps>,
+    migrationTerminalCards: Fallback as React.ComponentType<NativeMigrationTerminalCardsViewProps>,
     migrationToast: Fallback as React.ComponentType<NativeMigrationToastViewProps>,
     migrationStartSheet: Fallback as React.ComponentType<NativeMigrationStartSheetViewProps>,
   }
@@ -1782,6 +1782,6 @@ export const NativeQRScannerView = views.qrScanner
 export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail
 export const NativeErrorModalView = views.errorModal
-export const NativeMigrationPromptView = views.migrationPrompt
+export const NativeMigrationTerminalCardsView = views.migrationTerminalCards
 export const NativeMigrationToastView = views.migrationToast
 export const NativeMigrationStartSheetView = views.migrationStartSheet

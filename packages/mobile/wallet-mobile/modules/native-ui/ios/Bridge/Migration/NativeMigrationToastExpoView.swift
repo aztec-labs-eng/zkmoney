@@ -4,7 +4,7 @@ import SwiftUI
 // STAGED, UNVERIFIED (needs an Xcode build). Hosts MigrationToastView in a
 // UIHostingController. The SwiftUI content is top-aligned with a clear
 // background; React sizes this view to a top strip, unused area stays
-// transparent. Mirrors NativeMigrationPromptExpoView.
+// transparent. Mirrors NativeMigrationTerminalCardsExpoView.
 public final class NativeMigrationToastExpoView: ExpoView {
     private var hostingController: UIHostingController<MigrationToastView>?
     let viewModel = MigrationToastViewModel()

@@ -3,7 +3,7 @@ import SwiftUI
 // STAGED, UNVERIFIED (needs an Xcode/simulator build to render). ObservableObject
 // backing the terminal migration cards; state is pushed from React. Deliberately no
 // ExpoModulesCore import so PreviewApp can compile the screen.
-class MigrationPromptViewModel: ObservableObject {
+class MigrationTerminalCardsViewModel: ObservableObject {
     @Published var visible: Bool = false
     /// Mirrors the MigrationFlowPhase union pushed from React (+ "idle"). Only "done"
     /// and "failed" render a card; every other phase renders nothing — those states

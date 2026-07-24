@@ -1,12 +1,12 @@
 import ExpoModulesCore
 import SwiftUI
 
-// STAGED, UNVERIFIED (needs an Xcode build). Hosts MigrationPromptContentView in
+// STAGED, UNVERIFIED (needs an Xcode build). Hosts MigrationTerminalCardsView in
 // a UIHostingController and wires the EventDispatchers to closures. Mirrors the
 // withdrawal ExpoView pattern; the ViewModel lives beside the ContentView.
-public final class NativeMigrationPromptExpoView: ExpoView {
-    private var hostingController: UIHostingController<MigrationPromptContentView>?
-    let viewModel = MigrationPromptViewModel()
+public final class NativeMigrationTerminalCardsExpoView: ExpoView {
+    private var hostingController: UIHostingController<MigrationTerminalCardsView>?
+    let viewModel = MigrationTerminalCardsViewModel()
 
     let onRetry = EventDispatcher()
     let onDismiss = EventDispatcher()
@@ -14,7 +14,7 @@ public final class NativeMigrationPromptExpoView: ExpoView {
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
-            let contentView = MigrationPromptContentView(
+            let contentView = MigrationTerminalCardsView(
                 viewModel: viewModel,
                 onRetry: { [weak self] in self?.onRetry() },
                 onDismiss: { [weak self] in self?.onDismiss() }

@@ -5,7 +5,7 @@
  * hosts the native views. Also provides `useUpgradeSheet` so the Home banner can open the pitch.
  */
 import React, { createContext, useCallback, useContext, useMemo, useState } from "react"
-import { NativeMigrationPromptView, NativeMigrationToastView } from "../../modules/native-ui"
+import { NativeMigrationTerminalCardsView, NativeMigrationToastView } from "../../modules/native-ui"
 import { MigrationStartSheetNative } from "../components/MigrationStartSheetNative"
 import { useMigrationFlow } from "./useMigrationFlow"
 
@@ -39,7 +39,7 @@ export function MigrationSurfaces({ children }: { children: React.ReactNode }) {
         onContinue={continueRun}
       />
       {/* Bottom terminal cards (done/failed only) — no scrim, never blocks the app. */}
-      <NativeMigrationPromptView
+      <NativeMigrationTerminalCardsView
         style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 320, zIndex: 200 }}
         pointerEvents={cardVisible ? "auto" : "none"}
         visible={cardVisible}

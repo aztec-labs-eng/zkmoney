@@ -4,8 +4,8 @@ import SwiftUI
 // success and failure — bottom-anchored and non-blocking; the wallet stays visible
 // and usable behind them. Every other phase renders nothing: the start prompt lives
 // in the sheet, progress in the toast, address updates in the sheet/banner.
-struct MigrationPromptContentView: View {
-    @ObservedObject var viewModel: MigrationPromptViewModel
+struct MigrationTerminalCardsView: View {
+    @ObservedObject var viewModel: MigrationTerminalCardsViewModel
     let onRetry: () -> Void
     let onDismiss: () -> Void
 
@@ -85,21 +85,21 @@ struct MigrationPromptContentView: View {
 
 // Statements + return are legal in a plain function; the #Preview body stays a
 // single expression (ViewBuilder result builders reject explicit `return`).
-private func migrationPreview(
+private func terminalCardsPreview(
     _ phase: String,
     amount: String = "",
     error: String = "",
     residuals: Int = 0
-) -> MigrationPromptContentView {
-    let vm = MigrationPromptViewModel()
+) -> MigrationTerminalCardsView {
+    let vm = MigrationTerminalCardsViewModel()
     vm.visible = true
     vm.phase = phase
     vm.amount = amount
     vm.errorMessage = error
     vm.residualCount = residuals
-    return MigrationPromptContentView(viewModel: vm, onRetry: {}, onDismiss: {})
+    return MigrationTerminalCardsView(viewModel: vm, onRetry: {}, onDismiss: {})
 }
 
-#Preview("Done") { migrationPreview("done", amount: "500 USDC") }
-#Preview("Done with residuals") { migrationPreview("done", amount: "500 USDC", residuals: 1) }
-#Preview("Failed") { migrationPreview("failed", error: "L1 network was busy") }
+#Preview("Done") { terminalCardsPreview("done", amount: "500 USDC") }
+#Preview("Done with residuals") { terminalCardsPreview("done", amount: "500 USDC", residuals: 1) }
+#Preview("Failed") { terminalCardsPreview("failed", error: "L1 network was busy") }
