@@ -419,6 +419,34 @@ struct BigUInt: Comparable {
         }
     }
     
+    /// Re-harden the stored MSK access control (ULT-341 migration).
+    /// MSK items written by older builds used `.biometryAny` + `WhenUnlocked`,
+    /// which survive biometric re-enrollment and are iCloud-backup-eligible. This
+    /// re-stores any existing item so it picks up the tightened control from
+    /// `makeMskAccessControl()` (biometryCurrentSet + ...ThisDeviceOnly). It prompts
+    /// for authentication under the OLD control, so call it once after upgrade at a
+    /// point where a biometric prompt is acceptable. Returns true if an item was
+    /// migrated, false if none was present.
+    @objc public func rehardenMasterSecret(completion: @escaping (Bool, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 rehardenMasterSecret called")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+            do {
+                let migrated = try self.migrateMasterSecretAccessControlIfNeeded()
+                DispatchQueue.main.async {
+                    completion(migrated, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
     /// Delete MSK
     @objc public func deleteMasterSecret(completion: @escaping (Bool, NSError?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -707,17 +735,31 @@ struct BigUInt: Comparable {
         var accessError: Unmanaged<CFError>?
         
         #if targetEnvironment(simulator)
-        // Simulator has no real biometric / Secure Enclave; skip biometric flags
+        // Simulator has no real biometric / Secure Enclave; skip biometric flags.
         let flags: SecAccessControlCreateFlags = []
         #else
-        // Biometrics with device-passcode fallback, so the MSK stays reachable
-        // when Face ID is unavailable, not enrolled, or repeatedly fails.
-        let flags: SecAccessControlCreateFlags = [.biometryAny, .or, .devicePasscode]
+        // SECURITY (ULT-341): bind the MSK to the CURRENT biometric enrollment set.
+        // `.biometryCurrentSet` invalidates the item the moment a Face ID / Touch ID
+        // enrollment is added or removed, so a thief who knows the device passcode
+        // cannot enrol their own biometric and then read this recovery-root secret.
+        //
+        // Deliberately NOT `.biometryAny` (survives re-enrollment) and NOT
+        // `.or, .devicePasscode` (the raw passcode alone would unlock the MSK,
+        // defeating the biometric gate — the exact bypass ULT-341 flags).
+        //
+        // AVAILABILITY CAVEAT: `.biometryCurrentSet` invalidates the item on ANY
+        // legitimate biometric change, so after re-enrollment the MSK is no longer
+        // readable from this device-local item and MUST be restored from the user's
+        // own backup. Confirm that restore path exists before shipping (ULT-341).
+        let flags: SecAccessControlCreateFlags = [.biometryCurrentSet]
         #endif
-        
+
         let accessControl = SecAccessControlCreateWithFlags(
             kCFAllocatorDefault,
-            kSecAttrAccessibleWhenUnlocked,
+            // ...ThisDeviceOnly keeps the MSK out of iCloud Keychain backup/restore
+            // (closes the sibling backup-extraction finding); the root secret never
+            // leaves this device.
+            kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             flags,
             &accessError
         )
@@ -748,6 +790,22 @@ struct BigUInt: Comparable {
         }
     }
     
+    /// One-time migration (ULT-341): re-store an existing MSK so it adopts the
+    /// tightened access control. Reads the current item (authenticated under its
+    /// existing control) then writes it back through `storeMasterSecretData`, which
+    /// re-adds it under `makeMskAccessControl()` (biometryCurrentSet + ThisDeviceOnly).
+    /// No-ops (returns false) when no MSK item is present.
+    @discardableResult
+    private func migrateMasterSecretAccessControlIfNeeded() throws -> Bool {
+        guard let data = try loadMasterSecretData() else {
+            NSLog("[SecureKeys] ℹ️ rehardenMasterSecret: no MSK item present, nothing to migrate")
+            return false
+        }
+        try storeMasterSecretData(data)
+        NSLog("[SecureKeys] 🔐 MSK access control re-hardened (biometryCurrentSet + ThisDeviceOnly)")
+        return true
+    }
+
     /// Load MSK data from Keychain, prompting for biometrics on real device
     private func loadMasterSecretData() throws -> Data? {
         NSLog("[SecureKeys] 🔍 loadMasterSecretData called")
