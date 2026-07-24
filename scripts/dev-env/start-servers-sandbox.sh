@@ -10,12 +10,7 @@
 
 set -e
 
-# cast send 0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1 "mint(address)" 0xf39F…2266 --private-key 0xac0974…ff80 --rpc-url http://localhost:8545,
-
-# - node-v4 (:8880): d67c3a3d347dfe73c953ed5cd0cd3ca0224261db948f8c4d62527b4b8316c693
-# - node-v5 (:8881): 33e74264e82f0f904a4ac59ed85ee4bff2ed038ce3c372267a48d2e153bc3c7d
-
-BACKEND_DIR="$(cd "$(dirname "$0")/../../../backend" && pwd)"
+BACKEND_DIR="$(cd "$(dirname "$0")/../../packages/backend" && pwd)"
 REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
 NETWORK="sandbox"
 

@@ -82,7 +82,7 @@ async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponso
   const addr = file?.[version]?.claimFpc?.address?.sandbox
   if (!addr) throw new Error("claimFpc has no sandbox address — run sandbox:deploy-claim-fpc")
   return {
-    fpcAddress: AztecAddress.fromString(addr),
+    fpcAddress: AztecAddress.fromStringUnsafe(addr),
     fpcArtifact: loadContractArtifact(claimFpcJson as unknown as NoirCompiledContract),
     // Per-chain-day sponsor index the FPC nullifies on (user, date, txIndex).
     resolveTxIndex: (date) => {
@@ -115,7 +115,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
       await token.methods.store_unclaimed_deposit!(
         new Fr(BigInt(dep.leafIndex)),
         BigInt(dep.amount),
-        AztecAddress.fromString(dep.recipient),
+        AztecAddress.fromStringUnsafe(dep.recipient),
         { message_secret: Fr.fromHexString(dep.messageSecret) },
       ).simulate({ from: user })
     } catch (e) {
@@ -139,7 +139,8 @@ export async function createSponsoredLink(
 
   const wei = toWei(amountDisplay)
   const block = await deps.wallet.node.getBlock("latest" as never)
-  const until = (block as { timestamp: bigint }).timestamp + CLAIM_WINDOW_SECONDS
+  if (!block) throw new Error("no L2 block — is the node running?")
+  const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
 
   // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
   // proving marker around it (the fine-grained sheet is the passkey prompt itself).

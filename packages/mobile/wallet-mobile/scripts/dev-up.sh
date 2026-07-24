@@ -280,7 +280,13 @@ if [[ "$NETWORK" == "sandbox" ]]; then
     || fail "anvil not found in PATH. Install Foundry (the sandbox L1 needs anvil --odyssey)."
 fi
 
-SERVERS_SCRIPT="$WALLET_MOBILE_DIR/scripts/start-servers-${NETWORK}.sh"
+# Sandbox launcher is shared across web + mobile (scripts/dev-env/); the testnet
+# launcher stays mobile-local (no web equivalent).
+if [[ "$NETWORK" == "sandbox" ]]; then
+  SERVERS_SCRIPT="$REPO_ROOT/scripts/dev-env/start-servers-sandbox.sh"
+else
+  SERVERS_SCRIPT="$WALLET_MOBILE_DIR/scripts/start-servers-${NETWORK}.sh"
+fi
 [[ -x "$SERVERS_SCRIPT" ]] || fail "Expected $SERVERS_SCRIPT to exist and be executable."
 
 SET_IP_SCRIPT="$WALLET_MOBILE_DIR/scripts/set-device-ip.sh"

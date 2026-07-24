@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Bring up the full local sandbox stack for the web wallet (test plan §1).
-# Idempotent: every step checks before acting, so re-runs are cheap and a
-# partially-up stack is completed rather than restarted.
+# Bring up the full local sandbox stack (headless) for the web wallet or a
+# non-interactive mobile/CI run. Idempotent: every step checks before acting, so
+# re-runs are cheap and a partially-up stack is completed rather than restarted.
 #
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
@@ -16,29 +16,37 @@
 #   5. The backend service launcher (start-servers-sandbox.sh) — deploys the
 #      oxide sandbox stack on first run, then address-registry/email/fees/
 #      account/resolver/relayer. Pass --with-enclave for withdrawals.
+#   5b. (default) The L2 block ticker, so out-of-band L1→L2 messages ripen.
+#       Skip it with --no-ticker: tests that don't sweep/finalize (onboarding,
+#       paylink — funding self-drives its own blocks) don't need it, and its
+#       ~72s/block warps race the chain clock ~9× wall speed, which drifts past
+#       UTC midnight mid-run and trips the FPC's day-freshness check.
 #
 # After this, `pnpm dev` (VITE_* defaults already point at the local stack)
 # and `pnpm test:smoke` to assert the app boots clean.
 set -euo pipefail
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
-BACKEND_DIR="$REPO_ROOT/packages/backend"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+# shellcheck source=lib.sh
+. "$HERE/lib.sh"
+
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
 AZTEC_BIN_DIR="$HOME/.aztec/versions/4.3.0/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
 
-say() { echo ">>> $*"; }
-
-wait_http() { # url, tries, [expect]
-  local url="$1" tries="$2"
-  for _ in $(seq 1 "$tries"); do
-    curl -sf -m 3 "$url" >/dev/null 2>&1 && return 0
-    sleep 2
-  done
-  return 1
-}
+# --no-ticker is consumed here; everything else is forwarded to the launcher.
+# Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
+# empty — "${arr[@]}" on an empty array trips `set -u` on macOS bash 3.2.
+TICKER=1
+SERVER_ARGS=(--with-enclave)
+for arg in "$@"; do
+  case "$arg" in
+    --no-ticker) TICKER=0 ;;
+    *) SERVER_ARGS+=("$arg") ;;
+  esac
+done
 
 # ── 1. Anvil (P256 precompile at 0x100) ─────────────────────────────────────
 P256_PROBE_INPUT=0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890f9b881b0bf21e93b9d34dad9aa4258ebec86511cd417a77436689005006fef395db57e868579b1a3910ed9c8749f92948479afb2ff15c4904be4528ac00f3262a02946ae9bb523d43b8fbbe919389395edcacc95308085c450db20e3c0149a6b415a13929f9cf60c8b9f706c77cbca623dd430029547228f6315345f706c1b35709
@@ -176,22 +184,29 @@ say "ClaimFPC OK"
 if wait_http http://localhost:8082/health 1 && wait_http http://localhost:5040/health 1; then
   say "backend services already up"
 else
-  say "starting backend services launcher (--with-enclave: web paylinks need the TEE co-signer)"
-  nohup "$REPO_ROOT/packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh" --with-enclave "$@" > "$LOG_DIR/servers.log" 2>&1 &
+  say "starting backend services launcher (${SERVER_ARGS[*]})"
+  nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   wait_http http://localhost:8082/health 60 || { echo "address-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_http http://localhost:5040/health 30 || { echo "fees service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
-# ── 5b. L2 block ticker ──────────────────────────────────────────────────────
+# ── 5b. L2 block ticker (default; --no-ticker skips it) ──────────────────────
 # `aztec start --local-network` mines only when a tx lands (no continuous
-# sequencer), so L1->L2 messages (SIPA sweeps, withdrawal finalizations) never
-# ripen on their own — a UI deposit sits "swept but not credited" forever. This
-# ticker submits one empty tx every ~10s so the chain keeps moving. Idempotent.
-if pgrep -f "scripts/driveSandboxBlocks.ts" >/dev/null 2>&1; then
-  say "block ticker already running"
+# sequencer), so out-of-band L1→L2 messages (SIPA sweeps, withdrawal
+# finalizations) never ripen on their own — a UI deposit sits "swept but not
+# credited" forever. This ticker submits one empty tx every ~10s so the chain
+# keeps moving. Idempotent. Skipped under --no-ticker (see header §5b): flows
+# that self-drive their blocks don't need it, and its warps drift the chain
+# clock past UTC midnight, tripping the FPC day-freshness check.
+if [ "$TICKER" = "1" ]; then
+  if pgrep -f "scripts/driveSandboxBlocks.ts" >/dev/null 2>&1; then
+    say "block ticker already running"
+  else
+    say "starting L2 block ticker (empty tx every ~10s; sweeps/messages ripen without it)"
+    (cd "$BACKEND_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
+  fi
 else
-  say "starting L2 block ticker (empty tx every ~10s; sweeps/messages ripen without it)"
-  (cd "$BACKEND_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
+  say "block ticker disabled (--no-ticker): self-driving flows only; avoids chain-clock midnight drift"
 fi
 
 echo ""

@@ -249,14 +249,13 @@ export async function connectFpc(
   const fpcRecord: string | undefined = registryFile?.[version]?.claimFpc?.address?.[networkKey]
   if (!fpcRecord)
     throw new Error(`claimFpc has no ${networkKey} address — run sandbox:deploy-claim-fpc`)
-  const fpcAddress = AztecAddress.fromString(fpcRecord)
+  const fpcAddress = AztecAddress.fromStringUnsafe(fpcRecord)
   const fpcArtifact: ContractArtifact = loadContractArtifact(
     claimFpcJson as unknown as NoirCompiledContract,
   )
   const fpcInstance = await wallet.node.getContract(fpcAddress)
   if (!fpcInstance) throw new Error(`ClaimFPC not found on-chain at ${fpcAddress}`)
-  await wallet.pxe.registerContract({ instance: fpcInstance, artifact: fpcArtifact })
-  await wallet.pxe.registerContractClass(fpcArtifact)
+  await wallet.registerContract(fpcInstance, fpcArtifact)
 
   // The account's ByClass witness (fresh instance — the address is unknowable to the
   // whitelist, its class isn't).
