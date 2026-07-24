@@ -181,7 +181,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     this.tokenService = await TokenService.create(
       wallet,
       account,
-      AztecAddress.fromString(tuple.l2Token),
+      AztecAddress.fromStringUnsafe(tuple.l2Token),
     )
     return this.tokenService
   }
@@ -307,7 +307,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Cached: `.at()` re-registers the contract in the PXE, so rebuilding it
     // every sync tick spams "Added contract SIPABroadcaster".
     this.broadcaster ??= SIPABroadcasterContract.at(
-      AztecAddress.fromString(tuple.l2SipaBroadcaster!),
+      AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster!),
       getSipaBroadcasterArtifact(),
       wallet as never,
     )

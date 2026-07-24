@@ -24,6 +24,7 @@ import {
   computeSaltedInitializationHash,
   ContractInstance,
   ContractInstanceWithAddress,
+  ContractInstancePreimageWithAddress,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
@@ -824,18 +825,18 @@ export class PaylinkService extends ServiceBase {
   private async chainDateInt(): Promise<number> {
     const block = await this.wallet.node.getBlock("latest" as never)
     if (!block) throw new Error("no L2 block — is the node running?")
-    const d = new Date(Number((block as { timestamp: bigint }).timestamp) * 1000)
+    const d = new Date(Number(block.header.globalVariables.timestamp) * 1000)
     return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
   }
 
   private async registerSponsorFpc(sponsor: PaylinkSponsorContext): Promise<ContractArtifact> {
     const instance = await this.wallet.node.getContract(sponsor.fpcAddress)
     if (!instance) throw new Error(`ClaimFPC not found on-chain at ${sponsor.fpcAddress}`)
-    await this.wallet.pxe.registerContract({ instance, artifact: sponsor.fpcArtifact })
+    await this.wallet.registerContract(instance, sponsor.fpcArtifact)
     return sponsor.fpcArtifact
   }
 
-  private async classWitness(instance: ContractInstanceWithAddress) {
+  private async classWitness(instance: ContractInstancePreimageWithAddress) {
     return {
       classId: instance.originalContractClassId,
       saltedInitializationHash: await computeSaltedInitializationHash(instance),
@@ -897,7 +898,7 @@ export class PaylinkService extends ServiceBase {
       keyMaterial: paylinkKeys,
     })
     // Oxide-token notes are discovered only via sender tags; the deposit tags them sender = escrow.
-    await this.wallet.pxe.registerSender(instance.address)
+    await this.wallet.registerSender(instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
@@ -958,7 +959,7 @@ export class PaylinkService extends ServiceBase {
       txHash,
       paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
       amount: args.amount,
-      taggingPublicKey: paylinkKeys.publicKeys.masterTaggingPublicKey,
+      taggingPublicKey: paylinkKeys.taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
     }
   }
@@ -987,7 +988,7 @@ export class PaylinkService extends ServiceBase {
       claimParams.initHash,
       publicKeys,
     )
-    await this.wallet.pxe.registerSender(instance.address)
+    await this.wallet.registerSender(instance.address)
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 

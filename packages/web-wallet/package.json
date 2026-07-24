@@ -11,8 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "sandbox:up": "./scripts/sandbox-up.sh",
-    "sandbox:down": "./scripts/sandbox-down.sh",
+    "sandbox:up": "../../scripts/dev-env/sandbox-up.sh",
+    "sandbox:down": "../../scripts/dev-env/sandbox-down.sh",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test smoke",
     "test:e2e:onboarding": "playwright test onboarding"

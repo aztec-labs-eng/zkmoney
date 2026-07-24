@@ -699,11 +699,14 @@ jobs:
         working-directory: packages/web-wallet
 
       # Full sandbox: anvil(P256) + aztec + vendored-oxide compile + oxide/obsidion/
-      # ClaimFPC deploys + backend services + mock TEE + L2 block ticker. Idempotent
-      # and self-checking; backgrounds the long-running services (they persist to the
-      # e2e step on the same runner).
+      # ClaimFPC deploys + backend services + mock TEE. Idempotent and self-checking;
+      # backgrounds the long-running services (they persist to the e2e step on the
+      # same runner). --no-ticker: the onboarding+paylink specs self-drive any blocks
+      # they need (funding drives its own; everything else mines per-tx), so the
+      # continuous ticker only adds ~72s/block warps that race the chain clock ~9×
+      # wall speed and drift it past UTC midnight, tripping the FPC day-freshness check.
       - name: Bring up sandbox stack
-        run: pnpm sandbox:up
+        run: pnpm sandbox:up --no-ticker
         working-directory: packages/web-wallet
 
       - name: Run e2e (in-browser proving off)

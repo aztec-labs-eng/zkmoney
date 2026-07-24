@@ -12,7 +12,7 @@ the pieces that are oxide-hosted-only.
 
 ## 1. Local stack (sandbox)
 
-Bring-up: **`pnpm sandbox:up` (built 2026-07-20, `scripts/sandbox-up.sh`)** — idempotent, wraps
+Bring-up: **`pnpm sandbox:up` (`scripts/dev-env/sandbox-up.sh`, shared with mobile)** — idempotent, wraps
 `start-servers-sandbox.sh` and adds the pieces the mobile launcher assumes pre-existing: anvil
 with the P256 precompile (`--odyssey` on foundry ≤1.3, `--hardfork osaka` on newer anvils — the
 CI probe vector is asserted), the `@oxide/noir-contracts.js` materialization (contract compile +

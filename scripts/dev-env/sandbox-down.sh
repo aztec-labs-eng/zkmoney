@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Tear down the local sandbox stack brought up by sandbox-up.sh (web) or
+# dev-up.sh (mobile): the service launcher, backend services, oxide relayer,
+# block ticker, aztec local network, anvil, and the socat device forward. Safe
+# to run anytime — every step is a no-op when its target is already gone.
+#
+# Kills LISTENERS only (see kill_port in lib.sh): a plain port kill would also
+# reap a browser tab connected to the aztec node / dev server.
+#
+# Default keeps per-sandbox state — both bring-up paths detect a dead chain under
+# a surviving manifest and redeploy, so a warm down→up is fast. Flags:
+#   --wipe       also drop postgres volumes + all generated per-sandbox state
+#                (oxide manifest, generated .env.sandbox files, relayer sqlite,
+#                resolver data dirs, sdk test PXE stores, logs) for a cold start.
+#   --wipe-app   also uninstall the wallet from the booted iOS simulator, so its
+#                on-device PXE store doesn't reference the torn-down chain.
+set -uo pipefail # no -e: teardown keeps going when a target is already gone
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+# shellcheck source=lib.sh
+. "$HERE/lib.sh"
+
+LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
+AZTEC_LOG="${TMPDIR:-/tmp}/obsidion-aztec-sandbox.log"
+
+WIPE=0
+WIPE_APP=0
+for arg in "$@"; do
+  case "$arg" in
+    --wipe) WIPE=1 ;;
+    --wipe-app) WIPE_APP=1 ;;
+    *) echo "Unknown flag: $arg (use --wipe and/or --wipe-app)" >&2; exit 1 ;;
+  esac
+done
+
+# Launcher first, so nothing respawns while services die under it.
+pkill -f "start-servers-sandbox.sh" 2>/dev/null && say "stopped service launcher" || true
+
+# Pattern-killed processes without a stable listener port.
+pkill -f "oxide-relayer.js"        2>/dev/null && say "stopped oxide relayer" || true
+pkill -f "driveSandboxBlocks.ts"   2>/dev/null && say "stopped L2 block ticker" || true
+pkill -f "start --local-network"   2>/dev/null && say "stopped aztec local network" || true
+pkill -f "bb msgpack run"          2>/dev/null && say "stopped bb workers" || true
+pkill -f "socat TCP-LISTEN:8545"   2>/dev/null && say "stopped socat L1 forward" || true
+
+for port in "${SANDBOX_PORTS[@]}"; do kill_port "$port"; done
+
+pkill -x anvil 2>/dev/null && say "stopped anvil" || true
+# A second sweep for anything slow to release its port after the pattern kills.
+sleep 1
+for port in "${SANDBOX_PORTS[@]}"; do
+  pids=$(listeners_on "$port")
+  [ -n "$pids" ] && echo "$pids" | xargs kill -9 2>/dev/null || true
+done
+pkill -9 -f "bb msgpack run" 2>/dev/null || true
+
+if [ "$WIPE" = "1" ]; then
+  say "removing postgres containers + volumes"
+  (cd "$BACKEND_DIR" && docker compose down -v 2>/dev/null) || true
+  (cd "$BACKEND_DIR/email-registry" && docker compose down -v 2>/dev/null) || true
+  say "removing per-sandbox state"
+  rm -f "$BACKEND_DIR/address-registry/sandbox.json"
+  rm -f "$BACKEND_DIR"/{account-service,oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox
+  rm -f "$BACKEND_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3* 2>/dev/null
+  rm -rf "$BACKEND_DIR/resolver-service/data"/sandbox-resolver* 2>/dev/null
+  # sdk test PXE stores key on the rollup address, which is DETERMINISTIC on
+  # sandbox — a fresh chain reuses the dir and anchors on dead block hashes
+  # ("Block hash not found ... possibly a reorg").
+  rm -rf "$REPO_ROOT/packages/sdk"/pxe-0x*
+  rm -f "$AZTEC_LOG"
+  rm -rf "$LOG_DIR"
+fi
+
+if [ "$WIPE_APP" = "1" ]; then
+  say "uninstalling the app from the booted simulator"
+  xcrun simctl uninstall booted xyz.obsidion.mobile 2>/dev/null || true
+fi
+
+echo ""
+leftover=""
+for port in "${SANDBOX_PORTS[@]}"; do
+  l=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1}')
+  [ -n "$l" ] && leftover="$leftover $port:$l"
+done
+if [ -z "$leftover" ]; then
+  say "sandbox torn down — all ports clear"
+else
+  say "WARNING: still listening:$leftover"
+  exit 1
+fi

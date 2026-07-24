@@ -92,7 +92,7 @@ Re-run the full deploy whenever Anvil/Aztec restarts — each contract's own sta
 Start the local services the mobile app expects, deploying the sandbox oxide stack first if it hasn't been deployed yet:
 
 ```sh
-packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh
+scripts/dev-env/start-servers-sandbox.sh
 ```
 
 The launcher starts:
@@ -107,7 +107,7 @@ The launcher starts:
 This is enough for the full SIPA deposit path: account onboarding, tag registration, deposit-address resolution, and a funded SIPA getting swept to an L2 credit — no enclave required. Pass `--with-enclave` to additionally start the mock TEE/enclave on `5071` and register it on-chain, which is required for withdrawals and any TEE-signed L2 operation (the relayer then runs `deposits,withdrawals` instead of `deposits` alone):
 
 ```sh
-packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh --with-enclave
+scripts/dev-env/start-servers-sandbox.sh --with-enclave
 ```
 
 Pass `--force-deploy` to redeploy the oxide stack even if `address-registry/sandbox.json` already exists (e.g. after restarting Anvil/Aztec from a clean state — a fresh L1 has none of the previously-deployed contracts, so the old manifest is stale and every service will fail to reach them).
@@ -115,7 +115,7 @@ Pass `--force-deploy` to redeploy the oxide stack even if `address-registry/sand
 account-service enforces a per-device signup quota (`OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE`, default `3`) as a Sybil backstop; the count lives in Postgres and so persists across account-service and Anvil restarts. Repeated onboarding from one device — each smoke run claims a fresh tag — exhausts it after three distinct names, and the next signup fails with `429 per-device signup quota exceeded`. Raise it for repeated smoke testing by prefixing the launcher; neither `.env.sandbox` nor `account-service/.env` sets the quota, so the inherited value flows straight through to account-service:
 
 ```sh
-OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE=100000 packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh --with-enclave
+OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE=100000 scripts/dev-env/start-servers-sandbox.sh --with-enclave
 ```
 
 Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build-oxide-resolver-circuit.sh`, idempotent on the vendor sha — the pinned vk + verifier are committed, so it checks their consistency rather than compiling); the first run additionally does a one-time out-of-tree yarn build for `resolver-service` and `oxide-relayer` (see `packages/backend/oxide-relayer/run.sh`'s header comment for why — a pnpm/yarn dual `@aztec/foundation` realm breaks `instanceof` checks at runtime). The mock enclave itself needs no such build: `@oxide/tee-enclave` is already pnpm-buildable (`scripts/build-oxide-tee.mjs`) and `tee-proxy` has zero runtime dependencies, so both run directly via `tsx` in the same realm as the rest of the backend.
