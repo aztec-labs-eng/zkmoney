@@ -70,7 +70,7 @@
     "adminAccount": {
       "address": {
         "testnet": "0x0188aa486dff608c4fa8118fbbd205e3b00a47ee36625d2e896de4237d7fc3cc",
-        "mainnet": "",
+        "mainnet": "0x2ac11c2fcf84ec367865b6cc63f5076a9932304748ecbea53622df45b3412c32",
         "sandbox": ""
       },
       "artifactHash": "0x20a6661f2f007eef9b8e1adcec77a9cb320fe54382d53a8fcfae315019ebaf60"
@@ -86,7 +86,7 @@
     "obsidionFPC": {
       "address": {
         "testnet": "0x0730c0dfef8486302fa309ddc85baf6b597ae662307ba6420ebda080c52360b0",
-        "mainnet": "",
+        "mainnet": "0x0bd4ce7f08a8d4c463f51d3b820bd3e955ce875bffdbd88bfc5137259f66059a",
         "sandbox": ""
       },
       "artifactHash": "0x029e2f38ae5cf1790b439f029a2cd90376e565faed06c8632454300d33950d62"
@@ -94,7 +94,7 @@
     "oidcKeyRegistry": {
       "address": {
         "testnet": "0x009ef20b80316ff817be5cc2806b13af6c8fff9e4f4ccfc573b74abd1b8212af",
-        "mainnet": "",
+        "mainnet": "0x18a39d0c1c2542c55de965ae8dab594493409cafaf9a112a5be007a80b9e8d52",
         "sandbox": ""
       },
       "artifactHash": "0x1b8fa4631c16c1268acefd5c36ebce8b15b3769c130792619f984f30bb3d518e"
