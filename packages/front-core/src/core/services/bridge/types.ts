@@ -12,10 +12,11 @@ import type { QueueStatus } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
 /**
- * Why a withdrawal terminalized in `failed` phase. `failed` is reachable ONLY
- * from a pre-mine local error (validation / WebAuthn / burn throw); a mined
- * burn never terminal-fails. Distinguishes user-driven cancels from a generic
- * pre-mine failure so the activity-row presenter can pick the right copy.
+ * Why a withdrawal terminalized in `failed` phase. `failed` is reachable from a
+ * pre-mine local error (validation / WebAuthn / burn throw) or from a
+ * reorg-dropped burn (`WithdrawalStorage.demote` with `droppedBurn`, which
+ * leaves `cancelReason` unset). Distinguishes user-driven cancels from a
+ * generic failure so the activity-row presenter can pick the right copy.
  *
  * - `before-signing`     — user tapped Cancel before the L2 burn was submitted;
  *                          off-chain prove was aborted via `requestLocalCancel`.
@@ -29,8 +30,8 @@ export type WithdrawalPhase =
   | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
   | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
   | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
-  | "done" // L1 release observed. l1TxHash set best-effort.
-  | "failed" // Terminal — pre-mine local error ONLY.
+  | "done" // L1 release observed. l1TxHash set best-effort. Never demotable.
+  | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
 /**
  * Whether the destination is a wallet the user previously proved control of by
@@ -76,6 +77,15 @@ export interface WithdrawalRecord {
 
   /** L2 block number containing the burn tx. */
   blockNumber?: number
+
+  /** Hash of the L2 block containing the burn tx (reorg anchor, re-writable). */
+  blockHash?: string
+
+  /** Network the record was created on (rollup L1 address). Unset only pre-boot. */
+  networkId?: string
+
+  /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
+  reorgEpoch?: number
 
   /** Destination L1 address (checksummed). */
   recipient: Address

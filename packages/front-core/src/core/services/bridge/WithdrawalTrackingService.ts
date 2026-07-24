@@ -16,12 +16,14 @@
  *     authoritative L1 done-signal — then best-effort resolve the L1 tx hash for
  *     the explorer link.
  *
- * `failed` is reachable ONLY from a pre-mine local error (owned by the hook /
- * `cancelByLocalId`): a mined burn has irreversibly succeeded on L2 and stays
- * finalizable forever, so this service NEVER writes `failed`. A post-mine stall
- * (relayer not running, dry subsidy reserve, gas spike) surfaces as the derived,
- * non-terminal `delayed` presentation (see `isWithdrawalDelayed`) — never a false
- * failure notification.
+ * `failed` is reachable from a pre-mine local error (owned by the hook /
+ * `cancelByLocalId`) or from a reorg-dropped burn (`WithdrawalStorage.demote`
+ * with `droppedBurn`, owned by the reorg layer) — this service itself never
+ * writes `failed`. A post-mine stall (relayer not running, dry subsidy reserve,
+ * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
+ * `isWithdrawalDelayed`) — never a false failure notification. Every phase
+ * patch here carries the record's `reorgEpoch`, so a demote racing a tick
+ * fences the tick's stale write.
  *
  * Layering: `node.getTxReceipt` and `fetchWithdrawalsWithIds` are node RPC (fine
  * in front-core); the L1 CONTRACT read comes only through the injected
@@ -278,6 +280,7 @@ export class WithdrawalTrackingService {
     await this.store.patch(record.l2TxHash, {
       phase: record.phase,
       phaseEnteredAt: this.now(),
+      reorgEpoch: record.reorgEpoch,
     })
   }
 
@@ -337,7 +340,11 @@ export class WithdrawalTrackingService {
         return
       }
       if (!derivedId) return // no withdrawal log yet — defer
-      record = await this.store.patch(l2TxHash, { phase: record.phase, withdrawalId: derivedId })
+      record = await this.store.patch(l2TxHash, {
+        phase: record.phase,
+        withdrawalId: derivedId,
+        reorgEpoch: record.reorgEpoch,
+      })
     }
 
     if (record.phase === "l2_mined" || record.phase === "awaiting_proven") {
@@ -358,12 +365,21 @@ export class WithdrawalTrackingService {
       const l1TxHash = await this.finalizationReader
         .resolveL1TxHash(withdrawalId, record.recipient, this.recipientAmount(record))
         .catch(() => undefined)
-      await this.store.patch(l2TxHash, { phase: "done", l1TxHash, error: undefined })
+      await this.store.patch(l2TxHash, {
+        phase: "done",
+        l1TxHash,
+        error: undefined,
+        reorgEpoch: record.reorgEpoch,
+      })
     }
   }
 
   private async advancePhase(record: WithdrawalRecord, phase: WithdrawalPhase): Promise<void> {
-    await this.store.patch(record.l2TxHash!, { phase, phaseEnteredAt: this.now() })
+    await this.store.patch(record.l2TxHash!, {
+      phase,
+      phaseEnteredAt: this.now(),
+      reorgEpoch: record.reorgEpoch,
+    })
   }
 
   /** Net recipient amount for the release-tx disambiguation (== rawAmount for zero-tip). */

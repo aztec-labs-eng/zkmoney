@@ -1,5 +1,6 @@
 import { QueueStatus } from "@obsidion/sdk"
 import type { OriginalFlowKind } from "@obsidion/proving-progress"
+import type { L2TxTier } from "../core/services/chain/receiptTypes"
 import { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
 
 // TransactionType discriminates the storage shape. This alias is consumed
@@ -47,6 +48,15 @@ export type BaseTransaction = {
    * that pre-date the kind field.
    */
   kind?: OriginalFlowKind
+  /** Network the row was created on (rollup L1 address). Unset only pre-boot. */
+  networkId?: string
+  // Reorg anchors: block inclusion data, re-writable on re-inclusion.
+  blockNumber?: number
+  blockHash?: string
+  /** Internal six-tier status; the binary `status` stays the user-facing truth. */
+  tier?: L2TxTier
+  /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
+  reorgEpoch?: number
 }
 
 // Token-related transaction.

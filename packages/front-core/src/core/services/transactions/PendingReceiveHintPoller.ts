@@ -12,7 +12,9 @@
  *   - getTxReceipt throws              → applyPatch(lastCheckError); stays pending
  *   - receipt.status === 'dropped'     → markDiscarded('dropped')
  *   - receipt.blockNumber === undefined → applyPatch(lastCheckedAt); stays pending
- *   - verifier.verify({ ok: true })     → addIncomingTokenTransaction + markPromoted
+ *   - verifier.verify({ ok: true })     → addIncomingTokenTransaction (anchored
+ *                                          at receipt.blockNumber) + tracker.track
+ *                                          + markPromoted
  *   - verifier.verify({ ok: false })    → retryCount++; if cap exhausted →
  *                                          markDiscarded('claim_invalid')
  *
@@ -26,6 +28,7 @@
  *   - Concurrent `tickNow` calls coalesce via the `tickInFlight` guard.
  */
 
+import { ConfirmationTracker } from "./ConfirmationTracker"
 import { PendingCoordinationLoop } from "../coordination/PendingCoordinationLoop"
 import type { AttemptOutcome } from "../coordination/types"
 import type {
@@ -58,11 +61,18 @@ export interface PendingReceiveHintPollerTransactionStore {
   ): Promise<{ tx: TokenTransaction; inserted: boolean }>
 }
 
+/** Watch-set registration surface; satisfied by `ConfirmationTracker`. */
+export interface PromotionTrackerLike {
+  track(txHash: string, anchor?: { blockNumber?: number; blockHash?: string }): void
+}
+
 export interface PendingReceiveHintPollerOptions {
   store: PendingReceiveHintStore
   node: NodeLike
   verifier: ITokenTransferVerifier
   transactionStore: PendingReceiveHintPollerTransactionStore
+  /** Defaults to the `ConfirmationTracker` singleton. Injectable for tests. */
+  tracker?: PromotionTrackerLike
   /** Optional callback fired after a hint is promoted. */
   onPromoted?: (record: PendingReceiveHintRecord) => void
   /** Default `PENDING_HINT_POLL_INTERVAL_MS`. */
@@ -88,6 +98,7 @@ export class PendingReceiveHintPoller {
   private node: NodeLike
   private verifier: ITokenTransferVerifier
   private transactionStore: PendingReceiveHintPollerTransactionStore
+  private tracker?: PromotionTrackerLike
   private onPromoted?: (record: PendingReceiveHintRecord) => void
   private pollIntervalMs: number
   private scheduler: NonNullable<PendingReceiveHintPollerOptions["scheduler"]>
@@ -109,6 +120,7 @@ export class PendingReceiveHintPoller {
     this.node = options.node
     this.verifier = options.verifier
     this.transactionStore = options.transactionStore
+    this.tracker = options.tracker
     this.onPromoted = options.onPromoted
     this.pollIntervalMs = options.pollIntervalMs ?? PENDING_HINT_POLL_INTERVAL_MS
     this.scheduler = options.scheduler ?? {
@@ -333,6 +345,7 @@ export class PendingReceiveHintPoller {
         timestamp: record.receivedAt,
         memo: record.memo,
         xmtpMessageId: record.xmtpMessageId,
+        blockNumber: receipt.blockNumber,
       })
     } catch (err) {
       await this.hintStore.applyPatch(
@@ -343,6 +356,13 @@ export class PendingReceiveHintPoller {
       )
       return { kind: "retry-check-back" }
     }
+
+    // Promoted rows join the reorg watch set anchored at the promoting receipt's
+    // block (the receipt surface carries no blockHash; the tracker's first
+    // re-check fills it).
+    ;(this.tracker ?? ConfirmationTracker.get()).track(record.txHash, {
+      blockNumber: receipt.blockNumber,
+    })
 
     return { kind: "done" }
   }

@@ -295,4 +295,81 @@ describe("WithdrawalStorage", () => {
       expect(store.list()).toEqual([])
     })
   })
+
+  describe("demote (reorg)", () => {
+    it("awaiting_proven demotes to l2_mined with epoch bump and cleared endTime", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX }))
+
+      const demoted = await store.demote("local-1")
+
+      expect(demoted.phase).toBe("l2_mined")
+      expect(demoted.reorgEpoch).toBe(1)
+      expect(demoted.endTime).toBeUndefined()
+      expect(demoted.l2TxHash).toBe(VALID_TX) // anchor preserved
+    })
+
+    it("finalizing_l1 demotes one step to awaiting_proven", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "finalizing_l1", l2TxHash: VALID_TX }))
+      const demoted = await store.demote("local-1")
+      expect(demoted.phase).toBe("awaiting_proven")
+      expect(demoted.reorgEpoch).toBe(1)
+    })
+
+    it("dropped burn → failed terminally with epoch bump (reorg exception)", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX }))
+
+      const failed = await store.demote("local-1", { droppedBurn: true })
+
+      expect(failed.phase).toBe("failed")
+      expect(failed.reorgEpoch).toBe(1)
+      expect(failed.endTime).toBeDefined()
+      expect(failed.error).toMatch(/reorg/i)
+      expect(failed.cancelReason).toBeUndefined()
+    })
+
+    it("done refuses demote", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "done", l2TxHash: VALID_TX, endTime: 999 }))
+      const unchanged = await store.demote("local-1")
+      expect(unchanged.phase).toBe("done")
+      expect(unchanged.reorgEpoch).toBeUndefined()
+      expect(unchanged.endTime).toBe(999)
+    })
+
+    it("pre-mine and failed records refuse demote", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ localId: "sub", phase: "submitting" }))
+      await store.create(makeRecord({ localId: "fail", phase: "failed" }))
+      expect((await store.demote("sub")).phase).toBe("submitting")
+      expect((await store.demote("fail")).phase).toBe("failed")
+    })
+
+    it("stale forward patch (no epoch) after demote is a no-op; matching epoch re-advances", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX }))
+      await store.demote("local-1") // → l2_mined, epoch 1
+
+      const blocked = await store.patch("local-1", { phase: "finalizing_l1" })
+      expect(blocked.phase).toBe("l2_mined")
+
+      const advanced = await store.patch("local-1", { phase: "finalizing_l1", reorgEpoch: 1 })
+      expect(advanced.phase).toBe("finalizing_l1")
+      expect(advanced.reorgEpoch).toBe(1)
+    })
+
+    it("cancelByLocalId still cancels after a demote (threads the current epoch)", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX }))
+      await store.demote("local-1") // → l2_mined, epoch 1
+
+      const cancelled = await store.cancelByLocalId("local-1", "via-on-chain-race")
+
+      expect(cancelled.phase).toBe("failed")
+      expect(cancelled.cancelReason).toBe("via-on-chain-race")
+      expect(cancelled.reorgEpoch).toBe(1)
+    })
+  })
 })

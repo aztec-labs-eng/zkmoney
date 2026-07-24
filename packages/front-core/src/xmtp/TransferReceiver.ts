@@ -63,6 +63,7 @@ import type {
   TransferEventClaimsEnvelope,
 } from "./receiverTypes.js"
 import type { NodeLike } from "../core/services/transactions/nodeLike.js"
+import { ConfirmationTracker } from "../core/services/transactions/ConfirmationTracker.js"
 import type { TokenInTxService } from "../types/tokens.js"
 
 /** Mirror of the codec-side cap so the receiver's gate matches the wire format. */
@@ -305,6 +306,14 @@ export class TransferReceiver {
 
     if (!inserted) {
       return { status: "duplicate", txHash: event.txHash }
+    }
+
+    // 13. Enter the confirmation watch set (anchor filled on first re-check).
+    //     Tracker problems must never fail an accepted receive.
+    try {
+      ConfirmationTracker.get().track(event.txHash)
+    } catch (cause) {
+      this.logger.warn("[TransferReceiver] confirmation tracking failed", { cause: describeCause(cause) })
     }
     return { status: "accepted", txHash: event.txHash, transaction: tx }
   }

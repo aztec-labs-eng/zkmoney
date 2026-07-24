@@ -63,6 +63,8 @@ export interface TxRaceRecord {
   readonly terminalState?: TxRaceTerminalState
   readonly errorReason?: TxRaceErrorReason
   readonly terminalAt?: number
+  /** Incremented on each reorg reopen; stale forward writes carry an older epoch. */
+  readonly reorgEpoch?: number
 }
 
 type UpdatedListener = (record: TxRaceRecord) => void
@@ -147,7 +149,8 @@ export class TxRaceStorage {
   /**
    * Patch an existing record. Throws if no record exists for the given hash —
    * callers (TxLifecycleService) only patch in code paths that just observed
-   * the record.
+   * the record. Reorg-epoch guard: once reopened (`reorgEpoch > 0`), a patch
+   * not carrying the matching epoch is stale and no-ops.
    */
   async patch(
     originalTxHash: string,
@@ -159,7 +162,38 @@ export class TxRaceStorage {
     if (!existing) {
       throw new Error(`TxRaceStorage.patch: no record for ${originalTxHash}`)
     }
+    const epoch = existing.reorgEpoch ?? 0
+    if (epoch > 0 && (fields.reorgEpoch ?? 0) !== epoch) return existing
     const next: TxRaceRecord = { ...existing, ...fields }
+    return this.store.setRecord(key, next)
+  }
+
+  /**
+   * Reorg reopen: a `mined-as-*` terminal returns to the watched `racing`
+   * state with cleared terminal fields and a bumped `reorgEpoch` — the mined
+   * leg's inclusion was reorged, so the receipt-by-txHash rule re-resolves the
+   * race. Other terminals and non-terminal records are returned unchanged;
+   * unknown hashes return null.
+   */
+  async reopen(originalTxHash: string): Promise<TxRaceRecord | null> {
+    await this.store.load()
+    const key = originalTxHash.toLowerCase()
+    const existing = this.store.getByKey(key)
+    if (!existing) return null
+    if (
+      existing.terminalState !== "mined-as-original" &&
+      existing.terminalState !== "mined-as-replacement"
+    ) {
+      return existing
+    }
+    const next: TxRaceRecord = {
+      ...existing,
+      status: "racing",
+      terminalState: undefined,
+      errorReason: undefined,
+      terminalAt: undefined,
+      reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
+    }
     return this.store.setRecord(key, next)
   }
 

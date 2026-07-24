@@ -29,6 +29,7 @@ interface Harness {
   sched: FakeScheduler
   addedTxs: NewIncomingTokenTx[]
   promoted: string[]
+  tracked: Array<{ txHash: string; anchor?: { blockNumber?: number; blockHash?: string } }>
   verifierInputs: Array<{ claims: TransferEventClaimsEnvelope }>
   setReceipt: (r: TxReceiptLike | Error) => void
   setVerifier: (
@@ -131,11 +132,18 @@ function makeHarness(overrides: {
     for (const listener of hintAddedListeners) listener()
   }
 
+  const tracked: Harness["tracked"] = []
+
   const poller = new PendingReceiveHintPoller({
     store,
     node,
     verifier,
     transactionStore,
+    tracker: {
+      track: (txHash, anchor) => {
+        tracked.push({ txHash, anchor })
+      },
+    },
     onPromoted: (record) => {
       promoted.push(record.txHash)
     },
@@ -153,6 +161,7 @@ function makeHarness(overrides: {
     sched,
     addedTxs,
     promoted,
+    tracked,
     verifierInputs,
     setReceipt: (r) => {
       currentReceipt = r
@@ -339,6 +348,46 @@ describe("PendingReceiveHintPoller per-tick algorithm", () => {
     expect(stored?.lastCheckedAt).toBeDefined()
     expect(stored?.retryCount).toBe(0)
     expect(verifierCalls).toBe(0)
+    h.poller.stop()
+  })
+
+  // Promoted incoming rows enter the confirmation watch set with a block anchor.
+  it("promotion stamps the receipt blockNumber on the row and registers the tx with the tracker", async () => {
+    const h = makeHarness({ receipt: makeReceipt({ status: "checkpointed", blockNumber: 99 }) })
+    h.setVerifier({ kind: "ok", from: "0xsenderL2" })
+    await seedPending(h.store)
+
+    await h.poller.start({ accountAddress: ACCT, networkId: NET })
+
+    expect(h.addedTxs).toHaveLength(1)
+    expect(h.addedTxs[0].blockNumber).toBe(99)
+    expect(h.tracked).toEqual([{ txHash: TX, anchor: { blockNumber: 99 } }])
+    h.poller.stop()
+  })
+
+  it("never-promoted hint (dropped) → no row, no tracker registration", async () => {
+    const h = makeHarness({ receipt: makeReceipt({ status: "dropped" }) })
+    h.setVerifier({ kind: "ok", from: "0xsenderL2" })
+    await seedPending(h.store)
+
+    await h.poller.start({ accountAddress: ACCT, networkId: NET })
+
+    expect(h.store.getRecord(TX, ACCT, NET)?.status).toBe("discarded")
+    expect(h.addedTxs).toHaveLength(0)
+    expect(h.tracked).toHaveLength(0)
+    h.poller.stop()
+  })
+
+  // Promotion is gated on a mined receipt (blockNumber defined), so an
+  // undefined-anchor promotion is unreachable; assert the gate does no tracking.
+  it("receipt without blockNumber → stays pending, no tracker registration", async () => {
+    const h = makeHarness({ receipt: makeReceipt({ status: "pending" }) })
+    await seedPending(h.store)
+
+    await h.poller.start({ accountAddress: ACCT, networkId: NET })
+
+    expect(h.store.getRecord(TX, ACCT, NET)?.status).toBe("pending")
+    expect(h.tracked).toHaveLength(0)
     h.poller.stop()
   })
 

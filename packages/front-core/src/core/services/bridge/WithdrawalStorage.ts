@@ -22,6 +22,7 @@ import {
   type WithdrawalRecord,
 } from "./types"
 import { RecordStorage } from "./RecordStorage"
+import { getActiveNetworkId } from "../../activeNetworkId"
 
 const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
   "before-signing": "Cancelled before signing",
@@ -133,7 +134,10 @@ export class WithdrawalStorage {
    */
   async create(record: WithdrawalRecord): Promise<WithdrawalRecord> {
     await this.load()
-    const stamped = this.stampTerminal(record)
+    const stamped = this.stampTerminal({
+      ...record,
+      networkId: record.networkId ?? getActiveNetworkId(),
+    })
     const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
     this.indexAddIfPresent(stored)
     return stored
@@ -141,7 +145,9 @@ export class WithdrawalStorage {
 
   /**
    * Patch an existing record by stable `localId` or secondary `l2TxHash`.
-   * Unknown key throws.
+   * Unknown key throws. Reorg-epoch guard: once a record has been demoted
+   * (`reorgEpoch > 0`), a patch not carrying the matching `reorgEpoch` is a
+   * stale forward write and no-ops (returns the record unchanged).
    */
   async patch(
     currentKey: string,
@@ -152,6 +158,8 @@ export class WithdrawalStorage {
     if (!existing) {
       throw new Error(`WithdrawalStorage.patch: no record for key ${currentKey}`)
     }
+    const epoch = existing.reorgEpoch ?? 0
+    if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return existing
     const next: WithdrawalRecord = { ...existing, ...patch, localId: existing.localId }
     const stamped = this.stampTerminal(next)
     const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
@@ -220,11 +228,59 @@ export class WithdrawalStorage {
     if (existing.phase === "failed" && existing.cancelReason !== undefined) {
       return existing
     }
+    // Thread the current epoch so a cancel on a demoted record isn't fenced as stale.
     return this.patch(localId, {
       phase: "failed",
       cancelReason,
       error: CANCEL_REASON_ERROR_MESSAGES[cancelReason],
+      reorgEpoch: existing.reorgEpoch,
     })
+  }
+
+  /**
+   * Reorg demote. Re-enters the prior phase (`finalizing_l1 → awaiting_proven`,
+   * `awaiting_proven → l2_mined`; `l2_mined` stays put — it is the earliest
+   * post-mine phase and the receipt poll re-verifies it), clears `endTime`, and
+   * bumps `reorgEpoch` so stale forward patches are fenced. `droppedBurn: true`
+   * is the reorg exception to never-fails-post-mine: the burn dropped, the
+   * record lands `failed` terminally. Refuses `done` (L1-derived terminal),
+   * `failed`, and pre-mine `submitting` — returns the record unchanged.
+   */
+  async demote(
+    keyOrHash: string,
+    opts: { droppedBurn?: boolean } = {},
+  ): Promise<WithdrawalRecord> {
+    await this.load()
+    const existing = this.get(keyOrHash)
+    if (!existing) {
+      throw new Error(`WithdrawalStorage.demote: no record for key ${keyOrHash}`)
+    }
+    if (
+      existing.phase === "done" ||
+      existing.phase === "failed" ||
+      existing.phase === "submitting"
+    ) {
+      return existing
+    }
+    const reorgEpoch = (existing.reorgEpoch ?? 0) + 1
+    const next: WithdrawalRecord = opts.droppedBurn
+      ? {
+          ...existing,
+          phase: "failed",
+          reorgEpoch,
+          endTime: Date.now(),
+          error: "Withdrawal transaction dropped in a reorg",
+        }
+      : {
+          ...existing,
+          phase: existing.phase === "finalizing_l1" ? "awaiting_proven" : "l2_mined",
+          reorgEpoch,
+          endTime: undefined,
+          phaseEnteredAt: Date.now(),
+        }
+    const stored = await this.store.setRecord(keyForRecord(next), next)
+    this.indexReplace(existing.l2TxHash, stored)
+    return stored
   }
 
   async remove(currentKey: string): Promise<void> {
