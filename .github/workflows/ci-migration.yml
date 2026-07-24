@@ -22,6 +22,11 @@ concurrency:
 env:
   AZTEC_NO_AUTO_UPDATE: "1"
   USE_LOCAL_ARTIFACT: "true"
+  # The v4-pinned source the snapshot factory reproduces (aztec 4.3.0, oxide a129466).
+  # Pinned by SHA — the `alpha` branch this line descends from was renamed upstream, so
+  # no branch name is reliable. Bump deliberately when a re-snapshot is intended; the
+  # snapshot cache key derives from it, so a bump re-cuts.
+  V4_SOURCE_COMMIT: 7829b9e9e7596590d0c6cda5028c773da0f5a9e9
 
 jobs:
   migration:
@@ -39,25 +44,22 @@ jobs:
           df -h /
 
       - uses: actions/checkout@v4
-        with:
-          # The v4 snapshot factory and the frozen-helper vendoring need a
-          # checkout-able alpha branch.
-          fetch-depth: 0
 
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: |
           git config --global "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf" "https://github.com/aztec-labs-eng/"
+          git fetch --depth=1 --no-recurse-submodules origin "$V4_SOURCE_COMMIT"
           git submodule update --init --recursive vendor/oxide
           # snapshot-v4.sh initializes the v4 worktree's submodule from THIS clone's
-          # object DB, so the alpha-pinned oxide commit must be present locally.
-          git -C vendor/oxide fetch origin "$(git rev-parse origin/alpha:vendor/oxide)"
+          # object DB, so the v4-pinned oxide commit must be present locally.
+          git -C vendor/oxide fetch origin "$(git rev-parse "$V4_SOURCE_COMMIT:vendor/oxide")"
 
       - name: Create the v4 worktree
         # run-migration-tests.sh vendors the frozen v4 test helpers from here even when
-        # the snapshot cache hits, so it exists unconditionally (detached at origin/alpha).
-        run: git worktree add ../obsidion-wallet-migration-v4 origin/alpha
+        # the snapshot cache hits, so it exists unconditionally (detached).
+        run: git worktree add ../obsidion-wallet-migration-v4 "$V4_SOURCE_COMMIT"
 
       - name: Compute versions and cache keys
         run: |
@@ -65,7 +67,6 @@ jobs:
           {
             echo "AZTEC_VERSION=$(aztec_ver packages/sdk/package.json)"
             echo "AZTEC_VERSION_V4=$(aztec_ver ../obsidion-wallet-migration-v4/packages/sdk/package.json)"
-            echo "ALPHA_SHA=$(git rev-parse origin/alpha)"
             echo "OXIDE_SHA=$(git rev-parse HEAD:vendor/oxide)"
           } >> "$GITHUB_ENV"
 
@@ -165,7 +166,7 @@ jobs:
           # Exact key only — a stale snapshot would run silently at wrong pins. On a
           # miss run-migration-tests.sh re-cuts it (SNAPSHOT.json absent).
           key:
-            v4-snapshot-${{ env.ALPHA_SHA }}-${{ hashFiles('scripts/snapshot-v4.sh',
+            v4-snapshot-${{ env.V4_SOURCE_COMMIT }}-${{ hashFiles('scripts/snapshot-v4.sh',
             'scripts/v4-sandbox-e2e.patch', 'patches/@aztec__pxe@4.3.0.patch') }}
 
       - name: Restore oxide-relayer runtime
