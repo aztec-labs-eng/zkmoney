@@ -231,6 +231,7 @@ jobs:
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
               submodule update --init --recursive vendor/oxide
+          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -284,7 +285,41 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build SDK
+      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
+      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
+      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
+      # build/gen_abis each check their own output before running), so restoring its
+      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
+      # that builds this chain (this job's 4 shards, fees, front-core, ci-reorg-e2e.yml)
+      # so whichever runs first on a commit warms it for the rest.
+      - name: Cache sdk chain build output
+        id: cache-sdk-build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/core/dist
+            packages/contracts/dist
+            packages/proving-progress/dist
+            packages/sdk/dist
+            vendor/oxide/l1-contracts/node_modules
+            vendor/oxide/l1-contracts/out
+            vendor/oxide/l1-contracts/lib/nitro-validator/out
+            vendor/oxide/yarn-project/l1-contracts/src/abis
+            vendor/oxide/yarn-project/oxide-lib/dest
+            vendor/oxide/yarn-project/resolver-lib/dest
+            vendor/oxide/yarn-project/tee-enclave/dest
+            vendor/oxide/yarn-project/l1-contracts/dest
+            vendor/oxide/yarn-project/refund-proof/dest
+            vendor/oxide/yarn-project/oxide-client/dest
+          key:
+            sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
+            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/package.json', 'packages/proving-progress/src/**',
+            'packages/proving-progress/package.json', 'packages/sdk/src/**',
+            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
+      - name: Build SDK (cache miss only)
+        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
       - name: Initialize email-registry schema
@@ -376,6 +411,7 @@ jobs:
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
               submodule update --init --recursive vendor/oxide
+          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -429,7 +465,41 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build SDK
+      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
+      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
+      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
+      # build/gen_abis each check their own output before running), so restoring its
+      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
+      # that builds this chain (sdk-tests, this job, front-core, ci-reorg-e2e.yml) so
+      # whichever runs first on a commit warms it for the rest.
+      - name: Cache sdk chain build output
+        id: cache-sdk-build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/core/dist
+            packages/contracts/dist
+            packages/proving-progress/dist
+            packages/sdk/dist
+            vendor/oxide/l1-contracts/node_modules
+            vendor/oxide/l1-contracts/out
+            vendor/oxide/l1-contracts/lib/nitro-validator/out
+            vendor/oxide/yarn-project/l1-contracts/src/abis
+            vendor/oxide/yarn-project/oxide-lib/dest
+            vendor/oxide/yarn-project/resolver-lib/dest
+            vendor/oxide/yarn-project/tee-enclave/dest
+            vendor/oxide/yarn-project/l1-contracts/dest
+            vendor/oxide/yarn-project/refund-proof/dest
+            vendor/oxide/yarn-project/oxide-client/dest
+          key:
+            sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
+            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/package.json', 'packages/proving-progress/src/**',
+            'packages/proving-progress/package.json', 'packages/sdk/src/**',
+            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
+      - name: Build SDK (cache miss only)
+        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
       - name: Wait for sandbox readiness
@@ -475,6 +545,7 @@ jobs:
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
               submodule update --init --recursive vendor/oxide
+          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -521,8 +592,45 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
+      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
+      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
+      # build/gen_abis each check their own output before running), so restoring its
+      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
+      # that builds this chain (sdk-tests, fees, this job, ci-reorg-e2e.yml) so whichever
+      # runs first on a commit warms it for the rest.
+      - name: Cache sdk chain build output
+        id: cache-sdk-build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/core/dist
+            packages/contracts/dist
+            packages/proving-progress/dist
+            packages/sdk/dist
+            vendor/oxide/l1-contracts/node_modules
+            vendor/oxide/l1-contracts/out
+            vendor/oxide/l1-contracts/lib/nitro-validator/out
+            vendor/oxide/yarn-project/l1-contracts/src/abis
+            vendor/oxide/yarn-project/oxide-lib/dest
+            vendor/oxide/yarn-project/resolver-lib/dest
+            vendor/oxide/yarn-project/tee-enclave/dest
+            vendor/oxide/yarn-project/l1-contracts/dest
+            vendor/oxide/yarn-project/refund-proof/dest
+            vendor/oxide/yarn-project/oxide-client/dest
+          key:
+            sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
+            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/package.json', 'packages/proving-progress/src/**',
+            'packages/proving-progress/package.json', 'packages/sdk/src/**',
+            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
+      - name: Build SDK (cache miss only)
+        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
+        run: cd packages/front-core && pnpm build:sdk
+
       - name: Run front-core tests
-        run: cd packages/front-core && pnpm test
+        run: cd packages/front-core && pnpm test:skip-build-sdk
 
   web-wallet:
     name: Web Wallet
