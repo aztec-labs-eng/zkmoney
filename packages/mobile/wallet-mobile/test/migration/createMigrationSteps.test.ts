@@ -279,6 +279,34 @@ describe("createMigrationSteps", () => {
     if (out.kind === "broadcast-many") expect(out.entries).toHaveLength(4)
   })
 
+  it("a failing batched broadcast rejects with no entries (all proofs built, send failed)", async () => {
+    const units = ["u1", "u2"]
+    const nextExitPayload = vi.fn(async (req?: { skipUnitKeys?: string[] }) => {
+      const next = units.find((u) => !req?.skipUnitKeys?.includes(u))
+      return next ? { ...PAYLOAD, unitKey: next } : null
+    })
+    const broadcastOperations = vi.fn(async () => {
+      throw new Error("batched send reverted")
+    })
+    const s = steps({ broadcastOperations, prover: mockProver({ nextExitPayload }) })
+    await expect(s.submitWithdrawal(rec())).rejects.toThrow(/batched send reverted/)
+    expect(broadcastOperations).toHaveBeenCalledTimes(1)
+    expect(broadcastOperations.mock.calls[0]?.[0]).toHaveLength(2)
+  })
+
+  it("a prover that ignores the skip gate truncates the batch loudly, not silently", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    // Always offers u1 regardless of the skip set — the contract violation shape.
+    const nextExitPayload = vi.fn(async () => ({ ...PAYLOAD, unitKey: "u1" }))
+    const broadcastOperations = vi.fn(defaultBroadcast)
+    const s = steps({ broadcastOperations, prover: mockProver({ nextExitPayload }) })
+    const out = await s.submitWithdrawal(rec())
+    expect(out.kind).toBe("broadcast-many")
+    if (out.kind === "broadcast-many") expect(out.entries.map((e) => e.unitKey)).toEqual(["u1"])
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/re-offered gated unit u1/))
+    warn.mockRestore()
+  })
+
   it("a mid-fill proof failure broadcasts what proved and carries the failure (partial batch)", async () => {
     const units = ["u1", "u2"]
     let calls = 0

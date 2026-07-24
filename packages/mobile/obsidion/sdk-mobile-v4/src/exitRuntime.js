@@ -973,9 +973,9 @@ export async function createV4ExitRuntime(args) {
 
     // The next L1-operation payload for a not-yet-landed batch, or null when none remain.
     //
-    // One payload per call, because the caller broadcasts one operation per invocation —
-    // eagerly proving every batch would burn v4 TEE work and single-use SIPA resolutions on
-    // payloads that are then discarded.
+    // One payload per call: the caller fills its per-transaction batch by calling repeatedly
+    // with an accumulating skip set, so proving stays lazy — eagerly proving every batch would
+    // burn v4 TEE work and single-use SIPA resolutions on payloads that are then discarded.
     //
     // Batch sequencing is the CALLER's job, not this seam's: broadcast state is v5-side record
     // data this realm cannot see, and an in-flight batch's notes are still unspent, so a naive

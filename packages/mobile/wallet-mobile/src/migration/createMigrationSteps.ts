@@ -405,6 +405,9 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
           try {
             for (const entry of stale) {
               if (payloads.length >= MAX_EXIT_CALLS_PER_TX) return
+              // One batch never carries two slices of a unit (round index only advances on
+              // landing), so a unit already selected — or still awaiting execution — is skipped.
+              if (skipUnitKeys.has(entry.unitKey)) continue
               // A deferred relayer can execute after the entry was marked stale. Recheck the
               // exact persisted batch before rebuilding. If it landed, fresh selection still
               // gets its real retry attempt before aggregate reconciliation.
@@ -418,9 +421,15 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
             while (payloads.length < MAX_EXIT_CALLS_PER_TX) {
               const payload = await prover.nextExitPayload({ skipUnitKeys: [...skipUnitKeys] })
               if (!payload) return
-              // A prover that ignores the skip gate would hand the same slice back; one batch
-              // must never carry two slices of a unit (round index only advances on landing).
-              if (skipUnitKeys.has(payload.unitKey)) return
+              if (skipUnitKeys.has(payload.unitKey)) {
+                // A prover that ignores the skip gate would hand back a slice already in the
+                // batch. Stop filling with what is built — progress still lands — but say so:
+                // a silent truncation would hide the prover regression indefinitely.
+                console.warn(
+                  `[MigrationExit] prover re-offered gated unit ${payload.unitKey} — truncating batch`,
+                )
+                return
+              }
               payloads.push(payload)
               skipUnitKeys.add(payload.unitKey)
             }

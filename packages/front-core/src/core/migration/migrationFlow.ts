@@ -211,8 +211,8 @@ export interface MigrationLandedResult
  * L1 asset) is sourced inside these steps from chain / host-held state — never
  * passed in via the persisted record. The steps wrap MigrationService:
  * `buildExit` = enumerate + ensurePortalFrozen + exitFrozenGeneration;
- * `submitWithdrawal` = build + broadcast one L1 operation; `reclaim` = reclaimDeposit; the
- * `*Landed` reconcilers read chain state for the resume path.
+ * `submitWithdrawal` = build + broadcast one batched L1-operation transaction; `reclaim` =
+ * reclaimDeposit; the `*Landed` reconcilers read chain state for the resume path.
  */
 export interface MigrationSteps {
   /** Build the escape-door proof; returns the aggregate plus any residual/attempt state. Read-only vs L1. */
@@ -391,7 +391,8 @@ export async function advanceMigration(
             if (result.failure) throw result.failure.error
           }
 
-          // Reconcile after every attempt, including a successful sibling broadcast: this is the
+          // Reconcile after every non-failing attempt (a partial-batch failure throws above and
+          // reconciles on the retry pass instead), including a successful broadcast: this is the
           // transient terminalization point, and the operation entry is already durable if one
           // went live. A fully-landed resume reaches reclaim without publishing because the submit
           // seam returns none after its per-unit spentness checks.
