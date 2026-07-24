@@ -8,7 +8,7 @@ name: CI — Mobile UI Screenshots
 # combined with `paths`).
 on:
   push:
-    branches: [main]
+    branches: [main, alpha, next]
     paths:
       - "packages/mobile/wallet-mobile/modules/native-ui/**"
       - ".github/workflows/ci-mobile-screenshots.yml"
