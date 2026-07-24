@@ -20,6 +20,14 @@ import type { V4StackDeps } from "@obsidion/front-core"
 const WIRE_PROTOCOL_VERSION = 4
 
 /**
+ * Broadcast calls per v5 exit transaction: the account entrypoint's 5-slot AppPayload minus the
+ * sponsor-FPC fee call the wallet merges into slot 0. The test-account fee path uses no app call
+ * (5 slots free), but sizing to 4 covers both. Lives here rather than in the broadcast module so
+ * the batch-filling step can import it without pulling the generation artifact loader.
+ */
+export const MAX_EXIT_CALLS_PER_TX = 4
+
+/**
  * One exit unit's outcome, as reported across the seam (strings/booleans only).
  * `key` is "account" for the account unit, the paylink row's create txHash for escrows,
  * `sipaAddress:leafIndex` for deposit units.
@@ -102,10 +110,12 @@ export interface MobileV4Prover {
    * The next L1-operation payload for a not-yet-landed batch, or null when none remain — the
    * caller's signal that everything for this round has been broadcast.
    *
-   * One per call: the caller broadcasts one operation per invocation, so proving every batch
-   * would waste v4 TEE work and single-use SIPA resolutions on payloads it then discards. The
-   * recipient is resolved fresh per payload rather than reused from boot, since a resolved SIPA
-   * address is single-use; each operation therefore binds its own freshly-gated address.
+   * One payload per call: the caller fills its per-tx batch by invoking this repeatedly with an
+   * accumulating skip set, so proving stays lazy — only payloads that will be broadcast this
+   * round are built, and no v4 TEE work or single-use SIPA resolution is spent on a payload
+   * that gets discarded. The recipient is resolved fresh per payload rather than reused from
+   * boot, since a resolved SIPA address is single-use; each operation therefore binds its own
+   * freshly-gated address.
    */
   nextExitPayload(request?: MobileV4PayloadRequest): Promise<MobileV4ExitPayload | null>
   /**

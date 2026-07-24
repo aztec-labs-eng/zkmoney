@@ -4,9 +4,9 @@
  * units) → buildExitProof and hands the `ExitBundleResult` DTO to an `onProof`
  * observability sink. `withdrawalLanded`/`submitWithdrawal` are the live legs: the
  * landed-check reconciles per-unit from candidate-nullifier spentness (survives
- * landing), and the submit encodes one batch as an L1 operation and broadcasts it on
- * the canonical rollup for a relayer to execute (recipient = the run's SIPA address,
- * bound in the proofs). The warm
+ * landing), and the submit fills up to MAX_EXIT_CALLS_PER_TX distinct-unit payloads and
+ * broadcasts them as one transaction on the canonical rollup for a relayer to execute
+ * (recipient = the run's SIPA address, bound in the proofs). The warm
  * proof cache lives INSIDE the v4 runtime, not here — a cold boot at
  * `withdrawing` re-proves through the runtime. Escrow rows whose refund landed flip
  * to migrated via `markMigrated` (monotonic, re-asserted on every pass — a kill
@@ -34,6 +34,7 @@ import {
 import type { ExitBundleRequest, ExitBundleResult } from "@obsidion/core/types"
 import {
   makeMobileV4StackDeps,
+  MAX_EXIT_CALLS_PER_TX,
   type MobileV4ExitPayload,
   type MobileV4Prover,
   type MobileV4UnitOutcome,
@@ -52,10 +53,10 @@ export interface CreateMigrationStepsArgs {
   /** Observability sink for the built proof DTO (progress UI/logging). Not the submit cache. */
   onProof?: (result: ExitBundleResult) => void
   /**
-   * Publish one payload as a v5 L2 transaction. Injected so this module stays free of the
-   * canonical wallet/PXE surface, which the wiring site owns.
+   * Publish up to MAX_EXIT_CALLS_PER_TX payloads as ONE v5 L2 transaction. Injected so this
+   * module stays free of the canonical wallet/PXE surface, which the wiring site owns.
    */
-  broadcastOperation: (payload: MobileV4ExitPayload) => Promise<BroadcastedOperation>
+  broadcastOperations: (payloads: MobileV4ExitPayload[]) => Promise<BroadcastedOperation[]>
   /** The canonical L2 account this run is pinned to. */
   canonicalAccount: () => Promise<string>
   /**
@@ -212,7 +213,7 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     prover,
     buildRequest,
     onProof,
-    broadcastOperation,
+    broadcastOperations,
     canonicalAccount,
     finalizedL2Block,
     beforeExit,
@@ -245,10 +246,14 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
 
   // Escrow errors reach the record's user-visible `error` — humanize them once here.
   // A MigrationStepError passes through intact: its recordPatch must reach advanceMigration.
-  async function rethrowHumanized(err: unknown): Promise<never> {
-    if (err instanceof MigrationStepError) throw err
+  async function humanizedError(err: unknown): Promise<Error> {
+    if (err instanceof MigrationStepError) return err
     const message = err instanceof Error ? err.message : String(err)
-    throw new Error(await humanizeEscrowError(message, describePaylink))
+    return new Error(await humanizeEscrowError(message, describePaylink))
+  }
+
+  async function rethrowHumanized(err: unknown): Promise<never> {
+    throw await humanizedError(err)
   }
 
   // R15: flip exited-and-landed escrow rows to migrated. Monotonic and best-effort per
@@ -377,51 +382,75 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
     },
 
     /**
-     * Build one payload and broadcast it. `withdrawing` spans BOTH toolchain windows: the
-     * payload is built with the v4 fork bound, the lease is released, and the broadcast is an
-     * ordinary v5 transaction. A reader who sees this step only half-wrapped in
-     * `withFrozenToolchain` is looking at the design, not a bug — re-wrapping the whole thing
-     * would prove the v5 broadcast on the v4 fork.
+     * Fill up to MAX_EXIT_CALLS_PER_TX payloads and broadcast them as ONE v5 transaction.
+     * `withdrawing` spans BOTH toolchain windows: every payload is built with the v4 fork bound
+     * under one lease, the lease is released, and the broadcast is an ordinary v5 transaction. A
+     * reader who sees this step only half-wrapped in `withFrozenToolchain` is looking at the
+     * design, not a bug — re-wrapping the whole thing would prove the v5 broadcast on the v4 fork.
      */
     async submitWithdrawal(record: MigrationRecord): Promise<SubmitWithdrawalResult> {
       // A stale entry is rebuilt from its PERSISTED nullifier set, never re-selected. Fresh
       // selection takes the next unspent slice, and after a restart candidate ordering can differ
       // — so it could hand back a different slice under the original batch's key, leaving the
-      // record tracking one operation while two are live. An unspent stale is drained first; a
-      // late-executed stale falls through to fresh work.
+      // record tracking one operation while two are live. Unspent stales are drained first; a
+      // late-executed stale falls through to fresh work. Each selected unit joins the skip set:
+      // a unit's round index derives from on-chain spent count, which only advances after
+      // landing, so re-selecting it in the same batch would hand back the same slice.
       const stale = staleEntries(record)
-      let payload
+      const payloads: MobileV4ExitPayload[] = []
+      let failure: { error: unknown } | undefined
       try {
-        payload = await withFrozenToolchain(async () => {
-          for (const entry of stale) {
-            // A deferred relayer can execute after the entry was marked stale. Recheck the exact
-            // persisted batch before rebuilding. If it landed, continue fresh selection so a
-            // sibling transient still gets its real retry attempt before aggregate reconciliation.
-            if (!(await prover.nullifiersSpent(entry.nullifiers))) {
-              return prover.nextExitPayload({ rebuild: entry })
+        await withFrozenToolchain(async () => {
+          const skipUnitKeys = new Set(unitsAwaitingExecution(record))
+          try {
+            for (const entry of stale) {
+              if (payloads.length >= MAX_EXIT_CALLS_PER_TX) return
+              // A deferred relayer can execute after the entry was marked stale. Recheck the
+              // exact persisted batch before rebuilding. If it landed, fresh selection still
+              // gets its real retry attempt before aggregate reconciliation.
+              if (await prover.nullifiersSpent(entry.nullifiers)) continue
+              const rebuilt = await prover.nextExitPayload({ rebuild: entry })
+              if (rebuilt) {
+                payloads.push(rebuilt)
+                skipUnitKeys.add(rebuilt.unitKey)
+              }
             }
+            while (payloads.length < MAX_EXIT_CALLS_PER_TX) {
+              const payload = await prover.nextExitPayload({ skipUnitKeys: [...skipUnitKeys] })
+              if (!payload) return
+              // A prover that ignores the skip gate would hand the same slice back; one batch
+              // must never carry two slices of a unit (round index only advances on landing).
+              if (skipUnitKeys.has(payload.unitKey)) return
+              payloads.push(payload)
+              skipUnitKeys.add(payload.unitKey)
+            }
+          } catch (err) {
+            // Partial-batch policy: stop filling on the first proof failure and keep what
+            // proved — failures are usually common-cause, so continuing buys little. The
+            // failure surfaces only AFTER the proven siblings' entries are durable (the driver
+            // persists them before rethrowing). With nothing built there is nothing to protect.
+            if (payloads.length === 0) throw err
+            failure = { error: await humanizedError(err) }
           }
-          // Units with a live operation yield nothing: their notes are still unspent, so a fresh
-          // selection would re-pick the batch already in flight.
-          return prover.nextExitPayload({ skipUnitKeys: unitsAwaitingExecution(record) })
         })
       } catch (err) {
         return rethrowHumanized(err)
       }
-      if (!payload) return { kind: "none-remaining" }
+      if (payloads.length === 0) return { kind: "none-remaining" }
 
-      let broadcast
+      let broadcasts
       try {
-        logger.log(`[MigrationExit] broadcasting ${payload.unitKey} batch ${payload.batch}…`)
-        broadcast = await broadcastOperation(payload)
-        logger.log(`[MigrationExit] broadcast operationId=${broadcast.operationId}`)
+        const slices = payloads.map((p) => `${p.unitKey}#${p.batch}`).join(", ")
+        logger.log(`[MigrationExit] broadcasting ${payloads.length} operation(s): ${slices}…`)
+        broadcasts = await broadcastOperations(payloads)
+        logger.log(`[MigrationExit] broadcast operationIds=${broadcasts.map((b) => b.operationId).join(", ")}`)
       } catch (err) {
         return rethrowHumanized(err)
       }
 
       // Flip AFTER a successful broadcast, in its own guard: a post-broadcast L1-read hiccup
-      // must not fail a record whose operation is already live. A missed flip re-asserts on the
-      // next withdrawing pass and in reclaim.
+      // must not fail a record whose operations are already live. A missed flip re-asserts on
+      // the next withdrawing pass and in reclaim.
       try {
         await withFrozenToolchain(async () => flipLandedRows(await prover.unitOutcomes()))
       } catch (err) {
@@ -429,15 +458,18 @@ export function createMigrationSteps(args: CreateMigrationStepsArgs): MigrationS
       }
 
       return {
-        kind: "broadcast-one",
-        unitKey: payload.unitKey,
-        batch: payload.batch,
-        entry: {
-          operationId: broadcast.operationId,
-          broadcastAtL2Block: broadcast.broadcastAtL2Block,
-          nullifiers: broadcast.nullifiers,
-          state: "broadcast",
-        },
+        kind: "broadcast-many",
+        entries: broadcasts.map((b) => ({
+          unitKey: b.unitKey,
+          batch: b.batch,
+          entry: {
+            operationId: b.operationId,
+            broadcastAtL2Block: b.broadcastAtL2Block,
+            nullifiers: b.nullifiers,
+            state: "broadcast" as const,
+          },
+        })),
+        ...(failure ? { failure } : {}),
       }
     },
 
