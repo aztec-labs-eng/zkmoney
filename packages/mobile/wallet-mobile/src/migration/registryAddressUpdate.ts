@@ -75,7 +75,9 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
 
     const { tuple } = extractOxideEnvTuple(await fetchManifest(manifestUrl), manifestVersion)
     if (!tuple.registry || !tuple.accountFactory || !tuple.entryPoint) {
-      throw new Error("registry address update: oxide manifest lacks registry/accountFactory/entryPoint")
+      throw new Error(
+        "registry address update: oxide manifest lacks registry/accountFactory/entryPoint",
+      )
     }
     if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
       throw new Error("registry address update: oxide manifest rollupVersion missing/non-numeric")

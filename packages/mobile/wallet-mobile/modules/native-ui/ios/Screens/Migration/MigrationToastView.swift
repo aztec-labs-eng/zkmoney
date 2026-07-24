@@ -41,7 +41,7 @@ struct MigrationToastPill: View {
     var body: some View {
         if isTappable {
             Button(action: onContinue) { content }
-                .buttonStyle(MigrationToastPressStyle())
+                .buttonStyle(ScaleButtonStyle(scale: 0.97))
                 .accessibilityAddTraits(.isButton)
         } else {
             content
@@ -95,13 +95,6 @@ struct MigrationToastPill: View {
     }
 }
 
-private struct MigrationToastPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
 
 // MARK: - Previews
 

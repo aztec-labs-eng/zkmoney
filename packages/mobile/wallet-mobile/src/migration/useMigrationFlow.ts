@@ -29,10 +29,6 @@ export interface MigrationFlowValue {
   phase: MigrationFlowPhase
   /** Exited amount for the active/last migration (display), or "". */
   amount: string
-  /** Withdrawal operations broadcast so far — one per exit-proof batch the user signs. */
-  operationCount: number
-  /** Total operations this exit will broadcast (0 until exiting completes) — the x-of-n denominator. */
-  plannedOperations: number
   /** Deposits that could not be exited (visible on a done record). */
   residualCount: number
   /** Failure message when phase === "failed". */

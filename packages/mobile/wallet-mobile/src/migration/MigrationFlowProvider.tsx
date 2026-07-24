@@ -17,7 +17,7 @@
  * the snapshot-into-app-bundle wiring. Inject it once available; until then the
  * provider renders `idle` and startMigration is a no-op with a warning.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import {
@@ -76,6 +76,8 @@ async function loadRecord(): Promise<MigrationRecord | null> {
 const persist = async (record: MigrationRecord): Promise<void> => {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(record))
 }
+
+const noop = () => {}
 
 export function MigrationFlowProvider({
   children,
@@ -295,33 +297,40 @@ export function MigrationFlowProvider({
     setPendingContinue(false)
   }, [])
 
-  const surface = deriveMigrationSurface({
-    cta: detectionCta,
-    recordPhase: record?.phase ?? null,
-    addressUpdate,
-    parkedStart: pendingStartRef.current != null,
-    pendingContinue,
-    signing,
-  })
+  // Memoized so detection's 60s re-poll (a fresh `detectionCta` render with unchanged values)
+  // doesn't hand every consumer a new context reference. `pendingStartRef` changes always ride a
+  // state update (start/proceed/dismiss), so reading it here stays fresh.
+  const surface = useMemo(
+    () =>
+      deriveMigrationSurface({
+        cta: detectionCta,
+        recordPhase: record?.phase ?? null,
+        addressUpdate,
+        parkedStart: pendingStartRef.current != null,
+        pendingContinue,
+        signing,
+      }),
+    [detectionCta, record, addressUpdate, pendingContinue, signing],
+  )
 
-  const value: MigrationFlowValue = {
-    // The address-update sub-state overlays the record's phase (which is `done` while it runs).
-    phase: addressUpdate ?? record?.phase ?? "idle",
-    // R13: the record's amount is raw base units; format once, at this UI boundary.
-    amount: formatMigrationAmount(record?.amount, TOKEN_DECIMALS),
-    operationCount: record?.operations
-      ? Object.values(record.operations).reduce((n, batches) => n + Object.keys(batches).length, 0)
-      : 0,
-    plannedOperations: record?.plannedOperations ?? 0,
-    residualCount: record?.residuals?.length ?? 0,
-    error: record?.error ?? "",
-    surface,
-    continueRun,
-    recheck: recheckDetection ?? (() => {}),
-    startMigration,
-    retry,
-    dismiss,
-  }
+  const recheck = recheckDetection ?? noop
+  const value: MigrationFlowValue = useMemo(
+    () => ({
+      // The address-update sub-state overlays the record's phase (which is `done` while it runs).
+      phase: addressUpdate ?? record?.phase ?? "idle",
+      // R13: the record's amount is raw base units; format once, at this UI boundary.
+      amount: formatMigrationAmount(record?.amount, TOKEN_DECIMALS),
+      residualCount: record?.residuals?.length ?? 0,
+      error: record?.error ?? "",
+      surface,
+      continueRun,
+      recheck,
+      startMigration,
+      retry,
+      dismiss,
+    }),
+    [addressUpdate, record, surface, continueRun, recheck, startMigration, retry, dismiss],
+  )
 
   return <MigrationFlowContext.Provider value={value}>{children}</MigrationFlowContext.Provider>
 }

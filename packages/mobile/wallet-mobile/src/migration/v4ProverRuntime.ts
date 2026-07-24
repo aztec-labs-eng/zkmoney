@@ -203,7 +203,11 @@ export function landedFromSpentFlags(spentFlags: ReadonlyArray<boolean>): boolea
  */
 export function noteDaoToNullificationEffectFields<TField extends { toBigInt(): bigint }>(
   items: ReadonlyArray<TField>,
-): { amount: TField; randomness: TField; signature: { sLo: TField; sHi: TField; rLo: TField; rHi: TField } } | null {
+): {
+  amount: TField
+  randomness: TField
+  signature: { sLo: TField; sHi: TField; rLo: TField; rHi: TField }
+} | null {
   if (items.length < 6) {
     throw new Error(`escrow note: expected >=6 packed AssertedNote fields, got ${items.length}`)
   }
@@ -255,7 +259,10 @@ export function aggregateExitTotal(units: ReadonlyArray<ExitUnitEvidence>): bigi
  * unexecuted batch reuses its index (nothing new is spent) while an executed one advances it,
  * with no bookkeeping to lose across a reboot. `batch` names a note-slice, never a retry.
  */
-export function batchIndexFromSpent(spentFlags: ReadonlyArray<boolean>, maxPerRefund: number): number {
+export function batchIndexFromSpent(
+  spentFlags: ReadonlyArray<boolean>,
+  maxPerRefund: number,
+): number {
   if (maxPerRefund <= 0) throw new Error("batchIndexFromSpent: maxPerRefund must be positive")
   return Math.floor(spentFlags.filter(Boolean).length / maxPerRefund)
 }
@@ -310,7 +317,5 @@ export function rowsToFlip(
     Pick<ExitUnitEvidence, "key" | "kind" | "candidateAmounts" | "landed" | "benign" | "transient">
   >,
 ): string[] {
-  return units
-    .filter((u) => u.kind === "escrow" && !unitIsEmpty(u) && u.landed)
-    .map((u) => u.key)
+  return units.filter((u) => u.kind === "escrow" && !unitIsEmpty(u) && u.landed).map((u) => u.key)
 }

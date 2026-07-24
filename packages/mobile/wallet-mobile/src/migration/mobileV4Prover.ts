@@ -37,7 +37,6 @@ const TEE_REMOTE_SENTINEL = "0x" + "00".repeat(32)
 // production, ECDSA in test). No raw key rides in the DTO (bare hex — no 0x).
 const SIGNING_KEY_PASSKEY_SENTINEL = "00".repeat(32)
 
-
 /** Auth surface the prover needs — both mobile auth services satisfy it. */
 export interface V4ExitAuthService {
   getSecretKey(): Promise<{ toString(): string } | undefined>
