@@ -1338,6 +1338,21 @@ export interface NativeMigrationToastViewProps extends ViewProps {
   onContinue?: () => void
 }
 
+// ─── NativeMigrationStartSheetView — STAGED, UNVERIFIED (needs a device build) ───
+export interface NativeMigrationStartSheetViewProps extends ViewProps {
+  visible: boolean
+  /** Sheet step; dismissal is locked only while "signing". */
+  step: "pitch" | "explainer" | "signing" | "retry"
+  /** Pitch CTA ("Upgrade now"). */
+  onStart?: () => void
+  /** Explainer "Continue" / retry "Try again". */
+  onContinue?: () => void
+  /** Pitch "Learn more" — no destination yet. */
+  onLearnMore?: () => void
+  /** Back button, "Not now", or swipe-dismiss (never fires while "signing"). */
+  onDismiss?: () => void
+}
+
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
 
 export interface WalletItemData {
@@ -1688,6 +1703,9 @@ function resolveViews() {
       migrationToast: requireNativeViewManager<NativeMigrationToastViewProps>(
         "NativeMigrationToast",
       ) as React.ComponentType<NativeMigrationToastViewProps>,
+      migrationStartSheet: requireNativeViewManager<NativeMigrationStartSheetViewProps>(
+        "NativeMigrationStartSheet",
+      ) as React.ComponentType<NativeMigrationStartSheetViewProps>,
     }
   }
   return {
@@ -1728,6 +1746,7 @@ function resolveViews() {
     errorModal: Fallback as React.ComponentType<NativeErrorModalViewProps>,
     migrationPrompt: Fallback as React.ComponentType<NativeMigrationPromptViewProps>,
     migrationToast: Fallback as React.ComponentType<NativeMigrationToastViewProps>,
+    migrationStartSheet: Fallback as React.ComponentType<NativeMigrationStartSheetViewProps>,
   }
 }
 
@@ -1770,3 +1789,4 @@ export const NativeTxDetailView = views.txDetail
 export const NativeErrorModalView = views.errorModal
 export const NativeMigrationPromptView = views.migrationPrompt
 export const NativeMigrationToastView = views.migrationToast
+export const NativeMigrationStartSheetView = views.migrationStartSheet
