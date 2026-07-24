@@ -177,7 +177,7 @@ describe("runReorgReconcilePass", () => {
   beforeEach(() => resetSingletons())
   afterEach(() => vi.restoreAllMocks())
 
-  it("AE3: confirmed payment dropped while app closed → failed on open, alert outcome", async () => {
+  it("confirmed payment dropped while app closed → failed on open, alert outcome", async () => {
     const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "dropped" })
@@ -192,7 +192,7 @@ describe("runReorgReconcilePass", () => {
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
   })
 
-  it("AE6: rows on a foreign network are untouched — no receipt fetch, no writes", async () => {
+  it("rows on a foreign network are untouched — no receipt fetch, no writes", async () => {
     const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, networkId: "net-B" })
     chain.script(TX, { status: "dropped" })
@@ -204,7 +204,7 @@ describe("runReorgReconcilePass", () => {
     expect((await rowByHash(TX)).status).toBe("success")
   })
 
-  it("R11: previously-failed row found re-included → re-confirmed with anchor and re-tracked", async () => {
+  it("previously-failed row found re-included → re-confirmed with anchor and re-tracked", async () => {
     const { chain, fake, outcomes, deps } = setup()
     await seedRow(TX, { status: "failed" })
     chain.script(TX, {
@@ -266,7 +266,25 @@ describe("runReorgReconcilePass", () => {
     ])
   })
 
-  it("R18: rows beyond the four surfaces (faucet, paylink-create) are reconciled", async () => {
+  it("confirmed row re-included at the same height with a new hash → demoted and handed to the tracker", async () => {
+    const { chain, fake, outcomes, deps } = setup()
+    await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
+    chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42b" })
+
+    const summary = await runReorgReconcilePass(deps)
+
+    const row = await rowByHash(TX)
+    expect(row.status).toBe("pending")
+    expect(row.reorgEpoch).toBe(1)
+    expect(summary.demoted).toBe(1)
+    expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
+    // anchor deliberately omitted: the tracker re-confirms at the new anchor
+    expect(fake.tracked).toEqual([
+      { txHash: TX, anchor: undefined, state: { demoted: true, reorgEpoch: 1 } },
+    ])
+  })
+
+  it("rows beyond the four surfaces (faucet, paylink-create) are reconciled", async () => {
     const { chain, deps } = setup()
     const transactions = TransactionStorage.get()
     await transactions.addFaucetTransaction(sampleToken(), "success", TX)
@@ -321,7 +339,7 @@ describe("runReorgReconcilePass", () => {
     expect(fake.tracked).toEqual([])
   })
 
-  it("R8: the PXE sync kick runs after record writes and after L1 re-checks", async () => {
+  it("the PXE sync kick runs after record writes and after the withdrawal re-check", async () => {
     const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42 })
     chain.script(TX, { status: "dropped" })
@@ -330,10 +348,8 @@ describe("runReorgReconcilePass", () => {
     let statusAtSync: string | undefined
     const summary = await runReorgReconcilePass({
       ...deps,
-      l1Checks: {
-        rerunPaylinkClaims: async () => {
-          order.push("l1-check")
-        },
+      rerunWithdrawalFinalization: async () => {
+        order.push("l1-check")
       },
       kickPxeSync: async () => {
         order.push("sync")

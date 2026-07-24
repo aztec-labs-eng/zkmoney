@@ -166,7 +166,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
   }
 
   /**
-   * Corrective notice (R11): a reorg demote invalidated a claim we already
+   * Corrective notice: a reorg demote invalidated a claim we already
    * notified about. Gated on the claimed notification actually existing, so a
    * demote nobody was told about stays silent.
    */

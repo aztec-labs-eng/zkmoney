@@ -1,10 +1,16 @@
-// Post-inclusion watch set (KTD1): owns mined records until FINALIZED/DROPPED at a slow
-// cadence, with reorg-scoped re-checks, grace-window alert debounce (R9), anchor rewrite
-// on re-inclusion (R1), epoch-guarded confirm writes (KTD4), and freeze stand-down (R20).
+// Post-inclusion watch set: owns mined records until FINALIZED/DROPPED at a slow cadence,
+// with reorg-scoped re-checks, grace-window alert debounce, anchor rewrite on re-inclusion,
+// epoch-guarded confirm writes, and freeze stand-down.
 // No @aztec imports — platform layers adapt a real node to ReorgNodeLike.
 
 import { QueueStatus } from "@obsidion/sdk"
-import { INCLUDED_TIERS, type L2TxTier, type ReorgNodeLike } from "../chain/receiptTypes"
+import {
+  hasBlockMoved,
+  INCLUDED_TIERS,
+  isRevertedInclusion,
+  type L2TxTier,
+  type ReorgNodeLike,
+} from "../chain/receiptTypes"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
@@ -174,7 +180,7 @@ export class ConfirmationTracker {
     this.entries.delete(txHash.toLowerCase())
   }
 
-  /** Subscribe to ChainTipWatcher-shaped reorg events (R7): scoped re-check on `reorg`, full on `deep-reorg`. */
+  /** Subscribe to ChainTipWatcher-shaped reorg events: scoped re-check on `reorg`, full on `deep-reorg`. */
   connectWatcher(watcher: {
     subscribe(
       listener: (event: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => void,
@@ -211,7 +217,7 @@ export class ConfirmationTracker {
   }
 
   /**
-   * R20 freeze stand-down: terminal-demote every watched record, emit exit-required
+   * Freeze stand-down: terminal-demote every watched record, emit exit-required
    * (the producer routes to the exit flow, not a retry alert), and stop re-checking.
    */
   setFrozen(frozen: boolean): void {
@@ -286,11 +292,7 @@ export class ConfirmationTracker {
       return
     }
 
-    // an included-but-reverted tx is terminal-failed regardless of tier
-    if (
-      receipt.executionResult === "reverted" &&
-      (status === "finalized" || INCLUDED_TIERS.has(status))
-    ) {
+    if (isRevertedInclusion(receipt)) {
       await this.resolveFailed(entry)
       return
     }
@@ -307,11 +309,7 @@ export class ConfirmationTracker {
         await this.reconfirm(entry, receipt.blockNumber, receipt.blockHash)
         return
       }
-      if (
-        entry.blockNumber !== undefined &&
-        receipt.blockNumber !== undefined &&
-        receipt.blockNumber !== entry.blockNumber
-      ) {
+      if (hasBlockMoved(entry, receipt)) {
         // moved blocks between checks: demote now, re-confirm at the new anchor next pass
         await this.demote(entry)
         return
@@ -338,6 +336,9 @@ export class ConfirmationTracker {
     const result = await this.getStore().demoteByTxHash(entry.txHash)
     if (result.reorgEpoch !== undefined) entry.reorgEpoch = result.reorgEpoch
     entry.demoted = true
+    // leave the proven slow lane: a demoted entry must re-check at full cadence or its
+    // re-confirm/grace-expiry waits out postProvenRecheckIntervalMs
+    entry.tier = undefined
     entry.graceDeadline = this.now() + this.graceWindowMs
     this.emit({ type: "demoted", txHash: entry.txHash })
   }
@@ -390,7 +391,7 @@ export class ConfirmationTracker {
     }
     entry.alerted = true
     this.emit({ type: "failed", txHash: entry.txHash, reorgEpoch: entry.reorgEpoch })
-    // R11: dropped records are not live-polled between reconciles
+    // Dropped records are not live-polled between reconciles
     this.untrack(entry.txHash)
   }
 
@@ -412,7 +413,7 @@ export class ConfirmationTracker {
     }
   }
 
-  /** Persist anchor (+ optional tier) on the row and mirror onto the entry (R1). */
+  /** Persist anchor (+ optional tier) on the row and mirror onto the entry. */
   private async writeAnchor(
     entry: WatchEntry,
     blockNumber?: number,
@@ -433,7 +434,7 @@ export class ConfirmationTracker {
     )
   }
 
-  /** AE7: the caller just re-fetched the receipt; only a still-not-re-included entry alerts. */
+  /** The caller just re-fetched the receipt; only a still-not-re-included entry alerts. */
   private checkGraceExpiry(entry: WatchEntry): void {
     if (!entry.demoted || entry.graceDeadline === undefined) return
     if (this.now() < entry.graceDeadline) return

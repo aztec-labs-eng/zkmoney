@@ -357,9 +357,9 @@ export class PendingReceiveHintPoller {
       return { kind: "retry-check-back" }
     }
 
-    // AE4: promoted rows join the reorg watch set anchored at the promoting
-    // receipt's block (the receipt surface carries no blockHash; the tracker's
-    // first re-check fills it).
+    // Promoted rows join the reorg watch set anchored at the promoting receipt's
+    // block (the receipt surface carries no blockHash; the tracker's first
+    // re-check fills it).
     ;(this.tracker ?? ConfirmationTracker.get()).track(record.txHash, {
       blockNumber: receipt.blockNumber,
     })

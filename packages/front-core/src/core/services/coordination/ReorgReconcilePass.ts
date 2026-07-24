@@ -1,12 +1,14 @@
-// One-shot, re-runnable reconcile pass (R5): rewrites every non-finalized txHash-bearing
-// record on the active network from its receipt, re-arms the live watch set, runs injected
-// cold-start L1 re-checks (R15), then kicks a PXE sync (R8 — records first, balances after).
+// One-shot, re-runnable reconcile pass: rewrites every non-finalized txHash-bearing record
+// on the active network from its receipt, re-arms the live watch set, runs an injected
+// cold-start withdrawal re-check, then kicks a PXE sync (records first, balances after).
 // Not hosted on PendingCoordinationLoop: the receipt walk has no TTL/retry/terminal-reason
 // semantics and needs concurrency, so it uses the house semaphore pattern instead.
 
 import { QueueStatus } from "@obsidion/sdk"
 import {
+  hasBlockMoved,
   INCLUDED_TIERS,
+  isRevertedInclusion,
   type L2TxTier,
   type ReorgNodeLike,
   type ReorgTxReceiptLike,
@@ -46,18 +48,17 @@ export interface ReorgReconcileDeps {
   withdrawalStorage?: ReconcileWithdrawalStore
   sipaDepositStore?: ReconcileSipaStore
   raceStorage?: ReconcileRaceStore
-  /** Injected cold-start L1 re-checks (R15) — the pass only invokes what it's given. */
-  l1Checks?: {
-    rerunWithdrawalFinalization?: () => Promise<void>
-    rerunSipaCheck?: () => Promise<void>
-    rerunPaylinkClaims?: () => Promise<void>
-  }
-  /** R8: invoked once, after all record writes. */
+  /**
+   * Cold-start re-arm of the withdrawal phase watcher. SIPA and paylink recheck
+   * themselves on their own boot/foreground mounts and need no slot here.
+   */
+  rerunWithdrawalFinalization?: () => Promise<void>
+  /** Invoked once, after all record writes. */
   kickPxeSync?: () => Promise<void>
-  /** Defaults to getActiveNetworkId(); records with a differing stamped networkId are skipped (R16). */
+  /** Defaults to getActiveNetworkId(); records with a differing stamped networkId are skipped. */
   networkId?: string
   concurrency?: number
-  /** Per-record outcome hook for the notification producer (R10). */
+  /** Per-record outcome hook for the notification producer. */
   onOutcome?: (outcome: ConfirmationOutcome) => void
 }
 
@@ -141,8 +142,8 @@ export async function runReorgReconcilePass(
     )
   }
 
-  // --- TransactionStorage rows: every txHash-bearing row across all kinds (R18), including
-  // failed rows for the R11 re-inclusion corrective path. Race outcomes (CANCELLED/REPLACED)
+  // --- TransactionStorage rows: every txHash-bearing row across all kinds, including
+  // failed rows for the re-inclusion corrective path. Race outcomes (CANCELLED/REPLACED)
   // are owned by the race-record walk below.
   const txStore = deps.transactionStorage
   if (txStore) {
@@ -192,11 +193,7 @@ export async function runReorgReconcilePass(
       return
     }
 
-    // included-but-reverted is terminal-failed regardless of tier
-    if (
-      receipt.executionResult === "reverted" &&
-      (status === "finalized" || INCLUDED_TIERS.has(status))
-    ) {
+    if (isRevertedInclusion(receipt)) {
       if (row.status !== "failed") {
         const demoted = await store.demoteByTxHash(txHash, { terminal: "failed" })
         summary.failed++
@@ -205,8 +202,8 @@ export async function runReorgReconcilePass(
       return
     }
 
-    // R11 corrective needs a vouched success: an adapter without executionResult
-    // can never flip a failed row back to SUCCESS.
+    // The re-inclusion corrective needs a vouched success: an adapter without
+    // executionResult can never flip a failed row back to SUCCESS.
     const canCorrectFailed = receipt.executionResult === "success"
 
     if (status === "finalized") {
@@ -230,11 +227,7 @@ export async function runReorgReconcilePass(
       const tier = status as L2TxTier
       const receiptAnchor = { blockNumber: receipt.blockNumber, blockHash: receipt.blockHash }
       if (row.status === "success") {
-        if (
-          row.blockNumber !== undefined &&
-          receipt.blockNumber !== undefined &&
-          receipt.blockNumber !== row.blockNumber
-        ) {
+        if (hasBlockMoved(row, receipt)) {
           // moved blocks while closed: demote; the tracker re-confirms at the new anchor
           const demoted = await store.demoteByTxHash(txHash)
           summary.demoted++
@@ -246,7 +239,7 @@ export async function runReorgReconcilePass(
         track(txHash, receiptAnchor)
         return
       }
-      // failed → re-included (R11 corrective) or pending → confirmed while closed
+      // failed → re-included (corrective) or pending → confirmed while closed
       if (row.status === "failed" && !canCorrectFailed) return
       await writeAnchor(tier)
       await store.updateByTxHash(txHash, QueueStatus.SUCCESS, Date.now(), epoch)
@@ -260,7 +253,7 @@ export async function runReorgReconcilePass(
       // A confirmed row regressed to the mempool: demote and hand to the tracker for grace
       // handling. Still-pending in-flight rows stay with TxLifecycleService (its epoch-less
       // SUCCESS write must not be fenced by a needless demote); failed rows wait for
-      // inclusion (R11 corrects only on re-inclusion).
+      // inclusion (the corrective only fires on re-inclusion).
       if (row.status === "success") {
         const demoted = await store.demoteByTxHash(txHash)
         summary.demoted++
@@ -276,8 +269,8 @@ export async function runReorgReconcilePass(
     // unknown status value: hold
   }
 
-  // --- Withdrawals: post-mine phases re-verify the burn receipt (R14). Phase advancement
-  // stays owned by WithdrawalTrackingService; the pass only demotes.
+  // --- Withdrawals: post-mine phases re-verify the burn receipt. Phase advancement stays
+  // owned by WithdrawalTrackingService; the pass only demotes.
   const withdrawalStore = deps.withdrawalStorage
   if (withdrawalStore) {
     await withdrawalStore.load()
@@ -308,7 +301,7 @@ export async function runReorgReconcilePass(
     }
   }
 
-  // --- SIPA deposits: only the L2-derived `claimed` phase is receipt-checkable (R15).
+  // --- SIPA deposits: only the L2-derived `claimed` phase is receipt-checkable.
   const sipaStore = deps.sipaDepositStore
   if (sipaStore) {
     await sipaStore.load()
@@ -328,7 +321,7 @@ export async function runReorgReconcilePass(
     }
   }
 
-  // --- Race records (R17): a reorged mined-as-* resolution reopens; the lifecycle loop
+  // --- Race records: a reorged mined-as-* resolution reopens; the lifecycle loop
   // re-resolves by the receipt-by-txHash rule. Race records carry no networkId.
   const raceStore = deps.raceStorage
   if (raceStore) {
@@ -356,22 +349,16 @@ export async function runReorgReconcilePass(
 
   await Promise.all(jobs)
 
-  // Cold-start L1 re-checks (R15) — after the receipt walk, before the sync kick.
-  const checks = deps.l1Checks
-  for (const check of [
-    checks?.rerunWithdrawalFinalization,
-    checks?.rerunSipaCheck,
-    checks?.rerunPaylinkClaims,
-  ]) {
-    if (!check) continue
+  // Cold-start withdrawal re-arm — after the receipt walk, before the sync kick.
+  if (deps.rerunWithdrawalFinalization) {
     try {
-      await check()
+      await deps.rerunWithdrawalFinalization()
     } catch (err) {
-      console.warn("[ReorgReconcilePass] L1 re-check failed:", err)
+      console.warn("[ReorgReconcilePass] withdrawal re-check failed:", err)
     }
   }
 
-  // R8: records are settled; now let note state catch up.
+  // Records are settled; now let note state catch up.
   try {
     await deps.kickPxeSync?.()
   } catch (err) {
@@ -391,7 +378,7 @@ export interface FreezeSweepDeps {
 export const GENERATION_FROZEN_ERROR = "Generation frozen — withdraw via exit flow"
 
 /**
- * R20 cold-launch freeze sweep: terminal-fail every persisted non-terminal txHash row on the
+ * Cold-launch freeze sweep: terminal-fail every persisted non-terminal txHash row on the
  * frozen network and emit exit-required per row. No receipt fetches — the generation is dead;
  * funds leave via the exit flow, not a retry.
  */
@@ -462,7 +449,7 @@ export async function runFreezeSweep(deps: FreezeSweepDeps): Promise<{ swept: nu
 }
 
 /**
- * R19: a divergence deeper than the watcher's window degrades to the full pass.
+ * A divergence deeper than the watcher's window degrades to the full pass.
  * Serialized with a trailing edge — a deep-reorg landing mid-pass queues exactly
  * one re-run.
  */

@@ -163,7 +163,7 @@ describe("ConfirmationTracker", () => {
     vi.restoreAllMocks()
   })
 
-  it("AE1: reorg regression then re-inclusion within grace → demote, re-confirm quietly, anchor rewritten, no grace-expired", async () => {
+  it("reorg regression then re-inclusion within grace → demote, re-confirm quietly, anchor rewritten, no grace-expired", async () => {
     const { tracker, chain, sched, outcomes } = setup()
     await seedConfirmed()
     tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
@@ -194,7 +194,35 @@ describe("ConfirmationTracker", () => {
     expect(outcomes.some((o) => o.type === "grace-expired")).toBe(false)
   })
 
-  it("AE2: dropped → failed immediately, store lands failed, entry untracked", async () => {
+  it("same-height re-inclusion — same block number, new hash → demote, then re-confirm at the new anchor", async () => {
+    const { tracker, chain, sched, outcomes } = setup()
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+
+    chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xblock42b" })
+
+    await sched.tick()
+    await flush()
+    expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
+    let row = await rowByHash(TX)
+    expect(row.status).toBe("pending")
+    expect(row.reorgEpoch).toBe(1)
+
+    await sched.tick()
+    await flush()
+    expect(outcomes[1]).toEqual({
+      type: "re-confirmed",
+      txHash: TX,
+      hadAlerted: false,
+      reorgEpoch: 1,
+    })
+    row = await rowByHash(TX)
+    expect(row.status).toBe("success")
+    expect(row.blockNumber).toBe(42)
+    expect(row.blockHash).toBe("0xblock42b")
+  })
+
+  it("dropped → failed immediately, store lands failed, entry untracked", async () => {
     const { tracker, chain, sched, outcomes } = setup()
     await seedConfirmed()
     tracker.track(TX, { blockNumber: 42 })
@@ -245,7 +273,39 @@ describe("ConfirmationTracker", () => {
     expect(chain.calls).toContain(TX2.toLowerCase())
   })
 
-  it("finalized → emits finalized and untracks (R3)", async () => {
+  it("a demoted proven-tier entry leaves the slow lane — re-confirm lands on the next tick, not after the proven cadence", async () => {
+    const { tracker, chain, sched, outcomes, advance } = setup()
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+
+    chain.script(
+      TX,
+      { status: "proven", blockNumber: 42, blockHash: "0xblock42" },
+      { status: "pending" },
+      { status: "proposed", blockNumber: 42, blockHash: "0xblock42b" },
+    )
+
+    await sched.tick() // healthy proven receipt → slow lane
+    await flush()
+
+    const { watcher, emit } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    emit({ type: "deep-reorg" }) // forced recheck sees the regression despite the slow lane
+    await flush()
+    expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
+
+    advance(1_000) // far below postProvenRecheckIntervalMs
+    await sched.tick() // regular cadence must pick the demoted entry up immediately
+    await flush()
+    expect(outcomes[1]).toEqual({
+      type: "re-confirmed",
+      txHash: TX,
+      hadAlerted: false,
+      reorgEpoch: 1,
+    })
+  })
+
+  it("finalized → emits finalized and untracks", async () => {
     const { tracker, chain, sched, outcomes } = setup()
     await seedConfirmed()
     tracker.track(TX, { blockNumber: 42 })
@@ -261,7 +321,7 @@ describe("ConfirmationTracker", () => {
     expect(chain.calls.length).toBe(before)
   })
 
-  it("AE7: grace deadline passes but the fresh receipt shows re-inclusion → no grace-expired", async () => {
+  it("grace deadline passes but the fresh receipt shows re-inclusion → no grace-expired", async () => {
     const { tracker, chain, sched, outcomes, advance } = setup({ graceWindowMs: 90_000 })
     await seedConfirmed()
     tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
@@ -365,7 +425,7 @@ describe("ConfirmationTracker", () => {
     expect(row.reorgEpoch).toBe(1)
   })
 
-  it("AE8: freeze → terminal demote + exit-required per entry, no grace timers, no re-checking while frozen", async () => {
+  it("freeze → terminal demote + exit-required per entry, no grace timers, no re-checking while frozen", async () => {
     const { tracker, chain, sched, outcomes, advance } = setup()
     await seedConfirmed(TX, 42, "0xblock42")
     await seedConfirmed(TX2, 43, "0xblock43")

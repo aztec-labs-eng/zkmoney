@@ -344,7 +344,7 @@ export class TransactionStorage {
   }
 
   /**
-   * Reorg-epoch guard (KTD4): once a row has been demoted (`reorgEpoch > 0`),
+   * Reorg-epoch guard: once a row has been demoted (`reorgEpoch > 0`),
    * forward writes must carry the matching epoch or they are stale and ignored.
    */
   private static isStaleEpochWrite(tx: Transaction, callerEpoch: number | undefined): boolean {

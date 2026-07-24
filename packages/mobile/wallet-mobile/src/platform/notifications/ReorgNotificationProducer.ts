@@ -1,5 +1,5 @@
 /**
- * ReorgNotificationProducer — in-app alerts for reorg outcomes (R9–R12, R20).
+ * ReorgNotificationProducer — in-app alerts for reorg outcomes.
  *
  * Consumes `ConfirmationOutcome`s from two sources through the same handler:
  * a ConfirmationTracker subscription (live watching) and the reconcile pass's

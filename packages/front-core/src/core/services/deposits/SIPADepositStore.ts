@@ -186,7 +186,7 @@ export class SIPADepositStore {
    * Reorg demote. Only `claimed` is demotable — it is the sole phase advanced
    * by an L2 tx (the store_unclaimed_deposit claim); every other phase is
    * L1-derived (funding/funded/sweeping/pendingClaim/recoverable/recovered) or
-   * has no upstream (broadcast) and refuses (returned unchanged, R15). Clears
+   * has no upstream (broadcast) and refuses (returned unchanged). Clears
    * `endTime`, bumps `reorgEpoch`, keeps `claimTxHash` as the re-check anchor.
    * Returns null when no record exists.
    */

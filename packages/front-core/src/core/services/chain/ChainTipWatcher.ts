@@ -1,8 +1,8 @@
 // Foregrounded L2 tip watcher. Keeps a rolling block-number→hash window, polls the tip,
 // and emits one event per detected divergence: `reorg` with the divergence point N when the
-// window can answer, `deep-reorg` ("run the full reconcile") when it can't (R19). External
-// PXE anchor regressions feed in via reportAnchorRegression. While frozen (R20) it stands
-// down entirely. No @aztec imports — platform layers adapt a real node to ChainTipNodeLike.
+// window can answer, `deep-reorg` ("run the full reconcile") when it can't. External PXE
+// anchor regressions feed in via reportAnchorRegression. While frozen it stands down
+// entirely. No @aztec imports — platform layers adapt a real node to ChainTipNodeLike.
 
 /** Minimal node surface for tip watching. */
 export interface ChainTipNodeLike {
@@ -103,7 +103,7 @@ export class ChainTipWatcher {
     this.intervalHandle = null
   }
 
-  /** R20 freeze stand-down: while frozen, no polling and no emits. */
+  /** Freeze stand-down: while frozen, no polling and no emits. */
   setFrozen(frozen: boolean): void {
     this.frozen = frozen
   }

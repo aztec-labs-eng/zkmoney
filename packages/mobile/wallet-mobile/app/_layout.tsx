@@ -851,10 +851,10 @@ function WithdrawalTrackingBoot() {
 /**
  * Boot-wires the reorg layer: ChainTipWatcher + ConfirmationTracker singletons over
  * structural node adapters, the reconcile pass on boot / foreground / deep-reorg, the
- * PXE-anchor regression producer (R6), and the generation-freeze stand-down (R20 —
- * rollupVersion vs the manifest-canonical generation, the same source detectGenerations
- * reads; checked once per reconcile run). Paylink-claim and SIPA-sweep L1 re-checks are
- * NOT wired here — their own mounts already re-run on boot and foreground.
+ * PXE-anchor regression producer, and the generation-freeze stand-down (rollupVersion
+ * vs the manifest-canonical generation, the same source detectGenerations reads;
+ * checked once per reconcile run). Paylink-claim and SIPA-sweep L1 re-checks are NOT
+ * wired here — their own mounts already re-run on boot and foreground.
  */
 function ReorgBoot() {
   const { obsidionWallet } = useAztecContext()
@@ -911,14 +911,14 @@ function ReorgBoot() {
     // regardless of attach order.
     unsubs.push(tracker.registerLifecycleHandoff(TxLifecycleService.get()))
 
-    // Reconcile, freeze-sweep, and tracker outcomes all ride the same alert path (R10).
+    // Reconcile, freeze-sweep, and tracker outcomes all ride the same alert path.
     const handleOutcome = (outcome: ConfirmationOutcome) =>
       ReorgNotificationProducer.getOrCreate({
         notificationStore: AppNotificationStore.get(asyncStorageAdapter),
         subscribeToOutcomes: (listener) => ConfirmationTracker.get().subscribe(listener),
       }).handleOutcome(outcome)
 
-    // R20 freeze probe: rollupVersion drifting from this build's canonical generation
+    // Freeze probe: rollupVersion drifting from this build's canonical generation
     // means the active generation froze. One mismatch only arms a pending signal (a lone
     // bad read must not terminal-fail every watched payment); a second consecutive
     // mismatch confirms — latched, no unfreeze — and runs the once-per-launch freeze
@@ -958,7 +958,7 @@ function ReorgBoot() {
       return frozen
     }
 
-    // R6 anchor-regression producer: the PXE's synced block going backwards across a
+    // Anchor-regression producer: the PXE's synced block going backwards across a
     // sync is a reorg signal. Divergence starts one past the regressed anchor.
     let lastPxeAnchor: number | undefined
     const reportAnchor = async () => {
@@ -986,12 +986,10 @@ function ReorgBoot() {
         withdrawalStorage: WithdrawalStorage.get(asyncStorageAdapter),
         sipaDepositStore: SIPADepositStore.get(asyncStorageAdapter),
         raceStorage: TxRaceStorage.get(),
-        l1Checks: {
-          // Withdrawal finalization re-check (R15): re-arm the phase watcher; it
-          // re-reads the burn receipt and $isWithdrawalSpent. Un-bootstrapped
-          // (sandbox / cold manifest) throws into the pass's guarded catch.
-          rerunWithdrawalFinalization: () => WithdrawalTrackingService.get().resumeAll(),
-        },
+        // Withdrawal finalization re-check: re-arm the phase watcher; it re-reads the
+        // burn receipt and $isWithdrawalSpent. Un-bootstrapped (sandbox / cold
+        // manifest) throws into the pass's guarded catch.
+        rerunWithdrawalFinalization: () => WithdrawalTrackingService.get().resumeAll(),
         kickPxeSync: () => syncPXE(obsidionWallet.pxe),
         onOutcome: handleOutcome,
       })

@@ -351,7 +351,7 @@ describe("PendingReceiveHintPoller per-tick algorithm", () => {
     h.poller.stop()
   })
 
-  // AE4: promoted incoming rows enter the confirmation watch set with a block anchor.
+  // Promoted incoming rows enter the confirmation watch set with a block anchor.
   it("promotion stamps the receipt blockNumber on the row and registers the tx with the tracker", async () => {
     const h = makeHarness({ receipt: makeReceipt({ status: "checkpointed", blockNumber: 99 }) })
     h.setVerifier({ kind: "ok", from: "0xsenderL2" })

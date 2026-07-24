@@ -169,7 +169,7 @@ describe("PaylinkClaimReconciler", () => {
     expect(claimed).toEqual(["0xa"])
   })
 
-  // AE5: a migrated row is never a claim candidate and never flips, even with a spent nullifier.
+  // A migrated row is never a claim candidate and never flips, even with a spent nullifier.
   it("a migrated row is not a candidate and never flips to claimed", async () => {
     const storage = makeStorage([row({ isMigrated: true })])
     const checkSpent = spentCheck(["0xrow"])
