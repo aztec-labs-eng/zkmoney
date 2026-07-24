@@ -1,5 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { PublicKeys } from "@aztec/stdlib/keys"
 import {
   ContractArtifact,
   FunctionCall,
@@ -72,33 +73,19 @@ export function bytes32ToFieldPair(bytes: Uint8Array): [Fr, Fr] {
   return [Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), bytes.slice(0, 16)])), Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), bytes.slice(16, 32)]))]
 }
 
-function zeroPoint() {
-  return { x: Fr.ZERO, y: Fr.ZERO, is_infinite: true }
-}
-
 /** ABI shape of an unused ClassWitness slot (never dereferenced by the contract). */
 export function emptyClassWitness() {
   return {
     class_id: Fr.ZERO,
     salted_initialization_hash: Fr.ZERO,
-    public_keys: {
-      npk_m: { inner: zeroPoint() },
-      ivpk_m: { inner: zeroPoint() },
-      ovpk_m: { inner: zeroPoint() },
-      tpk_m: { inner: zeroPoint() },
-    },
+    public_keys: PublicKeys.default().toNoirStruct(),
   }
 }
 
 export interface ClassWitnessInput {
   classId: Fr
   saltedInitializationHash: Fr
-  publicKeys: {
-    npk_m: { inner: { x: Fr; y: Fr; is_infinite: boolean } }
-    ivpk_m: { inner: { x: Fr; y: Fr; is_infinite: boolean } }
-    ovpk_m: { inner: { x: Fr; y: Fr; is_infinite: boolean } }
-    tpk_m: { inner: { x: Fr; y: Fr; is_infinite: boolean } }
-  }
+  publicKeys: ReturnType<PublicKeys["toNoirStruct"]>
 }
 
 /** The L1-derived witnesses proving NameClaim eligibility. All byte arrays big-endian. */

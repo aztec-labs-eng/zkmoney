@@ -19,11 +19,10 @@ import { Contract } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact, FunctionSelector } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import {
-  computePartialAddress,
   computeSaltedInitializationHash,
   getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
-import { deriveKeys } from "@aztec/stdlib/keys"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { keccak256, toBytes, type Hex } from "viem"
@@ -42,6 +41,10 @@ import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK
 import { TIMEOUT, deployTestToken, getChainTimestamp, mintTokensToPrivate } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { getChainDateInt } from "../utils/obsidionFpcFixture.js"
+import {
+  derivePaylinkKeys,
+  registerPaylinkContractWithKeys,
+} from "../../src/services/paylink/paylinkKeys.js"
 import {
   type ClaimFPCFixture,
   makeNameClaimWitness,
@@ -392,16 +395,20 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       // Counterfactual escrow: per-link instances are unknowable at deploy time -- exactly what
       // BY_CLASS whitelisting exists for. Deployed with keys from a known secret so the escrow's
       // self-owned note (and its token notes) are discoverable in this shared test PXE.
-      const escrowSecret = Fr.random()
-      const { publicKeys: escrowKeys } = await deriveKeys(escrowSecret)
+      const paylinkKeys = await derivePaylinkKeys()
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, token.address, user.getAddress()]
-      const deployment = Contract.deploy(wallet, paylinkArtifact, depositArgs, "deposit", {
-        publicKeys: escrowKeys,
-        universalDeploy: true,
+      const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
+        constructorArgs: depositArgs,
+        constructorArtifact: "deposit",
+        salt: new Fr(0n),
+        publicKeys: paylinkKeys.publicKeys,
       })
-      const instance = await deployment.getInstance()
-      await wallet.pxe.registerAccount(escrowSecret, await computePartialAddress(instance))
-      await wallet.pxe.registerContract({ instance, artifact: paylinkArtifact })
+      await registerPaylinkContractWithKeys({
+        wallet,
+        instance,
+        artifact: paylinkArtifact,
+        keyMaterial: paylinkKeys,
+      })
 
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
       const depositCall = (await escrow.methods.deposit(...depositArgs).request()).calls[0]!

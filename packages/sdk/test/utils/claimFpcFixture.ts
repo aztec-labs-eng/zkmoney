@@ -9,7 +9,6 @@ import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -29,7 +28,7 @@ import {
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ClaimFPCContract } from "@obsidion/contracts"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
+import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import {
@@ -237,8 +236,7 @@ export async function setupClaimFPC(
   console.log("ClaimFPC deployed at:", fpcAddress.toString())
 
   const fpcInstance = await node.getContract(fpcAddress)
-  await wallet.pxe.registerContract({ instance: fpcInstance!, artifact: fpcArtifact })
-  await wallet.pxe.registerContractClass(fpcArtifact)
+  await wallet.registerContract(fpcInstance!, fpcArtifact)
 
   console.log("Bridging fee juice to ClaimFPC...")
   const hdAccount = mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
@@ -253,10 +251,14 @@ export async function setupClaimFPC(
     wallet,
   )
   const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
-  await sendEmptyTxs(wallet, deployerAccount, 2)
-  await waitForL1ToL2MessageReady(node, Fr.fromHexString(bridgeResult.messageHash), {
-    timeoutSeconds: 120,
-  })
+  // Sandbox mines only on txs, so a fixed empty-tx count races the inbox lag —
+  // this helper keeps nudging blocks until the message is ready.
+  await waitForSandboxL1ToL2Message(
+    wallet,
+    deployerAccount,
+    Fr.fromHexString(bridgeResult.messageHash),
+    { timeoutSeconds: 120 },
+  )
   await feeJuiceContract.methods
     .claim(
       fpcAddress,

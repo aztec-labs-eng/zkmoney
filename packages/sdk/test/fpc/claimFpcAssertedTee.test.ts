@@ -239,7 +239,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       // oxide-token notes ride the custom message handler — discovered ONLY via
       // sender tags, never via own-tx tracking. Without this the minting PXE
       // itself never sees them.
-      await wallet.pxe.registerSender(instance.address)
+      await wallet.registerSender(instance.address)
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
       const paylinkWitness = {
         classId: paylinkClassId,
