@@ -1,9 +1,8 @@
 import ExpoModulesCore
 import SwiftUI
 
-// STAGED, UNVERIFIED (needs an Xcode build). Hosts MigrationTerminalCardsView in
-// a UIHostingController and wires the EventDispatchers to closures. Mirrors the
-// withdrawal ExpoView pattern; the ViewModel lives beside the ContentView.
+// Hosts MigrationTerminalCardsView in a UIHostingController and wires the EventDispatchers to
+// closures. Mirrors the withdrawal ExpoView pattern; the ViewModel lives beside the ContentView.
 public final class NativeMigrationTerminalCardsExpoView: ExpoView {
     private var hostingController: UIHostingController<MigrationTerminalCardsView>?
     let viewModel = MigrationTerminalCardsViewModel()

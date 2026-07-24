@@ -1292,7 +1292,7 @@ export interface NativeTxDetailViewProps extends ViewProps {
   onCancelReclaim?: () => void
 }
 
-// ─── NativeMigrationTerminalCardsView — STAGED, UNVERIFIED (needs a device build) ──
+// ─── NativeMigrationTerminalCardsView ──
 export interface NativeMigrationTerminalCardsViewProps extends ViewProps {
   visible: boolean
   /**
@@ -1321,7 +1321,7 @@ export interface NativeMigrationTerminalCardsViewProps extends ViewProps {
   onDismiss?: () => void
 }
 
-// ─── NativeMigrationToastView — STAGED, UNVERIFIED (needs a device build) ───
+// ─── NativeMigrationToastView ───
 export interface NativeMigrationToastViewProps extends ViewProps {
   visible: boolean
   /** Toast phase; only "confirm" is tappable (fires onContinue). */
@@ -1333,7 +1333,7 @@ export interface NativeMigrationToastViewProps extends ViewProps {
   onContinue?: () => void
 }
 
-// ─── NativeMigrationStartSheetView — STAGED, UNVERIFIED (needs a device build) ───
+// ─── NativeMigrationStartSheetView ───
 export interface NativeMigrationStartSheetViewProps extends ViewProps {
   visible: boolean
   /** Sheet step; dismissal is locked only while "signing". */

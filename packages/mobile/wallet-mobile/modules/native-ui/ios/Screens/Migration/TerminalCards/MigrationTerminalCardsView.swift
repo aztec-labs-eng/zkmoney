@@ -1,8 +1,7 @@
 import SwiftUI
 
-// STAGED, UNVERIFIED (needs a device build to render). Terminal migration cards —
-// success and failure — bottom-anchored and non-blocking; the wallet stays visible
-// and usable behind them. Every other phase renders nothing: the start prompt lives
+// Terminal migration cards — success and failure — bottom-anchored and non-blocking; the wallet
+// stays visible and usable behind them. Every other phase renders nothing: the start prompt lives
 // in the sheet, progress in the toast, address updates in the sheet/banner.
 struct MigrationTerminalCardsView: View {
     @ObservedObject var viewModel: MigrationTerminalCardsViewModel

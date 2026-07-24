@@ -1,7 +1,5 @@
 /**
- * MigrationFlowProvider — STAGED, UNVERIFIED (needs a simulator/device build).
- *
- * Single wallet-mobile host for the resumable v4→v5 migration, mounted once in
+ * MigrationFlowProvider — single wallet-mobile host for the resumable v4→v5 migration, mounted once in
  * `app/_layout.tsx` alongside `RefundFlowProvider`. It drives the tested
  * front-core `advanceMigration` state machine, persists the record so a
  * killed/backgrounded app resumes where it left off, and exposes the

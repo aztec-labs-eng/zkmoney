@@ -1,7 +1,6 @@
 import ExpoModulesCore
 
-// STAGED, UNVERIFIED (needs an Xcode build). Registers the migration start
-// sheet + its props/events.
+// Registers the migration start sheet + its props/events.
 public class NativeMigrationStartSheetModule: Module {
     public func definition() -> ModuleDefinition {
         Name("NativeMigrationStartSheet")

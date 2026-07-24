@@ -1,7 +1,6 @@
 import ExpoModulesCore
 
-// STAGED, UNVERIFIED (needs an Xcode build). Registers the migration toast view
-// + its props/events. Registered in expo-module.config.json.
+// Registers the migration toast view + its props/events. Registered in expo-module.config.json.
 public class NativeMigrationToastModule: Module {
     public func definition() -> ModuleDefinition {
         Name("NativeMigrationToast")

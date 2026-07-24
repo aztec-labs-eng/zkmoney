@@ -1,7 +1,5 @@
 /**
- * useMigrationDetection — STAGED, UNVERIFIED (needs a simulator/device build).
- *
- * First runtime consumer of the front-core generation registry. Runs
+ * useMigrationDetection — first runtime consumer of the front-core generation registry. Runs
  * `detectGenerations` at boot and on a net-new mid-session re-poll, and maps
  * the result to the prompt state via `migrationCtaState` — keeping a probe
  * error a distinct re-checkable `unknown`, never folded into "nothing to

@@ -25,7 +25,7 @@ export function startSheetStep(
 }
 
 interface MigrationStartSheetNativeProps {
-  /** The mount site (U6) owns pitch visibility — set on banner tap. */
+  /** The mount site owns pitch visibility — set on banner tap. */
   pitchVisible: boolean
   onClosePitch: () => void
 }

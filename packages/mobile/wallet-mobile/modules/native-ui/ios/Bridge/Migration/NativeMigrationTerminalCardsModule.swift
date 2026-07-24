@@ -1,7 +1,7 @@
 import ExpoModulesCore
 
-// STAGED, UNVERIFIED (needs an Xcode build). Registers the terminal migration cards
-// view + its props/events. Add "NativeMigrationTerminalCardsModule" to expo-module.config.json.
+// Registers the terminal migration cards view + its props/events. Add
+// "NativeMigrationTerminalCardsModule" to expo-module.config.json.
 public class NativeMigrationTerminalCardsModule: Module {
     public func definition() -> ModuleDefinition {
         Name("NativeMigrationTerminalCards")
