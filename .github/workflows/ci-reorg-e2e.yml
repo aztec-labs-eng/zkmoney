@@ -10,10 +10,18 @@ name: CI — Reorg E2E
 # Manual-dispatch only for now: the suite is reliable against a warmed local
 # network but has three deterministic failure modes on a virgin chain (see
 # docs/reorg-verification.md "Known fresh-chain instability") — and a CI runner
-# is always a virgin chain. Flip to push/pull_request once those are resolved.
+# is always a virgin chain. Flip the pull_request trigger to a general PR gate
+# once those are resolved.
 
 on:
   workflow_dispatch:
+  # workflow_dispatch (and schedule) only fire once a workflow file exists on
+  # the default branch — this repo's is `next`. Until this reaches next, the
+  # only way to actually exercise the workflow is a pull_request event, so it
+  # runs on any PR that touches this file itself (mirrors ci-migration.yml).
+  pull_request:
+    paths:
+      - ".github/workflows/ci-reorg-e2e.yml"
 
 env:
   AZTEC_VERSION: 5.0.1
