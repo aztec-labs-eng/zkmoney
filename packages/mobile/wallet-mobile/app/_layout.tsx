@@ -16,6 +16,7 @@ import {
   useStorageContext,
   AccountStorage,
   ActivityFeed,
+  ConfirmationTracker,
   SIPADepositStore,
   WithdrawalStorage,
   WithdrawalTrackingService,
@@ -34,6 +35,7 @@ import {
 import { adoptLegacyPxeStore } from "../src/utils/adoptLegacyPxeStore"
 import { getGenerationToolchain } from "../src/platform/generationToolchain"
 import { createV4BootWallet } from "../src/platform/v4BootWallet"
+import { ReorgBootMount } from "../src/backend/reorg/ReorgBootMount"
 import { GENERATIONS } from "@obsidion/core/constants"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
@@ -58,6 +60,8 @@ import {
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
   registerPaylinkClaimedNotificationTargets,
+  ReorgNotificationProducer,
+  registerReorgNotificationTargets,
   resolveGenerationArtifact,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
@@ -376,6 +380,17 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               }),
             )
 
+            // Reorg alert producer + target resolver. Live outcomes come from the
+            // ConfirmationTracker subscription; cold-start reconcile outcomes are
+            // fed through the same handler by <ReorgBootMount />'s onOutcome.
+            registerReorgNotificationTargets()
+            notificationProducers.register(
+              ReorgNotificationProducer.getOrCreate({
+                notificationStore,
+                subscribeToOutcomes: (listener) => ConfirmationTracker.get().subscribe(listener),
+              }),
+            )
+
             notificationProducers.start()
 
             // XmtpInboxReceiverDriver is wired in <XmtpInboxReceiverDriverMount />
@@ -461,6 +476,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         <FeeServiceProvider>
           <TxLifecycleBoot />
           <WithdrawalTrackingBoot />
+          <ReorgBootMount asyncStorage={asyncStorageAdapter} />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>

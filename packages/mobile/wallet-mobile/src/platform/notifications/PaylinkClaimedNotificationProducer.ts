@@ -34,6 +34,10 @@ import { logger } from "@/utils/logger"
 const PRODUCER_ID = "paylinkClaimed"
 const RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
 
+function claimedNotificationId(txHash: string): string {
+  return `paylink:claimed:${txHash.toLowerCase()}`
+}
+
 export interface PaylinkClaimedNotificationProducerOptions {
   notificationStore: AppNotificationStore
   /** Active account's `transactions[]` — for lookup-by-txHash and startup replay. */
@@ -64,7 +68,7 @@ function notificationInputForPaylinkClaim(
     txHash: tx.txHash,
   }
   return {
-    id: `paylink:claimed:${tx.txHash.toLowerCase()}`,
+    id: claimedNotificationId(tx.txHash),
     producer: PRODUCER_ID,
     domain: "paylink",
     sourceId: tx.txHash.toLowerCase(),
@@ -98,6 +102,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
 
   private readonly opts: PaylinkClaimedNotificationProducerOptions
   private readonly handlePaylinkClaimed: (detail: { txHash: string }) => void
+  private readonly handlePaylinkClaimDemoted: (detail: { txHash: string }) => void
   private subscribed = false
   private processChain: Promise<void> = Promise.resolve()
   private now: () => number
@@ -105,17 +110,21 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
   constructor(opts: PaylinkClaimedNotificationProducerOptions) {
     this.opts = opts
     this.now = opts.now ?? Date.now
-    // Stable reference so eventemitter3.off can remove by identity.
+    // Stable references so eventemitter3.off can remove by identity.
     this.handlePaylinkClaimed = ({ txHash }) => {
       this.enqueue(() => this.mintFromTxHash(txHash))
     }
+    this.handlePaylinkClaimDemoted = ({ txHash }) => {
+      this.enqueue(() => this.mintClaimReversed(txHash))
+    }
   }
 
-  /** Subscribe to `paylinkClaimed` and run startup reconciliation. Idempotent. */
+  /** Subscribe to `paylinkClaimed` / `paylinkClaimDemoted` and run startup reconciliation. Idempotent. */
   start(): void {
     if (this.subscribed) return
     this.subscribed = true
     globalEventEmitter.onPaylinkClaimed(this.handlePaylinkClaimed)
+    globalEventEmitter.onPaylinkClaimDemoted(this.handlePaylinkClaimDemoted)
     this.enqueue(() => this.reconcile())
   }
 
@@ -123,6 +132,7 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
     if (!this.subscribed) return
     this.subscribed = false
     globalEventEmitter.offPaylinkClaimed(this.handlePaylinkClaimed)
+    globalEventEmitter.offPaylinkClaimDemoted(this.handlePaylinkClaimDemoted)
   }
 
   /** For test orchestration — drain pending enqueued work. */
@@ -153,6 +163,32 @@ export class PaylinkClaimedNotificationProducer implements NotificationProducer 
     const row = await this.findPaylinkRow(txHash)
     if (!row) return
     await this.mintFromRow(row)
+  }
+
+  /**
+   * Corrective notice: a reorg demote invalidated a claim we already
+   * notified about. Gated on the claimed notification actually existing, so a
+   * demote nobody was told about stays silent.
+   */
+  private async mintClaimReversed(txHash: string): Promise<void> {
+    try {
+      await this.opts.notificationStore.load()
+      if (!this.opts.notificationStore.get(claimedNotificationId(txHash))) return
+      await this.opts.notificationStore.createIfAbsent({
+        id: `paylink:claim-reversed:${txHash.toLowerCase()}`,
+        producer: PRODUCER_ID,
+        domain: "paylink",
+        sourceId: txHash.toLowerCase(),
+        title: "Paylink claim reversed",
+        description: "A network reorganization reversed a paylink claim we notified you about",
+        timestampMs: this.now(),
+        systemIcon: "arrow.uturn.backward",
+        severity: "info",
+        target: { type: "paylink.claimed", txHash },
+      })
+    } catch (err) {
+      console.warn("[PaylinkClaimedNotificationProducer] claim-reversed mint failed:", err)
+    }
   }
 
   private async mintFromRow(tx: PaylinkTransaction): Promise<void> {

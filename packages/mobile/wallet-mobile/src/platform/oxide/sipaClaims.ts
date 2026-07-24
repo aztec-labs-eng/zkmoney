@@ -292,6 +292,8 @@ async function syncOneNote(
         netAmount: sweep.amount.toString(),
         amount: formatUnits(sweep.amount, deps.token.decimals),
         sweepTxHash: sweep.txHash,
+        // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
+        reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
       })
     }
 

@@ -156,6 +156,25 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
     expect(trackerCalls.watch).not.toHaveBeenCalled()
   })
 
+  it("both-failed threads the record's reorgEpoch so a post-demote patch isn't fenced", async () => {
+    const withdrawal = sampleWithdrawal({ localId: "wdraw_demoted", reorgEpoch: 1 })
+    const { stub: storage, calls: storageCalls } = makeStorageStub(withdrawal)
+    const { stub: tracker } = makeTrackerStub()
+
+    await handleWithdrawRaceTerminal(
+      {
+        originalTxHash: L2_HASH,
+        record: makeRaceRecord({ terminalState: "both-failed" }),
+      },
+      { storage, tracker },
+    )
+
+    expect(storageCalls.patch).toHaveBeenCalledWith(
+      "wdraw_demoted",
+      expect.objectContaining({ phase: "failed", reorgEpoch: 1 }),
+    )
+  })
+
   it("submit-error → no-op (replacement never reached mempool, original still tracked elsewhere)", async () => {
     const withdrawal = sampleWithdrawal({ localId: "wdraw_submit_err" })
     const { stub: storage, calls: storageCalls } = makeStorageStub(withdrawal)

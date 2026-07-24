@@ -86,8 +86,9 @@ export function PaylinkClaimReconcilerMount(): null {
 
       // Resolve spentness per candidate row. `isPaylinkClaimed` issues one node
       // read per call (sequential here to avoid overlapping node RPC); a batched
-      // single-read SDK helper is a deferred optimization. Per-row failures map to
-      // `false` so one bad row can't poison the sweep.
+      // single-read SDK helper is a deferred optimization. Per-row failures leave
+      // the row out of the result map (missing means unknown, never unspent) so one
+      // bad row can't poison the sweep or trigger a false claim demote.
       const checkSpent: CheckSpent = async (rows: PaylinkTransaction[]) => {
         const result = new Map<string, boolean>()
         for (const row of rows) {
