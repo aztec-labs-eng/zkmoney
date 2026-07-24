@@ -289,3 +289,41 @@ describe("surface derivation", () => {
     act(() => provingProgress.emitSigningEnd())
   })
 })
+
+describe("signature cancel (KTD-2)", () => {
+  const throwingSteps = (message: string): MigrationSteps =>
+    ({
+      canonicalAccount: async () => "0xacc",
+      submitWithdrawal: async () => {
+        throw new Error(message)
+      },
+      withdrawalLanded: async () => false,
+      reconcileOperations: async (r: MigrationRecord) => r.operations ?? {},
+    }) as unknown as MigrationSteps
+
+  it("declined passkey after continueRun re-parks at Confirm to finish, not the error card", async () => {
+    persistRec(rec("withdrawing", { canonicalAccount: "0xacc" }))
+    const { get } = mountProvider({
+      createSteps: () =>
+        throwingSteps("v4 exit: master secret unavailable (authentication cancelled?)"),
+    })
+    await waitFor(() => expect(get().surface.toast).toEqual({ state: "confirm" }))
+    act(() => get().continueRun())
+    await waitFor(() => expect(get().surface.toast).toEqual({ state: "confirm" }))
+    expect(get().surface.card).toBeNull()
+    const persisted = JSON.parse(store.get(STORAGE_KEY)!) as MigrationRecord
+    expect(persisted.phase).toBe("withdrawing")
+    expect(persisted.error).toBeUndefined()
+  })
+
+  it("a real failure after continueRun still raises the error card", async () => {
+    persistRec(rec("withdrawing", { canonicalAccount: "0xacc" }))
+    const { get } = mountProvider({
+      createSteps: () => throwingSteps("relayer rejected the payload"),
+    })
+    await waitFor(() => expect(get().surface.toast).toEqual({ state: "confirm" }))
+    act(() => get().continueRun())
+    await waitFor(() => expect(get().surface.card).toBe("failed"))
+    expect(get().surface.toast).toBeNull()
+  })
+})

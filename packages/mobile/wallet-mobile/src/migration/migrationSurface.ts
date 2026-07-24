@@ -17,6 +17,16 @@ export const MIGRATION_WORKING_PHASES: ReadonlySet<string> = new Set([
 
 export type RedriveAction = "drive" | "park" | "none"
 
+// The fund machine reports a declined passkey like any step failure; only the message
+// distinguishes them. Known shapes: the prover's "authentication cancelled", WebAuthn
+// NotAllowedError, ASAuthorizationError 1001 (userCanceled).
+const SIGNATURE_CANCEL_PATTERN = /cancel|notallowederror|authorizationerror.*1001|aborted/i
+
+/** A failed record whose error reads as a declined/cancelled signature, not a real failure. */
+export function isSignatureCancel(error: string | undefined): boolean {
+  return !!error && SIGNATURE_CANCEL_PATTERN.test(error)
+}
+
 /**
  * What an automatic redrive (cold-launch resume, foregrounding) may do. Signature-bearing phases
  * park behind "Confirm to finish" instead of popping a surprise passkey; `awaitingExecution`

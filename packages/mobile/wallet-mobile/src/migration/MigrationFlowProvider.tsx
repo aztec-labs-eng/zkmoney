@@ -32,7 +32,7 @@ import {
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { MigrationFlowContext, type MigrationFlowValue } from "./useMigrationFlow"
-import { deriveMigrationSurface, redriveAction } from "./migrationSurface"
+import { deriveMigrationSurface, isSignatureCancel, redriveAction } from "./migrationSurface"
 import { markMigrationCompleted } from "./migrationCompleted"
 import { isAddressUpdatePending, runInFlowAddressUpdate } from "./addressUpdatePending"
 import { formatMigrationAmount } from "./formatAmount"
@@ -146,6 +146,13 @@ export function MigrationFlowProvider({
           // clears immediately instead of flashing back until the next detection poll.
           await markMigrationCompleted(final.rollupVersion)
           onCompleted?.()
+        } else if (final.phase === "failed" && isSignatureCancel(final.error)) {
+          // A declined passkey is not a failure: rewind to the phase that asked and park
+          // behind "Confirm to finish" instead of raising the error card (KTD-2).
+          const rewound = retryMigrationRecord(final)
+          await persist(rewound)
+          setRecord(rewound)
+          setPendingContinue(true)
         } else if (
           opts?.autoResume &&
           !MIGRATION_TERMINAL_PHASES.has(final.phase) &&
