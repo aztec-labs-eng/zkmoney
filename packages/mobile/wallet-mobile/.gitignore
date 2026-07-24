@@ -44,3 +44,4 @@ ios/grumpkin-v1.local
 
 # Build artifacts
 build/
+.build/

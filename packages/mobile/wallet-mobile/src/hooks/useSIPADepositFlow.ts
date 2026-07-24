@@ -909,6 +909,7 @@ export function useSIPADepositFlow({
     networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum",
     qrPayload: manualTransferQrPayload,
     isGenerating: manualIsGenerating,
+    ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     validityNote:
       "Single-use address — send once, within 24 hours. Get a fresh one for the next deposit.",
     onCopyTap: handleCopyDepositAddress,
