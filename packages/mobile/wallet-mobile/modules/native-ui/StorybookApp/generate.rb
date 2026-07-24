@@ -23,6 +23,9 @@ STORYBOOK_REPO = "https://github.com/eure/swift-storybook"
 STORYBOOK_TAG = "2.9.1"
 
 # --- nuke any prior project so this script is idempotent --------------------
+# Keep the committed SPM pin file across the wipe — it lives inside the .xcodeproj.
+RESOLVED = PROJECT_PATH.join("project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
+resolved_backup = RESOLVED.exist? ? RESOLVED.read : nil
 FileUtils.rm_rf(PROJECT_PATH) if PROJECT_PATH.exist?
 
 project = Xcodeproj::Project.new(PROJECT_PATH.to_s, false, 56)
@@ -109,8 +112,10 @@ ui_target.build_configurations.each do |cfg|
 end
 
 ui_tests_group = project.main_group.new_group("UITests", nil, :group)
-ui_ref = ui_tests_group.new_reference("UITests/CatalogueSmokeTests.swift")
-ui_target.source_build_phase.add_file_reference(ui_ref)
+Dir.glob(ROOT.join("UITests/*.swift")).sort.each do |path|
+  rel = Pathname.new(path).relative_path_from(ROOT).to_s
+  ui_target.source_build_phase.add_file_reference(ui_tests_group.new_reference(rel))
+end
 
 # --- shared scheme -----------------------------------------------------------
 project.save
@@ -120,5 +125,10 @@ scheme.add_build_target(target)
 scheme.add_test_target(ui_target)
 scheme.set_launch_target(target)
 scheme.save_as(project.path, "StorybookApp", true)
+
+if resolved_backup
+  FileUtils.mkdir_p(RESOLVED.dirname)
+  RESOLVED.write(resolved_backup)
+end
 
 puts "✓ Generated #{PROJECT_PATH.basename} (NativeUIKit + StorybookKit #{STORYBOOK_TAG})"

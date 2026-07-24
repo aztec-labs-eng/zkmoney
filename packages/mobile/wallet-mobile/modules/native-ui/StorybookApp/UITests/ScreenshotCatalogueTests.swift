@@ -1,0 +1,212 @@
+import XCTest
+
+/// Walks the StorybookKit catalogue and screenshots every `#Preview` of the key screen files below.
+/// CI runs it alone (`-only-testing:StorybookAppUITests/ScreenshotCatalogueTests`) with
+/// `TEST_RUNNER_SCREENSHOT_CATALOGUE=1`; without that env var the test skips, so a plain
+/// `xcodebuild test` stays the quick catalogue smoke.
+///
+/// Navigation contract (swift-storybook 2.9.1): the root list is `.searchable`; searching a file
+/// stem surfaces a "Search Result" folder titled `<File>.swift`; expanding it lists one row per
+/// `#Preview`, captioned `NativeUIKit/<File>.swift:<line>`; tapping a row pushes the preview with
+/// its `#Preview` title as the inline navigation title.
+final class ScreenshotCatalogueTests: XCTestCase {
+
+  /// Key screen files (top-level ContentViews + primary sheets/views). Every `#Preview` in each
+  /// file is captured. Keep entries in sync with renames under `ios/Screens/` — a missing file
+  /// fails the test so drift is visible, not silently dropped from the gallery.
+  private static let keyScreenFiles: [String] = [
+    "BootLoadingContentView.swift",
+    "OnboardingV3WelcomeContentView.swift",
+    "OnboardingV3TutorialContentView.swift",
+    "StoryReelView.swift",
+    "ConnectWalletContentView.swift",
+    "HomeBalanceSection.swift",
+    "HomeGetStartedView.swift",
+    "HomeTransactionsCard.swift",
+    "ActivityView.swift",
+    "ActivityTransactionDetailSheet.swift",
+    "NotificationsView.swift",
+    "NewPaymentContentView.swift",
+    "ContactsView.swift",
+    "ContactDetailContentView.swift",
+    "ContactAmountFlowContentView.swift",
+    "ContactConfirmationSheet.swift",
+    "SendSuccessView.swift",
+    "ClaimPaylinkContentView.swift",
+    "SendFundsLinkContentView.swift",
+    "ReceiveMoneyLinkContentView.swift",
+    "RequestPayContentView.swift",
+    "ReceiveDetailContentView.swift",
+    "AddFundsSheetContentView.swift",
+    "ManualTransferContentView.swift",
+    "WithdrawFundsContentView.swift",
+    "OnchainWithdrawContentView.swift",
+    "WalletDetailContentView.swift",
+    "ProfileTabContentView.swift",
+    "QRCodeView.swift",
+    "QRScannerView.swift",
+    "AccountPrivacyContentView.swift",
+    "SecurityPrivacyContentView.swift",
+    "EditTagSheetContentView.swift",
+    "ErrorModalContentView.swift",
+  ]
+
+  private var shotCounter = 0
+
+  override func setUpWithError() throws {
+    continueAfterFailure = true
+    try XCTSkipUnless(
+      ProcessInfo.processInfo.environment["SCREENSHOT_CATALOGUE"] == "1",
+      "Screenshot walk only runs when TEST_RUNNER_SCREENSHOT_CATALOGUE=1 is set (CI)"
+    )
+  }
+
+  @MainActor
+  func testCaptureKeyScreens() throws {
+    let app = XCUIApplication()
+    app.launch()
+    popToRoot(app)
+
+    var missing: [String] = []
+    var captured = 0
+
+    for file in Self.keyScreenFiles {
+      let count = captureFile(app, file: file)
+      if count == 0 {
+        missing.append(file)
+      }
+      captured += count
+    }
+
+    let summary = """
+      captured: \(captured)
+      missing files (\(missing.count)):
+      \(missing.joined(separator: "\n"))
+      """
+    let summaryAttachment = XCTAttachment(string: summary)
+    summaryAttachment.name = "capture-summary"
+    summaryAttachment.lifetime = .keepAlways
+    add(summaryAttachment)
+
+    XCTAssertTrue(missing.isEmpty, "No previews captured for: \(missing.joined(separator: ", "))")
+    XCTAssertGreaterThan(captured, 0, "Screenshot walk captured nothing")
+  }
+
+  // MARK: - Per-file walk
+
+  /// Searches for `file`, expands its search-result folder, screenshots each preview row.
+  /// Returns the number of screenshots taken.
+  @MainActor
+  private func captureFile(_ app: XCUIApplication, file: String) -> Int {
+    let stem = file.replacingOccurrences(of: ".swift", with: "")
+    let captionPrefix = "NativeUIKit/\(file):"
+    let rowQuery = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", captionPrefix)
+    )
+
+    guard search(app, query: stem) else { return 0 }
+
+    // The search-result folder row is titled with the exact file name; tapping expands it inline.
+    let folderRow = app.staticTexts[file].firstMatch
+    guard folderRow.waitForExistence(timeout: 10) else { return 0 }
+    if rowQuery.count == 0 {
+      folderRow.tap()
+    }
+    guard rowQuery.firstMatch.waitForExistence(timeout: 10) else { return 0 }
+
+    var taken = 0
+    let total = rowQuery.count
+    for index in 0..<total {
+      // Re-resolve each iteration: popping back re-creates the list rows.
+      let row = rowQuery.element(boundBy: index)
+      if !row.waitForExistence(timeout: 5) {
+        // Search state can reset on pop; redo the search and expansion once.
+        guard search(app, query: stem) else { break }
+        let again = app.staticTexts[file].firstMatch
+        if again.waitForExistence(timeout: 5), rowQuery.count == 0 { again.tap() }
+        guard row.waitForExistence(timeout: 5) else { continue }
+      }
+      scrollIntoView(app, element: row)
+      guard row.isHittable else { continue }
+      row.tap()
+
+      // Preview content loads lazily on appear; give it a beat to render.
+      Thread.sleep(forTimeInterval: 1.5)
+
+      let navTitle = app.navigationBars.firstMatch.identifier
+      shotCounter += 1
+      let title = navTitle.isEmpty ? "preview-\(index + 1)" : navTitle
+      let shot = XCTAttachment(screenshot: app.screenshot())
+      shot.name = String(format: "%03d %@ — %@", shotCounter, stem, title)
+      shot.lifetime = .keepAlways
+      add(shot)
+      taken += 1
+
+      popOnce(app)
+    }
+    return taken
+  }
+
+  // MARK: - Navigation helpers
+
+  /// Focuses the root search field and types `query`, replacing any prior text.
+  /// Retries focus a few times — simulator keyboard attach is the classic flake.
+  @MainActor
+  private func search(_ app: XCUIApplication, query: String) -> Bool {
+    let field = app.searchFields.firstMatch
+    for attempt in 0..<3 {
+      if !field.waitForExistence(timeout: 10) {
+        popToRoot(app)
+        continue
+      }
+      if !field.isHittable {
+        app.swipeDown()
+      }
+      field.tap()
+      let clear = field.buttons["Clear text"]
+      if clear.exists {
+        clear.tap()
+        field.tap()
+      }
+      if app.keyboards.firstMatch.waitForExistence(timeout: 5) {
+        field.typeText(query)
+        return true
+      }
+      XCTContext.runActivity(named: "search focus retry \(attempt + 1)") { _ in }
+    }
+    return false
+  }
+
+  @MainActor
+  private func scrollIntoView(_ app: XCUIApplication, element: XCUIElement) {
+    var swipes = 0
+    while element.exists && !element.isHittable && swipes < 8 {
+      app.swipeUp()
+      swipes += 1
+    }
+  }
+
+  /// Pops one pushed page. The pushed page's only leading nav-bar button is Back.
+  @MainActor
+  private func popOnce(_ app: XCUIApplication) {
+    let back = app.navigationBars.firstMatch.buttons.firstMatch
+    if back.waitForExistence(timeout: 5) {
+      back.tap()
+    }
+  }
+
+  /// StorybookKit auto-opens the last visited page on launch; pop until the root search field
+  /// is reachable.
+  @MainActor
+  private func popToRoot(_ app: XCUIApplication) {
+    for _ in 0..<4 {
+      if app.searchFields.firstMatch.exists { return }
+      let back = app.navigationBars.firstMatch.buttons.firstMatch
+      if back.exists {
+        back.tap()
+      } else {
+        return
+      }
+    }
+  }
+}

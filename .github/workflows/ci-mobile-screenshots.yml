@@ -1,0 +1,273 @@
+name: CI — Mobile UI Screenshots
+
+# Captures the key-screen #Preview catalogue (StorybookApp / NativeUIKit) on an iOS simulator
+# and publishes a browsable gallery to the orphan `screenshots` branch, one directory per source
+# branch, plus a sticky PR comment linking to it. Pure SwiftUI — no RN/Metro/JSI/pods build.
+#
+# `paths` + trailing negative glob, same rationale as ci-bb-rn.yml (`paths-ignore` can't be
+# combined with `paths`).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/mobile/wallet-mobile/modules/native-ui/**"
+      - ".github/workflows/ci-mobile-screenshots.yml"
+      - "!**/*.md"
+  pull_request:
+    paths:
+      - "packages/mobile/wallet-mobile/modules/native-ui/**"
+      - ".github/workflows/ci-mobile-screenshots.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+# macos-15 minutes are scarce — only the latest SHA's gallery matters.
+concurrency:
+  group: ci-mobile-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # push to the `screenshots` branch
+  pull-requests: write # sticky gallery comment
+
+jobs:
+  screenshots:
+    name: key-screen previews (iOS simulator)
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      STORYBOOK_DIR: packages/mobile/wallet-mobile/modules/native-ui/StorybookApp
+      # Forked PRs get a read-only token: capture + artifact still run, branch push + comment skip.
+      CAN_PUBLISH:
+        ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name ==
+        github.repository }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26 (matches the toolchain the catalogue is developed against)
+        # Same selection logic as ci-bb-rn.yml: macos-15's default Xcode is 16.x; Xcode 26 is
+        # preinstalled but not selected. swift-storybook's 2.9.1 pin is chosen for Xcode 26's
+        # Swift 6.2 (see StorybookApp/README.md).
+        run: |
+          set -euo pipefail
+          XCODE=$(python3 - <<'PY'
+          import glob, os, re
+          cands = glob.glob("/Applications/Xcode_26*.app")
+          def ver(p):
+              return tuple(int(x) for x in re.findall(r"\d+", os.path.basename(p)))
+          cands.sort(key=ver)
+          print(cands[-1] if cands else "")
+          PY
+          )
+          if [ -z "$XCODE" ]; then
+            echo "::warning::No Xcode 26 found; falling back to runner default"
+          else
+            sudo xcode-select -s "$XCODE"
+          fi
+          xcodebuild -version
+
+      - name: Pick simulator UDID dynamically
+        id: pick-sim
+        # Same jq pipeline as ci-bb-rn.yml: newest iOS runtime, first available iPhone.
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available --json | jq -r '
+            [
+              .devices
+              | to_entries
+              | map(select(.key | test("iOS-[0-9]+-[0-9]+")))
+              | map(. + { ver:
+                  (.key | capture("iOS-(?<maj>[0-9]+)-(?<min>[0-9]+)")
+                        | (.maj|tonumber) * 1000 + (.min|tonumber)) })
+              | sort_by(.ver) | reverse
+              | .[].value[]
+              | select(.name | test("^iPhone "))
+              | .udid
+            ] | first // empty
+          ')
+          if [ -z "$UDID" ]; then
+            echo "::error::No available iPhone simulator on this runner"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Selected UDID: $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Boot simulator (background)
+        # Overlaps the ~90s cold boot with SPM resolution + build; gated below before testing.
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          nohup xcrun simctl boot "${{ steps.pick-sim.outputs.udid }}" >/dev/null 2>&1 || true &
+
+      - name: Wait for simulator boot
+        run: |
+          xcrun simctl boot "${{ steps.pick-sim.outputs.udid }}" 2>/dev/null || true
+          xcrun simctl bootstatus "${{ steps.pick-sim.outputs.udid }}" -b
+          sleep 5
+          # Clean status bar in every shot.
+          xcrun simctl status_bar "${{ steps.pick-sim.outputs.udid }}" override \
+            --time "9:41" --batteryState charged --batteryLevel 100 \
+            --cellularMode active --cellularBars 4 || true
+
+      - name: Run screenshot catalogue walk
+        id: uitest
+        working-directory: ${{ env.STORYBOOK_DIR }}
+        # TEST_RUNNER_ prefix forwards the var into the test runner's environment, where
+        # ScreenshotCatalogueTests requires SCREENSHOT_CATALOGUE=1 to un-skip.
+        env:
+          TEST_RUNNER_SCREENSHOT_CATALOGUE: "1"
+        # continue-on-error: a missing manifest file fails the test, but whatever WAS captured
+        # should still publish; the job is failed explicitly at the end.
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project StorybookApp.xcodeproj \
+            -scheme StorybookApp \
+            -destination "id=${{ steps.pick-sim.outputs.udid }}" \
+            -derivedDataPath build \
+            -resultBundlePath build/Screenshots.xcresult \
+            -only-testing:StorybookAppUITests/ScreenshotCatalogueTests \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
+            test
+
+      - name: Export attachments + build gallery
+        id: gallery
+        if: always()
+        working-directory: ${{ env.STORYBOOK_DIR }}
+        run: |
+          set -euo pipefail
+          if [ ! -d build/Screenshots.xcresult ]; then
+            echo "::error::No result bundle — build failed before tests ran"
+            echo "count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          xcrun xcresulttool export attachments \
+            --path build/Screenshots.xcresult \
+            --output-path exported
+          SCREENSHOT_REF="${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}" \
+            node scripts/build-gallery.mjs --attachments exported --out gallery || true
+          COUNT=$( (find gallery/shots -type f 2>/dev/null || true) | wc -l | tr -d ' ')
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "Captured $COUNT screenshots"
+
+      - name: Upload gallery artifact
+        if: always() && steps.gallery.outputs.count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-screenshots-${{ steps.uitest.outcome }}-${{ github.run_id }}
+          path: ${{ env.STORYBOOK_DIR }}/gallery
+          retention-days: 30
+
+      - name: Publish gallery to `screenshots` branch
+        id: publish
+        if: always() && steps.gallery.outputs.count != '0' && env.CAN_PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REF="${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}"
+          SAFE_REF=$(echo "$REF" | tr '/' '-')
+          DIR="$RUNNER_TEMP/screenshots-branch"
+          AUTH_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          if ! git clone --depth 1 --branch screenshots "$AUTH_URL" "$DIR" 2>/dev/null; then
+            mkdir -p "$DIR"
+            git -C "$DIR" init -b screenshots
+            git -C "$DIR" remote add origin "$AUTH_URL"
+          fi
+
+          rm -rf "$DIR/$SAFE_REF"
+          mkdir -p "$DIR/$SAFE_REF"
+          cp -R "$STORYBOOK_DIR/gallery/." "$DIR/$SAFE_REF/"
+
+          # Root index over all published branch galleries.
+          {
+            echo "# Mobile UI screenshot galleries"
+            echo
+            echo "Latest key-screen previews per branch (overwritten on every run of that branch)."
+            echo
+            for d in "$DIR"/*/; do
+              name=$(basename "$d")
+              echo "- [\`$name\`](./$name/index.md)"
+            done
+          } > "$DIR/README.md"
+
+          cd "$DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Gallery unchanged; nothing to push"
+          else
+            git commit -m "screenshots: $SAFE_REF @ ${GITHUB_SHA::12}"
+            pushed=0
+            for delay in 0 2 4 8 16; do
+              sleep "$delay"
+              if git push origin screenshots; then pushed=1; break; fi
+              git pull --rebase origin screenshots || true
+            done
+            if [ "$pushed" != "1" ]; then
+              echo "::error::Could not push to the screenshots branch after 5 attempts"
+              exit 1
+            fi
+          fi
+          echo "url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/screenshots/${SAFE_REF}/index.md" >> "$GITHUB_OUTPUT"
+
+      - name: Sticky PR comment
+        if: always() && github.event_name == 'pull_request' && env.CAN_PUBLISH == 'true'
+        uses: actions/github-script@v7
+        env:
+          GALLERY_URL: ${{ steps.publish.outputs.url }}
+          SHOT_COUNT: ${{ steps.gallery.outputs.count }}
+          UITEST_OUTCOME: ${{ steps.uitest.outcome }}
+        with:
+          script: |
+            const marker = "<!-- mobile-screenshots-gallery -->"
+            const { GALLERY_URL, SHOT_COUNT, UITEST_OUTCOME } = process.env
+            const runURL = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const lines = [marker, "## 📱 Mobile UI screenshots", ""]
+            if (GALLERY_URL && SHOT_COUNT !== "0") {
+              lines.push(
+                `${SHOT_COUNT} key-screen previews captured from \`NativeUIKit\` at ${context.payload.pull_request.head.sha.slice(0, 12)}.`,
+                "",
+                `**[Browse the gallery](${GALLERY_URL})** · [Workflow run + downloadable artifact](${runURL})`,
+              )
+            } else {
+              lines.push(`Screenshot capture produced no gallery — see the [workflow run](${runURL}).`)
+            }
+            if (UITEST_OUTCOME !== "success") {
+              lines.push("", "⚠️ The catalogue walk did not fully succeed (missing screens or test failure) — check the run log.")
+            }
+            const body = lines.join("\n")
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            })
+            const existing = comments.find((c) => c.body && c.body.startsWith(marker))
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              })
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              })
+            }
+
+      - name: Fail job on capture failure
+        if: always()
+        run: |
+          if [ "${{ steps.uitest.outcome }}" != "success" ] || [ "${{ steps.gallery.outputs.count }}" = "0" ]; then
+            echo "::error::Screenshot capture failed (uitest=${{ steps.uitest.outcome }}, shots=${{ steps.gallery.outputs.count }})"
+            exit 1
+          fi

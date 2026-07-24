@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "4DBE3350BD3FA687AB330F7A"
+               BlueprintIdentifier = "F7275D14FD79154D7B2D1576"
                BuildableName = "StorybookApp.app"
                BlueprintName = "StorybookApp"
                ReferencedContainer = "container:StorybookApp.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4DBE3350BD3FA687AB330F7A"
+            BlueprintIdentifier = "F7275D14FD79154D7B2D1576"
             BuildableName = "StorybookApp.app"
             BlueprintName = "StorybookApp"
             ReferencedContainer = "container:StorybookApp.xcodeproj">
@@ -41,7 +41,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A7B4AD959C802CFD180C1C5F"
+               BlueprintIdentifier = "3187C60BCD2E8E5DE65F6567"
                BuildableName = "StorybookAppUITests.xctest"
                BlueprintName = "StorybookAppUITests"
                ReferencedContainer = "container:StorybookApp.xcodeproj">
@@ -63,7 +63,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4DBE3350BD3FA687AB330F7A"
+            BlueprintIdentifier = "F7275D14FD79154D7B2D1576"
             BuildableName = "StorybookApp.app"
             BlueprintName = "StorybookApp"
             ReferencedContainer = "container:StorybookApp.xcodeproj">
@@ -80,7 +80,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4DBE3350BD3FA687AB330F7A"
+            BlueprintIdentifier = "F7275D14FD79154D7B2D1576"
             BuildableName = "StorybookApp.app"
             BlueprintName = "StorybookApp"
             ReferencedContainer = "container:StorybookApp.xcodeproj">
