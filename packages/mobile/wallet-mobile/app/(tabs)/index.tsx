@@ -70,6 +70,7 @@ import {
 import { useUserProfile } from "../../src/profile/useUserProfile"
 import { useRefundFlow } from "../../src/refund/useRefundFlow"
 import { useMigrationFlow } from "../../src/migration/useMigrationFlow"
+import { useUpgradeSheet } from "../../src/migration/MigrationSurfaces"
 import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 import { useRequestResult } from "../../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
@@ -412,12 +413,15 @@ function HomeWithAccount() {
   const requestResult = useRequestResult()
 
   const migration = useMigrationFlow()
+  const { openSheet: openUpgradeSheet } = useUpgradeSheet()
   const migrationBanner = migration.surface.banner
   const handleMigrationBannerTap = useCallback(() => {
     if (migrationBanner === "unknown-retry") migration.recheck()
-    else if (migrationBanner === "address-pending") migration.retry()
-    else if (migrationBanner === "upgrade-available") migration.startMigration()
-  }, [migration, migrationBanner])
+    // Both start-ish variants open the sheet — address-pending lands on its "retry" step, so the
+    // passkey prompt always has context.
+    else if (migrationBanner === "address-pending" || migrationBanner === "upgrade-available")
+      openUpgradeSheet()
+  }, [migration, migrationBanner, openUpgradeSheet])
 
   const findFeedRow = useCallback(
     (id: string) => mergedTransactions.find((t) => t.id === id),

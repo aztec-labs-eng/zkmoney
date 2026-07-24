@@ -3,10 +3,10 @@
  * live. Mounted once inside the app tree (below the wallet/network context), it:
  *
  *   1. runs `useMigrationDetection` against the canonical node,
- *   2. hosts `MigrationFlowProvider` so `useMigrationFlow` resolves for the overlay,
- *   3. renders `MigrationProgressOverlay`, made visible either by an in-flight
- *      migration (`phase !== "idle"`) OR by a detected migratable balance (the
- *      pre-start prompt, driven by detection's `has-migratable` CTA).
+ *   2. hosts `MigrationFlowProvider` so `useMigrationFlow` resolves for the surfaces,
+ *   3. renders `MigrationSurfaces` (toast / terminal cards / start sheet) as
+ *      siblings after the app tree; which surface shows is the provider's
+ *      `surface` derivation, fed by detection's CTA.
  *
  * `hasLocalState` probes the frozen generation's PXE store for content (file
  * presence — no second sqlite open; op-sqlite allows one connection per DB).
@@ -65,7 +65,7 @@ import { makeReclaimViaSipaDeps } from "./reclaimDeps"
 import { makeDeviceV4Prover, restoreCanonicalToolchain } from "./mobileV4Prover"
 import { bindGenerationToolchainUnlocked } from "../platform/generationToolchain"
 import { MigrationFlowProvider } from "./MigrationFlowProvider"
-import { MigrationProgressOverlay } from "./MigrationProgressOverlay"
+import { MigrationSurfaces } from "./MigrationSurfaces"
 import { makeRegistryAddressUpdate } from "./registryAddressUpdate"
 
 export function MigrationMount({ children }: { children: React.ReactNode }) {
@@ -309,8 +309,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
       detectionCta={cta}
       recheckDetection={recheck}
     >
-      {children}
-      <MigrationProgressOverlay balance="" promptVisible={cta === "has-migratable"} />
+      <MigrationSurfaces>{children}</MigrationSurfaces>
     </MigrationFlowProvider>
   )
 }
