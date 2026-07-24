@@ -59,12 +59,21 @@ import {
 // by a relative path.
 import { makePaylinkSpendMetadataResolver } from "@obsidion/sdk-impl-v4/dist/services/paylink/paylinkSpendMetadata.js"
 import { NodeContractServiceStorage } from "@obsidion/contracts"
-import { foundry, sepolia } from "viem/chains"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import { foundry, mainnet, sepolia } from "viem/chains"
 import { encodeFunctionData } from "viem"
 
 // The L1 client key is never used to sign here (reads only: freeze archive,
 // TEE binding, refund witnesses) but createExtendedL1Client requires one.
 const READ_ONLY_L1_KEY = "0x0000000000000000000000000000000000000000000000000000000000000001"
+
+/** Numeric L1 chain id → viem chain. Mirrors l1ChainIdForNetwork's three networks. */
+function viemChainForL1ChainId(l1ChainId) {
+  if (l1ChainId === L1_CHAIN_ID.MAINNET) return mainnet
+  if (l1ChainId === L1_CHAIN_ID.SEPOLIA) return sepolia
+  if (l1ChainId === L1_CHAIN_ID.LOCAL) return foundry
+  throw new Error(`v4 exit: unsupported l1ChainId ${l1ChainId}`)
+}
 
 const ARCHIVE_RESOLVE_ATTEMPTS = 10
 const ARCHIVE_RESOLVE_DELAY_MS = 3_000
@@ -303,7 +312,7 @@ export async function createV4ExitRuntime(args) {
 
   // Anchor-clamp the node BEFORE the PXE boots: everything downstream must see the
   // chain as of the freeze anchor, not the live tip.
-  const earlyChain = args.l1ChainId === sepolia.id ? sepolia : foundry
+  const earlyChain = viemChainForL1ChainId(args.l1ChainId)
   const earlyL1 = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, earlyChain)
   const earlyPortal = new OxidePortalContract(earlyL1, args.portalAddress)
   const anchor = await resolveFreezeAnchor(rawNode, earlyPortal)
@@ -373,7 +382,7 @@ export async function createV4ExitRuntime(args) {
   // wallet + contractService, never tokenService/registry.
   const paylinkService = new PaylinkService(wallet, account, undefined, contractService, undefined, undefined)
 
-  const chain = args.l1ChainId === sepolia.id ? sepolia : foundry
+  const chain = viemChainForL1ChainId(args.l1ChainId)
   const l1Client = createExtendedL1Client([args.l1RpcUrl], READ_ONLY_L1_KEY, chain)
   const portal = new OxidePortalContract(l1Client, args.portalAddress)
 

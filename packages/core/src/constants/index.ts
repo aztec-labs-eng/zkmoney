@@ -197,6 +197,19 @@ export const L1_CHAIN_ID = {
   MAINNET: 1,
 }
 
+/** Network → L1 chain id. The only per-network PXE/L1 axis (DESIGN.md §5.7). */
+export const L1_CHAIN_ID_BY_NETWORK: Record<Network, number> = {
+  [Network.SANDBOX]: L1_CHAIN_ID.LOCAL,
+  [Network.TESTNET]: L1_CHAIN_ID.SEPOLIA,
+  [Network.MAINNET]: L1_CHAIN_ID.MAINNET,
+}
+
+export function l1ChainIdForNetwork(network: Network): number {
+  const id = L1_CHAIN_ID_BY_NETWORK[network]
+  if (id === undefined) throw new Error(`l1ChainIdForNetwork: unknown network ${network}`)
+  return id
+}
+
 export const L1_RPC_URL = {
   LOCAL: "http://localhost:8545",
   SEPOLIA: "https://eth-sepolia.public.blastapi.io",

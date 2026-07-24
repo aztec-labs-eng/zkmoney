@@ -2,13 +2,13 @@ import { createContext, useContext, ReactNode, useEffect, useState } from "react
 
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import {
-  L1_CHAIN_ID,
   ObsidionWallet,
   ObsidionAlphaTestWallet,
   Network,
   type IPendingTxStore,
   type MasterKeyProvider,
 } from "@obsidion/sdk"
+import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import {
   NetworkStorage,
   type NetworkConfig,
@@ -161,8 +161,8 @@ export const AztecProvider = ({
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
     // Prod = not the local sandbox (testnet AND mainnet enable the native prover
-    // and the production tx timeout). The one per-network value is `l1ChainId`,
-    // selected by `network.type` below rather than off this flag.
+    // and the production tx timeout). Per-network `l1ChainId` comes from
+    // `l1ChainIdForNetwork` below rather than off this flag.
     const isProd = network.type !== Network.SANDBOX
     logger.log("isProd", isProd)
     try {
@@ -205,12 +205,7 @@ export const AztecProvider = ({
           // PXE store. Boot uses the manifest's canonical version; detection
           // drives re-init on a cutover flip (generationRegistry).
           dataDirectory: generationStorePrefix(manifestCanonicalVersion(), network.name),
-          l1ChainId:
-            network.type === Network.MAINNET
-              ? L1_CHAIN_ID.MAINNET
-              : network.type === Network.TESTNET
-              ? L1_CHAIN_ID.SEPOLIA
-              : L1_CHAIN_ID.LOCAL,
+          l1ChainId: l1ChainIdForNetwork(network.type),
         })
 
         // Enable loggers to see detailed timing information

@@ -1,7 +1,7 @@
 import { sepolia, mainnet, foundry } from "viem/chains"
 import type { Address } from "viem"
 import { NETWORK } from "../config"
-import { ContractService, Network, tokenDecimalsForNetwork } from "@obsidion/sdk"
+import { ContractService, Network, l1ChainIdForNetwork, L1_CHAIN_ID, tokenDecimalsForNetwork } from "@obsidion/sdk"
 import { logger } from "@/utils/logger"
 
 export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
@@ -11,19 +11,16 @@ export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PR
 export { L1_RPC_URL } from "../config"
 
 /**
- * Pick the viem chain for the active NETWORK. The old ternary
- * `NETWORK === SANDBOX ? foundry : sepolia` silently sent mainnet users to
- * sepolia — this switch surfaces the intent per branch so adding a new
- * network (e.g. a second testnet) is a one-line change and a forgotten
- * case becomes a loud fallback.
+ * Pick the viem chain for the active NETWORK. Driven by `l1ChainIdForNetwork` so
+ * this stays in lockstep with PXE `l1ChainId` (DESIGN.md §5.7).
  */
 function pickTargetChain() {
-  switch (NETWORK) {
-    case Network.SANDBOX:
+  switch (l1ChainIdForNetwork(NETWORK as Network)) {
+    case L1_CHAIN_ID.LOCAL:
       return foundry
-    case Network.MAINNET:
+    case L1_CHAIN_ID.MAINNET:
       return mainnet
-    case Network.TESTNET:
+    case L1_CHAIN_ID.SEPOLIA:
       return sepolia
     default:
       logger.warn(`[TARGET_CHAIN] unknown NETWORK "${NETWORK}"; falling back to sepolia`)

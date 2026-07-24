@@ -20,7 +20,7 @@ import { createLogger } from "@aztec/foundation/log"
 import { ContractService as FrontCoreContractService } from "@obsidion/sdk"
 import { setPaylinkServiceFactory, setTokenServiceFactory } from "@obsidion/front-core"
 import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidion/sdk"
-import { L1_CHAIN_ID, Network } from "@obsidion/core/constants"
+import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
 import { MobileContractServiceStorage } from "./adapters"
 import { wrapWithV4PointRehome } from "./wrapWithV4PointRehome"
@@ -71,12 +71,7 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
     // (front-core's isProd gate is a browser-proving workaround, not a mobile one).
     proverEnabled: true,
     dataDirectory: args.dataDirectory,
-    l1ChainId:
-      args.network === Network.MAINNET
-        ? L1_CHAIN_ID.MAINNET
-        : args.network === Network.TESTNET
-          ? L1_CHAIN_ID.SEPOLIA
-          : L1_CHAIN_ID.LOCAL,
+    l1ChainId: l1ChainIdForNetwork(args.network),
   })
   const WalletClass = args.isTestAccount ? V4ObsidionAlphaTestWallet : V4ObsidionWallet
   const wallet = await WalletClass.create(
