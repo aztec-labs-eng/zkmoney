@@ -1323,6 +1323,18 @@ export interface NativeMigrationPromptViewProps extends ViewProps {
   onDismiss?: () => void
 }
 
+// ─── NativeMigrationToastView — STAGED, UNVERIFIED (needs a device build) ───
+export interface NativeMigrationToastViewProps extends ViewProps {
+  visible: boolean
+  /** Toast phase; only "confirm" is tappable (fires onContinue). */
+  state: "working" | "signing" | "confirm" | "finishing"
+  /** Label override; omitted uses the per-state default copy. */
+  label?: string
+  /** Optional footnote under the label. */
+  detail?: string
+  onContinue?: () => void
+}
+
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
 
 export interface WalletItemData {
@@ -1670,6 +1682,9 @@ function resolveViews() {
       migrationPrompt: requireNativeViewManager<NativeMigrationPromptViewProps>(
         "NativeMigrationPrompt",
       ) as React.ComponentType<NativeMigrationPromptViewProps>,
+      migrationToast: requireNativeViewManager<NativeMigrationToastViewProps>(
+        "NativeMigrationToast",
+      ) as React.ComponentType<NativeMigrationToastViewProps>,
     }
   }
   return {
@@ -1709,6 +1724,7 @@ function resolveViews() {
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
     errorModal: Fallback as React.ComponentType<NativeErrorModalViewProps>,
     migrationPrompt: Fallback as React.ComponentType<NativeMigrationPromptViewProps>,
+    migrationToast: Fallback as React.ComponentType<NativeMigrationToastViewProps>,
   }
 }
 
@@ -1750,3 +1766,4 @@ export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail
 export const NativeErrorModalView = views.errorModal
 export const NativeMigrationPromptView = views.migrationPrompt
+export const NativeMigrationToastView = views.migrationToast

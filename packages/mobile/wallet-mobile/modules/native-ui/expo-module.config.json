@@ -37,6 +37,7 @@
       "NativeStoryModule",
       "NativeTxDetailModule",
       "NativeMigrationPromptModule",
+      "NativeMigrationToastModule",
       "AppAttestModule",
       "SecureClipboardModule",
       "NativeShakeModule",
