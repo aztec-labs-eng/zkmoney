@@ -125,6 +125,7 @@ jobs:
                   const c = t.comments.nodes[0];
                   if (!c || !c.author || c.author.login !== 'github-actions') continue;
                   if (!c.body.includes('img.shields.io/badge/P')) continue;
+                  // Parses the shape commentBody() in the publish job produces.
                   const m = c.body.match(/^\*\*<sub><sub>!\[(P\d) Badge\][\s\S]*?<\/sub><\/sub>\s+([\s\S]+?)\*\*/);
                   add({
                     path: t.path,
@@ -440,6 +441,8 @@ jobs:
               return '![' + sev + ' Badge](https://img.shields.io/badge/' + sev + '-' + color + '?style=flat)';
             }
 
+            // The collect step parses this exact shape (badge, bold title line,
+            // reaction footer) back out of posted comments; keep them in sync.
             function commentBody(f) {
               return '**<sub><sub>' + badge(f.severity) + '</sub></sub>  ' + f.title + '**\n\n' +
                      (f.body || '') + '\n\nUseful? React with 👍 / 👎.';
