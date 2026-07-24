@@ -1422,6 +1422,10 @@ export interface NativeManualTransferViewProps extends ViewProps {
    * legacy stealth addresses have no expiry to warn about.
    */
   validityNote?: string
+  /** Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read. */
+  depositFee?: string
+  /** True once the on-chain fee has been read; gates the fee card. */
+  feeReady?: boolean
   onCopyTap?: () => void
   onShareTap?: () => void
   onRefreshTap?: () => void
@@ -1440,6 +1444,10 @@ export interface NativeReceiveEthAddressViewProps extends ViewProps {
   networkName: string
   /** True while a regenerate call is in flight. */
   isGenerating: boolean
+  /** Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read. */
+  depositFee?: string
+  /** True once the on-chain fee has been read; gates the fee row. */
+  feeReady?: boolean
   onCopyTap?: () => void
   /** Regenerate the one-time deposit address. */
   onRefreshTap?: () => void
