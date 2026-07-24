@@ -32,12 +32,15 @@ jobs:
 
     runs-on: ubuntu-latest
 
-    # This job can read code but cannot modify the repository or PR.
+    # This job can read code and the PR's existing review threads, but
+    # cannot modify the repository or PR.
     permissions:
       contents: read
+      pull-requests: read
 
     outputs:
       final_message: ${{ steps.codex.outputs.final-message }}
+      prior_findings: ${{ steps.prior.outputs.findings }}
 
     steps:
       - name: Check out proposed merge
@@ -56,6 +59,62 @@ jobs:
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           fetch-depth: 0
           persist-credentials: false
+
+      # Collect findings already posted by earlier runs of this workflow so
+      # Codex can avoid re-reporting them. Only first comments authored by
+      # github-actions and carrying the severity badge are collected, so the
+      # prompt never ingests human-authored thread replies.
+      - name: Collect previously posted findings
+        id: prior
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const query = `query($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {
+              repository(owner: $owner, name: $repo) {
+                pullRequest(number: $pr) {
+                  reviewThreads(first: 100, after: $cursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes {
+                      isResolved
+                      path
+                      comments(first: 1) { nodes { author { login } body } }
+                    }
+                  }
+                }
+              }
+            }`;
+            const prior = [];
+            let cursor = null;
+            do {
+              const res = await github.graphql(query, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pr: context.issue.number,
+                cursor,
+              });
+              const threads = res.repository.pullRequest.reviewThreads;
+              for (const t of threads.nodes) {
+                const c = t.comments.nodes[0];
+                if (!c || !c.author || c.author.login !== 'github-actions') continue;
+                if (!c.body.includes('img.shields.io/badge/P')) continue;
+                const m = c.body.match(/^\*\*<sub><sub>!\[(P\d) Badge\][\s\S]*?<\/sub><\/sub>\s+([\s\S]+?)\*\*/);
+                const body = c.body
+                  .replace(/^[\s\S]*?\*\*\n\n/, '')
+                  .replace(/\n\nUseful\? React with[\s\S]*$/, '')
+                  .slice(0, 600);
+                prior.push({
+                  path: t.path,
+                  severity: m ? m[1] : null,
+                  title: m ? m[2] : null,
+                  resolved: t.isResolved,
+                  body,
+                });
+              }
+              cursor = threads.pageInfo.hasNextPage ? threads.pageInfo.endCursor : null;
+            } while (cursor);
+            core.info('Collected ' + prior.length + ' prior finding(s)');
+            core.setOutput('findings', JSON.stringify(prior));
 
       # Keep Codex as the final step in this job.
       - name: Run Codex review
@@ -144,6 +203,25 @@ jobs:
             - Generated output: contract codegen artifacts, lockfiles.
             - Hypothetical issues without a plausible execution path.
 
+            Previously reported findings - IMPORTANT:
+
+            Earlier runs of this review already posted the findings in the
+            JSON array below on this PR. Do NOT report a finding that
+            describes the same underlying issue as any entry in that array,
+            even if the code or line numbers have moved, you would assign a
+            different severity, or you would word the title and body
+            differently. Compare by substance, not wording: same root cause
+            in the same area of code means it is a duplicate. This applies
+            to resolved entries too ("resolved": true means a human has
+            already handled or dismissed it) - do not re-open a resolved
+            finding unless the newest changes clearly reintroduce the
+            problem in code added after it was resolved. Report only issues
+            that are genuinely new and not covered by this list.
+
+            <prior-findings>
+            ${{ steps.prior.outputs.findings }}
+            </prior-findings>
+
             Output format - IMPORTANT:
 
             Return your review as a SINGLE JSON object and nothing else. No prose
@@ -199,6 +277,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           CODEX_REVIEW: ${{ needs.review.outputs.final_message }}
+          PRIOR_FINDINGS: ${{ needs.review.outputs.prior_findings }}
         with:
           github-token: ${{ github.token }}
           script: |
@@ -214,6 +293,7 @@ jobs:
               '<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\n' +
               'Automated review generated via the OpenAI Codex API in GitHub Actions. ' +
               'Runs on non-draft pull requests labeled `codex-review`. ' +
+              'Findings already posted by earlier runs are not repeated. ' +
               'Findings are advisory — verify before making changes.\n\n</details>';
 
             const baseReview = {
@@ -252,7 +332,23 @@ jobs:
               return;
             }
 
-            const findings = data.findings;
+            // Safety net behind the prompt-level dedup: drop findings whose
+            // path + title exactly match a comment already posted by an
+            // earlier run. Semantic duplicates (reworded titles) are the
+            // prompt's job to prevent.
+            let prior = [];
+            try {
+              prior = JSON.parse(process.env.PRIOR_FINDINGS || '[]');
+            } catch (err) {
+              core.warning('Could not parse prior findings: ' + err.message);
+            }
+            const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const priorKeys = new Set(prior.map(p => p.path + '|' + norm(p.title)));
+            const findings = data.findings.filter(f => {
+              const dup = f && typeof f === 'object' && priorKeys.has(f.path + '|' + norm(f.title));
+              if (dup) core.info('Dropping duplicate of previously posted finding: ' + f.path + ' | ' + f.title);
+              return !dup;
+            });
 
             function badge(sev) {
               const color = colors[sev] || 'lightgrey';
@@ -306,7 +402,9 @@ jobs:
 
             let body;
             if (findings.length === 0) {
-              body = summary + '\n\nNo material issues found.';
+              body = summary + (prior.length
+                ? '\n\nNo new issues found beyond the ' + prior.length + ' finding(s) already reported by earlier runs.'
+                : '\n\nNo material issues found.');
             } else {
               body = summary + extra;
             }
