@@ -3,9 +3,9 @@
 Key-screen previews rendered from `NativeUIKit` via the StorybookApp catalogue.
 
 - Branch: `claude/mobile-screenshot-automation-6ispa2`
-- Commit: `ed8dba366643`
-- Workflow run: https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/30073617205
-- Screenshots: 87
+- Commit: `a79da607c512`
+- Workflow run: https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/30075742854
+- Screenshots: 97
 
 |   |   |   |
 | --- | --- | --- |
@@ -38,3 +38,14 @@ Key-screen previews rendered from `NativeUIKit` via the StorybookApp catalogue.
 | <img src="shots/079-OnchainWithdrawContentView-Form-empty.png" width="230"><br><sub>OnchainWithdrawContentView — Form (empty)</sub> | <img src="shots/080-OnchainWithdrawContentView-Recent-picker.png" width="230"><br><sub>OnchainWithdrawContentView — Recent  picker</sub> | <img src="shots/081-OnchainWithdrawContentView-Remove-confirm-sheet.png" width="230"><br><sub>OnchainWithdrawContentView — Remove confirm sheet</sub> |
 | <img src="shots/082-OnchainWithdrawContentView-Removed-toast.png" width="230"><br><sub>OnchainWithdrawContentView — Removed toast</sub> | <img src="shots/083-WalletDetailContentView-Awaiting-Signature.png" width="230"><br><sub>WalletDetailContentView — Awaiting Signature</sub> | <img src="shots/084-WalletDetailContentView-Default.png" width="230"><br><sub>WalletDetailContentView — Default</sub> |
 | <img src="shots/085-ProfileTabContentView-Security-issues.png" width="230"><br><sub>ProfileTabContentView — Security issues</sub> | <img src="shots/086-QRCodeView-Share-sheet.png" width="230"><br><sub>QRCodeView — Share sheet</sub> | <img src="shots/087-QRScannerView-Denied.png" width="230"><br><sub>QRScannerView — Denied</sub> |
+| <img src="shots/088-QRScannerView-Live.png" width="230"><br><sub>QRScannerView — Live</sub> | <img src="shots/089-QRScannerView-Restricted.png" width="230"><br><sub>QRScannerView — Restricted</sub> | <img src="shots/090-QRScannerView-Scanned.png" width="230"><br><sub>QRScannerView — Scanned</sub> |
+| <img src="shots/091-AccountPrivacyContentView-Fully-set-up.png" width="230"><br><sub>AccountPrivacyContentView — Fully set up</sub> | <img src="shots/092-AccountPrivacyContentView-Tag-less-recovery.png" width="230"><br><sub>AccountPrivacyContentView — Tag-less (recovery)</sub> | <img src="shots/093-SecurityPrivacyContentView-Medium-attention-needed.png" width="230"><br><sub>SecurityPrivacyContentView — Medium, attention needed</sub> |
+| <img src="shots/094-EditTagSheetContentView-Default.png" width="230"><br><sub>EditTagSheetContentView — Default</sub> | <img src="shots/095-EditTagSheetContentView-Error.png" width="230"><br><sub>EditTagSheetContentView — Error</sub> | <img src="shots/096-ErrorModalContentView-With-Report.png" width="230"><br><sub>ErrorModalContentView — With Report</sub> |
+| <img src="shots/097-ErrorModalContentView-Without-Report.png" width="230"><br><sub>ErrorModalContentView — Without Report</sub> |  |  |
+
+## Capture summary
+
+```
+captured: 97
+missing files (0):
+```
