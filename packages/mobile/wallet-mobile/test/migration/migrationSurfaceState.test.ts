@@ -128,6 +128,29 @@ describe("continue-gate", () => {
     expect(createSteps).not.toHaveBeenCalled()
   })
 
+  it("auto redrive never publishes: reconcile-revealed work parks behind confirm", async () => {
+    const broadcastOp = { ...staleOp, state: "broadcast" as const }
+    const submitWithdrawal = vi.fn(async () => ({ kind: "none-remaining" as const }))
+    const steps: MigrationSteps = {
+      canonicalAccount: async () => "0xacc",
+      buildExit: async () => {
+        throw new Error("unused")
+      },
+      withdrawalLanded: async () => false,
+      submitWithdrawal,
+      // The broadcast went stale mid-rest — publishable work appears during the auto redrive.
+      reconcileOperations: async () => ({ u1: { 0: { ...broadcastOp, state: "stale" as const } } }),
+      reclaimed: async () => false,
+      reclaim: async () => {},
+    }
+    persistRec(rec("awaitingExecution", { operations: { u1: { 0: broadcastOp } } }))
+    const { get } = mountProvider({ createSteps: () => steps })
+    await waitFor(() => expect(get().surface.toast).toEqual({ state: "confirm" }))
+    expect(submitWithdrawal).not.toHaveBeenCalled()
+    await act(async () => get().continueRun()) // the in-flow tap publishes for real
+    await waitFor(() => expect(submitWithdrawal).toHaveBeenCalledTimes(1))
+  })
+
   it("in-flow start drives without gating", async () => {
     const { get, createSteps } = mountProvider()
     act(() => get().startMigration())
@@ -220,6 +243,22 @@ describe("surface derivation", () => {
     const second = mountProvider()
     await waitFor(() => expect(second.get().surface.toast).toEqual({ state: "confirm" }))
     expect(second.get().amount).toBe("5")
+  })
+
+  it("failed record + addressUpdatePending: failed card wins; retry rewinds the migration", async () => {
+    store.set(PENDING_KEY, JSON.stringify(["0xabc"]))
+    persistRec(rec("failed", { failedFrom: "withdrawing", error: "boom" }))
+    const update = vi.fn()
+    const { get, createSteps } = mountProvider({ account: "0xabc", updateRegistryAddress: update })
+    await waitFor(() => {
+      expect(get().phase).toBe("addressUpdatePending")
+      expect(get().surface.card).toBe("failed")
+    })
+    act(() => get().retry())
+    expect(update).not.toHaveBeenCalled()
+    expect(createSteps).toHaveBeenCalledWith(4)
+    expect(get().surface.card).toBeNull()
+    expect(get().surface.toast).toEqual({ state: "working" })
   })
 
   it("retry from failed returns to the working toast, not the error card", async () => {

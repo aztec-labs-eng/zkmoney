@@ -22,6 +22,7 @@ import { AppState, type AppStateStatus } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import {
   advanceMigration,
+  hasPublishableWork,
   retryMigrationRecord,
   newMigrationRecord,
   MIGRATION_TERMINAL_PHASES,
@@ -107,12 +108,12 @@ export function MigrationFlowProvider({
   const pendingStartRef = useRef<MigrationRecord | null>(null)
 
   const drive = useCallback(
-    async (rec: MigrationRecord) => {
+    async (rec: MigrationRecord, opts?: { autoResume?: boolean }) => {
       if (runningRef.current) return
       setPendingContinue(false) // an actual drive consumes any parked resume
       setAddressUpdate(null) // a fresh run supersedes any lingering pending affordance
-      const steps = createSteps(rec.rollupVersion)
-      if (!steps) {
+      const built = createSteps(rec.rollupVersion)
+      if (!built) {
         // Deferred: the frozen generation, or the v5 account + profile tag needed to resolve the
         // SIPA recipient, aren't ready yet. createSteps re-runs when those load and drive re-fires.
         console.warn(
@@ -120,6 +121,11 @@ export function MigrationFlowProvider({
         )
         return
       }
+      // An automatic resume must never sign: neuter the publish seam so the machine only
+      // reconciles read-only and rests. Reclaim stays live — on mobile it's a row-flip no-op.
+      const steps: MigrationSteps = opts?.autoResume
+        ? { ...built, submitWithdrawal: async () => ({ kind: "none-remaining" as const }) }
+        : built
       runningRef.current = true
       onRunningChange?.(true)
       console.log(`[MigrationFlow] drive: id=${rec.localId} from phase=${rec.phase}`)
@@ -140,6 +146,13 @@ export function MigrationFlowProvider({
           // clears immediately instead of flashing back until the next detection poll.
           await markMigrationCompleted(final.rollupVersion)
           onCompleted?.()
+        } else if (
+          opts?.autoResume &&
+          !MIGRATION_TERMINAL_PHASES.has(final.phase) &&
+          hasPublishableWork(final)
+        ) {
+          // The read-only reconcile revealed publishable work — park it behind the toast.
+          setPendingContinue(true)
         }
       } finally {
         runningRef.current = false
@@ -191,7 +204,7 @@ export function MigrationFlowProvider({
   // phases park behind "Confirm to finish" instead of driving — no surprise passkeys.
   const redrive = useCallback(() => {
     const action = redriveAction(recordRef.current, runningRef.current)
-    if (action === "drive") void drive(recordRef.current!)
+    if (action === "drive") void drive(recordRef.current!, { autoResume: true })
     else if (action === "park") setPendingContinue(true)
   }, [drive])
 
@@ -274,8 +287,12 @@ export function MigrationFlowProvider({
 
   const retry = useCallback(() => {
     // The pre-sign prompt and a pending address-update both run the update; a parked fresh
-    // migration starts once it succeeds.
-    if (addressUpdate === "addressUpdatePrompt" || addressUpdate === "addressUpdatePending") {
+    // migration starts once it succeeds. A failed record owns retry — its Resume rewinds the
+    // migration; the pending marker re-surfaces the address affordance later.
+    if (
+      addressUpdate === "addressUpdatePrompt" ||
+      (addressUpdate === "addressUpdatePending" && (record == null || record.phase === "done"))
+    ) {
       void runAddressUpdate()
       return
     }

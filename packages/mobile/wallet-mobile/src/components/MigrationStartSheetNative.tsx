@@ -51,8 +51,11 @@ export function MigrationStartSheetNative({
   }, [startMigration, onClosePitch])
 
   const handleContinue = useCallback(() => {
+    // Retire the local pitch state (no-op on the explainer path) — a successful retry clears the
+    // surface, and a lingering pitchVisible would fall the sheet back to a stray pitch.
+    onClosePitch()
     retry() // runs the address update (explainer "Continue" / retry "Try again")
-  }, [retry])
+  }, [retry, onClosePitch])
 
   const handleDismiss = useCallback(() => {
     dismiss()

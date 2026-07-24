@@ -19,8 +19,7 @@ export function useUpgradeSheet(): { openSheet: () => void } {
 }
 
 export function MigrationSurfaces({ children }: { children: React.ReactNode }) {
-  const { surface, phase, amount, residualCount, error, continueRun, retry, dismiss } =
-    useMigrationFlow()
+  const { surface, amount, residualCount, error, continueRun, retry, dismiss } = useMigrationFlow()
   const [pitchVisible, setPitchVisible] = useState(false)
   const openSheet = useCallback(() => setPitchVisible(true), [])
   const closePitch = useCallback(() => setPitchVisible(false), [])
@@ -44,7 +43,9 @@ export function MigrationSurfaces({ children }: { children: React.ReactNode }) {
         style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 320, zIndex: 200 }}
         pointerEvents={cardVisible ? "auto" : "none"}
         visible={cardVisible}
-        phase={phase}
+        // Derive from the surface, not the raw phase — an addressUpdate overlay must not blank a
+        // visible terminal card into an invisible touch-eater.
+        phase={surface.card === "success" ? "done" : surface.card === "failed" ? "failed" : "idle"}
         amount={amount}
         residualCount={residualCount}
         errorMessage={error}
