@@ -311,6 +311,9 @@ jobs:
             vendor/oxide/yarn-project/l1-contracts/dest
             vendor/oxide/yarn-project/refund-proof/dest
             vendor/oxide/yarn-project/oxide-client/dest
+            vendor/oxide/noir-projects/frozen_notes_refund/target
+            vendor/oxide/noir-projects/frozen_deposit_refund/target
+            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           key:
             sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
             'packages/core/package.json', 'packages/contracts/src/**/*.ts',
@@ -491,6 +494,9 @@ jobs:
             vendor/oxide/yarn-project/l1-contracts/dest
             vendor/oxide/yarn-project/refund-proof/dest
             vendor/oxide/yarn-project/oxide-client/dest
+            vendor/oxide/noir-projects/frozen_notes_refund/target
+            vendor/oxide/noir-projects/frozen_deposit_refund/target
+            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           key:
             sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
             'packages/core/package.json', 'packages/contracts/src/**/*.ts',
@@ -618,6 +624,9 @@ jobs:
             vendor/oxide/yarn-project/l1-contracts/dest
             vendor/oxide/yarn-project/refund-proof/dest
             vendor/oxide/yarn-project/oxide-client/dest
+            vendor/oxide/noir-projects/frozen_notes_refund/target
+            vendor/oxide/noir-projects/frozen_deposit_refund/target
+            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           key:
             sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
             'packages/core/package.json', 'packages/contracts/src/**/*.ts',
