@@ -69,6 +69,7 @@ import {
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
 import { useRefundFlow } from "../../src/refund/useRefundFlow"
+import { useMigrationFlow } from "../../src/migration/useMigrationFlow"
 import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 import { useRequestResult } from "../../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
@@ -409,6 +410,14 @@ function HomeWithAccount() {
 
   const { startRefund } = useRefundFlow()
   const requestResult = useRequestResult()
+
+  const migration = useMigrationFlow()
+  const migrationBanner = migration.surface.banner
+  const handleMigrationBannerTap = useCallback(() => {
+    if (migrationBanner === "unknown-retry") migration.recheck()
+    else if (migrationBanner === "address-pending") migration.retry()
+    else if (migrationBanner === "upgrade-available") migration.startMigration()
+  }, [migration, migrationBanner])
 
   const findFeedRow = useCallback(
     (id: string) => mergedTransactions.find((t) => t.id === id),
@@ -898,6 +907,8 @@ function HomeWithAccount() {
         onRefresh={handleRefresh}
         latestRequest={latestRequestJson}
         onRequestCardAction={onRequestCardAction}
+        migrationBanner={migrationBanner ?? ""}
+        onMigrationBannerTap={handleMigrationBannerTap}
       />
 
       <NativeConnectWalletView

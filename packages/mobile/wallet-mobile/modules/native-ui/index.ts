@@ -175,6 +175,9 @@ export interface NativeHomeViewProps extends ViewProps {
    *  incoming payment request, or null/undefined to hide the card (frame 7645-4203). */
   latestRequest?: string | null
   onRequestCardAction?: (event: { nativeEvent: { id: string; action: "send" | "decline" } }) => void
+  /** Migration banner variant; "" (or omitted) hides the card. */
+  migrationBanner?: "" | "upgrade-available" | "unknown-retry" | "address-pending"
+  onMigrationBannerTap?: () => void
 }
 
 // ─── NativeAddFundsSheetView ─────────────────────────────────────────────────

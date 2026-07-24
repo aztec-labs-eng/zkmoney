@@ -21,7 +21,8 @@ public class NativeHomeModule: Module {
                 "onTransactionAction",
                 "onSeeAllTap",
                 "onRefresh",
-                "onRequestCardAction"
+                "onRequestCardAction",
+                "onMigrationBannerTap"
             )
 
             Prop("userName") { (view, value: String?) in
@@ -103,6 +104,10 @@ public class NativeHomeModule: Module {
                 }
                 let resolved = model
                 DispatchQueue.main.async { view.viewModel.latestRequest = resolved }
+            }
+
+            Prop("migrationBanner") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.migrationBanner = value ?? "" }
             }
         }
     }

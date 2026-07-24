@@ -27,6 +27,9 @@ struct HomeGetStartedView: View {
     var isPullRefreshing: Bool = false
     var latestRequest: HomeRequestCardModel? = nil
     var onRequestCardAction: ((String, String) -> Void)? = nil
+    /// Raw `migrationBanner` prop value; empty/unknown hides the card.
+    var migrationBanner: String = ""
+    var onMigrationBannerTap: (() -> Void)? = nil
 
     var onScanTap: (() -> Void)?
     var onNotificationTap: (() -> Void)?
@@ -90,6 +93,14 @@ struct HomeGetStartedView: View {
                             onReport: { onBalanceErrorReport?() }
                         )
                         .padding(.bottom, 24)
+                    }
+
+                    if let migrationVariant = MigrationBannerVariant(rawValue: migrationBanner) {
+                        MigrationBannerCard(
+                            variant: migrationVariant,
+                            onTap: { onMigrationBannerTap?() }
+                        )
+                        .padding(.bottom, 32)
                     }
 
                     if showInviteCard {
@@ -304,6 +315,8 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
             hasUnviewedStory: false,
             hasUnreadNotifications: true,
             showInviteCard: false,
+            migrationBanner: "upgrade-available",
+            onMigrationBannerTap: { print("migration_banner") },
             onScanTap: { print("scan") },
             onNotificationTap: { print("notification") },
             onAvatarTap: { print("avatar") },

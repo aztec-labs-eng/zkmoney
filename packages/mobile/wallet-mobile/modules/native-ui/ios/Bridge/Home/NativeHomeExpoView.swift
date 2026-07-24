@@ -26,6 +26,8 @@ final class HomeViewModel: ObservableObject {
     /// the (still-unknown) actual amount.
     @Published var isInitialLoad: Bool = false
     @Published var latestRequest: HomeRequestCardModel? = nil
+    /// Migration banner variant raw value ("" hides the card).
+    @Published var migrationBanner: String = ""
 }
 
 struct NativeHomeContentView: View {
@@ -44,6 +46,7 @@ struct NativeHomeContentView: View {
     var onSeeAllTap: () -> Void
     var onRefresh: () -> Void
     var onRequestCardAction: (String, String) -> Void
+    var onMigrationBannerTap: () -> Void
 
     var body: some View {
         HomeGetStartedView(
@@ -62,6 +65,8 @@ struct NativeHomeContentView: View {
             isPullRefreshing: viewModel.isPullRefreshing,
             latestRequest: viewModel.latestRequest,
             onRequestCardAction: onRequestCardAction,
+            migrationBanner: viewModel.migrationBanner,
+            onMigrationBannerTap: onMigrationBannerTap,
             onScanTap: onScanTap,
             onNotificationTap: onNotificationTap,
             onAvatarTap: onAvatarTap,
@@ -104,6 +109,7 @@ public final class NativeHomeExpoView: ExpoView {
     let onSeeAllTap = EventDispatcher()
     let onRefresh = EventDispatcher()
     let onRequestCardAction = EventDispatcher()
+    let onMigrationBannerTap = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -123,7 +129,8 @@ public final class NativeHomeExpoView: ExpoView {
                 onTransactionTap: { [weak self] id in self?.onTransactionTap(["id": id]) },
                 onSeeAllTap: { [weak self] in self?.onSeeAllTap() },
                 onRefresh: { [weak self] in self?.onRefresh() },
-                onRequestCardAction: { [weak self] id, action in self?.onRequestCardAction(["id": id, "action": action]) }
+                onRequestCardAction: { [weak self] id, action in self?.onRequestCardAction(["id": id, "action": action]) },
+                onMigrationBannerTap: { [weak self] in self?.onMigrationBannerTap() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
