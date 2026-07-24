@@ -5,7 +5,7 @@ title: Reorg Verification Recipe
 # Reorg Verification Recipe
 
 Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ChainTipWatcher,
-ConfirmationTracker, ReorgReconcilePass, epoch-guarded store demotes, ReorgBoot wiring) against real
+ConfirmationTracker, ReorgReconcilePass, epoch-guarded store demotes, ReorgBootMount wiring) against real
 forced reorgs on a local network. The automated harness below has a CI shard (`ci-reorg-e2e.yml` →
 `reorg-e2e` job, **manual `workflow_dispatch` for now** — see "Known fresh-chain instability"); the
 manual scenarios further down remain app-in-the-loop and are not CI-runnable.
