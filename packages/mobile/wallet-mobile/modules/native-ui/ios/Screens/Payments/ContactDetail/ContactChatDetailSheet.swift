@@ -38,6 +38,9 @@ struct ContactChatDetailSheet: View {
     /// Pre-truncated tx identifier shown on the unified detail bodies. Empty
     /// hides the Transaction ID row.
     var transactionId: String = ""
+    /// Block-explorer URL for the tx behind `transactionId` (Aztec Scan for
+    /// L2, Etherscan for L1). Nil renders the row as plain text.
+    var explorerUrl: String? = nil
     /// Count for the "See all N transactions" footer.
     var transactionCount: Int = 0
     /// Pending-status trailing text for a sent transfer (e.g. an ETA). Empty →
@@ -56,6 +59,8 @@ struct ContactChatDetailSheet: View {
     var onShowProfile: () -> Void = {}
     /// "See all N transactions" footer tap (received / declined).
     var onSeeAll: () -> Void = {}
+    /// Transaction ID row tap. Carries `explorerUrl`.
+    var onOpenExplorer: (String) -> Void = { _ in }
 
     var body: some View {
         switch variant {
@@ -295,10 +300,26 @@ struct ContactChatDetailSheet: View {
                 .font(.scaledSen(14, weight: .regular, relativeTo: .body))
                 .foregroundColor(AppTheme.secondaryText)
             Spacer()
-            HStack(spacing: 8) {
-                Text(transactionId)
-                    .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
-                    .foregroundColor(AppTheme.primaryText)
+            if let url = explorerUrl {
+                Button(action: { onOpenExplorer(url) }) {
+                    transactionIdValue(withIcon: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Transaction ID: \(transactionId). Opens block explorer")
+            } else {
+                transactionIdValue(withIcon: false)
+            }
+        }
+    }
+
+    /// The share glyph only renders when the row links somewhere, so a bare
+    /// identifier doesn't advertise a dead tap target.
+    private func transactionIdValue(withIcon: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(transactionId)
+                .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                .foregroundColor(AppTheme.primaryText)
+            if withIcon {
                 ShareBoxLineIconShape()
                     .fill(AppTheme.secondaryText)
                     .frame(width: 16, height: 16)

@@ -16,6 +16,7 @@ public final class NativeContactDetailExpoView: ExpoView {
     let onBridgeTxTap = EventDispatcher()
     let onDeleteContact = EventDispatcher()
     let onSeeAllTransactions = EventDispatcher()
+    let onOpenExplorer = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -32,7 +33,8 @@ public final class NativeContactDetailExpoView: ExpoView {
                 onIncomingRequestTap: { [weak self] id in self?.onIncomingRequestTap(["id": id]) },
                 onBridgeTxTap: { [weak self] id in self?.onBridgeTxTap(["id": id]) },
                 onDeleteContact: { [weak self] in self?.onDeleteContact() },
-                onSeeAllTransactions: { [weak self] in self?.onSeeAllTransactions() }
+                onSeeAllTransactions: { [weak self] in self?.onSeeAllTransactions() },
+                onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

@@ -9,6 +9,10 @@ struct ContactChatMessage: Identifiable, Hashable {
     let timeLabel: String   // e.g. "11:15" or "Pending"
     let amount: String      // e.g. "+$25.23" / "-$23.57"
     let role: Role
+    /// Block-explorer URL for the message's tx hash. Nil when `id` isn't an
+    /// on-chain tx (requests, paylinks) — the detail sheet's Transaction ID
+    /// row is then not tappable.
+    var explorerUrl: String? = nil
 
     enum Role: Hashable {
         case incomingReceive(status: Status)
@@ -45,6 +49,7 @@ struct ContactChatMessageDTO: Codable {
     let timeLabel: String
     let amount: String
     let role: String
+    var explorerUrl: String? = nil
 
     var resolved: ContactChatMessage? {
         let role: ContactChatMessage.Role
@@ -75,7 +80,8 @@ struct ContactChatMessageDTO: Codable {
             dateLabel: dateLabel,
             timeLabel: timeLabel,
             amount: amount,
-            role: role
+            role: role,
+            explorerUrl: explorerUrl
         )
     }
 }

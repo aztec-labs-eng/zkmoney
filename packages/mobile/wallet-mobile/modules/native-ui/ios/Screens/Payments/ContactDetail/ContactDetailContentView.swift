@@ -22,6 +22,9 @@ struct ContactDetailContentView: View {
     var onDeleteContact: () -> Void = {}
     /// "See all N transactions" tap on the received-transfer detail (frame 14).
     var onSeeAllTransactions: () -> Void = {}
+    /// Transaction ID row tap on a bubble detail sheet. Carries the message's
+    /// `explorerUrl`; React opens it via `Linking`.
+    var onOpenExplorer: (String) -> Void = { _ in }
 
     @State private var selectedMessage: ContactChatMessage? = nil
     @State private var profileSheetVisible: Bool = false
@@ -212,6 +215,7 @@ struct ContactDetailContentView: View {
                 transactionId: message.id.count > 12
                     ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
                     : message.id,
+                explorerUrl: message.explorerUrl,
                 transactionCount: viewModel.messages.count,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
@@ -221,7 +225,8 @@ struct ContactDetailContentView: View {
                 onSeeAll: {
                     selectedMessage = nil
                     onSeeAllTransactions()
-                }
+                },
+                onOpenExplorer: onOpenExplorer
             )
         case .outgoingSend(let status):
             // Frames 7458-6276 (pending) / 7458-6488 (completed) / 7585-7142
@@ -234,6 +239,7 @@ struct ContactDetailContentView: View {
                 transactionId: message.id.count > 12
                     ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
                     : message.id,
+                explorerUrl: message.explorerUrl,
                 transactionCount: viewModel.messages.count,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
@@ -247,7 +253,8 @@ struct ContactDetailContentView: View {
                 onSeeAll: {
                     selectedMessage = nil
                     onSeeAllTransactions()
-                }
+                },
+                onOpenExplorer: onOpenExplorer
             )
         case .outgoingRequest:
             ContactChatDetailSheet(
@@ -258,6 +265,7 @@ struct ContactDetailContentView: View {
                 transactionId: message.id.count > 12
                     ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
                     : message.id,
+                explorerUrl: message.explorerUrl,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
@@ -266,7 +274,8 @@ struct ContactDetailContentView: View {
                     onCancelRequest(message.id)
                     selectedMessage = nil
                 },
-                onShowProfile: showProfile
+                onShowProfile: showProfile,
+                onOpenExplorer: onOpenExplorer
             )
         case .incomingRequest:
             // Unreachable: incoming-request taps fire `onIncomingRequestTap`
@@ -283,6 +292,7 @@ struct ContactDetailContentView: View {
                 transactionId: message.id.count > 12
                     ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
                     : message.id,
+                explorerUrl: message.explorerUrl,
                 transactionCount: viewModel.messages.count,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
@@ -292,7 +302,8 @@ struct ContactDetailContentView: View {
                 onSeeAll: {
                     selectedMessage = nil
                     onSeeAllTransactions()
-                }
+                },
+                onOpenExplorer: onOpenExplorer
             )
         case .withdrawal:
             // Onchain withdrawal — reuse the outgoing transfer detail sheet.

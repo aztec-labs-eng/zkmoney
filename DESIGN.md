@@ -1741,7 +1741,14 @@ contact resolves; omitted for paylinks), a hairline Date / Fees / [Estimated tim
 [Transaction ID + explorer glyph] / Status card (Status = amber spinner + ETA while pending → green
 "Completed" → pink "Failed"/"Cancelled"), a Token/Network card on bridge (deposit/withdrawal) kinds,
 and a kind-driven bottom action (cancel-reclaim / cancel-request / accept-decline /
-view-on-etherscan / in-flow remediation "Cancel transaction" pink capsule). The old title-header +
+view-on-etherscan / in-flow remediation "Cancel transaction" pink capsule). The Transaction ID row
+(on both this sheet and `ContactChatDetailSheet`) is a tappable block-explorer link matched to the
+layer of the displayed hash — Aztec Scan (`tx-effects/<hash>`) for L2 txs, Etherscan for L1
+(sweep/recovery/release) txs, via the NETWORK-aware resolvers in
+`wallet-mobile/src/utils/explorer.ts`; the share glyph renders only when a link exists (rows whose
+identifier isn't an on-chain tx — requests, pre-submit synths — stay plain text), carried on the
+wire as a per-row `url` on the info-row DTO / `explorerUrl` on chat-message DTOs and fired back to
+React (`Linking.openURL`) through each surface's `onOpenExplorer` event. The old title-header +
 hero-icon + info-table + multi-step L1↔L2 progress tracker were dropped — bridge progress now
 collapses to the single Status row (product decision, 2026-06-23) — and the sheet previously kept a
 bespoke `#0D0B17` + purple-radial-gradient surface, now homogenized onto `sheetSurface`, so no sheet

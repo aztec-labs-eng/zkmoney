@@ -80,6 +80,9 @@ struct ActivityTxInfoRow: Identifiable {
     let label: String
     let value: String
     var opensExplorer: Bool = false
+    /// Block-explorer URL for the row's value. When set, the row renders as a
+    /// tappable link firing `onOpenExplorer`.
+    var url: String? = nil
 }
 
 struct ActivityTxPaylinkInfo {

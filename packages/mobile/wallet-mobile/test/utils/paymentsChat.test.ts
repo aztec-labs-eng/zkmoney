@@ -1,6 +1,13 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import type { SIPADepositRecord, Transaction, WithdrawalRecord } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
+
+// `explorer.ts` pulls NETWORK from src/config (expo-device etc.) — stub the
+// leaf so this pure-presenter test stays node-runnable.
+vi.mock("../../src/utils/explorer", () => ({
+  l2ExplorerTxUrl: (hash: string) => `https://l2.example/tx/${hash}`,
+}))
+
 import {
   buildChatMessages,
   buildNativeContactPayload,
@@ -287,6 +294,28 @@ describe("buildChatMessages", () => {
     })
     const result = buildChatMessages(maria, { transactions: [withHash, withQueue, noHashOrQueue] })
     expect(result.map((m) => m.id)).toEqual(["0xhash", "queue-1", "3000"])
+  })
+
+  it("links transfers with a real txHash to the L2 explorer; hash-less rows and requests get none", () => {
+    const result = buildChatMessages(maria, {
+      transactions: [
+        tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "0xhash", timestamp: 1000 }),
+        tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "", timestamp: 2000 }),
+      ],
+      requests: [request({ id: "r-1", createdAt: 3000 })],
+    })
+    expect(result.map((m) => m.explorerUrl)).toEqual([
+      "https://l2.example/tx/0xhash",
+      undefined,
+      undefined,
+    ])
+  })
+
+  it("links a withdrawal chat message to the L2 explorer for its burn tx", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: { withdrawals: [withdrawal({ l2TxHash: "0xburn" })] },
+    })
+    expect(result.map((m) => m.explorerUrl)).toEqual(["https://l2.example/tx/0xburn"])
   })
 
   it("maps failed L2 token transfers to failed transfer roles", () => {
