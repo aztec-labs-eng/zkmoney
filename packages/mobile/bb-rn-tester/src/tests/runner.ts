@@ -11,6 +11,7 @@ import { runEcdsaR1Tests } from "./ecdsa-r1"
 import { runSchnorrTests } from "./schnorr"
 import { runBn254Tests } from "./bn254"
 import { runSelfConsistencyTests } from "./self-consistency"
+import { runSyncShimTests } from "./sync-shim"
 
 // Import fixture JSON files (Metro resolves these at bundle time)
 import pedersenFixtures from "../../fixtures/pedersen.json"
@@ -93,6 +94,27 @@ export async function runAllTests(
     allResults.push({
       name: "self_consistency_error",
       category: "self-consistency",
+      status: "fail",
+      error: err.message,
+    })
+    onProgress([...allResults])
+  }
+
+  // Sync-shim differential tests (no fixtures needed)
+  console.log("Running sync-shim tests...")
+  try {
+    const shimResults = await runSyncShimTests(api)
+    for (const r of shimResults) {
+      if (r.status === "fail") {
+        console.log(`  FAIL: ${r.name} | ${r.error || `expected=${r.expected} actual=${r.actual}`}`)
+      }
+    }
+    allResults.push(...shimResults)
+    onProgress([...allResults])
+  } catch (err: any) {
+    allResults.push({
+      name: "sync_shim_error",
+      category: "sync-shim",
       status: "fail",
       error: err.message,
     })

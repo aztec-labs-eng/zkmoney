@@ -1,4 +1,11 @@
-/** Pure-JS sync field sqrt for the BarretenbergSync shim — no RN imports, unit-testable in Node. */
+/**
+ * Pure-JS sync field sqrt for the BarretenbergSync shim — no RN imports, unit-testable in Node.
+ *
+ * Fr root choice usually differs from native bb's by sign. Grumpkin point decompression
+ * canonicalizes before applying the sign bit, so it is invisible there; a caller using a raw Fr root
+ * must not expect byte parity with the native or WASM backends. bb-rn-tester's sync-shim tests
+ * compare Fr up to sign, Fq exactly.
+ */
 // BN254 field moduli. Fr (the scalar field) doubles as grumpkin's base field, so
 // grumpkin point decompression — tagged-log sync's y-recovery — needs Fr sqrt.
 export const BN254_FR_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
