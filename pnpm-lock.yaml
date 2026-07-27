@@ -71,6 +71,9 @@ importers:
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
+      '@oxide/oxide-lib':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-lib
       '@oxide/tee-enclave':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/tee-enclave
