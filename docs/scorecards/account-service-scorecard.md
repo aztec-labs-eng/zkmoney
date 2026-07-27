@@ -119,7 +119,7 @@ See [user-journeys.md](user-journeys.md).
       The agreed target: zk.money generates the key itself, imports it into its own AWS KMS so it
       also holds an offline backup, and gives oxide only the derived address.
       `iac/envs/prod/secrets.tf` implements that target, but it is not deployed yet.
-2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** `production` required reviewers for deploys; the KMS key policy is account-root
       only with an out-of-band `kms:Sign` grant to the task role; 4 prod-account admins
    2. **Status:** YELLOW
@@ -140,7 +140,7 @@ See [user-journeys.md](user-journeys.md).
 ## Observability
 
 1. Does every critical user journey through this component/group have an
-   [SLO](glossary.md#slo-service-level-objective) -backed alert?
+   [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** The funding monitor computes warn/page/critical bands for the paymaster

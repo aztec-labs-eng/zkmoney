@@ -42,8 +42,10 @@ Anything a user or developer can interact with, directly or indirectly.
 1. **Direct:**
 
    - The shipped iOS app and its SwiftUI screens
-   - Universal links intercepted from `paylink.zk.money/claim*` and `/request*`, and the
-     `{name}.zk.money/connect` contact handshake
+   - Universal links intercepted from `paylink.zk.money/claim*` and `/request*`
+   - The `{name}.zk.money/connect` contact handshake, built by
+     `src/utils/qrPayload.ts:buildHandshakeLink`. It is a QR payload, not a universal link: the host
+     does not resolve and is not in the app's associated domains, so the scanner decodes it locally
    - [Passkey](glossary.md#passkey) ceremonies against `rpId = auth.zk.money`;
      [App Attest](glossary.md#app-attest) assertions, which prove to a backend that the request
      comes from a genuine build on real Apple hardware
@@ -104,7 +106,7 @@ All eleven journeys run through this client. It is the only shipped surface toda
       The Release build fails closed on dangerous configurations: it crashes at config load if
       `IS_TEST_ACCOUNT=true`; it refuses a build whose oxide manifest resolves to `dev`/`sandbox`
       unless an explicit override is set; and it asserts that every non-enclave URL is HTTPS.
-2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** unknown — holders of the Apple Developer account and signing certificates
    2. **Status:** RED
    3. **Justification:** The repo has no inventory. A person who can sign and upload a build
@@ -122,7 +124,7 @@ All eleven journeys run through this client. It is the only shipped surface toda
 ## Observability
 
 1. Does every critical user journey through this component/group have an
-   [SLO](glossary.md#slo-service-level-objective) -backed alert?
+   [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** no alerts, and no telemetry from the field at all

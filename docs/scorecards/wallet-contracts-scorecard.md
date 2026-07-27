@@ -109,7 +109,7 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** `ADMIN_SECRET_KEY` and `FPC_PASSWORD` are in the tier's shared `/common/`
       SSM bundle, with no rotation. The admin key both deploys the contracts and pays for the
       deploys.
-2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** unknown — whoever holds the admin key
    2. **Status:** RED
    3. **Justification:** On mainnet, the deploy is a script run by hand. A contract deployment has
@@ -127,7 +127,7 @@ See [user-journeys.md](user-journeys.md).
 ## Observability
 
 1. Does every critical user journey through this component/group have an
-   [SLO](glossary.md#slo-service-level-objective) -backed alert?
+   [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** Nothing monitors the fee-payment contracts' balances or sponsorship rate,

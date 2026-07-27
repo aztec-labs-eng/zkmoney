@@ -106,7 +106,7 @@ resolve. Direct:
       was imported so we also hold an offline backup; and `validate-secrets.sh` gates each roll.
       Against that: no rotation policy exists anywhere, and `ALLOW_RAW_KEYS=true` is set globally so
       the bundler account can stay a plain key that the service reads at boot.
-2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** the `production` environment's required reviewers, the deployer GitHub App (the
       only identity permitted to move `main` or push protected tags), and 4 humans with prod-account
       admin
@@ -122,7 +122,7 @@ resolve. Direct:
 ## Observability
 
 1. Does every critical user journey through this component/group have an
-   [SLO](glossary.md#slo-service-level-objective) -backed alert?
+   [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No alert exists for a failed deploy, a stale or unpublished address

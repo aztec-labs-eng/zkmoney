@@ -53,8 +53,12 @@ Anything a user or developer can interact with, directly or indirectly.
 
 2. **Indirect:**
    - `rpId = auth.zk.money`, which is part of every issued passkey credential
-   - iOS universal-link interception (the app opens instead of the browser) and the
-     `{name}.zk.money/connect` contact handshake link
+   - iOS universal-link interception on the paylink hosts: the app opens instead of the browser
+   - The `{name}.zk.money/connect` handshake link. This occupies the namespace but is **not a live
+     hostname**: the zone has no wildcard record, and the app claims no `applinks:*.zk.money`, so
+     the host does not resolve and iOS never intercepts it. It works today only as a QR payload the
+     app parses locally. The name is carried for the registry cross-check, and for a web fallback
+     that is deliberately deferred (DESIGN.md §2.7)
    - ENS ownership of `zk.money`, claimed by proving the `_ens` TXT record through
      [DNSSEC](glossary.md#dnssec-and-ksk-key-signing-key)
    - Email deliverability for the domain (the SPF and DMARC records)
@@ -111,7 +115,7 @@ See [user-journeys.md](user-journeys.md).
       Vercel projects that serve the passkey and universal-link files are not in
       [Terraform](glossary.md#terraform-and-tfstate). Their deploy credentials are outside KMS and
       SSM.
-2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** any Obsidion prod-account admin (Michael, Porco, Théo, Randy) for the zone; Vercel
       and registrar access not inventoried
    2. **Status:** RED
@@ -127,7 +131,7 @@ See [user-journeys.md](user-journeys.md).
 ## Observability
 
 1. Does every critical user journey through this component/group have an
-   [SLO](glossary.md#slo-service-level-objective) -backed alert?
+   [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No check confirms that each AASA serves 200 with

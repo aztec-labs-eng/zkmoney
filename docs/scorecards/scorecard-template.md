@@ -79,7 +79,7 @@ What is the highest severity vulnerability/incident we can conceive of concernin
    1. **Value:** yes / no
    2. **Status:**
    3. **Justification:**
-2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** list or link
    2. **Status:**
    3. **Justification:**
@@ -94,7 +94,7 @@ What is the highest severity vulnerability/incident we can conceive of concernin
 > Note: journeys should be listed in a common place and call out the components they involve.
 
 1. Does every critical user journey through this component/group have an
-   [SLO](glossary.md#slo-service-level-objective) -backed alert?
+   [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** yes / partial / no
    2. **Status:**
    3. **Justification:**

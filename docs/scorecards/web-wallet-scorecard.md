@@ -105,7 +105,7 @@ See [user-journeys.md](user-journeys.md).
       but that anyone with the machine can read. The record store is different: it is AES-256-GCM
       under `getDerivedKey("pending-store")`. The "always encrypted at rest, weak key management"
       description applies only to the record store.
-2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** unknown — no hosting target chosen
    2. **Status:** RED
    3. **Justification:** The future holder of the Vercel or
@@ -122,7 +122,7 @@ See [user-journeys.md](user-journeys.md).
 ## Observability
 
 1. Does every critical user journey through this component/group have an
-   [SLO](glossary.md#slo-service-level-objective) -backed alert?
+   [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** no alerts, and no client telemetry of any kind

@@ -100,7 +100,7 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** `ADMIN_SECRET_KEY` (held by the cron, intentionally separated from the HTTP
       task so a web compromise does not reach it) and `FPC_PASSWORD` are in the shared `/common/`
       parameter bundle, with no rotation. The address registry holds no secrets.
-2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** the `production` required reviewers for rolls, plus 4 prod-account admins; the
       address-registry bucket is writable by whoever runs a contract deploy
    2. **Status:** RED
@@ -116,7 +116,7 @@ See [user-journeys.md](user-journeys.md).
 ## Observability
 
 1. Does every critical user journey through this component/group have an
-   [SLO](glossary.md#slo-service-level-objective) -backed alert?
+   [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No alert exists for a stopped key-publishing cron, an empty fee-payment
