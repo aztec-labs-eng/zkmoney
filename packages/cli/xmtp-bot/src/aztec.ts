@@ -19,7 +19,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import {
   ContractService,
@@ -99,10 +99,12 @@ async function resolveFeePaymentMethod(
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
       const instance = await backend.node.getContract(ourFpc)
       if (instance) {
-        await backend.pxe.registerContract({ instance, artifact })
+        await backend.pxe.registerContractClass(artifact)
+        await backend.pxe.registerContract(instance)
         backend.setOwnSponsorFPCAddress(ourFpc)
         const gasSettings = GasSettings.fallback({
           maxFeesPerGas: await backend.node.getCurrentMinFees(),
+          gasLimits: Gas.from((await backend.node.getNodeInfo()).txsLimits.gas),
         })
         log.info("using deployed sponsor FPC", { address: ourFpc.toString() })
         return new ObsidionFeeJuicePaymentMethod(ourFpc, gasSettings)
@@ -119,7 +121,8 @@ async function resolveFeePaymentMethod(
 
   log.info("using Aztec Labs default SponsoredFPC")
   const instance = await getSponsoredFPCInstance()
-  await backend.pxe.registerContract({ instance, artifact: SponsoredFPCContractArtifact })
+  await backend.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await backend.pxe.registerContract(instance)
   return getSponsoredFeePaymentMethod(backend.pxe)
 }
 
@@ -188,7 +191,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
         token: tokenInfo.address,
         amount: args.amount,
       })
-      const recipientAddress = AztecAddress.fromString(args.recipientL2Address)
+      const recipientAddress = AztecAddress.fromStringUnsafe(args.recipientL2Address)
       const result = await tokenService.sendToken(recipientAddress, args.amount, {
         sendOptions: {
           from: account.getAddress(),
@@ -228,7 +231,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     },
     async verifyTransferByClaims(args) {
       const result = await tokenService.verifyTransferClaims({
-        sender: AztecAddress.fromString(args.senderL2Address),
+        sender: AztecAddress.fromStringUnsafe(args.senderL2Address),
         recipient: account.getAddress(),
         amount: args.amountAtomic,
         blockNumber: args.blockNumber,

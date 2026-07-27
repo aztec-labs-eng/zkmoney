@@ -7,9 +7,8 @@ import { FPCPaymentType } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { FPCDeployer } from "../src/FPCDeployer.js"
 import type { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
-import { deployTestToken } from "../../../sdk/test/utils/helper.js"
+import { setupFeesTestHarnessWithBridge, deployDepositContract } from "./utils.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { setupFeesTestHarnessWithBridge } from "./utils.js"
 
 import dotenv from "dotenv"
 dotenv.config()
@@ -132,27 +131,18 @@ describe("FeeJuiceBridgeHandler", () => {
         process.env.SPONSORED_FPC_ADDRESS,
       )
 
-      // Use the payment method in a transaction
       const sendOptions = {
         from: deployerAccount.getAddress(),
         fee: { paymentMethod: paymentMethod },
       }
-      const token = await deployTestToken(
-        //@ts-ignore
+      const depositContract = await deployDepositContract(
         wallet,
         deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        0n,
-        undefined,
-        "Aztec FPC Test Token",
-        "AFPC",
-        18n,
         sendOptions,
       )
 
-      expect(token).toBeDefined()
-      console.log("Token deployed using Aztec's FPC:", token.contract.address.toString())
+      expect(depositContract).toBeDefined()
+      console.log("Deposit contract deployed using Aztec's FPC:", depositContract.address.toString())
     }, 60000)
   })
 

@@ -1,4 +1,8 @@
-import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
+import {
+  SchnorrAccountContract,
+  SchnorrInitializerlessAccountContract,
+  SchnorrInitializerlessAccountContractArtifact,
+} from "@aztec/accounts/schnorr"
 import { EcdsaKAccountContract, EcdsaRAccountContract } from "@aztec/accounts/ecdsa"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import { AccountManager, SendOptions } from "@aztec/aztec.js/wallet"
@@ -23,10 +27,11 @@ import {
 import { proveTxWithProgress } from "./proving-progress-helpers.js"
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
+import { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 // import { PXE, PXECreationOptions, PXEConfig, getPXEConfig } from "@aztec/pxe/client/lazy"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/sponsored_fpc.js"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import type { CompleteFeeOptionsConfig, FeeOptions } from "@aztec/wallet-sdk/base-wallet"
@@ -35,6 +40,8 @@ import { inspect } from "util"
 import { SimulationError } from "@aztec/stdlib/errors"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
+
+type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
 
 /**
  * Test-only wallet extension with unsafe utilities.
@@ -104,8 +111,45 @@ export class ObsidionWalletTest extends ObsidionWallet {
    * @param signingKey - Optional signing key (derived from secret if not provided)
    * @returns AccountManager for the created account
    */
-  async createSchnorrAccount(secret: Fr, salt: Salt, signingKey?: Fq): Promise<AccountManager> {
+  async createSchnorrAccount(
+    secret: Fr,
+    salt: Salt,
+    signingKey?: Fq,
+    accountType: SchnorrTestAccountType = "schnorr",
+  ): Promise<AccountManager> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
+    if (accountType === "schnorr_initializerless") {
+      const contract = new SchnorrInitializerlessAccountContract(sk)
+      const accountManager = await AccountManager.create(this, secret, contract, { salt })
+      const instance = await accountManager.getInstance()
+
+      await this.registerContract(
+        instance,
+        SchnorrInitializerlessAccountContractArtifact,
+        accountManager.getSecretKey(),
+      )
+
+      const completeAddress = await accountManager.getCompleteAddress()
+      const account = contract.getAccount(completeAddress)
+      this.addAccount(account.getAddress(), account, "schnorr")
+
+      const constructorAbi = SchnorrInitializerlessAccountContractArtifact.functions.find(
+        (fn) => fn.name === "constructor",
+      )
+      if (!constructorAbi) {
+        throw new Error("SchnorrInitializerlessAccount artifact is missing its constructor utility")
+      }
+      const { x, y } = await contract.getSigningPublicKey()
+      await new ContractFunctionInteraction(this, instance.address, constructorAbi, [
+        x,
+        y,
+      ]).simulate({
+        from: instance.address,
+      })
+
+      return accountManager
+    }
+
     const contract = new SchnorrAccountContract(sk)
     return await this.createTestAccountInternal(secret, salt, contract, "schnorr")
   }
@@ -147,7 +191,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     contract: AccountContract,
     type: AlphaAccountType,
   ): Promise<AccountManager> {
-    const accountManager = await AccountManager.create(this, secret, contract, salt)
+    const accountManager = await AccountManager.create(this, secret, contract, { salt })
     const instance = await accountManager.getInstance()
     const artifact = await accountManager.getAccountContract().getContractArtifact()
     await this.registerContract(instance, artifact, accountManager.getSecretKey())
@@ -195,7 +239,12 @@ export class ObsidionWalletTest extends ObsidionWallet {
       const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
       const maxFeesPerGas =
         config.gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
-      const fullGasSettings = GasSettings.fallback({ ...config.gasSettings, maxFeesPerGas })
+      const { txsLimits } = await this.node.getNodeInfo()
+      const fullGasSettings = GasSettings.fallback({
+        ...config.gasSettings,
+        maxFeesPerGas,
+        gasLimits: config.gasSettings?.gasLimits ?? Gas.from(txsLimits.gas),
+      })
 
       return {
         gasSettings: fullGasSettings,

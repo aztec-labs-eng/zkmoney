@@ -13,7 +13,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee/testing"
-import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -24,7 +23,7 @@ import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { parseUnits } from "viem"
 import { getContract, createPublicClient, createWalletClient, http } from "viem"
-import type { Address, Hex, PublicClient, WalletClient } from "viem"
+import type { Address, PublicClient, WalletClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
@@ -36,20 +35,25 @@ import {
   TokenService,
 } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
+import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
 import { registerTeeSigner } from "./tee/registerTeeSigner.js"
 import { setupTest } from "./helper.js"
 import { computeStealthRecipientHash } from "../../src/oxide/contentHash.js"
 import {
+  aztecL1WiringFromNodeInfo,
   deploySandboxOxidePortalStack,
   initializePortal,
   mintTestTokens,
 } from "./tee/oxidePortalHarness.js"
+import { ensurePublicChecksPublished } from "./standardContracts.js"
 
 /** Anvil account #0 — the sandbox portal admin/relayer key. */
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
+
+/** L1 RPC for the asserted-token sandbox; override to run beside another anvil. */
+const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL
 
 export type SandboxTeePortalStack = {
   l1Deployment: Awaited<ReturnType<typeof deploySandboxOxidePortalStack>>
@@ -61,7 +65,7 @@ export async function tryDeploySandboxTeePortalStack(
   node: AztecNode,
   teeSigner: LocalTeeSigner,
 ): Promise<SandboxTeePortalStack | null> {
-  const httpUrl = L1_RPC_URL.LOCAL
+  const httpUrl = SANDBOX_L1_RPC
   try {
     const probe = createPublicClient({ chain: foundry, transport: http(httpUrl) })
     await probe.getChainId()
@@ -70,7 +74,7 @@ export async function tryDeploySandboxTeePortalStack(
   }
 
   const nodeInfo = await node.getNodeInfo()
-  const l1Addrs = nodeInfo.l1ContractAddresses
+  const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
   const relayerWallet = createWalletClient({
@@ -83,11 +87,7 @@ export async function tryDeploySandboxTeePortalStack(
   const l1Deployment = await deploySandboxOxidePortalStack(
     relayerWallet,
     publicClient,
-    {
-      registry: l1Addrs.registryAddress.toString() as Hex,
-      rollup: l1Addrs.rollupAddress.toString() as Hex,
-      rollupVersion: BigInt(nodeInfo.rollupVersion),
-    },
+    l1Wiring,
     {
       pubKeyX: teeSigner.publicKey.x,
       pubKeyY: teeSigner.publicKey.y,
@@ -122,7 +122,7 @@ const mockErc20ApproveAbi = [
   },
 ] as const
 
-const MESSAGE_WAIT_MS = 300_000
+const MESSAGE_WAIT_SECONDS = 300
 
 /**
  * Lock underlying on L1 (`TEEPortal.deposit`), then record it on L2 as an `UnclaimedDeposit`
@@ -143,7 +143,10 @@ export async function l1DepositAndClaimPrivateBalance(params: {
 }): Promise<void> {
   const { oxideStack, wallet, feePaymentMethod, claimSender } = params
   const portalAddr = params.oxideStack.l1Deployment.tokenPortal as Address
-  const recipientHashHex = computeStealthRecipientHash(params.sharedSecretFr.toBigInt(), params.recipient)
+  const recipientHashHex = computeStealthRecipientHash(
+    params.sharedSecretFr.toBigInt(),
+    params.recipient,
+  )
   const recipientHashFr = Fr.fromHexString(recipientHashHex)
 
   const { relayerWallet, publicClient, l1Deployment } = oxideStack
@@ -171,27 +174,17 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   })
   await publicClient.waitForTransactionReceipt({ hash: approveHash })
 
-  const { event } = await l1Deployment.portal.deposit(
-    recipientHashFr,
-    params.amount,
-    { waitForReceipt: true },
-  )
+  const { event } = await l1Deployment.portal.deposit(recipientHashFr, params.amount, {
+    waitForReceipt: true,
+  })
   if (!event) {
     throw new Error("l1DepositAndClaimPrivateBalance: Deposit event missing from L1 receipt")
   }
 
-  const deadline = Date.now() + MESSAGE_WAIT_MS
-  while (Date.now() < deadline) {
-    await sendEmptyTxs(wallet, claimSender, 2, feePaymentMethod)
-    if (await isL1ToL2MessageReady(wallet.node, event.messageKey)) {
-      break
-    }
-  }
-  if (!(await isL1ToL2MessageReady(wallet.node, event.messageKey))) {
-    throw new Error(
-      `l1DepositAndClaimPrivateBalance: timed out waiting for L1→L2 message ${event.messageKey.toString()}`,
-    )
-  }
+  await waitForSandboxL1ToL2Message(wallet, claimSender, event.messageKey, {
+    timeoutSeconds: MESSAGE_WAIT_SECONDS,
+    feePaymentMethod,
+  })
 
   // The UnclaimedDeposit capsule is written under the recipient's scope, so the store simulation
   // runs with the recipient as `from` (claimSender only advances blocks for the L1->L2 message above).
@@ -221,7 +214,7 @@ export async function initializePortalAndRegisterTeeForAssertedToken(params: {
   )
 
   const extendedL1Client = createExtendedL1Client(
-    [L1_RPC_URL.LOCAL],
+    [SANDBOX_L1_RPC],
     OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
     foundry,
   )
@@ -343,8 +336,15 @@ export async function setupAssertedTokenSandbox(
   }
 
   const accountsData = await getInitialTestAccountsData()
+  // v5: the wallet's deployed Schnorr account address no longer equals the
+  // fixture's canonical `accountData.address`, so key the spend-metadata
+  // lookup by the actual account address. `accounts` and `accountsData` are
+  // both in `getInitialTestAccountsData()` order, so they align by index.
+  const spendKeysByAddress = new Map(
+    accounts.map((account, i) => [account.getAddress().toString(), accountsData[i]!]),
+  )
   const resolveSpendMetadata: SpendMetadataResolver = async (nullified) => {
-    const accountData = accountsData.find((account) => account.address.equals(nullified.owner))
+    const accountData = spendKeysByAddress.get(nullified.owner.toString())
     if (!accountData) {
       throw new Error(`No test account data for nullified note owner ${nullified.owner}`)
     }
@@ -352,6 +352,7 @@ export async function setupAssertedTokenSandbox(
       secret: accountData.secret,
       salt: accountData.salt,
       signingKey: accountData.signingKey,
+      initializerless: accountData.type === "schnorr_initializerless",
       creationTxHash: nullified.creationTxHash,
     })
   }
@@ -412,6 +413,8 @@ export async function setupAssertedTokenSandbox(
   }
 
   await fundPrivateBalance({ amount: parseUnits(initialFundHuman, tokenDecimals) })
+
+  await ensurePublicChecksPublished(wallet, relayerAccount.getAddress())
 
   return {
     wallet,

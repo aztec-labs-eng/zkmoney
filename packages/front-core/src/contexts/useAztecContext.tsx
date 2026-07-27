@@ -2,14 +2,20 @@ import { createContext, useContext, ReactNode, useEffect, useState } from "react
 
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import {
-  L1_CHAIN_ID,
   ObsidionWallet,
   ObsidionAlphaTestWallet,
   Network,
   type IPendingTxStore,
   type MasterKeyProvider,
 } from "@obsidion/sdk"
-import { NetworkStorage, type NetworkConfig } from "src/core"
+import { l1ChainIdForNetwork } from "@obsidion/core/constants"
+import {
+  NetworkStorage,
+  type NetworkConfig,
+  generationStorePrefix,
+  manifestCanonicalVersion,
+  setActiveGenerationNode,
+} from "src/core"
 import { assert } from "ts-essentials"
 import { PXE } from "@aztec/pxe/client/lazy"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -37,6 +43,16 @@ export interface InitializePXEOptions {
   simulator?: CircuitSimulator
   pendingTxStore?: IPendingTxStore
   masterKeyProvider?: MasterKeyProvider
+  /**
+   * Pre-built wallet to adopt instead of constructing one here. The generation
+   * seam: when the canonical generation's `stack` is "v4", the platform layer
+   * builds the wallet from the v4-origin sdk create path (sdk-mobile-v4, whose
+   * @aztec/* resolve to 4.3.0) and hands it in — this module's own runtime
+   * imports are the current (5.0.1) stack and must not touch a v4 node.
+   * When set, the other options are ignored (they were consumed by the caller's
+   * create).
+   */
+  wallet?: ObsidionWallet
 }
 
 interface AztecContextProps {
@@ -118,7 +134,8 @@ export const AztecProvider = ({
         "store" in proverOrOptions ||
         "simulator" in proverOrOptions ||
         "pendingTxStore" in proverOrOptions ||
-        "masterKeyProvider" in proverOrOptions)
+        "masterKeyProvider" in proverOrOptions ||
+        "wallet" in proverOrOptions)
     const opts: InitializePXEOptions = isOptionsBag
       ? (proverOrOptions as InitializePXEOptions)
       : {
@@ -144,11 +161,25 @@ export const AztecProvider = ({
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
     // Prod = not the local sandbox (testnet AND mainnet enable the native prover
-    // and the production tx timeout). The one per-network value is `l1ChainId`,
-    // selected by `network.type` below rather than off this flag.
+    // and the production tx timeout). Per-network `l1ChainId` comes from
+    // `l1ChainIdForNetwork` below rather than off this flag.
     const isProd = network.type !== Network.SANDBOX
     logger.log("isProd", isProd)
     try {
+      // Adoption path: the caller already built the wallet through a
+      // generation-specific create (v4 boot). Skip construction, keep the
+      // same context wiring.
+      if (opts.wallet) {
+        setObsidionWallet(opts.wallet)
+        // Publish this generation's node so front-core node-RPC callers use it
+        // instead of a fresh 5.0.1 client (which can't talk to a v4 node).
+        setActiveGenerationNode(opts.wallet.node)
+        const nodeInfo = await opts.wallet.node.getNodeInfo()
+        setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())
+        setNetworkStatus("stable")
+        return opts.wallet.pxe
+      }
+
       // console.time("createPXEService")
 
       // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
@@ -160,22 +191,21 @@ export const AztecProvider = ({
       {
         // Create browser-compatible PXE using client/lazy (imported at top)
         // Workaround: Browser environments have proving issues, so we disable it
-        // Mobile environments work fine, so we enable proving in production
-        // const proverEnabled = isBrowserEnvironment() ? false : isProd
-        const proverEnabled = isProd
+        // Enable client proving whenever a native prover is injected (mobile),
+        // not only on testnet — otherwise sandbox boots would submit an empty
+        // proof and never exercise the native chonk prover.
+        const proverEnabled = isProd || !!customProver
 
         const pxeConfig = Object.assign(getPXEConfig(), {
           proverEnabled,
           // wallet-mobile injects a native prover/store/simulator through initializePXE,
           // so enable proveTx perf logs for that runtime only.
           proveTxPerfLogs: !!customProver || !!customStore || !!customSimulator,
-          dataDirectory: network.name,
-          l1ChainId:
-            network.type === Network.MAINNET
-              ? L1_CHAIN_ID.MAINNET
-              : network.type === Network.TESTNET
-                ? L1_CHAIN_ID.SEPOLIA
-                : L1_CHAIN_ID.LOCAL,
+          // Store keyed by generation×network — each generation runs its own
+          // PXE store. Boot uses the manifest's canonical version; detection
+          // drives re-init on a cutover flip (generationRegistry).
+          dataDirectory: generationStorePrefix(manifestCanonicalVersion(), network.name),
+          l1ChainId: l1ChainIdForNetwork(network.type),
         })
 
         // Enable loggers to see detailed timing information
@@ -208,6 +238,7 @@ export const AztecProvider = ({
         )
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)
+        setActiveGenerationNode(obsidionWallet.node)
 
         const nodeInfo = await obsidionWallet.node.getNodeInfo()
         setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())

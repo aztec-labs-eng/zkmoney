@@ -66,6 +66,11 @@ export class ObsidionAccount implements Account {
     return await this.manager.getEncryptionSecret()
   }
 
+  /** Raw master tagging public key point (v5 PublicKeys only exposes its hash). */
+  async getTaggingPublicKey() {
+    return await this.manager.getMasterTaggingPublicKey()
+  }
+
   public getCompleteAddress() {
     return this.completeAddress
   }

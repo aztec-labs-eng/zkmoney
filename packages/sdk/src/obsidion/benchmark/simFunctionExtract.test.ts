@@ -29,7 +29,7 @@ function simTimings(perFunction: SimulationTimings["perFunction"]): SimulationTi
  */
 const EXPECTED_ALLOWLIST = [
   // OxideToken
-  "OxideToken:reset_note_index",
+  "OxideToken:reset_randomness_index",
   "OxideToken:transfer_private_to_private",
   "OxideToken:withdraw",
   "OxideToken:publish_da",
@@ -123,7 +123,7 @@ describe("extractSimFunctions", () => {
         { functionName: "OxideToken:withdraw", time: 10 },
         { functionName: "OxideToken:publish_da", time: 20, oracles: {} },
         {
-          functionName: "OxideToken:reset_note_index",
+          functionName: "OxideToken:reset_randomness_index",
           time: 30,
           oracles: { a: { times: [1, 2] }, b: { times: [3, 4] } },
         },
@@ -131,7 +131,7 @@ describe("extractSimFunctions", () => {
     )!
     expect(out.find((r) => r.name === "OxideToken:withdraw")!.oracleMs).toBe(0)
     expect(out.find((r) => r.name === "OxideToken:publish_da")!.oracleMs).toBe(0)
-    expect(out.find((r) => r.name === "OxideToken:reset_note_index")!.oracleMs).toBe(10)
+    expect(out.find((r) => r.name === "OxideToken:reset_randomness_index")!.oracleMs).toBe(10)
   })
 
   it("returns undefined for absent timings, [] for present-but-empty perFunction", () => {

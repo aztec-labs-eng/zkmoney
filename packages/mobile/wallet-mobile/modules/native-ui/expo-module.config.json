@@ -36,6 +36,7 @@
       "NativeQRScannerModule",
       "NativeStoryModule",
       "NativeTxDetailModule",
+      "NativeMigrationPromptModule",
       "AppAttestModule",
       "SecureClipboardModule",
       "NativeShakeModule",

@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZTEC_VERSION: 4.3.0
+  AZTEC_VERSION: 5.0.1
   USE_LOCAL_ARTIFACT: "true"
 
 jobs:

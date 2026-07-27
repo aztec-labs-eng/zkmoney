@@ -109,6 +109,7 @@ enum PaylinkStatusKind: String {
     case awaitingClaim
     case claimed
     case refunded
+    case migrated
     case expired
 
     /// Lenient decode from the optional wire string; nil for missing/unknown.
@@ -122,6 +123,7 @@ enum PaylinkStatusKind: String {
         case .awaitingClaim: return "Unclaimed"
         case .claimed: return "Claimed"
         case .refunded: return "Refunded"
+        case .migrated: return "Migrated"
         case .expired: return "Expired"
         }
     }
@@ -131,6 +133,7 @@ enum PaylinkStatusKind: String {
         case .awaitingClaim: return "clock.fill"
         case .claimed: return "checkmark.circle.fill"
         case .refunded: return "arrow.uturn.backward.circle.fill"
+        case .migrated: return "arrow.up.forward.circle.fill"
         case .expired: return "exclamationmark.circle.fill"
         }
     }
@@ -140,6 +143,7 @@ enum PaylinkStatusKind: String {
         case .awaitingClaim: return AppTheme.accentGold
         case .claimed: return AppTheme.accentGreen
         case .refunded: return .white
+        case .migrated: return AppTheme.accentGreen
         case .expired: return AppTheme.accentPink
         }
     }

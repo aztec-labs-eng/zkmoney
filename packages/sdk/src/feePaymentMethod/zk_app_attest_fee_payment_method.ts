@@ -1,10 +1,15 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/foundation/curves/bn254"
+import { SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { GasSettings } from "@aztec/stdlib/gas"
+import {
+  SPONSOR_ZK_ENTRYPOINT_SIGNATURE,
+  toOnChainCertChainProof,
+} from "./app_attest_vkey.js"
 
 /**
  * Fee payment method for the ObsidionFPC contract (ZK sponsor flow).
@@ -25,7 +30,7 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
     protected gasSettings: GasSettings,
     /** Cert chain verification key (115 Fields). */
     private certChainVkey: Fr[],
-    /** Cert chain proof (500 Fields). */
+    /** Cert chain proof (458 on-chain Fields; may be longer before truncation). */
     private certChainProof: Fr[],
     /** Grumpkin public key X from cert chain proof output. */
     private grumpkinPkX: Fr,
@@ -44,9 +49,8 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
   ) {}
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
-    const selector = await FunctionSelector.fromSignature(
-      "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
-    )
+    const selector = await FunctionSelector.fromSignature(SPONSOR_ZK_ENTRYPOINT_SIGNATURE)
+    const onChainProof = toOnChainCertChainProof(this.certChainProof)
 
     return new ExecutionPayload(
       [
@@ -59,12 +63,12 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
           hideMsgSender: false,
           args: [
             ...this.certChainVkey,
-            ...this.certChainProof,
+            ...onChainProof,
             this.grumpkinPkX,
             this.grumpkinPkY,
             this.rootCaHash,
             this.tpkMHash,
-            ...this.signature.map((byte) => new Fr(BigInt(byte))),
+            ...new SchnorrSignature(Buffer.from(this.signature)).toLimbFields(),
             new Fr(BigInt(this.date)),
             new Fr(BigInt(this.txIndex)),
           ],

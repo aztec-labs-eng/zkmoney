@@ -38,7 +38,7 @@ export interface AppAttestEnrollment {
 export interface CachedCertChainProof {
   vkeyHash: string // hex Fr — must match EXPECTED_APP_ATTEST_VKEY_HASH at read time
   vkeyFields: string[] // hex Fr[] — 115 fields
-  proofFields: string[] // hex Fr[] — ~500 fields
+  proofFields: string[] // hex Fr[] — 458 on-chain fields (bb may emit ~500)
   publicInputs: string[] // hex Fr[]
 }
 

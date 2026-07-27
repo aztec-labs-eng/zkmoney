@@ -17,10 +17,10 @@ import { readFileSync, writeFileSync, existsSync } from "fs"
 import { execFileSync } from "child_process"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
-import { Account, AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { FeePaymentMethod, FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import {
   SendInteractionOptions,
   DeployOptions as AztecDeployOptions,
@@ -39,6 +39,7 @@ import {
   TokenService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
+  getBlockBaseMaxFees,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
   Network,
@@ -268,7 +269,7 @@ async function loadRegistryIntoContractService(
         try {
           await contractService.setContractAddress(
             contractName as ContractName,
-            AztecAddress.fromString(address),
+            AztecAddress.fromStringUnsafe(address),
           )
           loadedCount++
         } catch {
@@ -397,6 +398,7 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
  * into the registry `l1Addresses.mainnet.factory`.
  */
 function saveL1Addresses(
+  version: string,
   network: string,
   addresses: { token: string; portal: string },
   registryPath: string = DEFAULT_REGISTRY_PATH,
@@ -410,10 +412,13 @@ function saveL1Addresses(
     console.warn(`Could not read existing registry, creating new one`)
   }
 
-  const l1Addresses = (registry.l1Addresses as Record<string, unknown>) || {}
+  // Versioned so v4 (0.0.2) and v5 (0.0.3) L1 addresses coexist: registry[version].l1Addresses[network].
+  const versionBlock = (registry[version] as Record<string, unknown>) || {}
+  const l1Addresses = (versionBlock.l1Addresses as Record<string, unknown>) || {}
   const existing = (l1Addresses[network] as Record<string, unknown>) || {}
   l1Addresses[network] = { ...existing, ...addresses }
-  registry.l1Addresses = l1Addresses
+  versionBlock.l1Addresses = l1Addresses
+  registry[version] = versionBlock
 
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved L1 addresses for ${network} to registry`)
@@ -445,13 +450,12 @@ async function setupFeePaymentMethod(
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
       const instance = await wallet.node.getContract(existingOurFPC)
       if (instance) {
-        await wallet.pxe.registerContract({ instance, artifact })
+        await wallet.pxe.registerContractClass(artifact)
+        await wallet.pxe.registerContract(instance)
         wallet.setOwnSponsorFPCAddress(existingOurFPC)
 
         // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
-        const gasSettings = GasSettings.fallback({
-          maxFeesPerGas: await wallet.node.getCurrentMinFees(),
-        })
+        const gasSettings = await createDeploymentGasSettings(wallet)
         return new ObsidionFeeJuicePaymentMethod(existingOurFPC, gasSettings)
       }
     } catch (error) {
@@ -476,11 +480,26 @@ async function setupFeePaymentMethod(
       )
       const instance = await getSponsoredFPCInstance()
       const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
-      await wallet.pxe.registerContract({ instance, artifact: SponsoredFPCContract.artifact })
+      await wallet.pxe.registerContractClass(SponsoredFPCContract.artifact)
+      await wallet.pxe.registerContract(instance)
       return await getSponsoredFeePaymentMethod(wallet.pxe)
     }
     throw error
   }
+}
+
+async function createDeploymentGasSettings(
+  wallet: ObsidionWalletBackend,
+  maxFeesMultiplier = 1,
+): Promise<GasSettings> {
+  const [maxFeesPerGas, { txsLimits }] = await Promise.all([
+    getBlockBaseMaxFees(wallet.node),
+    wallet.node.getNodeInfo(),
+  ])
+  return GasSettings.fallback({
+    maxFeesPerGas: maxFeesPerGas.mul(maxFeesMultiplier),
+    gasLimits: Gas.from(txsLimits.gas),
+  })
 }
 
 // Amount of fee juice to bridge to the admin account on its first deploy.
@@ -552,11 +571,18 @@ async function bootstrapAdminAccount(
     return { adminAccount, adminAddress }
   }
 
-  // Sandbox needs a pre-funded account to send block-advancing empty txs
-  // between L1 bridge tx and admin deploy (Aztec sandbox only mines blocks when
-  // there are txs to include). Testnet/mainnet sequencers advance on wall-clock
-  // so no block-advancer is required (mint=false → bridgeHandler.bridge skips
-  // the sendEmptyTxs path entirely and just retries until the archiver syncs).
+  // We can only mint fee juice on L1 when the node advertises the FeeAssetHandler
+  // faucet via getNodeInfo. A stock sandbox does; the migration harness deploys the
+  // faucet but leaves it unadvertised, so aztec.js can't mint. There the L1 bridger
+  // must be pre-funded out of band (FeeAssetHandler.mint) and we bridge with no mint.
+  const feeAssetHandler = (await wallet.node.getNodeInfo()).l1ContractAddresses
+    .feeAssetHandlerAddress
+  const canMintOnL1 = isSandbox && feeAssetHandler !== undefined && !feeAssetHandler.isZero()
+
+  // Any local tx-driven node (stock sandbox or migration harness) needs a pre-funded account
+  // to send block-advancing empty txs between the L1 bridge tx and the admin deploy — the
+  // sequencer only builds a block when a tx arrives. Wall-clock sequencers (testnet/mainnet)
+  // advance on their own, so no block-advancer is required there.
   let blockAdvancer: Account | undefined
   if (isSandbox) {
     const { getInitialTestAccountsData } = await import("@aztec/accounts/testing")
@@ -569,13 +595,27 @@ async function bootstrapAdminAccount(
       accountsData[0].salt,
       accountsData[0].signingKey,
     )
+
+    // The block-advancer's empty txs are sponsored by Aztec's canonical SponsoredFPC. A fresh
+    // PXE (rm -rf pxe-*) hasn't registered it yet — register the instance so getContracts() finds
+    // it before we send. The node deploys this FPC (SPONSORED_FPC=true), so the address matches.
+    const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
+    const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
+    const sponsoredFpc = await getSponsoredFPCInstance()
+    const known = await wallet.pxe.getContracts()
+    if (!known.find((c) => c.equals(sponsoredFpc.address))) {
+      await wallet.pxe.registerContract({
+        instance: sponsoredFpc,
+        artifact: SponsoredFPCContract.artifact,
+      })
+    }
   }
 
   console.log(`   Bridging ${ADMIN_BOOTSTRAP_FEE_JUICE} fee juice to admin...`)
   const bridgeResult = await bridgeHandler.bridge(
     ADMIN_BOOTSTRAP_FEE_JUICE,
     adminAddress,
-    isSandbox, // mint on L1 for sandbox only
+    canMintOnL1, // mint on L1 only when the faucet is advertised
     300,
     blockAdvancer,
   )
@@ -617,9 +657,7 @@ async function createSendOptions(
       from,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.fallback({
-          maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
-        }),
+        gasSettings: await createDeploymentGasSettings(wallet, 2),
       },
     }
   }
@@ -647,9 +685,7 @@ async function createDeployOptions(
       ...additionalOptions,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.fallback({
-          maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
-        }),
+        gasSettings: await createDeploymentGasSettings(wallet, 2),
       },
     }
   }
@@ -1225,8 +1261,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       network === Network.MAINNET
         ? "L1_RPC_URL_MAINNET"
         : network === Network.TESTNET
-          ? "L1_RPC_URL_TESTNET"
-          : "L1_RPC_URL"
+        ? "L1_RPC_URL_TESTNET"
+        : "L1_RPC_URL"
     throw new Error(
       `L1 RPC URL is not configured for network=${network}. Set ${envVar} in env (or pass ` +
         `--l1RpcUrl). Mainnet has no public fallback — provide your own private endpoint. ` +
@@ -1250,8 +1286,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
       : network === Network.MAINNET
-        ? process.env.GOOGLE_CLIENT_ID_MAINNET
-        : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
+      ? process.env.GOOGLE_CLIENT_ID_MAINNET
+      : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
   const emailRegistryUrl =
@@ -1259,8 +1295,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     (network === Network.SANDBOX
       ? process.env.EMAIL_REGISTRY_URL_SANDBOX
       : network === Network.MAINNET
-        ? process.env.EMAIL_REGISTRY_URL_MAINNET
-        : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
+      ? process.env.EMAIL_REGISTRY_URL_MAINNET
+      : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
     process.env.EMAIL_REGISTRY_URL ??
     EMAIL_REGISTRY_URL
 
@@ -1290,8 +1326,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // Create Aztec node and wallet
   const node = createAztecNodeClient(nodeUrl)
-  // proverEnabled: true only for testnet/mainnet (sandbox uses simulated proofs)
-  const proverEnabled = network !== Network.SANDBOX
+  const nodeInfo = await node.getNodeInfo()
+  // Trust the connected node's proof policy. Stock sandbox advertises simulated proofs; the
+  // migration harness's v5 node verifies real proofs even though the deploy network is "sandbox".
+  const proverEnabled =
+    nodeInfo.realProofs || network !== Network.SANDBOX || process.env.PROVER_ENABLED === "true"
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
   // Mainnet skips the drainable SponsorFPC, so its deploys pay from the admin's
   // own bridged fee juice. testnet/sandbox keep the fail-loud "SponsorFPC not set"
@@ -1413,7 +1452,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
       const instance = await wallet.node.getContract(existingSponsorFPC)
       if (instance) {
-        await wallet.pxe.registerContract({ instance, artifact })
+        await wallet.pxe.registerContractClass(artifact)
+        await wallet.pxe.registerContract(instance)
         wallet.setOwnSponsorFPCAddress(existingSponsorFPC)
         console.log(`   Using existing sponsorFPC at ${existingSponsorFPC.toString()}`)
       }
@@ -1516,8 +1556,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         wallet.setOwnSponsorFPCAddress(ourFPC.address)
         // Sandbox uses the canonical SponsoredFPC only as the deploy-time payer;
         // the registry still points at our custom sponsorFPC for app parity.
-        feePaymentMethod =
-          network === Network.SANDBOX ? sandboxBootstrapPaymentMethod : undefined
+        feePaymentMethod = network === Network.SANDBOX ? sandboxBootstrapPaymentMethod : undefined
 
         const sponsorFPCArtifact = await contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.sponsorFPC,
@@ -1543,6 +1582,29 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const errorMsg = error instanceof Error ? error.message : String(error)
         console.error(`   ❌ Failed to deploy Sponsored FPC: ${errorMsg}`)
         errors.push({ contractName: "sponsorFPC", error: errorMsg })
+        // Deploy can succeed while bridge/claim fails — persist the on-chain address
+        // so the next run hydrates it and fund-if-empty can finish funding.
+        if (fpcManager) {
+          try {
+            const partialAddr = fpcManager.getSponsoredFPCAddress()
+            const sponsorFPCArtifact = await contractService.getArtifactForContract(
+              DEFAULT_CONTRACTS.sponsorFPC,
+            )
+            const artifactHash = (await computeArtifactHash(sponsorFPCArtifact)).toString()
+            saveDeploymentProgress(
+              DEFAULT_CONTRACTS.sponsorFPC,
+              partialAddr.toString(),
+              artifactHash,
+              options,
+            )
+            wallet.setOwnSponsorFPCAddress(partialAddr)
+            console.log(
+              `   📝 Saved sponsorFPC at ${partialAddr.toString()} (funding incomplete; will retry on next run)`,
+            )
+          } catch {
+            // Deploy itself failed — nothing to persist
+          }
+        }
       }
     } else {
       // existingFPCInRegistry && fpcExistsOnChain && !forceRedeploy
@@ -1562,6 +1624,86 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
+  // Check-and-fund: sandbox never bridges at deploy, and the already-deployed skip
+  // path funds nothing either. Testnet can also land here after a deploy-succeeded /
+  // fund-failed partial run. Without a balance, app txs fail with "Insufficient fee
+  // payer balance".
+  {
+    const fpcToFund = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    if (fpcToFund && network !== Network.MAINNET) {
+      try {
+        if (network === Network.SANDBOX) {
+          if (!sandboxBootstrapPaymentMethod) {
+            throw new Error("sandboxBootstrapPaymentMethod required to fund sponsorFPC on sandbox")
+          }
+          const { ensureSponsorFpcFunded } = await import("./ensureSponsorFpcFunded.js")
+          await ensureSponsorFpcFunded({
+            wallet,
+            from: adminAccount,
+            paymentMethod: sandboxBootstrapPaymentMethod,
+            sponsorFpcAddress: fpcToFund,
+            l1RpcUrl,
+          })
+        } else {
+          // Testnet: wall-clock wait (no block-advancer). Claim must pay from admin FJ —
+          // clear ownSponsor + allow direct FJ so the empty FPC isn't used as fee payer.
+          const feeJuiceAmount = process.env.FPC_FEE_JUICE_AMOUNT
+            ? BigInt(process.env.FPC_FEE_JUICE_AMOUNT)
+            : 1000n * 10n ** 18n
+          const minBalance = process.env.FPC_MIN_BALANCE
+            ? BigInt(process.env.FPC_MIN_BALANCE)
+            : 100n * 10n ** 18n
+          const existing = await bridgeHandler.getL2Balance(fpcToFund, adminAddress)
+          if (existing >= minBalance) {
+            console.log(`   sponsorFPC fee-juice balance ${existing} — no funding needed`)
+          } else {
+            console.log(
+              `   sponsorFPC balance ${existing} below ${minBalance} — bridging ${feeJuiceAmount} fee juice...`,
+            )
+            wallet.setOwnSponsorFPCAddress(null)
+            wallet.setAllowDirectFeeJuice(true)
+            try {
+              await bridgeHandler.bridgeAndClaim(
+                feeJuiceAmount,
+                fpcToFund,
+                adminAddress,
+                false,
+                600,
+                undefined,
+                undefined,
+              )
+            } finally {
+              wallet.setAllowDirectFeeJuice(false)
+              wallet.setOwnSponsorFPCAddress(fpcToFund)
+            }
+          }
+        }
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ sponsorFPC funding check failed: ${errorMsg}`)
+        errors.push({ contractName: "sponsorFPC:funding", error: errorMsg })
+      }
+    }
+  }
+
+  // PublicChecks is required for paylink claim (and other public-kernel paths). Sandbox
+  // tests publish it via ensurePublicChecksPublished; do the same on every deploy once a
+  // fee payer is available. Idempotent.
+  {
+    const sponsorReady = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    if (sponsorReady || network === Network.MAINNET) {
+      try {
+        console.log("\n📦 Step D.5: Ensuring PublicChecks is published...")
+        const { ensurePublicChecksPublished } = await import("./ensurePublicChecks.js")
+        await ensurePublicChecksPublished(wallet, adminAddress)
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ PublicChecks publish failed: ${errorMsg}`)
+        errors.push({ contractName: "publicChecks", error: errorMsg })
+      }
+    }
+  }
+
   // ─────────────────────────────────────────────────────────────
   // D2. ObsidionFPC Deployment
   // ─────────────────────────────────────────────────────────────
@@ -1575,10 +1717,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
       const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
       const sponsoredInstance = await getSponsoredFPCInstance()
-      await wallet.pxe.registerContract({
-        instance: sponsoredInstance,
-        artifact: SponsoredFPCContract.artifact,
-      })
+      await wallet.pxe.registerContractClass(SponsoredFPCContract.artifact)
+      await wallet.pxe.registerContract(sponsoredInstance)
     } catch {
       // Already registered or not available — not critical
     }
@@ -1657,7 +1797,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         if (!obsidionFpcFeeMethod && ownFpcAddress) {
           obsidionFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
             ownFpcAddress,
-            GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+            await createDeploymentGasSettings(wallet),
           )
         }
 
@@ -1690,6 +1830,31 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const errorMsg = error instanceof Error ? error.message : String(error)
         console.error(`   ❌ Failed to deploy ObsidionFPC: ${errorMsg}`)
         errors.push({ contractName: DEFAULT_CONTRACTS.obsidionFPC, error: errorMsg })
+      }
+    }
+  }
+
+  // Sandbox check-and-fund for the ObsidionFPC: same failure shape as the
+  // sponsorFPC — a crash between its deploy and its funding leaves it at zero,
+  // and reruns take the skip path which funds nothing.
+  if (network === Network.SANDBOX) {
+    const obsidionFpcToFund = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.obsidionFPC,
+    )
+    if (obsidionFpcToFund) {
+      try {
+        const { ensureSponsorFpcFunded } = await import("./ensureSponsorFpcFunded.js")
+        await ensureSponsorFpcFunded({
+          wallet,
+          from: adminAccount,
+          paymentMethod: sandboxBootstrapPaymentMethod,
+          sponsorFpcAddress: obsidionFpcToFund,
+          l1RpcUrl,
+        })
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ ObsidionFPC funding check failed: ${errorMsg}`)
+        errors.push({ contractName: "obsidionFPC:funding", error: errorMsg })
       }
     }
   }
@@ -1782,7 +1947,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         if (!passwordFpcFeeMethod && ownFpcAddress) {
           passwordFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
             ownFpcAddress,
-            GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+            await createDeploymentGasSettings(wallet),
           )
         }
 
@@ -1903,8 +2068,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         throw new Error("GOOGLE_CLIENT_ID or EMAIL_REGISTRY_URL is not set")
       }
 
-      const networkId =
-        (await (await wallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
+      const firstBlock = (await wallet.node.getBlock(BlockNumber(1))) as
+        | { hash?: unknown }
+        | undefined
+      const firstBlockHash =
+        typeof firstBlock?.hash === "function"
+          ? await (firstBlock.hash as () => Promise<unknown> | unknown)()
+          : firstBlock?.hash
+      const networkId = firstBlockHash?.toString() || ""
 
       const emailRegistryServer = new OidcKeyRegistryServer(
         wallet,
@@ -1995,7 +2166,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   try {
     const regPath = options.registryPath || DEFAULT_REGISTRY_PATH
     const regData = JSON.parse(readFileSync(regPath, "utf8"))
-    const l1Addrs = regData?.l1Addresses?.[network]
+    const l1Addrs =
+      regData?.[options.version]?.l1Addresses?.[network] ?? regData?.l1Addresses?.[network]
     if (l1Addrs && !skipL1Load) {
       if (!l1PortalAddress && l1Addrs.portal) l1PortalAddress = l1Addrs.portal
       if (!l1TokenAddress && l1Addrs.token) l1TokenAddress = l1Addrs.token
@@ -2054,6 +2226,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         console.log(`   ✅ TestERC20: ${l1TokenAddress}`)
 
         saveL1Addresses(
+          options.version,
           network,
           {
             token: l1TokenAddress!,
@@ -2258,7 +2431,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             // the binding cannot be moved. If the L2 bridge has been redeployed
             // we must redeploy the portal too. Surface this loudly so an
             // operator can react.
-            const desiredBridge = AztecAddress.fromString(l2BridgeAddress).toString().toLowerCase()
+            const desiredBridge = AztecAddress.fromStringUnsafe(l2BridgeAddress)
+              .toString()
+              .toLowerCase()
             const portalBridge = (
               (await l1Public.readContract({
                 address: l1PortalAddress as `0x${string}`,
@@ -2294,7 +2469,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
               l1Wallet,
               l1Public,
               l1PortalAddress as `0x${string}`,
-              AztecAddress.fromString(l2BridgeAddress),
+              AztecAddress.fromStringUnsafe(l2BridgeAddress),
             )
             console.log(
               `   ✅ L1 portal initialized (linked to L2 bridge ${l2BridgeAddress.slice(

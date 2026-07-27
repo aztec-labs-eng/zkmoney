@@ -118,6 +118,9 @@ export type PaylinkTransaction = BaseTransaction & {
   paylink?: string
   isRefunded?: boolean
   isClaimed?: boolean
+  // Escrow exited by the v4->v5 migration and landed on L1. No chain signal ever reaches this row
+  // post-cutover (the reconciler polls the canonical node), so this local flip is the only truth.
+  isMigrated?: boolean
 }
 
 export type AccountCreationTransaction = BaseTransaction & {

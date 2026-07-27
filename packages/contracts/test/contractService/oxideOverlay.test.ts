@@ -34,6 +34,12 @@ const REGISTRY_PATH = resolve(
   "../../../backend/address-registry/deployed-contracts.json",
 )
 const registryJson = JSON.parse(readFileSync(REGISTRY_PATH, "utf-8"))
+// The overlay invariants need a non-empty raw assertedToken; the live registry may not have
+// deployed one for the current version yet, so inject a deterministic value into the in-memory copy.
+if (!registryJson[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet) {
+  registryJson[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet =
+    "0x0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
 
 const MANIFEST_PATH = resolve(__dirname, "../oxide/fixtures/manifest.json")
 const manifestFixture = JSON.parse(readFileSync(MANIFEST_PATH, "utf-8"))
@@ -168,7 +174,7 @@ describe("ContractService oxide overlay", () => {
     expect(service.getOxideClient()).toBeNull()
 
     const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
-    const local = AztecAddress.fromString(ROLLED_L2_TOKEN)
+    const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
     await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, local)
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(read?.equals(local)).toBe(true)
@@ -183,7 +189,7 @@ describe("ContractService oxide overlay", () => {
     expect(service.getOxideClient()).toBeNull()
 
     const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
-    const local = AztecAddress.fromString(ROLLED_L2_TOKEN)
+    const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
     await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, local)
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(read?.equals(local)).toBe(true)

@@ -8,7 +8,7 @@ pub contract Deposit {
     use aztec::{
         context::PrivateContext,
         macros::{functions::external, storage::storage},
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         note::{note_getter::get_note},
         oracle::logging::debug_log_format,
         protocol::address::AztecAddress,
@@ -17,7 +17,7 @@ pub contract Deposit {
         // },
     };
 
-    use token::Token;
+    use oxide_token_contract::OxideToken;
 
     // #[storage]
     // struct Storage<Context> {
@@ -28,60 +28,8 @@ pub contract Deposit {
 
     #[external("private")]
     fn deposit_private(from: AztecAddress, amount: u128, nonce: Field, asset: AztecAddress) {
-        Token::at(asset)
+        OxideToken::at(asset)
             .transfer_private_to_private(from, self.context.this_address(), amount, nonce)
-            .call(self.context);
-    }
-
-    /// @notice Shield tokens from Deposit's public balance to user's private balance
-    /// @dev Combines initialize_transfer_commitment (private) + transfer_public_to_commitment (public)
-    ///      in a SINGLE transaction. This works because:
-    ///      1. Private execution runs first, pushes validity nullifier
-    ///      2. Enqueued public execution runs after, can see the nullifier
-    ///
-    ///      IMPORTANT: User must first transfer tokens to Deposit's public balance before calling this!
-    ///      No authwit needed because Deposit transfers from its OWN public balance.
-    /// @param to The address that will own the private note
-    /// @param amount The amount of tokens to shield
-    /// @param asset The token contract address
-    #[external("private")]
-    fn shield_with_commitment(
-        to: AztecAddress,
-        amount: u128,
-        asset: AztecAddress,
-    ) {
-        // 1. Initialize commitment (PRIVATE)
-        // `to` will own the note, `this` contract is the completer
-        let commitment = Token::at(asset)
-            .initialize_transfer_commitment(to, self.context.this_address())
-            .call(self.context);
-
-        // // 2. Enqueue public call to complete the shield
-        // // The validity nullifier pushed above will be visible to this public call
-        // Deposit::at(self.context.this_address())
-        //     .complete_shield(commitment, amount, asset)
-        //     .enqueue(self.context);
-
-        Token::at(asset)
-            .transfer_public_to_commitment(self.context.this_address(), commitment, amount, 0)
-            .enqueue(self.context);
-    }
-
-    /// @notice Complete the shielding by transferring from Deposit's public balance to commitment
-    /// @dev Called by shield_with_commitment via enqueue. No authwit needed since we transfer from self.
-    /// @param commitment The partial note commitment to complete
-    /// @param amount The amount of tokens to transfer
-    /// @param asset The token contract address
-    #[external("public")]
-    fn complete_shield(
-        commitment: Field,
-        amount: u128,
-        asset: AztecAddress,
-    ) {
-        // Transfer from Deposit's OWN public balance - no authwit needed!
-        // msg_sender == from == this contract
-        Token::at(asset)
-            .transfer_public_to_commitment(self.context.this_address(), commitment, amount, 0)
             .call(self.context);
     }
 

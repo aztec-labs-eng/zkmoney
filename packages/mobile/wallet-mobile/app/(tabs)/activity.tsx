@@ -46,7 +46,7 @@ import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { l2ExplorerTxUrl } from "../../src/utils/explorer"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
-import { asyncStorageAdapter } from "../../src/platform"
+import { asyncStorageAdapter } from "../../src/platform/adapters"
 import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import {
   buildBridgeTxDetailDTO,

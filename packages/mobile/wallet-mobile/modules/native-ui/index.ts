@@ -836,7 +836,7 @@ export interface NativeSendFundsLinkSuccessDetail {
    * sheet. Derived from persisted fields + the local clock (independent of any
    * RPC), so it renders correctly offline.
    */
-  paylinkStatus?: "awaitingClaim" | "claimed" | "refunded" | "expired"
+  paylinkStatus?: "awaitingClaim" | "claimed" | "refunded" | "migrated" | "expired"
   /**
    * Creator-side refund eligibility, computed synchronously from cheap row
    * fields. When `true`, the detail sheet shows an enabled "Reclaim funds" CTA.
@@ -1300,6 +1300,33 @@ export interface NativeTxDetailViewProps extends ViewProps {
   onCancelReclaim?: () => void
 }
 
+// ─── NativeMigrationPromptView — STAGED, UNVERIFIED (needs a device build) ──
+export interface NativeMigrationPromptViewProps extends ViewProps {
+  visible: boolean
+  /**
+   * Mirrors the MigrationFlowPhase union (+ "idle"), incl. the post-migration address-update.
+   * The Swift view model switches on these strings; a phase missing there falls through to the
+   * START prompt, so add new ones to both.
+   */
+  phase:
+    | "idle"
+    | "discovering"
+    | "exiting"
+    | "withdrawing"
+    | "awaitingExecution"
+    | "reclaiming"
+    | "done"
+    | "failed"
+    | "updatingAddress"
+    | "addressUpdatePending"
+  /** Migratable / migrated amount, display string. */
+  amount: string
+  errorMessage?: string
+  onStart?: () => void
+  onRetry?: () => void
+  onDismiss?: () => void
+}
+
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
 
 export interface WalletItemData {
@@ -1652,6 +1679,9 @@ function resolveViews() {
       errorModal: requireNativeViewManager<NativeErrorModalViewProps>(
         "NativeErrorModal",
       ) as React.ComponentType<NativeErrorModalViewProps>,
+      migrationPrompt: requireNativeViewManager<NativeMigrationPromptViewProps>(
+        "NativeMigrationPrompt",
+      ) as React.ComponentType<NativeMigrationPromptViewProps>,
     }
   }
   return {
@@ -1690,6 +1720,7 @@ function resolveViews() {
     story: Fallback as React.ComponentType<NativeStoryViewProps>,
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
     errorModal: Fallback as React.ComponentType<NativeErrorModalViewProps>,
+    migrationPrompt: Fallback as React.ComponentType<NativeMigrationPromptViewProps>,
   }
 }
 
@@ -1730,3 +1761,4 @@ export const NativeQRScannerView = views.qrScanner
 export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail
 export const NativeErrorModalView = views.errorModal
+export const NativeMigrationPromptView = views.migrationPrompt

@@ -9,6 +9,14 @@ export const existsSync = () => false
 export const readFileSync = () => ""
 export const writeFileSync = () => {}
 export const mkdirSync = () => {}
+export const rmSync = () => {}
+export const rmdirSync = () => {}
+export const unlinkSync = () => {}
+export const readdirSync = () => []
+export const statSync = () => ({ isDirectory: () => false })
+export const mkdtempSync = () => "/tmp/mock-temp-dir"
+export const cpSync = () => {}
+export const appendFileSync = () => {}
 export const access = () => Promise.resolve()
 export const unlink = () => Promise.resolve()
 export const rmdir = () => Promise.resolve()

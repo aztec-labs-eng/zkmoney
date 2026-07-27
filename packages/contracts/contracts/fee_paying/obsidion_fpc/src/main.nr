@@ -8,10 +8,7 @@ pub contract ObsidionFPC {
 
     use aztec::{
         authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
-        macros::{
-            functions::{allow_phase_change, external, initializer, view},
-            storage::storage,
-        },
+        macros::{functions::{allow_phase_change, external, initializer, view}, storage::storage},
         protocol::{
             abis::{function_selector::FunctionSelector, gas_settings::GasSettings},
             address::AztecAddress,
@@ -30,12 +27,10 @@ pub contract ObsidionFPC {
     use std::embedded_curve_ops::EmbeddedCurvePoint;
     use std::verify_proof_with_type;
 
-    global TPK_M_HASH_SEP: u32 = 2;
-
     global GRUMPKIN_CURVE_B: Field = 17;
 
     global VKEY_SIZE: u32 = 115;
-    global PROOF_SIZE: u32 = 500;
+    global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
     global VKEY_HASH_SEP: u32 = 115;
     global CONFIG_UPDATE_DELAY: u64 = 3600;
@@ -66,11 +61,8 @@ pub contract ObsidionFPC {
         // This mirrors the previous per-field _bootstrap_* pattern, collapsed into one slot:
         // a ScheduledValueChange with `pre == post` and `timestamp_of_change == 0` is current
         // immediately, and an empty ScheduledDelayChange keeps the initial delay.
-        let cfg = Config {
-            max_fee,
-            trusted_vkey: initial_vkey_hash,
-            trusted_root: initial_root_ca_hash,
-        };
+        let cfg =
+            Config { max_fee, trusted_vkey: initial_vkey_hash, trusted_root: initial_root_ca_hash };
         let value_change = ScheduledValueChange::new(cfg, cfg, 0);
         let delay_change: ScheduledDelayChange<CONFIG_UPDATE_DELAY> =
             ScheduledDelayChange::new(Option::none(), Option::none(), 0);
@@ -120,7 +112,7 @@ pub contract ObsidionFPC {
         grumpkin_pk_y: Field,
         root_ca_hash: Field,
         tpk_m_hash: Field,
-        signature: [u8; 64],
+        signature: [Field; 4],
         date: u64,
         tx_index: u16,
     ) {
@@ -131,14 +123,11 @@ pub contract ObsidionFPC {
 
         assert_fee_within_max(self.context.gas_settings(), cfg.max_fee);
 
-        // 1. Verify tpk_m_hash matches the user's registered public keys
-        // we have access to msg.sender() in this flow
+        // 1. Verify tpk_m_hash matches the user's registered public keys.
+        // v5 exposes tpk only as its canonical hash on-chain; the app-attest
+        // proof binds the same hash (see TPK_M_HASH_SEP in app_attest_chain).
         let user_keys = get_public_keys(self.msg_sender());
-        let computed_tpk_m_hash = Poseidon2::hash(
-            [user_keys.tpk_m.inner.x, user_keys.tpk_m.inner.y],
-            TPK_M_HASH_SEP,
-        );
-        assert(computed_tpk_m_hash == tpk_m_hash, "tpk_m_hash does not match user keys");
+        assert(user_keys.tpk_m_hash == tpk_m_hash, "tpk_m_hash does not match user keys");
 
         // 2. Check vkey is trusted (equality against the single trusted vkey)
         let vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
@@ -168,7 +157,7 @@ pub contract ObsidionFPC {
         // 6. Verify Schnorr sig from derived Grumpkin key
         let sponsor_zk_selector = comptime {
             FunctionSelector::from_signature(
-                "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
+                "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[Field;4],u64,u16)",
             )
                 .to_field()
         };
@@ -189,7 +178,7 @@ pub contract ObsidionFPC {
             [date as Field, tx_index as Field, tpk_m_hash],
             sponsor_zk_selector as u32,
         );
-        self.context.push_nullifier(nullifier);
+        self.context.push_nullifier_unsafe(nullifier);
 
         self.context.set_as_fee_payer();
 

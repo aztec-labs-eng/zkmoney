@@ -13,7 +13,14 @@ class BBLazyPrivateKernelProver {
   }
 }
 
+class BBBundlePrivateKernelProver {
+  constructor() {
+    throw new Error("BBBundlePrivateKernelProver is not available on mobile. Use BBRNPrivateKernelProver.")
+  }
+}
+
 module.exports = {
   BBPrivateKernelProver,
   BBLazyPrivateKernelProver,
+  BBBundlePrivateKernelProver,
 }

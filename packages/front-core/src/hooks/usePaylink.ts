@@ -21,6 +21,7 @@ import {
   clearRefundInFlight,
   isPaylinkAlreadySpentRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
+  getPaylinkServiceFactory,
 } from "src/core"
 import { useAccountContext, useAssetContext, useAztecContext, useOidcKeyRegistryContext } from "src/contexts"
 import { Asset, PaylinkTransaction } from "src/types"
@@ -82,13 +83,24 @@ export const usePaylink = () => {
       if (!obsidionWallet || !tokenService || !obsidionAccount) return
 
       try {
-        const service = new PaylinkService(
-          obsidionWallet,
-          obsidionAccount,
-          tokenService,
-          ContractService.getInstance(),
-          paylinkRegistry.oidcKeyRegistryAddress ?? undefined,
-        )
+        // Generation seam: a v4-canonical device constructs the v4-origin
+        // PaylinkService (see setPaylinkServiceFactory).
+        const factory = getPaylinkServiceFactory()
+        const service = factory
+          ? await factory({
+              wallet: obsidionWallet,
+              sender: obsidionAccount,
+              tokenService,
+              contractService: ContractService.getInstance(),
+              registryAddress: paylinkRegistry.oidcKeyRegistryAddress ?? undefined,
+            })
+          : new PaylinkService(
+              obsidionWallet,
+              obsidionAccount,
+              tokenService,
+              ContractService.getInstance(),
+              paylinkRegistry.oidcKeyRegistryAddress ?? undefined,
+            )
 
         await new Promise((resolve) => setTimeout(resolve, 100))
         setPaylinkService(service)
@@ -218,6 +230,13 @@ export const usePaylink = () => {
       expirySecondsOverride?: number,
     ): Promise<PaylinkResult> => {
       if (!paylinkService || !obsidionWallet || !obsidionAccount) {
+        console.error("[usePaylink] createDirectPaylink: payment service not initialized", {
+          paylinkService: !!paylinkService,
+          obsidionWallet: !!obsidionWallet,
+          obsidionAccount: !!obsidionAccount,
+          tokenService: !!tokenService,
+          oidcKeyRegistryAddress: paylinkRegistry.oidcKeyRegistryAddress ?? null,
+        })
         return { success: false, error: "Payment service not initialized" }
       }
 
@@ -252,7 +271,7 @@ export const usePaylink = () => {
         const initParams: PaylinkInitParams = {
           amount: amountBigInt,
           hash,
-          token: AztecAddress.fromString(selectedAsset.address),
+          token: AztecAddress.fromStringUnsafe(selectedAsset.address),
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
         }
@@ -457,7 +476,7 @@ export const usePaylink = () => {
         setIsProcessing(false)
       }
     },
-    [paylinkService, obsidionWallet, obsidionAccount, txLifecycleService],
+    [paylinkService, obsidionWallet, obsidionAccount, tokenService, paylinkRegistry, txLifecycleService],
   )
 
   /**

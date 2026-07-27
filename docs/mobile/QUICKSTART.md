@@ -125,8 +125,8 @@ cd ..
 
 **What this does:**
 
-- Downloads BN254 CRS (~67 MB) and Grumpkin CRS (~4 MB)
-- Saves them as `bn254.local` and `grumpkin.local` in `wallet-mobile/ios/`
+- Downloads BN254 CRS (~67 MB) and both Grumpkin CRS point sets (~4 MB each; v2 for the current bb, v1 for the frozen v4 generation)
+- Saves them as `bn254.local`, `grumpkin.local` (v2) and `grumpkin-v1.local` in `wallet-mobile/ios/`
 
 **⏱️ Expected time:** 1-2 minutes (depending on network)
 
@@ -210,9 +210,10 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 
 3. Navigate to `packages/mobile/wallet-mobile/ios/`
 
-4. Select both files:
+4. Select all three files:
    - `bn254.local`
    - `grumpkin.local`
+   - `grumpkin-v1.local`
 
 5. **IMPORTANT**: In the file dialog:
    - ✅ **Check** "Add to targets: walletmobile"
@@ -343,8 +344,8 @@ Once the app launches on your device:
 
 **Error: "CRS file not found"**
 
-- **Fix:** Verify `bn254.local` and `grumpkin.local` are added to Xcode project (Step 7.2)
-- **Verify:** In Xcode, check "Build Phases → Copy Bundle Resources" includes both files
+- **Fix:** Verify `bn254.local`, `grumpkin.local` and `grumpkin-v1.local` are added to Xcode project (Step 7.2)
+- **Verify:** In Xcode, check "Build Phases → Copy Bundle Resources" includes all three files
 
 ### Runtime Errors
 

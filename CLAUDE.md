@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
-version: `v4.3.0`.
+version: `v5.0.1` (vendored oxide at aztec `5.0.1`).
 
 The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
 change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the three
@@ -258,9 +258,9 @@ never the reverse.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
-- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain (node
-  RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC, not
-  contract interaction — it stays in front-core.
+- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
+  (node RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC,
+  not contract interaction — it stays in front-core.
 - `BridgeActivityFeed` — in-memory aggregator merging the SIPA-deposit and withdrawal stores into a
   unified subscribe-able list. Pure orchestration over storage.
 
@@ -521,7 +521,9 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### Metro config key points
 
-- Aliases: react/react-native/expo pinned to single instances (expo via a resolution post-filter — bb-rn-tester's expo 54 otherwise leaks in through pnpm's hidden hoist and its web-only HMR client breaks native dev builds), @obsidion packages -> mobile wrappers
+- Aliases: react/react-native/expo pinned to single instances (expo via a resolution post-filter —
+  bb-rn-tester's expo 54 otherwise leaks in through pnpm's hidden hoist and its web-only HMR client
+  breaks native dev builds), @obsidion packages -> mobile wrappers
 - Polyfills: assert, buffer, process, path, tty, os
 - Mocks: fs, net, crypto, util, child_process, async_hooks, module
 - blockList: excludes backend/, example-app/, wallet-web/ and dist/node_modules of shared packages

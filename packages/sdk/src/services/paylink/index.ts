@@ -20,6 +20,7 @@ export {
 export {
   buildPaylinkCompleteAddress,
   derivePaylinkKeys,
+  derivePaylinkTaggingPublicKey,
   derivePaylinkTaggingSecretKey,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,

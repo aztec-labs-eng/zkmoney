@@ -31,9 +31,7 @@ export {
   RequestDecodeError,
   RequestEncodeError,
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
-export type {
-  RequestInlinePacket,
-} from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
 // Serverless connect-back retry outbox (pure storage + flusher).
 export {
@@ -93,6 +91,47 @@ export function isZeroAddress(value: string | undefined | null): boolean {
 }
 
 export { composeWireNameHash } from "../../../../front-core/src/core/services/wireDomain"
+
+// Generation store naming (pure — no node-client import).
+export {
+  generationStorePrefix,
+  legacyStoreBaseName,
+  prePrefixLineageVersion,
+} from "../../../../front-core/src/core/migration/storeNames"
+
+// Migration generation-stack seam (pure TS — type-only @aztec imports, no runtime).
+// v4GenerationStack + generationStackFactory + migrationFlow are dependency-free, so
+// the mobile escape-proof-creation tests exercise the real register/get/adapt path.
+export { makeV4GenerationStack } from "../../../../front-core/src/core/migration/v4GenerationStack"
+export type { V4StackDeps } from "../../../../front-core/src/core/migration/v4GenerationStack"
+export {
+  registerGenerationStack,
+  getGenerationStack,
+  clearGenerationStacks,
+  withFailClosedValidation,
+} from "../../../../front-core/src/core/migration/generationStackFactory"
+export {
+  advanceMigration,
+  newMigrationRecord,
+  retryMigrationRecord,
+  unitsAwaitingExecution,
+  withExitOperation,
+  MIGRATION_TERMINAL_PHASES,
+  MAX_DEPOSIT_ATTEMPTS,
+  MigrationStepError,
+} from "../../../../front-core/src/core/migration/migrationFlow"
+export type {
+  ExitOperationEntry,
+  ExitOperations,
+  ExitOperationState,
+  MigrationPhase,
+  MigrationRecord,
+  MigrationResidual,
+  MigrationSteps,
+  PersistMigration,
+  SubmitWithdrawalResult,
+} from "../../../../front-core/src/core/migration/migrationFlow"
+export { ExitBundleCodecError } from "../../../../front-core/src/core/migration/exitBundleCodec"
 
 export { SIPADepositStore } from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
 export type {

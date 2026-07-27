@@ -142,6 +142,9 @@ vi.mock("@obsidion/proving-progress", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
+  TransactionStorage: {
+    get: () => ({ getTransactions: () => Promise.resolve([]) }),
+  },
   TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: mocks.startTrackingTxImpl,
@@ -157,12 +160,16 @@ vi.mock("@obsidion/front-core", () => ({
   usePaylink: () => ({
     createDirectPaylink: mocks.createDirectPaylink,
     refundPaylink: mocks.refundDirectPaylink,
+    paylinkService: mocks.paylinkServiceStub,
   }),
   useAssetContext: () => ({
     assets: [{ symbol: "BOLD", decimals: 6, address: "0xBOLD", price: 1 }],
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
+  }),
+  useOidcKeyRegistryContext: () => ({
+    oidcKeyRegistryAddress: "0xOidcKeyRegistry",
   }),
 }))
 

@@ -46,7 +46,7 @@ function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
 }
 
 /**
- * A creator PAY row eligible for a claim recheck: not already claimed/refunded,
+ * A creator PAY row eligible for a claim recheck: not already claimed/refunded/migrated,
  * not mid-refund, still carrying the refund material, and with a confirmed
  * create `txHash`.
  */
@@ -55,11 +55,35 @@ function isCandidate(row: PaylinkTransaction): boolean {
     row.emailPaymentAction === "Pay To Email" &&
     !row.isClaimed &&
     !row.isRefunded &&
+    !row.isMigrated &&
     !!row.paylink &&
     !!row.taggingSecret &&
     !!row.payToEmailSecret &&
     !!row.txHash &&
     !isRefundInFlight(row.payToEmailSecret)
+  )
+}
+
+/**
+ * Monotonic migrated flip for a row whose escrow the migration exited and whose refund landed on
+ * L1. Same serialized shape as the claim flip: the predicate re-checks live state inside the
+ * storage mutex, so a claim/refund that won the race aborts it. Emits NO `paylinkClaimed`.
+ * Returns `true` exactly once, on the genuine transition.
+ */
+export async function markPaylinkMigrated(
+  txHash: string,
+  storage: ReconcilerStorage = TransactionStorage.get(),
+): Promise<boolean> {
+  return storage.updateTransaction(
+    (tx) =>
+      isPaylinkRow(tx) &&
+      tx.txHash === txHash &&
+      !tx.isMigrated &&
+      !tx.isClaimed &&
+      !tx.isRefunded,
+    (tx) => {
+      ;(tx as PaylinkTransaction).isMigrated = true
+    },
   )
 }
 
@@ -126,6 +150,7 @@ export class PaylinkClaimReconciler {
             tx.txHash === row.txHash &&
             !tx.isClaimed &&
             !tx.isRefunded &&
+            !tx.isMigrated &&
             !isRefundInFlight(tx.payToEmailSecret ?? ""),
           (tx) => {
             ;(tx as PaylinkTransaction).isClaimed = true

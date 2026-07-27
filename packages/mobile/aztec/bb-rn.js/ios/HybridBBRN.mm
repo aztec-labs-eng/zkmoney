@@ -1179,6 +1179,36 @@ HybridBBRN::circuitProve(const std::shared_ptr<ArrayBuffer>& bytecode,
   );
 }
 
+std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>>
+HybridBBRN::circuitProveFlavored(const std::shared_ptr<ArrayBuffer>& bytecode,
+                                 const std::shared_ptr<ArrayBuffer>& witness,
+                                 const std::string& oracleHashType,
+                                 bool disableZk) {
+  std::vector<uint8_t> bCopy(bytecode->data(), bytecode->data() + bytecode->size());
+  std::vector<uint8_t> wCopy(witness->data(), witness->data() + witness->size());
+  uint32_t oracle = (oracleHashType == "keccak") ? 1 : 0;
+
+  return Promise<std::shared_ptr<ArrayBuffer>>::async(
+    [bCopy = std::move(bCopy), wCopy = std::move(wCopy), oracle, disableZk]() -> std::shared_ptr<ArrayBuffer> {
+      uint8_t* result = nullptr;
+      size_t resultLen = 0;
+
+      bool success = bb_circuit_prove_flavored(
+        bCopy.data(), bCopy.size(),
+        wCopy.data(), wCopy.size(),
+        oracle, disableZk,
+        &result, &resultLen
+      );
+
+      if (!success) {
+        throw std::runtime_error(getLastError("bb_circuit_prove_flavored failed"));
+      }
+
+      return makeBufferFromRust(result, resultLen);
+    }
+  );
+}
+
 std::shared_ptr<Promise<bool>>
 HybridBBRN::circuitVerify(const std::shared_ptr<ArrayBuffer>& vk,
                           const std::shared_ptr<ArrayBuffer>& publicInputs,
