@@ -9,8 +9,10 @@ export default defineConfig({
     globals: true,
     pool: "forks",
     poolOptions: { forks: { singleFork: true } },
-    testTimeout: 600_000,
-    hookTimeout: 600_000,
+    // A single leg can span a checkpoint wait, the node's ~2min reorg-detection lag
+    // (REORG_DETECT_MS), and a re-confirm wait.
+    testTimeout: 900_000,
+    hookTimeout: 900_000,
     // Raw-JSON ESM imports inside @aztec/accounts need vite's transform (same as sdk's config).
     server: {
       deps: {

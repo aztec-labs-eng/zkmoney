@@ -48,18 +48,30 @@ Hard-won mechanics baked into the harness (each was a live failure first):
   never re-proposes restored pool txs; that was wrong — it was this harness's over-deep rollback
   evicting the tx, leaving nothing in the pool to re-select. Do not file it upstream.
 
-### Known instability
+### Node reorg-detection lag — the reason the waits are long
 
-Currently **3 of 4 green in CI**. The remaining failure: after the third scenario's deep
-(`extraDepth`) rollback, the chain stops producing checkpoints, so the fourth scenario's tx never
-reaches the checkpointed tier inside its 420 s wait. Not yet root-caused — the sequencer's own view
-of the stall now survives the run as the `aztec-sandbox-log` artifact (uploaded on failure), which
-is where to start.
+**Nothing wallet-side can happen until the node notices the L1 unwind**, and that takes up to about
+two minutes. Measured from the sandbox's own log against a CI runner: rollback at `11:45:17`,
+archiver `Chain pruned to block 4` at `11:47:28` — 2 min 12 s later. Detection lands on a checkpoint
+slot boundary (checkpoints published ~66 s apart), so the lag is a small multiple of a slot rather
+than a fixed delay, which is why runs vary from seconds to minutes. Until the prune, `getTxReceipt`
+keeps returning the pre-reorg block: there is genuinely nothing to react to.
 
-Two failures previously recorded here as chain instability were in fact bugs in this harness and are
-fixed: the best-effort re-gossip in `assertRecovers` threw `Existing nullifier` when the sequencer
-had already re-included the tx (that rejection *is* the recovery), and the depth miscalculation
-above. The suite still wants a chain that has been up long enough to serve a checkpoint.
+The reorg layer itself is not the slow part — it emitted its outcome **80 ms** after that prune. So
+every post-reorg wait in the harness is budgeted from `REORG_DETECT_MS` (240 s, several slots), and
+the recover leg's grace window is set to outlast detection *plus* the re-confirm wait, or it expires
+mid-observation and mints the exact alert that leg asserts never fires.
+
+This is what the earlier "virgin-chain instability" really was. Three separate symptoms —
+`Existing nullifier` on the re-gossip, "no demote within 60 s", and a scenario timing out waiting
+for a checkpoint — were read as chain flakiness across several sessions. Two were harness bugs (the
+re-gossip throwing on an already-re-included tx, and rollback depth scaling with wall-clock, above)
+and the third was this lag against a 60 s wait. Read the sandbox log and the emitted outcomes before
+attributing a failure to the platform.
+
+Still genuinely intermittent: after several rollbacks the chain can take longer than the 420 s
+`sendRealTx` ceiling to checkpoint the next tx. On failure the run uploads the sequencer's log as the
+`aztec-sandbox-log` artifact — start there.
 
 ## Toolchain reality at the pin
 

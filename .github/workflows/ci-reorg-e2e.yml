@@ -36,6 +36,8 @@ jobs:
   reorg-e2e:
     name: Reorg E2E (forced L1 rollbacks)
     runs-on: ubuntu-latest
+    # Each leg can wait out the node's ~2min reorg-detection lag; this is a backstop, not a target.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4

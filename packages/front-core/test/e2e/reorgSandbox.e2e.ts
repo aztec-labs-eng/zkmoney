@@ -56,6 +56,16 @@ const waitFor = async (
   if (!(await waitUntil(pred, timeoutMs))) throw new Error(`timeout waiting for: ${label}`)
 }
 
+/**
+ * How long the node may take to notice an L1 unwind. Nothing wallet-side can resolve before this:
+ * until the archiver prunes, `getTxReceipt` keeps returning the pre-reorg block and there is
+ * genuinely nothing to react to. Measured at 2m12s on a CI runner (rollback 11:45:17 -> archiver
+ * "Chain pruned to block 4" 11:47:28) — detection lands on a checkpoint slot boundary, ~66s apart,
+ * so budget several slots. The wallet itself is not the slow part: it emitted its outcome 80ms
+ * after that prune.
+ */
+const REORG_DETECT_MS = 240_000
+
 /** What ReorgNotificationProducer would mint for an outcome (its unit suite pins the real mapping). */
 const notificationIdFor = (o: ConfirmationOutcome): string | null => {
   switch (o.type) {
@@ -319,8 +329,10 @@ describe("reorg e2e (sandbox)", () => {
   }
 
   const assertRecovers = async (kind: "send" | "receive") => {
-    // Grace outlasts the observation window so the no-alert invariant holds in both branches.
-    const { tracker, tx, anchorHash } = await includeAndReorg(kind, 300_000)
+    // Grace outlasts the observation window (detection + re-confirm) so the no-alert invariant
+    // holds in both branches — otherwise it expires mid-observation and mints the very alert
+    // this leg asserts never happens.
+    const { tracker, tx, anchorHash } = await includeAndReorg(kind, REORG_DETECT_MS + 360_000)
 
     const preReorg = await receiptNode.getTxReceipt(tx.hash)
     if (
@@ -337,7 +349,11 @@ describe("reorg e2e (sandbox)", () => {
       tracker.stop()
       return
     }
-    await waitFor("demote outcome", () => outcomesFor(tx.hash).some((o) => o.type === "demoted"))
+    await waitFor(
+      "demote outcome",
+      () => outcomesFor(tx.hash).some((o) => o.type === "demoted"),
+      REORG_DETECT_MS,
+    )
     // Give the sequencer every chance to re-include: re-gossip the original tx and supply
     // fresh activity (the sandbox only builds blocks on activity). Best-effort — the automine
     // sequencer usually re-includes the restored tx at the same height within ms (see
@@ -409,7 +425,7 @@ describe("reorg e2e (sandbox)", () => {
         outcomesFor(tx.hash).some(
           (o) => o.type === "grace-expired" || o.type === "failed" || o.type === "re-confirmed",
         ),
-      90_000,
+      REORG_DETECT_MS,
     )
     const terminal = outcomesFor(tx.hash).find(
       (o) => o.type === "grace-expired" || o.type === "failed" || o.type === "re-confirmed",
