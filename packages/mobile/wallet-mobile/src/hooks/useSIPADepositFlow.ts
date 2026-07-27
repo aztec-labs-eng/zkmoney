@@ -44,13 +44,14 @@ import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
 import {
-  getSipaBroadcasterArtifact,
   Network,
   readDepositFee,
   readSipaFundingStatus,
   resolveSipaAddress,
   SIPABroadcasterContract,
 } from "@obsidion/sdk"
+import { getGenerationSipaBroadcasterArtifact } from "../platform/oxide/sipaBroadcasterArtifact"
+import { withCanonicalToolchainLease } from "../platform/generationToolchain"
 import type { WalletItemData } from "../../modules/native-ui"
 
 import { COINBASE_WALLET_ID, truncateAddress } from "../wallet/wallets"
@@ -228,7 +229,11 @@ export function useSIPADepositFlow({
     if (!enabled || !tuple || !obsidionWallet || !obsidionAccount || !tokenService) return
     let cancelled = false
 
-    const runSync = async () => {
+    // The whole tick runs under the canonical lease: claim proving here binds the ambient
+    // native fork, and a v4 exit flipping it mid-tick yields a wrong-fork proof silently.
+    const runSync = () => withCanonicalToolchainLease(runSyncLeased)
+
+    const runSyncLeased = async () => {
       try {
         if (!discoveryDoneRef.current) {
           const setup = await setupSipaDiscovery({
@@ -248,8 +253,8 @@ export function useSIPADepositFlow({
         if (cancelled || !tuple.l2SipaBroadcaster || !tuple.token) return
         const stealthKey = await getStealthKey()
         const broadcaster = SIPABroadcasterContract.at(
-          AztecAddress.fromString(tuple.l2SipaBroadcaster),
-          getSipaBroadcasterArtifact(),
+          AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster),
+          getGenerationSipaBroadcasterArtifact(),
           obsidionWallet as never,
         )
         const result = await syncSipaDeposits({

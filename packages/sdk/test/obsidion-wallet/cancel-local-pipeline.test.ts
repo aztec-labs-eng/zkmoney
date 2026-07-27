@@ -12,6 +12,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubNodeInfo } from "../utils/obsidionWalletStubs.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
 import {
@@ -109,7 +110,7 @@ function buildStubWallet(opts?: {
   const stubNode: any = {
     sendTx: vi.fn(async () => {}),
     getTxEffect: vi.fn(async () => undefined),
-    getNodeInfo: vi.fn(async () => ({ l1ChainId: 31337, rollupVersion: 1 })),
+    getNodeInfo: vi.fn(async () => stubNodeInfo()),
     getCurrentMinFees: vi.fn(async () => ({ mul: () => ({ mul: () => ({}) }) })),
     getBlockHeader: vi.fn(async () => ({})),
     getL1ContractAddresses: vi.fn(async () => ({ rollupAddress: "0x0" })),
@@ -154,9 +155,9 @@ const sampleInputs = (
   overrides: Partial<Extract<ParkedProveInputs, { kind: "send" }>> = {},
 ): ParkedProveInputs => ({
   kind: "send",
-  recipient: overrides.recipient ?? AztecAddress.fromBigInt(1n),
+  recipient: overrides.recipient ?? AztecAddress.fromBigIntUnsafe(1n),
   amount: overrides.amount ?? 100n,
-  assetAddress: overrides.assetAddress ?? AztecAddress.fromBigInt(2n),
+  assetAddress: overrides.assetAddress ?? AztecAddress.fromBigIntUnsafe(2n),
   note: overrides.note,
   feeMethodKind: overrides.feeMethodKind ?? "sponsored",
 })

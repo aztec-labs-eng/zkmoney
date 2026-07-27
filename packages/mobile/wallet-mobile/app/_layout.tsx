@@ -26,11 +26,17 @@ import {
   ZkJwtStorage,
   TestAlphaAuthService,
   createOxideTeeSignerSource,
+  generationStorePrefix,
+  manifestCanonicalVersion,
+  prePrefixLineageVersion,
   type TeeSignerSource,
 } from "@obsidion/front-core"
 
-import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
+import { adoptLegacyPxeStore } from "../src/utils/adoptLegacyPxeStore"
+import { getGenerationToolchain } from "../src/platform/generationToolchain"
+import { createV4BootWallet } from "../src/platform/v4BootWallet"
+import { GENERATIONS } from "@obsidion/core/constants"
+import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
@@ -53,6 +59,7 @@ import {
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
   registerPaylinkClaimedNotificationTargets,
+  resolveGenerationArtifact,
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
@@ -86,6 +93,7 @@ import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaim
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
+import { MigrationMount } from "../src/migration/MigrationMount"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
 import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
@@ -113,6 +121,9 @@ const contractServiceOptions = {
   // the config.ts release guards inspect, so guard and runtime fetch can never
   // diverge (origin D3).
   oxideEnvProfile: OXIDE_ENV_OVERRIDE,
+  // Hardcoded-artifact generation seam: on a v4-canonical device the on-chain
+  // classes are the v4 compilation, so registration uses the vendored v4 set.
+  resolveGenerationArtifact,
   onL1AddressesLoaded: setL1Addresses,
 }
 
@@ -163,15 +174,23 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         try {
           logger.log("[_layout.tsx] Initializing PXE...")
           setPxeStage("Initializing wallet…")
-          const simulator = new ACVMRNSimulator()
-          const prover = new BBRNPrivateKernelProver(simulator)
+          // The canonical generation's {simulator, prover}, not a hardcoded
+          // version. Same classes/order as before for v5.
+          const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
           const storeLogger = createLogger("pxe:store:sqlite")
           setPxeStage("Loading encrypted storage…")
-          const store = await createStore(
-            "pxe_data",
-            { dataDirectory: currentNetwork.name },
-            storeLogger,
+          // Store keyed by generation×network (`v{N}_${network}_pxe_data`).
+          // Adopt (rename) the legacy unprefixed store first so a pre-upgrade
+          // user's store isn't orphaned. It was written by the pre-prefix
+          // lineage (oldest generation) — post-cutover that is the FROZEN
+          // generation, not the canonical one the live store opens under.
+          const lineagePrefix = generationStorePrefix(
+            prePrefixLineageVersion(),
+            currentNetwork.name,
           )
+          await adoptLegacyPxeStore(currentNetwork.name, lineagePrefix)
+          const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
+          const store = await createStore("pxe_data", { dataDirectory: genPrefix }, storeLogger)
 
           // Construct the encrypted PendingTxStore + TxRaceStorage
           // singletons BEFORE wallet construction so the wallet's
@@ -262,7 +281,34 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // `recover_account`.
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
-          await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+          // Generation seam: a stack:"v4" canonical generation must build its
+          // wallet from the frozen sdk create path — front-core's v5 node
+          // client can't handshake a 4.3.0 node (see v4BootWallet).
+          const canonical = GENERATIONS.find(
+            (g: GenerationManifestEntry) => g.version === manifestCanonicalVersion(),
+          )
+          logger.log("[_layout.tsx] boot generation", {
+            canonicalVersion: manifestCanonicalVersion(),
+            stack: canonical?.stack ?? "v5",
+            bootPath: canonical?.stack === "v4" ? "v4BootWallet" : "v5",
+          })
+          if (canonical?.stack === "v4") {
+            const wallet = await createV4BootWallet({
+              nodeUrl: currentNetwork.nodeUrl,
+              dataDirectory: genPrefix,
+              isTestAccount: IS_TEST_ACCOUNT,
+              prover,
+              store,
+              simulator,
+              pendingTxStore,
+              masterKeyProvider,
+              network: currentNetwork.type as Network,
+              contractOptions: contractServiceOptions,
+            })
+            await initializePXE({ wallet })
+          } else {
+            await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+          }
           logger.log("[_layout.tsx] PXE initialized")
           setPxeStage("Restoring activity…")
 
@@ -422,7 +468,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>
-                <RequestResultProvider>{children}</RequestResultProvider>
+                <RequestResultProvider>
+                  {/* Above MigrationMount: it reads useCurrentWalletIdentity for reclaim tag. */}
+                  <UserProfileProvider>
+                    <MigrationMount>{children}</MigrationMount>
+                  </UserProfileProvider>
+                </RequestResultProvider>
               </RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />

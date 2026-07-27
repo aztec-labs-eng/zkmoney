@@ -406,7 +406,7 @@ describe("PasskeyAPIMobile — iOS PRF floors (gate at the create/recover entry 
   })
 
   it("mode:'combined' below 26.4 degrades to the platform-only controller (security key never offered)", async () => {
-    setIosVersion("18.0")
+    setIosVersion("18.4")
     createPlatformKeyMock.mockResolvedValue(
       createResult({ aaguid: ZERO_AAGUID, cls: "platform", prf: { first: PRF_FIRST } }),
     )

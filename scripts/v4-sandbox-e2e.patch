@@ -1,0 +1,215 @@
+diff --git a/packages/backend/fees/src/FeeJuiceBridgeHandler.ts b/packages/backend/fees/src/FeeJuiceBridgeHandler.ts
+index a0597275f..0c933479c 100644
+--- a/packages/backend/fees/src/FeeJuiceBridgeHandler.ts
++++ b/packages/backend/fees/src/FeeJuiceBridgeHandler.ts
+@@ -4,6 +4,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
+ import { Fr } from "@aztec/aztec.js/fields"
+ import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
+ import { createLogger, Logger } from "@aztec/foundation/log"
++import { EthAddress } from "@aztec/foundation/eth-address"
+ import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+ import { createExtendedL1Client } from "@aztec/ethereum/client"
+ import { createEthereumChain } from "@aztec/ethereum/chain"
+@@ -126,8 +127,25 @@ export class FeeJuiceBridgeHandler {
+    */
+   private async initialize(): Promise<void> {
+     if (!this.portalManager) {
+-      this.portalManager = await L1FeeJuicePortalManager.new(
+-        this.wallet.node,
++      // Harness nodes don't advertise the L1 FeeAssetHandler faucet; allow
++      // FEE_ASSET_HANDLER to supply it so minting works against them.
++      const {
++        l1ContractAddresses: { feeJuiceAddress, feeJuicePortalAddress, feeAssetHandlerAddress },
++      } = await this.wallet.node.getNodeInfo()
++      if (feeJuiceAddress.isZero() || feeJuicePortalAddress.isZero()) {
++        throw new Error("Portal or token not deployed on L1")
++      }
++      const configuredHandler = process.env.FEE_ASSET_HANDLER
++      const handlerAddress =
++        feeAssetHandlerAddress && !feeAssetHandlerAddress.isZero()
++          ? feeAssetHandlerAddress
++          : configuredHandler
++            ? EthAddress.fromString(configuredHandler)
++            : undefined
++      this.portalManager = new L1FeeJuicePortalManager(
++        feeJuicePortalAddress,
++        feeJuiceAddress,
++        handlerAddress,
+         this.l1Client,
+         this.logger,
+       )
+diff --git a/packages/backend/oxide-relayer/run.sh b/packages/backend/oxide-relayer/run.sh
+index 4526831a9..8f93218a0 100755
+--- a/packages/backend/oxide-relayer/run.sh
++++ b/packages/backend/oxide-relayer/run.sh
+@@ -104,10 +104,17 @@ fi
+ # Required to run (not to --build-only); a missing manifest fails loudly here, not mid-run.
+ ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written to .env.sandbox by deploySandboxOxide.ts}"
+ # The relayer's state DB is deployment-scoped: it hard-guards against a portal
+-# address mismatch and refuses to reuse one deployment's DB for another. Namespace
+-# the sqlite file by manifest so a fresh sandbox deploy gets a fresh DB instead of
+-# tripping "state database deployment mismatch" on a shared one.
+-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json)"
++# address mismatch and refuses to reuse one deployment's DB for another. Key the
++# sqlite filename on the manifest's portal (not just its filename, which never
++# changes) so a fresh sandbox deploy — which rotates the portal — gets a fresh DB
++# instead of tripping "state database deployment mismatch" on a shared one.
++DEPLOYMENT_PORTAL="$(node -e '
++fetch(process.argv[1]).then(r => r.json()).then(m => {
++  const v = m.versions?.[process.argv[2]]?.current?.portal
++  if (!v) throw new Error("no versions." + process.argv[2] + ".current.portal in the manifest")
++  console.log(v)
++})' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
++DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).${DEPLOYMENT_PORTAL:0:10}"
+ 
+ SUBSIDY_MANAGER="$(node -e '
+ fetch(process.argv[1]).then(r => r.json()).then(m => {
+diff --git a/packages/backend/scripts/deploySandboxOxide.ts b/packages/backend/scripts/deploySandboxOxide.ts
+index 196c4fc29..b1c1a3779 100644
+--- a/packages/backend/scripts/deploySandboxOxide.ts
++++ b/packages/backend/scripts/deploySandboxOxide.ts
+@@ -351,6 +351,8 @@ export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise
+   const node = createAztecNodeClient(aztecNodeUrl)
+   const wallet = await ObsidionWalletTestClass.create(node, {
+     dataDirectory: `pxe-oxide-sandbox-${Date.now()}`,
++    // harness nodes verify client proofs; PROVER_ENABLED=false for a plain non-verifying sandbox
++    proverEnabled: process.env.PROVER_ENABLED !== "false",
+   })
+   const accountsData = await getInitialTestAccountsData()
+   const accounts = await Promise.all(
+diff --git a/packages/backend/scripts/fundSandboxSponsorFpc.ts b/packages/backend/scripts/fundSandboxSponsorFpc.ts
+index c63dc24f2..36e3c9a8a 100644
+--- a/packages/backend/scripts/fundSandboxSponsorFpc.ts
++++ b/packages/backend/scripts/fundSandboxSponsorFpc.ts
+@@ -4,6 +4,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
+ import { Fr } from "@aztec/aztec.js/fields"
+ import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
+ import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
++import { EthAddress } from "@aztec/foundation/eth-address"
+ import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+ import { createLogger } from "@aztec/foundation/log"
+ import { sendEmptyTxs } from "@obsidion/sdk"
+@@ -58,11 +59,25 @@ async function main(): Promise<void> {
+       l1RpcUrl,
+       L1_CHAIN_ID.LOCAL,
+     )
+-    const portalManager = await L1FeeJuicePortalManager.new(
+-      wallet.node as never,
+-      l1Client,
+-      createLogger("fundSandboxSponsorFpc"),
+-    )
++    // The dual-rollup harness deploys the L1 fee-asset handler itself, so the node's
++    // l1ContractAddresses has no feeAssetHandlerAddress and `.new()` builds a manager that
++    // can't mint ("Minting handler was not provided"). With FEE_ASSET_HANDLER set (harness
++    // state addresses.json .feeAssetHandler), construct the manager against it directly.
++    const log = createLogger("fundSandboxSponsorFpc")
++    const handlerOverride = process.env.FEE_ASSET_HANDLER
++    let portalManager: L1FeeJuicePortalManager
++    if (handlerOverride) {
++      const { l1ContractAddresses } = await (wallet.node as any).getNodeInfo()
++      portalManager = new (L1FeeJuicePortalManager as any)(
++        l1ContractAddresses.feeJuicePortalAddress,
++        l1ContractAddresses.feeJuiceAddress,
++        EthAddress.fromString(handlerOverride),
++        l1Client,
++        log,
++      )
++    } else {
++      portalManager = await L1FeeJuicePortalManager.new(wallet.node as never, l1Client, log)
++    }
+ 
+     console.log(`Bridging fee juice into sponsorFPC at ${sponsorFpcAddress.toString()}...`)
+     const claim = await portalManager.bridgeTokensPublic(sponsorFpcAddress, undefined, true)
+diff --git a/packages/backend/scripts/registerSandboxEnclave.ts b/packages/backend/scripts/registerSandboxEnclave.ts
+index 61b2fa762..05f1c2279 100644
+--- a/packages/backend/scripts/registerSandboxEnclave.ts
++++ b/packages/backend/scripts/registerSandboxEnclave.ts
+@@ -40,8 +40,10 @@ async function main(): Promise<void> {
+   const nitroValidator = manifest.shared.nitroValidator as Address
+ 
+   const node = createAztecNodeClient(aztecNodeUrl)
++  const nodeInfo = await node.getNodeInfo()
+   const wallet = await ObsidionWalletTestClass.create(node, {
+     dataDirectory: `pxe-oxide-register-${Date.now()}`,
++    proverEnabled: nodeInfo.realProofs,
+   })
+   const accountsData = await getInitialTestAccountsData()
+   const accounts = await Promise.all(
+diff --git a/packages/backend/src/deploy.ts b/packages/backend/src/deploy.ts
+index 34c07f977..99f6553aa 100644
+--- a/packages/backend/src/deploy.ts
++++ b/packages/backend/src/deploy.ts
+@@ -1295,8 +1295,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
+ 
+   // Create Aztec node and wallet
+   const node = createAztecNodeClient(nodeUrl)
+-  // proverEnabled: true only for testnet/mainnet (sandbox uses simulated proofs)
+-  const proverEnabled = network !== Network.SANDBOX
++  // Trust the connected node's proof policy: the dual-rollup harness's v4 node verifies
++  // real proofs even though the deploy network is "sandbox" (stock sandbox does not).
++  const nodeInfoForProver = await node.getNodeInfo()
++  const proverEnabled =
++    (nodeInfoForProver as { realProofs?: boolean }).realProofs ||
++    network !== Network.SANDBOX ||
++    process.env.PROVER_ENABLED === "true"
+   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
+   // Mainnet skips the drainable SponsorFPC, so its deploys pay from the admin's
+   // own bridged fee juice. testnet/sandbox keep the fail-loud "SponsorFPC not set"
+diff --git a/packages/mobile/wallet-mobile/metroResolvers/index.js b/packages/mobile/wallet-mobile/metroResolvers/index.js
+index a08905a14..be2290a77 100644
+--- a/packages/mobile/wallet-mobile/metroResolvers/index.js
++++ b/packages/mobile/wallet-mobile/metroResolvers/index.js
+@@ -281,6 +281,36 @@ const createCustomResolver = (defaultResolver) => {
+       }
+     }
+ 
++    // `@zkpassport/poseidon2` (the email-paylink commitment hash) ships an ESM
++    // (`dist/esm/index.js`) and a CJS esbuild bundle (`dist/cjs/index.cjs`). With
++    // `unstable_enablePackageExports=true` + `conditionNames=["react-native",
++    // "browser","require"]`, Metro picks the CJS bundle, whose `__export`/
++    // `__toCommonJS` wrapper Metro's static graph can't see through — the inner
++    // `bn254/*` modules never bundle and `poseidon2Hash` is `undefined` at runtime
++    // ("undefined is not a function" on email paylink create; direct paylink hashes
++    // to 0n and never hits it). The ESM entry uses top-level `import`/`export from`
++    // Metro resolves statically — route the bare specifier there. Same class as
++    // `@hpke/dhkem-x25519` above.
++    if (moduleName === "@zkpassport/poseidon2") {
++      const fs = require("fs")
++      const candidates = [
++        path.resolve(
++          __dirname,
++          "../../node_modules/.pnpm/@zkpassport+poseidon2@0.6.2/node_modules/@zkpassport/poseidon2/dist/esm/index.js",
++        ),
++        path.resolve(
++          __dirname,
++          "../../../../node_modules/.pnpm/@zkpassport+poseidon2@0.6.2/node_modules/@zkpassport/poseidon2/dist/esm/index.js",
++        ),
++      ]
++      for (const candidate of candidates) {
++        if (fs.existsSync(candidate)) {
++          if (DEBUG) console.log(`[resolver:zkpassport-poseidon2] ${moduleName} -> ${candidate}`)
++          return { type: "sourceFile", filePath: candidate }
++        }
++      }
++    }
++
+     // `@hpke/core`'s `DhkemX25519HkdfSha256` requires WebCrypto X25519, which
+     // Hermes lacks and react-native-quick-crypto does not implement. Redirect
+     // module-name `@hpke/core` to a thin shim that re-exports the real package
+diff --git a/packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh b/packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh
+index e682c0de8..592c64e36 100755
+--- a/packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh
++++ b/packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh
+@@ -68,6 +68,12 @@ echo "Ensuring DB tables exist..."
+ (cd "$BACKEND_DIR/email-registry" && \
+   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
+   npx tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
++# account-service (App-Attest counters + claim ledgers) on the shared root-compose Postgres (:5432).
++# CREATE DATABASE covers volumes predating POSTGRES_DB=account_service; migrations are idempotent.
++(docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) \
++  || echo "  account_service DB already exists"
++(cd "$BACKEND_DIR/account-service" && npx tsx src/db/migrate.ts) \
++  || echo "  WARNING: account-service migrations failed — App-Attest endpoints will 500"
+ 
+ echo ""
+ echo "Starting services..."

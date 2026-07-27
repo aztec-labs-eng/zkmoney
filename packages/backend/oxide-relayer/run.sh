@@ -67,12 +67,16 @@ WORKDIR="${RELAYER_WORKDIR:-$SERVICE_DIR/runtime}"
 # sha it was built from), so a bumped pin never silently runs a stale relayer.
 STAMP="$WORKDIR/.vendor-sha"
 VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
+RESOLVER_PINNED_JSON="$VENDOR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
+RESOLVER_PINNED_VK="$VENDOR/noir-projects/resolver_circuit/pinned/vk"
+RUNTIME_RESOLVER_PINNED_JSON="$WORKDIR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
+RUNTIME_RESOLVER_PINNED_VK="$WORKDIR/noir-projects/resolver_circuit/pinned/vk"
 
 REBUILD=0
 BUILD_ONLY=0
 while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" ]]; do
   [[ "$1" == "--rebuild" ]] && REBUILD=1
-  [[ "$1" == "--build-only" ]] && { REBUILD=1; BUILD_ONLY=1; }
+  [[ "$1" == "--build-only" ]] && BUILD_ONLY=1
   shift
 done
 
@@ -80,7 +84,12 @@ if [[ "$BUILD_ONLY" == "0" ]]; then
   : "${L1_PRIVATE_KEY:?set L1_PRIVATE_KEY (any key works with --disable-submission true)}"
 fi
 
-if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]]; then
+[[ -f "$RESOLVER_PINNED_JSON" && -f "$RESOLVER_PINNED_VK" ]] || {
+  echo "ERROR: resolver_circuit pinned artifacts not found. Run scripts/build-oxide-resolver-circuit.sh first." >&2
+  exit 1
+}
+
+if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" || ! -f "$RUNTIME_RESOLVER_PINNED_JSON" || ! -f "$RUNTIME_RESOLVER_PINNED_VK" ]]; then
   echo "== building relayer runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
   mkdir -p "$WORKDIR"
   rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
@@ -92,6 +101,9 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
   done
   rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
+  mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
+  cp "$RESOLVER_PINNED_JSON" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
+  cp "$RESOLVER_PINNED_VK" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
   (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/oxide-relayer run build)
   echo "$VENDOR_SHA" > "$STAMP"
 fi
@@ -111,11 +123,11 @@ ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written 
 # "state database deployment mismatch" guard compares, and it varies per deployment.
 read -r SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
-  const c = m.versions?.v4?.current
-  if (!c?.subsidyManager) throw new Error("no versions.v4.current.subsidyManager in the manifest")
-  if (!c.l2Token) throw new Error("no versions.v4.current.l2Token in the manifest")
+  const c = m.versions?.[process.argv[2]]?.current
+  if (!c?.subsidyManager) throw new Error("no versions." + process.argv[2] + ".current.subsidyManager in the manifest")
+  if (!c.l2Token) throw new Error("no versions." + process.argv[2] + ".current.l2Token in the manifest")
   console.log(c.subsidyManager, c.l2Token)
-})' "$ENV_REGISTRY_URL")"
+})' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
 DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="

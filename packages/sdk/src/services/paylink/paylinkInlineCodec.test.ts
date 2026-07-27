@@ -19,7 +19,7 @@ const encMap = (m: Map<number, unknown>) =>
 
 // Every paylink carries a tagging public key (separate tagging secret per link), so the
 // codec always encodes/decodes it. Derive one real Grumpkin point to reuse across cases.
-const TAGGING_PUBLIC_KEY = (await derivePaylinkKeys()).publicKeys.masterTaggingPublicKey
+const TAGGING_PUBLIC_KEY = (await derivePaylinkKeys()).taggingPublicKey
 
 function makeParams(overrides: Partial<PaylinkParams> = {}): PaylinkParams {
   return {
@@ -99,7 +99,7 @@ describe("paylinkInlineCodec", () => {
   })
 
   it("carries the tagging public key the link needs to reconstruct the address", async () => {
-    const taggingPublicKey = (await derivePaylinkKeys()).publicKeys.masterTaggingPublicKey
+    const taggingPublicKey = (await derivePaylinkKeys()).taggingPublicKey
     const fragment = encodePaylinkInline(makeParams({ taggingPublicKey }))
     expect(fragment).not.toMatch(/[+/=]/)
     // One Grumpkin point (64 bytes), not the full 256-byte PublicKeys struct.

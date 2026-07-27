@@ -6,16 +6,57 @@ import {
 import { TxExecutionRequest, TxProfileResult } from "@aztec/stdlib/tx"
 import type { PXE } from "@aztec/pxe/server"
 
-interface ExecutionStep {
+export interface ExecutionStep {
   id: number
   method: string
   gateCount: number
 }
 
+/** The shape every profiling helper in this file returns. */
+export interface Profiled {
+  steps: ExecutionStep[]
+  totalGateCount: number
+}
+
+/** Maps raw TxProfileResult execution steps into the shared {@link Profiled} shape. */
+const toProfiled = (result: TxProfileResult): Profiled => {
+  let totalGateCount = 0
+  const steps = result.executionSteps.map((step, i) => {
+    totalGateCount += step.gateCount ?? 0
+    return { id: i + 1, method: step.functionName, gateCount: step.gateCount ?? 0 }
+  })
+  return { steps, totalGateCount }
+}
+
+/**
+ * Profile an already-built ExecutionPayload through a wallet (gates mode, no proving). Use for
+ * interactions `.profile()` can't handle — e.g. the TEE flows' `BatchCall`, whose payload carries
+ * per-call capsules.
+ */
+export const profileExecutionPayload = async (
+  wallet: { profileTx(payload: any, opts: any): Promise<TxProfileResult> },
+  payload: unknown,
+  opts: { from: unknown; label?: string },
+): Promise<Profiled> => {
+  const result = await wallet.profileTx(payload, {
+    from: opts.from,
+    profileMode: "gates",
+    skipProofGeneration: true,
+  })
+  const profiled = toProfiled(result)
+  if (opts.label) {
+    console.log(
+      `[profile:${opts.label}]`,
+      profiled.steps.map((s) => `${s.method}=${s.gateCount}`).join(" "),
+    )
+  }
+  return profiled
+}
+
 export const profile = async (
   contractFunctionInteraction: ContractFunctionInteraction | DeployMethod,
   options: SimulateInteractionOptions,
-) => {
+): Promise<Profiled> => {
   const result = await contractFunctionInteraction.profile({
     ...options,
     profileMode: "gates",
@@ -26,17 +67,7 @@ export const profile = async (
     (call) => call.name,
   )
 
-  let totalGateCount = 0
-  const steps: ExecutionStep[] = []
-
-  for (const step of result.executionSteps) {
-    steps.push({
-      id: steps.length + 1,
-      method: step.functionName,
-      gateCount: step.gateCount ?? 0,
-    })
-    totalGateCount += step.gateCount ?? 0
-  }
+  const { steps, totalGateCount } = toProfiled(result)
 
   // Create table header
   console.log("\n" + "=".repeat(80))
@@ -62,6 +93,27 @@ export const profile = async (
   console.log(`│     │ TOTAL                                │ ${totalStr} │`)
   console.log("└─────┴──────────────────────────────────────┴─────────────┘")
   console.log("=".repeat(80) + "\n")
+
+  return { steps, totalGateCount }
+}
+
+/** Render a profile result as a markdown table section (used by the handshake profile docs). */
+export const renderProfileMarkdown = (
+  title: string,
+  profiled: { steps: ExecutionStep[]; totalGateCount: number },
+): string => {
+  const rows = profiled.steps
+    .map((s) => `| ${s.id} | \`${s.method}\` | ${s.gateCount.toLocaleString("en-US")} |`)
+    .join("\n")
+  return [
+    `## ${title}`,
+    "",
+    "| # | Step | Gates |",
+    "|---|------|------:|",
+    rows,
+    `| | **TOTAL** | **${profiled.totalGateCount.toLocaleString("en-US")}** |`,
+    "",
+  ].join("\n")
 }
 
 /**

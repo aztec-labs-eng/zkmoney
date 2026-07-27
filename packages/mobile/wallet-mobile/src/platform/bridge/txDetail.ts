@@ -1,13 +1,11 @@
 import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
 import { depositAmounts, isWithdrawalDelayed } from "@obsidion/front-core"
 import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
-import { l1ExplorerTxUrl, l2ExplorerTxEffectsBase } from "../../utils/explorer"
+import { l1ExplorerTxUrl, l2ExplorerTxUrl } from "../../utils/explorer"
 
 type BridgeDetailSource =
   | { kind: "sipaDeposit"; record: SIPADepositRecord }
   | { kind: "withdrawal"; record: WithdrawalRecord }
-
-const L2_EXPLORER = l2ExplorerTxEffectsBase()
 
 /** Sub-label overlaid on a delayed (post-mine, non-terminal) withdrawal rung. */
 const WITHDRAWAL_DELAYED_SUBLABEL = "Taking longer than usual..."
@@ -190,6 +188,16 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
     : record.recoveryTxHash
     ? l1ExplorerTxUrl(record.recoveryTxHash)
     : undefined
+  // The Transaction ID row links to the explorer of the layer the DISPLAYED
+  // hash lives on — the claim tx is L2 (Aztec Scan), sweep/recovery are L1
+  // (Etherscan). Distinct from `explorerUrl`, which feeds the L1-only
+  // "View on etherscan" bottom CTA.
+  const txIdUrl =
+    !isPending && txHash
+      ? record.claimTxHash
+        ? l2ExplorerTxUrl(record.claimTxHash)
+        : l1ExplorerTxUrl(txHash)
+      : undefined
 
   return {
     id: record.sipaAddress,
@@ -219,7 +227,7 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
         opensExplorer: true,
       },
       { label: "Created on", value: formatDateTime(record.startTime) },
-      { label: "Transaction ID", value: terminalOrPendingId(isPending, txHash) },
+      { label: "Transaction ID", value: terminalOrPendingId(isPending, txHash), url: txIdUrl },
     ],
     steps: buildSteps(
       ["L1 confirmed", "Detected", "Swept", "Received", "Completed"],
@@ -254,7 +262,7 @@ function withdrawalActiveIndex(phase: WithdrawalRecord["phase"]): number {
 
 function withdrawalExplorerUrl(record: WithdrawalRecord): string | undefined {
   if (record.l1TxHash) return l1ExplorerTxUrl(record.l1TxHash)
-  if (record.l2TxHash) return `${L2_EXPLORER}${record.l2TxHash}`
+  if (record.l2TxHash) return l2ExplorerTxUrl(record.l2TxHash)
   return undefined
 }
 
@@ -320,6 +328,9 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
       {
         label: "Transaction ID",
         value: terminalOrPendingId(isPending, record.l1TxHash || record.l2TxHash),
+        // `withdrawalExplorerUrl` prefers l1TxHash over l2TxHash — the same
+        // order as the displayed hash, so the link always matches the row.
+        url: !isPending && (record.l1TxHash || record.l2TxHash) ? explorerUrl : undefined,
       },
     ],
     steps: buildSteps(

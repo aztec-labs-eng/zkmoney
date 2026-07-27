@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
-version: `v4.3.0`.
+version: `v5.0.1` (vendored oxide at aztec `5.0.1`).
 
 The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
 change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the three
@@ -48,7 +48,7 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 | L2 Contracts         | Noir (Aztec)             | —                |
 | L1 Contracts         | Solidity (Foundry/Forge) | —                |
 | Testing              | Vitest                   | —                |
-| iOS minimum          | iOS 15.1                 | Xcode 15+        |
+| iOS minimum          | iOS 18.4                 | Xcode 16.3+      |
 | Rust (mobile native) | required for JSI modules | 1.89.0           |
 
 ## Commands
@@ -258,9 +258,9 @@ never the reverse.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
-- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain (node
-  RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC, not
-  contract interaction — it stays in front-core.
+- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
+  (node RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC,
+  not contract interaction — it stays in front-core.
 - `BridgeActivityFeed` — in-memory aggregator merging the SIPA-deposit and withdrawal stores into a
   unified subscribe-able list. Pure orchestration over storage.
 
@@ -521,7 +521,9 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### Metro config key points
 
-- Aliases: react/react-native/expo pinned to single instances (expo via a resolution post-filter — bb-rn-tester's expo 54 otherwise leaks in through pnpm's hidden hoist and its web-only HMR client breaks native dev builds), @obsidion packages -> mobile wrappers
+- Aliases: react/react-native/expo pinned to single instances (expo via a resolution post-filter —
+  bb-rn-tester's expo 54 otherwise leaks in through pnpm's hidden hoist and its web-only HMR client
+  breaks native dev builds), @obsidion packages -> mobile wrappers
 - Polyfills: assert, buffer, process, path, tty, os
 - Mocks: fs, net, crypto, util, child_process, async_hooks, module
 - blockList: excludes backend/, example-app/, wallet-web/ and dist/node_modules of shared packages
@@ -530,7 +532,7 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### iOS build notes
 
-- Platform: iOS 15.1+ (ARM64 device + simulator)
+- Platform: iOS 18.4+ (ARM64 device + simulator; floor set by WebAuthn-PRF reliability: PRF is absent below 18 and divergent on 18.0-18.3)
 - Android: not yet implemented
 - C++20 required (React Native New Architecture + Fabric)
 - CRS files (bn254.local, grumpkin.local) must be manually added to Xcode project

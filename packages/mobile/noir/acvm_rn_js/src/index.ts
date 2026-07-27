@@ -91,7 +91,7 @@ export type ProtocolCircuitResultBinary = {
 // ============================================================================
 
 // JSI module installed on globalThis by native
-interface ACVMRNJSI {
+export interface ACVMRNJSI {
   executeProtocolCircuit(
     acirBytes: ArrayBuffer,
     witnessPairs: Array<[number, string]>,
@@ -103,18 +103,30 @@ interface ACVMRNJSI {
   resumeExecuteUserCircuit(token: string, responses: any[][]): Promise<ArrayBuffer>
 }
 
-// Install JSI bindings at module load time
-try {
-  const ACVMRNModule = NativeModules.ACVMRN as { install?: () => boolean } | undefined
-  if (ACVMRNModule && typeof ACVMRNModule.install === "function") {
-    console.log("[acvm_rn_js] 🔧 Installing JSI bindings...")
-    const success = ACVMRNModule.install()
-    console.log("[acvm_rn_js] 📊 install() returned:", success)
-  } else {
-    console.error("[acvm_rn_js] ❌ ACVMRN module not found or no install() method")
+/**
+ * Resolve the native ACVM handle for a generation. Default is the single-runtime
+ * global `__acvmnative`; the dual-generation runtime installs `__acvmnativeV4` /
+ * `__acvmnativeV5` and the simulator injects the matching one. Returns undefined
+ * if that generation's native fork isn't installed.
+ */
+export function resolveAcvmNative(globalName: string = "__acvmnative"): ACVMRNJSI | undefined {
+  return (globalThis as any)[globalName] as ACVMRNJSI | undefined
+}
+
+// Install JSI bindings at module load time. Each installed module writes its own
+// global: ACVMRN → __acvmnative (single-runtime default), ACVMRNV4/V5 →
+// __acvmnativeV4/V5 (dual-runtime). Only the modules actually linked into this
+// binary are present; the rest are absent and skipped.
+for (const name of ["ACVMRN", "ACVMRNV4", "ACVMRNV5"]) {
+  try {
+    const mod = (NativeModules as any)[name] as { install?: () => boolean } | undefined
+    if (mod && typeof mod.install === "function") {
+      const success = mod.install()
+      console.log(`[acvm_rn_js] 🔧 ${name}.install() returned:`, success)
+    }
+  } catch (error) {
+    console.error(`[acvm_rn_js] ❌ Error installing ${name}:`, error)
   }
-} catch (error) {
-  console.error("[acvm_rn_js] ❌ Error during JSI installation:", error)
 }
 
 const jsi = (globalThis as any).__acvmnative as ACVMRNJSI | undefined
@@ -125,6 +137,15 @@ if (hasJSI) {
 } else {
   console.error("[acvm_rn_js] ❌ JSI not available - circuit execution will fail")
   console.error("[acvm_rn_js]    Check native logs for JSI installation errors")
+}
+
+// Ambient generation handle for callers that can't inject one (noir_js's
+// executeProgram). Mirrors setNoircGeneration; the generation toolchain sets it
+// at boot. Default is the single-runtime global (absent in dual-fork builds).
+let ambientJsi: ACVMRNJSI | undefined = jsi
+
+export function setAcvmGeneration(globalName: string): void {
+  ambientJsi = resolveAcvmNative(globalName)
 }
 
 // ============================================================================
@@ -175,8 +196,10 @@ function createExecutionError(rejection: unknown): ExecutionError {
 export async function beginExecuteUserCircuit(
   acirBytes: Uint8Array,
   witness: Array<[number, string]>,
+  handle?: ACVMRNJSI,
 ): Promise<BeginOrResumeResult> {
-  if (!hasJSI || !jsi) {
+  const j = handle ?? ambientJsi
+  if (typeof j?.beginExecuteUserCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
 
@@ -186,7 +209,7 @@ export async function beginExecuteUserCircuit(
 
   let resultAB: ArrayBuffer
   try {
-    resultAB = await jsi.beginExecuteUserCircuit(acirAB, witness)
+    resultAB = await j.beginExecuteUserCircuit(acirAB, witness)
   } catch (rejection) {
     throw createExecutionError(rejection)
   }
@@ -216,14 +239,16 @@ export async function beginExecuteUserCircuit(
 export async function resumeExecuteUserCircuit(
   token: string,
   responses: any[][],
+  handle?: ACVMRNJSI,
 ): Promise<BeginOrResumeResult> {
-  if (!hasJSI || !jsi) {
+  const j = handle ?? ambientJsi
+  if (typeof j?.resumeExecuteUserCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
 
   let resultAB: ArrayBuffer
   try {
-    resultAB = await jsi.resumeExecuteUserCircuit(token, responses)
+    resultAB = await j.resumeExecuteUserCircuit(token, responses)
   } catch (rejection) {
     throw createExecutionError(rejection)
   }
@@ -248,8 +273,10 @@ export async function resumeExecuteUserCircuit(
 export async function executeProtocolCircuit(
   acirBytes: Uint8Array,
   witness: Array<[number, string]>,
+  handle?: ACVMRNJSI,
 ): Promise<ProtocolCircuitResultBinary> {
-  if (!hasJSI || !jsi) {
+  const j = handle ?? ambientJsi
+  if (typeof j?.executeProtocolCircuit !== "function") {
     throw new Error("JSI not available - cannot execute circuit")
   }
 
@@ -258,7 +285,7 @@ export async function executeProtocolCircuit(
   const acirAB = buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer
 
   const t_jsi = performance.now()
-  const resultAB = await jsi.executeProtocolCircuit(acirAB, witness)
+  const resultAB = await j.executeProtocolCircuit(acirAB, witness)
   const jsi_ms = performance.now() - t_jsi
 
   const t_unpack = performance.now()
@@ -285,11 +312,14 @@ export async function executeProtocolCircuit(
  */
 export async function executeCircuit(
   program: Uint8Array,
-  initialWitness: Map<number, string>,
+  initialWitness: Map<number, string> | Promise<Map<number, string>>,
   foreignCallHandler: ForeignCallHandler,
+  handle?: ACVMRNJSI,
 ): Promise<Map<number, string>> {
-  const witnessPairs = Array.from(initialWitness.entries())
-  let res = await beginExecuteUserCircuit(program, witnessPairs)
+  // Upstream abiEncode is sync WASM, so noir_js passes its result un-awaited;
+  // our JSI abiEncode is async — accept the promise (no-op for a plain Map).
+  const witnessPairs = Array.from((await initialWitness).entries())
+  let res = await beginExecuteUserCircuit(program, witnessPairs, handle)
 
   while (!res.done) {
     const responses: ForeignCallOutput[] = []
@@ -297,10 +327,49 @@ export async function executeCircuit(
       const response = await foreignCallHandler(request.name, request.args)
       responses.push(...response)
     }
-    res = await resumeExecuteUserCircuit(res.token, responses as any)
+    res = await resumeExecuteUserCircuit(res.token, responses as any, handle)
   }
 
   return new Map(res.partialWitness)
+}
+
+/** WitnessStack entry — noir_js's `Noir.execute` reads `stack[0].witness`. */
+export type WitnessStackEntry = { index: number; witness: WitnessMap }
+
+/**
+ * `executeProgram` shim for noir_js: mobile standalone circuits are single-circuit
+ * programs, so this is executeCircuit wrapped in a one-entry witness stack.
+ */
+export async function executeProgram(
+  program: Uint8Array,
+  initialWitness: WitnessMap | Promise<WitnessMap>,
+  foreignCallHandler: ForeignCallHandler,
+  handle?: ACVMRNJSI,
+): Promise<WitnessStackEntry[]> {
+  const witness = await executeCircuit(program, initialWitness, foreignCallHandler, handle)
+  return [{ index: 0, witness }]
+}
+
+/**
+ * Serialize a solved single-circuit witness stack to the flat binary the native bb
+ * `circuitProve` consumes: (u32 BE index ‖ 32-byte BE field) per entry, ascending
+ * index. Pairs with the mobile UltraHonkBackend — NOT upstream's gzipped bincode.
+ */
+export function compressWitnessStack(stack: WitnessStackEntry[]): Uint8Array {
+  if (stack.length !== 1 || !stack[0]?.witness) {
+    throw new Error(`compressWitnessStack: expected a single-circuit stack, got ${stack.length}`)
+  }
+  const entries = Array.from(stack[0].witness.entries()).sort((a, b) => a[0] - b[0])
+  const out = new Uint8Array(entries.length * 36)
+  const view = new DataView(out.buffer)
+  entries.forEach(([index, hex], i) => {
+    view.setUint32(i * 36, index)
+    const h = hex.replace(/^0x/, "").padStart(64, "0")
+    for (let j = 0; j < 32; j++) {
+      out[i * 36 + 4 + j] = parseInt(h.slice(j * 2, j * 2 + 2), 16)
+    }
+  })
+  return out
 }
 
 export async function executeCircuitWithReturnWitness(

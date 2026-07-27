@@ -1,4 +1,9 @@
 import { BasePaylinkProcessor, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
+import {
+  PROOF_FIELD_COUNT,
+  ZKJWT_PUBLIC_INPUT_COUNT,
+  VKEY_FIELD_COUNT,
+} from "@obsidion/core/constants"
 import { ContractName, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import {
   CommitmentInput,
@@ -79,9 +84,18 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   async prepareClaimInputs(proof: ClaimInput): Promise<ZkProofClaimInput> {
     assert(isZkProofClaimInput(proof), "zkProof is required for email ZK claim")
     const input = proof
-    assert(input.zkProof.vkey?.length === 115, "vkey must have 115 fields")
-    assert(input.zkProof.proof?.length === 500, "proof must have 500 fields")
-    assert(input.zkProof.public_inputs?.length === 7, "public_inputs must have 7 entries")
+    assert(
+      input.zkProof.vkey?.length === VKEY_FIELD_COUNT,
+      `vkey must have ${VKEY_FIELD_COUNT} fields`,
+    )
+    assert(
+      input.zkProof.proof?.length === PROOF_FIELD_COUNT,
+      `proof must have ${PROOF_FIELD_COUNT} fields`,
+    )
+    assert(
+      input.zkProof.public_inputs?.length === ZKJWT_PUBLIC_INPUT_COUNT,
+      `public_inputs must have ${ZKJWT_PUBLIC_INPUT_COUNT} entries`,
+    )
     return input
   }
 }

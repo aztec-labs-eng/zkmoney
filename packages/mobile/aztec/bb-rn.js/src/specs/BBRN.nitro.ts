@@ -469,6 +469,19 @@ export interface BBRN extends HybridObject<{ ios: 'c++' }> {
   circuitProve(bytecode: ArrayBuffer, witness: ArrayBuffer): Promise<ArrayBuffer>;
 
   /**
+   * circuitProve with explicit proof-system settings.
+   *
+   * @param oracleHashType "poseidon2" | "keccak" (keccak for EVM verifiers)
+   * @param disableZk true for the no-zk flavor EVM HonkVerifiers expect
+   */
+  circuitProveFlavored(
+    bytecode: ArrayBuffer,
+    witness: ArrayBuffer,
+    oracleHashType: string,
+    disableZk: boolean,
+  ): Promise<ArrayBuffer>;
+
+  /**
    * Verify a standalone ACIR circuit proof with UltraHonk backend.
    *
    * @param vk Verification key buffer

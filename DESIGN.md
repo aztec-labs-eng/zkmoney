@@ -3,7 +3,7 @@
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a
 small fleet of Express services and oxide-provided L1 contracts.
 
-- **Aztec SDK:** `v4.3.0-nightly.20260513`
+- **Aztec SDK:** `v5.0.1`
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
 - **Repo layout:** strict layered monorepo, six on-tree layers
   (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former
@@ -40,7 +40,11 @@ rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate lim
 - **Not a custodian.** No backend has user signing keys. Every backend can refuse or delay service;
   none can move funds.
 - **Not a chain.** Aztec is the rollup. This repo wraps it.
-- **Not Android.** iOS only today (15.1+, ARM64).
+- **Not Android.** iOS only today (18.4+, ARM64). The 18.4 floor exists because the wallet derives
+  its MSK from WebAuthn PRF: PRF is absent below iOS 18 and its output can diverge on 18.0-18.3, so
+  affected devices must not be able to install the app. A runtime gate
+  (`wallet-mobile/src/platform/passkey/prfOsFloor.ts`) enforces the same floor before any passkey
+  create/recover as a backstop.
 
 ### Major moving parts
 
@@ -167,11 +171,12 @@ Per-tx the FPC verifies:
 2. `tpkMHash` derived from `msg_sender()` matches the one bound in the proof.
 3. `certChainVkeyHash ∈ trusted_vkeys` (delayed-mutable list).
 4. `rootCaHash ∈ trusted_roots` (delayed-mutable list).
-5. Recursive UltraHonk proof of the cert chain (500 Fields).
+5. Recursive UltraHonk proof of the cert chain (458 on-chain Fields; bb.js may emit ~500).
 6. Grumpkin pubkey is on-curve.
 7. Date freshness: `date == pack_date(anchor_date)` and within 1 hour.
 8. Schnorr signature over `Poseidon2WithSeparator([date, tx_index, tpkMHash], selector)` with the
-   user's Grumpkin pubkey.
+   user's Grumpkin pubkey (noir-lang/schnorr v0.4.0 Poseidon2-challenge scheme; signature travels as
+   the `[Field; 4]` s/e limb encoding of TS `SchnorrSignature.toLimbFields()`).
 9. Emit the same nullifier shape for replay protection.
 
 Two entrypoint shapes:
@@ -192,7 +197,7 @@ pipeline:
    `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` and emits a
    private log containing the ciphertext payload.
 3. Generates a self-contained sharable URL: `https://paylink.zk.money/claim#<base64url-cbor>` (host
-   overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload —
+   overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload — <<<<<<< HEAD
    `{secret, initHash, txHash, paylinkType, amount, commitment?, email?, taggingPublicKey}` — rides
    inline in the URL fragment as plaintext CBOR
    (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The email flavor additionally
@@ -206,7 +211,20 @@ pipeline:
    combines them with `taggingPublicKey` to reconstruct the address, and never learns the tagging
    secret. There is no server and no encryption: the link is a bearer secret, so an encryption layer
    protected nothing. The fragment is never sent to a host, keeping the payload out of request logs
-   and `Referer` headers.
+   and `Referer` headers. =======
+   `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey}` — rides inline
+   in the URL fragment as plaintext CBOR
+   (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). Every paylink uses a separate
+   tagging secret (kept by the creator), so its tagging key is never derived from `secret`;
+   `taggingPublicKey` is therefore always carried and is the _only_ public key the link holds — the
+   recipient derives the other three master public keys (nullifier, incoming-viewing,
+   outgoing-viewing) from `secret`, combines them with `taggingPublicKey` to reconstruct the
+   address, and never learns the tagging secret. In v5 `PublicKeys` exposes only `ivpkM` as a raw
+   point and keeps the other master keys as hashes, so the SDK caches the derived raw paylink master
+   keys locally and answers PXE key-validation lookups by `pkMHash`. There is no server and no
+   encryption: the link is a bearer secret, so an encryption layer protected nothing. The fragment
+   is never sent to a host, keeping the payload out of request logs and `Referer` headers.
+   > > > > > > > next
 4. **Recipient** opens the link, decodes the fragment locally (no network call), and reconstructs
    the escrow contract address. Claimable balance, token, and claim window are read from the
    on-chain note.
@@ -905,6 +923,12 @@ that swaps Aztec packages for the JSI forks at install time.
 | `@aztec/simulator`      | yes     | Not parameterizable.                                     |
 | `@aztec/pxe`            | **no**  | Used upstream; injected with our prover/simulator/store. |
 
+The `@aztec/foundation` fork keeps the upstream public API shape even where the implementation swaps
+WASM for JSI; in particular it exports `curves/bn254`'s `BaseFr` so upstream `@aztec/stdlib` branded
+field subtypes such as `BlockHash` can extend the unbranded scalar base during Metro evaluation, and
+it re-exports the `serialize` sink API (`BufferSink`, `serializeToSink`, `serializeArrayToSink`)
+used by v5 stdlib `toBuffer(sink?)` callers.
+
 **Overrides (`packages/mobile/package.json`):**
 
 - `@aztec/{foundation,noir-acvm_js,noir-noirc_abi,bb.js}` → workspace forks.
@@ -921,6 +945,254 @@ mobile-compatible deps without source modification.
 
 **Metro resolution** aliases `@obsidion/core/types` and `@obsidion/core/constants` to source files
 so Metro does not fall through to compiled `dist/` paths.
+
+**Generation coexistence (v4 frozen alongside canonical v5).** To carry both rollup generations in
+one binary across the migration cutover, the frozen v4 JS stack ships as a committed snapshot under
+`packages/mobile/generations/v4/` and resolves independently of the live v5 workspace. The pieces:
+
+- **`generationV4Resolver.js`** rewrites the version-specific scopes (`@aztec/*`, `@obsidion/*`,
+  `@oxide/*`) into `generations/v4/node_modules/` for any module whose origin path is under the v4
+  root or the `sdk-mobile-v4` wrapper — transitively, so the frozen stack never leaks onto the
+  shared v5 forks. Other scopes (react, react-native, polyfills) stay shared.
+- **The snapshot** is built v4 dists (the `@obsidion` packages, the `@oxide` closure, the refund
+  circuit artifacts, the `syncContractNotes` PXE patch) plus `SNAPSHOT.json` provenance. It is
+  frozen build output — never rebuilt in this tree by hand, since a v4 recompile would change
+  contract class IDs. It is **reproduced, not committed**: `scripts/snapshot-v4.sh` is the factory
+  (cut from an alpha-pinned worktree, running oxide's own `bootstrap.sh`), and the built dists plus
+  `node_modules/` are gitignored and regenerated with the cut + `npm ci` (a postinstall re-applies
+  the PXE patch via `patch -p1`, since npm has no patch mechanism). Only the reproduction inputs
+  (manifest, apply-patch helper, README) are committed. See
+  `packages/mobile/generations/v4/README.md`.
+- **`obsidion/sdk-mobile-v4`** is the v4 sibling of `sdk-mobile` — it re-exports the snapshot's
+  `@obsidion/sdk-impl-v4` and is imported only by the v4 generation adapter, so the shared app keeps
+  resolving `@obsidion/sdk` → `sdk-mobile` (v5). It is deliberately absent from `pnpm.overrides`.
+
+The v4 migration tests run in-repo against the snapshot (`generations/v4/tests`, driven by
+`packages/sdk/test/migration/run-migration-tests.sh`), so the dual-rollup e2e needs no separate v4
+worktree checkout.
+
+**The `GenerationStack` seam.** Above the JS/native forks, every generation is reached through one
+version-agnostic DTO interface (`GenerationStack` in `@obsidion/core/types`) so nothing above the
+seam branches on version. The interface is migration-only — live sends never cross it; they run
+through the canonical generation's own service layer, which front-core reaches via the
+`setTokenServiceFactory` / `setPaylinkServiceFactory` seams that a v4-canonical device registers at
+boot. `packages/front-core/src/core/migration/` holds the single adapter, `makeV4GenerationStack`
+(the frozen generation — `syncToFreeze`/`enumerateFrozenNotes`/`buildExitProof`), built from
+injected structural deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed
+mobile-side from `sdk-mobile-v4`). The canonical generation needs no adapter: it has nothing frozen
+to enumerate or exit. `MigrationService` also treats the portal wrapper structurally: the v4 exit
+path receives the frozen portal from the caller instead of importing the current v5 wrapper at
+module load, and reclaim-side portal construction resolves the constructor from whichever oxide
+package is active. `MigrationService` carries four exit flavors: the account's own notes
+(`buildExitProof`), unclaimed paylink escrows (`exitPaylinkEscrow`, injected owner/resolver/notes),
+swept-but-never-claimed deposits (`exitFrozenDeposit` — a deposit that never became a PXE note is
+invisible to both note enumerators; its refund proof shows the L1→L2 message in the freeze archive's
+message tree AND its claim nullifier absent, second-factor-signed under the recipient's `tsk_m` with
+the TEE co-signature; both oxide pins ship the same refund-era deposit API, so unlike frozen notes
+there is no escape-door feature detection), and deposits whose message was never absorbed into
+proven history at the freeze (`exitUnprocessedDeposit` — the circuit proves the message slot lies
+beyond the frozen tree's absorption boundary, so there is no message-tree inclusion witness; the L1
+submit instead carries the message's L1 inbox membership path, and when a `messageKey` is supplied a
+cheap pre-proof guard rejects proven-absorbed messages — those belong to the frozen-deposit flavor —
+before the minutes-long proof). Refundable-deposit enumeration lives in front-core
+(`refundableDeposits.ts`): it derives per-deposit inputs from persisted `SIPADepositRecord`s
+(`messageSecret`) plus durable L1 `Sweep`/`Deposit` log reads at (record × unclaimed sweep index)
+granularity, deduped against `claimedInboxIndexes` — never from L2 broadcaster notes, which may sit
+in unproven blocks exactly when the portal freezes. The enumerator does not classify frozen-deposit
+vs unprocessed-deposit eligibility (that needs the freeze archive), so its output is a superset —
+classification is ATTEMPT-BASED (`exitDepositWithFallback`): try frozen first, fall back to
+unprocessed only on the exact message-membership-witness failure, mirroring oxide's own epoch-proof
+race fallback. Both deposit avenues split build from submit (`buildDepositRefundProof` /
+`buildUnprocessedRefundProof` / `buildDepositExitWithFallback` — proof material only, no L1 writes),
+and proof-build failures classify through `DepositExitError`
+(`reason: "already-claimed" | "transient"`; the message is a fixed sanitized string, the raw error
+only on `cause`). `already-claimed` is a permanent write-off, so it demands positive evidence: the
+oxide message shape alone is never enough — the claim nullifier must be confirmed present at the
+freeze anchor, and an unconfirmed or failed check stays `transient` so the deposit is retried rather
+than silently abandoned. The unprocessed flavor's inbox membership path comes from sdk's
+`buildInboxSiblingPath` — a bounded L1 `MessageSent` scan anchored on the sweep's block. Deposit
+refunds also need a TEE surface the note path never touches: finalization is co-signed via the
+frozen enclave's `signFrozenDepositRefundFinalization` / `signUnprocessedDepositRefundFinalization`
+RPCs, and the dual-rollup e2e proves that round-trip through an in-process enclave behind
+`RemoteTeeSigner`. Migration-time callers additionally opt into the enumerator's
+`includeLocallyClaimed` mode, which demotes the `claimedInboxIndexes` dedup to advisory: at freeze
+local claim state can lie — a claim consumed only in unproven history is erased on-chain, leaving
+the deposit refundable while the record says claimed. Migration mode likewise drops the local phase
+gate — a sweep-in-flight or un-advanced record is refundable when the L1 `Sweep` log shows it, so
+the log read (not the record's phase) is the authority. The dual-rollup e2e stages every residual
+category oxide's testnet orchestrator enumerates (unspent notes, unclaimed escrow, swept-unclaimed,
+claim-erased, unprocessed) using a prove-ceiling knob in the vendored harness driver
+(`packages/sdk/test/migration/harness/` — oxide deleted its local dual-rollup harness upstream in
+favor of a testnet-only nightly, so this repo owns the local full-cutover reproduction): the driver
+caps `markAsProven` at a state-file checkpoint, with deliberately no release on failure paths, so a
+crashed exit can never un-stage the unproven window the claim-erased/unprocessed categories live in.
+`getGenerationStack(version)` is the sole version branch and wraps every adapter's `buildExitProof`
+output through the fail-closed exit-bundle codec — the frozen adapter is old, pinned code and its
+output is untrusted. `MigrationService` is the only consumer that instantiates a non-canonical
+stack. `detectGenerations` resolves canonicity from the node's `rollupVersion` (optionally
+cross-checked against the on-chain rollup registry via an injected `verifyCanonical` so a node
+cannot spoof a cutover — the registry read is injected to keep this module contract-call-free) and
+reports the migratable frozen set; `migrationCtaState` maps that to the prompt state, keeping a
+probe failure a distinct re-checkable `unknown` rather than folding it into "nothing to migrate".
+The migration itself is a resumable phase machine (`migrationFlow.ts` — `advanceMigration`) that
+survives a kill across the minutes-long L1 legs: it persists only progress markers (phase, freeze
+block, amount, the withdrawal tx ref, a per-`(unitKey, batch)` operation entry — id, broadcast
+block, nullifiers, state — plus named deposit residuals and per-deposit-key attempt counts) — never
+portal/recipient/L1-asset (re-derived from chain on resume). Double-execution is bounded by the
+on-chain nullifier guard, not by client bookkeeping: two live operations for one batch can coexist,
+and the second reverts in the relayer's own profitability call. A chain reconcile still runs before
+publishing so a resume does not rebroadcast what already landed — that saves a fee, it is not what
+makes the flow safe. Production backs `persist` with the same `RecordStorage` kernel as the bridge
+`WithdrawalStorage`. Frozen swept-deposit units ride the same machine: the host step layer consumes
+the realm's per-unit outcomes FAIL-CLOSED (the frozen realm is integrity-untrusted, so only an exact
+match to the closed kind/outcome/reason enum is consumed — an `empty`/`already-claimed` deposit is
+the sole benign drop, excluded from the amount; anything unrecognized terminalizes for retry, never
+drop, never done). A `transient` failure — a masked deposit, or an escrow unit whose in-realm build
+failed (the runtime masks it `empty`/`transient` instead of silently dropping it, so sibling units
+can never drive the record to `done` with that paylink still frozen) — counts an attempt on the
+record and terminalizes; at `MAX_DEPOSIT_ATTEMPTS` the next run converts that unit to a named record
+residual (`{sipaAddress, reason}`; an escrow residual carries its row txHash in that slot) and
+proceeds — done-with-residual is visible on the persisted record, never log-only, and enumeration
+residuals (missing-message-secret, message-key-unreadable) land there the same way — the residual
+filter ignores local phase exactly as migration-mode candidate enumeration does, so every enumerated
+record is either a candidate or a named residual. The wiring (`depositExitDeps.ts`) binds
+front-core's `enumerateDepositExitCandidates` over the frozen band's portal + a viem Inbox
+`MessageSent` reader (inbox address from the frozen node's info), and one bound source feeds both
+seams: candidates → the v4 prover boot, the full enumeration → `createMigrationSteps`. Candidates
+cross the host→realm boundary as hex descriptors
+(`{sipaAddress, messageSecret, messageKey, messageLeafIndex, amount, inboxSiblingPath}`) on the same
+`DeviceV4ProverDeps` slot the escrow descriptors ride (`getDepositCandidates`); both descriptor sets
+are re-resolved and pushed into the resident runtime before every enumeration (`setDescriptors` —
+the runtime outlives a drive because it holds the store's single sqlite connection), so a retry sees
+live rows/sweeps, never the first boot's snapshot. Escrow eligibility (front-core
+`eligibleEscrowRows`) deliberately ignores local `isClaimed`/`isRefunded` flags — a pending-chain
+claim can be demoted at cutover, so spentness is decided in-realm against frozen chain state —
+excluding only migrated and refund-in-flight rows; the exit-bundle envelope is unchanged — each
+non-benign deposit unit folds into `noteCount` as 1. In-realm, `buildDepositUnit` mirrors the escrow
+unit: frozen-deposit refund first, unprocessed fallback on the exact membership-witness miss; landed
+evidence is the pre-proof `computeClaimMessageNullifier` checked against the portal's
+`isRefundNullifierSpent`. Classification is typed in-realm — the sole benign class is the
+frozen-avenue claim-nullifier non-inclusion miss (either pin's message wording), everything else
+transient — and a benign unit reads exactly like an empty one, masked from every
+landed/submit/aggregate/flip gate. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through
+this seam by the dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHonk
+exit through `makeV4GenerationStack`. The mobile surface (`wallet-mobile/src/migration/` —
+`MigrationFlowProvider`
+
+- `useMigrationDetection` + `MigrationProgressOverlay`, and the SwiftUI `NativeMigrationPrompt`
+  screen) wraps `advanceMigration`/`detectGenerations` and mounts alongside `RefundFlowProvider`. It
+  now supplies the live exit seam: `createMigrationSteps` registers the frozen v4 stack
+  (`makeV4GenerationStack` over the mobile-built `v4StackDeps`) and drives `buildExit` =
+  sync-to-freeze → enumerate → `buildExitProof`, producing the escape proof on-device as an
+  `ExitBundleResult`. **The app holds no L1 signer at any point in this flow.** The frozen exit
+  runtime's only L1 client is read-only — freeze archive, TEE binding, spent-nullifier checks — and
+  the refund reaches L1 as an operation a third party executes. `deriveStealthKey` remains
+  load-bearing for SIPA claims, recovery, and Registry registration; it is simply never an L1 gas
+  payer.
+
+The frozen band's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the oxide
+manifest: `portalAddress`, and `exitSubsidyManager` — the exit-flow SubsidyManager the Atlatl Pool
+requires as a `processWithdrawals` argument, since a migration exit tips zero and the executor is
+paid from the subsidy instead. The env-registry schema publishes only the **deposit**-flow manager
+(surfaced as `subsidyManager` on the manifest tuple), so the exit-flow value is SSM-only and stays
+pinned until it appears there; the two are distinct contracts, and naming the deposit one in an exit
+payload quotes zero payout, so the operation is simply never executed. Both are unbound calldata
+rather than proof-bound public inputs, so a wrong value cannot misdirect funds — it makes the
+operation permanently unexecutable, which is indistinguishable from a relayer that never picked it
+up. Sepolia also carries a second v4 portal at the same `ROLLUP_VERSION` over the same underlying
+but a different Pool, so the portal and manager must be sourced together and checked against each
+other (`PORTAL()` on the manager must equal the pinned portal) rather than taken individually on
+trust. Alongside the proof leg the v4 runtime emits an **L1-operation payload** — `nextExitPayload`
+returns one `{unitKey, batch, target, payoutToken, calldata, nullifiers, amount}` per call, where
+`calldata` is an ABI-encoded `Pool.processWithdrawals` naming the frozen portal, the exit
+SubsidyManager, a single request, and zeroed reward floors. Routing through the Pool is mandatory
+rather than a choice: the portal's `processWithdrawal` requires `msg.sender == POOL`, and a direct
+portal call is forced to tip zero, which leaves an executor's payout at zero and so can never be
+picked up. One payload per call is deliberate — the caller broadcasts one operation per invocation,
+so proving every batch up front would spend v4 TEE work and single-use SIPA resolutions on payloads
+that are then discarded. `batch` indexes the note-slice being refunded, derived from on-chain
+nullifier spentness over `MAX_FROZEN_NOTES_PER_REFUND` rather than counted client-side, so retrying
+an unexecuted batch reuses its index while an executed one advances it, with no bookkeeping to
+survive a restart. Batch sequencing belongs to the caller: broadcast state is v5-side record data
+the frozen realm cannot see, and an in-flight batch's notes are still unspent, so the runtime is
+told which units are gated and rebuilds from an explicit persisted nullifier set rather than
+re-slicing. The payload crosses the device seam (`MobileV4Prover.nextExitPayload`) as hex and
+primitives only, like every other value on that boundary. The recipient is resolved there per
+payload rather than reused from the runtime's boot: a resolved SIPA address is single-use, so each
+operation binds its own, re-passing the resolver's canonical-rollup / is-self / self-heal gates.
+
+The phase machine models the gap between publishing and execution. `withdrawing` publishes one
+operation per invocation and stays there while payloads remain; once none do, the record enters
+**`awaitingExecution`** — persisted, non-terminal, and non-self-advancing, because completion is a
+third party's L1 transaction. `advanceMigration` yields there rather than looping, and
+`MigrationFlowProvider` re-drives on mount and on `AppState` → active, the same triggers the paylink
+reconciler uses; there is deliberately no timer, since a resting migration must not keep the app
+awake waiting on someone else. Operations carry a lifecycle of `broadcast → executed | stale`:
+`executed` once that batch's own nullifiers read spent, `stale` once the broadcast L2 transaction
+finalized with them still unspent, meaning the node no longer serves the payload and no new relayer
+can discover it. `stale` permits a rebuild and does not assert the original is dead — a deferred
+relayer may still execute it — and repeating `stale → broadcast` is allowed, since capping it would
+strand a record on the second missed payload. Finality is read from the node's finalized block
+against the broadcast's own; there is no wall-clock fallback, because firing early would publish an
+extra live operation for no benefit. A batch that lands while its unit has further slices re-enters
+`withdrawing` rather than advancing.
+
+The record pins the canonical L2 account at exit start and re-checks it on every resume. Every
+operation binds a freshly-resolved SIPA address gated against the _current_ account, so without the
+pin a rebuild after the active account legitimately changed would pass those gates for a different
+one — the first operation could execute and pay account A while discovery, now running for B, never
+finds the note. The pinned value is an L2 identity, not an L1 recipient, so the rule that the record
+never holds portal / recipient / L1 asset still holds. Because the wait is unbounded, the migration
+overlay renders nothing during `awaitingExecution` — the phase suppresses it even while detection
+still reports a migratable balance, since the v4 notes stay unspent until L1 execution. The exit
+continues in the background and the flow completes on its own; the user keeps balance, send, and
+receive throughout. Surfacing that an exit is still settling belongs on a non-blocking element (a
+banner or an activity row), not on this full-screen modal.
+
+**Two toolchain windows.** One exit invocation spans both native forks. The payload is built with
+the frozen generation bound — `setHonkGeneration` and its siblings mutate module-level globals, so
+the bound fork is ambient process state, and a mismatch there yields a wrong proof silently rather
+than an error. The canonical fork is restored before the broadcast, which is an ordinary v5
+transaction proved on the v5 stack. `withdrawing` therefore straddles both, and re-wrapping the
+whole step in the frozen guard would prove the v5 broadcast on the v4 fork. The lease in
+`generationToolchain` is what makes the exclusion total: canonical jobs share it, a frozen window
+excludes them for its whole duration, and code already inside a lease binds through an unlocked path
+so re-entering cannot deadlock it.
+
+**The liveness dependency, stated plainly.** Execution requires a third party running an
+`l1-operations` relayer, and there is no fallback by design. The app publishes an operation and
+cannot compel anyone to execute it; a relayer that never polls, an exit SubsidyManager that runs
+dry, and one that under-quotes the executor's break-even are indistinguishable from the client's
+side — all three park the record in `awaitingExecution` with no signal. Nothing is lost in that
+state (the funds remain refundable and the payload rebuildable), but nothing completes either.
+`processorTip` is zero because a forced migration should not cost the user, and every part of this
+dependency descends from that one choice: a nonzero tip would make exits self-funding and delete it,
+at the cost of charging the user. It is a configuration change plus a re-prove, not a redesign,
+since the proof shape is identical either way.
+
+**Generation retention.** Deprecating a generation means deleting its `GENERATIONS` entry, so an app
+update can remove a user's ability to exit a band they never migrated. Keeping a frozen band
+exitable costs a bundled native fork, a frozen SDK snapshot, a funded exit SubsidyManager, and a v4
+enclave and node alive enough to co-sign and serve reads for a rebuild. It does _not_ cost a
+per-generation relayer: the broadcast channel is opaque, so a v6 relayer executes a v4 refund
+without knowing what it is. A straggler who migrates two generations late is therefore bounded by
+whichever of those retention legs lapses first, and that window is a product decision rather than a
+technical one. The mapped result is stamped with the exit-bundle codec's **wire** `protocolVersion`
+(4, per the golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather
+than importing, to stay dependency-free). The v4 proving runtime is the `mobileV4Prover`
+device-gated seam, and the `ExitBundleRequest` DTO is harness-shaped (raw keys for the SDK
+exit-runner's ECDSA test accounts) so its key fields do not all map to a production account: only
+the Aztec `secretKey` is device-held (it decrypts the frozen notes); account authorization for the
+enumeration simulation uses the on-device passkey/WebAuthn signer (a raw ECDSA `signingKey` exists
+only in test mode); and the TEE co-signature is **remote** — a `RemoteTeeSigner` bound to the
+enclave, never a device `teeSecretKey`. That runtime logic is factored into injected, unit-tested
+helpers (`v4ProverRuntime`: `selectV4AuthMode` picks the signer by account mode,
+`connectFrozenTeeSigner` binds the RemoteTeeSigner to the frozen portal at the shared manifest
+enclaveUrl, `buildV4ProofMaterial` assembles the refund-proof output) that the device adapter
+composes with the real collaborators; only that composition + the native v4 bb probe are
+device-gated. Until the native v4 toolchain + that runtime land, a migrate tap fails loud with an
+actionable message rather than no-ops. The post-migration self-heal that follows a successful exit
+is the sponsored `updateUserL2Address` op (§3.4.3).
 
 **Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`staging` default, plus `dev`, `local`, or
 `sandbox`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit;
@@ -943,16 +1215,75 @@ funds. Which network a build targets is `EXPO_PUBLIC_NETWORK`, and the mainnet a
 requires `EXPO_PUBLIC_ENABLE_MAINNET=true` — a shipped testnet build carries all mainnet code gated
 off (§5.7).
 
+> > > > > > > next
+
 #### 3.4.1 On-device PXE bootstrap
 
 `packages/mobile/wallet-mobile/app/_layout.tsx` (RootLayout → PXEInitializer):
 
 ```ts
-const simulator = new ACVMRNSimulator() // JSI Rust
-const prover = new BBRNPrivateKernelProver(simulator) // JSI Rust → Barretenberg C++
+const { simulator, prover } = getGenerationToolchain(manifestCanonicalVersion()) // JSI Rust → Barretenberg C++
 const store = await createStore("pxe_data", { dataDirectory }) // SQLite (op-sqlite)
 await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
 ```
+
+The native `{simulator, prover}` come from `generationToolchain.ts`'s registry, which binds the real
+JSI classes to each generation marked `GENERATIONS[].nativeRuntime` — reading that entry's
+`nativeHandles` to pick the right per-generation native image — and registers a **fail-loud stub**
+for any generation without a packaged fork. Both v4 and v5 are now `nativeRuntime` (their forks ship
+side by side — see the native packaging below), so each `getGenerationToolchain(version)` binds its
+own image; a future generation added without a fork would throw a clear "not packaged" error at the
+toolchain lookup rather than handing back the wrong version's classes and dying later at PXE init
+with a cryptic node RPC mismatch (`aztec_getL1ContractAddresses` on a 4.3.0 `node_*` node). The v4
+PXE is built by driving the v4-origin `sdk-mobile-v4` create path (whose `@aztec/pxe` resolves to
+4.3.0 via `generationV4Resolver`) — front-core's `@aztec/pxe` import is type-only.
+
+**Dual-runtime native packaging.** Each of the three native tools ships as two distinct dynamic
+frameworks — `BBRN_v4/v5`, `ACVMRN_v4/v5`, `NoircAbiRN_v4/v5` — built by each package's
+`Scripts/build-generations.sh`. They have distinct install names (`@rpath/ACVMRN_v4.framework/…` vs
+`…_v5…`) and **v-suffixed C symbols** (`bb_circuit_prove_v4` / `_v5`, all 50 bb exports), so both
+generations link into one binary with no symbol collision. The Podfile links them as six pods:
+acvm/noirc are one TurboModule pod per generation (`acvm-rn-v4`, `acvm-rn-v5`, `noirc-abi-rn-v4`,
+`noirc-abi-rn-v5`), each installing a JSI global (`__acvmnativeV4/V5`, `__noircabinativeV4/V5`); bb
+is a single Nitro module (`bb-rn`) hosting exactly two proving HybridObjects, `BBRNV4` and `BBRNV5`
+— `nitro.json` registers no unsuffixed box. The generation-agnostic default lives in JS instead:
+`bb-rn.js` holds an ambient handle name (`BBRNV5` at rest) that `setBbGeneration` flips, and any
+consumer constructing `Barretenberg` without an explicit name binds to whichever generation is
+currently active. That indirection exists because upstream `@aztec/pxe` / `@aztec/stdlib` and the
+foundation fork reach bb through `BarretenbergNative.initSingleton()` with no generation context —
+poseidon2/pedersen/schnorr are generation-agnostic, but `vkAsFieldsMegaHonk` (the MegaHonk
+VK-to-fields step in kernel proving) is **not**: its VK size differs per bb version, so a v4 VK must
+be hashed on v4 bb. The toolchain lease is what keeps that binding stable for the duration of a job
+rather than only at its start. The pod vendors both frameworks. No unsuffixed single-runtime pods
+remain — the old static-lib `-force_load` `post_install` hack is gone since dynamic
+`vendored_frameworks` link+embed automatically. The bb variants are generated from one
+`HybridBBRN.{hpp,mm}` template by `native/Scripts/gen-generation-hybrids.sh` (run in `codegen`
+before nitrogen): each variant's alias header (`bbrn_alias_v{4,5}.h`) redirects the unsuffixed
+`bb_*` calls to that generation's suffixed exports, so the shared implementation compiles twice,
+once per framework. Each `GENERATIONS` entry's `nativeHandles`
+(`{ bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" }`, and the v5 analogue) is
+what the toolchain + `setHonkGeneration` read to bind both proving paths to that generation's fork.
+
+The kernel/IVC ("chonk") path is one of **two** native proving paths that must track the same
+generation. The other is the standalone-circuit ("honk") UltraHonk path in `modules/noir-prover`
+(App Attest cert-chain proof, the frozen-notes exit proof, zkJWT/sponsor circuits). It previously
+hardcoded the single-runtime handles (`BarretenbergApiNative` default `'BBRN'`,
+`executeProtocolCircuit`'s default `__acvmnative`), so once dual native forks are packaged it would
+still prove on the wrong generation. `makeNativeToolchain` now also calls `noir-prover`'s
+`setHonkGeneration({ bb, acvm })` from the same `nativeHandles`, binding the honk path's bb
+HybridObject + acvm JSI handle to the toolchain's generation (noirc stays ambient via
+`setNoircGeneration`, which `abiEncode` reads). So both proving paths follow one generation's fork —
+the same `nativeHandles` that select the chonk image select the honk one.
+
+PXE stores are keyed by generation×network (`dataDirectory = v{version}_{network}`, via front-core's
+`generationStorePrefix`). Before opening the live store, boot adopts (renames, never copies) a
+pre-generation-prefix `${network}_pxe_data` store to the **pre-prefix lineage** generation's prefix
+— the oldest `GENERATIONS` entry (`prePrefixLineageVersion`), which post-cutover is the frozen
+generation — so an install-over from a pre-prefixing build feeds migration detection rather than the
+canonical PXE. Migration detection (`makeHasLocalState`) probes the prefixed store and, for the
+lineage generation, falls back to the unprefixed name; probes are existence-checked before any
+sqlite open, since op-sqlite creates missing DBs and a probe-created file would permanently trip the
+adoption no-op guard.
 
 The encrypted `PendingTxStore` and `TxRaceStorage` use `EncryptedStorageAdapter` +
 `MskDerivedCryptoProvider`, which derives the storage key from the unlocked master secret key.
@@ -1901,7 +2232,14 @@ contact resolves; omitted for paylinks), a hairline Date / Fees / [Estimated tim
 [Transaction ID + explorer glyph] / Status card (Status = amber spinner + ETA while pending → green
 "Completed" → pink "Failed"/"Cancelled"), a Token/Network card on bridge (deposit/withdrawal) kinds,
 and a kind-driven bottom action (cancel-reclaim / cancel-request / accept-decline /
-view-on-etherscan / in-flow remediation "Cancel transaction" pink capsule). The old title-header +
+view-on-etherscan / in-flow remediation "Cancel transaction" pink capsule). The Transaction ID row
+(on both this sheet and `ContactChatDetailSheet`) is a tappable block-explorer link matched to the
+layer of the displayed hash — Aztec Scan (`tx-effects/<hash>`) for L2 txs, Etherscan for L1
+(sweep/recovery/release) txs, via the NETWORK-aware resolvers in
+`wallet-mobile/src/utils/explorer.ts`; the share glyph renders only when a link exists (rows whose
+identifier isn't an on-chain tx — requests, pre-submit synths — stay plain text), carried on the
+wire as a per-row `url` on the info-row DTO / `explorerUrl` on chat-message DTOs and fired back to
+React (`Linking.openURL`) through each surface's `onOpenExplorer` event. The old title-header +
 hero-icon + info-table + multi-step L1↔L2 progress tracker were dropped — bridge progress now
 collapses to the single Status row (product decision, 2026-06-23) — and the sheet previously kept a
 bespoke `#0D0B17` + purple-radial-gradient surface, now homogenized onto `sheetSurface`, so no sheet
@@ -2111,14 +2449,25 @@ own-tag recovery breadcrumbs.
 **Legacy-install reset (not a migration).** On first launch per account, `useLegacyInstallReset`
 (mounted in the tabs layout) reconciles local tag state with the Registry via a three-outcome check
 (`runLegacyInstallReset`): a registered account whose `nameHash` matches the local tag is kept (a
-rolled `rollupVersion` / obsolete `l2Address` is logged as registered-but-stale — self-heal awaits
-sponsored profile mutations); a mismatched record discards the gateway-era local tag from both
-stores (the keychain clearing write is `usertag: ""` — the map upsert preserves on `undefined`) and
-lands tag-less for re-enter/verify; an unregistered account claims a fresh tag through the standard
-a1 flow in the background (the old local tag rides along as the preferred candidate; random retries
-on taken). Pre-cutover gateway tags are otherwise abandoned by design — they stop resolving on this
-lineage, and their later re-registration by someone else is legitimate. Terminal outcomes are
-markered in AsyncStorage so later launches make zero RPC reads; failures retry next launch.
+rolled `rollupVersion` / obsolete `l2Address` is registered-but-stale and self-heals — the hook
+lands a gasless `Registry.updateUserL2Address(l2Address, rollupVersion)` sponsored op via
+`runOxideL2AddressUpdate`, refreshing the record to the current generation so a migrated account's
+post-migration deposits resolve. Three pieces make it work: `account-service`'s `opAllowlist`
+sanctions the op as a single-call shape distinct from the four `userSignup`-led batches (same
+target/value/gas/paymaster bounds); the paymaster `sponsor` route branches an update op (null
+`nameHash`) around the signup ledger/quota/empty-record gate to the no-ledger `signSponsorship`
+atom; and the op is signed by the account's ACTIVE auth key — post-onboarding the r1/passkey UserOp
+signer, since an onboarded account rejects a bootstrap-k1 signature (`AA24`). The whole path
+(sponsor → r1-sign → bundle → the on-chain record flip) is proven end to end by the account-service
+local-anvil e2e (`test/e2e-anvil.test.ts`). The mobile r1/passkey L1-UserOp signer is the one
+device-gated seam remaining; until it is wired the stale self-heal fails loud and retries next
+launch. A mismatched record discards the gateway-era local tag from both stores (the keychain
+clearing write is `usertag: ""` — the map upsert preserves on `undefined`) and lands tag-less for
+re-enter/verify; an unregistered account claims a fresh tag through the standard a1 flow in the
+background (the old local tag rides along as the preferred candidate; random retries on taken).
+Pre-cutover gateway tags are otherwise abandoned by design — they stop resolving on this lineage,
+and their later re-registration by someone else is legitimate. Terminal outcomes are markered in
+AsyncStorage so later launches make zero RPC reads; failures retry next launch.
 
 #### 3.4.4 SIPA deposit-note discovery setup
 
@@ -2392,19 +2741,175 @@ Postgres on the standard port. CI brings these up sequentially in `ci-sandbox.ym
 
 ### 4.3 GitHub Actions (`.github/workflows/`)
 
-| Workflow                     | Triggers                                                                                         | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ci-core.yml`                | push (main/alpha/next), PR                                                                       | Runs `scripts/verify-core-isolation.mjs` — walks compiled `dist/` and fails if `@obsidion/core` resolves into SDK/contracts or `@aztec/*/dest` runtime code. This is the structural guard on the layering rule.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `ci-app-attest-vk-drift.yml` | PR on app-attest-circuit / VK / artifact paths                                                   | Regenerates the circuit + VK and runs `git diff --exit-code` on `packages/core/src/constants/index.ts` and `packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json`. Catches the "fresh VK against stale bytecode" class of silent on-chain reverts in the FPC's recursive verifier. 30-min timeout because `Barretenberg.new({}).getVerificationKey` has wedged before.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `ci-paylink-freshness.yml`   | PR on paylink / paylink_note / zkJWT / registry / core-constants paths; daily schedule; dispatch | Static drift guard over the paylink recompile pipeline (no compile in CI). PR job runs **Check A** (`TOKEN_ADDRESS` in `paylink_note` == registry `assertedToken` testnet slot — the only address still baked into a paylink artifact; the OIDC registry address moved to a runtime-injected per-deposit arg and is not guarded here), **Check D** (`ZKJWT_VKEY_HASH` == plain-Poseidon2 hash of the committed zkJWT vk at `circuits/zkJWT/target/vk/vk` — the class-id-independent successor to the old baked-`VKEY_HASH` coverage, now that the vkey hash is a per-deposit note binding sourced from this constant), and **Check C** (class ids recomputed from locally built artifacts == `EXPECTED_PAYLINK_CLASS_IDS`; self-skips on the clean CI checkout since artifacts are gitignored). Scheduled job runs **Check B** (registry `assertedToken` == live oxide manifest `l2Token`; never blocks PRs). Remedy for A/C/D drift: `--recompilePaylinks`.                                                 |
-| `ci-bb-rn.yml`               | bb-rn.js / foundation paths (push scoped to main/alpha/next)                                     | macos-15. Asserts all 8 crypto fixture categories committed and version-coherent with `@aztec/bb.js`; resolves `BARRETENBERG_VERSION` from `Nargo.toml`; builds bb-rn.js TS + Rust slice for sim-arm64; boots iPhone simulator dynamically; runs `bbrntester.app`; scrapes `[BBRN_TESTER]` markers via os_log + console-pty; waits up to 25min for `ALL_TESTS_DONE`. This is the **cross-impl crypto parity gate** between TS/WASM and iOS Rust. Two wall-clock optimizations: the finished `BBRN.xcframework` is cached under an exact-input key (hash of all tracked `native/Rust/**` sources + `build.sh` + barretenberg tag + Xcode version, with **no** `restore-keys`: any input change rebuilds from source, so a stale framework is never served, and the Rust toolchain/cargo-cache/build steps are skipped on a hit); and the simulator boot is kicked off in the background right after Xcode selection so it overlaps the builds (a `bootstatus` gate before install/launch preserves ordering). |
-| `ci-backend.yml`             | push (main/alpha/next), PR                                                                       | Matrix; currently `address-registry` only (others commented).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `ci-postgres.yml`            | push (main/alpha/next), PR                                                                       | Two jobs: `email-registry` (vitest) and `account-service` (typecheck + store/unit vitest on a throwaway Docker Postgres, then the local-anvil e2e). The e2e starts `anvil --odyssey` for the EIP-7951 P-256 precompile at 0x100 and asserts the precompile is live before running — foundry is pinned (`foundry-toolchain` `version`) to a release that still ships `--odyssey` (later foundry removed it, which silently skipped the e2e green).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `ci-sandbox.yml`             | push (main/alpha/next), PR                                                                       | `build-contracts` compiles Noir once, caches its own build for skip, and uploads `target/` as a run-scoped artifact; the four consumers each `needs: build-contracts` and fan out in parallel, downloading that artifact — `build-contracts` → {`contracts-unit`, `sdk-tests` (sandbox + Postgres; sub-tests: alpha_account, email registries, token, paylink variants), `fees`, `front-core`}. `sdk-tests` is a 4-shard matrix: the seven vitest invocations keep their exact commands, env, and services (each shard runs its own sandbox + Postgres + email-registry), but are distributed across parallel runners balanced by measured duration, so the job's wall time is the slowest group rather than the sum of all seven. In `sdk-tests` and `fees` the sandbox launches in the background and readiness is gated after install + SDK build, overlapping its warm-up with work that does not need it.                                                                                               |
-| `ci-mobile.yml`              | push (main/alpha/next), PR                                                                       | Builds `@obsidion/core`, runs Vitest in `wallet-mobile`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `deploy-backend-prod.yml`    | tag `v[0-9]*`; `workflow_dispatch`                                                               | Prod backend deploy, mirroring `deploy-backend-staging.yml`: builds the service images (`Dockerfile.service`), pushes to the immutable `obsidion-prod` ECR as `<service>-<sha>`, registers a new task-def revision, and rolls each ECS service (register-only for scheduled tasks). Initial launch ships **account-service only** — `fees` + `email-registry` (and its `email-registry-jwk-cron`) are deferred and commented out in the workflow + `iac/envs/prod` (re-enable per the prod-deploy-runbook's "Re-enabling deferred services" section). Assumes the `github-actions-admin-prod` OIDC role (`iac/iam/`, no static creds) via `environment: production`, whose required reviewers are the approval gate. No build cache (from-scratch, deterministic prod images); pre-roll `TIER=prod iac/scripts/validate-secrets.sh` sentinel gate. A `build_only` dispatch input builds + pushes without rolling.                                                                                            |
-| `release-prod.yml`           | `workflow_dispatch`                                                                              | Promotes `next` to prod in one gated operation: takes a bare `X.Y.Z` version, verifies `rc-X.Y.Z` exists with a successful `deploy-backend-staging.yml` run behind it, fast-forwards `main` to that commit, then tags `vX.Y.Z` — firing `deploy-backend-prod.yml`. Pushes use a GitHub App token (`DEPLOYER_APP_ID` / `DEPLOYER_APP_PRIVATE_KEY` environment secrets), the only identity permitted to move `main` or push protected tags. Runs under `environment: production`, so required reviewers approve the promotion. FF-only by design: a diverged `main` fails the run (with the divergent commits in the log) — healing is a manual reset by a `main`-ruleset bypasser, per the strategy doc's baseline-reset procedure.                                                                                                                                                                                                                                                                           |
-| `release-staging.yml`        | `workflow_dispatch`                                                                              | Cuts the staging release candidate: takes a bare `X.Y.Z` version, tags the tip of `next` as `rc-X.Y.Z` and pushes it with the same GitHub App token. Runs under `environment: staging`. The pushed tag fires `deploy-backend-staging.yml` (`rc-[0-9]*` push trigger); a green run there is the precondition `release-prod.yml` checks before promoting.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+<<<<<<< HEAD | Workflow | Triggers | What it does | | ---------------------------- |
+------------------------------------------------------------------------------------------------ |
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| | `ci-core.yml` | push (main/alpha/next), PR | Runs `scripts/verify-core-isolation.mjs` — walks
+compiled `dist/` and fails if `@obsidion/core` resolves into SDK/contracts or `@aztec/*/dest`
+runtime code. This is the structural guard on the layering rule. | | `ci-app-attest-vk-drift.yml` |
+PR on app-attest-circuit / VK / artifact paths | Regenerates the circuit + VK and runs
+`git diff --exit-code` on `packages/core/src/constants/index.ts` and
+`packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json`. Catches the "fresh
+VK against stale bytecode" class of silent on-chain reverts in the FPC's recursive verifier. 30-min
+timeout because `Barretenberg.new({}).getVerificationKey` has wedged before. | |
+`ci-paylink-freshness.yml` | PR on paylink / paylink_note / zkJWT / registry / core-constants paths;
+daily schedule; dispatch | Static drift guard over the paylink recompile pipeline (no compile in
+CI). PR job runs **Check A** (`TOKEN_ADDRESS` in `paylink_note` == registry `assertedToken` testnet
+slot — the only address still baked into a paylink artifact; the OIDC registry address moved to a
+runtime-injected per-deposit arg and is not guarded here), **Check D** (`ZKJWT_VKEY_HASH` ==
+plain-Poseidon2 hash of the committed zkJWT vk at `circuits/zkJWT/target/vk/vk` — the
+class-id-independent successor to the old baked-`VKEY_HASH` coverage, now that the vkey hash is a
+per-deposit note binding sourced from this constant), and **Check C** (class ids recomputed from
+locally built artifacts == `EXPECTED_PAYLINK_CLASS_IDS`; self-skips on the clean CI checkout since
+artifacts are gitignored). Scheduled job runs **Check B** (registry `assertedToken` == live oxide
+manifest `l2Token`; never blocks PRs). Remedy for A/C/D drift: `--recompilePaylinks`. | |
+`ci-bb-rn.yml` | bb-rn.js / foundation paths (push scoped to main/alpha/next) | macos-15. Asserts
+all 8 crypto fixture categories committed and version-coherent with `@aztec/bb.js`; resolves
+`BARRETENBERG_VERSION` from `Nargo.toml`; builds bb-rn.js TS + Rust slice for sim-arm64; boots
+iPhone simulator dynamically; runs `bbrntester.app`; scrapes `[BBRN_TESTER]` markers via os_log +
+console-pty; waits up to 25min for `ALL_TESTS_DONE`. This is the **cross-impl crypto parity gate**
+between TS/WASM and iOS Rust. Two wall-clock optimizations: the finished `BBRN.xcframework` is
+cached under an exact-input key (hash of all tracked `native/Rust/**` sources + `build.sh` +
+barretenberg tag + Xcode version, with **no** `restore-keys`: any input change rebuilds from source,
+so a stale framework is never served, and the Rust toolchain/cargo-cache/build steps are skipped on
+a hit); and the simulator boot is kicked off in the background right after Xcode selection so it
+overlaps the builds (a `bootstatus` gate before install/launch preserves ordering). | |
+`ci-backend.yml` | push (main/alpha/next), PR | Matrix; currently `address-registry` only (others
+commented). | | `ci-postgres.yml` | push (main/alpha/next), PR | Two jobs: `email-registry` (vitest)
+and `account-service` (typecheck + store/unit vitest on a throwaway Docker Postgres, then the
+local-anvil e2e). The e2e starts `anvil --odyssey` for the EIP-7951 P-256 precompile at 0x100 and
+asserts the precompile is live before running — foundry is pinned (`foundry-toolchain` `version`) to
+a release that still ships `--odyssey` (later foundry removed it, which silently skipped the e2e
+green). | | `ci-sandbox.yml` | push (main/alpha/next), PR | `build-contracts` compiles Noir once,
+caches its own build for skip, and uploads `target/` as a run-scoped artifact; the four consumers
+each `needs: build-contracts` and fan out in parallel, downloading that artifact — `build-contracts`
+→ {`contracts-unit`, `sdk-tests` (sandbox + Postgres; sub-tests: alpha_account, email registries,
+token, paylink variants), `fees`, `front-core`}. `sdk-tests` is a 4-shard matrix: the seven vitest
+invocations keep their exact commands, env, and services (each shard runs its own sandbox +
+Postgres + email-registry), but are distributed across parallel runners balanced by measured
+duration, so the job's wall time is the slowest group rather than the sum of all seven. In
+`sdk-tests` and `fees` the sandbox launches in the background and readiness is gated after install +
+SDK build, overlapping its warm-up with work that does not need it. | | `ci-mobile.yml` | push
+(main/alpha/next), PR | Builds `@obsidion/core`, runs Vitest in `wallet-mobile`. | |
+`deploy-backend-prod.yml` | tag `v[0-9]*`; `workflow_dispatch` | Prod backend deploy, mirroring
+`deploy-backend-staging.yml`: builds the service images (`Dockerfile.service`), pushes to the
+immutable `obsidion-prod` ECR as `<service>-<sha>`, registers a new task-def revision, and rolls
+each ECS service (register-only for scheduled tasks). Initial launch ships **account-service only**
+— `fees` + `email-registry` (and its `email-registry-jwk-cron`) are deferred and commented out in
+the workflow + `iac/envs/prod` (re-enable per the prod-deploy-runbook's "Re-enabling deferred
+services" section). Assumes the `github-actions-admin-prod` OIDC role (`iac/iam/`, no static creds)
+via `environment: production`, whose required reviewers are the approval gate. No build cache
+(from-scratch, deterministic prod images); pre-roll `TIER=prod iac/scripts/validate-secrets.sh`
+sentinel gate. A `build_only` dispatch input builds + pushes without rolling. | | `release-prod.yml`
+| `workflow_dispatch` | Promotes `next` to prod in one gated operation: takes a bare `X.Y.Z`
+version, verifies `rc-X.Y.Z` exists with a successful `deploy-backend-staging.yml` run behind it,
+fast-forwards `main` to that commit, then tags `vX.Y.Z` — firing `deploy-backend-prod.yml`. Pushes
+use a GitHub App token (`DEPLOYER_APP_ID` / `DEPLOYER_APP_PRIVATE_KEY` environment secrets), the
+only identity permitted to move `main` or push protected tags. Runs under `environment: production`,
+so required reviewers approve the promotion. FF-only by design: a diverged `main` fails the run
+(with the divergent commits in the log) — healing is a manual reset by a `main`-ruleset bypasser,
+per the strategy doc's baseline-reset procedure. | | `release-staging.yml` | `workflow_dispatch` |
+Cuts the staging release candidate: takes a bare `X.Y.Z` version, tags the tip of `next` as
+`rc-X.Y.Z` and pushes it with the same GitHub App token. Runs under `environment: staging`. The
+pushed tag fires `deploy-backend-staging.yml` (`rc-[0-9]*` push trigger); a green run there is the
+precondition `release-prod.yml` checks before promoting. | ======= | Workflow | Triggers | What it
+does | | ---------------------------- |
+------------------------------------------------------------------------------------------------ |
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| | `ci-core.yml` | push (main/alpha/next), PR | Runs `scripts/verify-core-isolation.mjs` — walks
+compiled `dist/` and fails if `@obsidion/core` resolves into SDK/contracts or `@aztec/*/dest`
+runtime code. This is the structural guard on the layering rule. | | `ci-app-attest-vk-drift.yml` |
+PR on app-attest-circuit / VK / artifact paths | Regenerates the circuit + VK and runs
+`git diff --exit-code` on `packages/core/src/constants/index.ts` and
+`packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json`. Catches the "fresh
+VK against stale bytecode" class of silent on-chain reverts in the FPC's recursive verifier. 30-min
+timeout because `Barretenberg.new({}).getVerificationKey` has wedged before. | |
+`ci-paylink-freshness.yml` | PR on paylink / paylink_note / zkJWT / registry / core-constants paths;
+daily schedule; dispatch | Static drift guard over the paylink recompile pipeline (no compile in
+CI). PR job runs **Check A** (`TOKEN_ADDRESS` in `paylink_note` == registry `assertedToken` testnet
+slot — the only address still baked into a paylink artifact; the OIDC registry address moved to a
+runtime-injected per-deposit arg and is not guarded here), **Check D** (`ZKJWT_VKEY_HASH` ==
+plain-Poseidon2 hash of the committed zkJWT vk at `circuits/zkJWT/target/vk/vk` — the
+class-id-independent successor to the old baked-`VKEY_HASH` coverage, now that the vkey hash is a
+per-deposit note binding sourced from this constant), and **Check C** (class ids recomputed from
+locally built artifacts == `EXPECTED_PAYLINK_CLASS_IDS`; self-skips on the clean CI checkout since
+artifacts are gitignored). Scheduled job runs **Check B** (registry `assertedToken` == live oxide
+manifest `l2Token`; never blocks PRs). Remedy for A/C/D drift: `--recompilePaylinks`. | |
+`ci-bb-rn.yml` | bb-rn.js / foundation paths (push scoped to main/alpha/next) | macos-15. Asserts
+all 8 crypto fixture categories committed and version-coherent with `@aztec/bb.js`; resolves
+`BARRETENBERG_VERSION` from `Nargo.toml`; builds bb-rn.js TS + Rust slice for sim-arm64; boots
+iPhone simulator dynamically; runs `bbrntester.app`; scrapes `[BBRN_TESTER]` markers via os_log +
+console-pty; waits up to 25min for `ALL_TESTS_DONE`. This is the **cross-impl crypto parity gate**
+between TS/WASM and iOS Rust. Two wall-clock optimizations: the finished frameworks
+(`BBRN.xcframework` + the per-generation `BBRN_v4`/`BBRN_v5` built by `build-generations.sh`) are
+cached as one unit under an exact-input key (hash of all tracked `native/Rust/**` +
+`native/Rust-v5/**` sources + the build scripts + barretenberg tag + Xcode version, with **no**
+`restore-keys`: any input change rebuilds from source, so a stale framework is never served, and the
+Rust toolchain/cargo-cache/build steps are skipped on a hit); and the simulator boot is kicked off
+in the background right after Xcode selection so it overlaps the builds (a `bootstatus` gate before
+install/launch preserves ordering). | | `ci-backend.yml` | push (main/alpha/next), PR | Matrix;
+currently `address-registry` only (others commented). | | `ci-postgres.yml` | push
+(main/alpha/next), PR | Two jobs: `email-registry` (vitest) and `account-service` (typecheck +
+store/unit vitest on a throwaway Docker Postgres, then the local-anvil e2e). The e2e starts
+`anvil --odyssey` for the EIP-7951 P-256 precompile at 0x100 and asserts the precompile is live
+before running — foundry is pinned (`foundry-toolchain` `version`) to a release that still ships
+`--odyssey` (later foundry removed it, which silently skipped the e2e green). | | `ci-sandbox.yml` |
+push (main/alpha/next), PR | `build-contracts` compiles Noir once, caches its own build for skip,
+and uploads `target/` as a run-scoped artifact; the four consumers each `needs: build-contracts` and
+fan out in parallel, downloading that artifact — `build-contracts` → {`contracts-unit`, `sdk-tests`
+(sandbox + Postgres; sub-tests: alpha_account, email registries, token, paylink variants), `fees`,
+`front-core`}. `sdk-tests` is a 4-shard matrix: the seven vitest invocations keep their exact
+commands, env, and services (each shard runs its own sandbox + Postgres + email-registry), but are
+distributed across parallel runners balanced by measured duration, so the job's wall time is the
+slowest group rather than the sum of all seven. In `sdk-tests` and `fees` the sandbox launches in
+the background and readiness is gated after install + SDK build, overlapping its warm-up with work
+that does not need it. | | `ci-mobile.yml` | push (main/alpha/next), PR | Builds `@obsidion/core`,
+runs Vitest in `wallet-mobile`. | | `codex-pr-review.yml` | PR carrying the `codex-review` label
+(opened/synchronize/reopened/ready_for_review/edited-base/labeled; skips drafts, fork PRs and
+Dependabot) | Advisory automated PR review, opt-in per PR via the `codex-review` label and split
+into two jobs so the model never holds write access: a read-only `review` job (`contents: read` +
+`pull-requests: read`) checks out the PR merge ref (falling back to the head ref), collects findings
+already posted by earlier runs (GraphQL review threads filtered to first comments authored by
+github-actions carrying the severity badge, including resolved threads, merged with the
+machine-readable `codex-findings-v1` record each published review embeds so summary-only findings
+are covered too; deduped by path + normalized title, size-capped, and degrading to an empty list on
+any failure rather than blocking the review), and runs `openai/codex-action` (pinned by SHA,
+`sandbox: read-only`, `drop-sudo`; `OPENAI_API_KEY` is a repository Actions secret) with a
+repo-specific prompt covering funds/privacy/fee-sponsoring-abuse priorities, Noir constraint safety,
+amount arithmetic and the layering import rule, returning findings as strict JSON; the prior
+findings are embedded in the prompt with an instruction to compare by substance and not re-report
+the same underlying issue (resolved or not), so re-reviews after new commits only surface genuinely
+new issues. A separate `publish` job (no OpenAI secret, `pull-requests: write`) parses that JSON,
+drops any finding whose path + normalized title exactly matches a previously posted finding as a
+safety net behind the prompt-level dedup, and posts one grouped review with inline comments plus the
+hidden `codex-findings-v1` record, rendering unparseable or unanchorable findings in the summary
+body so a malformed response can't read as a clean review; when everything was already reported, the
+summary says "no new issues" with the prior count rather than claiming a clean review. Per-PR
+concurrency cancels superseded runs; `allow-bot-users: claude[bot]` lets Claude-authored PRs be
+reviewed. Advisory only, never a merge gate. | | `deploy-backend-prod.yml` | tag `v[0-9]*`;
+`workflow_dispatch` | Prod backend deploy, mirroring `deploy-backend-staging.yml`: builds the
+service images (`Dockerfile.service`), pushes to the immutable `obsidion-prod` ECR as
+`<service>-<sha>`, registers a new task-def revision, and rolls each ECS service (register-only for
+scheduled tasks). Initial launch ships **account-service only** — `fees` + `email-registry` (and its
+`email-registry-jwk-cron`) are deferred and commented out in the workflow + `iac/envs/prod`
+(re-enable per the prod-deploy-runbook's "Re-enabling deferred services" section). Assumes the
+`github-actions-admin-prod` OIDC role (`iac/iam/`, no static creds) via `environment: production`,
+whose required reviewers are the approval gate. No build cache (from-scratch, deterministic prod
+images); pre-roll `TIER=prod iac/scripts/validate-secrets.sh` sentinel gate. A `build_only` dispatch
+input builds + pushes without rolling. | | `release-prod.yml` | `workflow_dispatch` | Promotes
+`next` to prod in one gated operation: takes a bare `X.Y.Z` version, verifies `rc-X.Y.Z` exists with
+a successful `deploy-backend-staging.yml` run behind it, fast-forwards `main` to that commit, then
+tags `vX.Y.Z` — firing `deploy-backend-prod.yml`. Pushes use a GitHub App token (`DEPLOYER_APP_ID` /
+`DEPLOYER_APP_PRIVATE_KEY` environment secrets), the only identity permitted to move `main` or push
+protected tags. Runs under `environment: production`, so required reviewers approve the promotion.
+FF-only by design: a diverged `main` fails the run (with the divergent commits in the log) — healing
+is a manual reset by a `main`-ruleset bypasser, per the strategy doc's baseline-reset procedure. | |
+`release-staging.yml` | `workflow_dispatch` | Cuts the staging release candidate: takes a bare
+`X.Y.Z` version, tags the tip of `next` as `rc-X.Y.Z` and pushes it with the same GitHub App token.
+Runs under `environment: staging`. The pushed tag fires `deploy-backend-staging.yml` (`rc-[0-9]*`
+push trigger); a green run there is the precondition `release-prod.yml` checks before promoting. |
+
+> > > > > > > next
 
 ### 4.4 Cross-impl parity
 
@@ -2505,6 +3010,14 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 `artifactHash` is a determinism check — the compiled artifact has to hash to the same value the
 registry recorded, or the deployer refuses. Backend services read from `address-registry:8082` on
 boot and resolve contracts by network + name.
+
+The top-level version key doubles as the per-generation selector: each generation resolves the slot
+named by its own compiled-in `CONTRACT_SERVICE_VERSION`, so coexisting generations MUST use distinct
+versions — the v4 snapshot stays at `0.0.2` while the v5 stack uses `0.0.3`, keeping their
+differently-class-ID'd addresses from colliding in the shared file. `l1Addresses` is versioned the
+same way — `registry[version].l1Addresses[network]` — so each generation's oxide L1 stack (portal,
+token) records into its own slot; readers fall back to a legacy top-level `l1Addresses` for
+pre-versioning files.
 
 `l1Addresses.<network>.{factory, paymaster}` are the account-service ERC-4337 sponsor stack
 (`OxideAccountFactory` + `OxidePaymaster`); the operator's dev deploy script

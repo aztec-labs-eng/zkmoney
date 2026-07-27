@@ -201,6 +201,23 @@ describe("useRefundPaylink.startRefund", () => {
     unmount()
   })
 
+  // A migrated row's escrow was already exited to v5 — its refund CTA is dead, so the row
+  // must not match here (mirrors the isRefunded exclusion).
+  it("excludes a migrated row from the match", async () => {
+    getTransactions.mockResolvedValue([payRow({ isMigrated: true })])
+    const { result, unmount } = renderHook()
+
+    let res
+    await act(async () => {
+      res = await result.current.startRefund(CLAIM_URL, { isCancelled: () => false })
+    })
+
+    expect(res).toMatchObject({ success: false })
+    expect(res?.error).toMatch(/find this paylink/i)
+    expect(refundPaylinkMock).not.toHaveBeenCalled()
+    unmount()
+  })
+
   it("refundParamsFromRow returns null → cannot-refund error, no lifecycle row minted", async () => {
     refundParamsFromRowMock.mockResolvedValue(null)
     const { result, unmount } = renderHook()

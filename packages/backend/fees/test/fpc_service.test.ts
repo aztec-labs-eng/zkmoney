@@ -5,8 +5,7 @@ import { FPCPaymentType } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { FPCDeployer } from "../src/FPCDeployer.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { deployTestToken } from "../../../sdk/test/utils/helper.js"
-import { setupFeesTestHarness } from "./utils.js"
+import { setupFeesTestHarness, deployDepositContract } from "./utils.js"
 
 describe("FPCDeployer Integration Test", () => {
   let deployerAccount: BaseAccount
@@ -68,26 +67,20 @@ describe("FPCDeployer Integration Test", () => {
         process.env.SPONSORED_FPC_ADDRESS,
       )
 
-      // Use it to deploy something
-      const token = await deployTestToken(
-        //@ts-ignore
+      const sendOptions = {
+        fee: { paymentMethod },
+        from: deployerAccount.getAddress(),
+      }
+
+      // wonderland_token class publication exceeds the sandbox DA gas cap.
+      const depositContract = await deployDepositContract(
         wallet,
         deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        0n,
-        undefined,
-        "Aztec FPC Test Token",
-        "AFPC",
-        18n,
-        {
-          fee: { paymentMethod },
-          from: deployerAccount.getAddress(),
-        },
+        sendOptions,
       )
 
-      expect(token).toBeDefined()
-      console.log("Token deployed using Aztec's FPC:", token.contract.address.toString())
+      expect(depositContract).toBeDefined()
+      console.log("Deposit contract deployed using Aztec's FPC:", depositContract.address.toString())
     }, 60000)
   })
 })

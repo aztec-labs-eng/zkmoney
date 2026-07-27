@@ -45,6 +45,7 @@ import {
   registerPaylinkContractWithKeys,
   reconstructPaylinkPublicKeys,
   derivePaylinkKeys,
+  derivePaylinkTaggingPublicKey,
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
@@ -550,6 +551,16 @@ export class PaylinkService extends ServiceBase {
 
     const txHash = sent.txHash
 
+    const taggingPublicKey =
+      paylinkKeys.taggingPublicKey ??
+      (paylinkKeys.taggingSecret !== undefined
+        ? await derivePaylinkTaggingPublicKey(paylinkKeys.taggingSecret)
+        : undefined)
+    assert(
+      taggingPublicKey,
+      "paylink key material lacks a tagging key — pass taggingPublicKey or taggingSecret",
+    )
+
     const paylinkParams: PaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
@@ -557,7 +568,7 @@ export class PaylinkService extends ServiceBase {
       paylinkType: paylinkType,
       amount: args.amount,
       commitment: args.hash,
-      taggingPublicKey: paylinkKeys.publicKeys.masterTaggingPublicKey,
+      taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
     }
 
@@ -613,7 +624,8 @@ export class PaylinkService extends ServiceBase {
       publicKeys: contractPublicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
-      version: 1,
+      version: 2,
+      immutablesHash: Fr.ZERO,
     }
 
     return computeContractAddressFromInstance(preInstance)
@@ -749,7 +761,8 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
-      version: 1,
+      version: 2,
+      immutablesHash: Fr.ZERO,
     }
     const address = await computeContractAddressFromInstance(preInstance)
 

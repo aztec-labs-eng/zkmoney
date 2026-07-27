@@ -52,6 +52,11 @@ export function l2ExplorerTxEffectsBase(network: NetworkKind = NETWORK): string 
   }
 }
 
+/** Return the L2 (Aztec) explorer URL for a given tx hash. */
+export function l2ExplorerTxUrl(txHash: string, network: NetworkKind = NETWORK): string {
+  return `${l2ExplorerTxEffectsBase(network)}${txHash}`
+}
+
 /** True when no meaningful public explorer exists for this network. */
 export function isSandbox(network: NetworkKind = NETWORK): boolean {
   return network === Network.SANDBOX

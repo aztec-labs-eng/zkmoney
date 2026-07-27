@@ -9,7 +9,10 @@ import {
   CompleteAddress,
   computePartialAddress,
   ContractInstanceWithAddress,
+  ContractInstancePreimageWithAddress,
+  computeArtifactHash,
 } from "@aztec/stdlib/contract"
+import { deriveKeys } from "@aztec/stdlib/keys"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
 import {
   ADDRESS_REGISTRY_URL,
@@ -28,7 +31,7 @@ import type {
   OxideEnvTuple,
 } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { getHardcodedArtifact } from "./utils.js"
+import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient, resolveOxideEnvProfile } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
 
@@ -44,6 +47,8 @@ export class ContractService {
   private storage: IContractServiceStorage
   private addressRegistryURL: string
   private artifactRegistryURL: string
+  /** One refetch per boot when a known contract misses the cached address map. */
+  private missRefetchDone = false
   private options: ContractServiceOptions
   private fetch: FetchFunction
   // Oxide env-registry overlay: profile resolved at construction; client is
@@ -118,8 +123,8 @@ export class ContractService {
       addressRegistryURL !== undefined
         ? addressRegistryURL
         : network === Network.SANDBOX
-          ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
-          : ADDRESS_REGISTRY_URL
+        ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
+        : ADDRESS_REGISTRY_URL
 
     ContractService.instance = new ContractService(
       storage,
@@ -143,6 +148,20 @@ export class ContractService {
   public static resetInstance(): void {
     ContractService.instance?.oxideClient?.dispose()
     ContractService.instance = null
+  }
+
+  /**
+   * Adopt an externally-built instance as the singleton. The generation seam:
+   * on a v4-canonical device the platform builds the v4 ContractService (from
+   * the frozen v4 sdk, with v4 artifacts + node/PXE) and installs it here, so
+   * every `getInstance()` caller in the current stack — TokenService /
+   * ServiceBase registration, useAsset, etc. — operates on v4 data instead of
+   * loading v5 artifacts against a v4 node (which fails the bb VK size check).
+   * Idempotent-ish: a later `getInstance(...)` with args won't recreate while
+   * this is set.
+   */
+  public static adoptInstance(instance: ContractService): void {
+    ContractService.instance = instance
   }
 
   private constructor(
@@ -218,7 +237,7 @@ export class ContractService {
       return undefined
     }
     const tuple = await this.resolveOxideTuple()
-    return tuple ? AztecAddress.fromString(tuple.l2Token) : undefined
+    return tuple ? AztecAddress.fromStringUnsafe(tuple.l2Token) : undefined
   }
 
   public getNetwork(): Network {
@@ -316,7 +335,9 @@ export class ContractService {
     const ptr = (await response.json()) as { version?: unknown }
     if (typeof ptr?.version !== "string" || ptr.version.length === 0) {
       throw new Error(
-        `Malformed registry pointer at ${url}: expected { version: string }, got ${JSON.stringify(ptr)}`,
+        `Malformed registry pointer at ${url}: expected { version: string }, got ${JSON.stringify(
+          ptr,
+        )}`,
       )
     }
     const base = url.slice(0, -"/latest.json".length)
@@ -380,7 +401,7 @@ export class ContractService {
           // console.log("rawAddress: ", rawAddress, "for", contract, "on network", this.network)
           if (rawAddress && typeof rawAddress === "string") {
             try {
-              const address = AztecAddress.fromString(rawAddress)
+              const address = AztecAddress.fromStringUnsafe(rawAddress)
               await this.storage.setContractAddress(contract, address)
             } catch (error) {
               console.error(`Error parsing address for ${contract}:`, error)
@@ -455,9 +476,16 @@ export class ContractService {
     if (!this.registryData) {
       await this.fetchAddressesForRegistry()
     }
-    const l1 = this.registryData?.l1Addresses?.[this.network]
+    // L1 addresses are versioned (registry[version].l1Addresses[network]) so v4/v5 coexist; fall
+    // back to the legacy top-level slot for pre-versioning registry files.
+    const version = await this.storage.getLocalVersion()
+    const l1 =
+      (this.registryData as any)?.[version]?.l1Addresses?.[this.network] ??
+      this.registryData?.l1Addresses?.[this.network]
     if (!l1) {
-      throw new Error(`No L1 addresses found for network "${this.network}" in registry`)
+      throw new Error(
+        `No L1 addresses found for network "${this.network}" (version "${version}") in registry`,
+      )
     }
     return {
       token: l1.token,
@@ -506,6 +534,15 @@ export class ContractService {
       return contractAddress
     }
 
+    // Miss with a non-empty map: the stored map may predate a contract added to
+    // the registry later (loadContractsIfNeeded fetches only when the map is
+    // EMPTY). Refetch once per boot, then retry.
+    if (!this.missRefetchDone) {
+      this.missRefetchDone = true
+      await this.fetchAddressesForRegistry()
+      return (await this.storage.getContractAddress(contract)) ?? undefined
+    }
+
     return undefined
   }
 
@@ -529,7 +566,7 @@ export class ContractService {
     }
     // Same read-time substitution as getContractAddress — no consumer
     // iterating all addresses may see a mixed raw/overlaid view.
-    const overlaid = AztecAddress.fromString(tuple.l2Token)
+    const overlaid = AztecAddress.fromStringUnsafe(tuple.l2Token)
     return Array.from(contractAddressMap.entries()).map(([name, address]) =>
       name === DEFAULT_CONTRACTS.assertedToken ? overlaid : address,
     )
@@ -579,10 +616,12 @@ export class ContractService {
     address: AztecAddress,
   ): Promise<ContractInstanceWithAddress> {
     try {
-      // First try to get from PXE (which has its own caching)
+      // First try to get from PXE (which has its own caching). PXE stores the
+      // address preimage only; the wallet's contracts are never upgraded, so
+      // the original class id is also the current one.
       const pxeInstance = await this.getContractInstanceFromPXE(address)
       if (pxeInstance) {
-        return pxeInstance
+        return { ...pxeInstance, currentContractClassId: pxeInstance.originalContractClassId }
       }
 
       // Fallback to node
@@ -600,7 +639,7 @@ export class ContractService {
 
   private async getContractInstanceFromPXE(
     address: AztecAddress,
-  ): Promise<ContractInstanceWithAddress | undefined> {
+  ): Promise<ContractInstancePreimageWithAddress | undefined> {
     try {
       const contractInstance = await this.pxe.getContractInstance(address)
       if (contractInstance) {
@@ -638,7 +677,7 @@ export class ContractService {
 
       if (contractInstance) {
         // Then get the artifact using the class ID
-        return await this.pxe.getContractArtifact(contractInstance.currentContractClassId)
+        return await this.pxe.getContractArtifact(contractInstance.originalContractClassId)
       }
     } catch (error) {
       // If PXE doesn't have the artifact, we'll fall back to server fetch
@@ -848,7 +887,7 @@ export class ContractService {
       const contractInstanceFromPXE = await this.getContractInstanceFromPXE(contractAddress)
       if (contractInstanceFromPXE) {
         const artifact = await this.pxe.getContractArtifact(
-          contractInstanceFromPXE.currentContractClassId,
+          contractInstanceFromPXE.originalContractClassId,
         )
         if (artifact) {
           return
@@ -867,11 +906,18 @@ export class ContractService {
         address: contractAddress,
       })
 
-      // Register the contract with PXE
-      await this.pxe.registerContract({
-        instance: contractInstanceFromNode,
-        artifact,
-      })
+      // ⚠️ TEMP DIAGNOSTIC (dual-generation artifact debugging) — revert after.
+      const diagArtifactHash = await computeArtifactHash(artifact)
+        .then((h) => h.toString())
+        .catch((e) => `unavailable (${e instanceof Error ? e.message : e})`)
+      console.log(
+        `[ContractService] registering ${contractName ?? "?"} at ${contractAddress.toString()}\n` +
+          `  artifact.name=${artifact.name}\n` +
+          `  computed artifactHash=${diagArtifactHash}\n` +
+          `  instance class=${contractInstanceFromNode.currentContractClassId.toString()}`,
+      )
+
+      await registerContractInPXE(this.pxe, contractInstanceFromNode, artifact)
 
       console.log(
         `Successfully registered contract at ${contractAddress.toString().slice(0, 6)}...`,
@@ -904,11 +950,7 @@ export class ContractService {
           contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
         )
 
-        // Register the contract
-        await this.pxe.registerContract({
-          instance: instance,
-          artifact: artifact,
-        })
+        await registerContractInPXE(this.pxe, instance, artifact)
 
         console.log(
           `Successfully registered obsidion account contract at ${address
@@ -932,7 +974,18 @@ export class ContractService {
           )
         }
 
-        await this.pxe.registerAccount(secretKey, partialAddress)
+        const keys = await deriveKeys(secretKey)
+        await this.pxe.registerAccount(
+          {
+            masterNullifierHidingSecretKey: keys.masterNullifierHidingSecretKey,
+            masterIncomingViewingSecretKey: keys.masterIncomingViewingSecretKey,
+            masterOutgoingViewingSecretKey: keys.masterOutgoingViewingSecretKey,
+            masterTaggingSecretKey: keys.masterTaggingSecretKey,
+            masterMessageSigningPublicKey: keys.masterMessageSigningPublicKey,
+            masterFallbackPublicKey: keys.masterFallbackPublicKey,
+          },
+          partialAddress,
+        )
         console.log(`Successfully registered user account at ${address.toString().slice(0, 6)}...`)
       }
     } catch (error) {

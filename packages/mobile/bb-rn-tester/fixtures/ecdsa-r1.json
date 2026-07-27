@@ -1,7 +1,7 @@
 {
   "category": "ecdsa-r1",
-  "version": "v4.3.0",
-  "generatedAt": "2026-05-22T13:00:24.513Z",
+  "version": "v5.0.1",
+  "generatedAt": "2026-07-20T11:02:42.702Z",
   "tests": [
     {
       "name": "ecdsaR1ComputePublicKey_key1",
@@ -25,9 +25,9 @@
           "x": "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
           "y": "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
         },
-        "r": "208c8b2a1b2b70ed6225c21a3d77e9b09c94f72958cb61208456cd6d7a8d2a1f",
-        "s": "7fbaf25f044ec3764de36bbcd1937deb81830973224315d1a224ce1bfa309f19",
-        "v": 28
+        "r": "a872a89335702e70787ec52a1f460910c268b8e7680632aa542ae4b8505ef8f5",
+        "s": "48b36a535aba35b610b15c3f41f2c1ca4ed141061372dc6f45089f4f4362df96",
+        "v": 27
       },
       "output": {
         "verified": true
@@ -38,9 +38,9 @@
       "method": "ecdsaSecp256r1RecoverPublicKey",
       "input": {
         "message": "62622d726e2d7465737465722065636473612072312074657374",
-        "r": "208c8b2a1b2b70ed6225c21a3d77e9b09c94f72958cb61208456cd6d7a8d2a1f",
-        "s": "7fbaf25f044ec3764de36bbcd1937deb81830973224315d1a224ce1bfa309f19",
-        "v": 28
+        "r": "a872a89335702e70787ec52a1f460910c268b8e7680632aa542ae4b8505ef8f5",
+        "s": "48b36a535aba35b610b15c3f41f2c1ca4ed141061372dc6f45089f4f4362df96",
+        "v": 27
       },
       "output": {
         "publicKey": {

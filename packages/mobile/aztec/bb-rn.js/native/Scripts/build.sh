@@ -40,6 +40,11 @@ case "$BUILD_TARGET" in
         ;;
 esac
 
+# Crate dir feeding the static BBRN.xcframework. Default `Rust` (v4). Override
+# with BB_RUST_CRATE_DIR=Rust-v5 to link the v5 barretenberg (20260701) build.
+RUST_CRATE_DIR="${BB_RUST_CRATE_DIR:-Rust}"
+echo "📂 BBRN crate dir: $RUST_CRATE_DIR"
+
 # Optional: Build optimizations for faster compilation
 # These are mobile-specific optimizations - change to 0 to disable
 
@@ -179,13 +184,13 @@ start_time=$(date +%s)
 # Set deployment target and build
 if [ "$BUILD_MODE" = "release" ]; then
     eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=$BARRETENBERG_VERSION $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
-        --manifest-path Rust/Cargo.toml \
+        --manifest-path $RUST_CRATE_DIR/Cargo.toml \
         --target $RUST_TARGET \
         --release \
         --jobs $CONSERVATIVE_JOBS"
 else
     eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=$BARRETENBERG_VERSION $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
-        --manifest-path Rust/Cargo.toml \
+        --manifest-path $RUST_CRATE_DIR/Cargo.toml \
         --target $RUST_TARGET \
         --jobs $CONSERVATIVE_JOBS"
 fi
@@ -194,7 +199,7 @@ end_time=$(date +%s)
 build_duration=$((end_time - start_time))
 
 # Verify the library was built
-TARGET_LIB_PATH="Rust/target/$RUST_TARGET/$BUILD_MODE/libbbrn.a"
+TARGET_LIB_PATH="$RUST_CRATE_DIR/target/$RUST_TARGET/$BUILD_MODE/libbbrn.a"
 
 if [ ! -f "$TARGET_LIB_PATH" ]; then
     echo "❌ Error: Library not found at $TARGET_LIB_PATH"
@@ -224,15 +229,15 @@ function copy_framework_files() {
     mkdir -p "$FRAMEWORK_PATH/Headers"
     
     # Copy C ABI header for JSI
-    if [ -f "Rust/include/bbrn.h" ]; then
-        cp Rust/include/bbrn.h $FRAMEWORK_PATH/Headers/
+    if [ -f "$RUST_CRATE_DIR/include/bbrn.h" ]; then
+        cp $RUST_CRATE_DIR/include/bbrn.h $FRAMEWORK_PATH/Headers/
         echo "   ✅ Copied bbrn.h (C ABI for JSI)"
     fi
     
     # Copy static library from the appropriate build mode
-    local lib_path="Rust/target/$target/$BUILD_MODE/libbbrn.a"
+    local lib_path="$RUST_CRATE_DIR/target/$target/$BUILD_MODE/libbbrn.a"
     if [ "$target" = "macos-arm64" ]; then
-        lib_path="Rust/target/macos-arm64/$BUILD_MODE/libbbrn.a"
+        lib_path="$RUST_CRATE_DIR/target/macos-arm64/$BUILD_MODE/libbbrn.a"
     fi
     cp "$lib_path" $FRAMEWORK_PATH/BBRNLib
 }
@@ -334,26 +339,26 @@ if [ "$BUILD_MODE" = "release" ]; then
     
     # Strip debug symbols to reduce module size (only if files exist)
     echo "Stripping debug symbols..."
-    [ -f "Rust/target/aarch64-apple-darwin/release/libbbrn.a" ] && strip -x Rust/target/aarch64-apple-darwin/release/libbbrn.a
-    [ -f "Rust/target/aarch64-apple-ios/release/libbbrn.a" ] && strip -x Rust/target/aarch64-apple-ios/release/libbbrn.a
-    [ -f "Rust/target/aarch64-apple-ios-sim/release/libbbrn.a" ] && strip -x Rust/target/aarch64-apple-ios-sim/release/libbbrn.a
+    [ -f "$RUST_CRATE_DIR/target/aarch64-apple-darwin/release/libbbrn.a" ] && strip -x $RUST_CRATE_DIR/target/aarch64-apple-darwin/release/libbbrn.a
+    [ -f "$RUST_CRATE_DIR/target/aarch64-apple-ios/release/libbbrn.a" ] && strip -x $RUST_CRATE_DIR/target/aarch64-apple-ios/release/libbbrn.a
+    [ -f "$RUST_CRATE_DIR/target/aarch64-apple-ios-sim/release/libbbrn.a" ] && strip -x $RUST_CRATE_DIR/target/aarch64-apple-ios-sim/release/libbbrn.a
 
     # Determine which frameworks to build based on available targets
     frameworks=()
 
     # macOS arm64 (universal)
-    if [ -f "Rust/target/aarch64-apple-darwin/release/libbbrn.a" ]; then
+    if [ -f "$RUST_CRATE_DIR/target/aarch64-apple-darwin/release/libbbrn.a" ]; then
         echo "✅ Found macOS target, creating universal arm64 module..."
-        mkdir -p Rust/target/macos-arm64/release
-        lipo -create -output Rust/target/macos-arm64/release/libbbrn.a \
-            Rust/target/aarch64-apple-darwin/release/libbbrn.a
+        mkdir -p $RUST_CRATE_DIR/target/macos-arm64/release
+        lipo -create -output $RUST_CRATE_DIR/target/macos-arm64/release/libbbrn.a \
+            $RUST_CRATE_DIR/target/aarch64-apple-darwin/release/libbbrn.a
         frameworks+=("macos-arm64")
     else
         echo "⚠️  macOS target not found, skipping..."
     fi
 
     # iOS device
-    if [ -f "Rust/target/aarch64-apple-ios/release/libbbrn.a" ]; then
+    if [ -f "$RUST_CRATE_DIR/target/aarch64-apple-ios/release/libbbrn.a" ]; then
         echo "✅ Found iOS device target"
         frameworks+=("aarch64-apple-ios")
     else
@@ -361,7 +366,7 @@ if [ "$BUILD_MODE" = "release" ]; then
     fi
 
     # iOS simulator
-    if [ -f "Rust/target/aarch64-apple-ios-sim/release/libbbrn.a" ]; then
+    if [ -f "$RUST_CRATE_DIR/target/aarch64-apple-ios-sim/release/libbbrn.a" ]; then
         echo "✅ Found iOS simulator target"
         frameworks+=("aarch64-apple-ios-sim")
     else

@@ -54,6 +54,12 @@ export interface ContractServiceOptions {
    * script's "local registry file is the source of truth" mode).
    */
   oxideEnvProfile?: OxideEnvProfile | null
+  /**
+   * Generation seam for hardcoded artifacts: return the canonical generation's
+   * compiled artifact JSON for a contract, or null to use this branch's
+   * compilation (the dual-stack mobile app supplies its vendored v4 set).
+   */
+  resolveGenerationArtifact?: (contract: ContractName) => unknown | null
   /** Called after L1 addresses are fetched from registry (token, portal, factory) */
   onL1AddressesLoaded?: (addresses: {
     token: string
@@ -406,6 +412,28 @@ export interface ZkProofClaimInput {
     public_inputs: string[]
   }
 }
+
+// ── Exit-bundle protocol + generation manifest ──────────────────────
+// Cross-generation migration wire types. Pure data; the runtime
+// EXIT_BUNDLE_PROTOCOL_VERSION and GENERATIONS live in constants.
+export type {
+  ExitBundleRequest,
+  ExitBundleProceed,
+  ExitBundleHostMessage,
+  ExitBundleStage,
+  ExitBundleStatus,
+  ExitBundleNotesEnumerated,
+  ExitBundleResult,
+  ExitBundleError,
+  ExitBundleMessage,
+  GenerationStatus,
+  GenerationManifestEntry,
+  GenerationServices,
+} from "./exitBundle.js"
+
+// ── Generation stack (migration seam) ────────────────────────────────
+// Version-agnostic contract each generation's adapter implements.
+export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
 
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.

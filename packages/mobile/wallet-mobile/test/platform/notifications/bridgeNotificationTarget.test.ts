@@ -3,7 +3,7 @@ import type { AppNotificationEntry } from "../../../src/platform/notifications"
 
 vi.mock("../../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://l1.example/tx/${hash}`,
-  l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
+  l2ExplorerTxUrl: (hash: string) => `https://l2.example/tx/${hash}`,
 }))
 
 // The bridge resolver reads the SIPA store singleton via the RN AsyncStorage

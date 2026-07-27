@@ -25,7 +25,7 @@ import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from 
 // match the deployment target.
 import TestnetSponsorFPCArtifactJson from "../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import assert from "assert"
@@ -158,10 +158,8 @@ export class FPCDeployer {
     }
 
     // Register with PXE
-    await this.wallet.pxe.registerContract({
-      instance,
-      artifact,
-    })
+    await this.wallet.pxe.registerContractClass(artifact)
+    await this.wallet.pxe.registerContract(instance)
     await this.wallet.pxe.registerContractClass(artifact)
 
     // Register with contract service for persistent storage
@@ -232,7 +230,8 @@ export class FPCDeployer {
       throw new Error(`Failed to get contract instance for ObsidionFPC at ${fpcAddress.toString()}`)
     }
 
-    await this.wallet.pxe.registerContract({ instance, artifact })
+    await this.wallet.pxe.registerContractClass(artifact)
+    await this.wallet.pxe.registerContract(instance)
     await this.wallet.pxe.registerContractClass(artifact)
 
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionFPC, fpcAddress)
@@ -273,7 +272,8 @@ export class FPCDeployer {
       throw new Error(`Failed to get contract instance for PasswordFPC at ${fpcAddress.toString()}`)
     }
 
-    await this.wallet.pxe.registerContract({ instance, artifact })
+    await this.wallet.pxe.registerContractClass(artifact)
+    await this.wallet.pxe.registerContract(instance)
     await this.wallet.pxe.registerContractClass(artifact)
 
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.passwordFPC, fpcAddress)
@@ -320,16 +320,14 @@ export class FPCDeployer {
 
     if (overrideAddress) {
       // Use the provided address directly (e.g., Aztec team's announced address)
-      const address = AztecAddress.fromString(overrideAddress)
+      const address = AztecAddress.fromStringUnsafe(overrideAddress)
       console.log(`   Using override FPC address: ${address.toString()}`)
 
       // Still need to register the contract on PXE so simulation can resolve it
       const instance = await this.wallet.node.getContract(address)
       if (instance) {
-        await this.wallet.pxe.registerContract({
-          instance,
-          artifact,
-        })
+        await this.wallet.pxe.registerContractClass(artifact)
+        await this.wallet.pxe.registerContract(instance)
         await this.wallet.pxe.registerContractClass(artifact)
         console.log(`   Registered override FPC on PXE`)
       } else {
@@ -338,6 +336,7 @@ export class FPCDeployer {
 
       const gasSettings = GasSettings.fallback({
         maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
+        gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
       })
       return new ObsidionFeeJuicePaymentMethod(address, gasSettings)
     }
@@ -350,19 +349,15 @@ export class FPCDeployer {
     // Verify the contract exists on the node before registering
     const instance = await this.wallet.node.getContract(fpcAddress)
     if (instance) {
-      await this.wallet.pxe.registerContract({
-        instance,
-        artifact,
-      })
+      await this.wallet.pxe.registerContractClass(artifact)
+      await this.wallet.pxe.registerContract(instance)
       await this.wallet.pxe.registerContractClass(artifact)
       console.log(`   Registered SponsoredFPC on PXE`)
     } else {
       // Fall back to registering with the computed instance
       // (the node might not have it yet but PXE needs it for fee simulation)
-      await this.wallet.pxe.registerContract({
-        instance: existingSponsoredFPCInstance,
-        artifact,
-      })
+      await this.wallet.pxe.registerContractClass(artifact)
+      await this.wallet.pxe.registerContract(existingSponsoredFPCInstance)
       await this.wallet.pxe.registerContractClass(artifact)
       console.log(`   Registered SponsoredFPC on PXE (from computed instance)`)
     }

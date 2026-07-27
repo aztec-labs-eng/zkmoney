@@ -98,6 +98,7 @@ namespace margelo::nitro::bbrn {
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> eccBn254G2Neg(const std::shared_ptr<ArrayBuffer>& point) = 0;
       virtual std::shared_ptr<Promise<bool>> eccBn254G2Eq(const std::shared_ptr<ArrayBuffer>& pointA, const std::shared_ptr<ArrayBuffer>& pointB) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> circuitProve(const std::shared_ptr<ArrayBuffer>& bytecode, const std::shared_ptr<ArrayBuffer>& witness) = 0;
+      virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> circuitProveFlavored(const std::shared_ptr<ArrayBuffer>& bytecode, const std::shared_ptr<ArrayBuffer>& witness, const std::string& oracleHashType, bool disableZk) = 0;
       virtual std::shared_ptr<Promise<bool>> circuitVerify(const std::shared_ptr<ArrayBuffer>& vk, const std::shared_ptr<ArrayBuffer>& publicInputs, const std::shared_ptr<ArrayBuffer>& proof) = 0;
 
     protected:

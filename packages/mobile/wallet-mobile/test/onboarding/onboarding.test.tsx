@@ -11,11 +11,9 @@ const mocks = vi.hoisted(() => {
   const fakeSecret = { toBigInt: () => 1234n }
   const account = {
     getAddress: () => ({ toString: () => l2Address }),
-    getCompleteAddress: () => ({
-      publicKeys: {
-        masterTaggingPublicKey: { toString: () => "0xtagging-master" },
-      },
-    }),
+    // v5: the raw tagging point is re-derived from the account secret, not
+    // read off CompleteAddress.publicKeys (which now only carries its hash).
+    getTaggingPublicKey: async () => ({ toString: () => "0xtagging-master" }),
   }
   const accountState = { obsidionAccount: undefined as typeof account | undefined }
   const createAccount = vi.fn(async () => {
@@ -113,7 +111,7 @@ vi.mock("react-native", async () => {
     // The combined-mode tests bump Version to "26.4" to exercise the iOS 26.4 path.
     Platform: {
       OS: "ios",
-      Version: "18.0",
+      Version: "18.4",
       select: (options: Record<string, unknown>) => options.ios ?? options.default,
     },
   }

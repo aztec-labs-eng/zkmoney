@@ -15,7 +15,7 @@ Before starting, ensure you have the following installed:
 **Required:**
 
 - **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
-- **Xcode 15+** (with iOS 15.1+ SDK) _(Xcode 26+ recommended; the Podfile includes 26-specific compatibility)_
+- **Xcode 16.3+** (with iOS 18.4+ SDK) _(Xcode 26+ recommended; the Podfile includes 26-specific compatibility)_
 - **Node.js >= 20.10.0** and **pnpm 9.14.4**
 - **Rust 1.89.0** (for native modules and CRS download)
 - **CocoaPods** (for iOS dependencies)
@@ -125,8 +125,8 @@ cd ..
 
 **What this does:**
 
-- Downloads BN254 CRS (~67 MB) and Grumpkin CRS (~4 MB)
-- Saves them as `bn254.local` and `grumpkin.local` in `wallet-mobile/ios/`
+- Downloads BN254 CRS (~67 MB) and both Grumpkin CRS point sets (~4 MB each; v2 for the current bb, v1 for the frozen v4 generation)
+- Saves them as `bn254.local`, `grumpkin.local` (v2) and `grumpkin-v1.local` in `wallet-mobile/ios/`
 
 **⏱️ Expected time:** 1-2 minutes (depending on network)
 
@@ -210,9 +210,10 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 
 3. Navigate to `packages/mobile/wallet-mobile/ios/`
 
-4. Select both files:
+4. Select all three files:
    - `bn254.local`
    - `grumpkin.local`
+   - `grumpkin-v1.local`
 
 5. **IMPORTANT**: In the file dialog:
    - ✅ **Check** "Add to targets: walletmobile"
@@ -226,7 +227,7 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 #### 7.3 Select Your Device
 
 - In Xcode's top toolbar, click the device selector (next to "walletmobile")
-- Select your connected iPhone (must be running iOS 15.1+)
+- Select your connected iPhone (must be running iOS 18.4+)
 - If your device isn't listed, connect it via USB and trust your Mac
 
 #### 7.4 Configure Signing & Capabilities
@@ -245,7 +246,7 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 1. Select the **`walletmobile`** target
 2. Go to **"Build Settings"** tab
 3. Search for "iOS Deployment Target"
-4. Verify it's set to **iOS 15.1** (should already be configured)
+4. Verify it's set to **iOS 18.4** (should already be configured)
 
 #### 7.6 Choose Build Configuration (Debug vs Release)
 
@@ -343,15 +344,15 @@ Once the app launches on your device:
 
 **Error: "CRS file not found"**
 
-- **Fix:** Verify `bn254.local` and `grumpkin.local` are added to Xcode project (Step 7.2)
-- **Verify:** In Xcode, check "Build Phases → Copy Bundle Resources" includes both files
+- **Fix:** Verify `bn254.local`, `grumpkin.local` and `grumpkin-v1.local` are added to Xcode project (Step 7.2)
+- **Verify:** In Xcode, check "Build Phases → Copy Bundle Resources" includes all three files
 
 ### Runtime Errors
 
 **App crashes on launch**
 
 - Check Xcode console for native module errors
-- Verify iOS deployment target is 15.1+ (not 16.0+)
+- Verify iOS deployment target is 18.4+
 - Try clearing derived data: `rm -rf ~/Library/Developer/Xcode/DerivedData`
 
 **PXE initialization fails**

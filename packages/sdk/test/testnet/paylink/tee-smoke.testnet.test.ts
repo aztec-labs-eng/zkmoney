@@ -154,13 +154,13 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       // here in case the relayer wasn't reachable at create() time.
       await creatorToken.ensureRelayerSenderRegistered()
       await claimerToken.ensureRelayerSenderRegistered()
-      await creator.wallet.pxe.registerSender(
-        AztecAddress.fromString(
+      await creator.wallet.registerSender(
+        AztecAddress.fromStringUnsafe(
           "0x210320c80e7df58fc7564e37012e4bc296ec24122f8cfabe78da98cb21324261",
         ),
       )
-      await claimer.wallet.pxe.registerSender(
-        AztecAddress.fromString(
+      await claimer.wallet.registerSender(
+        AztecAddress.fromStringUnsafe(
           "0x210320c80e7df58fc7564e37012e4bc296ec24122f8cfabe78da98cb21324261",
         ),
       )
