@@ -245,6 +245,8 @@ jobs:
           mkdir -p migration-debug
           cp -R packages/sdk/test/migration/state migration-debug/state 2>/dev/null || true
           cp -R packages/sdk/test/migration/harness/state migration-debug/harness-state 2>/dev/null || true
+          cp packages/mobile/generations/v4/oxide/yarn-project/refund-proof/dest/frozen_notes_refund/noir_input.js migration-debug/ 2>/dev/null || true
+          cp packages/mobile/generations/v4/node_modules/@oxide/refund-proof/dest/frozen_notes_refund/noir_input.js migration-debug/noir_input.node_modules.js 2>/dev/null || true
           docker logs node-v4 > migration-debug/node-v4.log 2>&1 || true
           docker logs node-v5 > migration-debug/node-v5.log 2>&1 || true
 
