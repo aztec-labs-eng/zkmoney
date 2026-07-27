@@ -79,8 +79,9 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** never
    2. **Status:** RED
    3. **Justification:** Contracts are immutable. A bad deploy needs a new version key in the
-      address registry plus a migration, not a rollback. The `artifactHash` check refuses an
-      artifact whose hash differs from the recorded value. That is prevention, not recovery.
+      address registry, plus a migration of state onto that new version, not a rollback. The
+      `artifactHash` check refuses an artifact whose hash differs from the recorded value. That is
+      prevention, not recovery.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** occasional
    2. **Status:** YELLOW

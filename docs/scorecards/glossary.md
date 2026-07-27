@@ -160,6 +160,11 @@ card. Add the term.
   Tags are immutable: one tag always names one commit.
 - **Promote** — move `main` forward to a commit that staging has already proven, then tag it for
   production.
+- **Migration** — three unrelated things in these cards, so each use is qualified. A **schema
+  migration** is a SQL file that changes a service's database structure. A **generation migration**
+  moves a user's balance and state from one deployed wallet stack to the next, for example V4 to V5;
+  that is user journey 10. A **contract migration** moves state onto a newly deployed contract
+  version, which is necessary because a deployed contract cannot be changed.
 - **Codex PR review** — the automated review workflow. It is advisory, opt-in per PR by label, and
   never blocks a merge.
 - **Sybil attack** — one person creates many identities to get past a per-identity limit.

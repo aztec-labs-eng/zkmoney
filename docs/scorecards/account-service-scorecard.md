@@ -78,10 +78,13 @@ See [user-journeys.md](user-journeys.md).
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** Image rollback is mechanical (immutable ECR + circuit breaker). But the
-      migrations are forward-only, with no down path. `migrate.ts` treats any error that contains
-      "already exists" or "does not exist" as a skip, so a failing migration can report success. A
-      rollback across a migration is untested.
+   3. **Justification:** Image rollback is mechanical: the container image tag is immutable, and the
+      circuit breaker reverts a failed roll. The database schema is the gap. The three schema
+      migrations in `src/db/migrations/` are forward-only, with no down path, and no table records
+      which of them have run — `migrate.ts` re-runs every file on each boot and depends on
+      `IF NOT EXISTS` to make that safe. It also treats any error whose message contains "already
+      exists" or "does not exist" as "already applied", so a migration that fails for an unrelated
+      reason can still report success. Rolling the service back across a schema change is untested.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** staging: occasional; prod: no data
    2. **Status:** YELLOW
