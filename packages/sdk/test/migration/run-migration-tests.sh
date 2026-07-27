@@ -95,6 +95,23 @@ if [[ ! -d "$SNAP/node_modules/@obsidion/sdk-impl-v4" ]]; then
   (cd "$SNAP" && npm ci 2>/dev/null || npm install)
 fi
 
+# TEMP diagnostic for the CI _chain_id witness failure (remove with the fix): report which
+# builder generation the snapshot carries and log every refund input map + module URL at run time.
+NI="$SNAP/oxide/yarn-project/refund-proof/dest/frozen_notes_refund/noir_input.js"
+log "diag: snapshot noir_input.js _chain_id count = $(grep -c '_chain_id' "$NI" 2>/dev/null || echo MISSING)"
+log "diag: node_modules refund-proof resolution = $(readlink "$SNAP/node_modules/@oxide/refund-proof" 2>/dev/null || echo not-a-symlink)"
+node -e '
+  const fs = require("fs");
+  const f = process.argv[1] + "/oxide/yarn-project/refund-proof/dest/index.js";
+  let s = fs.readFileSync(f, "utf8");
+  if (!s.includes("[diag]")) {
+    s = s.replace(/const inputMap = ([A-Za-z]+)\(input\);/g,
+      "const inputMap = $1(input); console.error(\"[diag]\", Object.keys(inputMap).join(\",\"), \"||\", import.meta.url);");
+    fs.writeFileSync(f, s);
+  }
+  console.log("[diag] instrumented sites:", (s.match(/\[diag\]/g) || []).length - 1);
+' "$SNAP"
+
 # Vendor the LIVING test helpers into generations/v4/tests/_vendored/ (gitignored
 # — this repo's code, not frozen snapshot content). Two provenances: the ch/v5
 # dual-tree files come from this branch; the shared v4 helpers come frozen with
