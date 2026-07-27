@@ -37,17 +37,36 @@ fi
 
 echo "== verifying resolver_circuit pin (vendor $VENDOR_SHA) =="
 
-# Regenerate the Solidity verifier from the pinned vk into a scratch path and diff it against the
-# committed PinnedResolverVerifier.sol, using the same bb (and the same --scheme, no --disable_zk)
-# that repin.sh's write_verifier() and l1-contracts/bootstrap.sh's generate_verifier() use.
-BB="${BB:-$L1_CONTRACTS/node_modules/.bin/bb}"
-[[ -x "$BB" ]] || BB="$(command -v bb || true)"
-[[ -n "$BB" && -x "$BB" ]] || { echo "ERROR: bb not found; run 'yarn install' in $L1_CONTRACTS or set BB=" >&2; exit 1; }
+# The verifier is only reproducible under the bb the pin was MADE with: repin.sh takes it from
+# @oxide/resolver-proof's @aztec/bb.js — the version that proves at runtime — and a different major
+# emits a different verifier template, so any other bb reports a divergence that isn't one.
+# resolver-proof is deliberately not a pnpm workspace member here (nothing in the wallet imports it),
+# so that bb usually isn't installed; skip loudly then. Verifying with the wrong bb would fail closed
+# on a non-problem and take the whole stack down with it, which is strictly worse than not verifying.
+BB_DIR="${BB_DIR:-$(node -e "
+  const path = require('node:path');
+  let dir = path.dirname(require.resolve('@aztec/bb.js', { paths: ['$VENDOR/yarn-project/resolver-proof'] }));
+  while (path.basename(path.dirname(dir)) + '/' + path.basename(dir) !== '@aztec/bb.js') {
+    const up = path.dirname(dir);
+    if (up === dir) throw new Error('no @aztec/bb.js package dir above resolved entry');
+    dir = up;
+  }
+  console.log(dir);
+" 2>/dev/null || true)}"
+if [[ -z "$BB_DIR" || ! -f "$BB_DIR/dest/node/bin/index.js" ]]; then
+  echo "== SKIP: resolver_circuit pin unverified — @oxide/resolver-proof's @aztec/bb.js is not installed. =="
+  echo "   Only that bb reproduces the pin; oxide's own \`repin.sh --check\` in CI is the authoritative gate."
+  echo "   To verify here: yarn install in $VENDOR/yarn-project, or set BB_DIR to that bb.js package dir."
+  exit 0
+fi
+BB_VERSION="$(node -p "require('$BB_DIR/package.json').version")"
+echo "   using @aztec/bb.js $BB_VERSION (resolver-proof's pin)"
 
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
 FRESH_VERIFIER="$SCRATCH/PinnedResolverVerifier.sol"
-"$BB" write_solidity_verifier --scheme ultra_honk -k "$VK_PATH" -o "$FRESH_VERIFIER"
+# Same flags as repin.sh's write_verifier() and l1-contracts/bootstrap.sh's generate_verifier().
+node --no-warnings "$BB_DIR/dest/node/bin/index.js" write_solidity_verifier --scheme ultra_honk -k "$VK_PATH" -o "$FRESH_VERIFIER"
 
 if ! diff -q "$FRESH_VERIFIER" "$PINNED_VERIFIER" > /dev/null; then
   echo "ERROR: the pinned resolver_circuit vk does NOT regenerate the committed PinnedResolverVerifier.sol." >&2

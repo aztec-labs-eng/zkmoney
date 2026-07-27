@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "path"
 import react from "@vitejs/plugin-react"
@@ -57,6 +58,42 @@ const shimResolveFix: Plugin = {
   },
 }
 
+// The sqlite3mc loader resolves its wasm and its OPFS async-proxy worker through a RUNTIME
+// `locateFile` / dynamic path, invisible to the bundler: the worker chunk asks for
+// `assets/<file>` relative to itself. The bundler only rewrites the static fallback reference and
+// emits a content-hashed copy nothing loads, so the unhashed path falls through to the SPA
+// index.html — `WebAssembly.compile` then rejects the `text/html` body with "Incorrect response
+// MIME type", the PXE store never opens, and every route sits on the boot splash forever. Dev is
+// unaffected (it serves straight from node_modules), so only `vite preview` — i.e. the e2e — bites.
+// Ported from aztec-kit's @aztec-kit/common/vite.
+const sqliteRuntimeAssets: Plugin = {
+  name: "sqlite-runtime-assets",
+  apply: "build",
+  generateBundle() {
+    for (const file of ["sqlite3.wasm", "sqlite3-opfs-async-proxy.js"]) {
+      this.emitFile({
+        type: "asset",
+        fileName: `assets/${file}`,
+        source: readFileSync(require.resolve(`@aztec/sqlite3mc-wasm/vendor/jswasm/${file}`)),
+      })
+    }
+  },
+}
+
+// Emscripten's compileStreaming rejects anything but `application/wasm`, and vite's dev middleware
+// doesn't set it for files served out of node_modules / @fs paths.
+const wasmContentType: Plugin = {
+  name: "wasm-content-type",
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (req.url?.endsWith(".wasm") || req.url?.includes(".wasm?")) {
+        res.setHeader("Content-Type", "application/wasm")
+      }
+      next()
+    })
+  },
+}
+
 // Vite 8's Rolldown bundler handles aztec.js's web workers and .wasm assets
 // natively. Polyfill list is measured, not cargo-culted: `buffer` (aztec.js
 // expects the global), `assert`/`util` (sdk paylink + wallet runtime imports).
@@ -72,7 +109,13 @@ export default defineConfig({
   define: {
     "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
   },
-  plugins: [react(), nodePolyfills({ include: ["buffer", "assert", "util"] }), shimResolveFix],
+  plugins: [
+    react(),
+    nodePolyfills({ include: ["buffer", "assert", "util"] }),
+    shimResolveFix,
+    sqliteRuntimeAssets,
+    wasmContentType,
+  ],
   server: {
     headers: crossOriginIsolation,
     proxy: backendProxies,

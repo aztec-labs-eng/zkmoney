@@ -7,7 +7,7 @@
  *
  * Options:
  *   -n, --network         Target network: sandbox, testnet, mainnet (default: sandbox)
- *   --version             Contract version (required)
+ *   --version             Contract version (default: CONTRACT_SERVICE_VERSION, the slot clients read)
  *   --includes            Comma-separated list of contracts to deploy (default: all)
  *   --excludes            Comma-separated list of contracts to skip
  *   --force               Force redeploy even if contract exists
@@ -44,6 +44,7 @@ import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deployContracts } from "../src/deploy.js"
 import type { DeployableContract } from "../src/deploy.types.js"
 import { Network } from "@obsidion/sdk"
+import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 
 // Parse command line arguments
 const { values } = parseArgs({
@@ -130,11 +131,10 @@ if (values.deployL1 || values.deployTokens || values.tokens?.length) {
   process.exit(1)
 }
 
-// Validate required arguments
+// Omitting --version means "the slot clients read": address-registry serves CONTRACT_SERVICE_VERSION
+// as latest and every ContractService stamps it locally, so any other value is a deliberate pin.
 if (!values.version) {
-  console.error("Error: --version is required")
-  console.error("Run with --help for usage information")
-  process.exit(1)
+  values.version = CONTRACT_SERVICE_VERSION
 }
 
 // Validate network

@@ -22,7 +22,9 @@ SIMULATORS=1
 SIMULATORS_SET=0
 WITH_ENCLAVE=1
 FORCE_DEPLOY=0
-OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-0.0.2}"
+# The slot the sandbox launcher deploys into and address-registry serves as latest — read the
+# constant so the readiness poll below can't wait on a version nothing writes.
+OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$(cd "$REPO_ROOT/packages/backend" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 
 usage() {
   cat <<'EOF'

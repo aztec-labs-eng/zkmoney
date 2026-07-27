@@ -2145,13 +2145,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
           envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
         }),
-        token: AztecAddress.fromString(tuple.l2Token),
+        token: AztecAddress.fromStringUnsafe(tuple.l2Token),
         artifacts: { token: tokenArtifact, paylinkDirect: paylinkArtifact, account: accountArtifact },
       })
 
       if (!fpcManager) {
         fpcManager = new FPCManager(wallet, fpcDeployer, bridgeHandler, adminAccount, contractService)
       }
+      // feePaymentMethod is undefined past Step D by design — deployAndFundClaimFPC then falls back
+      // to the wallet's own funded SponsorFPC.
       const fpc = await fpcManager.deployAndFundClaimFPC(config, {
         network,
         existingSponsoredPaymentMethod: feePaymentMethod,
