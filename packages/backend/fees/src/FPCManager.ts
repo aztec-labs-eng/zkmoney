@@ -512,10 +512,19 @@ export class FPCManager {
 
     logger.info("Deploying ClaimFPC with funding...")
 
-    const deployOptions: SendInteractionOptions = { from: adminAddress }
-    if (existingSponsoredPaymentMethod) {
-      deployOptions.fee = { paymentMethod: existingSponsoredPaymentMethod }
-    }
+    // ONE resolved payment method has to cover both legs: the deploy and the fee-juice claim that
+    // funds the new FPC below. Each is its own tx, and a bare `{ from }` REPLACES the wallet's send
+    // defaults rather than merging into them, so either leg left without one bills the admin, who
+    // holds no fee juice. Past bootstrap the wallet's default IS the funded sponsorFPC; an
+    // explicitly passed bootstrap payer wins, and mainnet's direct-fee-juice mode yields none
+    // (correctly — there the admin pays from its own bridged balance).
+    const paymentMethod =
+      existingSponsoredPaymentMethod ??
+      (await this.wallet.getDefaultSendOptions(adminAddress)).fee?.paymentMethod
+
+    const deployOptions: SendInteractionOptions = paymentMethod
+      ? { from: adminAddress, fee: { paymentMethod } }
+      : { from: adminAddress }
 
     const fpc = await this.fpcService.deployClaimFPC(adminAddress, config, deployOptions)
     logger.info(`ClaimFPC deployed at: ${fpc.address.toString()}`)
@@ -533,13 +542,7 @@ export class FPCManager {
         isSandbox ? this.adminAccount : undefined,
       )
 
-      await this.bridgingService.claim(
-        bridgeResult,
-        fpc.address,
-        adminAddress,
-        false,
-        existingSponsoredPaymentMethod,
-      )
+      await this.bridgingService.claim(bridgeResult, fpc.address, adminAddress, false, paymentMethod)
     }
 
     logger.info(
