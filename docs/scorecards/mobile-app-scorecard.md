@@ -16,14 +16,14 @@ title: Mobile app scorecard
 
 ## Component Description
 
-The iOS app (`packages/mobile/wallet-mobile`) plus the nested workspace it needs to exist at all:
-the JSI forks that replace WASM with native Rust (`bb-rn.js`, `foundation`, `acvm_rn_js`,
-`noirc_abi_rn`), the standalone modules (`aztec-react-native-prover`, `aztec-sqlite-store`,
-`react-native-keys`), the `@obsidion/*-mobile` wrappers, and the SwiftUI native UI hosted through
-Expo Modules. It runs a full PXE on-device with native proving, holds the master key in the Secure
-Enclave / keychain, and is the primary product. Excludes the shared TS layers it composes (`core`,
-`contracts`, `sdk`, `front-core`) except where a mobile fork diverges, and the App Store legal
-review items tracked outside this repo.
+The iOS app (`packages/mobile/wallet-mobile`) plus the nested workspace it requires: the JSI forks
+that replace WASM with native Rust (`bb-rn.js`, `foundation`, `acvm_rn_js`, `noirc_abi_rn`), the
+standalone modules (`aztec-react-native-prover`, `aztec-sqlite-store`, `react-native-keys`), the
+`@obsidion/*-mobile` wrappers, and the SwiftUI native UI hosted through Expo Modules. It runs a full
+PXE on-device with native proving, holds the master key in the Secure Enclave / keychain, and is the
+primary product. Out of scope: the shared TS layers it uses (`core`, `contracts`, `sdk`,
+`front-core`), except where a mobile fork diverges, and the App Store legal review items tracked
+outside this repo.
 
 ## Interfaces
 
@@ -40,7 +40,7 @@ Anything a user or developer can interact with, directly or indirectly.
 2. **Indirect:**
    - The on-device PXE store (notes, deposits, paylinks, transaction history) and the Secure
      Enclave-held master key
-   - Client-side proofs produced by the native Barretenberg slice, and the CRS bundled to make them
+   - Client-side proofs from the native Barretenberg slice, and the CRS bundled to make them
      possible
    - The V4→V5 migration path and the state it must carry across generations
    - The published XMTP binding written in the onboarding batch
@@ -49,60 +49,60 @@ Anything a user or developer can interact with, directly or indirectly.
 
 See [user-journeys.md](user-journeys.md).
 
-All eleven journeys run through this client; it is the only shipped surface today.
+All eleven journeys run through this client. It is the only shipped surface today.
 
 ## Tier
 
 1. **Tier:** 0
-2. **Justification:** It holds the master key material and the only copy of note, paylink and
-   deposit state. A bad Release build or a lost local store makes funds inaccessible even though
-   they remain on-chain, and there is no shipped backup or recovery path.
+2. **Justification:** It holds the master key material and the only copy of note, paylink, and
+   deposit state. A bad Release build or a lost local store makes funds inaccessible, although the
+   funds stay on-chain. No shipped backup or recovery path exists.
 
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
    1. **Value:** manual, hours to build and upload; then App Store review
    2. **Status:** RED
-   3. **Justification:** No `eas.json`, no Fastlane, no documented TestFlight pipeline — the iOS
-      build and upload are entirely manual, and `ci-mobile.yml` runs Vitest only.
+   3. **Justification:** There is no `eas.json`, no Fastlane, and no documented TestFlight pipeline.
+      The iOS build and upload are fully manual. `ci-mobile.yml` runs Vitest only.
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** Rolling back a shipped build means a new binary through App Store review
-      (days), and there is no phased release or remote kill-switch documented.
+   3. **Justification:** A rollback of a shipped build is a new binary through App Store review,
+      which takes days. No phased release and no remote kill-switch are documented.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** occasional
    2. **Status:** RED
-   3. **Justification:** There is no app-level UI test in CI — the single highest-value gap — so the
-      Release-only failure class stays uncaught: Debug does not bundle and Metro does not typecheck,
-      so missing generated artifacts and undefined-reference errors surface only in Release or at
-      runtime. Migration tests exist in CI but do not run through the app, leaving ~45 minutes of
-      manual smoke per migration.
+   3. **Justification:** CI has no app-level UI test. This is the highest-value gap: Debug builds do
+      not bundle, and Metro does not typecheck, so missing generated artifacts and
+      undefined-reference errors appear only in Release builds or at runtime. Migration tests exist
+      in CI but do not run through the app. Each migration therefore needs ~45 minutes of manual
+      smoke testing.
 
 ## Security
 
 1. Secrets securely and consistently handled?
    1. **Value:** yes
    2. **Status:** GREEN
-   3. **Justification:** No server-side secrets; the master key lives in the Secure Enclave /
-      keychain via `react-native-keys`, derived from the passkey PRF. The Release build fails closed
-      on the dangerous configurations — it crashes at config load if `IS_TEST_ACCOUNT=true`, refuses
-      a Release build whose oxide manifest resolves to `dev`/`sandbox` without an explicit escape
-      hatch, and asserts every non-enclave URL is HTTPS.
+   3. **Justification:** There are no server-side secrets. The master key lives in the Secure
+      Enclave / keychain via `react-native-keys` and derives from the passkey PRF. The Release build
+      fails closed on dangerous configurations: it crashes at config load if `IS_TEST_ACCOUNT=true`;
+      it refuses a build whose oxide manifest resolves to `dev`/`sandbox` unless an explicit
+      override is set; and it asserts that every non-enclave URL is HTTPS.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** unknown — holders of the Apple Developer account and signing certificates
    2. **Status:** RED
-   3. **Justification:** Not inventoried in-repo; whoever can sign and upload a build owns every
-      user's client, and there is no record of who that is or what protects the account.
+   3. **Justification:** The repo has no inventory. A person who can sign and upload a build
+      controls every user's client. No record shows who that is or what protects the account.
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** 2026-07-27 (open); external reviewer in progress
    2. **Status:** RED
-   3. **Justification:** ~27 active issues after triage, with open recovery-class items: no
-      persistent store for incoming notes/deposits, so clearing cache breaks note discovery;
-      deposits stranded unswept after a freeze; paylink secrets not derivable from the master key;
-      and a wrong chain id in proof generation that produced a nullifier collision. Separately, the
-      App Store privacy manifest declares no collected data types while the store label claims
-      Identifiers — an inconsistency to reconcile before the next submission.
+   3. **Justification:** About 27 issues stay active after triage, with open recovery-class items:
+      no persistent store for incoming notes/deposits, so a cache clear breaks note discovery;
+      deposits left unswept after a freeze; paylink secrets that do not derive from the master key;
+      and a wrong chain id in proof generation that caused a nullifier collision. Also, the App
+      Store privacy manifest declares no collected data types while the store label claims
+      Identifiers. Reconcile the two before the next submission.
 
 ## Observability
 
@@ -117,9 +117,8 @@ All eleven journeys run through this client; it is the only shipped surface toda
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** No crash or error reporting ships, so a field failure is only ever a user
-      report reproduced by hand; a privacy-preserving usage-metrics branch is in flight and
-      unmerged.
+   3. **Justification:** No crash or error reporting ships. A field failure is only ever a user
+      report, reproduced by hand. A privacy-preserving usage-metrics branch exists but is unmerged.
 
 ## Scalability
 
@@ -130,38 +129,38 @@ expected peak.
    1. **Value:** benchmarks exist, no gate
    2. **Status:** YELLOW
    3. **Justification:** `benchmark/` and `docs/account/benchmark.txt` record proving times and gate
-      counts, but no per-release regression threshold turns a slowdown into a failing build.
+      counts. But no per-release regression threshold turns a slowdown into a failing build.
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
-   3. **Justification:** On-device proving is the bottleneck and nothing watches it in the field.
-      Both V4 and V5 circuits are currently bundled, adding weight that survives the migration until
-      the outstanding V4-stripping build flag lands, on top of the ~71MB CRS in the binary.
+   3. **Justification:** On-device proving is the bottleneck, and nothing measures it in the field.
+      The app currently bundles both the V4 and V5 circuits plus the ~71MB CRS. The V4 weight stays
+      after the migration until the planned V4-stripping build flag lands.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
-   1. **Value:** doesn't apply
+   1. **Value:** does not apply
    2. **Status:** GREEN
-   3. **Justification:** All proving is on the user's device.
+   3. **Justification:** All proving runs on the user's device.
 
 ## Resilience
 
 **Acronyms:**
 
-- RTO (recovery time objective): how long until the thing works again
+- RTO (recovery time objective): how long until the component works again
 - RPO (recovery point objective): how much data you can lose
-- SPOF (single point of failure): anything without redundancy whose loss takes the component down
+- SPOF (single point of failure): anything without redundancy whose loss stops the component
 
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
    1. **Value:** graceful for service outages; permanent loss on local-state loss
    2. **Status:** RED
-   3. **Justification:** An on-device PXE means backend outages degrade gracefully, but there is no
-      shipped backup — the iCloud Documents backup is a POC behind a manual settings button — so a
-      lost or wiped device loses paylinks and note-discovery state. Log-out must preserve
-      migration-critical state, which is still open work.
+   3. **Justification:** Because the PXE is on-device, backend outages degrade gracefully. But no
+      backup ships: the iCloud Documents backup is a proof of concept behind a manual settings
+      button. A lost or wiped device loses paylink and note-discovery state. Log-out must keep
+      migration-critical state; that work is still open.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
-   3. **Justification:** No restore has ever been performed from the iCloud POC, and no drill exists
-      for the reinstall-and-resync path every user hits after replacing a phone.
+   3. **Justification:** No restore was ever done from the iCloud proof of concept. No drill exists
+      for the reinstall-and-resync path that every user follows after a phone replacement.
    4. **Objectives**
       - **Recovery time objective**: minutes to reinstall and re-onboard from the passkey
       - **Recovery point objective**: zero for on-chain balance; currently total for local paylink
@@ -169,20 +168,20 @@ expected peak.
 3. SPOF count
    1. **Value:** 3
    2. **Status:** RED
-   3. **Justification:** The single passkey credential (no account recovery by design); the
-      on-device store with no shipped backup; and the manual release path — one person plus one
-      Apple account.
+   3. **Justification:** The single passkey credential (no account recovery, by design); the
+      on-device store with no shipped backup; and the manual release path: one person plus one Apple
+      account.
 
 ## Dependencies
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. Apple - external - App Store review gates every fix, App Attest gates fee sponsorship, iCloud is
-   the intended backup, the AASA CDN gates universal links and passkeys, and the Secure Enclave
-   holds the key — five independent single points of dependency on one vendor
+1. Apple - external - App Store review gates every fix; App Attest gates fee sponsorship; iCloud is
+   the intended backup; the AASA CDN gates universal links and passkeys; the Secure Enclave holds
+   the key. That is five independent dependencies on one vendor
 2. Aztec node RPC - external - when it fails: no sync, no sends
 3. oxide manifest / env-registry, resolver, relayer, TEE enclave - external - when they fail:
-   deposits and withdrawals stall; a manifest `gitSha` drift is warned about but non-blocking
+   deposits and withdrawals stall; a manifest `gitSha` drift only logs a warning and does not block
 4. Account service - internal - when it fails: no onboarding, and no `updateUserL2Address` repoint
    after a migration
 5. Backend services (fees, email-registry, address-registry) - internal - when they fail: sponsored

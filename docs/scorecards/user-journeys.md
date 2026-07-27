@@ -4,11 +4,11 @@ title: User journeys
 
 # User Journeys
 
-The end-to-end paths people take through zk.money. Each ends when the person can see and spend the
-result, not when a call returns.
+These are the end-to-end paths that people take through zk.money. Each journey ends when the person
+can see and spend the result, not when a call returns.
 
-The **Components** column is what makes a journey useful on a scorecard: an alert that covers a
-journey has to cover every group in its row.
+The **Components** column makes a journey useful on a scorecard: an alert that covers a journey must
+cover every group in its row.
 
 | #   | Journey                          | Ends when                                                          | Components                                                                                       |
 | --- | -------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
@@ -24,6 +24,5 @@ journey has to cover every group in its row.
 | 10  | Migrate to a new generation      | the balance is spendable on the new stack and deposits route there  | client, wallet contracts, account service (`updateUserL2Address`), backend (address registry)      |
 | 11  | Recover onto a new device        | the same balance and history are visible again                     | client, domains (passkey RP), local-state backup — **no shipped path on web; iCloud POC on iOS**   |
 
-Journey 11 is the one with no owner and no implementation on either client. It is the escape hatch
-behind the Tier justification on several cards, which is why the missing **Docs / Recovery Kit**
-card matters.
+Journey 11 has no owner and no implementation on either client. Several cards use it as the recovery
+path in their Tier justification. This is why the missing **Docs / Recovery Kit** card matters.

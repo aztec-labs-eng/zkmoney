@@ -10,12 +10,12 @@ title: Scorecard template
 
 Five pillars: CI/CD, Security, Observability, Scalability, Resilience. No more than 3 checks per
 pillar. Every check gets a **value**, a **status** (GREEN, YELLOW, RED), and a **one-line
-justification** (further details should be linked). **Unknown = RED, never blank.**
+justification** (link to further details). **Unknown = RED, never blank.**
 
 ## Overview
 
-1. **Component group:** Domains / Deployments / Account service / Web wallet / Mobile app / Wallet
-   contracts / Backend services
+1. **Component group:** Domains / Deployments / Account service / Web wallet / Mobile app /
+   Wallet contracts / Backend services
 2. **Owner:** name / none
 3. **Backup owner:** name / none
 4. **Component group status:** GREEN, YELLOW, RED = worst check below (not average)
@@ -23,16 +23,16 @@ justification** (further details should be linked). **Unknown = RED, never blank
 
 ## Component Description
 
-What this group is and where the boundary sits. Say explicitly what it excludes — especially
-anything oxide owns, which belongs on oxide's cards, not here.
+State what this group is and where its boundary is. State explicitly what it excludes — especially
+components that oxide owns. Those belong on oxide's cards, not here.
 
 ## Interfaces
 
 Anything a user or developer can interact with, directly or indirectly.
 
 1. **Direct:** endpoints, CLIs, contract entrypoints, files served at a URL.
-2. **Indirect:** the effects that fall out of those — signatures issued, messages consumed, state
-   written that something else reads.
+2. **Indirect:** the effects of those interfaces — signatures issued, messages consumed, and state
+   written that other components read.
 
 ## Relevant User Journeys
 
@@ -43,8 +43,9 @@ See [user-journeys.md](user-journeys.md).
 What is the highest severity vulnerability/incident we can conceive of concerning this component?
 
 **Tier definitions:**
-Tier 0: Loss of funds Tier 1: >1 hour inability to service critical user journeys Tier 2: everything
-else
+Tier 0: Loss of funds
+Tier 1: >1 hour inability to service critical user journeys
+Tier 2: everything else
 
 1. **Tier:** 0 / 1 / 2
 2. **Justification:**
@@ -74,8 +75,8 @@ else
    1. **Value:** list or link
    2. **Status:**
    3. **Justification:**
-3. Date of last open HIGH/CRITICAL finding (audits / reviews) _(record the date, derive "days
-   since", decide on status)_
+3. Date of last open HIGH/CRITICAL finding (audits / reviews)
+   _(record the date, derive "days since", decide on status)_
    1. **Value:** YYYY-MM-DD, yes / no (audits running / unpaused)
    2. **Status:**
    3. **Justification:**
@@ -120,9 +121,9 @@ expected peak.
 
 **Acronyms:**
 
-- RTO (recovery time objective): how long until the thing works again
+- RTO (recovery time objective): how long until the component works again
 - RPO (recovery point objective): how much data you can lose
-- SPOF (single point of failure): anything without redundancy whose loss takes the component down
+- SPOF (single point of failure): anything without redundancy whose loss stops the component
 
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
    1. **Value:** graceful degradation / full outage / keeps running on wrong data / funds lost or
@@ -145,7 +146,7 @@ expected peak.
 ## Dependencies
 
 Every component or component group this one depends on. Both external and internal dependencies.
-Name oxide components here rather than scoring them.
+Name oxide components here; do not score them.
 
 1. `<name>` - external / internal - when it fails:
 2. ...

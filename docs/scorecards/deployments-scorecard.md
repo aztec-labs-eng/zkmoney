@@ -16,13 +16,13 @@ title: Deployments scorecard
 
 ## Component Description
 
-How code and contracts get from a PR to a running system: the sixteen GitHub Actions workflows
-(eight CI gates, three backend deploys, two release-tag cutters, two contract deploys, plus the
-advisory Codex review), the `iac/` Terraform (the dev single-VM compose root, the staging and prod
-ECS/Fargate roots, the shared modules, and the `iac/iam` GitHub OIDC roles), the trunk-to-promote
-release model on `next` / `main`, secrets seeding and validation, and contract deployment plus
-address-registry publication. Excludes the services being deployed — they have their own cards — and
-oxide's separate deploy pipeline.
+How code and contracts move from a PR to a running system. In scope: the sixteen GitHub Actions
+workflows (eight CI gates, three backend deploys, two release-tag cutters, two contract deploys, and
+the advisory Codex review); the `iac/` Terraform (the dev single-VM compose root, the staging and
+prod ECS/Fargate roots, the shared modules, and the `iac/iam` GitHub OIDC roles); the
+trunk-to-promote release model on `next` / `main`; secrets seeding and validation; and contract
+deployment plus address-registry publication. Out of scope: the services that get deployed (they
+have their own cards) and oxide's separate deploy pipeline.
 
 ## Interfaces
 
@@ -39,29 +39,29 @@ Anything a user or developer can interact with, directly or indirectly.
      writes
 
 2. **Indirect:**
-   - The `main` release cursor and the immutable `rc*` / `v*` tag bijection the promote gate treats
-     as evidence
+   - The `main` release cursor, and the immutable `rc*` / `v*` tags (one tag names one commit,
+     forever) that the promote gate accepts as evidence
    - Task-definition revisions and rolled ECS services; immutable `<service>-<sha>` ECR tags
    - SSM SecureString parameters and KMS signing keys the services read at boot
-   - `addresses/<version>.json` on S3 + CloudFront, which every client and service resolves
-     contracts from
+   - `addresses/<version>.json` on S3 + CloudFront, the file every client and service resolves
+     contract addresses from
 
 ## Relevant User Journeys
 
 See [user-journeys.md](user-journeys.md).
 
-Every journey depends on this group indirectly, since it publishes the addresses they all resolve.
-Directly:
+Every journey depends on this group indirectly, because it publishes the addresses that they all
+resolve. Direct:
 
 - Migrate to a new generation
 
 ## Tier
 
 1. **Tier:** 0
-2. **Justification:** The pipeline publishes the address registry every client resolves contracts
-   from, so a wrong or poisoned entry repoints wallets at attacker contracts — the same class as
-   oxide's env-registry. It also holds the credentials that create and grant the operator signing
-   keys.
+2. **Justification:** The pipeline publishes the address registry, and every client resolves
+   contract addresses from it. A wrong or poisoned entry points wallets at attacker contracts. This
+   is the same failure class as oxide's env-registry. The pipeline also holds the credentials that
+   create the operator signing keys and grant access to them.
 
 ## CI/CD
 
@@ -70,51 +70,51 @@ Directly:
       prod: a second dispatch (promote) behind reviewer approval + a from-scratch build, never
       exercised
    2. **Status:** YELLOW
-   3. **Justification:** The automated, reviewer-gated path exists end to end and the "rc must be
-      green" precondition is structural rather than a checkbox; prod has run zero times.
+   3. **Justification:** The automated, reviewer-gated path exists end to end. The workflow itself
+      enforces the "rc must be green" precondition; it is not a checkbox. Prod has run zero times.
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** Each ECS service has a `deployment_circuit_breaker` for auto-rollback on a
-      failed roll, and immutable ECR + `v*` tags make a deliberate rollback mechanical — but
-      rollback-by-tag needs every deployed commit tagged, and the hotfix path deliberately cannot
-      tag (an org admin must tag after the fact).
+   3. **Justification:** Each ECS service has a `deployment_circuit_breaker` that reverts a failed
+      roll. Immutable ECR images and `v*` tags make a planned rollback mechanical. But
+      rollback-by-tag requires a tag on every deployed commit, and the hotfix path cannot create
+      tags, by design: an org admin must add the tag afterwards.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** prod: no data (0 deploys); staging: occasional
    2. **Status:** RED
-   3. **Justification:** Unknown for the tier that matters; staging deploys and CI both break
-      occasionally on credential/token expiry — the web-wallet branch's CI is red on one now.
+   3. **Justification:** Unknown for prod, the tier that matters. Staging deploys and CI break
+      occasionally on expired credentials or tokens. The web-wallet branch's CI is red on one now.
 
 ## Security
 
 1. Secrets securely and consistently handled?
    1. **Value:** partially
    2. **Status:** YELLOW
-   3. **Justification:** Strong shape — GitHub OIDC with no static AWS creds, prod tfstate holding
-      no secret values (`create_parameters = false`), the two prod signers in KMS with BYOK for the
-      non-rotatable one, and a pre-roll `validate-secrets.sh` sentinel gate — set against no
-      rotation policy anywhere and `ALLOW_RAW_KEYS=true` set globally so the bundler EOA can stay a
-      hot key.
+   3. **Justification:** The design is strong: GitHub OIDC with no static AWS credentials; prod
+      tfstate holds no secret values (`create_parameters = false`); the two prod signers are in
+      KMS, with BYOK for the non-rotatable one; and `validate-secrets.sh` gates each roll. Against
+      that: no rotation policy exists anywhere, and `ALLOW_RAW_KEYS=true` is set globally so the
+      bundler EOA can stay a raw hot key.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
-   1. **Value:** the `production` environment's required reviewers, the deployer GitHub App (sole
-      identity permitted to move `main` or push protected tags), and 4 humans with prod-account
+   1. **Value:** the `production` environment's required reviewers, the deployer GitHub App (the
+      only identity permitted to move `main` or push protected tags), and 4 humans with prod-account
       admin
    2. **Status:** YELLOW
-   3. **Justification:** The workflow path is least-privilege and gated; the out-of-band admin path
-      is broad and its SSO+MFA posture is not recorded anywhere.
+   3. **Justification:** The workflow path is least-privilege and gated. The manual admin path is
+      broad, and no record shows whether it is behind SSO+MFA.
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** unknown — no findings register exists
    2. **Status:** RED
-   3. **Justification:** There is no zk.money equivalent of oxide's tracked HIGH/CRITICAL queue, and
-      Codex PR review is advisory, opt-in per label, and never a merge gate.
+   3. **Justification:** zk.money has no equivalent of oxide's tracked HIGH/CRITICAL queue. Codex PR
+      review is advisory, opt-in per label, and never a merge gate.
 
 ## Observability
 
 1. Does every critical user journey through this component/group have an SLO-backed alert?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** Nothing alerts on a failed deploy, a stale or unpublished address registry,
-      or a diverged `main`.
+   3. **Justification:** No alert exists for a failed deploy, a stale or unpublished address
+      registry, or a diverged `main`.
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
@@ -122,8 +122,8 @@ Directly:
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** partial
    2. **Status:** YELLOW
-   3. **Justification:** Per-run CI logs are one place to look, but nothing correlates "service
-      unhealthy" back to the deploy that caused it.
+   3. **Justification:** Per-run CI logs are in one place. But nothing connects "service unhealthy"
+      back to the deploy that caused it.
 
 ## Scalability
 
@@ -133,38 +133,38 @@ expected peak.
 1. Safety factor (headroom) measured
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** No measurement of pipeline wall-clock or runner queue depth under load, so
-      the time-to-ship of an urgent fix is an unknown.
+   3. **Justification:** No measurement of pipeline duration or runner queue depth under load
+      exists. The time to ship an urgent fix is unknown.
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
-   3. **Justification:** The from-scratch prod image build (no cache, 90-min timeout) plus the Noir
-      compile ahead of it set the floor on how fast a prod hotfix can ship, and nothing measures it.
+   3. **Justification:** The from-scratch prod image build (no cache, 90-minute timeout) plus the
+      Noir compile before it set the minimum time to ship a prod hotfix. Nothing measures that time.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** minutes
    2. **Status:** YELLOW
-   3. **Justification:** Ubuntu runners are elastic, but the `macos-15` runner `ci-bb-rn.yml` needs
-      is the scarce class, and per-tier deploy concurrency is deliberately serialized
+   3. **Justification:** Ubuntu runners scale on demand. The `macos-15` runner that `ci-bb-rn.yml`
+      needs is the scarce class. Per-tier deploys are serialized by design
       (`cancel-in-progress: false`).
 
 ## Resilience
 
 **Acronyms:**
 
-- RTO (recovery time objective): how long until the thing works again
+- RTO (recovery time objective): how long until the component works again
 - RPO (recovery point objective): how much data you can lose
-- SPOF (single point of failure): anything without redundancy whose loss takes the component down
+- SPOF (single point of failure): anything without redundancy whose loss stops the component
 
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
    1. **Value:** nothing — deploys stall
    2. **Status:** GREEN
-   3. **Justification:** A pipeline outage freezes the deployed state rather than degrading it, and
-      a failed roll is auto-reverted by the circuit breaker.
+   3. **Justification:** A pipeline outage freezes the deployed state; it does not degrade it. The
+      circuit breaker reverts a failed roll automatically.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
-   3. **Justification:** tfstate is a versioned, encrypted S3 bucket with native conditional-write
-      locking and RDS keeps 7-day backups with deletion protection on, so the pieces are there; no
+   3. **Justification:** tfstate is in a versioned, encrypted S3 bucket with conditional-write
+      locking. RDS keeps 7-day backups with deletion protection on. The mechanisms exist, but no
       restore or tier rebuild has ever been run.
    4. **Objectives**
       - **Recovery time objective**: hours to re-apply a tier from tfstate + the immutable images
@@ -173,10 +173,10 @@ expected peak.
 3. SPOF count
    1. **Value:** 4
    2. **Status:** RED
-   3. **Justification:** The deployer GitHub App private key (sole identity that can move `main` or
-      push tags); the single `obsidion-tfstate` bucket backing every root; the singleton
-      `account-service` task the pipeline must roll at min==max==1; and the release model itself,
-      which one person authored and fully understands.
+   3. **Justification:** The deployer GitHub App private key (the only identity that can move `main`
+      or push release tags); the single `obsidion-tfstate` bucket behind every root; the singleton
+      `account-service` task that the pipeline must roll at min==max==1; and the release model
+      itself, which one person authored and understands.
 
 ## Dependencies
 
@@ -191,10 +191,10 @@ Every component or component group this one depends on. Both external and intern
 4. `vendor/oxide` submodule + `OXIDE_SUBMODULE_PAT` - internal/external - when the PAT expires:
    every workflow that inits the submodule fails at checkout
 5. Aztec CLI install + pinned Foundry nightly - external - when a pin drifts: contract builds and
-   the P-256 e2e silently change behavior (the upstream `--odyssey` removal already produced a
-   silently-skipped green)
+   the P-256 e2e change behavior with no signal (the upstream `--odyssey` removal already made the
+   e2e report green while it was skipped)
 6. Paid L1 RPC - external - when it fails or rate-limits: contract deploys and boot preflights fail
-7. Backend services / Wallet contracts / Account service - internal - the things being deployed; a
+7. Backend services / Wallet contracts / Account service - internal - the deployed components; a
    broken deploy is their outage, not this group's
 8. oxide env-registry manifest - external - when stale: `sync-from-oxide` patches wrong oxide-owned
    addresses into the registry

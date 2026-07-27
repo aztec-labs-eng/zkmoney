@@ -16,15 +16,15 @@ title: Domains scorecard
 
 ## Component Description
 
-The `zk.money` Route 53 hosted zone (in the isolated prod AWS account, managed by `iac/dns`) and
-everything that hangs off a hostname: the delegated `dev` / `staging` subzones, the two Vercel
-static origins that serve Apple's and WebAuthn's discovery files (`auth.zk.money` — the passkey
-Relying Party; `paylink.zk.money` + `paylink.test.zk.money` — the universal-link landing), the
-CloudFront-fronted service hostnames (`account.zk.money`, `addresses.zk.money`, and the deferred
-`fees.zk.money` / `email-registry.zk.money`), the apex and `www` CloudFront aliases, the wildcard
-ACM certs (us-east-1 for CloudFront, eu-west-2 for the ALB), and the zone's SPF / DMARC / `_ens` TXT
-records. Excludes the services behind those hostnames — they have their own cards — and the ENS
-registry contract itself.
+The `zk.money` Route 53 hosted zone and everything served under its hostnames. The zone is in the
+isolated prod AWS account, and `iac/dns` manages it. In scope: the delegated `dev` / `staging`
+subzones; the two Vercel static origins that serve Apple's and WebAuthn's discovery files
+(`auth.zk.money`, the passkey Relying Party, and `paylink.zk.money` + `paylink.test.zk.money`, the
+universal-link landing pages); the CloudFront service hostnames (`account.zk.money`,
+`addresses.zk.money`, and the deferred `fees.zk.money` / `email-registry.zk.money`); the apex and
+`www` CloudFront aliases; the wildcard ACM certificates (us-east-1 for CloudFront, eu-west-2 for the
+ALB); and the zone's SPF / DMARC / `_ens` TXT records. Out of scope: the services behind those
+hostnames (they have their own cards) and the ENS registry contract.
 
 ## Interfaces
 
@@ -37,10 +37,10 @@ Anything a user or developer can interact with, directly or indirectly.
    - `paylink.zk.money/.well-known/apple-app-site-association` (`applinks` for `/claim*`,
      `/request*`) plus the `/claim` and `/request` HTML fallback
    - The Route 53 record set in `iac/dns/records.tf` — TXT, CNAME, A/AAAA aliases, NS delegations
-   - The wildcard ACM certs and the per-service CloudFront distributions and their aliases
+   - The wildcard ACM certificates and the per-service CloudFront distributions and their aliases
 
 2. **Indirect:**
-   - `rpId = auth.zk.money`, baked into every issued passkey credential
+   - `rpId = auth.zk.money`, which is part of every issued passkey credential
    - iOS universal-link interception (the app opens instead of the browser) and the
      `{name}.zk.money/connect` contact handshake link
    - ENS ownership of `zk.money`, asserted through the `_ens` DNSSEC import anchor
@@ -60,10 +60,10 @@ See [user-journeys.md](user-journeys.md).
 ## Tier
 
 1. **Tier:** 0
-2. **Justification:** Paylink and request payloads ride in the URL fragment and the browser fallback
-   is served from `paylink.zk.money`, so an origin compromise there lets injected JS read
-   `location.hash` and drain the escrow. Separately, `auth.zk.money`'s two `.well-known` files
-   govern which app IDs and origins may assert the passkeys that authorize spends.
+2. **Justification:** Paylink and request payloads travel in the URL fragment, and
+   `paylink.zk.money` serves the browser fallback. If that origin is compromised, injected
+   JavaScript can read `location.hash` and claim the escrow. Also, the two `.well-known` files on
+   `auth.zk.money` control which app IDs and origins can assert the passkeys that authorize spends.
 
 ## CI/CD
 
@@ -71,38 +71,38 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** to DNS: manual `terraform apply`, minutes; to static origins: Vercel auto-deploy on
       push, outside this repo's workflows
    2. **Status:** RED
-   3. **Justification:** The DNS CICD workflow is drafted but not wired up, so every record change
-      is an out-of-band apply by a prod-account admin with no review gate.
+   3. **Justification:** The DNS CI/CD workflow is drafted but not connected. Every record change is
+      a manual apply by a prod-account admin, with no review gate.
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** A record revert is one PR plus an apply, but Apple caches AASA files for up
-      to ~24h, so the AASA half of a rollback is slow and has never been exercised.
+   3. **Justification:** A record revert is one PR plus one apply. But Apple caches AASA files for
+      up to ~24h, so the AASA part of a rollback is slow. No rollback was ever done.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** occasional — 1 known defect live
    2. **Status:** YELLOW
-   3. **Justification:** `_dmarc` carries a doubled `mailto:mailto:` replicated verbatim from the
-      old zone, so aggregate/forensic reports do not deliver; separately the WebAuthn RP-ID 5-domain
-      cap was caught pre-merge by Codex rather than by a gate.
+   3. **Justification:** The `_dmarc` record contains a doubled `mailto:mailto:`, copied unchanged
+      from the old zone. DMARC aggregate and forensic reports therefore do not deliver. Also, Codex
+      found the WebAuthn 5-domain related-origins limit before merge; no gate checks for it.
 
 ## Security
 
 1. Secrets securely and consistently handled?
    1. **Value:** partially
    2. **Status:** YELLOW
-   3. **Justification:** The zone holds no secrets and DNSSEC's key-signing key is a KMS key, but
-      the two Vercel projects serving the RP and universal-link files are not in IaC, so their
-      deploy credentials sit outside KMS/SSM.
+   3. **Justification:** The zone holds no secrets, and the DNSSEC key-signing key is in KMS. But
+      the two Vercel projects that serve the RP and universal-link files are not in IaC. Their
+      deploy credentials are outside KMS/SSM.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** any Obsidion prod-account admin (Michael, Porco, Théo, Randy) for the zone; Vercel
       and registrar access not inventoried
    2. **Status:** RED
-   3. **Justification:** Unknown for the registrar and Vercel — the two paths that do not go through
-      AWS IAM, and the two that can take over every hostname.
+   3. **Justification:** Registrar and Vercel access is unknown. These two paths do not go through
+      AWS IAM, and each one can take control of every hostname.
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** No domain-scoped review has happened, which is not the same as clean — the
+   3. **Justification:** No domain-scoped review has happened. That is not the same as clean: the
       AASA and related-origins files are an unaudited authorization surface.
 
 ## Observability
@@ -110,8 +110,8 @@ See [user-journeys.md](user-journeys.md).
 1. Does every critical user journey through this component/group have an SLO-backed alert?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** Nothing checks that either AASA still serves 200 with
-      `Content-Type: application/json`, that the related-origins list is unmodified, or that the
+   3. **Justification:** No check confirms that each AASA serves 200 with
+      `Content-Type: application/json`, that the related-origins list is unchanged, or that the
       aliases resolve.
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
@@ -120,8 +120,8 @@ See [user-journeys.md](user-journeys.md).
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** A broken AASA presents as "passkeys stopped working" or "links open the web
-      page", reported by users, and Apple's cache puts up to 24h between cause and symptom.
+   3. **Justification:** A broken AASA appears as "passkeys stopped working" or "links open the web
+      page", and users report it. Apple's cache puts up to 24h between cause and symptom.
 
 ## Scalability
 
@@ -129,15 +129,15 @@ See [user-journeys.md](user-journeys.md).
 expected peak.
 
 1. Safety factor (headroom) measured
-   1. **Value:** doesn't apply
+   1. **Value:** does not apply
    2. **Status:** GREEN
-   3. **Justification:** Route 53, CloudFront and Vercel static hosting absorb any realistic load.
+   3. **Justification:** Route 53, CloudFront, and Vercel static hosting absorb any realistic load.
 2. Presumed bottleneck is named and monitored
-   1. **Value:** doesn't apply
+   1. **Value:** does not apply
    2. **Status:** GREEN
-   3. **Justification:** No origin compute sits behind the `.well-known` files.
+   3. **Justification:** No origin compute is behind the `.well-known` files.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
-   1. **Value:** doesn't apply
+   1. **Value:** does not apply
    2. **Status:** GREEN
    3. **Justification:** The CDNs scale themselves.
 
@@ -145,45 +145,45 @@ expected peak.
 
 **Acronyms:**
 
-- RTO (recovery time objective): how long until the thing works again
+- RTO (recovery time objective): how long until the component works again
 - RPO (recovery point objective): how much data you can lose
-- SPOF (single point of failure): anything without redundancy whose loss takes the component down
+- SPOF (single point of failure): anything without redundancy whose loss stops the component
 
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
    1. **Value:** full outage (zone) / passkey ceremonies fail closed (AASA)
    2. **Status:** RED
-   3. **Justification:** Losing the zone takes down every service hostname, passkey ceremony and
-      universal link at once; losing only the AASA degrades links to the web fallback but hard-fails
-      passkey ceremonies, and iOS caching makes both slow to heal.
+   3. **Justification:** If the zone is lost, every service hostname, passkey ceremony, and
+      universal link stops at the same time. If only the AASA is lost, links fall back to the web
+      page and passkey ceremonies fail. Apple's cache makes both repairs slow.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
-   3. **Justification:** Records and `.well-known` files are in git so re-apply is minutes; the AASA
-      propagation window and the untested registrar-recovery path are the real RTO.
+   3. **Justification:** Records and `.well-known` files are in git, so a re-apply takes minutes.
+      The real RTO is the AASA propagation window and the untested registrar-recovery path.
    4. **Objectives**
       - **Recovery time objective**: minutes for records, up to 24h for AASA propagation
       - **Recovery point objective**: all recoverable from git
 3. SPOF count
    1. **Value:** 3
    2. **Status:** RED
-   3. **Justification:** The single hosted zone; the single Vercel project serving the RP's
-      `.well-known` files; and `rpId = auth.zk.money` itself, baked into every issued credential and
-      unchangeable without re-enrolling every user.
+   3. **Justification:** The single hosted zone; the single Vercel project that serves the RP's
+      `.well-known` files; and `rpId = auth.zk.money` itself, which is in every issued credential
+      and cannot change without re-enrolling every user.
 
 ## Dependencies
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. AWS Route 53 + ACM + CloudFront + KMS (DNSSEC KSK) - external - when it fails: no resolution and
-   no certs; every service hostname goes dark
-2. Vercel - external - when it fails: the AASA and related-origins files stop serving, breaking
-   passkey ceremonies and universal links while the app itself keeps running
+1. AWS Route 53 + ACM + CloudFront + KMS (DNSSEC KSK) - external - when it fails: no DNS resolution
+   and no certificates; every service hostname stops
+2. Vercel - external - when it fails: the AASA and related-origins files stop serving; passkey
+   ceremonies and universal links break while the app itself keeps running
 3. Apple AASA CDN - external - when stale: an AASA fix takes up to ~24h to take effect
-4. Domain registrar - external - when compromised: full control of every hostname, cert issuance
-   included
+4. Domain registrar - external - when compromised: the attacker controls every hostname and can
+   issue certificates
 5. ENS + the `_ens` anchor - external - when wrong: ENS ownership of `zk.money` resolves to the
-   wrong claimant (the anchor currently names the staging deployer on Sepolia and must be repointed
-   at the mainnet Safe before the mainnet claim)
+   wrong claimant. The anchor currently names the staging deployer on Sepolia; point it at the
+   mainnet Safe before the mainnet claim
 6. Deployments - internal - when it fails: no reviewed path to change a record; changes fall back to
    manual applies
 
