@@ -486,6 +486,69 @@ export class FPCManager {
   }
 
   /**
+   * Deploy ClaimFPC and top it up with fee juice. Unlike the token-accepting FPCs it never earns
+   * anything back, so its balance is pure subsidy — size `feeJuiceAmount` to the campaign.
+   */
+  async deployAndFundClaimFPC(
+    config: unknown,
+    options: {
+      network: Network
+      existingSponsoredPaymentMethod?: FeePaymentMethod
+      feeJuiceAmount?: bigint
+      minBalanceThreshold?: bigint
+      bridgeTimeoutSeconds?: number
+    },
+  ): Promise<RegisteredFPC> {
+    const {
+      network,
+      existingSponsoredPaymentMethod,
+      feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
+      minBalanceThreshold = MIN_BALANCE_THRESHOLD,
+      bridgeTimeoutSeconds = 120,
+    } = options
+
+    const isSandbox = network === Network.SANDBOX
+    const adminAddress = this.adminAccount.getAddress()
+
+    logger.info("Deploying ClaimFPC with funding...")
+
+    const deployOptions: SendInteractionOptions = { from: adminAddress }
+    if (existingSponsoredPaymentMethod) {
+      deployOptions.fee = { paymentMethod: existingSponsoredPaymentMethod }
+    }
+
+    const fpc = await this.fpcService.deployClaimFPC(adminAddress, config, deployOptions)
+    logger.info(`ClaimFPC deployed at: ${fpc.address.toString()}`)
+
+    const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
+    if (currentBalance >= minBalanceThreshold) {
+      logger.info(`ClaimFPC already has sufficient balance (${currentBalance})`)
+    } else {
+      logger.info(`Bridging ${feeJuiceAmount} fee juice to ClaimFPC...`)
+      const bridgeResult = await this.bridgingService.bridge(
+        feeJuiceAmount,
+        fpc.address,
+        isSandbox,
+        bridgeTimeoutSeconds,
+        isSandbox ? this.adminAccount : undefined,
+      )
+
+      await this.bridgingService.claim(
+        bridgeResult,
+        fpc.address,
+        adminAddress,
+        false,
+        existingSponsoredPaymentMethod,
+      )
+    }
+
+    logger.info(
+      `ClaimFPC balance: ${await this.bridgingService.getL2Balance(fpc.address, adminAddress)}`,
+    )
+    return fpc
+  }
+
+  /**
    * Get the deployed Sponsored FPC address
    */
   getSponsoredFPCAddress(): AztecAddress {

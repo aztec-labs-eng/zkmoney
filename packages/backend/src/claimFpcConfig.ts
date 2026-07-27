@@ -1,0 +1,193 @@
+/**
+ * ClaimFPC's constructor config — the only genuinely ClaimFPC-specific part of its deploy.
+ * Everything else (idempotency, fee-juice funding, registry recording) rides the shared
+ * `deployIfNeeded` / `FPCManager` machinery.
+ *
+ * The config is deploy-time IMMUTABLE, so every input has to match the target chain exactly:
+ * the Registry's EIP-712 domain separator (chain-scoped), the OxideAccountFactory + its clone
+ * implementation, the domain owner whose NameClaim signatures the FPC will accept, and the
+ * whitelist of calls it agrees to sponsor. A whitelisted class/selector change means a redeploy.
+ */
+import { readFileSync } from "fs"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
+import { privateKeyToAccount } from "viem/accounts"
+import { KIND_BY_ADDRESS, KIND_BY_CLASS, bytes32ToFieldPair, makeClaimFpcConfig } from "@obsidion/sdk"
+import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
+import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+
+/** Per-call fee ceiling on every whitelist entry. */
+const MAX_FEE = 10n ** 21n
+/** Sponsored txs granted per NameClaim, and the per-user daily cap. */
+const DEFAULT_USES = 10
+const MAX_DAILY_TX = 20
+
+const FACTORY_IMPLEMENTATION_ABI = [
+  {
+    name: "implementation",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "address" }],
+  },
+] as const
+
+export interface ClaimFpcConfigInputs {
+  /** L1 read client for the target chain. */
+  l1: PublicClient
+  /** oxide Registry (EIP-712 verifying contract). */
+  registry: Hex
+  /** OxideAccountFactory — CREATE2 deployer for user accounts. */
+  factory: Hex
+  /** L1 chain id; part of the EIP-712 domain, so a wrong value silently rejects every claim. */
+  chainId: number
+  /** Uncompressed secp256k1 domain-owner key (0x04 || x || y). */
+  domainOwnerPubKey: Hex
+  /** The L2 oxide token this FPC sponsors transfers on. */
+  token: AztecAddress
+  artifacts: {
+    token: ContractArtifact
+    paylinkDirect: ContractArtifact
+    account: ContractArtifact
+  }
+}
+
+async function selectorField(artifact: ContractArtifact, name: string): Promise<Fr> {
+  const abi = artifact.functions.find((f) => f.name === name)
+  if (!abi) throw new Error(`artifact "${artifact.name}" has no function "${name}"`)
+  return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
+}
+
+/**
+ * The sponsorable call set: asserted-token spends the wallet needs to move value, the direct
+ * paylink create/claim pair, and the alpha account's setup + intent-authorization entrypoints.
+ * Withdrawals are absent — blocked on oxide's exit-path authwit check.
+ */
+export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
+  const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts } = inputs
+
+  const implementation = (await l1.readContract({
+    address: factory,
+    abi: FACTORY_IMPLEMENTATION_ABI,
+    functionName: "implementation",
+  })) as Hex
+
+  const separator = toBytes(
+    domainSeparator({
+      domain: { name: "Oxide Registry", version: "1", chainId, verifyingContract: registry },
+    }),
+  )
+  const ownerPub = toBytes(domainOwnerPubKey)
+  if (ownerPub.length !== 65 || ownerPub[0] !== 0x04) {
+    throw new Error(
+      `domain owner public key must be 65 bytes uncompressed (0x04 || x || y), got ${ownerPub.length}`,
+    )
+  }
+  const [xHi, xLo] = bytes32ToFieldPair(ownerPub.slice(1, 33))
+  const [yHi, yLo] = bytes32ToFieldPair(ownerPub.slice(33, 65))
+  const [sepHi, sepLo] = bytes32ToFieldPair(separator)
+
+  const accountClassId = (await getContractClassFromArtifact(artifacts.account)).id
+  const paylinkClassId = (await getContractClassFromArtifact(artifacts.paylinkDirect)).id
+  const tokenField = token.toField()
+
+  return makeClaimFpcConfig({
+    domain_owner_pub_key_x_hi: xHi,
+    domain_owner_pub_key_x_lo: xLo,
+    domain_owner_pub_key_y_hi: yHi,
+    domain_owner_pub_key_y_lo: yLo,
+    registry_domain_separator_hi: sepHi,
+    registry_domain_separator_lo: sepLo,
+    factory_address: new Fr(BigInt(factory)),
+    implementation_address: new Fr(BigInt(implementation)),
+    default_uses: DEFAULT_USES,
+    max_daily_tx: MAX_DAILY_TX,
+    entries: [
+      { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(artifacts.token, "transfer_private_to_private"), max_fee: MAX_FEE },
+      { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(artifacts.token, "publish_da"), max_fee: MAX_FEE },
+      { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(artifacts.token, "reset_randomness_index"), max_fee: MAX_FEE },
+      { kind: KIND_BY_CLASS, target: paylinkClassId, selector: await selectorField(artifacts.paylinkDirect, "deposit"), max_fee: MAX_FEE },
+      { kind: KIND_BY_CLASS, target: paylinkClassId, selector: await selectorField(artifacts.paylinkDirect, "claim"), max_fee: MAX_FEE },
+      { kind: KIND_BY_CLASS, target: accountClassId, selector: await selectorField(artifacts.account, "entrypoint_setup_intents_only"), max_fee: MAX_FEE },
+      { kind: KIND_BY_CLASS, target: accountClassId, selector: await selectorField(artifacts.account, "authorize_intents"), max_fee: MAX_FEE },
+    ],
+  })
+}
+
+/**
+ * The oxide tuple for a deploy target. `deployContracts` runs ContractService with the oxide
+ * overlay deliberately disabled (the local registry file is its source of truth), so the manifest
+ * is loaded here rather than through `getOxideClient()`. Sandbox reads the file
+ * `deploySandboxOxide.ts` just wrote; other networks fetch the shipped profile.
+ */
+export async function loadOxideTupleForDeploy(
+  network: Network,
+  sandboxManifestPath: string,
+): Promise<OxideEnvTuple> {
+  const override = process.env.OXIDE_MANIFEST_URL
+  if (network === Network.SANDBOX && !override) {
+    const manifest = JSON.parse(readFileSync(sandboxManifestPath, "utf8"))
+    const version = process.env.OXIDE_SANDBOX_VERSION || "v4"
+    return extractOxideEnvTuple(manifest, version).tuple
+  }
+
+  const profile = OXIDE_ENV_PROFILES[network]
+  const manifestUrl = override ?? profile?.manifestUrl
+  const version = process.env.OXIDE_VERSION ?? profile?.version
+  if (!manifestUrl || !version) {
+    throw new Error(
+      `no oxide manifest profile for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_VERSION`,
+    )
+  }
+  const response = await fetch(manifestUrl)
+  if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
+  return extractOxideEnvTuple(await response.json(), version).tuple
+}
+
+/**
+ * The domain owner's PUBLIC key, in precedence order: an explicit pin, a locally-held private key
+ * (sandbox, where the deploy script also owns the signer), then the running account-service. A
+ * public key is not a secret — it is recoverable from any signature the owner has produced.
+ */
+export async function resolveDomainOwnerPubKey(opts: {
+  accountServiceUrl?: string
+  /** Sandbox: the generated env file `deploySandboxOxide.ts` writes. */
+  envFile?: string
+}): Promise<Hex> {
+  const pinned = process.env.CLAIM_FPC_DOMAIN_OWNER_PUBKEY
+  if (pinned) return pinned as Hex
+
+  const privateKey =
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY ??
+    (opts.envFile ? readEnvValue(opts.envFile, "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY") : undefined)
+  if (privateKey) return privateKeyToAccount(privateKey as Hex).publicKey
+
+  if (opts.accountServiceUrl) {
+    const response = await fetch(`${opts.accountServiceUrl}/domain/info`)
+    if (!response.ok) {
+      throw new Error(`account-service /domain/info HTTP ${response.status}`)
+    }
+    const info = (await response.json()) as { domainOwnerPubKey?: string }
+    if (info.domainOwnerPubKey) return info.domainOwnerPubKey as Hex
+  }
+
+  throw new Error(
+    "cannot resolve the domain owner public key — set CLAIM_FPC_DOMAIN_OWNER_PUBKEY, or point " +
+      "ACCOUNT_SERVICE_URL at an account-service whose /domain/info exposes it",
+  )
+}
+
+function readEnvValue(file: string, key: string): string | undefined {
+  try {
+    const line = readFileSync(file, "utf8")
+      .split("\n")
+      .find((l) => l.startsWith(`${key}=`))
+    return line?.slice(key.length + 1).trim().replace(/^"|"$/g, "")
+  } catch {
+    return undefined
+  }
+}

@@ -1,7 +1,7 @@
 /**
  * Web glue for the ClaimFPC-sponsored DIRECT paylink rail. The sponsored
  * create/claim/view orchestration now lives in the shared `PaylinkService`
- * (converged with mobile); this module only supplies the web/sandbox-specific
+ * (converged with mobile); this module only supplies the web-specific
  * inputs: the `PaylinkSponsorContext` (ClaimFPC address+artifact + per-chain-day
  * sponsor index), the localStorage-parked funding-deposit redemption, and the
  * amount/link formatting. Screens build `PaylinkService` from the shared
@@ -26,6 +26,7 @@ import {
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import claimFpcJson from "../../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json"
+import { resolveClaimFpcAddress } from "../../platform/contracts/claimFpc"
 import type { WebWalletConfig } from "../../config/env"
 import type { CreateStage, PaymentLink } from "./types"
 
@@ -71,18 +72,10 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
   )
 }
 
-/** ClaimFPC address (local registry) + artifact + the per-chain-day sponsor index. */
+/** ClaimFPC address + artifact + the per-chain-day sponsor index. */
 async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponsorContext> {
-  const { version } = await fetch(`${deps.config.registryUrl}/addresses/latest.json`).then((r) =>
-    r.json(),
-  )
-  const file = await fetch(`${deps.config.registryUrl}/addresses/${version}.json`).then((r) =>
-    r.json(),
-  )
-  const addr = file?.[version]?.claimFpc?.address?.sandbox
-  if (!addr) throw new Error("claimFpc has no sandbox address — run sandbox:deploy-claim-fpc")
   return {
-    fpcAddress: AztecAddress.fromStringUnsafe(addr),
+    fpcAddress: await resolveClaimFpcAddress(deps.contractService),
     fpcArtifact: loadContractArtifact(claimFpcJson as unknown as NoirCompiledContract),
     // Per-chain-day sponsor index the FPC nullifies on (user, date, txIndex).
     resolveTxIndex: (date) => {

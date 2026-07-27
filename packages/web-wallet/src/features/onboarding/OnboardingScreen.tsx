@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { loadConfig } from "../../config/env"
@@ -37,6 +37,7 @@ export function OnboardingScreen() {
   const navigate = useNavigate()
   const { obsidionWallet } = useAztecContext()
   const { createAccount, setObsidionAccount } = useAccountContext()
+  const { contractService } = useContractServiceContext()
 
   const [step, setStep] = useState<Step>("landing")
   const [handle, setHandle] = useState(routeHandle ?? "")
@@ -94,12 +95,19 @@ export function OnboardingScreen() {
     })
 
   const finishOnboarding = async () => {
-    if (!obsidionWallet || !keysRef.current || !claimRef.current) {
+    if (!obsidionWallet || !contractService || !keysRef.current || !claimRef.current) {
       throw new Error("onboarding state lost — start again")
     }
     setStep("connect")
     await connectFpc(
-      { wallet: obsidionWallet, handle, keys: keysRef.current, claim: claimRef.current, config },
+      {
+        wallet: obsidionWallet,
+        handle,
+        keys: keysRef.current,
+        claim: claimRef.current,
+        config,
+        contractService,
+      },
       setFpcStage,
     )
     // The identity record is what lets the wallet routes through (App.tsx gate).

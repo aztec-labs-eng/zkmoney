@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAztecContext } from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
-import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import {
   AmountChipRow,
   Card,
@@ -31,17 +30,11 @@ const STAGE_LABEL: Record<DepositStage, string> = {
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
-const EXPECTED_L1_CHAIN: Record<string, number> = {
-  [Network.MAINNET]: L1_CHAIN_ID.MAINNET,
-  [Network.TESTNET]: L1_CHAIN_ID.SEPOLIA,
-  [Network.SANDBOX]: L1_CHAIN_ID.LOCAL,
-}
-
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e)
   if (/UserNotFound|User not found/i.test(msg)) {
-    return "This @tag isn't registered on the current sandbox — your saved login is likely from a previous one. Clear site data and claim again."
+    return "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again."
   }
   return msg
 }
@@ -64,10 +57,7 @@ export function ReceiveScreen() {
   const walletRef = useRef(obsidionWallet)
   walletRef.current = obsidionWallet
   const gateway = useMemo(() => createSipaDepositGateway(() => walletRef.current), [])
-  const l1 = useL1Wallet({
-    expectedChainId: EXPECTED_L1_CHAIN[config.network],
-    rpcUrl: config.l1RpcUrl,
-  })
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
 
   const [deposit, setDeposit] = useState<DepositAddress>()
   const [amount, setAmount] = useState("")

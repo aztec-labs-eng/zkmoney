@@ -14,6 +14,7 @@
  */
 
 import { readFileSync, writeFileSync, existsSync } from "fs"
+import { dirname, resolve as resolvePath } from "path"
 import { execFileSync } from "child_process"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
@@ -57,6 +58,11 @@ import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { OidcKeyRegistryServer } from "../email-registry/src/services/OidcKeyRegistryServer.js"
 import { FPCManager } from "../fees/src/FPCManager.js"
+import {
+  buildClaimFpcConfig,
+  loadOxideTupleForDeploy,
+  resolveDomainOwnerPubKey,
+} from "./claimFpcConfig.js"
 import {
   DeployOptions,
   DeployableContract,
@@ -2107,6 +2113,52 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       return { address: contract.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.oidcKeyRegistry),
+  )
+
+  // ClaimFPC — campaign sponsorship for App-Attest-less clients. Its policy is baked into an
+  // immutable constructor config, so the whitelisted classes/selectors and the accepted domain
+  // owner must match the target chain; `--force` redeploys when any of them change.
+  await deployIfNeeded(
+    DEFAULT_CONTRACTS.claimFpc,
+    async () => {
+      const registryDir = dirname(registryPath)
+      const tuple = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
+      if (!tuple.registry || !tuple.accountFactory || !tuple.l2Token) {
+        throw new Error(
+          "oxide manifest lacks registry / accountFactory / l2Token — ClaimFPC cannot bind its " +
+            "eligibility constants without them",
+        )
+      }
+
+      const [tokenArtifact, paylinkArtifact, accountArtifact] = await Promise.all([
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
+      ])
+
+      const config = await buildClaimFpcConfig({
+        l1: l1Client as never,
+        registry: tuple.registry as Hex,
+        factory: tuple.accountFactory as Hex,
+        chainId: l1ChainId,
+        domainOwnerPubKey: await resolveDomainOwnerPubKey({
+          accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
+          envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
+        }),
+        token: AztecAddress.fromString(tuple.l2Token),
+        artifacts: { token: tokenArtifact, paylinkDirect: paylinkArtifact, account: accountArtifact },
+      })
+
+      if (!fpcManager) {
+        fpcManager = new FPCManager(wallet, fpcDeployer, bridgeHandler, adminAccount, contractService)
+      }
+      const fpc = await fpcManager.deployAndFundClaimFPC(config, {
+        network,
+        existingSponsoredPaymentMethod: feePaymentMethod,
+      })
+      return { address: fpc.address }
+    },
+    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   )
 
   // Get email registry address if not deployed but needed for paylink

@@ -14,6 +14,7 @@ import ObsidionAccountAlphaSimulatedArtifactJson from "../artifacts/target/alpha
 import PaylinkDirectContractArtifactJson from "../artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json" with { type: "json" }
 import PaylinkEmailContractArtifactJson from "../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json" with { type: "json" }
 import PasswordFPCContractArtifactJson from "../artifacts/target/password_fpc/password_fpc-PasswordFPC.json" with { type: "json" }
+import ClaimFPCContractArtifactJson from "../artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json" with { type: "json" }
 import SIPABroadcasterContractArtifactJson from "../artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json" with { type: "json" }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
@@ -88,6 +89,9 @@ export const getHardcodedArtifact = async (
   }
   if (contract === DEFAULT_CONTRACTS.passwordFPC) {
     artifactJson = PasswordFPCContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.claimFpc) {
+    artifactJson = ClaimFPCContractArtifactJson
   }
   if (!artifactJson) {
     // Without this, loadContractArtifact(null) dies far away with an opaque
