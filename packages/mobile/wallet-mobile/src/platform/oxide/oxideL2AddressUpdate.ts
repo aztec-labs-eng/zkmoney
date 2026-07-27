@@ -18,7 +18,7 @@ import {
   encodeExecuteBatch,
   encodeUpdateUserL2Address,
 } from "@oxide/l1-contracts"
-import type { UserOpJson } from "../accountService/AccountServiceClient"
+import type { UserOpJson } from "@obsidion/front-core"
 import {
   packedToJson,
   type OxideAccountServiceRoutes,

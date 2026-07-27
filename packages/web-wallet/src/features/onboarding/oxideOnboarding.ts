@@ -7,8 +7,9 @@
  * ClaimFPC-sponsored account-setup subscribe, and the returning-user recovery
  * flows (reuse a passkey for a new tag; fresh-device enter via on-chain lookup).
  *
- * The X session is stubbed: an `IS_TEST_MODE` account-service accepts a
- * synthetic keyId, so `signInWithX` just adopts the handle.
+ * Onboarding's credential is an X session (`signInWithX`), the browser's stand-in for the App Attest
+ * a device would carry. Against an `IS_TEST_MODE` account-service the gate accepts anything, so
+ * sandbox and the e2e keep using a synthetic keyId and never open a popup.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -20,6 +21,9 @@ import { createPublicClient, http, keccak256, concatHex, toBytes, toHex, type He
 import {
   AccountServiceClient,
   AccountStorage,
+  createXSession,
+  startXSignIn,
+  XSessionCredential,
   composeWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
@@ -131,9 +135,66 @@ export async function collectOnboardingKeys(account: ObsidionAccount): Promise<O
   return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
 }
 
-/** Stub session until the backend X layer lands: the handle IS the claim input. */
-export function signInWithX(prefillHandle?: string): { handle: string } {
-  return { handle: (prefillHandle || `web${Date.now().toString(36)}`).toLowerCase() }
+/**
+ * The onboarding credential. Browsers have no App Attest, so a real deployment proves personhood
+ * with an X session instead; a test-mode account-service gates on nothing, so sandbox and the e2e
+ * keep the synthetic keyId. X supplies IDENTITY, never the tag — the tag stays the user's own input,
+ * checked on-chain.
+ */
+export interface XSession {
+  handle: string
+  /** Absent against a test-mode account-service, where the gate is a pass-through. */
+  credential?: XSessionCredential
+}
+
+/** Where X returns the user; must match `OXIDE_ACCOUNT_X_REDIRECT_URI` on the service exactly. */
+export const X_CALLBACK_PATH = "/auth/x/callback"
+
+/**
+ * Opens X's authorize page in a popup and waits for the callback route to relay the code back. The
+ * popup (rather than a full redirect) is what lets onboarding keep its in-memory keys — a redirect
+ * would reload the SPA and lose the passkey-derived material mid-flow.
+ */
+async function awaitXAuthorization(authorizeUrl: string, expectedState: string): Promise<string> {
+  const popup = window.open(authorizeUrl, "x-signin", "width=600,height=760")
+  if (!popup) throw new Error("the X sign-in popup was blocked — allow popups and try again")
+
+  return new Promise<string>((resolve, reject) => {
+    const settle = (fn: () => void) => {
+      window.removeEventListener("message", onMessage)
+      clearInterval(closedPoll)
+      fn()
+    }
+    const onMessage = (event: MessageEvent) => {
+      // Same-origin only: the callback route is ours, so anything else is not the popup.
+      if (event.origin !== window.location.origin) return
+      const data = event.data as { source?: string; code?: string; state?: string; error?: string }
+      if (data?.source !== "obsidion-x-callback") return
+      if (data.error) return settle(() => reject(new Error(`X sign-in failed: ${data.error}`)))
+      if (data.state !== expectedState) {
+        return settle(() => reject(new Error("X sign-in state mismatch — start over")))
+      }
+      if (!data.code) return settle(() => reject(new Error("X sign-in returned no code")))
+      settle(() => resolve(data.code!))
+    }
+    // A user who closes the popup gets an error, not a hang.
+    const closedPoll = setInterval(() => {
+      if (popup.closed) settle(() => reject(new Error("X sign-in was cancelled")))
+    }, 500)
+    window.addEventListener("message", onMessage)
+  })
+}
+
+export async function signInWithX(
+  prefillHandle: string | undefined,
+  config: WebWalletConfig,
+): Promise<XSession> {
+  const handle = (prefillHandle || `web${Date.now().toString(36)}`).toLowerCase()
+  if (config.accountServiceTestMode) return { handle }
+
+  const { authorizeUrl, state } = await startXSignIn(config.accountServiceUrl)
+  const code = await awaitXAuthorization(authorizeUrl, state)
+  return { handle, credential: await createXSession(config.accountServiceUrl, { code, state }) }
 }
 
 export async function getClaimStatus(handle: string, config: WebWalletConfig): Promise<ClaimStatus> {
@@ -179,6 +240,7 @@ export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
+  credential?: XSessionCredential,
 ): Promise<NameClaimResponse> {
   const tuple = await oxideTuple(config)
   const publicClient = l1Client(config)
@@ -195,8 +257,11 @@ export async function claimTag(
     l2Address: keys.account.getAddress().toString() as Hex,
     accountService: new AccountServiceClient(config.accountServiceUrl, {
       testMode: config.accountServiceTestMode,
+      sessionProvider: credential,
     }),
-    attest: { ensureRegisteredKey: async () => ensureKeyId() },
+    // The gate re-derives the subject from the credential and rejects a mismatch, so on the X path
+    // this MUST be the session's subject rather than a locally-minted id.
+    attest: { ensureRegisteredKey: async () => credential?.subject ?? ensureKeyId() },
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
   })

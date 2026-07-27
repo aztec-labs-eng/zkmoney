@@ -13,6 +13,7 @@ import { loadConfig } from "./config/env"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
@@ -108,6 +109,10 @@ export function App() {
       <PxeBootProvider>
         <BrowserRouter>
           <Routes>
+            {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
+                popup that only relays the code to its opener, so booting a PXE there would be a
+                multi-second stall for a window about to close. */}
+            <Route path="auth/x/callback" element={<XCallbackScreen />} />
             <Route element={<AppShell />}>
               {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
               <Route element={<AccountGate />}>

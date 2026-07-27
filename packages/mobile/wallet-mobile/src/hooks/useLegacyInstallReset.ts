@@ -13,6 +13,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import { getUser } from "@oxide/l1-contracts"
 import {
+  AccountServiceClient,
   composeWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
@@ -37,8 +38,10 @@ import { runOxideL2AddressUpdate } from "../platform/oxide/oxideL2AddressUpdate"
 import { makeOxideR1UserOpSigner } from "../platform/oxide/oxideR1UserOpSigner"
 import { PasskeyAPIMobile } from "../platform/passkey/PasskeyAPIMobile"
 import { AccountStorage } from "@obsidion/front-core"
-import { AccountServiceClient } from "../platform/accountService/AccountServiceClient"
-import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
+import {
+  AccountServiceAttestClient,
+  appAttestAssertionProvider,
+} from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 import { claimRandomTag } from "../onboarding/claimRandomTag"
 import {
@@ -177,6 +180,9 @@ export function useLegacyInstallReset(): void {
               if (!tuple.entryPoint) throw new Error("oxide manifest lacks entryPoint")
               const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL, {
                 testMode: ACCOUNT_SERVICE_TEST_MODE,
+                // sponsor + bundle are gated; without this the client refuses to construct
+                // outside test mode.
+                assertionProvider: appAttestAssertionProvider,
               })
               const attest = new AccountServiceAttestClient(
                 accountService,
