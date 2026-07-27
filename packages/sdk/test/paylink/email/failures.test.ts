@@ -310,7 +310,7 @@ describe("PaylinkEmail: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
+        registry_address: oidcKeyRegistryAddress,
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
