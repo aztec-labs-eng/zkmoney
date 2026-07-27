@@ -48,7 +48,7 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 | L2 Contracts         | Noir (Aztec)             | —                |
 | L1 Contracts         | Solidity (Foundry/Forge) | —                |
 | Testing              | Vitest                   | —                |
-| iOS minimum          | iOS 15.1                 | Xcode 15+        |
+| iOS minimum          | iOS 18.4                 | Xcode 16.3+      |
 | Rust (mobile native) | required for JSI modules | 1.89.0           |
 
 ## Commands
@@ -530,7 +530,7 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### iOS build notes
 
-- Platform: iOS 15.1+ (ARM64 device + simulator)
+- Platform: iOS 18.4+ (ARM64 device + simulator; floor set by WebAuthn-PRF reliability: PRF is absent below 18 and divergent on 18.0-18.3)
 - Android: not yet implemented
 - C++20 required (React Native New Architecture + Fabric)
 - CRS files (bn254.local, grumpkin.local) must be manually added to Xcode project

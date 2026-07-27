@@ -113,7 +113,7 @@ vi.mock("react-native", async () => {
     // The combined-mode tests bump Version to "26.4" to exercise the iOS 26.4 path.
     Platform: {
       OS: "ios",
-      Version: "18.0",
+      Version: "18.4",
       select: (options: Record<string, unknown>) => options.ios ?? options.default,
     },
   }

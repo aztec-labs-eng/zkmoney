@@ -35,7 +35,7 @@ rescue => e
   puts "⚠️  Warning: Could not setup op-sqlite package.json: #{e.message}"
 end
 
-platform :ios, '15.1'
+platform :ios, '18.4'
 prepare_react_native_project!
 
 # Expo modules
@@ -336,7 +336,7 @@ target 'walletmobile' do
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
-        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '18.4'
         # Exclude unavailable simulator arch (x86_64) since our XCFrameworks are arm64-only on sim
         config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'x86_64'
         
@@ -387,7 +387,7 @@ target 'walletmobile' do
     installer.generated_projects.each do |project|
       project.targets.each do |target|
         target.build_configurations.each do |config|
-          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '18.4'
           # Ensure simulator uses arm64-only (avoid x86_64)
           config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'x86_64'
         end
