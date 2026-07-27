@@ -335,7 +335,7 @@ export const SERVICE_PORTS = {
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
   paylinkDirect: "0x0979f5cd7c1c466ba37eac72183c9b01f9284d019a185faa4138ee0f672e3a3f",
-  paylinkEmail: "0x0cbee8843837c6a920c20548c34892c408c336b96ad5e94a65038f9b605f05c6",
+  paylinkEmail: "0x012941e88911e4934c0730ac0917e8c78208b93c6ee80b33a22a220081ca0234",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
@@ -348,11 +348,7 @@ export const EXPECTED_TOKEN_CLASS_ID =
 // .deposit binds it per paylink; the SDK reads it to supply the deposit
 // `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in
 // packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
-<<<<<<< HEAD
-export const ZKJWT_VKEY_HASH = "0x1a5f335c9c5a0a49693fe15f2c382795bfedb7ceb68597d09d10777dec2ccf48"
-=======
-export const ZKJWT_VKEY_HASH = "0x0827c41bc7006430ab30a131eb26b559d17c4a988c78ea21f1d6539b877def2c"
->>>>>>> next
+export const ZKJWT_VKEY_HASH = "0x154dc26037493f350c1518dce36ed3dc11ed47bc51ea31e56fdca34065188935"
 // ── END AUTO-GEN: zkjwt vkey hash ──
 
 /** UltraHonk vk field count for the zkJWT circuit (`bb write_vk` output). */
