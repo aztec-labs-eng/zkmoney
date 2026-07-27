@@ -151,6 +151,8 @@ export interface HomeQuickAction {
   title: string
   /** Icon name (canonical or SF Symbol alias). */
   icon: string
+  /** Grayed out and inert — for actions not yet available. */
+  disabled?: boolean
   onClick?: () => void
 }
 
@@ -167,11 +169,15 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
         <button
           key={a.title}
           type="button"
-          className="zkm-btn-reset zkm-pressable zkm-quick-action"
-          onClick={a.onClick}
+          disabled={a.disabled}
+          className={[
+            "zkm-btn-reset zkm-quick-action",
+            a.disabled ? "zkm-quick-action--disabled" : "zkm-pressable",
+          ].join(" ")}
+          onClick={a.disabled ? undefined : a.onClick}
         >
           <span className="zkm-quick-action__tile">
-            <Icon name={a.icon} size={26} color="#fff" />
+            <Icon name={a.icon} size={26} color={a.disabled ? "rgba(255,255,255,0.35)" : "#fff"} />
           </span>
           <span className="zkm-quick-action__caption">{a.title}</span>
         </button>

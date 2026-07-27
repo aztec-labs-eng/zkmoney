@@ -29,3 +29,14 @@ export const ThreeActions: Story = {
     ],
   },
 }
+
+export const WithDisabled: Story = {
+  args: {
+    actions: [
+      { title: "Send", icon: "send" },
+      { title: "Request", icon: "receive", disabled: true },
+      { title: "Add funds", icon: "arrow-down-circle", disabled: true },
+      { title: "Withdraw", icon: "arrow-up-circle", disabled: true },
+    ],
+  },
+}
