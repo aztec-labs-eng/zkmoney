@@ -32,7 +32,11 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/lib.sh"
 
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
-AZTEC_BIN_DIR="$HOME/.aztec/versions/4.3.0/bin"
+# The node, aztec-nargo and @aztec/builder all have to be the repo's pinned SDK version: bindings
+# codegen'd by one @aztec/builder against another's artifacts don't typecheck. Read the pin rather
+# than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
+AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$REPO_ROOT/packages/backend/package.json').dependencies['@aztec/aztec.js'].replace(/^v/, '')")}"
+AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
 
@@ -84,7 +88,11 @@ if aztec_up; then
   say "aztec node already on 8080"
 else
   say "starting aztec local network (30-60s)"
-  PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
+  # `aztec start --local-network` always spawns its own bare anvil (aztec.sh), and --l1-rpc-urls
+  # only redirects the node, not that spawn. Left on 8545 it races ours: on linux it just fails to
+  # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
+  # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way.
+  ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
   for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
   aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
 fi
@@ -114,8 +122,11 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ]; then
     PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract sipa_broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
+  # It's nobody's direct dependency (pnpm pulls it in under @aztec/pxe), so there's no hoisted copy
+  # to resolve — reach into the store.
   mkdir -p "$VENDOR_YP/node_modules/@aztec"
-  builder_dir=$(ls -d "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@4.3.0*/node_modules/@aztec/builder | head -1)
+  builder_dir=$(ls -d "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"*/node_modules/@aztec/builder 2>/dev/null | head -1)
+  [ -n "$builder_dir" ] || { echo "@aztec/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
   ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec/builder"
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
     > "$LOG_DIR/noir-contracts-codegen.log" 2>&1
@@ -139,7 +150,10 @@ if ! grep -q '^ADMIN_SECRET_KEY=' "$BACKEND_DIR/.env" 2>/dev/null; then
 fi
 
 REGISTRY_JSON="$BACKEND_DIR/address-registry/deployed-contracts.json"
-DEPLOY_VERSION="${DEPLOY_VERSION:-0.0.2}"
+# Deploy into the version slot clients actually read: address-registry serves CONTRACT_SERVICE_VERSION
+# from /addresses/latest.json and every ContractService stamps the same constant as its local version,
+# so a slot deployed under any other key is invisible to the wallet.
+DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 run_deploy() {
   (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
     USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
@@ -156,14 +170,14 @@ if ! run_deploy > "$LOG_DIR/obsidion-deploy.log" 2>&1; then
   # First cold run: sponsorFPC deploys with zero fee juice, then everything
   # paying through it fails "Insufficient fee payer balance". Fund + retry once.
   say "deploy incomplete — funding sponsorFPC and retrying"
-  (cd "$BACKEND_DIR" && pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1
+  (cd "$BACKEND_DIR" && OXIDE_SANDBOX_VERSION_OBSIDION="$DEPLOY_VERSION" pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1
   run_deploy > "$LOG_DIR/obsidion-deploy-retry.log" 2>&1 || {
     echo "obsidion deploy failed twice (see $LOG_DIR/obsidion-deploy-retry.log)"; exit 1; }
 elif [ "$(fpc_addr)" != "$fpc_before" ]; then
   # Fresh sponsorFPC starts at zero fee juice; fund it even when the deploy
   # itself sailed through on the canonical bootstrap payer.
   say "fresh sponsorFPC — funding fee juice"
-  (cd "$BACKEND_DIR" && pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1 || {
+  (cd "$BACKEND_DIR" && OXIDE_SANDBOX_VERSION_OBSIDION="$DEPLOY_VERSION" pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1 || {
     echo "sponsorFPC funding failed (see $LOG_DIR/fund-fpc.log)"; exit 1; }
 fi
 node -e "

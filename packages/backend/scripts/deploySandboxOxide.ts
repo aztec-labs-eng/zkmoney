@@ -89,8 +89,11 @@ const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
 const DEFAULT_RESOLVER_PRIVATE_KEY =
   "0xf623912686577ff1637a96581f2954966a96a8b4bc5710bb4ff52ff70af524b7"
 const ZERO_L1 = "0x0000000000000000000000000000000000000000"
-// Portal caps in raw token units at the wallet's 6-decimal USDC scale: 1 token/s, 500k global.
-const ONE_TOKEN = 10n ** 6n
+// Portal caps in RAW token units, so they have to use the decimals of the token they gate —
+// TestERC20, which is 18-dp (the L2 AssertedToken mirrors it below). At a 6-dp scale the global cap
+// came to 5e11 raw units, a fraction of a single token, and every realistic deposit reverted
+// `Caps__GlobalLimitSurpassed`. 1 token/s, 500k global.
+const ONE_TOKEN = 10n ** 18n
 const CAPS_RATE = ONE_TOKEN
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_TOKEN
 
@@ -243,9 +246,17 @@ async function resolverL2Address(): Promise<Hex> {
 export async function ensureResolverL2AccountDeployed(aztecNodeUrl: string): Promise<void> {
   const secret = env("OXIDE_RESOLVER_L2_ACCOUNT_SECRET", DEFAULT_RESOLVER_L2_ACCOUNT_SECRET)
   const salt = env("OXIDE_RESOLVER_L2_ACCOUNT_SALT", DEFAULT_RESOLVER_L2_ACCOUNT_SALT)
+  const accountSecret = Fr.fromString(secret)
   const expected = await resolverL2Address()
   const { node, wallet, paymentMethod } = await createAztecDeploymentWallet(aztecNodeUrl)
-  const manager = await wallet.createSchnorrAccount(Fr.fromString(secret), Fr.fromString(salt))
+  // The signing key has to be oxide's domain-separated derivation, matching resolver-service's
+  // broadcaster. The wallet's own default derivation yields a different address, and the account
+  // deployed under it is one the broadcaster never signs from.
+  const manager = await wallet.createSchnorrAccount(
+    accountSecret,
+    Fr.fromString(salt),
+    deriveSchnorrSigningKey(accountSecret),
+  )
   const address = (await manager.getCompleteAddress()).address
   if (address.toString().toLowerCase() !== expected.toLowerCase()) {
     throw new Error(

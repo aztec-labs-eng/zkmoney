@@ -37,6 +37,7 @@
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
+    "@aztec/sqlite3mc-wasm": "v5.0.1",
     "@playwright/test": "^1.61.1",
     "@types/node": "^18.7.23",
     "@types/react": "^19.1.0",
