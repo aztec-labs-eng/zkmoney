@@ -73,9 +73,11 @@ delegated to module contracts and cost ~107k extra gates per tx).
 | `entrypoint_with_intent`       | Tx that also authorizes an authwit.                                      |
 | `entrypoint_setup`             | First tx of an account: initializes + enables first key + validates sig. |
 | `entrypoint_setup_with_intent` | Setup + authwit in one call.                                             |
+| `entrypoint_setup_intents_only(intent_hashes, pub_key_x, pub_key_y)` | Sponsored-onboarding constructor: initializes the account, enables the key, and authorizes an intent batch — and executes NOTHING. Dispatched by a sponsoring FPC as a `ByClass`-whitelisted call (§2.2.3); the no-payload shape is what makes it whitelistable — a sponsor cannot be made to pay for caller-chosen calls through it. Signature: the intents-only hash, as in `authorize_intents`. |
 | `entrypoint_cancel`            | Cancel an in-flight mempool tx by burning its `tx_nonce`.                |
 | `enable_key(x, y)`             | Add a new pubkey post-initialization; self-call only.                    |
 | `recover_account(...)`         | Re-enable a fresh pubkey by proving knowledge of the master secret key.  |
+| `authorize_intents(intent_hashes)` | Authorize an intent batch when the account is NOT the tx entrypoint (FPC-sponsored mode, §2.2.3): verifies one signature over `poseidon2_with_separator(intent_hashes, DOM_SEP__SIGNATURE_PAYLOAD)` (length-domain-separated from the 5-element combined form) and writes the same `intents_hashes` batch note as `entrypoint_with_intent`, so `verify_private_authwit` works unchanged. Deliberately not msg_sender-gated (the caller is the sponsoring FPC; authorization is the signature) and deliberately NOT initialization-checked: pre-init there are no enabled keys, so `validate_normal` is the gate. Under an FPC entrypoint this is dispatched as a `ByClass`-whitelisted batch call, built client-side (§2.2.3). |
 
 **Storage:**
 
