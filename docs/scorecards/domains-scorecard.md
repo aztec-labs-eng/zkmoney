@@ -4,7 +4,7 @@ title: Domains scorecard
 
 # Domains - Scorecard
 
-[← All scorecards](README.md#component-groupings)
+[← All scorecards](README.md#component-groupings) · [Glossary](glossary.md)
 
 ## Overview
 
@@ -19,12 +19,13 @@ title: Domains scorecard
 The `zk.money` Route 53 hosted zone and everything served under its hostnames. The zone is in the
 isolated prod AWS account, and `iac/dns` manages it. In scope: the delegated `dev` / `staging`
 subzones; the two Vercel static origins that serve Apple's and WebAuthn's discovery files
-(`auth.zk.money`, the passkey Relying Party, and `paylink.zk.money` + `paylink.test.zk.money`, the
-universal-link landing pages); the CloudFront service hostnames (`account.zk.money`,
-`addresses.zk.money`, and the deferred `fees.zk.money` / `email-registry.zk.money`); the apex and
-`www` CloudFront aliases; the wildcard ACM certificates (us-east-1 for CloudFront, eu-west-2 for the
-ALB); and the zone's SPF / DMARC / `_ens` TXT records. Out of scope: the services behind those
-hostnames (they have their own cards) and the ENS registry contract.
+(`auth.zk.money`, the passkey Relying Party, which is the domain every passkey is bound to, and
+`paylink.zk.money` + `paylink.test.zk.money`, the universal-link landing pages that open the app
+instead of the browser); the CloudFront service hostnames (`account.zk.money`, `addresses.zk.money`,
+and the deferred `fees.zk.money` / `email-registry.zk.money`); the apex and `www` CloudFront
+aliases; the wildcard ACM certificates (us-east-1 for CloudFront, eu-west-2 for the ALB); and the
+zone's SPF / DMARC / `_ens` TXT records. Out of scope: the services behind those hostnames (they
+have their own cards) and the ENS registry contract.
 
 ## Interfaces
 
@@ -43,8 +44,8 @@ Anything a user or developer can interact with, directly or indirectly.
    - `rpId = auth.zk.money`, which is part of every issued passkey credential
    - iOS universal-link interception (the app opens instead of the browser) and the
      `{name}.zk.money/connect` contact handshake link
-   - ENS ownership of `zk.money`, asserted through the `_ens` DNSSEC import anchor
-   - Email deliverability for the domain (SPF, DMARC)
+   - ENS ownership of `zk.money`, claimed by proving the `_ens` TXT record through DNSSEC
+   - Email deliverability for the domain (the SPF and DMARC records)
 
 ## Relevant User Journeys
 
@@ -60,10 +61,11 @@ See [user-journeys.md](user-journeys.md).
 ## Tier
 
 1. **Tier:** 0
-2. **Justification:** Paylink and request payloads travel in the URL fragment, and
-   `paylink.zk.money` serves the browser fallback. If that origin is compromised, injected
-   JavaScript can read `location.hash` and claim the escrow. Also, the two `.well-known` files on
-   `auth.zk.money` control which app IDs and origins can assert the passkeys that authorize spends.
+2. **Justification:** Paylink and request payloads travel in the URL fragment, the part after `#`
+   that a browser never sends to a server. `paylink.zk.money` serves the browser fallback page. If
+   that origin is compromised, injected JavaScript can read the fragment and claim the escrow. Also,
+   the two `.well-known` files on `auth.zk.money` control which app IDs and origins can assert the
+   passkeys that authorize spends.
 
 ## CI/CD
 
@@ -82,17 +84,17 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** occasional — 1 known defect live
    2. **Status:** YELLOW
    3. **Justification:** The `_dmarc` record contains a doubled `mailto:mailto:`, copied unchanged
-      from the old zone. DMARC aggregate and forensic reports therefore do not deliver. Also, Codex
-      found the WebAuthn 5-domain related-origins limit before merge; no gate checks for it.
+      from the old zone, so DMARC reports on rejected mail do not deliver. Also, WebAuthn allows at
+      most five related origins per RP; Codex found that limit before merge, and no gate checks it.
 
 ## Security
 
 1. Secrets securely and consistently handled?
    1. **Value:** partially
    2. **Status:** YELLOW
-   3. **Justification:** The zone holds no secrets, and the DNSSEC key-signing key is in KMS. But
-      the two Vercel projects that serve the RP and universal-link files are not in IaC. Their
-      deploy credentials are outside KMS/SSM.
+   3. **Justification:** The zone holds no secrets, and the DNSSEC key-signing key — the top key
+      that signs DNS answers — is in AWS KMS. But the two Vercel projects that serve the passkey and
+      universal-link files are not in Terraform. Their deploy credentials are outside KMS and SSM.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** any Obsidion prod-account admin (Michael, Porco, Théo, Randy) for the zone; Vercel
       and registrar access not inventoried
@@ -174,8 +176,8 @@ expected peak.
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. AWS Route 53 + ACM + CloudFront + KMS (DNSSEC KSK) - external - when it fails: no DNS resolution
-   and no certificates; every service hostname stops
+1. AWS Route 53 + ACM + CloudFront + KMS (the DNSSEC key-signing key) - external - when it fails: no
+   DNS resolution and no TLS certificates; every service hostname stops
 2. Vercel - external - when it fails: the AASA and related-origins files stop serving; passkey
    ceremonies and universal links break while the app itself keeps running
 3. Apple AASA CDN - external - when stale: an AASA fix takes up to ~24h to take effect

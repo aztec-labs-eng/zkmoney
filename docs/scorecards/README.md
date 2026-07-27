@@ -7,6 +7,9 @@ title: Scorecards
 One `<component>-scorecard.md` per component group, built from
 [`scorecard-template.md`](scorecard-template.md).
 
+[`glossary.md`](glossary.md) defines every term the cards use that goes beyond basic Ethereum and
+Aztec knowledge. A card that uses an unexplained term is defective; add the term to the glossary.
+
 ## Motivation
 
 Maintain a complete view of the state of the whole system. Use it to see the weakest link and the
@@ -65,31 +68,32 @@ Four themes cut across every card:
    fix covers all seven cards.
 
 2. **Nothing has been drilled.** No component has a tested rollback, restore, or failover. Most of
-   the mechanisms exist: immutable ECR tags, ECS deployment circuit breakers, versioned tfstate,
-   7-day RDS backups, and S3 object versioning. Because the mechanisms exist, these checks are cheap
-   to turn green and expensive to leave red.
+   the mechanisms exist: immutable container image tags, automatic revert of a failed deploy,
+   versioned Terraform state, 7-day database backups, and S3 object versioning. Because the
+   mechanisms exist, these checks are cheap to turn green and expensive to leave red.
 
 3. **Prod does not exist yet.** `iac/envs/prod` is written but not applied. The initial mainnet
    launch contains account-service only: `fees` and `email-registry` (with its JWK cron) are
    deferred and commented out of the workflow and the prod root. Several cards therefore score CI/CD
    against a pipeline that has run zero times.
 
-4. **The deferrals cause user-visible gaps.** Without the JWK cron there is no Apple/Google JWKS
-   rotation, and stale keys make email paylinks unclaimable over time (DESIGN.md §2.6). Without
-   `sponsorFPC` on mainnet, `recoverSigningKey` is disabled, because its recovery transaction pays
-   through that contract. Neither is a bug. Both are decisions whose downstream cost is easier to
-   see on a card than in a runbook.
+4. **The deferrals cause user-visible gaps.** Without the key-publishing cron, nothing republishes
+   Apple's and Google's login-token signing keys on-chain. The stored set goes stale, and email
+   paylinks stop being claimable (DESIGN.md §2.6). Without `sponsorFPC` on mainnet,
+   `recoverSigningKey` is disabled, because its recovery transaction pays its fee through that
+   contract. Neither is a bug. Both are decisions whose downstream cost is easier to see on a card
+   than in a runbook.
 
 Three claims from the calls do not match the code. The cards record the code:
 
 - The web wallet opens its PXE data store **without** an encryption key. `AztecSQLiteOPFSStore.open`
-  accepts an optional 32-byte key for its ChaCha20 page cipher, and `createPxeStore` omits it. Notes
-  and viewing keys are therefore plaintext in OPFS. The calls' description ("always encrypted at
-  rest, weak key management") applies to the `WebCryptoProvider` record store, which *is*
-  AES-256-GCM under an MSK-derived key. The two stores have two different protections. See
-  [web-wallet Security](web-wallet-scorecard.md#security).
-- DNSSEC **is** enabled on the apex `zk.money` zone (KMS KSK + `aws_route53_hosted_zone_dnssec` in
-  `iac/dns/main.tf`), not only on the staging subzone.
+  accepts an optional 32-byte key for its page cipher, and `createPxeStore` omits it. Notes and
+  viewing keys are therefore plaintext in the browser's private file area. The calls' description
+  ("always encrypted at rest, weak key management") applies to the `WebCryptoProvider` record store,
+  which *is* encrypted under a key derived from the wallet's master secret key. The two stores have
+  two different protections. See [web-wallet Security](web-wallet-scorecard.md#security).
+- DNSSEC **is** enabled on the apex `zk.money` zone (a key-signing key in AWS KMS plus
+  `aws_route53_hosted_zone_dnssec` in `iac/dns/main.tf`), not only on the staging subzone.
 - The calls describe Sentry as "in place but extremely bare-bones". No Sentry, and no other crash or
   error reporting, exists anywhere in the repo or on the web-wallet branch stack. We receive no
   failure data from users, and the calls' claim needs a source.

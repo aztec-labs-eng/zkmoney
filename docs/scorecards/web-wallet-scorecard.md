@@ -4,7 +4,7 @@ title: Web wallet scorecard
 
 # Web wallet - Scorecard
 
-[← All scorecards](README.md#component-groupings)
+[← All scorecards](README.md#component-groupings) · [Glossary](glossary.md)
 
 ## Overview
 
@@ -17,12 +17,13 @@ title: Web wallet scorecard
 ## Component Description
 
 The browser wallet: `packages/web-wallet`, a Vite/React app that runs a full PXE in the tab. It
-contains onboarding (an X-session gate, a passkey with a PRF-derived master secret key, email), a
-SQLite-over-OPFS PXE data store, an AES-256-GCM record store keyed from the MSK
-(`WebCryptoProvider`), `WebStorageAdapter` and `BrowserContractServiceStorage` persistence, paylink
-create and claim, SIPA deposits through oxide's CCIP gateway, and ClaimFPC-sponsored fees. It lives
-on the stacked `gj/pr7`–`gj/pr11` branches. It is **not merged to `next`**, has no CI job, and has
-no deploy target. Out of scope: the shared logic it uses from `@obsidion/front-core` and
+contains onboarding (an X-session gate, email, and a passkey that derives the wallet's master secret
+key through the WebAuthn PRF extension); a PXE data store held as SQLite in the browser's Origin
+Private File System (OPFS); a separate AES-256-GCM record store keyed from that master secret key
+(`WebCryptoProvider`); `WebStorageAdapter` and `BrowserContractServiceStorage` persistence; paylink
+create and claim; SIPA deposits through oxide's CCIP-Read gateway; and ClaimFPC-sponsored fees. It
+lives on the stacked `gj/pr7`–`gj/pr11` branches. It is **not merged to `next`**, has no CI job, and
+has no deploy target. Out of scope: the shared logic it uses from `@obsidion/front-core` and
 `@obsidion/sdk`, and the DNS of its future origin — see the
 [domains scorecard](domains-scorecard.md).
 
@@ -38,8 +39,8 @@ Anything a user or developer can interact with, directly or indirectly.
    - The Playwright e2e suites (`onboarding`, `paylink`, `smoke`) as the developer-facing interface
 
 2. **Indirect:**
-   - The OPFS SAH-pool SQLite database that holds PXE data (notes, viewing keys), scoped per rollup
-   - MSK-derived AES-256-GCM envelopes, byte-compatible with mobile's provider for the same MSK
+   - The OPFS SQLite database that holds PXE data (notes, viewing keys), scoped per rollup
+   - Encrypted records, byte-compatible with mobile for the same master secret key
    - Locally-generated paylink secrets and other browser-local state that no second device holds
    - Sponsored onboarding UserOps issued through the account service
 
@@ -90,7 +91,8 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** The PXE data store opens **unencrypted**.
       `AztecSQLiteOPFSStore.open(log, name, ephemeral, poolDirectory, encryptionKey)` accepts an
       optional 32-byte key for its ChaCha20 page cipher, and `createPxeStore` omits it. Notes and
-      viewing keys are therefore plaintext in OPFS. The record store is different: it is AES-256-GCM
+      viewing keys are therefore plaintext on disk, in a browser file area that the user cannot see
+      but that anyone with the machine can read. The record store is different: it is AES-256-GCM
       under `getDerivedKey("pending-store")`. The "always encrypted at rest, weak key management"
       description applies only to the record store.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
@@ -139,9 +141,9 @@ expected peak.
    1. **Value:** named, not monitored
    2. **Status:** RED
    3. **Justification:** The bottleneck is in-browser WASM proving on the main thread, and the store
-      under that load. That load is the documented reason the default IndexedDB store was replaced:
-      its cursor iteration interleaves awaits, dies with `TransactionInactiveError`, and corrupts
-      account registration.
+      under that load. That load is the documented reason the browser's built-in IndexedDB store was
+      replaced: its cursor iteration interleaves awaits, dies with `TransactionInactiveError`, and
+      corrupts account registration.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** does not apply
    2. **Status:** GREEN
@@ -161,10 +163,11 @@ expected peak.
    3. **Justification:** If the user clears site data, the browser-local store is destroyed. Paylink
       secrets are `Fr.random()` and persist locally only, so a creator who loses local state cannot
       reconstruct or refund an unclaimed paylink. The shared link stays claimable, because its
-      payload is inline. The agreed fix derives the secret from the MSK by index, with the index
-      scoped per product or issued by a server-side counter, so web and mobile never derive the same
-      index. The notes also describe sequential, browser-local FPC transaction nonces that would
-      desync across browsers. That code is not found on the branch; verify with the owner.
+      payload is inline. The agreed fix derives the secret from the master secret key by index, with
+      the index scoped per product or issued by a server-side counter, so web and mobile never
+      derive the same index. The notes also describe sequential, browser-local FPC transaction
+      nonces that would desync across browsers. That code is not found on the branch; verify with
+      the owner.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
@@ -192,8 +195,8 @@ Every component or component group this one depends on. Both external and intern
    passkey ceremony can run in the browser
 3. Aztec node RPC - external - when it fails: no sync and no sends
 4. Account service - internal - when it fails: no onboarding and no sponsored ops. Its gate is App
-   Attest, which a browser cannot produce. The web path needs its own proof-of-ownership before it
-   can onboard anyone
+   Attest, which proves a request comes from a genuine Apple app and which a browser therefore
+   cannot produce. The web path needs its own proof of ownership before it can onboard anyone
 5. oxide resolver + CCIP gateway + relayer + TEE - external - when they fail: deposits do not
    resolve, arrive, or become spendable
 6. Backend services (fees / ClaimFPC eligibility, email-registry) - internal - when they fail:

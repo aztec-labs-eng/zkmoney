@@ -4,7 +4,7 @@ title: Deployments scorecard
 
 # Deployments - Scorecard
 
-[← All scorecards](README.md#component-groupings)
+[← All scorecards](README.md#component-groupings) · [Glossary](glossary.md)
 
 ## Overview
 
@@ -39,8 +39,8 @@ Anything a user or developer can interact with, directly or indirectly.
      writes
 
 2. **Indirect:**
-   - The `main` release cursor, and the immutable `rc*` / `v*` tags (one tag names one commit,
-     forever) that the promote gate accepts as evidence
+   - The `main` release cursor, and the immutable release tags — `rc*` for staging, `v*` for
+     production, where one tag names one commit forever — that the promote gate accepts as evidence
    - Task-definition revisions and rolled ECS services; immutable `<service>-<sha>` ECR tags
    - SSM SecureString parameters and KMS signing keys the services read at boot
    - `addresses/<version>.json` on S3 + CloudFront, the file every client and service resolves
@@ -66,19 +66,20 @@ resolve. Direct:
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** to staging: one dispatch (cut rc) and the tag-fired build + roll, ~30-60 min; to
-      prod: a second dispatch (promote) behind reviewer approval + a from-scratch build, never
-      exercised
+   1. **Value:** to staging: one dispatch (cut a release-candidate tag) and the tag-fired build and
+      roll, ~30-60 min; to prod: a second dispatch (promote) behind reviewer approval plus a
+      from-scratch build, never exercised
    2. **Status:** YELLOW
    3. **Justification:** The automated, reviewer-gated path exists end to end. The workflow itself
       enforces the "rc must be green" precondition; it is not a checkbox. Prod has run zero times.
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** Each ECS service has a `deployment_circuit_breaker` that reverts a failed
-      roll. Immutable ECR images and `v*` tags make a planned rollback mechanical. But
-      rollback-by-tag requires a tag on every deployed commit, and the hotfix path cannot create
-      tags, by design: an org admin must add the tag afterwards.
+   3. **Justification:** Each ECS service has a `deployment_circuit_breaker`, which reverts a roll
+      automatically when the new tasks fail their health checks. Container images and release tags
+      are immutable, so a planned rollback is mechanical. But rollback-by-tag requires a tag on
+      every deployed commit, and the hotfix path cannot create tags, by design: an org admin must
+      add the tag afterwards.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** prod: no data (0 deploys); staging: occasional
    2. **Status:** RED
@@ -90,11 +91,12 @@ resolve. Direct:
 1. Secrets securely and consistently handled?
    1. **Value:** partially
    2. **Status:** YELLOW
-   3. **Justification:** The design is strong: GitHub OIDC with no static AWS credentials; prod
-      tfstate holds no secret values (`create_parameters = false`); the two prod signers are in
-      KMS, with BYOK for the non-rotatable one; and `validate-secrets.sh` gates each roll. Against
-      that: no rotation policy exists anywhere, and `ALLOW_RAW_KEYS=true` is set globally so the
-      bundler EOA can stay a raw hot key.
+   3. **Justification:** The design is strong: workflows assume AWS roles through GitHub OIDC, so no
+      AWS credentials are stored; the prod Terraform state holds no secret values
+      (`create_parameters = false`); the two prod signers live in AWS KMS, and the non-rotatable one
+      was imported so we also hold an offline backup; and `validate-secrets.sh` gates each roll.
+      Against that: no rotation policy exists anywhere, and `ALLOW_RAW_KEYS=true` is set globally so
+      the bundler account can stay a plain key that the service reads at boot.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** the `production` environment's required reviewers, the deployer GitHub App (the
       only identity permitted to move `main` or push protected tags), and 4 humans with prod-account
@@ -163,11 +165,13 @@ expected peak.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
-   3. **Justification:** tfstate is in a versioned, encrypted S3 bucket with conditional-write
-      locking. RDS keeps 7-day backups with deletion protection on. The mechanisms exist, but no
-      restore or tier rebuild has ever been run.
+   3. **Justification:** The Terraform state — the file that records what Terraform created — is in
+      a versioned, encrypted S3 bucket with write locking. The database keeps 7-day backups with
+      deletion protection on. The mechanisms exist, but no restore or tier rebuild has ever been
+      run.
    4. **Objectives**
-      - **Recovery time objective**: hours to re-apply a tier from tfstate + the immutable images
+      - **Recovery time objective**: hours to re-apply a tier from the Terraform state and the
+        immutable images
       - **Recovery point objective**: zero for infra definitions (git + versioned state); minutes
         for service data (RDS point-in-time recovery inside the 7-day retention)
 3. SPOF count
@@ -188,8 +192,8 @@ Every component or component group this one depends on. Both external and intern
    and tfstate is unreachable
 3. Vercel - external - when it fails: the static origins deploy on a separate, ungated path this
    pipeline does not cover
-4. `vendor/oxide` submodule + `OXIDE_SUBMODULE_PAT` - internal/external - when the PAT expires:
-   every workflow that inits the submodule fails at checkout
+4. `vendor/oxide` submodule + its access token (`OXIDE_SUBMODULE_PAT`) - internal/external - when
+   the token expires: every workflow that initializes the submodule fails at checkout
 5. Aztec CLI install + pinned Foundry nightly - external - when a pin drifts: contract builds and
    the P-256 e2e change behavior with no signal (the upstream `--odyssey` removal already made the
    e2e report green while it was skipped)

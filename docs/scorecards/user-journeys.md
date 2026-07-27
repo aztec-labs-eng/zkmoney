@@ -8,7 +8,7 @@ These are the end-to-end paths that people take through zk.money. Each journey e
 can see and spend the result, not when a call returns.
 
 The **Components** column makes a journey useful on a scorecard: an alert that covers a journey must
-cover every group in its row.
+cover every group in its row. See [`glossary.md`](glossary.md) for any unfamiliar term.
 
 | #   | Journey                          | Ends when                                                          | Components                                                                                       |
 | --- | -------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |

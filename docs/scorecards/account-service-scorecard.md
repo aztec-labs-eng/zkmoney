@@ -4,7 +4,7 @@ title: Account service scorecard
 
 # Account service - Scorecard
 
-[← All scorecards](README.md#component-groupings)
+[← All scorecards](README.md#component-groupings) · [Glossary](glossary.md)
 
 ## Overview
 
@@ -20,13 +20,16 @@ The L1 ERC-4337 onboarding operator (`packages/backend/account-service`, port 50
 `account.staging.zk.money`, and at `account.zk.money` after prod is applied. It lets an L2-native
 user claim and own a name on oxide's `Registry`, with optional gas sponsorship. It has three
 operator roles: the **domainOwner** signs the EIP-712 `NameClaim`; the **paymaster-signer** signs
-`OxidePaymaster` sponsorships; the **bundler EOA** broadcasts `handleOps`. State is a per-service
-Postgres with three ledgers: App-Attest CAS counters, the two-phase `domain_claims` reservation
-ledger, and the one-shot `sponsorship_claims` ledger. In scope: the App-Attest gate, the IP rate
-limiter, the `FREEZE` kill-switch, and the operator funding monitor. Out of scope: the L1 contracts
-it drives (`OxideAccount`, `OxideAccountFactory`, `OxidePaymaster`, EntryPoint) and oxide's
-`Registry` — these are on oxide's periphery card. The factory and paymaster that we deploy ourselves
-on mainnet are on the [wallet contracts card](wallet-contracts-scorecard.md).
+`OxidePaymaster` sponsorships; the **bundler EOA** broadcasts `handleOps` to the ERC-4337 EntryPoint
+and pays the L1 gas. State is a per-service Postgres with three ledgers: the App-Attest device keys
+with their replay counters, each advanced by an atomic compare-and-swap (CAS); the two-phase
+`domain_claims` ledger, which reserves a name before it signs for it; and the one-shot
+`sponsorship_claims` ledger, which records that a device has already used its free sponsored signup.
+In scope: the App-Attest gate, the IP rate limiter, the `FREEZE` kill-switch, and the operator
+funding monitor. Out of scope: the L1 contracts it drives (`OxideAccount`, `OxideAccountFactory`,
+`OxidePaymaster`, EntryPoint) and oxide's `Registry` — these are on oxide's periphery card. The
+factory and paymaster that we deploy ourselves on mainnet are on the
+[wallet contracts card](wallet-contracts-scorecard.md).
 
 ## Interfaces
 
@@ -95,8 +98,9 @@ See [user-journeys.md](user-journeys.md).
       (`ALLOW_RAW_KEYS=true`). Prod moves two into KMS but keeps the bundler key raw. Nothing
       rotates. The domainOwner key in use today was generated in oxide's KMS and shared over Slack,
       and this key cannot rotate without a `Registry` redeploy. The agreed target: zk.money
-      generates the key BYOK into its own KMS and gives oxide only the derived address.
-      `iac/envs/prod/secrets.tf` implements that target, but it is not deployed yet.
+      generates the key itself, imports it into its own AWS KMS so it also holds an offline backup,
+      and gives oxide only the derived address. `iac/envs/prod/secrets.tf` implements that target,
+      but it is not deployed yet.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** `production` required reviewers for deploys; the KMS key policy is account-root
       only with an out-of-band `kms:Sign` grant to the task role; 4 prod-account admins
@@ -110,9 +114,10 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** The `updateUserL2Address` sponsorship shape bypasses the one-shot ledger
       and the per-`keyId` quota. An attested device can request it without limit, and an op that
       reverts on-chain still consumes paymaster deposit. The open hardening item is an
-      `(account, rollupVersion)` one-shot bound. The post-gate per-device Sybil quota is also future
-      work. The only pre-gate bound is an IP limiter (10 per 15 min). This is why abuse of tag
-      registration is expensive for the operator today.
+      `(account, rollupVersion)` one-shot bound. A per-device quota after the gate — the defence
+      against one person driving many attested devices, a Sybil attack — is also future work. The
+      only bound before the gate is an IP limiter (10 requests per 15 minutes). This is why abuse of
+      tag registration is expensive for the operator today.
 
 ## Observability
 
@@ -190,10 +195,12 @@ expected peak.
 Every component or component group this one depends on. Both external and internal dependencies.
 
 1. L1 RPC - external - when it fails: no sponsorship, no `handleOps`, and the `NameClaim` deadline
-   falls back to wall-clock time. The prod endpoint is a paid Alchemy account under the VBI Google
-   account (2026-07-27 notes). Confirm that the account is org-owned, and record who can access it
-2. EIP-7951 P-256 precompile on the target chain - external - when absent: the boot preflight fails
-   closed; this is a mainnet launch precondition, not a given
+   falls back to wall-clock time. The prod endpoint is a paid Alchemy account. The 2026-07-27 notes
+   record it as created under a Google account they call "VBI"; that name is unresolved. Confirm the
+   account is owned by the organization, and record who can access it
+2. The EIP-7951 precompile on the target chain - external - it verifies the P-256 signatures that
+   passkeys produce, which Ethereum cannot check natively. When absent: the boot preflight fails
+   closed. This is a mainnet launch precondition, not a given
 3. Apple App Attest - external - when it fails: every mutating endpoint rejects, so onboarding
    stops. The web has no App Attest, so the web wallet needs a different proof-of-ownership gate
 4. RDS Postgres - internal - when it fails: the ledgers are unreachable and the service fails closed

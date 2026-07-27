@@ -4,7 +4,7 @@ title: Mobile app scorecard
 
 # Mobile app - Scorecard
 
-[← All scorecards](README.md#component-groupings)
+[← All scorecards](README.md#component-groupings) · [Glossary](glossary.md)
 
 ## Overview
 
@@ -16,9 +16,10 @@ title: Mobile app scorecard
 
 ## Component Description
 
-The iOS app (`packages/mobile/wallet-mobile`) plus the nested workspace it requires: the JSI forks
-that replace WASM with native Rust (`bb-rn.js`, `foundation`, `acvm_rn_js`, `noirc_abi_rn`), the
-standalone modules (`aztec-react-native-prover`, `aztec-sqlite-store`, `react-native-keys`), the
+The iOS app (`packages/mobile/wallet-mobile`) plus the nested workspace it requires: the forks that
+replace WebAssembly with native Rust called directly from JavaScript (`bb-rn.js`, `foundation`,
+`acvm_rn_js`, `noirc_abi_rn`), because WebAssembly does not work in React Native; the standalone
+modules (`aztec-react-native-prover`, `aztec-sqlite-store`, `react-native-keys`), the
 `@obsidion/*-mobile` wrappers, and the SwiftUI native UI hosted through Expo Modules. It runs a full
 PXE on-device with native proving, holds the master key in the Secure Enclave / keychain, and is the
 primary product. Out of scope: the shared TS layers it uses (`core`, `contracts`, `sdk`,
@@ -34,14 +35,16 @@ Anything a user or developer can interact with, directly or indirectly.
    - The shipped iOS app and its SwiftUI screens
    - Universal links intercepted from `paylink.zk.money/claim*` and `/request*`, and the
      `{name}.zk.money/connect` contact handshake
-   - Passkey ceremonies against `rpId = auth.zk.money`; App Attest assertions for gated backends
-   - The build-baked `EXPO_PUBLIC_*` config surface, and `scripts/dev-up.sh` for local end-to-end
+   - Passkey ceremonies against `rpId = auth.zk.money`; App Attest assertions, which prove to a
+     backend that the request comes from a genuine build on real Apple hardware
+   - The config values baked into the build (`EXPO_PUBLIC_*`), and `scripts/dev-up.sh` for local
+     end-to-end runs
 
 2. **Indirect:**
-   - The on-device PXE store (notes, deposits, paylinks, transaction history) and the Secure
-     Enclave-held master key
-   - Client-side proofs from the native Barretenberg slice, and the CRS bundled to make them
-     possible
+   - The on-device PXE store (notes, deposits, paylinks, transaction history) and the master key
+     held in the Secure Enclave, the separate security chip that never releases a key
+   - Client-side proofs from the native Barretenberg build, and the trusted-setup data (CRS) bundled
+     with the app to make them possible
    - The V4→V5 migration path and the state it must carry across generations
    - The published XMTP binding written in the onboarding batch
 
@@ -85,10 +88,11 @@ All eleven journeys run through this client. It is the only shipped surface toda
    1. **Value:** yes
    2. **Status:** GREEN
    3. **Justification:** There are no server-side secrets. The master key lives in the Secure
-      Enclave / keychain via `react-native-keys` and derives from the passkey PRF. The Release build
-      fails closed on dangerous configurations: it crashes at config load if `IS_TEST_ACCOUNT=true`;
-      it refuses a build whose oxide manifest resolves to `dev`/`sandbox` unless an explicit
-      override is set; and it asserts that every non-enclave URL is HTTPS.
+      Enclave and keychain through `react-native-keys`, and it derives from the passkey itself
+      through the WebAuthn PRF extension rather than from stored data. The Release build fails
+      closed on dangerous configurations: it crashes at config load if `IS_TEST_ACCOUNT=true`; it
+      refuses a build whose oxide manifest resolves to `dev`/`sandbox` unless an explicit override
+      is set; and it asserts that every non-enclave URL is HTTPS.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** unknown — holders of the Apple Developer account and signing certificates
    2. **Status:** RED
@@ -134,8 +138,8 @@ expected peak.
    1. **Value:** named, not monitored
    2. **Status:** RED
    3. **Justification:** On-device proving is the bottleneck, and nothing measures it in the field.
-      The app currently bundles both the V4 and V5 circuits plus the ~71MB CRS. The V4 weight stays
-      after the migration until the planned V4-stripping build flag lands.
+      The app currently bundles both the V4 and V5 circuits plus the ~71MB of trusted-setup data.
+      The V4 weight stays after the migration until the planned V4-stripping build flag lands.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** does not apply
    2. **Status:** GREEN
@@ -181,15 +185,16 @@ Every component or component group this one depends on. Both external and intern
    the key. That is five independent dependencies on one vendor
 2. Aztec node RPC - external - when it fails: no sync, no sends
 3. oxide manifest / env-registry, resolver, relayer, TEE enclave - external - when they fail:
-   deposits and withdrawals stall; a manifest `gitSha` drift only logs a warning and does not block
+   deposits and withdrawals stall. If the manifest's recorded commit drifts from the pinned one, the
+   app only logs a warning and continues
 4. Account service - internal - when it fails: no onboarding, and no `updateUserL2Address` repoint
    after a migration
 5. Backend services (fees, email-registry, address-registry) - internal - when they fail: sponsored
    fees, email paylink claims, and contract resolution respectively
-6. Wallet contracts - internal - a class-id or VK drift invalidates the artifacts baked into the
-   bundle
-7. Domains - internal - the passkey RP and the universal-link hosts
-8. The JSI forks + CRS - internal - when a native build breaks: no proving, so no transactions at
-   all
+6. Wallet contracts - internal - when a contract's class id or verification key changes, the
+   artifacts baked into the app bundle no longer match the deployed contract
+7. Domains - internal - the passkey Relying Party host and the universal-link hosts
+8. The native forks + trusted-setup data - internal - when a native build breaks: no proving, so no
+   transactions at all
 
 [← All scorecards](README.md#component-groupings)

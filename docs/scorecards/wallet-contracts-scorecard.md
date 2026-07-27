@@ -4,7 +4,7 @@ title: Wallet contracts scorecard
 
 # Wallet contracts - Scorecard
 
-[← All scorecards](README.md#component-groupings)
+[← All scorecards](README.md#component-groupings) · [Glossary](glossary.md)
 
 ## Overview
 
@@ -18,9 +18,10 @@ title: Wallet contracts scorecard
 
 zk.money's own contract set, separate from oxide's. On L2 (Noir, `packages/contracts`):
 `ObsidionAccountAlpha` and its entrypoint; the paylink escrow family (direct and email flavours, the
-shared note library, and the zkJWT circuit); the fee-payment contracts (`ObsidionFPC`,
-`PasswordFPC`, `ClaimFPC`, `sponsorFPC`); `OidcKeyRegistry`; and the App-Attest recursive-verifier
-circuit with its pinned verification key. On L1: only the contracts we deploy ourselves on mainnet,
+shared note library, and the zkJWT circuit, which proves the claimer holds a valid Google or Apple
+login token without revealing it); the fee-payment contracts that sponsor a user's transaction fee
+(`ObsidionFPC`, `PasswordFPC`, `ClaimFPC`, `sponsorFPC`); `OidcKeyRegistry`; and the App-Attest
+verifier circuit with its pinned verification key. On L1: only the contracts we deploy ourselves,
 where oxide ships none — `OxideAccountFactory` and `OxidePaymaster`. Out of scope: oxide's portal,
 token, pool, account, registry, and resolver contracts. They are vendored and pinned here but scored
 on oxide's cards.
@@ -38,11 +39,13 @@ Anything a user or developer can interact with, directly or indirectly.
    - `OidcKeyRegistry.set_issuer_jwks` (operator-only), and the deployer `pnpm run:deploy`
 
 2. **Indirect:**
-   - Compiled artifacts and their class ids, baked into both client bundles and hashed into paylink
-     notes
-   - The `artifactHash` determinism check the deployer enforces against the address registry
-   - The 20/day on-chain cap on forged App-Attest approvals, which bounds trust in the fees backend
-   - The zkJWT verification-key hash bound per paylink deposit
+   - Compiled artifacts and their class ids — the identifier Aztec derives from a contract's
+     bytecode — which are baked into both client bundles and hashed into paylink notes
+   - The `artifactHash` check the deployer enforces against the address registry, which refuses an
+     artifact that does not match the recorded hash
+   - The on-chain cap of 20 approvals per day, which limits the damage if the fees backend is
+     compromised and forges them
+   - The zkJWT verification-key hash bound into each paylink deposit
 
 ## Relevant User Journeys
 
@@ -61,9 +64,9 @@ See [user-journeys.md](user-journeys.md).
 
 1. **Tier:** 0
 2. **Justification:** Paylink escrows hold value until they are claimed. The account contract holds
-   spend authority. An FPC soundness bug drains the sponsor. A class-id or verification-key drift
-   between a compiled artifact and the deployed bytecode causes a silent revert at best, and a wrong
-   verification at worst.
+   spend authority. A soundness bug in a fee-payment contract drains the sponsor. If a compiled
+   artifact's class id or verification key drifts from the deployed contract, the best case is a
+   revert with no explanation and the worst case is a proof that verifies when it should not.
 
 ## CI/CD
 
@@ -81,9 +84,9 @@ See [user-journeys.md](user-journeys.md).
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** occasional
    2. **Status:** YELLOW
-   3. **Justification:** Each known drift class has a dedicated gate: App-Attest VK drift, paylink
-      freshness checks A/C/D, and the `OxideToken` / `SIPABroadcaster` class-id sentinels. The gates
-      catch drift before merge instead of on-chain.
+   3. **Justification:** Each known drift class has a dedicated CI gate: App-Attest verification-key
+      drift, the paylink freshness checks A/C/D, and the `OxideToken` / `SIPABroadcaster` class-id
+      sentinels. The gates catch drift before merge instead of on-chain.
 
 ## Security
 
@@ -113,8 +116,9 @@ See [user-journeys.md](user-journeys.md).
 1. Does every critical user journey through this component/group have an SLO-backed alert?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** Nothing monitors FPC balance or sponsorship rate, saturation of the
-      App-Attest 20/day cap, or paylink escrows near their refund window.
+   3. **Justification:** Nothing monitors the fee-payment contracts' balances or sponsorship rate,
+      how close the App-Attest daily cap is to saturation, or paylink escrows near their refund
+      window.
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
@@ -133,9 +137,9 @@ expected peak.
 1. Safety factor (headroom) measured
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** Nobody has measured client-side proving cost for the recursive App-Attest
-      verifier or the paylink circuits against the expected peak. Nobody has tested FPC reserve
-      depletion.
+   3. **Justification:** Nobody has measured client-side proving cost for the App-Attest verifier or
+      the paylink circuits against the expected peak. Nobody has tested what happens when a
+      fee-payment contract's reserve runs out.
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
@@ -144,7 +148,7 @@ expected peak.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** hours
    2. **Status:** YELLOW
-   3. **Justification:** An FPC top-up is a manual operator transaction.
+   3. **Justification:** Adding funds to a fee-payment contract is a manual operator transaction.
 
 ## Resilience
 
@@ -193,9 +197,9 @@ Every component or component group this one depends on. Both external and intern
    cannot sponsor
 6. Google / Apple OIDC issuers - external - when they rotate keys unexpectedly: email paylink claims
    fail until the registry catches up
-7. oxide vendored contracts + the `vendor/oxide` pin - internal/external - when the pin drifts from
-   deployed bytecode: class-id and VK parity breaks with no signal
-8. Apple App Attest root - external - when the trusted root or vkey needs rotation: the FPC operator
-   must rotate it on-chain
+7. oxide vendored contracts + the `vendor/oxide` pin - internal/external - when the pinned source
+   drifts from the deployed bytecode: class ids and verification keys stop matching, with no signal
+8. Apple App Attest root - external - when Apple's root certificate or the circuit's verification
+   key needs rotation: the fee-payment contract operator must rotate it on-chain
 
 [← All scorecards](README.md#component-groupings)

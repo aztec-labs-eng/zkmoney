@@ -14,8 +14,8 @@ justification** (link to further details). **Unknown = RED, never blank.**
 
 ## Overview
 
-1. **Component group:** Domains / Deployments / Account service / Web wallet / Mobile app /
-   Wallet contracts / Backend services
+1. **Component group:** Domains / Deployments / Account service / Web wallet / Mobile app / Wallet
+   contracts / Backend services
 2. **Owner:** name / none
 3. **Backup owner:** name / none
 4. **Component group status:** GREEN, YELLOW, RED = worst check below (not average)
@@ -43,9 +43,8 @@ See [user-journeys.md](user-journeys.md).
 What is the highest severity vulnerability/incident we can conceive of concerning this component?
 
 **Tier definitions:**
-Tier 0: Loss of funds
-Tier 1: >1 hour inability to service critical user journeys
-Tier 2: everything else
+Tier 0: Loss of funds Tier 1: >1 hour inability to service critical user journeys Tier 2: everything
+else
 
 1. **Tier:** 0 / 1 / 2
 2. **Justification:**
@@ -75,8 +74,8 @@ Tier 2: everything else
    1. **Value:** list or link
    2. **Status:**
    3. **Justification:**
-3. Date of last open HIGH/CRITICAL finding (audits / reviews)
-   _(record the date, derive "days since", decide on status)_
+3. Date of last open HIGH/CRITICAL finding (audits / reviews) _(record the date, derive "days
+   since", decide on status)_
    1. **Value:** YYYY-MM-DD, yes / no (audits running / unpaused)
    2. **Status:**
    3. **Justification:**
