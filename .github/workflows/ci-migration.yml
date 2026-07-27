@@ -180,6 +180,33 @@ jobs:
           # A stale restore is safe: run.sh's vendor-sha stamp rebuilds on mismatch.
           restore-keys: relayer-runtime-
 
+      # TEMPORARY diagnostic for the `_chain_id` witness failure: verify the cached
+      # snapshot's refund builder and circuit agree on the param, and log ABI params vs
+      # input-map keys at every refund Noir.execute. Remove once the exit leg is green.
+      # Edits only the restored snapshot working copy — the cache is not re-saved on hit.
+      - name: Diagnose refund witness inputs
+        run: |
+          SNAP=packages/mobile/generations/v4
+          if [ ! -f "$SNAP/SNAPSHOT.json" ]; then echo "snapshot not restored — nothing to diagnose"; exit 0; fi
+          echo "== snapshot provenance =="; cat "$SNAP/SNAPSHOT.json" || true
+          echo "== builder _chain_id lines =="
+          grep -n "_chain_id" "$SNAP"/oxide/yarn-project/refund-proof/dest/*/noir_input.js || echo "!! NO _chain_id in any snapshot builder"
+          echo "== circuit ABI params =="
+          for c in frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund; do
+            node -e "const j=require('./$SNAP/oxide/noir-projects/$c/target/$c.json'); console.log('$c:', j.abi.parameters.map(p=>p.name).join(','))" || echo "$c: no target json"
+          done
+          node -e '
+            const fs = require("fs");
+            const f = "'"$SNAP"'/oxide/yarn-project/refund-proof/dest/index.js";
+            let s = fs.readFileSync(f, "utf8");
+            if (!s.includes("[diag]")) {
+              s = s.replace(/const \{ witness \} = await new Noir\((\w+)\)\.execute\(inputMap\);/g,
+                "console.error(\"[diag]\", $1.abi.parameters.map(p=>p.name).join(\",\"), \"|| input:\", Object.keys(inputMap).join(\",\"), \"||\", import.meta.url);\n    const { witness } = await new Noir($1).execute(inputMap);");
+              fs.writeFileSync(f, s);
+            }
+            console.log("instrumented:", (s.match(/\[diag\]/g) || []).length, "sites");
+          '
+
       - name: Run migration e2e
         run: ./packages/sdk/test/migration/run-migration-tests.sh
 
