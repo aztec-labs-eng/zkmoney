@@ -35,22 +35,14 @@ const l1Chain =
       ? sepolia
       : foundry
 
-// Sandbox has no baked oxide profile — point ContractService at the registry's
-// local manifest so `getOxideClient()` (address overlay + TEE portal) resolves.
-// Other networks fall through to the baked `OXIDE_ENV_PROFILES` default.
-const oxideEnvProfile =
-  config.network === Network.SANDBOX
-    ? { manifestUrl: `${config.registryUrl}/oxide/sandbox.json`, version: config.oxideVersion }
-    : undefined
-
 // TEE co-signer for asserted-token operations. Portal comes from the oxide
-// tuple; the enclave is reached same-origin through the vite `/svc/enclave`
-// proxy (browsers can't hit the raw sandbox enclave cross-origin). Stable
-// module-level ref — `useAsset` reconnects if this identity changes.
+// tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy, and
+// `VITE_ENCLAVE_URL=""` dials the manifest's URL directly. Stable module-level
+// ref — `useAsset` reconnects if this identity changes.
 const teeSignerSource = createOxideTeeSignerSource({
   l1RpcUrl: config.l1RpcUrl,
   l1Chain,
-  transformEnclaveUrl: () => `${config.enclaveUrl}/rpc`,
+  transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
 })
 const assetOptions = { teeSignerSource }
 
@@ -109,8 +101,8 @@ export function App() {
       contractServiceOptions={{
         useHardcodedArtifact: true,
         useLocalArtifactForToken: true,
-        addressRegistryURL: config.registryUrl,
-        oxideEnvProfile,
+        addressRegistryURL: config.addressRegistryUrl,
+        oxideEnvProfile: config.oxideProfile,
       }}
     >
       <PxeBootProvider>

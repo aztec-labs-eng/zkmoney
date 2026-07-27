@@ -69,6 +69,11 @@ export class DomainService {
     return this.signer.address
   }
 
+  /** Uncompressed key behind `domainOwner` — ClaimFPC pins it to verify NameClaims in-circuit. */
+  get domainOwnerPubKey(): Hex {
+    return this.signer.publicKey
+  }
+
   async signName(input: SignNameInput): Promise<SignNameOutput> {
     const nowSeconds = await this.nowSeconds()
     const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)

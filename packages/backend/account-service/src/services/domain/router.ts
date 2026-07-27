@@ -45,6 +45,7 @@ export function createDomainRouter(
       registry: service.registry,
       chainId: service.chainId.toString(),
       domainOwner: service.domainOwner,
+      domainOwnerPubKey: service.domainOwnerPubKey,
     })
   })
 

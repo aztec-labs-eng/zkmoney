@@ -174,7 +174,9 @@ if (missing.length) { console.error('missing sandbox addresses: ' + missing.join
 say "obsidion contracts OK"
 
 # ── 4b. ClaimFPC (claim-gated sponsorship; real Registry/factory constants) ─
-# Idempotent: the script skips a live instance and skips funding a funded one.
+# The same `run:deploy` path testnet uses, scoped to this one contract. Idempotent: skips a live
+# instance and skips funding a funded one. Its whitelist is deploy-time immutable, so a changed
+# class/selector needs `--force`.
 say "deploying ClaimFPC"
 (cd "$BACKEND_DIR" && pnpm sandbox:deploy-claim-fpc) > "$LOG_DIR/claim-fpc.log" 2>&1 || {
   echo "ClaimFPC deploy failed (see $LOG_DIR/claim-fpc.log)"; exit 1; }

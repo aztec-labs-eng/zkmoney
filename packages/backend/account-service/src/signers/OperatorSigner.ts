@@ -35,6 +35,16 @@ export class OperatorSigner {
     return this.account.address
   }
 
+  /**
+   * Uncompressed secp256k1 key (0x04 || x || y). ClaimFPC pins the domain owner's key in its
+   * immutable config and verifies NameClaim signatures against it in-circuit, so an address
+   * isn't enough. Both backends carry it (privateKeyToAccount derives it; the KMS account reads
+   * it from `GetPublicKey`).
+   */
+  get publicKey(): Hex {
+    return this.account.publicKey
+  }
+
   /** The underlying viem account — for building the bundler's wallet client. */
   get localAccount(): LocalAccount {
     return this.account

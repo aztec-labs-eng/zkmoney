@@ -1,5 +1,5 @@
 /**
- * Web glue for the sandbox onboarding rails, over shared front-core primitives
+ * Web glue for the onboarding rails, over shared front-core primitives
  * (`runOxideRegistration`, `resolveTagViaRegistry`, `buildClaimSubscribePayload`).
  * Fresh passkey-account creation is NOT here — that runs through front-core's
  * `useAccount().createAccount`, same as mobile. This module is the residue that
@@ -7,13 +7,12 @@
  * ClaimFPC-sponsored account-setup subscribe, and the returning-user recovery
  * flows (reuse a passkey for a new tag; fresh-device enter via on-chain lookup).
  *
- * The X session is stubbed: account-service's sandbox `IS_TEST_MODE` gate
- * accepts a synthetic keyId, so `signInWithX` just adopts the handle.
+ * The X session is stubbed: an `IS_TEST_MODE` account-service accepts a
+ * synthetic keyId, so `signInWithX` just adopts the handle.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
@@ -32,16 +31,20 @@ import {
   runOxideRegistration,
   type NameClaimResponse,
 } from "@obsidion/front-core"
-import { L1_CHAIN_ID } from "@obsidion/core/constants"
-import type { ObsidionWallet, ObsidionAccount, AlphaAuthProvider } from "@obsidion/sdk"
+import type {
+  ObsidionWallet,
+  ObsidionAccount,
+  AlphaAuthProvider,
+  ContractService,
+} from "@obsidion/sdk"
 import {
-  Network,
   buildClaimSubscribePayload,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "@obsidion/sdk"
 import claimFpcJson from "../../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json"
 import accountJson from "../../../../contracts/src/artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json"
+import { resolveClaimFpcAddress } from "../../platform/contracts/claimFpc"
 import type { WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
@@ -75,9 +78,9 @@ export interface OnboardingKeys {
   pubkeyHex: string
 }
 
-const KEY_ID_STORAGE = "webwallet.sandbox.attest-key-id"
+const KEY_ID_STORAGE = "webwallet.attest-key-id"
 
-/** Stable synthetic attest keyId — the sandbox account-service gate is a pass-through. */
+/** Stable synthetic attest keyId — accepted only by a test-mode account-service. */
 function ensureKeyId(): string {
   let id = localStorage.getItem(KEY_ID_STORAGE)
   if (!id) {
@@ -96,19 +99,7 @@ function l1Client(config: WebWalletConfig) {
 }
 
 function oxideTuple(config: WebWalletConfig) {
-  return loadOxideManifestTuple({
-    manifestUrl: `${config.registryUrl}/oxide/sandbox.json`,
-    version: config.oxideVersion,
-    network: Network.SANDBOX,
-  })
-}
-
-function l1ChainId(config: WebWalletConfig): number {
-  return config.network === Network.MAINNET
-    ? L1_CHAIN_ID.MAINNET
-    : config.network === Network.TESTNET
-      ? L1_CHAIN_ID.SEPOLIA
-      : L1_CHAIN_ID.LOCAL
+  return loadOxideManifestTuple({ ...config.oxideProfile, network: config.network })
 }
 
 function pubkeyHexFrom(x: Buffer, y: Buffer): string {
@@ -148,10 +139,9 @@ export function signInWithX(prefillHandle?: string): { handle: string } {
 export async function getClaimStatus(handle: string, config: WebWalletConfig): Promise<ClaimStatus> {
   const resolution = await resolveTagViaRegistry(handle, {
     publicClient: l1Client(config),
-    manifestUrl: `${config.registryUrl}/oxide/sandbox.json`,
-    version: config.oxideVersion,
-    network: Network.SANDBOX,
-    chainId: L1_CHAIN_ID.LOCAL,
+    ...config.oxideProfile,
+    network: config.network,
+    chainId: config.l1ChainId,
   })
   // Unclaimed names are reserved for whoever typed them; a claimed one (incl. a
   // stale-rollup record) routes to /enter, where the passkey proves ownership.
@@ -192,10 +182,10 @@ export async function claimTag(
 ): Promise<NameClaimResponse> {
   const tuple = await oxideTuple(config)
   const publicClient = l1Client(config)
-  const resolver = await fetchSignupResolver(publicClient, tuple, Network.SANDBOX)
+  const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
   const env = oxideEnvFromTuple(tuple, {
     resolver,
-    l1ChainId: l1ChainId(config),
+    l1ChainId: config.l1ChainId,
     accountFactory: tuple.accountFactory as Hex,
   })
   const result = await runOxideRegistration({
@@ -203,7 +193,9 @@ export async function claimTag(
     env,
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
-    accountService: new AccountServiceClient(config.accountServiceUrl, { testMode: true }),
+    accountService: new AccountServiceClient(config.accountServiceUrl, {
+      testMode: config.accountServiceTestMode,
+    }),
     attest: { ensureRegisteredKey: async () => ensureKeyId() },
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
@@ -222,34 +214,18 @@ export async function connectFpc(
     keys: OnboardingKeys
     claim: NameClaimResponse
     config: WebWalletConfig
+    contractService: ContractService
   },
   onStage: (stage: FpcStage) => void,
 ): Promise<void> {
-  const { wallet, handle, keys, claim, config } = args
+  const { wallet, handle, keys, claim, config, contractService } = args
   onStage("deriving")
 
   const address = keys.account.getAddress()
   const tuple = await oxideTuple(config)
 
-  // ClaimFPC address from the local registry (latest.json is a version pointer;
-  // the versioned document holds the per-network addresses); artifact from the
-  // compiled workspace JSON.
-  const { version } = await fetch(`${config.registryUrl}/addresses/latest.json`).then((r) =>
-    r.json(),
-  )
-  const registryFile = await fetch(`${config.registryUrl}/addresses/${version}.json`).then((r) =>
-    r.json(),
-  )
-  const networkKey =
-    config.network === Network.MAINNET
-      ? "mainnet"
-      : config.network === Network.TESTNET
-        ? "testnet"
-        : "sandbox"
-  const fpcRecord: string | undefined = registryFile?.[version]?.claimFpc?.address?.[networkKey]
-  if (!fpcRecord)
-    throw new Error(`claimFpc has no ${networkKey} address — run sandbox:deploy-claim-fpc`)
-  const fpcAddress = AztecAddress.fromStringUnsafe(fpcRecord)
+  // Address from the address registry; artifact from the compiled workspace JSON.
+  const fpcAddress = await resolveClaimFpcAddress(contractService)
   const fpcArtifact: ContractArtifact = loadContractArtifact(
     claimFpcJson as unknown as NoirCompiledContract,
   )

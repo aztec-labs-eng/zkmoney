@@ -23,6 +23,27 @@ surviving `sandbox.json`, and never restarts a healthy anvil/aztec. Details and 
 sequence it encodes: [test plan §1](./docs/08-test-plan.md#1-local-stack-sandbox). Logs land in
 `/tmp/webwallet-sandbox-logs/`.
 
+## Pointing it at another network
+
+Every network-dependent value resolves in `src/config/env.ts`, so switching targets is env-only.
+`VITE_NETWORK` picks the L1 chain id and the oxide profile; everything else overrides a default.
+
+| Var | Default | Notes |
+| --- | --- | --- |
+| `VITE_NETWORK` | `sandbox` | `sandbox` \| `testnet` \| `mainnet`; unknown values throw |
+| `VITE_NODE_URL` | `http://localhost:8080` | Aztec node |
+| `VITE_L1_RPC_URL` | `http://localhost:8545` | Sepolia RPC for testnet |
+| `VITE_REGISTRY_URL` | `http://localhost:8082` | address-registry base (`/addresses/*`, `/oxide/sandbox.json`) |
+| `VITE_ADDRESS_REGISTRY_URL` | `<registry>/addresses/latest.json` | the pointer ContractService resolves |
+| `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | per-network profile | overrides the resolved oxide profile |
+| `VITE_ACCOUNT_SERVICE_URL` | `/svc/account` | vite proxy; 5060 is a browser-restricted port |
+| `VITE_ACCOUNT_SERVICE_TEST_MODE` | `true` | set `false` only where the browser can satisfy the attestation gate |
+| `VITE_ENCLAVE_URL` | `/svc/enclave` | empty dials the manifest's `enclaveUrl` directly |
+| `VITE_PROVER_ENABLED` | `true` | `false` only where the sequencer accepts unproven txs |
+
+Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
+sponsored onboarding and the paylink rail both fail closed without it.
+
 ## Product shape
 
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth

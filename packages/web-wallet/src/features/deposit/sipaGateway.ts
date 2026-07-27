@@ -142,11 +142,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   private oxideTuple(): Promise<OxideEnvTuple> {
-    return loadOxideManifestTuple({
-      manifestUrl: `${this.config.registryUrl}/oxide/sandbox.json`,
-      version: this.config.oxideVersion,
-      network: this.config.network,
-    })
+    return loadOxideManifestTuple({ ...this.config.oxideProfile, network: this.config.network })
   }
 
   /**
