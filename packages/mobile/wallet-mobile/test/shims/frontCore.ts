@@ -104,7 +104,6 @@ export {
 // the mobile escape-proof-creation tests exercise the real register/get/adapt path.
 export { makeV4GenerationStack } from "../../../../front-core/src/core/migration/v4GenerationStack"
 export type { V4StackDeps } from "../../../../front-core/src/core/migration/v4GenerationStack"
-export { makeV5GenerationStack } from "../../../../front-core/src/core/migration/v5GenerationStack"
 export {
   registerGenerationStack,
   getGenerationStack,

@@ -817,12 +817,9 @@ worktree checkout.
 
 **The `GenerationStack` seam.** Above the JS/native forks, every generation is reached through one
 version-agnostic DTO interface (`GenerationStack` in `@obsidion/core/types`) so nothing above the
-seam branches on version. `packages/front-core/src/core/migration/` holds it: `makeV5GenerationStack`
-(canonical — `liveSend` delegates to the token layer, migration ops are no-ops) and
-`makeV4GenerationStack` (frozen — real `syncToFreeze`/`enumerateFrozenNotes`/`buildExitProof`, plus
-`liveSend` for the pre-cutover window when v4 is still canonical), both built from injected structural
+seam branches on version. The interface is migration-only — live sends never cross it; they run through the canonical generation's own service layer, which front-core reaches via the `setTokenServiceFactory` / `setPaylinkServiceFactory` seams that a v4-canonical device registers at boot. `packages/front-core/src/core/migration/` holds the single adapter, `makeV4GenerationStack` (the frozen generation — `syncToFreeze`/`enumerateFrozenNotes`/`buildExitProof`), built from injected structural
 deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed mobile-side from
-`sdk-mobile-v4`). `MigrationService` also treats the portal wrapper structurally: the v4 exit path
+`sdk-mobile-v4`). The canonical generation needs no adapter: it has nothing frozen to enumerate or exit. `MigrationService` also treats the portal wrapper structurally: the v4 exit path
 receives the frozen portal from the caller instead of importing the current v5 wrapper at module load,
 and reclaim-side portal construction resolves the constructor from whichever oxide package is active.
 `MigrationService` carries four exit flavors: the account's own notes (`buildExitProof`), unclaimed
