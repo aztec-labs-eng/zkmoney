@@ -142,6 +142,7 @@ vi.mock("@obsidion/proving-progress", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
+  usageMetrics: () => ({ record: () => {} }),
   TransactionStorage: {
     get: () => ({ getTransactions: () => Promise.resolve([]) }),
   },

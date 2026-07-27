@@ -23,3 +23,21 @@ export const SecureMsk = {
   load: () => unsupportedReactNativeKeysExport("SecureMsk.load"),
   delete: () => unsupportedReactNativeKeysExport("SecureMsk.delete"),
 }
+
+export const SecurePasskeyIdentityMap = {
+  storePasskeyIdentityMap: () =>
+    unsupportedReactNativeKeysExport("SecurePasskeyIdentityMap.storePasskeyIdentityMap"),
+  loadPasskeyIdentityMap: () =>
+    unsupportedReactNativeKeysExport("SecurePasskeyIdentityMap.loadPasskeyIdentityMap"),
+  deletePasskeyIdentityMap: () =>
+    unsupportedReactNativeKeysExport("SecurePasskeyIdentityMap.deletePasskeyIdentityMap"),
+}
+
+export const SecureMetricsDeviceId = {
+  storeMetricsDeviceId: () =>
+    unsupportedReactNativeKeysExport("SecureMetricsDeviceId.storeMetricsDeviceId"),
+  loadMetricsDeviceId: () =>
+    unsupportedReactNativeKeysExport("SecureMetricsDeviceId.loadMetricsDeviceId"),
+  deleteMetricsDeviceId: () =>
+    unsupportedReactNativeKeysExport("SecureMetricsDeviceId.deleteMetricsDeviceId"),
+}

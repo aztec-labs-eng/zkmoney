@@ -98,6 +98,7 @@ vi.mock("@obsidion/proving-progress", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
+  usageMetrics: () => ({ record: () => {} }),
   TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: mocks.startTrackingTxImpl,

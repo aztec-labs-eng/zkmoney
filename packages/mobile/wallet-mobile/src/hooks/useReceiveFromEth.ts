@@ -29,6 +29,7 @@ import {
   useAccountContext,
   SIPADepositStore,
   depositAmounts,
+  usageMetrics,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
 import {
@@ -149,6 +150,8 @@ export function useReceiveFromEth({
   // flight (CCIP resolves take tens of seconds), so a slow/late/timed-out resolve
   // can never overwrite the address currently shown or funded.
   const openEpochRef = useRef(0)
+  /** Epoch the funding_instructions_shown metric last fired for (once per open). */
+  const instructionsShownEpochRef = useRef(-1)
   const [tuple, setTuple] = useState<OxideEnvTuple | null>(null)
   const [depositFeeFloor, setDepositFeeFloor] = useState<bigint | null>(null)
   // Mirror of depositFeeFloor for stamping the fee onto the record at each
@@ -295,6 +298,8 @@ export function useReceiveFromEth({
   useEffect(() => {
     if (!visible) return
     let cancelled = false
+    usageMetrics().record({ name: "funding_started" })
+    usageMetrics().record({ name: "funding_route_selected", route: "eth_address" })
     // Fresh open — drop any return-redirect armed by a previous, abandoned launch.
     clearReceiveEthReturnPending()
     // Synchronous reset in the effect BODY: this effect runs before the pre-warm
@@ -346,6 +351,11 @@ export function useReceiveFromEth({
       // which marks the previous run cancelled before its `.finally` clears the
       // flag — clear it here so the spinner flips back to the refresh icon.
       setIsGenerating(false)
+      // Once per open (epoch bumps on every open, address resets to null).
+      if (instructionsShownEpochRef.current !== openEpochRef.current) {
+        instructionsShownEpochRef.current = openEpochRef.current
+        usageMetrics().record({ name: "funding_instructions_shown", route: "eth_address" })
+      }
       return
     }
     let cancelled = false

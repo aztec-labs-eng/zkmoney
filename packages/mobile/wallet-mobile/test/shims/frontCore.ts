@@ -345,3 +345,22 @@ export function usePaylinkEmail(): never {
 export function useOidcKeyRegistryContext(): never {
   return unsupportedFrontCoreExport("useOidcKeyRegistryContext")
 }
+
+// Opt-in usage metrics (pure TS: uuid + zod + storage-adapter interface only).
+// Re-exported for the instrumented flow hooks/components; the registry default
+// is the no-op service, so importing tests never trigger collection.
+export {
+  AnonymousDeviceIdProvider,
+  NoopUsageMetricsService,
+  UsageMetricsService,
+  UUID_V4_REGEX,
+  coarseFailureReason,
+  setUsageMetricsService,
+  usageMetrics,
+} from "../../../../front-core/src/core/services/metrics"
+export type {
+  IAnonymousDeviceIdStore,
+  IUsageMetricsService,
+  MetricsEnvironment,
+  UsageMetricsEvent,
+} from "../../../../front-core/src/core/services/metrics"

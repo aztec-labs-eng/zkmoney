@@ -247,6 +247,23 @@ export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
+// ── Anonymous usage metrics ──────────────────────────────────────────
+// Opt-in, privacy-preserving product metrics ingestion (DESIGN.md §3.3).
+// Sandbox deliberately has NO default endpoint: local dev, tests, and
+// previews can only deliver metrics via the explicit env override.
+
+export const USAGE_METRICS_URL_BY_NETWORK: Partial<Record<Network, string>> = {
+  [Network.MAINNET]: "https://api.zk.money/anon-usage-metrics",
+  [Network.TESTNET]: "https://api.test.zk.money/anon-usage-metrics",
+}
+
+/** Metrics ingestion URL for a network; `null` disables delivery entirely. */
+export function usageMetricsUrlForNetwork(network: Network): string | null {
+  const override = _env("USAGE_METRICS_URL") || _env("EXPO_PUBLIC_USAGE_METRICS_URL")
+  if (override) return override
+  return USAGE_METRICS_URL_BY_NETWORK[network] ?? null
+}
+
 // ── Registry URLs ────────────────────────────────────────────────────
 
 export const ADDRESS_REGISTRY_URL =

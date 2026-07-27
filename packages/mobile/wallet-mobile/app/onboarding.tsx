@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { View, StyleSheet, Linking } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { AccountStorage, normalizeTag, useAccountContext } from "@obsidion/front-core"
+import { AccountStorage, normalizeTag, useAccountContext, usageMetrics } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
   NativeOnboardingV3TutorialView,
@@ -136,6 +136,7 @@ export default function OnboardingScreen() {
     if (inFlightCreateRef.current) return
     inFlightCreateRef.current = true
     setErrorMessage("")
+    if (!accountRef.current) usageMetrics().record({ name: "onboarding_started" })
     try {
       let account = accountRef.current
       // The tag the claim below will target. On a fresh creation it's
@@ -167,6 +168,7 @@ export default function OnboardingScreen() {
           return
         }
         accountRef.current = account
+        usageMetrics().record({ name: "onboarding_milestone", milestone: "passkey_created" })
         setPhase("preparingWallet")
         // Seed the identity map with the address + credential pubkey now; the
         // usertag is added once the registration below confirms the claim.
@@ -206,6 +208,7 @@ export default function OnboardingScreen() {
         // offline (the recovery affordance depends on both being written here).
         await recordCurrentWalletIdentityTag({ l2Address, tag: result.tag })
         await recordPasskeyIdentityMapping({ l2Address, usertag: normalizeTag(result.tag) })
+        usageMetrics().record({ name: "onboarding_milestone", milestone: "tag_claimed" })
       } catch (err) {
         // Registration failures block onboarding with an actionable steer; the
         // passkey survives in accountRef so "Get started" resumes straight back
@@ -215,6 +218,7 @@ export default function OnboardingScreen() {
         return
       }
 
+      usageMetrics().record({ name: "account_ready" })
       setStep("tutorial")
     } catch (err) {
       if (err instanceof Error && err.name === "SecurityKeyWarningDeclined") {
@@ -459,7 +463,10 @@ export default function OnboardingScreen() {
   const handleComplete = useCallback(() => {
     // Replay was pushed over Profile — pop back rather than resetting to Home.
     if (isReplay) router.back()
-    else router.replace("/(tabs)")
+    else {
+      usageMetrics().record({ name: "onboarding_completed" })
+      router.replace("/(tabs)")
+    }
   }, [isReplay, router])
 
   return (

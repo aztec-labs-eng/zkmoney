@@ -8,6 +8,7 @@ class AccountPrivacyViewModel: ObservableObject {
     @Published var xAccountState: String = "unlinked"
     @Published var xHandle: String? = nil
     @Published var discoverable: Bool = false
+    @Published var usageMetricsEnabled: Bool = false
 }
 
 struct AccountPrivacyContentView: View {
@@ -21,6 +22,8 @@ struct AccountPrivacyContentView: View {
     var onLinkXAccount: (() -> Void)?
     var onUnlinkXAccount: (() -> Void)?
     var onDiscoverabilityToggle: ((Bool) -> Void)?
+    var onUsageMetricsToggle: ((Bool) -> Void)?
+    var onResetMetricsIdTap: (() -> Void)?
 
     var body: some View {
         if !viewModel.visible { return AnyView(EmptyView()) }
@@ -47,6 +50,7 @@ struct AccountPrivacyContentView: View {
                     }
                     profileSection
                     privacySection
+                    usageMetricsSection
                     socialsSection
                     preferencesSection
                     Color.clear.frame(height: 100)
@@ -130,6 +134,35 @@ struct AccountPrivacyContentView: View {
         }
     }
 
+    private var usageMetricsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TitledGlassRowCard(title: "Usage metrics", horizontalPadding: 12, verticalPadding: 12) {
+                SettingsRow(label: "Share anonymous usage metrics", labelSize: 14) {
+                    GradientToggle(isOn: Binding(
+                        get: { viewModel.usageMetricsEnabled },
+                        set: { newValue in onUsageMetricsToggle?(newValue) }
+                    ))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Share anonymous usage metrics")
+                .accessibilityValue(viewModel.usageMetricsEnabled ? "On" : "Off")
+                SettingsRow(
+                    label: "Reset anonymous device identifier",
+                    labelSize: 14,
+                    onTap: { onResetMetricsIdTap?() }
+                ) {
+                    RowChevron()
+                }
+                .accessibilityIdentifier("account-privacy-reset-metrics-id")
+                .accessibilityLabel("Reset anonymous device identifier")
+            }
+            Text("Off by default. Metrics use a random identifier that is never derived from your wallet. Resetting it stops future metrics from being associated with the previous identifier; already-sent metrics can't be recalled.")
+                .font(.inter(11, weight: .regular))
+                .foregroundColor(AppTheme.secondaryText)
+                .padding(.horizontal, 4)
+        }
+    }
+
     private var socialsSection: some View {
         TitledGlassRowCard(title: "Socials", horizontalPadding: 12, verticalPadding: 12) {
             SettingsRow(label: "X Account", labelSize: 14) {
@@ -210,6 +243,7 @@ struct AccountPrivacyContentView: View {
     vm.xAccountState = "linked"
     vm.xHandle = "@honktheg00se"
     vm.discoverable = true
+    vm.usageMetricsEnabled = true
     return AccountPrivacyContentView(
         viewModel: vm,
         onBack: { print("back") },
@@ -219,7 +253,9 @@ struct AccountPrivacyContentView: View {
         onZkPassportTap: { print("zk_passport") },
         onLinkXAccount: { print("link_x") },
         onUnlinkXAccount: { print("unlink_x") },
-        onDiscoverabilityToggle: { v in print("discoverable_\(v)") }
+        onDiscoverabilityToggle: { v in print("discoverable_\(v)") },
+        onUsageMetricsToggle: { v in print("usage_metrics_\(v)") },
+        onResetMetricsIdTap: { print("reset_metrics_id") }
     )
 }
 

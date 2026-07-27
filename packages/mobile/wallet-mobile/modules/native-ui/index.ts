@@ -739,6 +739,7 @@ export interface NativeAccountPrivacyViewProps extends ViewProps {
   xAccountState: XAccountStateProp
   xHandle?: string
   discoverable: boolean
+  usageMetricsEnabled: boolean
   onBack?: () => void
   onEditAvatar?: () => void
   onEditTag?: () => void
@@ -747,6 +748,8 @@ export interface NativeAccountPrivacyViewProps extends ViewProps {
   onLinkXAccount?: () => void
   onUnlinkXAccount?: () => void
   onDiscoverabilityToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
+  onUsageMetricsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
+  onResetMetricsIdTap?: () => void
 }
 
 // ─── NativeSecurityPrivacyView ──────────────────────────────────────────────

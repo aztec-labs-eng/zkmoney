@@ -31,7 +31,12 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { useWalletConnect } from "../contexts/WalletConnectContext"
-import { useAccountContext, useAztecContext, useAssetContext } from "@obsidion/front-core"
+import {
+  useAccountContext,
+  useAztecContext,
+  useAssetContext,
+  usageMetrics,
+} from "@obsidion/front-core"
 import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallets"
 import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { depositFeeProps } from "./depositFeeProps"
@@ -167,6 +172,7 @@ export function useSIPADepositFlow({
       const key = `${record.sipaAddress}:${record.inboxIndex ?? ""}`
       if (record.phase === "claimed" && !completedRef.current.has(key)) {
         completedRef.current.add(key)
+        usageMetrics().record({ name: "funding_completed" })
         onDepositComplete()
       }
     }
@@ -440,6 +446,8 @@ export function useSIPADepositFlow({
     setManualIsGenerating(true)
     try {
       await ensureResolvedAddress()
+      usageMetrics().record({ name: "funding_route_selected", route: "manual_transfer" })
+      usageMetrics().record({ name: "funding_instructions_shown", route: "manual_transfer" })
       setDepositStep("manual")
     } catch (err) {
       logger.error("[SIPADepositFlow] manual resolve failed:", err)
@@ -471,6 +479,7 @@ export function useSIPADepositFlow({
     walletConnect.resetTransaction()
     setDepositStep("connect")
     setDepositFlowVisible(true)
+    usageMetrics().record({ name: "funding_started" })
   }, [walletConnect, setDepositFlowVisible])
 
   // Cross-tab entry handlers (Activity tab / NewPayment sheet). Registered
@@ -763,6 +772,7 @@ export function useSIPADepositFlow({
     async (event: { nativeEvent: { id: string } }) => {
       const wallet = WALLETS.find((w) => w.id === event.nativeEvent.id)
       if (!wallet) return
+      usageMetrics().record({ name: "funding_route_selected", route: "wallet_deposit" })
       if (wallet.id === COINBASE_WALLET_ID) {
         if (walletConnect.connectionStatus === "connected") {
           await walletConnect.disconnect()

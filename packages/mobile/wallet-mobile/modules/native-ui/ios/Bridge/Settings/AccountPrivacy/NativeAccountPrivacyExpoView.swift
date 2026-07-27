@@ -13,6 +13,8 @@ public final class NativeAccountPrivacyExpoView: ExpoView {
     let onLinkXAccount = EventDispatcher()
     let onUnlinkXAccount = EventDispatcher()
     let onDiscoverabilityToggle = EventDispatcher()
+    let onUsageMetricsToggle = EventDispatcher()
+    let onResetMetricsIdTap = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -28,7 +30,11 @@ public final class NativeAccountPrivacyExpoView: ExpoView {
                 onUnlinkXAccount: { [weak self] in self?.onUnlinkXAccount() },
                 onDiscoverabilityToggle: { [weak self] enabled in
                     self?.onDiscoverabilityToggle(["enabled": enabled])
-                }
+                },
+                onUsageMetricsToggle: { [weak self] enabled in
+                    self?.onUsageMetricsToggle(["enabled": enabled])
+                },
+                onResetMetricsIdTap: { [weak self] in self?.onResetMetricsIdTap() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

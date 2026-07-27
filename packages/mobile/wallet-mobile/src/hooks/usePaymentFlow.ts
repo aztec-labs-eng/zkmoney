@@ -6,8 +6,10 @@ import {
   TransferBroadcaster,
   RequestBroadcaster,
   TxRaceStorage,
+  coarseFailureReason,
   getEstTime,
   resolveAssetConstants,
+  usageMetrics,
   type Token as TokenSDK,
 } from "@obsidion/front-core"
 import {
@@ -322,6 +324,23 @@ export function usePaymentFlow({
   }, [flowStep])
   const [enteredAmount, setEnteredAmount] = useState("")
   const [flowError, setFlowError] = useState("")
+
+  // Send-funnel metrics on step transitions — the one seam every send path
+  // crosses. Coarse by design: no amounts, recipients, tx hashes, or raw errors.
+  const metricsPrevStepRef = useRef<FlowStep>(flowStep)
+  useEffect(() => {
+    const prev = metricsPrevStepRef.current
+    metricsPrevStepRef.current = flowStep
+    if (flowStep === prev || flowMode !== "send") return
+    const metrics = usageMetrics()
+    if (flowStep === "confirm" && prev === "amount") metrics.record({ name: "payment_started" })
+    else if (flowStep === "sending") metrics.record({ name: "payment_submitted" })
+    else if (flowStep === "success") metrics.record({ name: "payment_completed" })
+    else if (flowStep === "failed")
+      metrics.record({ name: "payment_failed", reason: coarseFailureReason(flowError) })
+    else if (flowStep === "amount" && prev === "sending")
+      metrics.record({ name: "payment_cancelled" })
+  }, [flowStep, flowMode, flowError])
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
   // True while the native passkey/WebAuthn signing modal is up (bracketed by

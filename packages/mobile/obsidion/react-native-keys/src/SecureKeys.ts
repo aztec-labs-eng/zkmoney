@@ -1,6 +1,7 @@
 import { NativeModules } from "react-native"
 import type {
   ISecureKeysGrumpkinAPI,
+  ISecureKeysMetricsDeviceIdAPI,
   ISecureKeysMSKAPI,
   ISecureKeysPasskeyIdentityMapAPI,
 } from "./types.js"
@@ -72,6 +73,10 @@ const jsi = (globalThis as any).__secureKeys as
       storePasskeyIdentityMap(json: string): Promise<void>
       loadPasskeyIdentityMap(): Promise<string | null>
       deletePasskeyIdentityMap(): Promise<boolean>
+      // Anonymous usage-metrics device id operations (active)
+      storeMetricsDeviceId(value: string): Promise<void>
+      loadMetricsDeviceId(): Promise<string | null>
+      deleteMetricsDeviceId(): Promise<boolean>
     }
   | undefined
 
@@ -339,6 +344,43 @@ export const SecurePasskeyIdentityMap: ISecureKeysPasskeyIdentityMapAPI = {
 
     const secureKeys = ensureJSI()
     return secureKeys.deletePasskeyIdentityMap()
+  },
+}
+
+/**
+ * Anonymous usage-metrics device id storage API.
+ *
+ * Stored in iOS Keychain with kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+ * and NO biometric flags — reads never trigger FaceID. Device-only, no iCloud
+ * sync. Not a secret; kept in the Keychain so it cannot silently degrade to an
+ * unprotected store.
+ */
+export const SecureMetricsDeviceId: ISecureKeysMetricsDeviceIdAPI = {
+  async storeMetricsDeviceId(value: string): Promise<void> {
+    if (Platform.OS !== "ios") {
+      throw new Error("SecureMetricsDeviceId is only available on iOS")
+    }
+
+    const secureKeys = ensureJSI()
+    await secureKeys.storeMetricsDeviceId(value)
+  },
+
+  async loadMetricsDeviceId(): Promise<string | null> {
+    if (Platform.OS !== "ios") {
+      throw new Error("SecureMetricsDeviceId is only available on iOS")
+    }
+
+    const secureKeys = ensureJSI()
+    return secureKeys.loadMetricsDeviceId()
+  },
+
+  async deleteMetricsDeviceId(): Promise<boolean> {
+    if (Platform.OS !== "ios") {
+      return false
+    }
+
+    const secureKeys = ensureJSI()
+    return secureKeys.deleteMetricsDeviceId()
   },
 }
 

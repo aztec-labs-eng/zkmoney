@@ -60,6 +60,24 @@ export interface ISecureKeysPasskeyIdentityMapAPI {
 }
 
 /**
+ * Interface for the anonymous usage-metrics device id.
+ *
+ * A random UUID identifying this install for opt-in usage metrics — not a
+ * secret and never derived from wallet data. Stored in the iOS Keychain with
+ * kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly and no biometric gate:
+ * reads never prompt, the item never syncs. Keychain items survive app
+ * uninstall/reinstall on iOS, so the id may persist across reinstalls.
+ */
+export interface ISecureKeysMetricsDeviceIdAPI {
+  /** Store the device id (overwrites the existing item) */
+  storeMetricsDeviceId(value: string): Promise<void>
+  /** Load the device id, or null if none exists */
+  loadMetricsDeviceId(): Promise<string | null>
+  /** Delete the device id item */
+  deleteMetricsDeviceId(): Promise<boolean>
+}
+
+/**
  * Interface for the Secure Keys module (signing + MSK operations)
  * @deprecated - Use ISecureKeysMSKAPI instead. Signing key operations are no longer used;
  * the mobile wallet now uses passkeys via react-native-passkey for signing.

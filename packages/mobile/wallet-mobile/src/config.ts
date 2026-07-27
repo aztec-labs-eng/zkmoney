@@ -12,7 +12,12 @@ import {
 // mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
 // leaf keeps the test from having to extend that mock. Established mobile
 // pattern (see appAttestCircuit.ts, paymentsChat.ts).
-import { GENERATIONS, OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import {
+  GENERATIONS,
+  OXIDE_DEV_ENV_PROFILE,
+  OXIDE_ENV_PROFILES,
+  usageMetricsUrlForNetwork,
+} from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
@@ -189,6 +194,14 @@ export const BENCHMARK_POST_URL = toDeviceUrl(
 
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
+
+// Opt-in anonymous usage metrics ingestion. Release builds resolve the
+// per-network endpoint (mainnet → prod, testnet → staging, sandbox → none);
+// dev builds get NO default — only the explicit env override can point a local
+// build anywhere, so local development never posts to a live tier.
+const USAGE_METRICS_URL_OVERRIDE = toDeviceUrl(process.env.EXPO_PUBLIC_USAGE_METRICS_URL ?? "")
+export const USAGE_METRICS_URL: string | null =
+  USAGE_METRICS_URL_OVERRIDE || (__DEV__ ? null : usageMetricsUrlForNetwork(NETWORK))
 
 // Per-network node + L1-RPC pointers. Static EXPO_PUBLIC_* reads (Metro inlines
 // only static member access), so each network's var is named literally. Mainnet
@@ -420,6 +433,7 @@ if (!__DEV__) {
     NODE_URL,
     L1_RPC_URL,
     OXIDE_MANIFEST_URL: oxideEnvProfile?.manifestUrl ?? "",
+    USAGE_METRICS_URL: USAGE_METRICS_URL ?? "",
   }
   const insecure = Object.entries(nonEnclaveOutbound)
     .filter(([, url]) => url !== "" && !url.startsWith("https://") && !isPrivateHostUrl(url))

@@ -3,6 +3,7 @@ export {
   SecureMsk,
   SecureGrumpkinKey,
   SecurePasskeyIdentityMap,
+  SecureMetricsDeviceId,
   hexToBytes,
   bytesToHex,
 } from "./SecureKeys.js"
@@ -13,4 +14,5 @@ export type {
   ISecureKeysMSKAPI,
   ISecureKeysGrumpkinAPI,
   ISecureKeysPasskeyIdentityMapAPI,
+  ISecureKeysMetricsDeviceIdAPI,
 } from "./types.js"

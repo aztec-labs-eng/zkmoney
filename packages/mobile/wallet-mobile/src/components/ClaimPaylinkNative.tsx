@@ -8,6 +8,7 @@ import {
   TxLifecycleService,
   usePaylinkEmail,
   usePaylink,
+  usageMetrics,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -64,6 +65,18 @@ export function ClaimPaylinkNative({
   const [cachedEmail, setCachedEmail] = useState("")
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  // Claim-funnel metrics on step transitions: opened at confirm, claimed at
+  // success. Flavor only — never link contents, amounts, or counterparties.
+  const metricsPrevStepRef = useRef<ClaimStep>("input")
+  useEffect(() => {
+    const prev = metricsPrevStepRef.current
+    metricsPrevStepRef.current = step
+    if (step === prev) return
+    const flavor = parsedType === "paylinkEmail" ? "email" : "direct"
+    if (step === "confirm") usageMetrics().record({ name: "paylink_opened", flavor })
+    else if (step === "success") usageMetrics().record({ name: "paylink_claimed", flavor })
+  }, [step, parsedType])
 
   const parsedParamsRef = useRef<PaylinkParams | null>(null)
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)

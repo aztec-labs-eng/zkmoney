@@ -13,7 +13,9 @@ public class NativeAccountPrivacyModule: Module {
                 "onZkPassportTap",
                 "onLinkXAccount",
                 "onUnlinkXAccount",
-                "onDiscoverabilityToggle"
+                "onDiscoverabilityToggle",
+                "onUsageMetricsToggle",
+                "onResetMetricsIdTap"
             )
 
             Prop("visible") { (view, visible: Bool?) in
@@ -55,6 +57,12 @@ public class NativeAccountPrivacyModule: Module {
             Prop("discoverable") { (view, discoverable: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.discoverable = discoverable ?? false
+                }
+            }
+
+            Prop("usageMetricsEnabled") { (view, enabled: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.usageMetricsEnabled = enabled ?? false
                 }
             }
         }

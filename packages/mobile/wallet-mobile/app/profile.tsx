@@ -13,7 +13,7 @@ import {
 } from "react-native"
 import { useRouter } from "expo-router"
 import * as Clipboard from "expo-clipboard"
-import { useAccountContext, TagValidationError, normalizeTag } from "@obsidion/front-core"
+import { useAccountContext, TagValidationError, normalizeTag, usageMetrics } from "@obsidion/front-core"
 
 import { resetApp } from "../src/utils/resetApp"
 import { resolveTagViaRegistry } from "../src/platform/oxide/registryTagResolution"
@@ -430,6 +430,65 @@ function ProfileTabContent() {
     [saveProfileSettings],
   )
 
+  // ─── Usage metrics (device-level, service-owned storage — not profile) ────
+  const [usageMetricsEnabled, setUsageMetricsEnabled] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    usageMetrics()
+      .isEnabled()
+      .then((enabled) => {
+        if (!cancelled) setUsageMetricsEnabled(enabled)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleUsageMetricsToggle = useCallback(
+    async (event: { nativeEvent: { enabled: boolean } }) => {
+      const newValue = event.nativeEvent.enabled
+      setUsageMetricsEnabled(newValue)
+      try {
+        await usageMetrics().setEnabled(newValue)
+      } catch (err) {
+        setUsageMetricsEnabled(!newValue)
+        Alert.alert(
+          "Couldn't save",
+          err instanceof Error ? err.message : "Please try again",
+        )
+      }
+    },
+    [],
+  )
+
+  const handleResetMetricsId = useCallback(() => {
+    Alert.alert(
+      "Reset anonymous identifier",
+      "This creates a new random identifier and deletes any unsent metrics, so future metrics " +
+        "can't be associated with the previous identifier. Metrics that were already sent can't " +
+        "be recalled.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reset",
+          style: "destructive",
+          onPress: () => {
+            usageMetrics()
+              .resetAnonymousDeviceId()
+              .then(() => Alert.alert("Done", "A new anonymous identifier was created"))
+              .catch((err) =>
+                Alert.alert(
+                  "Couldn't reset",
+                  err instanceof Error ? err.message : "Please try again",
+                ),
+              )
+          },
+        },
+      ],
+    )
+  }, [])
+
   // Until settings load, we show the native view with safe defaults so the
   // tab is visually present immediately. The header renders a "Claim" CTA
   // when the wallet identity tag is absent — the same visual we'd show during
@@ -504,6 +563,7 @@ function ProfileTabContent() {
         xAccountState={profileSettings?.identity.xAccountState ?? "unlinked"}
         xHandle={profileSettings?.identity.xHandle}
         discoverable={profileSettings?.visibility.discoverable ?? false}
+        usageMetricsEnabled={usageMetricsEnabled}
         onBack={handleBack}
         onEditAvatar={handleEditAvatar}
         onEditTag={handleEditTag}
@@ -512,6 +572,8 @@ function ProfileTabContent() {
         onLinkXAccount={handleLinkXAccount}
         onUnlinkXAccount={handleUnlinkXAccount}
         onDiscoverabilityToggle={handleDiscoverabilityToggle}
+        onUsageMetricsToggle={handleUsageMetricsToggle}
+        onResetMetricsIdTap={handleResetMetricsId}
       />
 
       <NativeEditTagSheetView

@@ -189,6 +189,14 @@ struct BigUInt: Comparable {
     private let grumpkinService = "obsidion.aztec"
     private let grumpkinAccount = "grumpkin_priv_key"
 
+    // MARK: - Constants for anonymous metrics device id storage
+
+    // Random UUID identifying this install for opt-in usage metrics. Not a
+    // secret and never derived from wallet data; lives in the Keychain so it
+    // cannot silently fall back to an unprotected store. Device-only, no sync.
+    private let metricsDeviceIdService = "obsidion.aztec"
+    private let metricsDeviceIdAccount = "anon_metrics_device_id"
+
     // MARK: - Constants for Passkey Identity Map storage
 
     // Single JSON entry mapping passkey credentialId -> { usertag, l2Address }.
@@ -526,6 +534,79 @@ struct BigUInt: Comparable {
 
             do {
                 try self.deleteGrumpkinKeyInternal()
+                DispatchQueue.main.async {
+                    completion(true, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    // MARK: - Anonymous metrics device id APIs (callable from ObjC++)
+    //
+    // Same Keychain profile as the Grumpkin key: generic password item,
+    // kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, no biometric flags so
+    // reads never prompt, no iCloud sync so the id stays per-device.
+
+    @objc public func storeMetricsDeviceId(value: String, completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                let data = value.data(using: .utf8) ?? Data()
+                try self.storeMetricsDeviceIdData(data)
+                DispatchQueue.main.async {
+                    completion(true, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    @objc public func loadMetricsDeviceId(completion: @escaping (String?, NSError?) -> Void) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self = self else {
+                completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                guard let data = try self.loadMetricsDeviceIdData() else {
+                    DispatchQueue.main.async {
+                        completion(nil, nil)
+                    }
+                    return
+                }
+                let value = String(data: data, encoding: .utf8)
+                DispatchQueue.main.async {
+                    completion(value, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(nil, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    @objc public func deleteMetricsDeviceId(completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                try self.deleteMetricsDeviceIdInternal()
                 DispatchQueue.main.async {
                     completion(true, nil)
                 }
@@ -901,6 +982,79 @@ struct BigUInt: Comparable {
             return
         default:
             throw KeyStoreError("Unable to delete grumpkin key: \(status.message)")
+        }
+    }
+
+    // MARK: - Private helpers for anonymous metrics device id storage
+
+    private func metricsDeviceIdQueryBase() -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: metricsDeviceIdService,
+            kSecAttrAccount as String: metricsDeviceIdAccount,
+        ]
+    }
+
+    private func makeMetricsDeviceIdAccessControl() throws -> SecAccessControl {
+        var accessError: Unmanaged<CFError>?
+
+        let flags: SecAccessControlCreateFlags = []
+
+        let accessControl = SecAccessControlCreateWithFlags(
+            kCFAllocatorDefault,
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            flags,
+            &accessError
+        )
+
+        if let error = accessError {
+            throw error.takeRetainedValue() as Error
+        }
+
+        return accessControl!
+    }
+
+    private func storeMetricsDeviceIdData(_ data: Data) throws {
+        try deleteMetricsDeviceIdInternal()
+
+        let accessControl = try makeMetricsDeviceIdAccessControl()
+
+        var query = metricsDeviceIdQueryBase()
+        query[kSecAttrAccessControl as String] = accessControl
+        query[kSecValueData as String] = data
+
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw KeyStoreError("Unable to store metrics device id: \(status.message)")
+        }
+    }
+
+    private func loadMetricsDeviceIdData() throws -> Data? {
+        var query = metricsDeviceIdQueryBase()
+        query[kSecReturnData as String] = kCFBooleanTrue
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+
+        switch status {
+        case errSecSuccess:
+            return item as? Data
+        case errSecItemNotFound:
+            return nil
+        default:
+            throw KeyStoreError("Unable to load metrics device id: \(status.message)")
+        }
+    }
+
+    private func deleteMetricsDeviceIdInternal() throws {
+        let query = metricsDeviceIdQueryBase()
+        let status = SecItemDelete(query as CFDictionary)
+        switch status {
+        case errSecSuccess, errSecItemNotFound:
+            return
+        default:
+            throw KeyStoreError("Unable to delete metrics device id: \(status.message)")
         }
     }
 

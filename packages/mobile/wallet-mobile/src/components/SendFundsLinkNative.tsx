@@ -13,6 +13,7 @@ import {
   isPaylinkWithinGracePeriod,
   usePaylinkEmail,
   usePaylink,
+  usageMetrics,
   useAssetContext,
   useAztecContext,
   useOidcKeyRegistryContext,
@@ -830,6 +831,10 @@ export function SendFundsLinkNative({
         ),
       )
       setLinkStep("success")
+      usageMetrics().record({
+        name: "paylink_created",
+        flavor: protectionEnabled && validationType === "email" ? "email" : "direct",
+      })
       clearCreateRefs()
       // Clear the hook's prepare state on the success terminal so the next
       // create doesn't read a stale "confirmed" phase.

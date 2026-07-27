@@ -99,11 +99,14 @@ import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
 import { PaymentRequestClaimMount } from "../src/components/PaymentRequestClaimMount"
 import { ErrorModalHost } from "../src/components/ErrorModalHost"
 import { UserProfileProvider } from "../src/profile/useUserProfile"
+import { setupUsageMetrics } from "../src/platform/metrics/setupUsageMetrics"
 import { logger } from "@/utils/logger"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
+// Opt-in anonymous usage metrics — inert until the Settings toggle is enabled.
+const usageMetricsService = setupUsageMetrics(asyncStorageAdapter)
 
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
@@ -124,6 +127,20 @@ const contractServiceOptions = {
   // classes are the v4 compilation, so registration uses the vendored v4 set.
   resolveGenerationArtifact,
   onL1AddressesLoaded: setL1Addresses,
+}
+
+/** Foreground/background hooks for the metrics session + delivery flush. */
+function UsageMetricsLifecycleMount() {
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next === "active") usageMetricsService.notifyAppForeground()
+      else usageMetricsService.notifyAppBackground()
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [])
+  return null
 }
 
 function PXEInitializer({ children }: { children: React.ReactNode }) {
@@ -456,6 +473,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <PaylinkClaimReconcilerMount />
       <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
+      <UsageMetricsLifecycleMount />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
