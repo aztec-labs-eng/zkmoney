@@ -311,6 +311,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(staleFixture),
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
