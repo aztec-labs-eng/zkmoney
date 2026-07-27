@@ -22,8 +22,9 @@ In scope:
 
 - **The sixteen GitHub Actions workflows** — eight CI gates, three backend deploys, two release-tag
   cutters, two contract deploys, and the advisory Codex review.
-- **The `iac/` Terraform** — the dev single-VM compose root, the staging and prod ECS/Fargate roots,
-  the shared modules, and the `iac/iam` GitHub OIDC roles.
+- **The `iac/` [Terraform](glossary.md#terraform-and-tfstate) ** — the dev single-VM compose root,
+  the staging and prod ECS/Fargate roots, the shared modules, and the `iac/iam` GitHub
+  [OIDC](glossary.md#oidc-openid-connect) roles.
 - **The release model** — trunk-to-promote, on `next` and `main`.
 - **Secrets** — seeding and validation.
 - **Contract deployment**, and publication of the address registry it produces.
@@ -41,17 +42,18 @@ Anything a user or developer can interact with, directly or indirectly.
    - `deploy-backend-{dev,staging,prod}.yml` and `deploy-contracts-{dev,staging}.yml`
    - `terraform apply` against `iac/envs/{dev,staging,prod}`, `iac/dns`, `iac/iam/prod`
    - `iac/scripts/*` — tfstate bootstrap, secret seeders, `validate-secrets.sh`, `rds-bootstrap.sh`,
-     the KMS EOA helpers
+     the [KMS](glossary.md#kms-key-management-service) EOA helpers
    - `packages/backend/scripts/deploy.ts` (`pnpm run:deploy`) and the address-registry JSON it
      writes
 
 2. **Indirect:**
    - The `main` release cursor, and the immutable release tags — `rc*` for staging, `v*` for
      production, where one tag names one commit forever — that the promote gate accepts as evidence
-   - Task-definition revisions and rolled ECS services; immutable `<service>-<sha>` ECR tags
+   - Task-definition revisions and rolled [ECS](glossary.md#ecs-and-fargate) services; immutable
+     `<service>-<sha>` [ECR](glossary.md#ecr) tags
    - SSM SecureString parameters and KMS signing keys the services read at boot
-   - `addresses/<version>.json` on S3 + CloudFront, the file every client and service resolves
-     contract addresses from
+   - `addresses/<version>.json` on [S3](glossary.md#s3-and-cloudfront) + CloudFront, the file every
+     client and service resolves contract addresses from
 
 ## Relevant User Journeys
 
@@ -104,7 +106,7 @@ resolve. Direct:
       was imported so we also hold an offline backup; and `validate-secrets.sh` gates each roll.
       Against that: no rotation policy exists anywhere, and `ALLOW_RAW_KEYS=true` is set globally so
       the bundler account can stay a plain key that the service reads at boot.
-2. Who can touch prod? Least-privilege behind SSO+MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
    1. **Value:** the `production` environment's required reviewers, the deployer GitHub App (the
       only identity permitted to move `main` or push protected tags), and 4 humans with prod-account
       admin
@@ -119,7 +121,8 @@ resolve. Direct:
 
 ## Observability
 
-1. Does every critical user journey through this component/group have an SLO-backed alert?
+1. Does every critical user journey through this component/group have an
+   [SLO](glossary.md#slo-service-level-objective) -backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No alert exists for a failed deploy, a stale or unpublished address
@@ -180,7 +183,7 @@ expected peak.
       - **Recovery time objective**: hours to re-apply a tier from the Terraform state and the
         immutable images
       - **Recovery point objective**: zero for infra definitions (git + versioned state); minutes
-        for service data (RDS point-in-time recovery inside the 7-day retention)
+        for service data ([RDS](glossary.md#rds) point-in-time recovery inside the 7-day retention)
 3. SPOF count
    1. **Value:** 4
    2. **Status:** RED
@@ -202,8 +205,8 @@ Every component or component group this one depends on. Both external and intern
 4. `vendor/oxide` submodule + its access token (`OXIDE_SUBMODULE_PAT`) - internal/external - when
    the token expires: every workflow that initializes the submodule fails at checkout
 5. Aztec CLI install + pinned Foundry nightly - external - when a pin drifts: contract builds and
-   the P-256 e2e change behavior with no signal (the upstream `--odyssey` removal already made the
-   e2e report green while it was skipped)
+   the [P-256](glossary.md#p-256-and-secp256k1) e2e change behavior with no signal (the upstream
+   `--odyssey` removal already made the e2e report green while it was skipped)
 6. Paid L1 RPC - external - when it fails or rate-limits: contract deploys and boot preflights fail
 7. Backend services / Wallet contracts / Account service - internal - the deployed components; a
    broken deploy is their outage, not this group's

@@ -22,13 +22,14 @@ zk.money's own contract set, as distinct from oxide's.
 
 - **`ObsidionAccountAlpha`** and its entrypoint — the account contract that holds spend authority.
 - **The paylink escrow family** — the direct and email flavours, the shared note library, and the
-  zkJWT circuit, which proves the claimer holds a valid Google or Apple login token without
-  revealing it.
+  [zkJWT](glossary.md#zkjwt) circuit, which proves the claimer holds a valid Google or Apple login
+  token without revealing it.
 - **The fee-payment contracts** that sponsor a user's transaction fee: `ObsidionFPC`, `PasswordFPC`,
   `ClaimFPC`, and `sponsorFPC`.
 - **`OidcKeyRegistry`** — holds the login-token signing keys that an email paylink claim verifies
   against.
-- **The App-Attest verifier circuit** and its pinned verification key.
+- **The App-Attest verifier circuit** and its pinned
+  [verification key](glossary.md#vk-verification-key).
 
 **On L1:** only the contracts we deploy ourselves on mainnet, where oxide ships none —
 `OxideAccountFactory` and `OxidePaymaster`.
@@ -43,14 +44,15 @@ Anything a user or developer can interact with, directly or indirectly.
 1. **Direct:**
 
    - Account entrypoints (`entrypoint_with_intent`, auth-key management) called by both clients
-   - Paylink deposit / claim / refund entrypoints, per flavour
+   - [Paylink](glossary.md#paylink) deposit / claim / refund entrypoints, per flavour
    - FPC fee entrypoints (`fee_entrypoint_private`, `fee_entrypoint_sponsor_zk`, `sponsor_call_zk`)
      and the App-Attest approval path
    - `OidcKeyRegistry.set_issuer_jwks` (operator-only), and the deployer `pnpm run:deploy`
 
 2. **Indirect:**
-   - Compiled artifacts and their class ids — the identifier Aztec derives from a contract's
-     bytecode — which are baked into both client bundles and hashed into paylink notes
+   - Compiled artifacts and their [class ids](glossary.md#class-id) — the identifier Aztec derives
+     from a contract's bytecode — which are baked into both client bundles and hashed into paylink
+     notes
    - The `artifactHash` check the deployer enforces against the address registry, which refuses an
      artifact that does not match the recorded hash
    - The on-chain cap of 20 approvals per day, which limits the damage if the fees backend is
@@ -107,7 +109,7 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** `ADMIN_SECRET_KEY` and `FPC_PASSWORD` are in the tier's shared `/common/`
       SSM bundle, with no rotation. The admin key both deploys the contracts and pays for the
       deploys.
-2. Who can touch prod? Least-privilege behind SSO+MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
    1. **Value:** unknown — whoever holds the admin key
    2. **Status:** RED
    3. **Justification:** On mainnet, the deploy is a script run by hand. A contract deployment has
@@ -116,15 +118,16 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** no audit recorded
    2. **Status:** RED
    3. **Justification:** No zk.money-scoped external audit exists in the repo for the account,
-      paylink, or FPC circuits — the highest-value soundness surface in the product. Codex PR review
-      is advisory and opt-in. An external reviewer has started on the issue backlog. Note:
-      `docs/reviews` is a tracked symlink to `../../docs/reviews`, outside the repo and broken on
-      this checkout. Any review record it points at is not verifiable here; resolve the link or move
-      the reports into the repo.
+      paylink, or FPC circuits — the highest-value soundness surface in the product.
+      [Codex PR review](glossary.md#codex-pr-review) is advisory and opt-in. An external reviewer
+      has started on the issue backlog. Note: `docs/reviews` is a tracked symlink to
+      `../../docs/reviews`, outside the repo and broken on this checkout. Any review record it
+      points at is not verifiable here; resolve the link or move the reports into the repo.
 
 ## Observability
 
-1. Does every critical user journey through this component/group have an SLO-backed alert?
+1. Does every critical user journey through this component/group have an
+   [SLO](glossary.md#slo-service-level-objective) -backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** Nothing monitors the fee-payment contracts' balances or sponsorship rate,
@@ -202,15 +205,16 @@ Every component or component group this one depends on. Both external and intern
    so onboarding stops
 3. Deployments (address registry + the `artifactHash` gate) - internal - when it publishes wrongly:
    clients resolve the wrong contracts
-4. Backend services (email-registry JWK cron) - internal - when it stops: `OidcKeyRegistry` becomes
-   stale, and email paylink claims stop with no signal
+4. Backend services (email-registry [JWK](glossary.md#jwk-and-jwks) cron) - internal - when it
+   stops: `OidcKeyRegistry` becomes stale, and email paylink claims stop with no signal
 5. Backend services (fees) - internal - when it stops: no App-Attest approvals, so `ObsidionFPC`
    cannot sponsor
-6. Google / Apple OIDC issuers - external - when they rotate keys unexpectedly: email paylink claims
-   fail until the registry catches up
+6. Google / Apple [OIDC](glossary.md#oidc-openid-connect) issuers - external - when they rotate keys
+   unexpectedly: email paylink claims fail until the registry catches up
 7. oxide vendored contracts + the `vendor/oxide` pin - internal/external - when the pinned source
    drifts from the deployed bytecode: class ids and verification keys stop matching, with no signal
-8. Apple App Attest root - external - when Apple's root certificate or the circuit's verification
-   key needs rotation: the fee-payment contract operator must rotate it on-chain
+8. Apple [App Attest](glossary.md#app-attest) root - external - when Apple's root certificate or the
+   circuit's verification key needs rotation: the fee-payment contract operator must rotate it
+   on-chain
 
 [← All scorecards](README.md#component-groupings)

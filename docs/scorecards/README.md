@@ -23,12 +23,13 @@ again.
 
 ## Component groupings
 
-- Domains ([scorecard](domains-scorecard.md)) — the `zk.money` zone, the WebAuthn RP origin, the
-  universal-link hosts, the `.well-known` files
-- Deployments ([scorecard](deployments-scorecard.md)) — GitHub Actions, Terraform, the release
-  train, secrets, contract deploys
-- Account service ([scorecard](account-service-scorecard.md)) — the L1 ERC-4337 onboarding operator
-  and its three signer roles
+- Domains ([scorecard](domains-scorecard.md)) — the `zk.money` zone, the WebAuthn
+  [RP](glossary.md#rp-relying-party) origin, the universal-link hosts, the `.well-known` files
+- Deployments ([scorecard](deployments-scorecard.md)) — GitHub Actions,
+  [Terraform](glossary.md#terraform-and-tfstate), the release train, secrets, contract deploys
+- Account service ([scorecard](account-service-scorecard.md)) — the L1
+  [ERC-4337](glossary.md#erc-4337-account-abstraction) onboarding operator and its three signer
+  roles
 - Web wallet ([scorecard](web-wallet-scorecard.md)) — the browser wallet (in development; not
   merged)
 - Mobile app ([scorecard](mobile-app-scorecard.md)) — the iOS app, on-device PXE, native proving,
@@ -60,22 +61,24 @@ expected result of a first pass. The value is in *which* checks are red, not in 
 
 Four themes cut across every card:
 
-1. **There is no observability.** `iac/` and the two clients contain no CloudWatch alarms, no SNS
-   topics, no dashboards, no tracing, and no crash or error reporting. The only alert-like code is
-   the account-service funding monitor. Its "alarm" is a `console.log` JSON line to a log group that
-   nobody watches, and the committed staging config keeps its per-op cost anchor at the inert `0`
-   default. All but two Observability checks across the seven cards are red for this one reason. One
-   fix covers all seven cards.
+1. **There is no observability.** `iac/` and the two clients contain no
+   [CloudWatch](glossary.md#cloudwatch) alarms, no [SNS](glossary.md#sns) topics, no dashboards, no
+   tracing, and no crash or error reporting. The only alert-like code is the account-service funding
+   monitor. Its "alarm" is a `console.log` JSON line to a log group that nobody watches, and the
+   committed staging config keeps its per-op cost anchor at the inert `0` default. All but two
+   Observability checks across the seven cards are red for this one reason. One fix covers all seven
+   cards.
 
 2. **Nothing has been drilled.** No component has a tested rollback, restore, or failover. Most of
    the mechanisms exist: immutable container image tags, automatic revert of a failed deploy,
-   versioned Terraform state, 7-day database backups, and S3 object versioning. Because the
-   mechanisms exist, these checks are cheap to turn green and expensive to leave red.
+   versioned Terraform state, 7-day database backups, and [S3](glossary.md#s3-and-cloudfront) object
+   versioning. Because the mechanisms exist, these checks are cheap to turn green and expensive to
+   leave red.
 
 3. **Prod does not exist yet.** `iac/envs/prod` is written but not applied. The initial mainnet
-   launch contains account-service only: `fees` and `email-registry` (with its JWK cron) are
-   deferred and commented out of the workflow and the prod root. Several cards therefore score CI/CD
-   against a pipeline that has run zero times.
+   launch contains account-service only: `fees` and `email-registry` (with its
+   [JWK](glossary.md#jwk-and-jwks) cron) are deferred and commented out of the workflow and the prod
+   root. Several cards therefore score CI/CD against a pipeline that has run zero times.
 
 4. **The deferrals cause user-visible gaps.** Without the key-publishing cron, nothing republishes
    Apple's and Google's login-token signing keys on-chain. The stored set goes stale, and email
@@ -92,7 +95,8 @@ Three claims from the calls do not match the code. The cards record the code:
   ("always encrypted at rest, weak key management") applies to the `WebCryptoProvider` record store,
   which *is* encrypted under a key derived from the wallet's master secret key. The two stores have
   two different protections. See [web-wallet Security](web-wallet-scorecard.md#security).
-- DNSSEC **is** enabled on the apex `zk.money` zone (a key-signing key in AWS KMS plus
+- [DNSSEC](glossary.md#dnssec-and-ksk-key-signing-key) **is** enabled on the apex `zk.money` zone (a
+  key-signing key in AWS [KMS](glossary.md#kms-key-management-service) plus
   `aws_route53_hosted_zone_dnssec` in `iac/dns/main.tf`), not only on the staging subzone.
 - The calls describe Sentry as "in place but extremely bare-bones". No Sentry, and no other crash or
   error reporting, exists anywhere in the repo or on the web-wallet branch stack. We receive no

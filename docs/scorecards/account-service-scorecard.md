@@ -16,20 +16,22 @@ title: Account service scorecard
 
 ## Component Description
 
-The L1 ERC-4337 onboarding operator (`packages/backend/account-service`, port 5060). It lets an
-L2-native user claim and own a name on oxide's `Registry`, and it can sponsor the gas. It serves at
-`account.staging.zk.money`, and at `account.zk.money` once prod is applied.
+The L1 [ERC-4337](glossary.md#erc-4337-account-abstraction) onboarding operator
+(`packages/backend/account-service`, port 5060). It lets an L2-native user claim and own a name on
+oxide's `Registry`, and it can sponsor the gas. It serves at `account.staging.zk.money`, and at
+`account.zk.money` once prod is applied.
 
 **Three operator roles**, each with its own signing key:
 
-- **domainOwner** — signs the EIP-712 `NameClaim` that authorizes a name.
+- **domainOwner** — signs the [EIP-712](glossary.md#eip-712) `NameClaim` that authorizes a name.
 - **paymaster-signer** — signs the `OxidePaymaster` sponsorship that covers a user's gas.
 - **bundler EOA** — broadcasts `handleOps` to the ERC-4337 EntryPoint, and pays the L1 gas itself.
 
 **Three ledgers**, in a Postgres database this service alone uses:
 
-- **App-Attest device keys** and their replay counters. An atomic compare-and-swap (CAS) advances
-  each counter, so a replayed assertion is rejected.
+- **App-Attest device keys** and their replay counters. An atomic compare-and-swap
+  ([CAS](glossary.md#cas-compare-and-swap)) advances each counter, so a replayed assertion is
+  rejected.
 - **`domain_claims`** — two-phase. It reserves a name before the service signs for it.
 - **`sponsorship_claims`** — one-shot. It records that a device has already used its free sponsored
   signup.
@@ -38,8 +40,8 @@ L2-native user claim and own a name on oxide's `Registry`, and it can sponsor th
 operator funding monitor.
 
 **Out of scope:** the L1 contracts this service drives (`OxideAccount`, `OxideAccountFactory`,
-`OxidePaymaster`, EntryPoint) and oxide's `Registry`, which are on oxide's periphery card.
-The [wallet contracts card](wallet-contracts-scorecard.md) covers the factory and paymaster that we
+`OxidePaymaster`, EntryPoint) and oxide's `Registry`, which are on oxide's periphery card. The
+[wallet contracts card](wallet-contracts-scorecard.md) covers the factory and paymaster that we
 deploy ourselves on mainnet.
 
 ## Interfaces
@@ -49,8 +51,8 @@ Anything a user or developer can interact with, directly or indirectly.
 1. **Direct:**
 
    - `POST /domain/sign` (EIP-712 `NameClaim`), `GET /domain/info`
-   - `POST /paymaster/*` (sponsorship signature), `POST /bundler/*` (`handleOps`, idempotent CREATE2
-     `deploy`)
+   - `POST /paymaster/*` (sponsorship signature), `POST /bundler/*` (`handleOps`, idempotent
+     [CREATE2](glossary.md#create2) `deploy`)
    - `POST /attest/*` (App-Attest key registration), `GET /health`
    - `FREEZE=true` as an operational control, and the `ENABLED_SERVICES` sub-service gate
 
@@ -82,7 +84,8 @@ See [user-journeys.md](user-journeys.md).
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** to staging: ~30-60 min via the rc tag; to prod: reviewer-gated, tier unapplied
+   1. **Value:** to staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); to prod:
+      reviewer-gated, tier unapplied
    2. **Status:** YELLOW
    3. **Justification:** Staging deploys are fully automated through the release train. This is the
       only service in the initial prod launch, and that path has never run.
@@ -99,9 +102,10 @@ See [user-journeys.md](user-journeys.md).
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** staging: occasional; prod: no data
    2. **Status:** YELLOW
-   3. **Justification:** Three boot preflights fail closed: the EIP-7951 P-256 precompile, the
-      bundler-EOA allowlist on the paymaster, and the match between the paymaster's on-chain
-      `signer` and the operator key. A misconfigured roll refuses to serve instead of half-working.
+   3. **Justification:** Three boot preflights fail closed: the [EIP-7951](glossary.md#eip-7951)
+      [P-256](glossary.md#p-256-and-secp256k1) precompile, the bundler-EOA allowlist on the
+      paymaster, and the match between the paymaster's on-chain `signer` and the operator key. A
+      misconfigured roll refuses to serve instead of half-working.
 
 ## Security
 
@@ -109,13 +113,13 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** Staging runs all three operator roles as raw secp256k1 keys in SSM
-      (`ALLOW_RAW_KEYS=true`). Prod moves two into KMS but keeps the bundler key raw. Nothing
-      rotates. The domainOwner key in use today was generated in oxide's KMS and shared over Slack,
-      and this key cannot rotate without a `Registry` redeploy. The agreed target: zk.money
-      generates the key itself, imports it into its own AWS KMS so it also holds an offline backup,
-      and gives oxide only the derived address. `iac/envs/prod/secrets.tf` implements that target,
-      but it is not deployed yet.
-2. Who can touch prod? Least-privilege behind SSO+MFA?
+      (`ALLOW_RAW_KEYS=true`). Prod moves two into [KMS](glossary.md#kms-key-management-service) but
+      keeps the bundler key raw. Nothing rotates. The domainOwner key in use today was generated in
+      oxide's KMS and shared over Slack, and this key cannot rotate without a `Registry` redeploy.
+      The agreed target: zk.money generates the key itself, imports it into its own AWS KMS so it
+      also holds an offline backup, and gives oxide only the derived address.
+      `iac/envs/prod/secrets.tf` implements that target, but it is not deployed yet.
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
    1. **Value:** `production` required reviewers for deploys; the KMS key policy is account-root
       only with an out-of-band `kms:Sign` grant to the task role; 4 prod-account admins
    2. **Status:** YELLOW
@@ -129,18 +133,20 @@ See [user-journeys.md](user-journeys.md).
       and the per-`keyId` quota. An attested device can request it without limit, and an op that
       reverts on-chain still consumes paymaster deposit. The open hardening item is an
       `(account, rollupVersion)` one-shot bound. A per-device quota after the gate — the defence
-      against one person driving many attested devices, a Sybil attack — is also future work. The
-      only bound before the gate is an IP limiter (10 requests per 15 minutes). This is why abuse of
-      tag registration is expensive for the operator today.
+      against one person driving many attested devices, a [Sybil attack](glossary.md#sybil-attack) —
+      is also future work. The only bound before the gate is an IP limiter (10 requests per 15
+      minutes). This is why abuse of tag registration is expensive for the operator today.
 
 ## Observability
 
-1. Does every critical user journey through this component/group have an SLO-backed alert?
+1. Does every critical user journey through this component/group have an
+   [SLO](glossary.md#slo-service-level-objective) -backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** The funding monitor computes warn/page/critical bands for the paymaster
       EntryPoint deposit and the bundler EOA. But its output is a `console.log` JSON line, and the
-      committed staging config keeps the per-op cost anchor at its inert `0` default.
+      committed staging config leaves the per-op cost that those bands derive from at its inert `0`
+      default.
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
@@ -148,8 +154,9 @@ See [user-journeys.md](user-journeys.md).
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** There are CloudWatch log groups per task, but no tracing and no request id
-      that connects the CloudFront → ALB → task hops.
+   3. **Justification:** There are [CloudWatch](glossary.md#cloudwatch) log groups per task, but no
+      tracing and no request id that connects the [CloudFront](glossary.md#s3-and-cloudfront) →
+      [ALB](glossary.md#alb-application-load-balancer) → task hops.
 
 ## Scalability
 
@@ -187,7 +194,7 @@ expected peak.
    2. **Status:** YELLOW
    3. **Justification:** No new user can claim a name or deploy an account. Everyone already
       onboarded keeps transacting. `FREEZE=true` is a kill-switch for the mutating endpoints; health
-      and CORS preflight stay live during an incident.
+      and the browser's CORS preflight (`OPTIONS`) requests stay live during an incident.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
@@ -200,9 +207,10 @@ expected peak.
 3. SPOF count
    1. **Value:** 4
    2. **Status:** RED
-   3. **Justification:** The singleton ECS task; the RDS instance (single-AZ on staging; the
-      unapplied prod root sets multi-AZ); the bundler EOA, which stops all onboarding when it is
-      empty and no alarm reports it; and the non-rotatable domainOwner key.
+   3. **Justification:** The singleton [ECS](glossary.md#ecs-and-fargate) task; the
+      [RDS](glossary.md#rds) instance (single-AZ on staging; the unapplied prod root sets multi-AZ);
+      the bundler EOA, which stops all onboarding when it is empty and no alarm reports it; and the
+      non-rotatable domainOwner key.
 
 ## Dependencies
 
@@ -213,8 +221,9 @@ Every component or component group this one depends on. Both external and intern
 2. The EIP-7951 precompile on the target chain - external - it verifies the P-256 signatures that
    passkeys produce, which Ethereum cannot check natively. When absent: the boot preflight fails
    closed. This is a mainnet launch precondition, not a given
-3. Apple App Attest - external - when it fails: every mutating endpoint rejects, so onboarding
-   stops. The web has no App Attest, so the web wallet needs a different proof-of-ownership gate
+3. Apple [App Attest](glossary.md#app-attest) - external - when it fails: every mutating endpoint
+   rejects, so onboarding stops. The web has no App Attest, so the web wallet needs a different
+   proof-of-ownership gate
 4. RDS Postgres - internal - when it fails: the ledgers are unreachable and the service fails closed
 5. oxide `Registry` + the domainOwner authorization on it - internal - when the authorization is
    wrong: every `NameClaim` reverts

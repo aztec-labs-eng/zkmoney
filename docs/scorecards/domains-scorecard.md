@@ -27,15 +27,15 @@ In scope:
 - **`paylink.zk.money`** and **`paylink.test.zk.money`** — a second Vercel static origin. It serves
   the file that makes a paylink open the app instead of the browser, plus the fallback page for a
   browser with no app installed.
-- **The CloudFront service hostnames** — `account.zk.money`, `addresses.zk.money`, and the deferred
-  `fees.zk.money` and `email-registry.zk.money`.
+- **The [CloudFront](glossary.md#s3-and-cloudfront) service hostnames** — `account.zk.money`,
+  `addresses.zk.money`, and the deferred `fees.zk.money` and `email-registry.zk.money`.
 - **The apex and `www` CloudFront aliases.**
 - **The wildcard certificates** — one in us-east-1 for CloudFront, one in eu-west-2 for the load
   balancer.
-- **The zone's TXT records** — SPF, DMARC, and the `_ens` anchor.
+- **The zone's TXT records** — [SPF](glossary.md#spf-and-dmarc), DMARC, and the `_ens` anchor.
 
-**Out of scope:** the services behind those hostnames, which have their own cards, and the ENS
-registry contract.
+**Out of scope:** the services behind those hostnames, which have their own cards, and the
+[ENS](glossary.md#ens-ethereum-name-service) registry contract.
 
 ## Interfaces
 
@@ -48,13 +48,15 @@ Anything a user or developer can interact with, directly or indirectly.
    - `paylink.zk.money/.well-known/apple-app-site-association` (`applinks` for `/claim*`,
      `/request*`) plus the `/claim` and `/request` HTML fallback
    - The Route 53 record set in `iac/dns/records.tf` — TXT, CNAME, A/AAAA aliases, NS delegations
-   - The wildcard ACM certificates and the per-service CloudFront distributions and their aliases
+   - The wildcard [ACM](glossary.md#acm) certificates and the per-service CloudFront distributions
+     and their aliases
 
 2. **Indirect:**
    - `rpId = auth.zk.money`, which is part of every issued passkey credential
    - iOS universal-link interception (the app opens instead of the browser) and the
      `{name}.zk.money/connect` contact handshake link
-   - ENS ownership of `zk.money`, claimed by proving the `_ens` TXT record through DNSSEC
+   - ENS ownership of `zk.money`, claimed by proving the `_ens` TXT record through
+     [DNSSEC](glossary.md#dnssec-and-ksk-key-signing-key)
    - Email deliverability for the domain (the SPF and DMARC records)
 
 ## Relevant User Journeys
@@ -71,11 +73,11 @@ See [user-journeys.md](user-journeys.md).
 ## Tier
 
 1. **Tier:** 0
-2. **Justification:** Paylink and request payloads travel in the URL fragment, the part after `#`
-   that a browser never sends to a server. `paylink.zk.money` serves the browser fallback page. If
-   that origin is compromised, injected JavaScript can read the fragment and claim the escrow. Also,
-   the two `.well-known` files on `auth.zk.money` control which app IDs and origins can assert the
-   passkeys that authorize spends.
+2. **Justification:** [Paylink](glossary.md#paylink) and request payloads travel in the URL
+   fragment, the part after `#` that a browser never sends to a server. `paylink.zk.money` serves
+   the browser fallback page. If that origin is compromised, injected JavaScript can read the
+   fragment and claim the escrow. Also, the two `.well-known` files on `auth.zk.money` control which
+   app IDs and origins can assert the passkeys that authorize spends.
 
 ## CI/CD
 
@@ -88,14 +90,16 @@ See [user-journeys.md](user-journeys.md).
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** A record revert is one PR plus one apply. But Apple caches AASA files for
-      up to ~24h, so the AASA part of a rollback is slow. No rollback was ever done.
+   3. **Justification:** A record revert is one PR plus one apply. But Apple caches
+      [AASA](glossary.md#aasa-apple-app-site-association) files for up to ~24h, so the AASA part of
+      a rollback is slow. No rollback was ever done.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** occasional — 1 known defect live
    2. **Status:** YELLOW
    3. **Justification:** The `_dmarc` record contains a doubled `mailto:mailto:`, copied unchanged
       from the old zone, so DMARC reports on rejected mail do not deliver. Also, WebAuthn allows at
-      most five related origins per RP; Codex found that limit before merge, and no gate checks it.
+      most five related origins per [RP](glossary.md#rp-relying-party); Codex found that limit
+      before merge, and no gate checks it.
 
 ## Security
 
@@ -103,14 +107,17 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** partially
    2. **Status:** YELLOW
    3. **Justification:** The zone holds no secrets, and the DNSSEC key-signing key — the top key
-      that signs DNS answers — is in AWS KMS. But the two Vercel projects that serve the passkey and
-      universal-link files are not in Terraform. Their deploy credentials are outside KMS and SSM.
-2. Who can touch prod? Least-privilege behind SSO+MFA?
+      that signs DNS answers — is in AWS [KMS](glossary.md#kms-key-management-service). But the two
+      Vercel projects that serve the passkey and universal-link files are not in
+      [Terraform](glossary.md#terraform-and-tfstate). Their deploy credentials are outside KMS and
+      SSM.
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
    1. **Value:** any Obsidion prod-account admin (Michael, Porco, Théo, Randy) for the zone; Vercel
       and registrar access not inventoried
    2. **Status:** RED
    3. **Justification:** Registrar and Vercel access is unknown. These two paths do not go through
-      AWS IAM, and each one can take control of every hostname.
+      AWS [IAM](glossary.md#iam-and-github-oidc-role), and each one can take control of every
+      hostname.
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** never
    2. **Status:** RED
@@ -119,7 +126,8 @@ See [user-journeys.md](user-journeys.md).
 
 ## Observability
 
-1. Does every critical user journey through this component/group have an SLO-backed alert?
+1. Does every critical user journey through this component/group have an
+   [SLO](glossary.md#slo-service-level-objective) -backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No check confirms that each AASA serves 200 with

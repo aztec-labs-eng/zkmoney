@@ -17,8 +17,9 @@ title: Mobile app scorecard
 ## Component Description
 
 The iOS app (`packages/mobile/wallet-mobile`) and the nested workspace it requires. It runs a full
-PXE on the device with native proving, holds the master key in the Secure Enclave and keychain, and
-is the primary product. It is also the only shipped client today.
+PXE on the device with native proving, holds the master key in the
+[Secure Enclave](glossary.md#secure-enclave) and keychain, and is the primary product. It is also
+the only shipped client today.
 
 In scope:
 
@@ -43,18 +44,20 @@ Anything a user or developer can interact with, directly or indirectly.
    - The shipped iOS app and its SwiftUI screens
    - Universal links intercepted from `paylink.zk.money/claim*` and `/request*`, and the
      `{name}.zk.money/connect` contact handshake
-   - Passkey ceremonies against `rpId = auth.zk.money`; App Attest assertions, which prove to a
-     backend that the request comes from a genuine build on real Apple hardware
+   - [Passkey](glossary.md#passkey) ceremonies against `rpId = auth.zk.money`;
+     [App Attest](glossary.md#app-attest) assertions, which prove to a backend that the request
+     comes from a genuine build on real Apple hardware
    - The config values baked into the build (`EXPO_PUBLIC_*`), and `scripts/dev-up.sh` for local
      end-to-end runs
 
 2. **Indirect:**
    - The on-device PXE store (notes, deposits, paylinks, transaction history) and the master key
      held in the Secure Enclave, the separate security chip that never releases a key
-   - Client-side proofs from the native Barretenberg build, and the trusted-setup data (CRS) bundled
-     with the app to make them possible
+   - Client-side proofs from the native Barretenberg build, and the trusted-setup data
+     ([CRS](glossary.md#crs-cryptographic-reference-string)) bundled with the app to make them
+     possible
    - The V4→V5 migration path and the state it must carry across generations
-   - The published XMTP binding written in the onboarding batch
+   - The published [XMTP](glossary.md#xmtp) binding written in the onboarding batch
 
 ## Relevant User Journeys
 
@@ -86,9 +89,9 @@ All eleven journeys run through this client. It is the only shipped surface toda
    2. **Status:** RED
    3. **Justification:** CI has no app-level UI test. This is the highest-value gap: Debug builds do
       not bundle, and Metro does not typecheck, so missing generated artifacts and
-      undefined-reference errors appear only in Release builds or at runtime. Migration tests exist
-      in CI but do not run through the app. Each migration therefore needs ~45 minutes of manual
-      smoke testing.
+      undefined-reference errors appear only in Release builds or at runtime.
+      [Migration](glossary.md#migration) tests exist in CI but do not run through the app. Each
+      migration therefore needs ~45 minutes of manual smoke testing.
 
 ## Security
 
@@ -97,11 +100,11 @@ All eleven journeys run through this client. It is the only shipped surface toda
    2. **Status:** GREEN
    3. **Justification:** There are no server-side secrets. The master key lives in the Secure
       Enclave and keychain through `react-native-keys`, and it derives from the passkey itself
-      through the WebAuthn PRF extension rather than from stored data. The Release build fails
-      closed on dangerous configurations: it crashes at config load if `IS_TEST_ACCOUNT=true`; it
-      refuses a build whose oxide manifest resolves to `dev`/`sandbox` unless an explicit override
-      is set; and it asserts that every non-enclave URL is HTTPS.
-2. Who can touch prod? Least-privilege behind SSO+MFA?
+      through the WebAuthn [PRF](glossary.md#prf-extension) extension rather than from stored data.
+      The Release build fails closed on dangerous configurations: it crashes at config load if
+      `IS_TEST_ACCOUNT=true`; it refuses a build whose oxide manifest resolves to `dev`/`sandbox`
+      unless an explicit override is set; and it asserts that every non-enclave URL is HTTPS.
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
    1. **Value:** unknown — holders of the Apple Developer account and signing certificates
    2. **Status:** RED
    3. **Justification:** The repo has no inventory. A person who can sign and upload a build
@@ -111,14 +114,15 @@ All eleven journeys run through this client. It is the only shipped surface toda
    2. **Status:** RED
    3. **Justification:** About 27 issues stay active after triage, with open recovery-class items:
       no persistent store for incoming notes/deposits, so a cache clear breaks note discovery;
-      deposits left unswept after a freeze; paylink secrets that do not derive from the master key;
-      and a wrong chain id in proof generation that caused a nullifier collision. Also, the App
-      Store privacy manifest declares no collected data types while the store label claims
-      Identifiers. Reconcile the two before the next submission.
+      deposits left unswept after an oxide portal freeze; paylink secrets that do not derive from
+      the master key; and a wrong chain id in proof generation that caused a nullifier collision.
+      Also, the App Store privacy manifest declares no collected data types while the store label
+      claims Identifiers. Reconcile the two before submission.
 
 ## Observability
 
-1. Does every critical user journey through this component/group have an SLO-backed alert?
+1. Does every critical user journey through this component/group have an
+   [SLO](glossary.md#slo-service-level-objective) -backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** no alerts, and no telemetry from the field at all
@@ -189,18 +193,21 @@ expected peak.
 Every component or component group this one depends on. Both external and internal dependencies.
 
 1. Apple - external - App Store review gates every fix; App Attest gates fee sponsorship; iCloud is
-   the intended backup; the AASA CDN gates universal links and passkeys; the Secure Enclave holds
-   the key. That is five independent dependencies on one vendor
+   the intended backup; the [AASA](glossary.md#aasa-apple-app-site-association) CDN gates universal
+   links and passkeys; the Secure Enclave holds the key. That is five independent dependencies on
+   one vendor
 2. Aztec node RPC - external - when it fails: no sync, no sends
-3. oxide manifest / env-registry, resolver, relayer, TEE enclave - external - when they fail:
+3. oxide manifest / env-registry, resolver, relayer,
+   [TEE](glossary.md#tee-trusted-execution-environment) enclave - external - when they fail:
    deposits and withdrawals stall. If the manifest's recorded commit drifts from the pinned one, the
    app only logs a warning and continues
 4. Account service - internal - when it fails: no onboarding, and no `updateUserL2Address` repoint
    after a migration
 5. Backend services (fees, email-registry, address-registry) - internal - when they fail: sponsored
    fees, email paylink claims, and contract resolution respectively
-6. Wallet contracts - internal - when a contract's class id or verification key changes, the
-   artifacts baked into the app bundle no longer match the deployed contract
+6. Wallet contracts - internal - when a contract's [class id](glossary.md#class-id) or
+   [verification key](glossary.md#vk-verification-key) changes, the artifacts baked into the app
+   bundle no longer match the deployed contract
 7. Domains - internal - the passkey Relying Party host and the universal-link hosts
 8. The native forks + trusted-setup data - internal - when a native build breaks: no proving, so no
    transactions at all

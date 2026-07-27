@@ -23,9 +23,9 @@ The remaining Express services and stores.
 - **`email-registry`** (port 5010) and its hourly cron — republishes Apple's and Google's
   login-token signing keys into `OidcKeyRegistry`, so the contract can still verify a login token
   after a provider rotates its keys.
-- **`address-registry`** (port 8082 locally; S3 and CloudFront at `addresses.zk.money` in the cloud
-  tiers) — the versioned contract-address document that every client and service resolves from. This
-  is the Tier-0 component of the group.
+- **`address-registry`** (port 8082 locally; [S3 and CloudFront](glossary.md#s3-and-cloudfront) at
+  `addresses.zk.money` in the cloud tiers) — the versioned contract-address document that every
+  client and service resolves from. This is the Tier-0 component of the group.
 - **The paylink store** — serverless: DynamoDB, two Lambdas, and an API Gateway. Staging only.
 - **`config-service`** (port 8083) — publishes the config registry that will replace the
   address-registry pattern. It is built, but nothing consumes it yet.
@@ -73,8 +73,8 @@ See [user-journeys.md](user-journeys.md).
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** staging: ~30-60 min via the rc tag; prod: `fees` and `email-registry` deferred and
-      commented out — not deployed at all
+   1. **Value:** staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); prod: `fees`
+      and `email-registry` deferred and commented out — not deployed at all
    2. **Status:** RED
    3. **Justification:** The initial mainnet launch ships account-service only. On launch day there
       is no fees service and no key-publishing cron. A contract deploy publishes `address-registry`
@@ -82,9 +82,9 @@ See [user-journeys.md](user-journeys.md).
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** The two ECS services inherit the immutable-ECR and circuit-breaker
-      mechanics. The address registry is a versioned S3 object, so a rollback is one object-version
-      restore. None of this has been drilled.
+   3. **Justification:** The two [ECS](glossary.md#ecs-and-fargate) services inherit the
+      immutable-ECR and circuit-breaker mechanics. The address registry is a versioned S3 object, so
+      a rollback is one object-version restore. None of this has been drilled.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** staging: occasional; prod: no data
    2. **Status:** RED
@@ -100,7 +100,7 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** `ADMIN_SECRET_KEY` (held by the cron, intentionally separated from the HTTP
       task so a web compromise does not reach it) and `FPC_PASSWORD` are in the shared `/common/`
       parameter bundle, with no rotation. The address registry holds no secrets.
-2. Who can touch prod? Least-privilege behind SSO+MFA?
+2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa) +MFA?
    1. **Value:** the `production` required reviewers for rolls, plus 4 prod-account admins; the
       address-registry bucket is writable by whoever runs a contract deploy
    2. **Status:** RED
@@ -115,7 +115,8 @@ See [user-journeys.md](user-journeys.md).
 
 ## Observability
 
-1. Does every critical user journey through this component/group have an SLO-backed alert?
+1. Does every critical user journey through this component/group have an
+   [SLO](glossary.md#slo-service-level-objective) -backed alert?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No alert exists for a stopped key-publishing cron, an empty fee-payment
@@ -127,8 +128,8 @@ See [user-journeys.md](user-journeys.md).
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** There are CloudWatch logs per task, but no tracing. Users would find a
-      stale registry document or a dead cron before we do.
+   3. **Justification:** There are [CloudWatch](glossary.md#cloudwatch) logs per task, but no
+      tracing. Users would find a stale registry document or a dead cron before we do.
 
 ## Scalability
 
@@ -149,8 +150,8 @@ expected peak.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** minutes (ECS task count) / self-scaling (CDN)
    2. **Status:** YELLOW
-   3. **Justification:** Task count is a Terraform variable, not a load-reactive policy. Nobody has
-      changed it under pressure.
+   3. **Justification:** Task count is a [Terraform](glossary.md#terraform-and-tfstate) variable,
+      not a load-reactive policy. Nobody has changed it under pressure.
 
 ## Resilience
 
@@ -161,7 +162,8 @@ expected peak.
 - SPOF (single point of failure): anything without redundancy whose loss stops the component
 
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
-   1. **Value:** full outage (address registry) / silent decay (JWK cron)
+   1. **Value:** full outage (address registry) / silent decay ([JWK](glossary.md#jwk-and-jwks)
+      cron)
    2. **Status:** RED
    3. **Justification:** If the address registry is lost, clients have no source for contract
       addresses. If `fees` is lost, sponsored fee payment stops. The key-publishing cron is the most
@@ -189,8 +191,8 @@ expected peak.
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. AWS (S3, CloudFront, ECS, RDS, EventBridge, DynamoDB, Lambda, API Gateway) - external - when it
-   fails: cached registry copies keep working; everything else stops
+1. AWS (S3, CloudFront, ECS, [RDS](glossary.md#rds), EventBridge, DynamoDB, Lambda, API Gateway) -
+   external - when it fails: cached registry copies keep working; everything else stops
 2. Aztec node RPC + the rollup - external - `fees` proves and submits transactions; the cron submits
    `set_issuer_jwks`
 3. Google + Apple key endpoints - external - when they rotate keys unexpectedly: the cron publishes
@@ -203,7 +205,9 @@ Every component or component group this one depends on. Both external and intern
 6. Account service - internal - reads the registry at boot for the `Registry` / factory / paymaster
    addresses
 7. Mobile app + Web wallet - internal - every client resolves its contracts through the registry
-8. oxide env-registry manifest - external - `sync-from-oxide` patches oxide-owned rows into the
-   registry under a strict-schema preflight
+8. oxide env-registry manifest - external - `sync-from-oxide` copies oxide-owned addresses into the
+   registry. Before it writes, it validates the manifest against a strict schema and against the
+   commit the reader expects, so a malformed or wrong-commit manifest aborts the write instead of
+   publishing bad addresses
 
 [← All scorecards](README.md#component-groupings)
