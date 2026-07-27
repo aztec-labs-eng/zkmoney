@@ -156,6 +156,18 @@ fi
 # Circuits: the four refund circuits (above, via aztec-nargo) feed refund-proof.
 # bootstrap re-compiles them under its own noir setup; harmless to have both.
 
+# The bootstrap's workspaces-foreach can ship a refund-proof dest that lags its src — a stale
+# dest pairs pre-rename input keys with the freshly compiled `_chain_id` circuit ABI, and every
+# frozen-notes exit witness then dies at abiEncode ("Expected argument `_chain_id`"). Rebuild the
+# package directly and verify the renamed key made it into the build output.
+log "rebuilding @oxide/refund-proof directly + verifying dest matches src"
+(cd "$OXIDE_DIR/yarn-project" && corepack enable && yarn install && yarn workspace @oxide/refund-proof run build) ||
+  die "direct @oxide/refund-proof rebuild failed"
+if ! grep -q "_chain_id" "$OXIDE_DIR/yarn-project/refund-proof/dest/frozen_notes_refund/noir_input.js"; then
+  log "src _chain_id occurrences: $(grep -c '_chain_id' "$OXIDE_DIR/yarn-project/refund-proof/src/frozen_notes_refund/noir_input.ts" 2>/dev/null || echo 0)"
+  die "refund-proof dest lacks _chain_id after direct rebuild — vendored oxide src/dest skew"
+fi
+
 # Full FRESH contract compile + codegen, now that oxide is bootstrapped. Ungated
 # on purpose: a stale cached codegen silently vendors wrong ABIs / drifted class
 # IDs (the @obsidion/core EXPECTED_*_CLASS_IDS pins are derived from these
