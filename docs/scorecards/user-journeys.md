@@ -22,7 +22,7 @@ cover every group in its row. See [`glossary.md`](glossary.md) for any unfamilia
 | 8   | Add a contact by QR / link       | both sides can pay each other                                      | client only — the `{name}.zk.money/connect` payload is decoded on-device; no DNS, no backend       |
 | 9   | Pay a fee with no fee juice      | the tx is included                                                 | client, wallet contracts (ObsidionFPC / ClaimFPC), backend (fees, App-Attest approval)            |
 | 10  | Migrate to a new generation      | the balance is spendable on the new stack and deposits route there  | client, wallet contracts, account service (`updateUserL2Address`), backend (address registry)      |
-| 11  | Recover onto a new device        | the same balance and history are visible again                     | client, domains (passkey RP), local-state backup — **no shipped path on web; iCloud [POC](glossary.md#poc-proof-of-concept) on iOS**   |
+| 11  | Recover onto a new device        | the same balance and history are visible again                     | client, domains (passkey RP), local-state backup — **no shipped path on web; iCloud POC on iOS**   |
 
 Journey 11 has no owner and no implementation on either client. Several cards use it as the recovery
 path in their Tier justification. This is why the missing **Docs / Recovery Kit** card matters.

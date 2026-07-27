@@ -56,8 +56,7 @@ Anything a user or developer can interact with, directly or indirectly.
    - The on-device PXE store (notes, deposits, paylinks, transaction history) and the master key
      held in the Secure Enclave, the separate security chip that never releases a key
    - Client-side proofs from the native Barretenberg build, and the trusted-setup data
-     ([CRS](glossary.md#crs-cryptographic-reference-string)) bundled with the app to make them
-     possible
+     ([CRS](glossary.md#crs-common-reference-string)) bundled with the app to make them possible
    - The V4→V5 migration path and the state it must carry across generations
    - The published [XMTP](glossary.md#xmtp) binding written in the onboarding batch
 

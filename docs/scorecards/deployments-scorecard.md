@@ -205,8 +205,8 @@ Every component or component group this one depends on. Both external and intern
 4. `vendor/oxide` submodule + its access token (`OXIDE_SUBMODULE_PAT`) - internal/external - when
    the token expires: every workflow that initializes the submodule fails at checkout
 5. Aztec CLI install + pinned Foundry nightly - external - when a pin drifts: contract builds and
-   the [P-256](glossary.md#p-256-and-secp256k1) e2e change behavior with no signal (the upstream
-   `--odyssey` removal already made the e2e report green while it was skipped)
+   the P-256 e2e change behavior with no signal (the upstream `--odyssey` removal already made the
+   e2e report green while it was skipped)
 6. Paid L1 RPC - external - when it fails or rate-limits: contract deploys and boot preflights fail
 7. Backend services / Wallet contracts / Account service - internal - the deployed components; a
    broken deploy is their outage, not this group's

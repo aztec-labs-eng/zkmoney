@@ -103,9 +103,9 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** staging: occasional; prod: no data
    2. **Status:** YELLOW
    3. **Justification:** Three boot preflights fail closed: the [EIP-7951](glossary.md#eip-7951)
-      [P-256](glossary.md#p-256-and-secp256k1) precompile, the bundler-EOA allowlist on the
-      paymaster, and the match between the paymaster's on-chain `signer` and the operator key. A
-      misconfigured roll refuses to serve instead of half-working.
+      P-256 precompile, the bundler-EOA allowlist on the paymaster, and the match between the
+      paymaster's on-chain `signer` and the operator key. A misconfigured roll refuses to serve
+      instead of half-working.
 
 ## Security
 
@@ -133,9 +133,9 @@ See [user-journeys.md](user-journeys.md).
       and the per-`keyId` quota. An attested device can request it without limit, and an op that
       reverts on-chain still consumes paymaster deposit. The open hardening item is an
       `(account, rollupVersion)` one-shot bound. A per-device quota after the gate — the defence
-      against one person driving many attested devices, a [Sybil attack](glossary.md#sybil-attack) —
-      is also future work. The only bound before the gate is an IP limiter (10 requests per 15
-      minutes). This is why abuse of tag registration is expensive for the operator today.
+      against one person driving many attested devices, a Sybil attack — is also future work. The
+      only bound before the gate is an IP limiter (10 requests per 15 minutes). This is why abuse of
+      tag registration is expensive for the operator today.
 
 ## Observability
 

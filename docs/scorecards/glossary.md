@@ -100,7 +100,7 @@ notes that hash a class id, break if the contract is recompiled differently. Thi
 The key a verifier uses to check a zero-knowledge proof. A VK must match the circuit that produced
 the proof. A mismatch reverts on-chain.
 
-### CRS (cryptographic reference string)
+### CRS (common reference string)
 
 Trusted-setup data the prover needs. It is ~71MB, and the mobile app bundles it so it never
 downloads at runtime.
@@ -183,10 +183,6 @@ Lets a smart contract act as a user's account. Four roles: the **account** sends
 
 Adds a precompile that verifies P-256 signatures on L1. Needed because passkeys and App Attest use
 P-256, which Ethereum cannot verify natively.
-
-### P-256 and secp256k1
-
-Two elliptic curves. Apple uses P-256; Ethereum uses secp256k1 natively.
 
 ### ENS (Ethereum Name Service)
 
@@ -383,14 +379,6 @@ because a deployed contract cannot be changed.
 ### Codex PR review
 
 The automated review workflow. It is advisory, opt-in per PR by label, and never blocks a merge.
-
-### Sybil attack
-
-One person creates many identities to get past a per-identity limit.
-
-### POC (proof of concept)
-
-Code that demonstrates an approach but is not built to ship.
 
 ## Product
 
