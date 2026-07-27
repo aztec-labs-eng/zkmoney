@@ -47,7 +47,7 @@ vi.mock("@obsidion/sdk", () => ({
     }),
   },
 }))
-vi.mock("@/platform/oxide/sipaBroadcasterArtifact", () => ({
+vi.mock("@obsidion/front-core", () => ({
   getGenerationSipaBroadcasterArtifact: () => ({}),
 }))
 vi.mock("@/platform/generationToolchain", () => ({
