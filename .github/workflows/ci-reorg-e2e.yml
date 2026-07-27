@@ -18,10 +18,15 @@ on:
   # workflow_dispatch (and schedule) only fire once a workflow file exists on
   # the default branch — this repo's is `next`. Until this reaches next, the
   # only way to actually exercise the workflow is a pull_request event, so it
-  # runs on any PR that touches this file itself (mirrors ci-migration.yml).
+  # runs on any PR touching the harness or this file (mirrors ci-migration.yml).
+  # Scoped to the harness, not the reorg sources it exercises: the suite is not
+  # yet a trustworthy gate (see below), so it should not fire on product edits.
   pull_request:
     paths:
       - ".github/workflows/ci-reorg-e2e.yml"
+      - "packages/front-core/test/e2e/**"
+      - "packages/front-core/vitest.e2e.config.ts"
+      - "scripts/reorg-l1.mjs"
 
 env:
   AZTEC_VERSION: 5.0.1
