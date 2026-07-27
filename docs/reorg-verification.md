@@ -7,8 +7,8 @@ title: Reorg Verification Recipe
 Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ChainTipWatcher,
 ConfirmationTracker, ReorgReconcilePass, epoch-guarded store demotes, ReorgBootMount wiring) against real
 forced reorgs on a local network. The automated harness below has a CI shard (`ci-reorg-e2e.yml` →
-`reorg-e2e` job, **manual `workflow_dispatch` for now** — see "Known fresh-chain instability"); the
-manual scenarios further down remain app-in-the-loop and are not CI-runnable.
+`reorg-e2e` job, **currently 3-of-4 green** — see "Known instability"); the manual scenarios further
+down remain app-in-the-loop and are not CI-runnable.
 
 ## Automated harness
 
@@ -34,26 +34,32 @@ Hard-won mechanics baked into the harness (each was a live failure first):
   height on the new chain — only the block hash reveals the reorg (this is what made `hasBlockMoved`
   hash-aware).
 - **Deep rollback ⇒ eviction**: rolling back past the tx's proof anchor makes the pool evict it
-  (`dropped` → terminal failed); a shallower rollback leaves it pending until grace expiry. Both are
-  designed alert paths and both are exercised.
-- **5.0.1 pin limitation**: the block builder never re-selects reorg-restored pool txs (fresh txs
-  flow fine; `txPoolDeleteTxsAfterReorg=false` suggests they are meant to be re-proposable — likely
-  an upstream gap). The recover legs therefore branch: full quiet-re-confirm assertions when
-  re-inclusion occurs, otherwise the wallet's held demoted state (in-progress, epoch-fenced, no
-  false heal, no premature alert) is asserted and the limitation is logged. (Same-slot cached-block
-  re-publication DOES re-include, so recovery is frequently observed live.)
+  (`dropped` → terminal failed); a shallower rollback leaves it pending, re-includable until grace
+  expiry. Both are designed alert paths and both are exercised — which is why rollback depth has to
+  be deliberate, see below.
+- **Depth is measured from the checkpoint, not from before the send**: the rollback unwinds back to
+  the last L1 tip that still saw the tx un-checkpointed, so a "shallow" rollback stays shallow no
+  matter how long the checkpoint took to land. Deriving it from a pre-send tip instead makes depth a
+  function of wall-clock — on a slow or cold chain the send→checkpoint span alone overshoots the
+  proof anchor, silently turning every recover leg into an eviction. `extraDepth` is then the only
+  thing that deliberately overshoots, for the no-recover legs.
+- **Reorg-restored txs ARE re-selected and re-included** (verified in CI: three demote →
+  quiet-re-confirm cycles, zero fallbacks). An earlier note here claimed the 5.0.1 block builder
+  never re-proposes restored pool txs; that was wrong — it was this harness's over-deep rollback
+  evicting the tx, leaving nothing in the pool to re-select. Do not file it upstream.
 
-### Known fresh-chain instability
+### Known instability
 
-The suite is reliable against a **warmed** local network (one that has served a few checkpoints —
-4/4 green observed repeatedly) but has three deterministic failures on a **virgin** chain, root
-cause not yet isolated: the first account-deploy send rejects with `Existing nullifier` seconds
-after setup; the second scenario's rollback produces no demote within 60s; and the chain starves
-checkpoints after the first deep rollback. Countermeasures tried without effect: transient-error
-retry on the send, fast `postProvenRecheckIntervalMs`, finalized-before-rollback soft path,
-shallower deep rollback, longer checkpoint waits, PXE state-dir hygiene. Until this is resolved the
-CI shard is manual-dispatch; run the suite locally against a network that has been up for a few
-minutes.
+Currently **3 of 4 green in CI**. The remaining failure: after the third scenario's deep
+(`extraDepth`) rollback, the chain stops producing checkpoints, so the fourth scenario's tx never
+reaches the checkpointed tier inside its 420 s wait. Not yet root-caused — the sequencer's own view
+of the stall now survives the run as the `aztec-sandbox-log` artifact (uploaded on failure), which
+is where to start.
+
+Two failures previously recorded here as chain instability were in fact bugs in this harness and are
+fixed: the best-effort re-gossip in `assertRecovers` threw `Existing nullifier` when the sequencer
+had already re-included the tx (that rejection *is* the recovery), and the depth miscalculation
+above. The suite still wants a chain that has been up long enough to serve a checkpoint.
 
 ## Toolchain reality at the pin
 
@@ -101,11 +107,11 @@ drop.
 5. Watch the wallet. Within one tracker poll the receipt regresses (status `pending`, or an included
    status at a different block) → the row demotes to **in-progress**. The grace window (default 90
    s) starts; no alert yet.
-6. If the tx re-includes, the row returns to **confirmed** with no alert. **Known 5.0.1 gap**: the
-   block builder never re-selects reorg-restored pool txs, so on the current pin the row stays
-   in-progress until grace expiry instead (see the automated-harness notes above). (If the app was
-   backgrounded through the grace window, on foreground the receipt is re-fetched before any
-   deferred alert fires.)
+6. If the tx re-includes, the row returns to **confirmed** with no alert — the sequencer does
+   re-select restored pool txs, usually within seconds and at the same block height. If the
+   rollback went deep enough to pass the tx's proof anchor the pool evicts it instead, and the row
+   lands **failed**. (If the app was backgrounded through the grace window, on foreground the
+   receipt is re-fetched before any deferred alert fires.)
 7. Drop variant (best-effort): a deterministic DROPPED receipt requires holding back the sequencer's
    republish, which the upstream l1-reorgs suites do with in-process delayers — not reachable
    against an external sandbox. If a drop does materialize (receipt `dropped`), expect the row to

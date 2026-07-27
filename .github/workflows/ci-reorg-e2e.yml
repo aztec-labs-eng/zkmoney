@@ -162,8 +162,11 @@ jobs:
       - name: Start Aztec Sandbox (prover delayed)
         env:
           PROVER_TEST_DELAY_MS: "120000"
+        # Log to a file, not the step's stdout: a backgrounded process's output stops being
+        # captured once its step ends, which left the sequencer silent for the whole test
+        # window and made a checkpoint stall undiagnosable from the run log alone.
         run: |
-          aztec start --local-network &
+          nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
           echo "Waiting for sandbox to be ready..."
           for i in $(seq 1 120); do
             if curl -s -X POST http://localhost:8080 \
@@ -175,6 +178,7 @@ jobs:
             fi
             if [ "$i" -eq 120 ]; then
               echo "ERROR: Sandbox did not become ready within 120s"
+              tail -200 /tmp/aztec-sandbox.log || true
               exit 1
             fi
             sleep 1
@@ -186,6 +190,17 @@ jobs:
 
       - name: Run reorg e2e
         run: cd packages/front-core && pnpm test:e2e:reorg
+
+      # The sequencer's own view of a stall (checkpoint publishing, publisher nonce, reorg
+      # handling) is only in this file — keep it whenever the suite goes red.
+      - name: Sandbox log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aztec-sandbox-log
+          path: /tmp/aztec-sandbox.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Stop background processes
         if: always()
