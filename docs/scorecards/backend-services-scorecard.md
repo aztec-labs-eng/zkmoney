@@ -10,7 +10,7 @@ title: Backend services scorecard
 
 1. **Component group:** Backend services
 2. **Owner:** Porco
-3. **Backup owner:** Michael
+3. **Backup owner:** none
 4. **Component group status:** RED
 5. **Last reviewed:** 2026-07-27
 
