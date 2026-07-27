@@ -7,7 +7,7 @@ import {
   deriveBootstrapKey,
   deriveStealthKey,
   type FieldLike,
-} from "../../../src/platform/oxide/oxideAccountKeys"
+} from "../../src/oxide/oxideAccountKeys"
 
 // Fixed wallet secret — mimics Aztec `Fr.toString()` (0x + 64 hex).
 const SECRET: FieldLike = { toString: () => `0x${"11".repeat(32)}` }

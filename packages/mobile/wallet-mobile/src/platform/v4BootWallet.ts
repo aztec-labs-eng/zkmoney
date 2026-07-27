@@ -18,12 +18,21 @@ import { createLogger } from "@aztec/foundation/log"
 // Distinct class + singleton from the v4 snapshot's ContractService below; we
 // point its singleton at the v4 instance so front-core serves v4 artifacts.
 import { ContractService as FrontCoreContractService } from "@obsidion/sdk"
-import { setPaylinkServiceFactory, setTokenServiceFactory } from "@obsidion/front-core"
+import {
+  registerGenerationArtifact,
+  setPaylinkServiceFactory,
+  setTokenServiceFactory,
+} from "@obsidion/front-core"
 import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidion/sdk"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
 import { MobileContractServiceStorage } from "./adapters"
 import { wrapWithV4PointRehome } from "./wrapWithV4PointRehome"
+
+// The v4 SIPABroadcaster artifact lives only in the frozen v4 snapshot, which
+// only the mobile workspace can reach. Registered as inert data into front-core's
+// generation-artifact registry; front-core's loader picks it on a v4 device.
+import sipaBroadcasterV4 from "../../../generations/v4/contracts/src/artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json"
 
 // The v4 sdk snapshot is required inside createV4BootWallet (below), never at
 // module load — so v5-canonical boots without evaluating the frozen v4 tree.
@@ -119,6 +128,10 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
   // (mega_vk_as_fields 4064 vs 4576). The provider's own `getInstance()` check
   // then adopts this instead of creating a fresh one.
   FrontCoreContractService.adoptInstance(v4ContractService as unknown as FrontCoreContractService)
+
+  // SIPABroadcaster's per-function VKs are v4-sized (4064) — front-core's loader
+  // must register the v4 artifact into a v4 PXE, not the bundled v5 one.
+  registerGenerationArtifact("v4", "sipaBroadcaster", sipaBroadcasterV4 as never)
 
   // Paylink creation DEPLOYS an escrow instance, and instance computation
   // (class id / address / init hash) is version-sensitive — the v5 stdlib

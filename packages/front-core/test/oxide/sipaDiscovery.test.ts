@@ -7,20 +7,14 @@ const { fetchRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(() =>
   FAKE_ARTIFACT: { name: "SIPABroadcaster", functions: [] },
 }))
 
-// The composition's collaborators: the sdk reads are unit-tested in the sdk
-// package; the bundled artifact loader needs no real artifact here. The
-// mobile @aztec/foundation fork isn't built in CI, so AztecAddress gets a
-// minimal fromStringUnsafe/toString fake instead of the real aztec.js module.
+// package; the bundled artifact loader needs no real artifact here. AztecAddress
+// gets a minimal fromString/toString fake, the per-network policy is stubbed so
+// the test pins that discovery THREADS it into the resolver selection, and the
+// canonical generation stack is pinned to v4 so the combined-registration branch
+// is what's asserted.
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaResolverRecords: fetchRecordsMock,
   selectManifestSipaResolver: selectResolverMock,
-  getSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
-  // Enums re-exported by front-core's transactions barrel, which loads transitively here
-  // (its constants module reads these at import time). Not exercised by discovery.
-  TokenActionEnum: { SEND: "send", RECEIVE: "receive" },
-  OtherActionEnum: { FAUCET: "faucet", CONTRACT_CALL: "contract_call" },
-  TransactionStatusEnum: { PENDING: "pending", SUCCESS: "success", FAILED: "failed" },
-  QueueStatus: { PENDING: "pending", SUCCESS: "success", FAILED: "failed" },
   Network: { TESTNET: "testnet", SANDBOX: "sandbox", MAINNET: "mainnet" },
 }))
 vi.mock("@aztec/aztec.js/addresses", () => ({
@@ -28,19 +22,27 @@ vi.mock("@aztec/aztec.js/addresses", () => ({
     fromStringUnsafe: (value: string) => ({ toString: () => value.toLowerCase() }),
   },
 }))
-// Deterministic artifact + generation: the real loader pulls large JSON artifacts and
-// front-core's generation registry; the registration-shape branch is what's under test.
-vi.mock("../../../src/platform/oxide/sipaBroadcasterArtifact", () => ({
-  getGenerationSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
-}))
-vi.mock("@obsidion/front-core", () => ({
+// Pin the canonical generation stack to v4 so the combined-registration branch is
+// exercised; the v5 split (registerContractClass + registerContract(instance)) is
+// the other branch. The artifact loader is stubbed to a fake — the branch, not the
+// artifact bytes, is what's under test.
+vi.mock("src/core", () => ({
   canonicalGenerationStack: () => "v4",
 }))
-// oxideRegistrationDeps reads NETWORK from the app config, which boots the expo
-// runtime under vitest — mock it out like the sibling oxide tests do.
-vi.mock("../../../src/config", () => ({ NETWORK: "testnet" }))
+vi.mock("../../src/oxide/generationSipaBroadcasterArtifact", () => ({
+  getGenerationSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
+}))
+vi.mock("../../src/oxide/oxideRegistrationDeps", () => ({
+  resolverSelectionPolicy: (network: string) =>
+    network === "mainnet"
+      ? { failOnAmbiguousMatch: true }
+      : { preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30", failOnAmbiguousMatch: false },
+}))
 
-import { setupSipaDiscovery } from "../../../src/platform/oxide/sipaDiscovery"
+import { Network } from "@obsidion/sdk"
+import { setupSipaDiscovery } from "../../src/oxide/sipaDiscovery"
+
+const PREFERRED_RESOLVER_OWNER = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
 
 const TUPLE = {
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
@@ -59,10 +61,11 @@ const RESOLVER_RECORD = {
 
 const INSTANCE = { address: "instance-marker" }
 const CLIENT = { readContract: vi.fn() } as never
+const SANDBOX = Network.SANDBOX
 
 function makePxe() {
   return {
-    registerSender: vi.fn(async (sender: AztecAddress) => sender),
+    registerSender: vi.fn(async (sender: unknown) => sender),
     registerContractClass: vi.fn(async () => undefined),
     registerContract: vi.fn(async () => undefined),
   }
@@ -82,24 +85,32 @@ describe("setupSipaDiscovery", () => {
     const pxe = makePxe()
     const node = makeNode()
 
-    const result = await setupSipaDiscovery({ pxe, node, publicClient: CLIENT, tuple: TUPLE })
+    const result = await setupSipaDiscovery({
+      pxe,
+      node,
+      publicClient: CLIENT,
+      tuple: TUPLE,
+      network: SANDBOX,
+    })
 
     expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.registry)
     expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
       pool: TUPLE.pool,
       depositFeeStore: TUPLE.depositFeeStore,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,
-      preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30",
+      preferredOwner: PREFERRED_RESOLVER_OWNER,
       failOnAmbiguousMatch: false,
     })
 
     expect(pxe.registerSender).toHaveBeenCalledTimes(1)
-    const sender = pxe.registerSender.mock.calls[0][0]
+    const sender = pxe.registerSender.mock.calls[0]![0] as { toString(): string }
     expect(sender.toString()).toBe(RESOLVER_RECORD.l2Address)
 
     expect(node.getContract).toHaveBeenCalledTimes(1)
-    expect(node.getContract.mock.calls[0][0].toString()).toBe(TUPLE.l2SipaBroadcaster)
-    // canonical stack is v4 here → the combined 4.3.0 registration shape; the v5
+    expect((node.getContract.mock.calls[0]![0] as { toString(): string }).toString()).toBe(
+      TUPLE.l2SipaBroadcaster,
+    )
+    // canonical stack is v4 here -> the combined 4.3.0 registration shape; the v5
     // split (registerContractClass + registerContract(instance)) is the other branch.
     expect(pxe.registerContractClass).not.toHaveBeenCalled()
     expect(pxe.registerContract).toHaveBeenCalledWith({
@@ -116,7 +127,7 @@ describe("setupSipaDiscovery", () => {
       const pxe = makePxe()
       const tuple = { ...TUPLE, [missing]: undefined } as unknown as OxideEnvTuple
       await expect(
-        setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple }),
+        setupSipaDiscovery({ pxe, node: makeNode(), publicClient: CLIENT, tuple, network: SANDBOX }),
       ).rejects.toThrow(/SIPA surface/)
       expect(pxe.registerSender).not.toHaveBeenCalled()
       expect(pxe.registerContract).not.toHaveBeenCalled()
@@ -126,7 +137,13 @@ describe("setupSipaDiscovery", () => {
   it("throws when the node has no instance at l2SipaBroadcaster; the Publisher stays unregistered", async () => {
     const pxe = makePxe()
     await expect(
-      setupSipaDiscovery({ pxe, node: makeNode(null), publicClient: CLIENT, tuple: TUPLE }),
+      setupSipaDiscovery({
+        pxe,
+        node: makeNode(null),
+        publicClient: CLIENT,
+        tuple: TUPLE,
+        network: SANDBOX,
+      }),
     ).rejects.toThrow(/SIPABroadcaster instance not found/)
     expect(pxe.registerContract).not.toHaveBeenCalled()
   })

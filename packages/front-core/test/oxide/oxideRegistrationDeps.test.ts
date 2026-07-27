@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Network } from "@obsidion/core/constants"
-import { AccountStorage } from "@obsidion/front-core"
+import { AccountStorage } from "../../src/core/storages/AccountStorage"
 
 const sdkMocks = vi.hoisted(() => ({
   fetchSipaResolverRecords: vi.fn(),
@@ -14,18 +14,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   selectManifestSipaResolver: sdkMocks.selectManifestSipaResolver,
 }))
 
-// oxideRegistrationDeps reads only NETWORK from config.ts; stub it so the test
-// doesn't drag in config's expo-device / release-guard module graph. Non-mainnet,
-// so RESOLVER_SELECTION_POLICY takes its testnet arm.
-vi.mock("../../../src/config", () => ({ NETWORK: "testnet" }))
-
 import {
   fetchSignupResolver,
   oxideEnvFromTuple,
   PREFERRED_RESOLVER_OWNER,
   resolveOxideAccountFactory,
   resolveStoredR1Key,
-} from "../../../src/platform/oxide/oxideRegistrationDeps"
+} from "../../src/oxide/oxideRegistrationDeps"
 
 const FACTORY = "0x0000000000000000000000000000000000000002" as Address
 
@@ -130,7 +125,7 @@ describe("fetchSignupResolver", () => {
     sdkMocks.fetchSipaResolverRecords.mockResolvedValue(records)
     sdkMocks.selectManifestSipaResolver.mockReturnValue({ owner: RESOLVER })
 
-    const owner = await fetchSignupResolver({} as never, LIVE_TUPLE)
+    const owner = await fetchSignupResolver({} as never, LIVE_TUPLE, Network.TESTNET)
 
     expect(owner).toBe(RESOLVER)
     expect(sdkMocks.fetchSipaResolverRecords).toHaveBeenCalledWith({}, LIVE_TUPLE.registry)
@@ -145,7 +140,9 @@ describe("fetchSignupResolver", () => {
 
   it("throws before any read when the manifest lacks the resolver-selection surface", async () => {
     const tuple = { ...LIVE_TUPLE, depositFeeStore: undefined } as unknown as OxideEnvTuple
-    await expect(fetchSignupResolver({} as never, tuple)).rejects.toThrow(/resolver-selection surface/)
+    await expect(fetchSignupResolver({} as never, tuple, Network.TESTNET)).rejects.toThrow(
+      /resolver-selection surface/,
+    )
     expect(sdkMocks.fetchSipaResolverRecords).not.toHaveBeenCalled()
   })
 })

@@ -42,7 +42,15 @@ import { showErrorModal } from "../errors/errorModal"
 import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
+import {
+  deriveStealthKey,
+  getGenerationSipaBroadcasterArtifact,
+  runSipaRecovery,
+  SIPADepositStore,
+  setupSipaDiscovery,
+  syncSipaDeposits,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import {
   Network,
   readDepositFee,
@@ -50,16 +58,11 @@ import {
   resolveSipaAddress,
   SIPABroadcasterContract,
 } from "@obsidion/sdk"
-import { getGenerationSipaBroadcasterArtifact } from "../platform/oxide/sipaBroadcasterArtifact"
 import { withCanonicalToolchainLease } from "../platform/generationToolchain"
 import type { WalletItemData } from "../../modules/native-ui"
 
 import { COINBASE_WALLET_ID, truncateAddress } from "../wallet/wallets"
 import { upsertDepositL1WalletContact } from "../platform/bridge"
-import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
-import { setupSipaDiscovery } from "../platform/oxide/sipaDiscovery"
-import { syncSipaDeposits } from "../platform/oxide/sipaClaims"
-import { runSipaRecovery } from "../platform/oxide/sipaRecovery"
 import { logger } from "@/utils/logger"
 
 /** The four native deposit screens this hook drives (owned here since the legacy hook retired). */
@@ -241,6 +244,7 @@ export function useSIPADepositFlow({
             node: obsidionWallet.node as never,
             publicClient: publicClient as never,
             tuple,
+            network: NETWORK,
           })
           discoveryDoneRef.current = true
           logger.log(

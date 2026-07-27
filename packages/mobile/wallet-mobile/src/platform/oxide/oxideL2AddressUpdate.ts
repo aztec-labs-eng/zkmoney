@@ -23,7 +23,7 @@ import {
   packedToJson,
   type OxideAccountServiceRoutes,
   type OxideL1Reader,
-} from "./oxideRegistration"
+} from "@obsidion/front-core"
 
 export interface OxideL2AddressUpdateDeps {
   registry: Address

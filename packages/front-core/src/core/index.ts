@@ -1,6 +1,7 @@
 export * from "./activeGenerationNode"
 export * from "./paylinkServiceFactory"
 export * from "./tokenServiceFactory"
+export * from "./generationArtifactRegistry"
 export * from "./handshake"
 export * from "./paymentRequest"
 export * from "./migration"

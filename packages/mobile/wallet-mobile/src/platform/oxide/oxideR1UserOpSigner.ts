@@ -11,7 +11,7 @@
 import type { Hex } from "viem"
 import { type AuthKeyEntry, encodeR1UserOpSignature } from "@oxide/l1-contracts"
 import type { PasskeyAPIMobile } from "../passkey/PasskeyAPIMobile"
-import { pubkeyToR1KeyArg, toWebAuthnAuthArg } from "./oxideWebAuthn"
+import { pubkeyToR1KeyArg, toWebAuthnAuthArg } from "@obsidion/front-core"
 
 export interface OxideR1UserOpSignerDeps {
   passkey: Pick<PasskeyAPIMobile, "sign">

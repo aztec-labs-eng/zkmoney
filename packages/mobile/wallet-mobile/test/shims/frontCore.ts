@@ -151,6 +151,55 @@ export type {
   RegistryTagResolverConfig,
 } from "../../../../front-core/src/core/services/RegistryTagResolver"
 
+// Oxide onboarding + SIPA + tag resolution, lifted into front-core/src/oxide.
+// Re-exported so mobile's platform shims, hooks, and their tests resolve the
+// single front-core source through this vitest alias.
+export {
+  AccountServiceClient,
+  AccountServiceError,
+  ATTEST_KEY_PREIMAGE,
+} from "../../../../front-core/src/oxide/accountServiceClient"
+export type { AssertionProvider } from "../../../../front-core/src/oxide/accountServiceClient"
+
+export {
+  deriveBootstrapKey,
+  deriveStealthKey,
+} from "../../../../front-core/src/oxide/oxideAccountKeys"
+
+export {
+  createOxideL1Reader,
+  fetchSignupResolver,
+  oxideEnvFromTuple,
+  resolveOxideAccountFactory,
+  resolveStoredR1Key,
+} from "../../../../front-core/src/oxide/oxideRegistrationDeps"
+
+export {
+  packedToJson,
+  runOxideRegistration,
+} from "../../../../front-core/src/oxide/oxideRegistration"
+export type {
+  OxideAccountServiceRoutes,
+  OxideL1Reader,
+  OxideRegistrationResult,
+} from "../../../../front-core/src/oxide/oxideRegistration"
+
+export {
+  pubkeyToR1KeyArg,
+  toWebAuthnAuthArg,
+} from "../../../../front-core/src/oxide/oxideWebAuthn"
+
+export { setupSipaDiscovery } from "../../../../front-core/src/oxide/sipaDiscovery"
+export { syncSipaDeposits } from "../../../../front-core/src/oxide/sipaClaims"
+export { runSipaRecovery } from "../../../../front-core/src/oxide/sipaRecovery"
+
+export { loadOxideManifestTuple } from "../../../../front-core/src/oxide/loadOxideManifestTuple"
+
+export {
+  isTagRegisteredOnRegistry,
+  resolveTagViaRegistry,
+} from "../../../../front-core/src/oxide/registryTagResolution"
+
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 
