@@ -7,8 +7,7 @@
  * Whitelist (deploy-time immutable): assertedToken transfer + publish_da (ByAddress),
  * PaylinkDirect.deposit + claim (ByClass — claim takes an explicit recipient so the sponsored
  * payout goes to the claimant, not the FPC), and the alpha account class's no-payload setup
- * constructor + authorize_intents (ByClass) — the doc-10 flow set minus withdrawals (blocked on
- * oxide U5).
+ * constructor + authorize_intents (ByClass)
  *
  * Idempotent: skips deploy when the recorded instance is live on the current chain, and skips
  * funding when the FPC already holds fee juice. CLAIM_FPC_FORCE=1 redeploys regardless — needed
@@ -69,8 +68,12 @@ function envSandboxValue(key: string): Hex {
   const line = readFileSync(ACCOUNT_SERVICE_ENV, "utf8")
     .split("\n")
     .find((l) => l.startsWith(`${key}=`))
-  if (!line) throw new Error(`${key} not found in ${ACCOUNT_SERVICE_ENV} — run oxide:sandbox:deploy first`)
-  return line.slice(key.length + 1).trim().replace(/^"|"$/g, "") as Hex
+  if (!line)
+    throw new Error(`${key} not found in ${ACCOUNT_SERVICE_ENV} — run oxide:sandbox:deploy first`)
+  return line
+    .slice(key.length + 1)
+    .trim()
+    .replace(/^"|"$/g, "") as Hex
 }
 
 async function main(): Promise<void> {
@@ -81,7 +84,8 @@ async function main(): Promise<void> {
 
   const registryFile = JSON.parse(readFileSync(REGISTRY_JSON, "utf8"))
   const tokenSandbox = registryFile[VERSION]?.assertedToken?.address?.sandbox
-  if (!tokenSandbox) throw new Error(`assertedToken has no sandbox address for ${VERSION} — run run:deploy first`)
+  if (!tokenSandbox)
+    throw new Error(`assertedToken has no sandbox address for ${VERSION} — run run:deploy first`)
 
   const { wallet, from, paymentMethod } = await createAztecDeploymentWallet(NODE_URL)
   try {
@@ -100,25 +104,44 @@ async function main(): Promise<void> {
       const l1 = createPublicClient({ transport: http(L1_RPC_URL) })
       const implementation = (await l1.readContract({
         address: factoryAddr,
-        abi: [{ name: "implementation", type: "function", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] }],
+        abi: [
+          {
+            name: "implementation",
+            type: "function",
+            stateMutability: "view",
+            inputs: [],
+            outputs: [{ type: "address" }],
+          },
+        ],
         functionName: "implementation",
       })) as Hex
       const separator = toBytes(
         domainSeparator({
-          domain: { name: "Oxide Registry", version: "1", chainId, verifyingContract: registryAddr },
+          domain: {
+            name: "Oxide Registry",
+            version: "1",
+            chainId,
+            verifyingContract: registryAddr,
+          },
         }),
       )
-      const domainOwner = privateKeyToAccount(envSandboxValue("OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY"))
+      const domainOwner = privateKeyToAccount(
+        envSandboxValue("OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY"),
+      )
       const ownerPub = toBytes(domainOwner.publicKey) // 0x04 || x || y
       const [xHi, xLo] = bytes32ToFieldPair(ownerPub.slice(1, 33))
       const [yHi, yLo] = bytes32ToFieldPair(ownerPub.slice(33, 65))
       const [sepHi, sepLo] = bytes32ToFieldPair(separator)
 
       const fpcArtifact = loadArtifact("claim_fpc/claim_fpc-ClaimFPC.json")
-      const accountArtifact = loadArtifact("alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json")
+      const accountArtifact = loadArtifact(
+        "alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json",
+      )
       // The deployed token is the oxide token build (what ContractService serves
       // for `assertedToken`) — asserted_token_contract-*.json is an older shape.
-      const tokenArtifact = loadArtifact("oxide_token_contract/oxide_token_contract-OxideToken.json")
+      const tokenArtifact = loadArtifact(
+        "oxide_token_contract/oxide_token_contract-OxideToken.json",
+      )
       const paylinkArtifact = loadArtifact("paylink_direct/paylink_direct-PaylinkDirect.json")
       const accountClassId = (await getContractClassFromArtifact(accountArtifact)).id
       const paylinkClassId = (await getContractClassFromArtifact(paylinkArtifact)).id
@@ -136,18 +159,59 @@ async function main(): Promise<void> {
         default_uses: DEFAULT_USES,
         max_daily_tx: MAX_DAILY_TX,
         entries: [
-          { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(tokenArtifact, "transfer_private_to_private"), max_fee: MAX_FEE },
-          { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(tokenArtifact, "publish_da"), max_fee: MAX_FEE },
-          { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(tokenArtifact, "reset_randomness_index"), max_fee: MAX_FEE },
-          { kind: KIND_BY_CLASS, target: paylinkClassId, selector: await selectorField(paylinkArtifact, "deposit"), max_fee: MAX_FEE },
-          { kind: KIND_BY_CLASS, target: paylinkClassId, selector: await selectorField(paylinkArtifact, "claim"), max_fee: MAX_FEE },
-          { kind: KIND_BY_CLASS, target: accountClassId, selector: await selectorField(accountArtifact, "entrypoint_setup_intents_only"), max_fee: MAX_FEE },
-          { kind: KIND_BY_CLASS, target: accountClassId, selector: await selectorField(accountArtifact, "authorize_intents"), max_fee: MAX_FEE },
+          {
+            kind: KIND_BY_ADDRESS,
+            target: tokenField,
+            selector: await selectorField(tokenArtifact, "transfer_private_to_private"),
+            max_fee: MAX_FEE,
+          },
+          {
+            kind: KIND_BY_ADDRESS,
+            target: tokenField,
+            selector: await selectorField(tokenArtifact, "publish_da"),
+            max_fee: MAX_FEE,
+          },
+          {
+            kind: KIND_BY_ADDRESS,
+            target: tokenField,
+            selector: await selectorField(tokenArtifact, "reset_randomness_index"),
+            max_fee: MAX_FEE,
+          },
+          {
+            kind: KIND_BY_CLASS,
+            target: paylinkClassId,
+            selector: await selectorField(paylinkArtifact, "deposit"),
+            max_fee: MAX_FEE,
+          },
+          {
+            kind: KIND_BY_CLASS,
+            target: paylinkClassId,
+            selector: await selectorField(paylinkArtifact, "claim"),
+            max_fee: MAX_FEE,
+          },
+          {
+            kind: KIND_BY_CLASS,
+            target: accountClassId,
+            selector: await selectorField(accountArtifact, "entrypoint_setup_intents_only"),
+            max_fee: MAX_FEE,
+          },
+          {
+            kind: KIND_BY_CLASS,
+            target: accountClassId,
+            selector: await selectorField(accountArtifact, "authorize_intents"),
+            max_fee: MAX_FEE,
+          },
         ],
       })
 
-      console.log(`Deploying ClaimFPC (registry ${registryAddr}, factory ${factoryAddr}, impl ${implementation})...`)
-      const deployed = await ClaimFPCContract.deploy(wallet as never, fpcArtifact, config as never).send({
+      console.log(
+        `Deploying ClaimFPC (registry ${registryAddr}, factory ${factoryAddr}, impl ${implementation})...`,
+      )
+      const deployed = await ClaimFPCContract.deploy(
+        wallet as never,
+        fpcArtifact,
+        config as never,
+      ).send({
         from: from.getAddress(),
         fee: { paymentMethod },
       } as never)
@@ -157,7 +221,10 @@ async function main(): Promise<void> {
       const artifactHash = (await computeArtifactHash(fpcArtifact)).toString()
       registryFile[VERSION] ??= {}
       registryFile[VERSION].claimFpc = {
-        address: { ...(registryFile[VERSION].claimFpc?.address ?? { testnet: "", mainnet: "" }), sandbox: fpcAddress.toString() },
+        address: {
+          ...(registryFile[VERSION].claimFpc?.address ?? { testnet: "", mainnet: "" }),
+          sandbox: fpcAddress.toString(),
+        },
         artifactHash,
       }
       writeFileSync(REGISTRY_JSON, JSON.stringify(registryFile, null, 2) + "\n")
@@ -175,8 +242,17 @@ async function main(): Promise<void> {
       return
     }
 
-    const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(ANVIL_TEST_MNEMONIC, 0, L1_RPC_URL, L1_CHAIN_ID.LOCAL)
-    const portalManager = await L1FeeJuicePortalManager.new(wallet.node as never, l1Client, createLogger("deployClaimFpcSandbox"))
+    const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
+      ANVIL_TEST_MNEMONIC,
+      0,
+      L1_RPC_URL,
+      L1_CHAIN_ID.LOCAL,
+    )
+    const portalManager = await L1FeeJuicePortalManager.new(
+      wallet.node as never,
+      l1Client,
+      createLogger("deployClaimFpcSandbox"),
+    )
     console.log("Bridging fee juice into ClaimFPC...")
     const claim = await portalManager.bridgeTokensPublic(fpcAddress, undefined, true)
     const messageHash = Fr.fromHexString(claim.messageHash)
