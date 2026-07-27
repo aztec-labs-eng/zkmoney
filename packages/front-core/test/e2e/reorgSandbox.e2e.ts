@@ -57,14 +57,17 @@ const waitFor = async (
 }
 
 /**
- * How long the node may take to notice an L1 unwind. Nothing wallet-side can resolve before this:
- * until the archiver prunes, `getTxReceipt` keeps returning the pre-reorg block and there is
- * genuinely nothing to react to. Measured at 2m12s on a CI runner (rollback 11:45:17 -> archiver
- * "Chain pruned to block 4" 11:47:28) — detection lands on a checkpoint slot boundary, ~66s apart,
- * so budget several slots. The wallet itself is not the slow part: it emitted its outcome 80ms
- * after that prune.
+ * Ceiling for the node to notice an L1 unwind once the chain is being kept busy. Detection is
+ * activity-gated, not time-gated: the node syncs L1 (and so prunes) only when it builds a block,
+ * and it only builds on new tx activity. Waiting passively deadlocks — a CI run sat idle for 4
+ * minutes with five log lines, then pruned 4s after the next tx arrived. Anything waiting on a
+ * post-reorg observation must therefore drive activity itself; see `waitUntilWithActivity`.
+ * The wallet is never the slow part — it emitted its outcome 80ms after the prune.
  */
 const REORG_DETECT_MS = 240_000
+
+/** How often to poke the chain while waiting for it to notice something. */
+const NUDGE_INTERVAL_MS = 15_000
 
 /** What ReorgNotificationProducer would mint for an outcome (its unit suite pins the real mapping). */
 const notificationIdFor = (o: ConfirmationOutcome): string | null => {
@@ -187,8 +190,9 @@ describe("reorg e2e (sandbox)", () => {
     // the two reads can only make this too low (still a valid unwind), never too high.
     let tipBeforeCheckpoint = await l1Tip()
     // "proposed" is only the gossiped L2 block; the tx is not on L1 until its block is
-    // CHECKPOINTED. Rolling back earlier cannot touch it, so wait for the checkpoint.
-    await waitFor(
+    // CHECKPOINTED. Rolling back earlier cannot touch it, so wait for the checkpoint — keeping
+    // the builder fed, since a chain left idle mid-reconcile can sit on a pending tx for minutes.
+    await waitForWithActivity(
       `${label} checkpointed on L1`,
       async () => {
         const tip = await l1Tip()
@@ -328,6 +332,40 @@ describe("reorg e2e (sandbox)", () => {
     await sendAccountDeploy()
   }
 
+  /**
+   * Wait for `pred`, poking the chain as we go. Every post-reorg observation needs this: the node
+   * only syncs L1 — and so only prunes, regresses receipts, and re-includes restored txs — while
+   * it is building blocks, and it only builds on new tx activity. A passive poll waits forever for
+   * a state change that its own idleness is preventing. Nudge failures are ignored; a nudge is
+   * just noise to make the builder run, and post-reorg sends legitimately bounce.
+   */
+  const waitUntilWithActivity = async (
+    pred: () => Promise<boolean> | boolean,
+    timeoutMs: number,
+  ): Promise<boolean> => {
+    const start = Date.now()
+    let lastNudge = 0
+    while (!(await pred())) {
+      if (Date.now() - start > timeoutMs) return false
+      if (Date.now() - lastNudge >= NUDGE_INTERVAL_MS) {
+        lastNudge = Date.now()
+        await sendAccountDeploy().catch(() => {})
+      }
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    return true
+  }
+
+  const waitForWithActivity = async (
+    label: string,
+    pred: () => Promise<boolean> | boolean,
+    timeoutMs: number,
+  ) => {
+    if (!(await waitUntilWithActivity(pred, timeoutMs))) {
+      throw new Error(`timeout waiting for: ${label}`)
+    }
+  }
+
   const assertRecovers = async (kind: "send" | "receive") => {
     // Grace outlasts the observation window (detection + re-confirm) so the no-alert invariant
     // holds in both branches — otherwise it expires mid-observation and mints the very alert
@@ -349,7 +387,7 @@ describe("reorg e2e (sandbox)", () => {
       tracker.stop()
       return
     }
-    await waitFor(
+    await waitForWithActivity(
       "demote outcome",
       () => outcomesFor(tx.hash).some((o) => o.type === "demoted"),
       REORG_DETECT_MS,
@@ -371,7 +409,8 @@ describe("reorg e2e (sandbox)", () => {
     }
     await nudgeBlockBuild()
 
-    const reconfirmed = await waitUntil(
+    // Re-inclusion is a block build too, so this wait has to keep the builder fed as well.
+    const reconfirmed = await waitUntilWithActivity(
       () => outcomesFor(tx.hash).some((o) => o.type === "re-confirmed"),
       180_000,
     )
@@ -419,7 +458,7 @@ describe("reorg e2e (sandbox)", () => {
     // The chain decides which designed terminal follows the demote: eviction (dropped →
     // terminal failed, alert), grace-expiry (still pending at deadline, alert), or
     // re-inclusion inside grace (quiet re-confirm, no alert — the debounce working).
-    await waitFor(
+    await waitForWithActivity(
       "a designed terminal outcome",
       () =>
         outcomesFor(tx.hash).some(
@@ -455,7 +494,7 @@ describe("reorg e2e (sandbox)", () => {
     // Late re-inclusion: the alerted row corrects itself. An evicted tx can never
     // re-include (terminal failed); a merely-pending one may sit unrecovered — either way
     // the row must not silently flip healthy without the corrective outcome.
-    const corrected = await waitUntil(
+    const corrected = await waitUntilWithActivity(
       async () => (await rowFor(tx.hash)).status === TRANSACTION_STATUS.SUCCESS,
       60_000,
     )

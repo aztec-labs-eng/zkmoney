@@ -48,30 +48,31 @@ Hard-won mechanics baked into the harness (each was a live failure first):
   never re-proposes restored pool txs; that was wrong — it was this harness's over-deep rollback
   evicting the tx, leaving nothing in the pool to re-select. Do not file it upstream.
 
-### Node reorg-detection lag — the reason the waits are long
+### Reorg detection is activity-gated — every post-reorg wait must drive the chain
 
-**Nothing wallet-side can happen until the node notices the L1 unwind**, and that takes up to about
-two minutes. Measured from the sandbox's own log against a CI runner: rollback at `11:45:17`,
-archiver `Chain pruned to block 4` at `11:47:28` — 2 min 12 s later. Detection lands on a checkpoint
-slot boundary (checkpoints published ~66 s apart), so the lag is a small multiple of a slot rather
-than a fixed delay, which is why runs vary from seconds to minutes. Until the prune, `getTxReceipt`
-keeps returning the pre-reorg block: there is genuinely nothing to react to.
+**The node notices an L1 unwind only when it builds a block, and it only builds on new tx
+activity.** Waiting passively for a demote therefore deadlocks: the observation you are waiting for
+cannot happen until you cause it. From a CI sandbox log — between `13:00:55` and `13:04:57` the node
+emitted five log lines and did nothing at all; the next tx arrived at `13:04:57`, and the chain
+built a block at `13:04:59`, published at `13:05:00`, and pruned at `13:05:01`. Four minutes of dead
+air ended four seconds after something poked it. The test had already given up.
 
-The reorg layer itself is not the slow part — it emitted its outcome **80 ms** after that prune. So
-every post-reorg wait in the harness is budgeted from `REORG_DETECT_MS` (240 s, several slots), and
-the recover leg's grace window is set to outlast detection *plus* the re-confirm wait, or it expires
-mid-observation and mints the exact alert that leg asserts never fires.
+So `waitUntilWithActivity` / `waitForWithActivity` back every post-reorg wait, sending a throwaway
+account deploy every `NUDGE_INTERVAL_MS` (nudge failures ignored — post-reorg sends legitimately
+bounce, and the nudge is only there to make the builder run). `REORG_DETECT_MS` (240 s) is then just
+a ceiling on a chain being actively driven, not a measured delay. The recover leg's grace window
+must still outlast detection *plus* the re-confirm wait, or it expires mid-observation and mints the
+exact alert that leg asserts never fires.
 
-This is what the earlier "virgin-chain instability" really was. Three separate symptoms —
-`Existing nullifier` on the re-gossip, "no demote within 60 s", and a scenario timing out waiting
-for a checkpoint — were read as chain flakiness across several sessions. Two were harness bugs (the
-re-gossip throwing on an already-re-included tx, and rollback depth scaling with wall-clock, above)
-and the third was this lag against a 60 s wait. Read the sandbox log and the emitted outcomes before
-attributing a failure to the platform.
+The reorg layer itself is never the slow part: it emitted its outcome **80 ms** after the prune.
 
-Still genuinely intermittent: after several rollbacks the chain can take longer than the 420 s
-`sendRealTx` ceiling to checkpoint the next tx. On failure the run uploads the sequencer's log as the
-`aztec-sandbox-log` artifact — start there.
+This is what the "virgin-chain instability" always was, and it was misread as chain flakiness across
+several sessions. Every one of the symptoms — `Existing nullifier` on the re-gossip, "no demote
+within 60 s", and a scenario timing out waiting for a checkpoint — traced back to this harness: the
+re-gossip throwing on an already-re-included tx, rollback depth scaling with wall-clock (above), and
+passive waits on an idle chain. Read the sandbox log and the emitted outcomes before attributing a
+failure to the platform; on failure the run uploads the sequencer's log as the `aztec-sandbox-log`
+artifact.
 
 ## Toolchain reality at the pin
 
