@@ -162,7 +162,13 @@ jobs:
         id: restore-snapshot
         uses: actions/cache/restore@v4
         with:
-          path: packages/mobile/generations/v4
+          # MUST match the save step's path list byte-for-byte: actions/cache derives its
+          # cache "version" from the path list, and a mismatched version makes the saved
+          # entry invisible to restore (silent miss → 40-min re-cut every run).
+          path: |
+            packages/mobile/generations/v4
+            !packages/mobile/generations/v4/node_modules
+            !packages/mobile/generations/v4/tests/_vendored
           # Exact key only — a stale snapshot would run silently at wrong pins. On a
           # miss run-migration-tests.sh re-cuts it (SNAPSHOT.json absent).
           key:
