@@ -16,13 +16,20 @@ title: Deployments scorecard
 
 ## Component Description
 
-How code and contracts move from a PR to a running system. In scope: the sixteen GitHub Actions
-workflows (eight CI gates, three backend deploys, two release-tag cutters, two contract deploys, and
-the advisory Codex review); the `iac/` Terraform (the dev single-VM compose root, the staging and
-prod ECS/Fargate roots, the shared modules, and the `iac/iam` GitHub OIDC roles); the
-trunk-to-promote release model on `next` / `main`; secrets seeding and validation; and contract
-deployment plus address-registry publication. Out of scope: the services that get deployed (they
-have their own cards) and oxide's separate deploy pipeline.
+How code and contracts move from a PR to a running system.
+
+In scope:
+
+- **The sixteen GitHub Actions workflows** — eight CI gates, three backend deploys, two release-tag
+  cutters, two contract deploys, and the advisory Codex review.
+- **The `iac/` Terraform** — the dev single-VM compose root, the staging and prod ECS/Fargate roots,
+  the shared modules, and the `iac/iam` GitHub OIDC roles.
+- **The release model** — trunk-to-promote, on `next` and `main`.
+- **Secrets** — seeding and validation.
+- **Contract deployment**, and publication of the address registry it produces.
+
+**Out of scope:** the services that get deployed, which have their own cards, and oxide's separate
+deploy pipeline.
 
 ## Interfaces
 

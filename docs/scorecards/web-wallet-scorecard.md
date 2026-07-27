@@ -16,16 +16,25 @@ title: Web wallet scorecard
 
 ## Component Description
 
-The browser wallet: `packages/web-wallet`, a Vite/React app that runs a full PXE in the tab. It
-contains onboarding (an X-session gate, email, and a passkey that derives the wallet's master secret
-key through the WebAuthn PRF extension); a PXE data store held as SQLite in the browser's Origin
-Private File System (OPFS); a separate AES-256-GCM record store keyed from that master secret key
-(`WebCryptoProvider`); `WebStorageAdapter` and `BrowserContractServiceStorage` persistence; paylink
-create and claim; SIPA deposits through oxide's CCIP-Read gateway; and ClaimFPC-sponsored fees. It
-lives on the stacked `gj/pr7`–`gj/pr11` branches. It is **not merged to `next`**, has no CI job, and
-has no deploy target. Out of scope: the shared logic it uses from `@obsidion/front-core` and
-`@obsidion/sdk`, and the DNS of its future origin — see the
-[domains scorecard](domains-scorecard.md).
+The browser wallet: `packages/web-wallet`, a Vite/React app that runs a full PXE in the browser tab.
+
+**Status: not shipped.** It lives on the stacked `gj/pr7`–`gj/pr11` branches. It is not merged to
+`next`, it has no CI job, and it has no deploy target. Every CI/CD check below scores that state.
+
+In scope:
+
+- **Onboarding** — an X-session gate, email, and a passkey that derives the wallet's master secret
+  key through the WebAuthn PRF extension.
+- **The PXE data store** — SQLite in the browser's Origin Private File System (OPFS).
+- **The record store** — AES-256-GCM, keyed from that same master secret key (`WebCryptoProvider`).
+  This is a second, separate store from the PXE data store above, and the two have different
+  protections.
+- **Persistence** — `WebStorageAdapter` and `BrowserContractServiceStorage`.
+- **Payments** — paylink create and claim, SIPA deposits through oxide's CCIP-Read gateway, and fees
+  sponsored by ClaimFPC.
+
+**Out of scope:** the shared logic it uses from `@obsidion/front-core` and `@obsidion/sdk`, and the
+DNS of its future origin — see the [domains scorecard](domains-scorecard.md).
 
 ## Interfaces
 

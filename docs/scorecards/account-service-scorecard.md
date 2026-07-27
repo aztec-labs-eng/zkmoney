@@ -16,20 +16,31 @@ title: Account service scorecard
 
 ## Component Description
 
-The L1 ERC-4337 onboarding operator (`packages/backend/account-service`, port 5060). It serves at
-`account.staging.zk.money`, and at `account.zk.money` after prod is applied. It lets an L2-native
-user claim and own a name on oxide's `Registry`, with optional gas sponsorship. It has three
-operator roles: the **domainOwner** signs the EIP-712 `NameClaim`; the **paymaster-signer** signs
-`OxidePaymaster` sponsorships; the **bundler EOA** broadcasts `handleOps` to the ERC-4337 EntryPoint
-and pays the L1 gas. State is a per-service Postgres with three ledgers: the App-Attest device keys
-with their replay counters, each advanced by an atomic compare-and-swap (CAS); the two-phase
-`domain_claims` ledger, which reserves a name before it signs for it; and the one-shot
-`sponsorship_claims` ledger, which records that a device has already used its free sponsored signup.
-In scope: the App-Attest gate, the IP rate limiter, the `FREEZE` kill-switch, and the operator
-funding monitor. Out of scope: the L1 contracts it drives (`OxideAccount`, `OxideAccountFactory`,
-`OxidePaymaster`, EntryPoint) and oxide's `Registry` — these are on oxide's periphery card. The
-factory and paymaster that we deploy ourselves on mainnet are on the
-[wallet contracts card](wallet-contracts-scorecard.md).
+The L1 ERC-4337 onboarding operator (`packages/backend/account-service`, port 5060). It lets an
+L2-native user claim and own a name on oxide's `Registry`, and it can sponsor the gas. It serves at
+`account.staging.zk.money`, and at `account.zk.money` once prod is applied.
+
+**Three operator roles**, each with its own signing key:
+
+- **domainOwner** — signs the EIP-712 `NameClaim` that authorizes a name.
+- **paymaster-signer** — signs the `OxidePaymaster` sponsorship that covers a user's gas.
+- **bundler EOA** — broadcasts `handleOps` to the ERC-4337 EntryPoint, and pays the L1 gas itself.
+
+**Three ledgers**, in a Postgres database this service alone uses:
+
+- **App-Attest device keys** and their replay counters. An atomic compare-and-swap (CAS) advances
+  each counter, so a replayed assertion is rejected.
+- **`domain_claims`** — two-phase. It reserves a name before the service signs for it.
+- **`sponsorship_claims`** — one-shot. It records that a device has already used its free sponsored
+  signup.
+
+**Also in scope:** the App-Attest gate, the IP rate limiter, the `FREEZE` kill-switch, and the
+operator funding monitor.
+
+**Out of scope:** the L1 contracts this service drives (`OxideAccount`, `OxideAccountFactory`,
+`OxidePaymaster`, EntryPoint) and oxide's `Registry`, which are on oxide's periphery card.
+The [wallet contracts card](wallet-contracts-scorecard.md) covers the factory and paymaster that we
+deploy ourselves on mainnet.
 
 ## Interfaces
 
@@ -198,9 +209,7 @@ expected peak.
 Every component or component group this one depends on. Both external and internal dependencies.
 
 1. L1 RPC - external - when it fails: no sponsorship, no `handleOps`, and the `NameClaim` deadline
-   falls back to wall-clock time. The prod endpoint is a paid Alchemy account. The 2026-07-27 notes
-   record it as created under a Google account they call "VBI"; that name is unresolved. Confirm the
-   account is owned by the organization, and record who can access it
+   falls back to wall-clock time. The prod endpoint is a paid Alchemy account.
 2. The EIP-7951 precompile on the target chain - external - it verifies the P-256 signatures that
    passkeys produce, which Ethereum cannot check natively. When absent: the boot preflight fails
    closed. This is a mainnet launch precondition, not a given

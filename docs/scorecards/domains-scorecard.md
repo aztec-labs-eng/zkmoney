@@ -16,16 +16,26 @@ title: Domains scorecard
 
 ## Component Description
 
-The `zk.money` Route 53 hosted zone and everything served under its hostnames. The zone is in the
-isolated prod AWS account, and `iac/dns` manages it. In scope: the delegated `dev` / `staging`
-subzones; the two Vercel static origins that serve Apple's and WebAuthn's discovery files
-(`auth.zk.money`, the passkey Relying Party, which is the domain every passkey is bound to, and
-`paylink.zk.money` + `paylink.test.zk.money`, the universal-link landing pages that open the app
-instead of the browser); the CloudFront service hostnames (`account.zk.money`, `addresses.zk.money`,
-and the deferred `fees.zk.money` / `email-registry.zk.money`); the apex and `www` CloudFront
-aliases; the wildcard ACM certificates (us-east-1 for CloudFront, eu-west-2 for the ALB); and the
-zone's SPF / DMARC / `_ens` TXT records. Out of scope: the services behind those hostnames (they
-have their own cards) and the ENS registry contract.
+The `zk.money` Route 53 hosted zone, and everything served under its hostnames. The zone is in the
+isolated prod AWS account, and `iac/dns` manages it.
+
+In scope:
+
+- **The delegated `dev` and `staging` subzones.**
+- **`auth.zk.money`** — a Vercel static origin. It is the passkey Relying Party, the domain every
+  passkey is bound to, and it serves the two `.well-known` files that Apple and browsers read.
+- **`paylink.zk.money`** and **`paylink.test.zk.money`** — a second Vercel static origin. It serves
+  the file that makes a paylink open the app instead of the browser, plus the fallback page for a
+  browser with no app installed.
+- **The CloudFront service hostnames** — `account.zk.money`, `addresses.zk.money`, and the deferred
+  `fees.zk.money` and `email-registry.zk.money`.
+- **The apex and `www` CloudFront aliases.**
+- **The wildcard certificates** — one in us-east-1 for CloudFront, one in eu-west-2 for the load
+  balancer.
+- **The zone's TXT records** — SPF, DMARC, and the `_ens` anchor.
+
+**Out of scope:** the services behind those hostnames, which have their own cards, and the ENS
+registry contract.
 
 ## Interfaces
 

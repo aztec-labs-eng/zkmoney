@@ -16,18 +16,23 @@ title: Backend services scorecard
 
 ## Component Description
 
-The remaining Express services and stores. `fees` (5040): deploys the fee-payment contracts, bridges
-the asset that pays Aztec fees into them, and issues the App-Attest approvals that let them sponsor
-a user. `email-registry` (5010) plus its hourly cron: republishes Apple's and Google's login-token
-signing keys (their JSON Web Key Sets) into `OidcKeyRegistry`, so the contract can still verify a
-login token after the providers rotate their keys. `address-registry` (8082 locally; S3 + CloudFront
-at `addresses.zk.money` in the cloud tiers): the versioned contract-address document that every
-client and service resolves from. The serverless paylink store (DynamoDB + two Lambdas + API
-Gateway, staging only). `config-service` (8083): the publisher for the config registry that will
-replace the address-registry pattern; built, but nothing consumes it yet. Out of scope:
-account-service, which has [its own card](account-service-scorecard.md), and the sandbox-only oxide
-runners (`oxide-relayer`, `resolver-service`, `mock-oxide-tee`), which wrap oxide code at the vendor
-pin and are scored on oxide's cards.
+The remaining Express services and stores.
+
+- **`fees`** (port 5040) — deploys the fee-payment contracts, bridges the asset that pays Aztec fees
+  into them, and issues the App-Attest approvals that let them sponsor a user.
+- **`email-registry`** (port 5010) and its hourly cron — republishes Apple's and Google's
+  login-token signing keys into `OidcKeyRegistry`, so the contract can still verify a login token
+  after a provider rotates its keys.
+- **`address-registry`** (port 8082 locally; S3 and CloudFront at `addresses.zk.money` in the cloud
+  tiers) — the versioned contract-address document that every client and service resolves from. This
+  is the Tier-0 component of the group.
+- **The paylink store** — serverless: DynamoDB, two Lambdas, and an API Gateway. Staging only.
+- **`config-service`** (port 8083) — publishes the config registry that will replace the
+  address-registry pattern. It is built, but nothing consumes it yet.
+
+**Out of scope:** account-service, which has [its own card](account-service-scorecard.md), and the
+sandbox-only oxide runners (`oxide-relayer`, `resolver-service`, `mock-oxide-tee`). Those runners
+wrap oxide code at the vendored commit, and oxide's cards score them.
 
 ## Interfaces
 

@@ -16,15 +16,25 @@ title: Wallet contracts scorecard
 
 ## Component Description
 
-zk.money's own contract set, separate from oxide's. On L2 (Noir, `packages/contracts`):
-`ObsidionAccountAlpha` and its entrypoint; the paylink escrow family (direct and email flavours, the
-shared note library, and the zkJWT circuit, which proves the claimer holds a valid Google or Apple
-login token without revealing it); the fee-payment contracts that sponsor a user's transaction fee
-(`ObsidionFPC`, `PasswordFPC`, `ClaimFPC`, `sponsorFPC`); `OidcKeyRegistry`; and the App-Attest
-verifier circuit with its pinned verification key. On L1: only the contracts we deploy ourselves,
-where oxide ships none — `OxideAccountFactory` and `OxidePaymaster`. Out of scope: oxide's portal,
-token, pool, account, registry, and resolver contracts. They are vendored and pinned here but scored
-on oxide's cards.
+zk.money's own contract set, as distinct from oxide's.
+
+**On L2** (Noir, `packages/contracts`):
+
+- **`ObsidionAccountAlpha`** and its entrypoint — the account contract that holds spend authority.
+- **The paylink escrow family** — the direct and email flavours, the shared note library, and the
+  zkJWT circuit, which proves the claimer holds a valid Google or Apple login token without
+  revealing it.
+- **The fee-payment contracts** that sponsor a user's transaction fee: `ObsidionFPC`, `PasswordFPC`,
+  `ClaimFPC`, and `sponsorFPC`.
+- **`OidcKeyRegistry`** — holds the login-token signing keys that an email paylink claim verifies
+  against.
+- **The App-Attest verifier circuit** and its pinned verification key.
+
+**On L1:** only the contracts we deploy ourselves on mainnet, where oxide ships none —
+`OxideAccountFactory` and `OxidePaymaster`.
+
+**Out of scope:** oxide's portal, token, pool, account, registry, and resolver contracts. This repo
+vendors and pins them, but oxide's cards score them.
 
 ## Interfaces
 

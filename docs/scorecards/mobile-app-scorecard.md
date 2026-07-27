@@ -16,15 +16,23 @@ title: Mobile app scorecard
 
 ## Component Description
 
-The iOS app (`packages/mobile/wallet-mobile`) plus the nested workspace it requires: the forks that
-replace WebAssembly with native Rust called directly from JavaScript (`bb-rn.js`, `foundation`,
-`acvm_rn_js`, `noirc_abi_rn`), because WebAssembly does not work in React Native; the standalone
-modules (`aztec-react-native-prover`, `aztec-sqlite-store`, `react-native-keys`), the
-`@obsidion/*-mobile` wrappers, and the SwiftUI native UI hosted through Expo Modules. It runs a full
-PXE on-device with native proving, holds the master key in the Secure Enclave / keychain, and is the
-primary product. Out of scope: the shared TS layers it uses (`core`, `contracts`, `sdk`,
-`front-core`), except where a mobile fork diverges, and the App Store legal review items tracked
-outside this repo.
+The iOS app (`packages/mobile/wallet-mobile`) and the nested workspace it requires. It runs a full
+PXE on the device with native proving, holds the master key in the Secure Enclave and keychain, and
+is the primary product. It is also the only shipped client today.
+
+In scope:
+
+- **The app** — the Expo Router pages, and the SwiftUI native UI hosted through Expo Modules.
+- **The WebAssembly replacements** — `bb-rn.js`, `foundation`, `acvm_rn_js`, and `noirc_abi_rn`.
+  They call native Rust directly from JavaScript, because WebAssembly does not work in React Native.
+- **The standalone modules** — `aztec-react-native-prover`, `aztec-sqlite-store`, and
+  `react-native-keys`.
+- **The `@obsidion/*-mobile` wrappers**, which re-export the shared packages against the mobile
+  dependencies.
+
+**Out of scope:** the shared TS layers the app uses (`core`, `contracts`, `sdk`, `front-core`),
+except where a mobile fork diverges from them, and the App Store legal review items tracked outside
+this repo.
 
 ## Interfaces
 

@@ -23,7 +23,14 @@ justification** (link to further details). **Unknown = RED, never blank.**
 
 ## Component Description
 
-State what this group is and where its boundary is. State explicitly what it excludes — especially
+Open with one or two sentences: what this group is, and what it does. Put any status that changes
+how to read the card (for example "not shipped yet") in its own short paragraph, directly after.
+
+Then list the parts, one bullet each, as `**name** — what it is and what it does`. Group the bullets
+under a short bold heading when the parts fall into sets, as the account-service and
+wallet-contracts cards do. Do not hide a list of six things inside a paragraph.
+
+Close with **Out of scope:** and say where each excluded thing is scored instead — especially
 components that oxide owns. Those belong on oxide's cards, not here.
 
 ## Interfaces
@@ -43,8 +50,10 @@ See [user-journeys.md](user-journeys.md).
 What is the highest severity vulnerability/incident we can conceive of concerning this component?
 
 **Tier definitions:**
-Tier 0: Loss of funds Tier 1: >1 hour inability to service critical user journeys Tier 2: everything
-else
+
+- **Tier 0** — loss of funds
+- **Tier 1** — more than one hour of inability to serve a critical user journey
+- **Tier 2** — everything else
 
 1. **Tier:** 0 / 1 / 2
 2. **Justification:**
