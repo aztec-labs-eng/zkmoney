@@ -433,13 +433,7 @@ export type {
 
 // ── Generation stack (migration seam) ────────────────────────────────
 // Version-agnostic contract each generation's adapter implements.
-export type {
-  GenerationStack,
-  FrozenNotesEnumeration,
-  LiveSendRequest,
-  LiveSendResult,
-  LiveSendControl,
-} from "./generationStack.js"
+export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
 
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.

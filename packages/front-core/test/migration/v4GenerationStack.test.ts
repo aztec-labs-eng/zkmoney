@@ -47,25 +47,12 @@ describe("makeV4GenerationStack (frozen adapter)", () => {
     expect(await stack.buildExitProof({} as never)).toEqual(validResult)
   })
 
-  it("defaults rollupVersion to 4 and omits liveSend when no send dep is given", () => {
-    const stack = makeV4GenerationStack(baseDeps())
-    expect(stack.rollupVersion).toBe(4)
-    expect(stack.liveSend).toBeUndefined()
+  it("defaults rollupVersion to 4", () => {
+    expect(makeV4GenerationStack(baseDeps()).rollupVersion).toBe(4)
   })
 
-  it("exposes liveSend only when pre-cutover send dep is present", async () => {
-    const calls: unknown[][] = []
-    const stack = makeV4GenerationStack(
-      baseDeps({
-        async sendToken(recipient, amount, options) {
-          calls.push([recipient, amount, options])
-          return { txHash: { toString: () => "0xv4sent" } }
-        },
-      }),
-    )
-    const result = await stack.liveSend!({ recipient: "0xabc", amount: "1.0" })
-    expect(result).toEqual({ txHash: "0xv4sent" })
-    expect(calls[0][0]).toBe("0xabc")
+  it("honours a rollupVersion override", () => {
+    expect(makeV4GenerationStack(baseDeps({ rollupVersion: 7 })).rollupVersion).toBe(7)
   })
 
   it("through the factory: a valid exit result passes the fail-closed wrap", async () => {

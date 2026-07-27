@@ -56,18 +56,6 @@ describe("getGenerationStack factory", () => {
     expect(() => getGenerationStack(6)).toThrow(/No GenerationStack registered/)
   })
 
-  it("forwards liveSend when present, leaves it undefined when absent", async () => {
-    registerGenerationStack(5, () => ({
-      ...fakeStack(5, goldenResult),
-      liveSend: async () => ({ txHash: "0xlive" }),
-    }))
-    registerGenerationStack(4, () => fakeStack(4, goldenResult))
-    expect(await getGenerationStack(5).liveSend!({ recipient: "0x", amount: "1" })).toEqual({
-      txHash: "0xlive",
-    })
-    expect(getGenerationStack(4).liveSend).toBeUndefined()
-  })
-
   it("passes a valid exit-result through unchanged", async () => {
     registerGenerationStack(4, () => fakeStack(4, goldenResult))
     const result = await getGenerationStack(4).buildExitProof(goldenRequest)

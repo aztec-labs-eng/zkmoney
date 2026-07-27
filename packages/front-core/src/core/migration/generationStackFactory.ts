@@ -25,8 +25,6 @@ export function withFailClosedValidation(stack: GenerationStack): GenerationStac
       if (parsed.type !== "exit-result") throw new ExitBundleCodecError()
       return parsed as ExitBundleResult
     },
-    // liveSend (canonical-only) passes through unwrapped — no exit envelope.
-    liveSend: stack.liveSend ? (req, ctrl) => stack.liveSend!(req, ctrl) : undefined,
   }
 }
 

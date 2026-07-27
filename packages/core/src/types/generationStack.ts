@@ -4,31 +4,10 @@
 // crosses this boundary as DTOs/hex strings — no @aztec/* types — because the
 // adapters are built against different, mutually-incompatible Aztec versions.
 //
-// Migration ops are required; live-send is optional and canonical-only —
-// frozen generations never serve live transactions.
+// Migration ops only. Live sends go through the canonical generation's own
+// service layer (front-core's token/paylink factory seams), not this interface.
 
 import type { ExitBundleRequest, ExitBundleResult } from "./exitBundle.js"
-
-/** Live send input — pure data. */
-export interface LiveSendRequest {
-  /** Recipient L2 address, hex string. */
-  recipient: string
-  /** Human-readable amount; the adapter's token layer parses it. */
-  amount: string
-  operationId?: string
-}
-
-/** Live send output — all the app boundary consumes post-dispatch. */
-export interface LiveSendResult {
-  /** Transaction hash, hex string. Lifecycle tracking is store-driven. */
-  txHash: string
-}
-
-/** Cross-boundary control surface — plain callbacks only. */
-export interface LiveSendControl {
-  /** Pre-dispatch cancel gate. */
-  isCancelled?: () => boolean
-}
 
 /**
  * What a frozen generation still holds for the acting account. Mirrors the
@@ -70,11 +49,4 @@ export interface GenerationStack {
    * host's job (MigrationService.emitExitL1Operation, then a relayer).
    */
   buildExitProof(request: ExitBundleRequest): Promise<ExitBundleResult>
-
-  /**
-   * Live token send — canonical generation only; frozen adapters omit it. The
-   * adapter owns hex→address conversion, fee wiring, and the account-derived
-   * spend-metadata resolver internally.
-   */
-  liveSend?(request: LiveSendRequest, control?: LiveSendControl): Promise<LiveSendResult>
 }
