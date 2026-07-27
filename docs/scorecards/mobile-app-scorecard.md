@@ -102,7 +102,7 @@ All eleven journeys run through this client; it is the only shipped surface toda
       deposits stranded unswept after a freeze; paylink secrets not derivable from the master key;
       and a wrong chain id in proof generation that produced a nullifier collision. Separately, the
       App Store privacy manifest declares no collected data types while the store label claims
-      Identifiers — a submission-blocking inconsistency.
+      Identifiers — an inconsistency to reconcile before the next submission.
 
 ## Observability
 

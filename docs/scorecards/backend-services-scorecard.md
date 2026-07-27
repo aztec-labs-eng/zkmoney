@@ -100,9 +100,10 @@ See [user-journeys.md](user-journeys.md).
       document every client trusts.
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** never
-   2. **Status:** YELLOW
-   3. **Justification:** No finding has been recorded against these services, but the group has had
-      no security review, and `address-registry` is the highest-leverage unreviewed surface in it.
+   2. **Status:** RED
+   3. **Justification:** No finding has been recorded, but the group has never been reviewed — not
+      the same as clean — and `address-registry`, the Tier-0 piece, is the highest-leverage
+      unreviewed surface in it.
 
 ## Observability
 
@@ -172,7 +173,8 @@ expected peak.
    1. **Value:** 3
    2. **Status:** RED
    3. **Justification:** The single address-registry S3 object in one region; the singleton hourly
-      JWK cron; and the single-AZ RDS instance shared by every DB-backed service.
+      JWK cron; and the shared RDS instance every DB-backed service rides (single-AZ on staging;
+      the unapplied prod root sets multi-AZ).
 
 ## Dependencies
 

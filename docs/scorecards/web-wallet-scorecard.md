@@ -40,7 +40,7 @@ Anything a user or developer can interact with, directly or indirectly.
 2. **Indirect:**
    - The OPFS SAH-pool SQLite database holding PXE data (notes, viewing keys), scoped per rollup
    - MSK-derived AES-256-GCM envelopes, byte-compatible with mobile's provider for the same MSK
-   - Locally-generated paylink secrets and sequential FPC transaction nonces, both browser-local
+   - Locally-generated paylink secrets and other browser-local state no second device holds
    - Sponsored onboarding UserOps issued through the account service
 
 ## Relevant User Journeys
@@ -119,9 +119,11 @@ See [user-journeys.md](user-journeys.md).
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** No error reporting ships. Sentry was assessed and rejected — invasive
-      collection is a bad fit for a privacy product, ad blockers drop it, and consent-first is the
-      bar — with no replacement chosen, so a browser-side failure is only ever a user report.
+   3. **Justification:** No error reporting exists in the code — nothing Sentry-shaped is wired
+      anywhere on the branch stack, though the 2026-07-27 notes call Sentry "in place but extremely
+      bare-bones"; resolve that discrepancy. Either way it is judged a poor fit (invasive for a
+      privacy product, dropped by ad blockers, explicit consent is the bar) with no replacement
+      chosen, so a browser-side failure is only ever a user report.
 
 ## Scalability
 
@@ -159,9 +161,10 @@ expected peak.
    3. **Justification:** Clearing site data destroys the browser-local store: paylink secrets are
       `Fr.random()` and persisted locally only, so a creator who loses local state can no longer
       reconstruct or refund an unclaimed paylink (the shared link stays claimable — its payload is
-      inline), and the sequential FPC nonces desync across browsers. Deriving the paylink secret
-      from the MSK by index is the agreed fix; the nonce needs product-scoped or server-side
-      sequencing.
+      inline). The agreed fix derives the secret from the MSK by index, with the index scoped per
+      product or issued by a server-side counter so web and mobile never collide on a derivation.
+      The notes separately describe sequential, browser-local FPC transaction nonces that would
+      desync across browsers — not located in the branch code; verify with the owner.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED

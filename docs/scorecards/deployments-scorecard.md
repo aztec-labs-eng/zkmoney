@@ -17,7 +17,7 @@ title: Deployments scorecard
 ## Component Description
 
 How code and contracts get from a PR to a running system: the sixteen GitHub Actions workflows
-(seven CI gates, three backend deploys, two release-tag cutters, two contract deploys, plus the
+(eight CI gates, three backend deploys, two release-tag cutters, two contract deploys, plus the
 advisory Codex review), the `iac/` Terraform (the dev single-VM compose root, the staging and prod
 ECS/Fargate roots, the shared modules, and the `iac/iam` GitHub OIDC roles), the trunk-to-promote
 release model on `next` / `main`, secrets seeding and validation, and contract deployment plus
@@ -66,8 +66,9 @@ Directly:
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** to staging: ~30-60 min across two dispatches (cut rc → tag push → build + roll); to
-      prod: promote dispatch + reviewer approval + from-scratch build, never exercised
+   1. **Value:** to staging: one dispatch (cut rc) and the tag-fired build + roll, ~30-60 min; to
+      prod: a second dispatch (promote) behind reviewer approval + a from-scratch build, never
+      exercised
    2. **Status:** YELLOW
    3. **Justification:** The automated, reviewer-gated path exists end to end and the "rc must be
       green" precondition is structural rather than a checkbox; prod has run zero times.

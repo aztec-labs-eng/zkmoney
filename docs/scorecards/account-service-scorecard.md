@@ -119,8 +119,8 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** The funding monitor computes warn/page/critical bands for the paymaster
-      EntryPoint deposit and the bundler EOA, but its output is a `console.log` JSON line and
-      staging anchors the thresholds at `0`, leaving it inert.
+      EntryPoint deposit and the bundler EOA, but its output is a `console.log` JSON line and the
+      committed staging config leaves the per-op cost anchor at its inert `0` default.
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
@@ -179,16 +179,17 @@ expected peak.
 3. SPOF count
    1. **Value:** 4
    2. **Status:** RED
-   3. **Justification:** The singleton ECS task; the single-AZ RDS instance; the bundler EOA, whose
-      silent emptiness halts all onboarding; and the non-rotatable domainOwner key.
+   3. **Justification:** The singleton ECS task; the RDS instance (single-AZ on staging; the
+      unapplied prod root sets multi-AZ); the bundler EOA, whose silent emptiness halts all
+      onboarding; and the non-rotatable domainOwner key.
 
 ## Dependencies
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
 1. L1 RPC - external - when it fails: no sponsorship, no `handleOps`, and the `NameClaim` deadline
-   falls back to wall-clock time. The prod endpoint is a paid Alchemy account reportedly set up
-   under an individual Google account — worth confirming and moving to org ownership
+   falls back to wall-clock time. The prod endpoint is a paid Alchemy account set up under the VBI
+   Google account (2026-07-27 notes) — confirm it is org-owned and inventory who can access it
 2. EIP-7951 P-256 precompile on the target chain - external - when absent: the boot preflight fails
    closed; this is a mainnet launch precondition, not a given
 3. Apple App Attest - external - when it fails: every mutating endpoint rejects, so onboarding

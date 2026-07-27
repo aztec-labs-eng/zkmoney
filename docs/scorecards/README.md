@@ -58,9 +58,9 @@ Four themes cut across every card:
 1. **There is no observability.** No CloudWatch alarms, no SNS topics, no dashboards, no tracing,
    and no crash/error reporting exist anywhere in `iac/` or in either client. The only
    alerting-shaped code in the repo is account-service's funding monitor, whose "alarm" is a
-   `console.log` JSON line to a log group nobody watches, with its staging thresholds anchored at
-   `0` (inert). Every Observability check on every card is red for the same reason, so this is one
-   fix, not seven.
+   `console.log` JSON line to a log group nobody watches, and the committed staging config leaves
+   its per-op cost anchor at the inert `0` default. All but two Observability checks across the
+   seven cards are red for the same reason, so this is one fix, not seven.
 
 2. **Nothing has been drilled.** Rollback, restore, and failover are untested on every component.
    The mechanisms mostly exist — immutable ECR tags, ECS deployment circuit breakers, versioned
@@ -78,7 +78,7 @@ Four themes cut across every card:
    through a contract that will not be deployed. Neither is a bug; both are decisions whose
    downstream cost is easier to see on a card than in a runbook.
 
-Two claims from the calls did not survive contact with the code, and the cards record the code:
+Three claims from the calls did not survive contact with the code, and the cards record the code:
 
 - The web wallet's PXE data store is opened **without** an encryption key —
   `AztecSQLiteOPFSStore.open` takes an optional 32-byte key for its ChaCha20 page cipher and
@@ -88,3 +88,6 @@ Two claims from the calls did not survive contact with the code, and the cards r
   [web-wallet Security](web-wallet-scorecard.md#security).
 - DNSSEC **is** enabled on the apex `zk.money` zone (KMS KSK + `aws_route53_hosted_zone_dnssec` in
   `iac/dns/main.tf`), not just on the staging subzone.
+- The calls describe Sentry as "in place but extremely bare-bones"; no Sentry — or any other
+  crash/error reporting — is wired anywhere in the repo or on the web-wallet branch stack, so the
+  field is completely dark and the calls' claim needs a source.

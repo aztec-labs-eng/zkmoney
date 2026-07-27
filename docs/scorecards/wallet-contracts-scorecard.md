@@ -104,7 +104,9 @@ See [user-journeys.md](user-journeys.md).
    2. **Status:** RED
    3. **Justification:** No zk.money-scoped external audit exists in-repo for the account, paylink
       or FPC circuits — the highest-value soundness surface in the product — and Codex PR review is
-      advisory and opt-in. An external reviewer has started on the issue backlog.
+      advisory and opt-in. An external reviewer has started on the issue backlog. (`docs/reviews`
+      is a tracked symlink to `../../docs/reviews`, outside the repo and broken on this checkout —
+      whatever review record it points at is unverifiable here; resolve or vendor it.)
 
 ## Observability
 
