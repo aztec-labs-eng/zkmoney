@@ -189,7 +189,9 @@ export class PaylinkService extends ServiceBase {
     )
 
     const processor = PaylinkProcessorFactory.create(paylinkType)
-    return processor.getConstructorArgs(args)
+    // sender is optional in the args (email ignores it; direct asserts it is present),
+    // so pass it through only when set — arg-shaping without a live account stays valid.
+    return processor.getConstructorArgs({ ...args, sender: this.sender?.getAddress() })
   }
 
   // TODO: write tests for this
