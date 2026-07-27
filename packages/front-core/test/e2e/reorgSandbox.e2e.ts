@@ -171,18 +171,28 @@ describe("reorg e2e (sandbox)", () => {
     const sent = await sendAccountDeploy()
     const hash = sent.txHash.toString().toLowerCase()
     txHashObjs.set(hash, sent.txHash)
+    // The L1 tip from the latest poll that still saw the tx un-checkpointed. The checkpoint's
+    // L1 tx is therefore above it, so unwinding back to it is the SMALLEST rollback that
+    // removes the checkpoint. Read the tip before the receipt so a checkpoint landing between
+    // the two reads can only make this too low (still a valid unwind), never too high.
+    let tipBeforeCheckpoint = await l1Tip()
     // "proposed" is only the gossiped L2 block; the tx is not on L1 until its block is
     // CHECKPOINTED. Rolling back earlier cannot touch it, so wait for the checkpoint.
     await waitFor(
       `${label} checkpointed on L1`,
       async () => {
+        const tip = await l1Tip()
         const r = await receiptNode.getTxReceipt(hash)
-        return r.status === "checkpointed" || r.status === "proven" || r.status === "finalized"
+        if (r.status === "checkpointed" || r.status === "proven" || r.status === "finalized") {
+          return true
+        }
+        tipBeforeCheckpoint = tip
+        return false
       },
       420_000,
     )
     const receipt = await receiptNode.getTxReceipt(hash)
-    return { hash, blockNumber: receipt.blockNumber! }
+    return { hash, blockNumber: receipt.blockNumber!, tipBeforeCheckpoint }
   }
 
   const rowFor = async (hash: string) => {
@@ -279,7 +289,6 @@ describe("reorg e2e (sandbox)", () => {
   ) => {
     outcomes.length = 0
     const tracker = startTracker(graceWindowMs)
-    const tipBefore = await l1Tip()
     const tx = await sendRealTx(`${kind} tx`)
     await seedRow(kind, tx.hash, tx.blockNumber)
     tracker.track(tx.hash, { blockNumber: tx.blockNumber })
@@ -290,7 +299,14 @@ describe("reorg e2e (sandbox)", () => {
     )
     const anchorHash = (await rowFor(tx.hash)).blockHash
 
-    const depth = (await l1Tip()) - tipBefore + (opts.extraDepth ?? 0)
+    // Unwind back to just under the checkpoint: the minimum that removes the tx from L1, so
+    // it regresses to pending in the pool and can be re-included. `extraDepth` is what
+    // deliberately overshoots the tx's proof anchor for the no-recover legs, making the pool
+    // evict it instead (dropped -> terminal failed). Anchoring depth to the checkpoint rather
+    // than to a pre-send tip keeps the two legs distinct no matter how many L1 blocks the
+    // checkpoint took to land — that span is wall-clock-dependent, and on a slow/cold chain it
+    // is deep enough to evict on its own, collapsing the recover leg into the failure path.
+    const depth = (await l1Tip()) - tx.tipBeforeCheckpoint + (opts.extraDepth ?? 0)
     expect(depth).toBeGreaterThan(0)
     await reorgL1(L1_RPC, depth)
     return { tracker, tx, anchorHash }
