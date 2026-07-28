@@ -61,7 +61,7 @@ Flow:
    (`OxidePortal.sol:253`) → L1→L2 message.
 4. **Recipient lazy-claims**: the PXE discovers the note (the broadcaster's L2 account must be
    registered as a PXE sender + the Publisher artifact registered — `setupSipaDiscovery`,
-   `wallet-mobile/src/platform/oxide/sipaDiscovery.ts:62`), derives the SIPA address offline,
+   `packages/front-core/src/oxide/sipaDiscovery.ts:72`), derives the SIPA address offline,
    reads the L1 `Sweep` event for inbox index + net amount, then
    `TokenService.claimSweptDeposit` runs the `store_unclaimed_deposit` **utility simulation** —
    no tx, no gas, no proving; the next transfer/withdraw absorbs it on-chain.
@@ -117,17 +117,16 @@ Reusable unchanged: `RemoteTeeSigner`/`loadTeeSigner`/`buildTeeOperation`,
 `predictSIPA`, the pure stealth crypto (`stealth.ts`, `sipaAddress.ts`, `recoverySignature.ts`),
 `SIPADepositStore` / `WithdrawalTrackingService` / `BridgeActivityFeed` (need only a web
 `IStorageAdapter`), and the discovery/claim orchestration logic (`setupSipaDiscovery`,
-`syncSipaDeposits` — pure over injected collaborators, currently in the mobile workspace; port the
-wiring, not the logic).
+`syncSipaDeposits` — `packages/front-core/src/oxide/`, pure over injected collaborators).
 
-Gaps / to verify:
+Web-specific seams:
 
-1. **PXE in the browser** — the flows sit on standard PXE/node interfaces; the browser needs the
+1. **PXE in the browser** — the flows sit on standard PXE/node interfaces; the web wallet runs the
    WASM PXE + bb.js (see [reuse survey](./06-code-reuse.md)).
-2. **CORS on the oxide enclave proxy and resolver gateway** — the mobile app is CORS-exempt;
-   browser calls to `enclaveUrl` and `resolverGatewayUrl` need CORS headers. Verify with oxide
-   early; this is an external dependency with lead time.
-3. **App-Attest on account-service** — blocks gasless onboarding from a browser; see
+2. **Enclave proxy and resolver gateway reachability** — neither sends CORS headers; the web
+   wallet reaches both same-origin via proxies (`/svc/enclave`, `/svc/resolver` in
+   `vite.config.ts`); production fronts them behind the app origin the same way.
+3. **account-service gating from a browser** — the X-session credential replaces App Attest; see
    [X-signup §3](./01-x-signup.md#3-the-decided-web-flow).
 4. Manifest handling: reuse `extractOxideEnvTuple` (`@obsidion/core/oxide`) + the profile
    selection; the attestation triple `enclaveUrl ↔ portal ↔ pcr0` must always come from one

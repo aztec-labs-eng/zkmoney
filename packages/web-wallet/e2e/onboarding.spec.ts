@@ -1,18 +1,12 @@
 import { expect, test } from "@playwright/test"
-import { addVirtualAuthenticator } from "./helpers"
+import { addVirtualAuthenticator, onboard } from "./helpers"
 
 // The real-components onboarding flow (test plan §1 exit criterion, first half):
 // passkey (PRF) → MSK → L2 account → gasless L1 NameClaim through account-service
 // → ClaimFPC subscribe_with_name_claim carrying the sponsored account setup —
 // proven in-browser when the build has the prover on (VITE_PROVER_ENABLED).
-// The X session is stubbed (backend layer pending); everything else is live.
-//
-// Each stage transition is itself the on-chain assertion: the passkey step is
-// only reached after a live Registry claim-status read, and the email step is
-// only reached after runOxideRegistration polls the Registry and confirms the
-// name resolves to the derived account on L1 — the flow cannot advance past a
-// claim that didn't land. Reaching the wallet home proves the sponsored
-// ClaimFPC tx mined.
+// The X session runs in account-service test mode (sandbox); everything else is
+// live. The stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 
 test("onboarding: passkey → L1 claim → ClaimFPC sponsored setup", async ({ context, page }) => {
@@ -20,26 +14,8 @@ test("onboarding: passkey → L1 claim → ClaimFPC sponsored setup", async ({ c
   const handle = `pw${Date.now().toString(36)}`
   await addVirtualAuthenticator(context, page)
 
-  await page.goto(`/claim/${handle}`)
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
-
-  // Stub X session adopts the handle; claim status is a real Registry read.
-  await page.getByRole("button", { name: /Sign up with/ }).click()
-  await expect(page.getByText(`Secure @${handle}`)).toBeVisible({ timeout: 30_000 })
-
-  // Real ceremony + gasless L1 claim (waits on PXE boot when it is still coming
-  // up). Reaching the email step means runOxideRegistration confirmed the claim
-  // resolves on L1.
-  await page.getByRole("button", { name: "Create passkey" }).click()
-  await expect(page.getByText("Stay in the loop")).toBeVisible({ timeout: 600_000 })
-
-  await page.getByRole("button", { name: "Skip for now" }).click()
-  await expect(page.getByText("Setting up your account")).toBeVisible({ timeout: 15_000 })
-
-  // The sponsored setup: sync + in-browser WASM proving (build-only when the
-  // prover is off). Landing on the wallet home means the tx mined; the nav
-  // shows the claimed handle from the persisted identity.
-  await expect(page.getByText("Total balance")).toBeVisible({ timeout: FLOW_TIMEOUT })
+  await onboard(page, handle, FLOW_TIMEOUT)
+  // The nav shows the claimed handle from the persisted identity.
   await expect(page.getByText(`@${handle}`)).toBeVisible()
 
   // Recovery coda: a browser-data wipe kills the local records but the passkey

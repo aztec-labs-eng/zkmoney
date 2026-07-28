@@ -1,6 +1,5 @@
 /**
- * account-service — L1 ERC-4337 onboarding operator (plan
- * docs/plans/2026-06-26-002-design-account-service-productionization-plan.md).
+ * account-service — L1 ERC-4337 onboarding operator (DESIGN.md §3.5).
  *
  * Factory + guarded-main shape (mirrors ens-gateway): createApp(config) returns
  * the app + services + shutdown and never calls listen; main() listens only when

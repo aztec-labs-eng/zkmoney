@@ -1,3 +1,4 @@
+import { useState } from "react"
 import {
   AccountProvider,
   AssetProvider,
@@ -5,14 +6,14 @@ import {
   createOxideTeeSignerSource,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { Network } from "@obsidion/sdk"
-import { Toast } from "@obsidion/web-ds"
-import { foundry, mainnet, sepolia } from "viem/chains"
+import { PrimaryGradientButton, Toast } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom"
-import { loadConfig } from "./config/env"
+import { getConfig } from "./config/env"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
+import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
 import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
@@ -25,27 +26,30 @@ import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 
-const config = loadConfig()
-const storageAdapter = new WebStorageAdapter()
-const contractServiceStorage = new BrowserContractServiceStorage(config.network)
-
-const l1Chain =
-  config.network === Network.MAINNET
-    ? mainnet
-    : config.network === Network.TESTNET
-      ? sepolia
-      : foundry
-
-// TEE co-signer for asserted-token operations. Portal comes from the oxide
-// tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy, and
-// `VITE_ENCLAVE_URL=""` dials the manifest's URL directly. Stable module-level
-// ref — `useAsset` reconnects if this identity changes.
-const teeSignerSource = createOxideTeeSignerSource({
-  l1RpcUrl: config.l1RpcUrl,
-  l1Chain,
-  transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
-})
-const assetOptions = { teeSignerSource }
+/**
+ * Everything the provider tree needs, created on the App's first render (not
+ * at module import) so a config error renders through the error boundary in
+ * `main.tsx` instead of white-screening. References stay stable for the app's
+ * lifetime — `useAsset` reconnects if the TEE signer source identity changes.
+ */
+function createAppServices() {
+  const config = getConfig()
+  return {
+    config,
+    storageAdapter: new WebStorageAdapter(),
+    contractServiceStorage: new BrowserContractServiceStorage(config.network),
+    // TEE co-signer for asserted-token operations. Portal comes from the oxide
+    // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
+    // and `VITE_ENCLAVE_URL=""` dials the manifest's URL directly.
+    assetOptions: {
+      teeSignerSource: createOxideTeeSignerSource({
+        l1RpcUrl: config.l1RpcUrl,
+        l1Chain: config.l1Chain,
+        transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
+      }),
+    },
+  }
+}
 
 /**
  * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
@@ -55,13 +59,14 @@ const assetOptions = { teeSignerSource }
  * AssetGate.
  */
 function AccountGate() {
-  const { bootStatus, bootError } = usePxeBoot()
+  const { bootStatus, bootError, retryBoot } = usePxeBoot()
   const { contractService } = useContractServiceContext()
 
   if (bootStatus === "error")
     return (
-      <div style={{ padding: "24px 0" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "24px 0" }}>
         <Toast kind="error" message={`PXE failed to start: ${bootError ?? "unknown error"}`} />
+        <PrimaryGradientButton title="Retry" onClick={retryBoot} />
       </div>
     )
   if (bootStatus === "booting" || !contractService) return <BootSplash />
@@ -79,7 +84,11 @@ function AccountGate() {
  * sync, TEE connect) alongside the sponsored account-setup tx starves it on the
  * single-threaded browser PXE, which hangs onboarding on slower machines.
  */
-function AssetGate() {
+function AssetGate({
+  assetOptions,
+}: {
+  assetOptions: ReturnType<typeof createAppServices>["assetOptions"]
+}) {
   return (
     <AssetProvider assetOptions={assetOptions}>
       <Outlet />
@@ -87,23 +96,32 @@ function AssetGate() {
   )
 }
 
-/** Wallet routes additionally require a claimed identity — visitors without one go to /claim. */
+/**
+ * Wallet routes require a claimed identity — visitors without one go to
+ * /claim — and an unlocked MSK: after a refresh the key is memory-lost, so
+ * UnlockGate holds the surface behind a passkey re-assert.
+ */
 function WalletGate() {
   if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
-  return <Outlet />
+  return (
+    <UnlockGate>
+      <Outlet />
+    </UnlockGate>
+  )
 }
 
 export function App() {
+  const [services] = useState(createAppServices)
   return (
     <ObsidionCoreProvider
-      networkConfig={{ activeNetwork: config.network, nodeUrl: config.nodeUrl }}
-      storageAdapter={storageAdapter}
-      contractServiceStorage={contractServiceStorage}
+      networkConfig={{ activeNetwork: services.config.network, nodeUrl: services.config.nodeUrl }}
+      storageAdapter={services.storageAdapter}
+      contractServiceStorage={services.contractServiceStorage}
       contractServiceOptions={{
         useHardcodedArtifact: true,
         useLocalArtifactForToken: true,
-        addressRegistryURL: config.addressRegistryUrl,
-        oxideEnvProfile: config.oxideProfile,
+        addressRegistryURL: services.config.addressRegistryUrl,
+        oxideEnvProfile: services.config.oxideProfile,
       }}
     >
       <PxeBootProvider>
@@ -112,7 +130,7 @@ export function App() {
             {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
                 popup that only relays the code to its opener, so booting a PXE there would be a
                 multi-second stall for a window about to close. */}
-            <Route path="auth/x/callback" element={<XCallbackScreen />} />
+            <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
             <Route element={<AppShell />}>
               {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
               <Route element={<AccountGate />}>
@@ -120,8 +138,8 @@ export function App() {
                 <Route path="claim/:handle?" element={<OnboardingScreen />} />
                 <Route path="enter" element={<EnterAppScreen />} />
                 {/* Wallet + paylink surfaces additionally mount the asset layer. */}
-                <Route element={<AssetGate />}>
-                  {/* Wallet surface additionally requires a claimed identity. */}
+                <Route element={<AssetGate assetOptions={services.assetOptions} />}>
+                  {/* Wallet surface additionally requires a claimed identity + unlocked MSK. */}
                   <Route element={<WalletGate />}>
                     <Route element={<TabLayout />}>
                       <Route index element={<HomeScreen />} />

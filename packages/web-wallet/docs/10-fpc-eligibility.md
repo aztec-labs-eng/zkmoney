@@ -5,7 +5,7 @@ title: FPC subscription eligibility from the NameClaim
 # FPC subscription eligibility from the NameClaim
 
 > **Status (2026-07-20): IMPLEMENTED.** Contract at
-> `packages/contracts/contracts/fee_paying/claim_fpc/` (compiled on the v4.3.0 pin), SDK payload
+> `packages/contracts/contracts/fee_paying/claim_fpc/`, SDK payload
 > builders in `packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts`, sandbox e2e green at
 > `packages/sdk/test/fpc/claimFpc.test.ts` (synthetic domain-owner/bootstrap identity — the
 > fixture `test/utils/claimFpcFixture.ts` reproduces the L1 bytes: OZ clone-with-immutable-args
@@ -79,7 +79,7 @@ entries `ByAddress(address, selector)` | `ByClass(class_id, selector)`, each wit
 `max_fee` (a paylink-create costs a multiple of a transfer). `ByClass` is what makes per-link escrow contracts and fresh account
 instances whitelistable: the sponsor call carries per-call witnesses
 `{class_id, salt, init_hash, deployer, public_keys}` and proves
-`target == AztecAddress::compute_from_class_id(...)` — poseidon-based, cheap, in v4.3.0 protocol
+`target == AztecAddress::compute_from_class_id(...)` — poseidon-based, cheap, in protocol
 types (`aztec_address.nr:157`; in-repo precedent: `recover_account` computes addresses
 in-circuit). Load-bearing either way: the claim binds no call surface, so without the whitelist
 an eligible user could have arbitrary calls sponsored.
@@ -204,9 +204,6 @@ the interim one.
 
 ## 6. Sequencing
 
-- The spike proves top-of-stack mechanics on the aztec-kit shape; `subscribe_with_name_claim` +
-  `sign_up`/`SlotNote` deletion + `Config` extension land in the same class-migration event as
-  the authwit rework / v5 flip ([05 §4](./05-fpc-sponsorship.md#3-why-claimfpc-has-no-shared-mutable-state)).
 - The Registry event ask goes to oxide now; it gates nothing (calldata-decode is the interim
   recovery path) but should land before the first rollup-version migration after launch.
 - No backend work is on the critical path.

@@ -6,19 +6,22 @@ import {
   TitleGradientText,
   TopNavBar,
 } from "@obsidion/web-ds"
+import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 
 /**
- * Home tab. Reached only with a claimed identity (App.tsx gate). Balance is the
- * live SIPA deposit balance (private notes + claimed deposits); the deposit
- * sync loop runs here while the tab is open. Sending via payment link is live.
+ * Home tab. Reached only with a claimed identity (App.tsx gate). Balance comes
+ * from the shared front-core asset layer (same as mobile); the SIPA sync loop
+ * runs here while the tab is open and refreshes that layer when a deposit is
+ * claimed. Sending via payment link is live.
  */
 export function HomeScreen() {
   const navigate = useNavigate()
   const identity = loadWalletIdentity()
-  const { balanceDisplay, tokenSymbol } = useSipaDeposits()
+  const { boldBalance, boldAsset } = useBalance()
+  useSipaDeposits()
   return (
     <>
       <TopNavBar
@@ -40,11 +43,11 @@ export function HomeScreen() {
           Total balance
         </div>
         <TitleGradientText size={44} weight={700}>
-          {balanceDisplay}
+          {boldBalance}
         </TitleGradientText>
-        {tokenSymbol && (
+        {boldAsset && (
           <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 4 }}>
-            {tokenSymbol}
+            {boldAsset.symbol}
           </div>
         )}
       </section>

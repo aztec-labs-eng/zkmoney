@@ -27,15 +27,10 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   }
 
   constructor(private network: NetworkType) {
-    this.initialize().catch((error) => {
-      console.warn("BrowserContractServiceStorage: init failed:", error)
-    })
-  }
-
-  private async initialize() {
-    const localVersion = await this.getLocalVersion()
-    if (!localVersion) {
-      await this.setLocalVersion(CONTRACT_SERVICE_VERSION)
+    // Stamp the schema version on first use — localStorage is sync, so no
+    // fire-and-forget async work escapes the constructor.
+    if (!localStorage.getItem(this.STORAGE_KEYS.VERSION)) {
+      localStorage.setItem(this.STORAGE_KEYS.VERSION, CONTRACT_SERVICE_VERSION)
     }
   }
 

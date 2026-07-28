@@ -2,11 +2,13 @@ import { expect, test } from "@playwright/test"
 import { collectPageErrors } from "./helpers"
 
 // Wallet routes require a passkey breadcrumb AND a claimed identity (App.tsx
-// gate) — seed both so "/" renders the wallet home and exercises the full PXE
-// boot.
+// gate) — seed both so "/" gets past the identity gate and exercises the full
+// PXE boot. With no AccountStorage record behind them, the unlock gate then
+// routes to /enter — reaching it proves the PXE booted.
 const SEEDED_STORAGE = {
   "webwallet.identity": { handle: "smoketest", address: "0x0", claimedAt: 0 },
-  obsidion_web_passkey_identity_map: {
+  // The adapter namespace ("obsidion.") — WebPasskeyIdentityMap reads through it.
+  "obsidion.obsidion_web_passkey_identity_map": {
     version: 1,
     entries: {
       seeded: {
@@ -31,8 +33,12 @@ test("home boots the PXE against the local stack with no console errors", async 
     }
   }, SEEDED_STORAGE)
   await page.goto("/")
-  await expect(page.getByText("Total balance")).toBeVisible({ timeout: 360_000 })
-  await expect(page.getByText("@smoketest")).toBeVisible()
+  // A seeded identity with no recoverable account lands on /enter, which only
+  // renders once the PXE is up (AccountGate) — the boot is what's asserted.
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible({
+    timeout: 360_000,
+  })
+  await expect(page).toHaveURL(/\/enter$/)
   expect(errors).toEqual([])
 })
 
@@ -44,8 +50,8 @@ test("visiting the wallet without an identity redirects to the claim page", asyn
 
 test("a passkey without a completed claim also redirects to the claim page", async ({ page }) => {
   await page.addInitScript((map) => {
-    localStorage.setItem("obsidion_web_passkey_identity_map", JSON.stringify(map))
-  }, SEEDED_STORAGE.obsidion_web_passkey_identity_map)
+    localStorage.setItem("obsidion.obsidion_web_passkey_identity_map", JSON.stringify(map))
+  }, SEEDED_STORAGE["obsidion.obsidion_web_passkey_identity_map"])
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
 })

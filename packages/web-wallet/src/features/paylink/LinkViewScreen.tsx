@@ -22,7 +22,6 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "./sponsoredPaylink"
-import { loadConfig } from "../../config/env"
 import { StageProgress } from "../../ui/StageProgress"
 
 const CLAIM_STAGES: { key: CreateStage; label: string }[] = [
@@ -50,7 +49,6 @@ export function LinkViewScreen() {
             tokenService,
             contractService,
             teeSigner,
-            config: loadConfig(),
           }
         : undefined,
     [obsidionWallet, obsidionAccount, tokenService, teeSigner, contractService],
@@ -79,7 +77,15 @@ export function LinkViewScreen() {
     if (deps) {
       viewLink(deps, fragment)
         .then((l) => !cancelled && setLink(l))
-        .catch(() => {})
+        // Transport failures keep the decoded view but tell the user the
+        // status is unverified (viewLink only maps note-gone to "claimed").
+        .catch(
+          (e: unknown) =>
+            !cancelled &&
+            setError(
+              `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+        )
     }
     return () => {
       cancelled = true

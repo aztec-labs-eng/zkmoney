@@ -5,13 +5,13 @@ title: Account authwits — the batch model and authorize_intents
 # Account authwits — the batch model and `authorize_intents`
 
 How `ObsidionAccountAlpha` authorizes actions, and the `authorize_intents` extension that lets a
-sponsoring FPC be the transaction entrypoint. **Status: the Noir side is implemented and compiled
-on v4.3.0** (all three account siblings); the SDK side is P1 of the
-[roadmap](./07-implementation-plan.md#2-remaining-path-ordered-each-item-has-an-acceptance-criterion).
+sponsoring FPC be the transaction entrypoint. **Status: implemented on both sides** — Noir on all
+three account siblings; the SDK side in `packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts`
+(over the shared helpers in `sponsoredCall.ts`).
 
 ## 1. The batch authorization model (reference)
 
-Contract: `packages/contracts/contracts/alpha/alpha_account/src/main.nr` (aztec-nr v4.3.0).
+Contract: `packages/contracts/contracts/alpha/alpha_account/src/main.nr` (aztec-nr v5.0.1).
 
 - **One signature per transaction, however many approvals it needs.** The SDK collects the inner
   calls' authwit requests during simulation (standard outer hashes,
@@ -67,14 +67,14 @@ Implemented in: `alpha_account/src/main.nr` (WebAuthn), `alpha_account_test` (K2
 mirroring that contract's conventions), and `compute_intents_only_signature_hash` in
 `contracts/alpha/lib/src/utils.nr`.
 
-## 3. SDK side (to build — roadmap P1)
+## 3. SDK side (`packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts`)
 
-- Build the FPC-entrypoint tx: collect authwit requests from simulation (existing
-  `collectOffchainEffects` path in `ObsidionWallet.sendTx`), dedupe to ≤4 intent hashes, sign the
+- The FPC-entrypoint tx build: collects authwit requests from simulation (the
+  `collectOffchainEffects` path in `ObsidionWallet.sendTx`), dedupes to ≤4 intent hashes, signs the
   intents-only hash via `authProvider.createAuthWit(payloadHash)` (the provider is agnostic to
-  which payload shape it signs), install the capsule
+  which payload shape it signs), installs the capsule
   (`withEntrypointIntentCapsule`, `ObsidionAccountEntrypoint.ts:301-319` — PXE-side, works for
-  any tx entrypoint), and pass `intent_hashes` as the FPC's ABI arg.
+  any tx entrypoint), and passes `intent_hashes` as the FPC's ABI arg.
 - Key existing pieces: `ObsidionAccountEntrypoint.ts:89-160` (hash construction + witness
   ordering), `WebAuthnAlphaAuthProvider.ts` (signing), `constants.ts` (`CAPSULE_SLOT`,
   `MAX_WITNESS_LEN`).
