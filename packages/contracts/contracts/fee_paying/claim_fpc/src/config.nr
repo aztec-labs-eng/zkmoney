@@ -46,6 +46,18 @@ pub struct Config {
     pub default_uses: u32,
     /// Per-user per-day sponsored tx cap (mirrors ObsidionFPC's MAX_DAILY_TX model).
     pub max_daily_tx: u32,
+    /// SIPA self-broadcast (`broadcast_sipa_with_proof`): the SIPABroadcaster to dispatch to, the
+    /// resolver pubkey the resolution proof must target (limb order matches the circuit's K1Point
+    /// serialization: xlo, xhi, ylo, yhi), the pinned sipa_user_resolution VK hash, the
+    /// per-(user, day) broadcast cap, and the entrypoint's fee ceiling.
+    pub sipa_broadcaster: AztecAddress,
+    pub sipa_resolver_pub_key_x_lo: Field,
+    pub sipa_resolver_pub_key_x_hi: Field,
+    pub sipa_resolver_pub_key_y_lo: Field,
+    pub sipa_resolver_pub_key_y_hi: Field,
+    pub sipa_vkey_hash: Field,
+    pub max_daily_broadcasts: u32,
+    pub sipa_broadcast_max_fee: u128,
     pub entries: [WhitelistEntry; MAX_WHITELIST_ENTRIES],
 }
 

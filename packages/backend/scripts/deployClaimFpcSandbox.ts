@@ -158,6 +158,15 @@ async function main(): Promise<void> {
         implementation_address: new Fr(BigInt(implementation)),
         default_uses: DEFAULT_USES,
         max_daily_tx: MAX_DAILY_TX,
+        // SIPA self-broadcast disabled on this deployment (zero config).
+        sipa_broadcaster: AztecAddress.ZERO,
+        sipa_resolver_pub_key_x_lo: Fr.ZERO,
+        sipa_resolver_pub_key_x_hi: Fr.ZERO,
+        sipa_resolver_pub_key_y_lo: Fr.ZERO,
+        sipa_resolver_pub_key_y_hi: Fr.ZERO,
+        sipa_vkey_hash: Fr.ZERO,
+        max_daily_broadcasts: 0,
+        sipa_broadcast_max_fee: 0n,
         entries: [
           {
             kind: KIND_BY_ADDRESS,

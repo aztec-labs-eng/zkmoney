@@ -26,6 +26,7 @@ pub contract ClaimFPC {
 
     use aztec::{
         authwit::entrypoint::FunctionCall,
+        context::PrivateContext,
         macros::{
             functions::{allow_phase_change, external, initializer, internal},
             storage::storage,
@@ -33,18 +34,31 @@ pub contract ClaimFPC {
         messages::delivery::MessageDelivery,
         note::note_getter_options::NoteGetterOptions,
         protocol::{
-            address::AztecAddress,
+            address::{AztecAddress, EthAddress},
             hash::poseidon2_hash_with_separator,
             traits::ToField,
         },
         state_vars::{Owned, PrivateSet, PublicImmutable, StateVariable},
     };
     use fpc_lib::assert_fresh_app_attest_approval;
+    use oxide_lib::recipient_hash::compute_recipient_hash;
+    use sipa_broadcaster_contract::SIPABroadcaster;
+    use std::verify_proof_with_type;
 
     global MAX_SPONSORED_CALLS: u32 = 4;
 
     global DOM_SEP__CLAIM_SUBSCRIPTION: u32 = 1236;
     global DOM_SEP__DAILY_SPONSOR: u32 = 1237;
+    global DOM_SEP__SIPA_RESOLUTION: u32 = 1238;
+    global DOM_SEP__SIPA_DAILY_BROADCAST: u32 = 1239;
+
+    // Recursive proof constants (matching paylink_email / obsidion_fpc).
+    global VKEY_SIZE: u32 = 115;
+    global PROOF_SIZE: u32 = 458;
+    global HONK_IDENTIFIER: u32 = 6;
+
+    global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
+    global SECONDS_IN_DAY: u64 = 86400;
 
     #[storage]
     struct Storage<Context> {
@@ -189,6 +203,105 @@ pub contract ClaimFPC {
         self.context.end_setup();
 
         self.internal._dispatch_calls(calls);
+    }
+
+    /// Proof-gated SIPA self-broadcast: eligibility is a user-side resolution proof
+    /// (sipa_user_resolution circuit, VK pinned in config) instead of a SubscriptionNote or any
+    /// signature. The proof shows `message_secret` is a genuine stealth derivation for `user`
+    /// against the config-pinned resolver key; the recipient hash is recomputed from the
+    /// arguments, so the sponsored broadcast is exactly the proven resolution. Replay is blocked
+    /// per-resolution (recipient-hash nullifier) and volume per-(user, day) by `broadcast_index`.
+    /// The FPC cannot read the L1 registry, so eligibility is "anyone who can prove a
+    /// derivation" -- the daily cap is the only drain bound. `deposit_pool` / `deposit_fee_store`
+    /// are resolver metadata the proof does not cover; junk values only hurt the user's own
+    /// deposit.
+    #[external("private")]
+    #[allow_phase_change]
+    fn broadcast_sipa_with_proof(
+        user: AztecAddress,
+        message_secret: Field,
+        recovery_address: EthAddress,
+        deposit_pool: EthAddress,
+        deposit_fee_store: EthAddress,
+        user_pub_key: [Field; 4], // xlo, xhi, ylo, yhi -- the circuit's K1Point serialization
+        day: u32,
+        broadcast_index: u32,
+        proof: [Field; PROOF_SIZE],
+        vkey: [Field; VKEY_SIZE],
+    ) {
+        assert(
+            self.context.maybe_msg_sender() == Option::none(),
+            "msg_sender must be none for sponsored calls",
+        );
+        let config = self.storage.config.read();
+
+        // Binds the sponsored note content to the proof: publics[0] is this hash.
+        let recipient_hash = compute_recipient_hash(message_secret, user);
+
+        verify_proof_with_type(
+            vkey,
+            proof,
+            [
+                recipient_hash,
+                recovery_address.to_field(),
+                user_pub_key[0],
+                user_pub_key[1],
+                user_pub_key[2],
+                user_pub_key[3],
+                user.to_field(),
+                config.sipa_resolver_pub_key_x_lo,
+                config.sipa_resolver_pub_key_x_hi,
+                config.sipa_resolver_pub_key_y_lo,
+                config.sipa_resolver_pub_key_y_hi,
+                day as Field,
+            ],
+            config.sipa_vkey_hash,
+            HONK_IDENTIFIER,
+        );
+
+        assert_fresh_epoch_day(self.context, day);
+
+        // One broadcast per resolution (a resolution is single-use)...
+        self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
+            [recipient_hash],
+            DOM_SEP__SIPA_RESOLUTION,
+        ));
+        // ...and a per-(user, day) volume cap.
+        assert(broadcast_index < config.max_daily_broadcasts, "broadcast_index exceeds daily limit");
+        self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
+            [day as Field, broadcast_index as Field, user.to_field()],
+            DOM_SEP__SIPA_DAILY_BROADCAST,
+        ));
+
+        self.internal._assert_fee_within_max(config.sipa_broadcast_max_fee);
+        self.context.set_as_fee_payer();
+        self.context.end_setup();
+
+        SIPABroadcaster::at(config.sipa_broadcaster)
+            .broadcast_sipa(user, message_secret, recovery_address, deposit_pool, deposit_fee_store)
+            .call(self.context);
+    }
+
+    /// Epoch-day freshness (fpc_lib's date logic on plain `timestamp / 86400` days): the anchor
+    /// day, or the adjacent day within an hour of midnight. Caps tx expiration to the earlier of
+    /// anchor + TTL and end of the anchor day.
+    #[contract_library_method]
+    fn assert_fresh_epoch_day(context: &mut PrivateContext, day: u32) {
+        let anchor_ts = context.get_anchor_block_header().timestamp();
+        let anchor_day = (anchor_ts / SECONDS_IN_DAY) as u32;
+        let time_in_day = anchor_ts - (anchor_day as u64) * SECONDS_IN_DAY;
+
+        let is_anchor_day = day == anchor_day;
+        // Last hour: accept next day (client clock crossed midnight, anchor hasn't yet).
+        let is_next_day =
+            (day == anchor_day + 1) & (time_in_day >= SECONDS_IN_DAY - MAX_AUTHORIZATION_TTL_SECONDS);
+        // First hour: accept previous day (anchor crossed midnight, client derived moments before).
+        let is_prev_day = (day + 1 == anchor_day) & (time_in_day < MAX_AUTHORIZATION_TTL_SECONDS);
+        assert(is_anchor_day | is_next_day | is_prev_day, "invalid broadcast day");
+
+        let end_of_anchor_day = ((anchor_day as u64) + 1) * SECONDS_IN_DAY - 1;
+        let ttl_expiration = anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS;
+        context.set_expiration_timestamp(std::cmp::min(ttl_expiration, end_of_anchor_day));
     }
 
     /// Shared entrypoint gate: top-of-stack, every non-empty call whitelisted. Returns the config
