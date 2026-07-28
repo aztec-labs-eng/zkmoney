@@ -66,6 +66,13 @@ exact alert that leg asserts never fires.
 
 The reorg layer itself is never the slow part: it emitted its outcome **80 ms** after the prune.
 
+Block-gating is now explicit in the poll rather than incidental to it. `ChainTipWatcher` derives its
+cadence from the network's slot duration (`getL1Constants().slotDuration`, read once at start,
+falling back to 10 s and floored at 1 s), because polling faster than the chain produces blocks just
+re-reads the same tip. The e2e harness pins `pollIntervalMs: 400` to keep detection tight against a
+sandbox it is actively driving; that override also skips the slot-duration read, so the harness is
+unaffected by the derived cadence.
+
 This is what the "virgin-chain instability" always was, and it was misread as chain flakiness across
 several sessions. Every one of the symptoms — `Existing nullifier` on the re-gossip, "no demote
 within 60 s", and a scenario timing out waiting for a checkpoint — traced back to this harness: the
@@ -117,9 +124,11 @@ drop.
 4. Force the reorg: `node scripts/reorg-l1.mjs 3`. Expected: script prints
    `L1 reorg done: tip N -> N-3 (depth 3)`; the L2 node's archiver sees the L1 unwind and drops the
    L2 blocks whose proposals were reorged out.
-5. Watch the wallet. Within one tracker poll the receipt regresses (status `pending`, or an included
-   status at a different block) → the row demotes to **in-progress**. The grace window (default 90
-   s) starts; no alert yet.
+5. Watch the wallet. The watcher's next poll sees the tip diverge and scopes a re-check over the
+   anchors at or above it, so the row's receipt is re-read on the reorg event rather than waiting
+   out the regular cadence. The receipt regresses (status `pending`, or an included status at a
+   different block) → the row demotes to **in-progress**. The grace window (default 90 s) starts;
+   no alert yet.
 6. If the tx re-includes, the row returns to **confirmed** with no alert — the sequencer does
    re-select restored pool txs, usually within seconds and at the same block height. If the
    rollback went deep enough to pass the tx's proof anchor the pool evicts it instead, and the row
