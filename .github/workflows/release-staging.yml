@@ -1,0 +1,65 @@
+# Cuts a staging release-candidate tag (rc-X.Y.Z) on the tip of next via a
+# GitHub App token, so the push bypasses the tag ruleset while humans stay
+# blocked. `environment: staging` gates the dispatch. The pushed tag fires
+# deploy-backend-staging.yml; a green run there is the precondition
+# release-prod.yml checks before promoting main.
+
+name: Release Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, no prefix (e.g. 1.2.0) — creates rc-<version> on the tip of next"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  create-tag:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: version must be bare semver with no prefix (e.g. 1.2.0)"
+            exit 1
+          fi
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.DEPLOYER_APP_ID }}
+          private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
+
+      - name: Checkout next
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: next
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Create and push tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          RC_TAG="rc-$VERSION"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$RC_TAG" >/dev/null; then
+            echo "ERROR: Tag $RC_TAG already exists."
+            exit 1
+          fi
+
+          git config user.name "release-bot[bot]"
+          git config user.email "release-bot[bot]@users.noreply.github.com"
+
+          echo "Creating tag $RC_TAG..."
+          git tag -a "$RC_TAG" -m "Release candidate $RC_TAG"
+
+          # App-token push bypasses the tag ruleset
+          git push origin "$RC_TAG"

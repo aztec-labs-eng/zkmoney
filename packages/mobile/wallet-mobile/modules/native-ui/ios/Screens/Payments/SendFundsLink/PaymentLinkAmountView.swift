@@ -51,7 +51,7 @@ struct PaymentLinkAmountView: View {
     }
 
     private var amountValue: Double {
-        Double(enteredAmount.replacingOccurrences(of: ",", with: ".")) ?? 0
+        parseAmount(enteredAmount) ?? 0
     }
 
     private var canCreateLink: Bool {
@@ -407,7 +407,7 @@ struct PaymentLinkAmountView: View {
                 guard canCreateLink else { return }
                 dismissKeyboard()
                 onCreateLink(
-                    enteredAmount,
+                    canonicalAmountText(enteredAmount),
                     note.trimmingCharacters(in: .whitespaces),
                     expiration.days,
                     protectEnabled,

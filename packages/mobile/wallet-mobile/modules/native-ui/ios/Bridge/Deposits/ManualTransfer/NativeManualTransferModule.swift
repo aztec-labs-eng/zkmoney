@@ -59,6 +59,18 @@ public class NativeManualTransferModule: Module {
                     view.viewModel.validityNote = note ?? ""
                 }
             }
+
+            Prop("depositFee") { (view, fee: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.depositFee = fee ?? ""
+                }
+            }
+
+            Prop("feeReady") { (view, ready: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.feeReady = ready ?? false
+                }
+            }
         }
     }
 }

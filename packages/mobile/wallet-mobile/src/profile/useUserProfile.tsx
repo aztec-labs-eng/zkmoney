@@ -17,7 +17,7 @@ import {
   hydrateCurrentWalletIdentity,
 } from "./currentWalletIdentity"
 import { UserProfileStorage } from "./UserProfileStorage"
-import { PasskeyIdentityMapStore } from "../platform/passkey/PasskeyIdentityMapStore"
+import { resolveKeychainTag } from "./keychainTagResolver"
 import {
   CurrentWalletIdentity,
   PersistedUserProfile,
@@ -99,14 +99,7 @@ export function UserProfileProvider({ children, securityLevelOverride }: UserPro
       await hydrateCurrentWalletIdentity({
         l2Address,
         storage,
-        // Direct reverse-lookup, else recover a migrated account: the same passkey now backs a new
-        // L2 address, so rebind the user's (constant) tag to this address and return it.
-        keychainTagResolver: async (addr) => {
-          const map = PasskeyIdentityMapStore.get()
-          return (
-            (await map.findByL2Address(addr))?.usertag ?? (await map.rebindUsertagToAddress(addr))
-          )
-        },
+        keychainTagResolver: (addr) => resolveKeychainTag(addr, () => cancelled),
       })
     })()
 

@@ -9,7 +9,7 @@ variable "repo" {
 }
 
 variable "allowed_refs" {
-  description = "GitHub OIDC sub-claim suffixes allowed to assume this role. Each entry is appended to `repo:<owner>/<name>:`. Branch/tag refs use `refs/heads/<branch>` or `refs/tags/<pattern>` and get a `:ref:` infix automatically. Environment-scoped workflows use `environment:<name>` (no `:ref:` infix). Mix both forms freely. Examples: [\"refs/heads/alpha\"], [\"refs/tags/v*\"], [\"environment:dev\"]."
+  description = "GitHub OIDC sub-claim suffixes allowed to assume this role. Each entry is appended to `repo:<owner>/<name>:`. Branch/tag refs use `refs/heads/<branch>` or `refs/tags/<pattern>` and get a `:ref:` infix automatically. Environment-scoped workflows use `environment:<name>` (no `:ref:` infix). Mix both forms freely. Examples: [\"refs/heads/next\"], [\"refs/tags/v*\"], [\"environment:dev\"]."
   type        = list(string)
 }
 

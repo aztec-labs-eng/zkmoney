@@ -10,12 +10,12 @@ struct WalletDetailContentView: View {
     @State private var showDepositConfirmation: Bool = false
 
     private var amountIsValid: Bool {
-        guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
+        guard let value = parseAmount(amountText) else { return false }
         return value > 0
     }
 
     private var enteredAmount: Double? {
-        Double(amountText.replacingOccurrences(of: ",", with: "."))
+        parseAmount(amountText)
     }
 
     private var walletBalanceAmount: Double? {
@@ -25,10 +25,9 @@ struct WalletDetailContentView: View {
             .filter { allowedCharacters.contains($0) }
             .map(String.init)
             .joined()
-            .replacingOccurrences(of: ",", with: ".")
 
         guard !sanitized.isEmpty else { return nil }
-        return Double(sanitized)
+        return parseAmount(sanitized)
     }
 
     private var hasInsufficientBalance: Bool {
@@ -72,7 +71,7 @@ struct WalletDetailContentView: View {
     /// unknown so the breakdown stays hidden rather than showing a fake $0.
     private var depositFeeValue: Double? {
         guard viewModel.feeReady else { return nil }
-        return Double(viewModel.depositFee.replacingOccurrences(of: ",", with: "."))
+        return parseAmount(viewModel.depositFee)
     }
 
     /// Net credited to the L2 balance = gross − fee, once both are known and the
@@ -365,8 +364,7 @@ struct WalletDetailContentView: View {
     private func submitDeposit() {
         guard amountIsValid && !isAwaiting && !hasInsufficientBalance else { return }
         showDepositConfirmation = false
-        let normalized = amountText.replacingOccurrences(of: ",", with: ".")
-        onAddFundsTap?(normalized)
+        onAddFundsTap?(canonicalAmountText(amountText))
     }
 }
 

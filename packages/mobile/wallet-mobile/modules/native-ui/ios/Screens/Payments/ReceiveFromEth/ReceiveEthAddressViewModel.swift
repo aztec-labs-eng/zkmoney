@@ -13,4 +13,8 @@ class ReceiveEthAddressViewModel: ObservableObject {
     @Published var tokenSymbol: String = "BOLD"
     @Published var networkName: String = "Ethereum"
     @Published var isGenerating: Bool = false
+    /// Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read.
+    @Published var depositFee: String = ""
+    /// True once the on-chain fee has been read; gates the fee row.
+    @Published var feeReady: Bool = false
 }

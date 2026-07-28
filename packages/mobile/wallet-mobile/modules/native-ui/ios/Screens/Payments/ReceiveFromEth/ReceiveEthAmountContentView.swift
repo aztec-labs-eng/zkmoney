@@ -33,7 +33,7 @@ struct ReceiveEthAmountContentView: View {
     private var amountIsZero: Bool { amountText == "0" || amountText.isEmpty }
 
     private var amountIsValid: Bool {
-        guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
+        guard let value = parseAmount(amountText) else { return false }
         return value > 0
     }
 
@@ -45,22 +45,21 @@ struct ReceiveEthAmountContentView: View {
             .filter { allowed.contains($0) }
             .map(String.init)
             .joined()
-            .replacingOccurrences(of: ",", with: ".")
         guard !sanitized.isEmpty else { return nil }
-        return Double(sanitized)
+        return parseAmount(sanitized)
     }
 
     // MARK: - Deposit fee / net
 
     private var enteredAmount: Double? {
-        Double(amountText.replacingOccurrences(of: ",", with: "."))
+        parseAmount(amountText)
     }
 
     /// The flat fee as a number, once React has read it on-chain. `nil` while
     /// unknown so the breakdown stays hidden rather than showing a fake $0.
     private var depositFeeValue: Double? {
         guard viewModel.feeReady else { return nil }
-        return Double(viewModel.depositFee.replacingOccurrences(of: ",", with: "."))
+        return parseAmount(viewModel.depositFee)
     }
 
     /// Net credited to the L2 balance = gross − fee, once both are known and the
@@ -408,7 +407,7 @@ struct ReceiveEthAmountContentView: View {
         // would pop the keyboard back up over the Receive page once the sheet and
         // detail close.
         dismissKeyboard()
-        onSendMoney?(amountText.replacingOccurrences(of: ",", with: "."))
+        onSendMoney?(canonicalAmountText(amountText))
     }
 }
 
