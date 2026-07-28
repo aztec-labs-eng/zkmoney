@@ -715,6 +715,47 @@ describe("ConfirmationTracker", () => {
     expect(outcomes.at(-1)).toEqual({ type: "grace-expired", txHash: TX, reorgEpoch: 1 })
   })
 
+  it("a snapshot arriving mid-tick does not classify the same entry twice", async () => {
+    resetSingletons()
+    stubTracker()
+    const adapter = new InMemoryStorageAdapter()
+    AccountStorage.get(adapter)
+    TransactionStorage.get(adapter)
+    const sched = makeSched()
+    const calls: string[] = []
+    let release: (() => void) | null = null
+    const node = {
+      async getTxReceipt(txHash: string): Promise<ReorgTxReceiptLike> {
+        calls.push(txHash.toLowerCase())
+        await new Promise<void>((r) => (release = r))
+        return { status: "proposed", blockNumber: 50, blockHash: "0xblock50" }
+      },
+    }
+    const tracker = ConfirmationTracker.get({ node, scheduler: sched.scheduler })
+    const outcomes: ConfirmationOutcome[] = []
+    tracker.subscribe((o) => outcomes.push(o))
+    tracker.start()
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+
+    await seedConfirmed()
+    await TransactionStorage.get().demoteByTxHash(TX)
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" }, { demoted: true, reorgEpoch: 1 })
+
+    const ticking = sched.tick() // parks inside getTxReceipt
+    await flush()
+    expect(calls).toHaveLength(1)
+
+    emitTips(makeTips({ proposed: 100, proven: 30 })) // lands mid-tick
+    await flush()
+    expect(calls).toHaveLength(1)
+
+    release!()
+    await ticking
+    await flush()
+    expect(outcomes.filter((o) => o.type === "re-confirmed")).toHaveLength(1)
+  })
+
   it("proven tier slows the re-check cadence", async () => {
     resetSingletons()
     stubTracker()

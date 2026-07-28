@@ -241,16 +241,25 @@ export class ConfirmationTracker {
   private async onChainState(tips: L2Tips): Promise<void> {
     if (!this.running || this.frozen) return
     this.lastTips = tips
-    for (const entry of [...this.entries.values()]) {
-      if (this.frozen) return
-      if (!this.entries.has(entry.txHash.toLowerCase())) continue
-      if (entry.settled) continue
-      try {
-        if (this.servedByTips(entry)) await this.advanceByTips(entry, tips)
-        else await this.checkEntry(entry)
-      } catch (err) {
-        console.warn("[ConfirmationTracker] chain-state pass failed:", err)
+    // Snapshots arrive every tick, so without this they would routinely interleave with the
+    // cadence tick and classify the same entry twice — two re-confirms for one re-inclusion.
+    // Skipping is safe: the next snapshot carries the same answer.
+    if (this.tickInFlight) return
+    this.tickInFlight = true
+    try {
+      for (const entry of [...this.entries.values()]) {
+        if (this.frozen) return
+        if (!this.entries.has(entry.txHash.toLowerCase())) continue
+        if (entry.settled) continue
+        try {
+          if (this.servedByTips(entry)) await this.advanceByTips(entry, tips)
+          else await this.checkEntry(entry)
+        } catch (err) {
+          console.warn("[ConfirmationTracker] chain-state pass failed:", err)
+        }
       }
+    } finally {
+      this.tickInFlight = false
     }
   }
 
