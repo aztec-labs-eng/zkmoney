@@ -75,7 +75,7 @@ async function readL2Decimals(l2Token: string): Promise<number> {
     throw new Error("assertedToken artifact exposes no `decimals` storage slot — layout drift")
   }
   const node = createAztecNodeClient(nodeUrl)
-  const raw = await node.getPublicStorageAt("latest", AztecAddress.fromString(l2Token), slot)
+  const raw = await node.getPublicStorageAt("latest", AztecAddress.fromStringUnsafe(l2Token), slot)
   return Number(raw.toBigInt())
 }
 

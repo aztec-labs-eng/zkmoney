@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Bring up the full local sandbox stack for the web wallet (test plan §1).
-# Idempotent: every step checks before acting, so re-runs are cheap and a
-# partially-up stack is completed rather than restarted.
+# Bring up the full local sandbox stack (headless) for the web wallet or a
+# non-interactive mobile/CI run. Idempotent: every step checks before acting, so
+# re-runs are cheap and a partially-up stack is completed rather than restarted.
 #
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
@@ -16,29 +16,41 @@
 #   5. The backend service launcher (start-servers-sandbox.sh) — deploys the
 #      oxide sandbox stack on first run, then address-registry/email/fees/
 #      account/resolver/relayer. Pass --with-enclave for withdrawals.
+#   5b. (default) The L2 block ticker, so out-of-band L1→L2 messages ripen.
+#       Skip it with --no-ticker: tests that don't sweep/finalize (onboarding,
+#       paylink — funding self-drives its own blocks) don't need it, and its
+#       ~72s/block warps race the chain clock ~9× wall speed, which drifts past
+#       UTC midnight mid-run and trips the FPC's day-freshness check.
 #
 # After this, `pnpm dev` (VITE_* defaults already point at the local stack)
 # and `pnpm test:smoke` to assert the app boots clean.
 set -euo pipefail
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
-BACKEND_DIR="$REPO_ROOT/packages/backend"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+# shellcheck source=lib.sh
+. "$HERE/lib.sh"
+
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
-AZTEC_BIN_DIR="$HOME/.aztec/versions/4.3.0/bin"
+# The node, aztec-nargo and @aztec/builder all have to be the repo's pinned SDK version: bindings
+# codegen'd by one @aztec/builder against another's artifacts don't typecheck. Read the pin rather
+# than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
+AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$REPO_ROOT/packages/backend/package.json').dependencies['@aztec/aztec.js'].replace(/^v/, '')")}"
+AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
 
-say() { echo ">>> $*"; }
-
-wait_http() { # url, tries, [expect]
-  local url="$1" tries="$2"
-  for _ in $(seq 1 "$tries"); do
-    curl -sf -m 3 "$url" >/dev/null 2>&1 && return 0
-    sleep 2
-  done
-  return 1
-}
+# --no-ticker is consumed here; everything else is forwarded to the launcher.
+# Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
+# empty — "${arr[@]}" on an empty array trips `set -u` on macOS bash 3.2.
+TICKER=1
+SERVER_ARGS=(--with-enclave)
+for arg in "$@"; do
+  case "$arg" in
+    --no-ticker) TICKER=0 ;;
+    *) SERVER_ARGS+=("$arg") ;;
+  esac
+done
 
 # ── 1. Anvil (P256 precompile at 0x100) ─────────────────────────────────────
 P256_PROBE_INPUT=0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890f9b881b0bf21e93b9d34dad9aa4258ebec86511cd417a77436689005006fef395db57e868579b1a3910ed9c8749f92948479afb2ff15c4904be4528ac00f3262a02946ae9bb523d43b8fbbe919389395edcacc95308085c450db20e3c0149a6b415a13929f9cf60c8b9f706c77cbca623dd430029547228f6315345f706c1b35709
@@ -76,7 +88,11 @@ if aztec_up; then
   say "aztec node already on 8080"
 else
   say "starting aztec local network (30-60s)"
-  PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
+  # `aztec start --local-network` always spawns its own bare anvil (aztec.sh), and --l1-rpc-urls
+  # only redirects the node, not that spawn. Left on 8545 it races ours: on linux it just fails to
+  # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
+  # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way.
+  ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
   for _ in $(seq 1 45); do aztec_up && break; sleep 2; done
   aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
 fi
@@ -106,8 +122,11 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ]; then
     PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract sipa_broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.
+  # It's nobody's direct dependency (pnpm pulls it in under @aztec/pxe), so there's no hoisted copy
+  # to resolve — reach into the store.
   mkdir -p "$VENDOR_YP/node_modules/@aztec"
-  builder_dir=$(ls -d "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@4.3.0*/node_modules/@aztec/builder | head -1)
+  builder_dir=$(ls -d "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"*/node_modules/@aztec/builder 2>/dev/null | head -1)
+  [ -n "$builder_dir" ] || { echo "@aztec/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
   ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec/builder"
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
     > "$LOG_DIR/noir-contracts-codegen.log" 2>&1
@@ -131,7 +150,10 @@ if ! grep -q '^ADMIN_SECRET_KEY=' "$BACKEND_DIR/.env" 2>/dev/null; then
 fi
 
 REGISTRY_JSON="$BACKEND_DIR/address-registry/deployed-contracts.json"
-DEPLOY_VERSION="${DEPLOY_VERSION:-0.0.2}"
+# Deploy into the version slot clients actually read: address-registry serves CONTRACT_SERVICE_VERSION
+# from /addresses/latest.json and every ContractService stamps the same constant as its local version,
+# so a slot deployed under any other key is invisible to the wallet.
+DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 run_deploy() {
   (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
     USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
@@ -148,14 +170,14 @@ if ! run_deploy > "$LOG_DIR/obsidion-deploy.log" 2>&1; then
   # First cold run: sponsorFPC deploys with zero fee juice, then everything
   # paying through it fails "Insufficient fee payer balance". Fund + retry once.
   say "deploy incomplete — funding sponsorFPC and retrying"
-  (cd "$BACKEND_DIR" && pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1
+  (cd "$BACKEND_DIR" && OXIDE_SANDBOX_VERSION_OBSIDION="$DEPLOY_VERSION" pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1
   run_deploy > "$LOG_DIR/obsidion-deploy-retry.log" 2>&1 || {
     echo "obsidion deploy failed twice (see $LOG_DIR/obsidion-deploy-retry.log)"; exit 1; }
 elif [ "$(fpc_addr)" != "$fpc_before" ]; then
   # Fresh sponsorFPC starts at zero fee juice; fund it even when the deploy
   # itself sailed through on the canonical bootstrap payer.
   say "fresh sponsorFPC — funding fee juice"
-  (cd "$BACKEND_DIR" && pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1 || {
+  (cd "$BACKEND_DIR" && OXIDE_SANDBOX_VERSION_OBSIDION="$DEPLOY_VERSION" pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1 || {
     echo "sponsorFPC funding failed (see $LOG_DIR/fund-fpc.log)"; exit 1; }
 fi
 node -e "
@@ -166,7 +188,9 @@ if (missing.length) { console.error('missing sandbox addresses: ' + missing.join
 say "obsidion contracts OK"
 
 # ── 4b. ClaimFPC (claim-gated sponsorship; real Registry/factory constants) ─
-# Idempotent: the script skips a live instance and skips funding a funded one.
+# The same `run:deploy` path testnet uses, scoped to this one contract. Idempotent: skips a live
+# instance and skips funding a funded one. Its whitelist is deploy-time immutable, so a changed
+# class/selector needs `--force`.
 say "deploying ClaimFPC"
 (cd "$BACKEND_DIR" && pnpm sandbox:deploy-claim-fpc) > "$LOG_DIR/claim-fpc.log" 2>&1 || {
   echo "ClaimFPC deploy failed (see $LOG_DIR/claim-fpc.log)"; exit 1; }
@@ -176,22 +200,29 @@ say "ClaimFPC OK"
 if wait_http http://localhost:8082/health 1 && wait_http http://localhost:5040/health 1; then
   say "backend services already up"
 else
-  say "starting backend services launcher (--with-enclave: web paylinks need the TEE co-signer)"
-  nohup "$REPO_ROOT/packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh" --with-enclave "$@" > "$LOG_DIR/servers.log" 2>&1 &
+  say "starting backend services launcher (${SERVER_ARGS[*]})"
+  nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   wait_http http://localhost:8082/health 60 || { echo "address-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_http http://localhost:5040/health 30 || { echo "fees service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
-# ── 5b. L2 block ticker ──────────────────────────────────────────────────────
+# ── 5b. L2 block ticker (default; --no-ticker skips it) ──────────────────────
 # `aztec start --local-network` mines only when a tx lands (no continuous
-# sequencer), so L1->L2 messages (SIPA sweeps, withdrawal finalizations) never
-# ripen on their own — a UI deposit sits "swept but not credited" forever. This
-# ticker submits one empty tx every ~10s so the chain keeps moving. Idempotent.
-if pgrep -f "scripts/driveSandboxBlocks.ts" >/dev/null 2>&1; then
-  say "block ticker already running"
+# sequencer), so out-of-band L1→L2 messages (SIPA sweeps, withdrawal
+# finalizations) never ripen on their own — a UI deposit sits "swept but not
+# credited" forever. This ticker submits one empty tx every ~10s so the chain
+# keeps moving. Idempotent. Skipped under --no-ticker (see header §5b): flows
+# that self-drive their blocks don't need it, and its warps drift the chain
+# clock past UTC midnight, tripping the FPC day-freshness check.
+if [ "$TICKER" = "1" ]; then
+  if pgrep -f "scripts/driveSandboxBlocks.ts" >/dev/null 2>&1; then
+    say "block ticker already running"
+  else
+    say "starting L2 block ticker (empty tx every ~10s; sweeps/messages ripen without it)"
+    (cd "$BACKEND_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
+  fi
 else
-  say "starting L2 block ticker (empty tx every ~10s; sweeps/messages ripen without it)"
-  (cd "$BACKEND_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
+  say "block ticker disabled (--no-ticker): self-driving flows only; avoids chain-clock midnight drift"
 fi
 
 echo ""

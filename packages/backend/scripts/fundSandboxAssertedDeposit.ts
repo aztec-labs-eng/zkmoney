@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   if (!recipientArg || !amountArg) {
     throw new Error("usage: fundSandboxAssertedDeposit.ts <recipientL2Address> <amountWei>")
   }
-  const recipient = AztecAddress.fromString(recipientArg)
+  const recipient = AztecAddress.fromStringUnsafe(recipientArg)
   const amount = BigInt(amountArg)
 
   const manifest = JSON.parse(readFileSync(MANIFEST_JSON, "utf8"))

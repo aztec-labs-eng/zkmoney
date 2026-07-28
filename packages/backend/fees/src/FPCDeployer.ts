@@ -8,6 +8,7 @@ import {
   getSponsoredFPCInstance,
   getFPCContractName,
   ObsidionFPCContract,
+  ClaimFPCContract,
   ContractService,
   fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
@@ -282,6 +283,47 @@ export class FPCDeployer {
       address: fpcAddress,
       assetAddress: AztecAddress.ZERO, // Password FPC doesn't accept any asset
       paymentType: FPCPaymentType.PASSWORD_FPC,
+      instance,
+      artifact,
+    }
+  }
+
+  /**
+   * Deploy ClaimFPC — campaign sponsorship for clients that cannot do App Attest. Its whole
+   * policy (accepted domain owner, account factory, sponsorable call whitelist) is the immutable
+   * `config` constructor arg; build it with `buildClaimFpcConfig` so the constants match the
+   * target chain. Changing a whitelisted class or selector requires a fresh deploy.
+   */
+  async deployClaimFPC(
+    deployerAddress: AztecAddress,
+    config: unknown,
+    deployOptions?: SendInteractionOptions,
+  ): Promise<RegisteredFPC> {
+    assert(this.contractService, "Contract service is required")
+    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+
+    const deployment = await ClaimFPCContract.deploy(this.wallet, artifact, config as never).send(
+      deployOptions || { from: deployerAddress },
+    )
+    const fpcAddress = deployment.contract.address
+
+    console.log(`ClaimFPC deployed at: ${fpcAddress.toString()}`)
+
+    const instance = await this.wallet.node.getContract(fpcAddress)
+    if (!instance) {
+      throw new Error(`Failed to get contract instance for ClaimFPC at ${fpcAddress.toString()}`)
+    }
+
+    await this.wallet.pxe.registerContractClass(artifact)
+    await this.wallet.pxe.registerContract(instance)
+
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.claimFpc, fpcAddress)
+
+    return {
+      address: fpcAddress,
+      // ClaimFPC sponsors outright; it never takes a token in exchange for fees.
+      assetAddress: AztecAddress.ZERO,
+      paymentType: FPCPaymentType.SPONSOR_FPC,
       instance,
       artifact,
     }
