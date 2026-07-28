@@ -12,7 +12,7 @@ title: Domains scorecard
 2. **Owner:** Randy
 3. **Backup owner:** Michael
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -28,7 +28,8 @@ In scope:
   the file that makes a paylink open the app instead of the browser, plus the fallback page for a
   browser with no app installed.
 - **The [CloudFront](glossary.md#s3-and-cloudfront) service hostnames** — `account.zk.money`,
-  `addresses.zk.money`, and the deferred `fees.zk.money` and `email-registry.zk.money`.
+  `addresses.zk.money`, and `email-registry.zk.money` (not created yet; its service is in the
+  launch).
 - **The apex and `www` CloudFront aliases.**
 - **The wildcard certificates** — one in us-east-1 for CloudFront, one in eu-west-2 for the load
   balancer.

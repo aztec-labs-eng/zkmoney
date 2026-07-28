@@ -61,7 +61,7 @@ Anything a user or developer can interact with, directly or indirectly.
      notes
    - The `artifactHash` check the deployer enforces against the address registry, which refuses an
      artifact that does not match the recorded hash
-   - The on-chain cap of 20 approvals per day, which limits the damage if the fees backend is
+   - The on-chain cap of 20 approvals per day, which limits the damage if an approval issuer is
      compromised and forges them
    - The zkJWT verification-key hash bound into each paylink deposit
 
@@ -167,8 +167,8 @@ expected peak.
    3. **Justification:** At mainnet launch (decision 2026-07-28) the runtime fee payers are
       `ClaimFPC` (paylink claims) and `PasswordFPC` (the [JWK](glossary.md#jwk-and-jwks) cron). Each
       reserve is the throughput limit for its journey, and nothing monitors either. General
-      sponsored fees are out of the launch: the fees service that issues `ObsidionFPC`'s App-Attest
-      approvals does not ship to prod.
+      sponsored fees are out: the fees service that issued `ObsidionFPC`'s App-Attest approvals is
+      removed.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** hours
    2. **Status:** YELLOW
@@ -218,13 +218,11 @@ Every component or component group this one depends on. Both external and intern
    clients resolve the wrong contracts
 4. Backend services (email-registry [JWK](glossary.md#jwk-and-jwks) cron) - internal - when it
    stops: `OidcKeyRegistry` becomes stale, and email paylink claims stop with no signal
-5. Backend services (fees; staging only — does not ship to prod) - internal - when it stops: no
-   App-Attest approvals, so `ObsidionFPC` cannot sponsor
-6. Google / Apple [OIDC](glossary.md#oidc-openid-connect) issuers - external - when they rotate keys
+5. Google / Apple [OIDC](glossary.md#oidc-openid-connect) issuers - external - when they rotate keys
    unexpectedly: email paylink claims fail until the registry catches up
-7. oxide vendored contracts + the `vendor/oxide` pin - internal/external - when the pinned source
+6. oxide vendored contracts + the `vendor/oxide` pin - internal/external - when the pinned source
    drifts from the deployed bytecode: class ids and verification keys stop matching, with no signal
-8. Apple [App Attest](glossary.md#app-attest) root - external - when Apple's root certificate or the
+7. Apple [App Attest](glossary.md#app-attest) root - external - when Apple's root certificate or the
    circuit's verification key needs rotation: the fee-payment contract operator must rotate it
    on-chain
 

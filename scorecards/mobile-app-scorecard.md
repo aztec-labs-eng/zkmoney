@@ -208,8 +208,8 @@ Every component or component group this one depends on. Both external and intern
    app only logs a warning and continues
 4. Account service - internal - when it fails: no onboarding, and no `updateUserL2Address` repoint
    after a migration
-5. Backend services (fees, email-registry, address-registry) - internal - when they fail: sponsored
-   fees, email paylink claims, and contract resolution respectively
+5. Backend services (email-registry, address-registry) - internal - when they fail: email paylink
+   claims and contract resolution respectively
 6. Wallet contracts - internal - when a contract's [class id](glossary.md#class-id) or
    [verification key](glossary.md#vk-verification-key) changes, the artifacts baked into the app
    bundle no longer match the deployed contract

@@ -18,22 +18,18 @@ title: Backend services scorecard
 
 The remaining Express services and stores.
 
-- **`fees`** (port 5040) — deploys the fee-payment contracts, bridges the asset that pays Aztec fees
-  into them, and issues the App-Attest approvals that let them sponsor a user.
 - **`email-registry`** (port 5010) and its hourly cron — republishes Apple's and Google's
   login-token signing keys into `OidcKeyRegistry`, so the contract can still verify a login token
-  after a provider rotates its keys.
+  after a provider rotates its keys. The cron's transactions pay through `PasswordFPC`, deployed
+  and funded with bridged [fee juice](glossary.md#fee-juice) at launch.
 - **`address-registry`** (port 8082 locally; [S3 and CloudFront](glossary.md#s3-and-cloudfront) at
   `addresses.zk.money` in the cloud tiers) — the versioned contract-address document that every
   client and service resolves from. This is the Tier-0 component of the group.
-- **The paylink store** — serverless: DynamoDB, two Lambdas, and an API Gateway. Staging only.
-- **`config-service`** (port 8083) — publishes the config registry that will replace the
-  address-registry pattern. It is built, but nothing consumes it yet.
 
-**Prod launch topology (decision 2026-07-28):** from this group, only `email-registry` (with its
-cron) and the address-registry publish path ship to prod. `fees` and the paylink store do not ship
-to prod. The cron's transactions pay through `PasswordFPC`, deployed and funded with bridged
-[fee juice](glossary.md#fee-juice) at launch.
+**Removed (decision 2026-07-28):** the `fees` service, the serverless paylink store, and
+`config-service` are cut from the product. `address-registry` stays the address-distribution
+pattern; `config-service` does not replace it. Their code is still in the tree pending deletion;
+nothing below scores them.
 
 **Out of scope:** account-service, which has [its own card](account-service-scorecard.md), and the
 sandbox-only oxide runners (`oxide-relayer`, `resolver-service`, `mock-oxide-tee`). Those runners
@@ -47,22 +43,16 @@ Anything a user or developer can interact with, directly or indirectly.
 
    - `addresses/latest.json` → `addresses/<version>.json` behind CloudFront, read by every client
      and service at boot
-   - `fees` HTTP endpoints — fee-payment contract deployment, the fee-asset bridge, and App-Attest
-     approval issuance
    - `email-registry` HTTP endpoints, and the hourly key-publishing cron task
-   - The paylink store's API endpoints; `config-service`'s `publish:entry` and `serve`
 
 2. **Indirect:**
    - Contract resolution for the whole system; the address document is the single deploy handoff
-   - App-Attest approvals that let `ObsidionFPC` sponsor a fee, capped on-chain at 20 per day
    - `set_issuer_jwks` transactions, which keep email paylink claims verifiable
-   - The fee asset bridged into the fee-payment contracts, which is what lets them pay
 
 ## Relevant User Journeys
 
 See [user-journeys.md](user-journeys.md).
 
-- Pay a fee with no fee juice
 - Claim an email paylink
 - Receive from an Ethereum address (address resolution)
 - Migrate to a new generation (version-keyed address resolution)
@@ -94,9 +84,8 @@ See [user-journeys.md](user-journeys.md).
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** staging: occasional; prod: no data
    2. **Status:** RED
-   3. **Justification:** Per-PR CI coverage is uneven. `email-registry` runs in `ci-postgres.yml`
-      and `fees` in `ci-sandbox.yml`. The `ci-backend.yml` matrix contains `address-registry` only;
-      the rest is commented out.
+   3. **Justification:** Per-PR CI coverage is uneven. `email-registry` runs in `ci-postgres.yml`.
+      The `ci-backend.yml` matrix contains `address-registry` only; the rest is commented out.
 
 ## Security
 
@@ -125,9 +114,8 @@ See [user-journeys.md](user-journeys.md).
    [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** No alert exists for a stopped key-publishing cron, an empty fee-payment
-      contract (`PasswordFPC` funds the cron; `ClaimFPC` funds claims), or a stale address-registry
-      document.
+   3. **Justification:** No alert exists for a stopped key-publishing cron, an empty `PasswordFPC`
+      (which pays for the cron's transactions), or a stale address-registry document.
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
@@ -146,14 +134,13 @@ expected peak.
 1. Safety factor (headroom) measured
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** No load test exists for approval issuance or for the registry read path
-      against the expected peak.
+   3. **Justification:** No load test exists for the registry read path against the expected peak.
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
-   3. **Justification:** `fees` runs a full PXE and proves App-Attest approvals, so it is the
-      compute-heavy service. The address registry is a static CDN object with no realistic
-      bottleneck.
+   3. **Justification:** The hourly cron proves and submits `set_issuer_jwks` transactions — the
+      only compute-heavy work in the group, and background. The user-facing path is the address
+      registry, a static CDN object with no realistic bottleneck.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** minutes (ECS task count) / self-scaling (CDN)
    2. **Status:** YELLOW
@@ -198,10 +185,10 @@ expected peak.
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. AWS (S3, CloudFront, ECS, [RDS](glossary.md#rds), EventBridge, DynamoDB, Lambda, API Gateway) -
-   external - when it fails: cached registry copies keep working; everything else stops
-2. Aztec node RPC + the rollup - external - `fees` proves and submits transactions; the cron submits
-   `set_issuer_jwks`
+1. AWS (S3, CloudFront, ECS, [RDS](glossary.md#rds), EventBridge) - external - when it fails:
+   cached registry copies keep working; everything else stops
+2. Aztec node RPC + the rollup - external - the cron proves and submits `set_issuer_jwks`
+   transactions
 3. Google + Apple key endpoints - external - when they rotate keys unexpectedly: the cron publishes
    late, and email claims fail inside that window
 4. Wallet contracts (`OidcKeyRegistry`, the fee-payment contracts, and `PasswordFPC` which pays for

@@ -216,9 +216,9 @@ Every component or component group this one depends on. Both external and intern
    cannot produce. The web path needs its own proof of ownership before it can onboard anyone
 5. oxide resolver + CCIP gateway + relayer + [TEE](glossary.md#tee-trusted-execution-environment) -
    external - when they fail: deposits do not resolve, arrive, or become spendable
-6. Backend services (email-registry) - internal - when it fails: email paylink claims stop. The
-   fees service does not ship to prod (decision 2026-07-28); claim fees pay through the `ClaimFPC`
-   contract, which must not depend on that service — verify with the owner
+6. Backend services (email-registry) - internal - when it fails: email paylink claims stop. Claim
+   fees pay through the `ClaimFPC` contract directly; the fees service is removed (decision
+   2026-07-28)
 7. Wallet contracts - internal - shared with mobile; a class-id or artifact drift breaks this client
    in the same way
 8. Playwright + CI - internal - when flaky: false failures weaken the only automated gate this

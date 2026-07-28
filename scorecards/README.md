@@ -36,8 +36,8 @@ again.
   the App Store release path
 - Wallet contracts ([scorecard](wallet-contracts-scorecard.md)) — zk.money's own L2 Noir set plus
   the L1 contracts we deploy ourselves
-- Backend services ([scorecard](backend-services-scorecard.md)) — fees, email-registry,
-  address-registry, the paylink store, config-service
+- Backend services ([scorecard](backend-services-scorecard.md)) — email-registry (with the
+  [JWK](glossary.md#jwk-and-jwks) cron) and address-registry
 
 Each card defines its own scope under **Component Description** and **Interfaces**.
 
@@ -85,10 +85,10 @@ Four themes cut across every card:
 
 3. **Prod does not exist yet.** `iac/envs/prod` is written but not applied. The launch (decision
    2026-07-28) contains account-service and `email-registry` with its
-   [JWK](glossary.md#jwk-and-jwks) cron; `fees` and the paylink store do not ship to prod. The
-   `email-registry` prod path is still commented out of the workflow and the prod root, so the
-   decided topology has no pipeline yet. Several cards therefore score CI/CD against a pipeline
-   that has run zero times.
+   [JWK](glossary.md#jwk-and-jwks) cron; the `fees` service, the paylink store, and
+   `config-service` are removed from the product entirely. The `email-registry` prod path is still
+   commented out of the workflow and the prod root, so the decided topology has no pipeline yet.
+   Several cards therefore score CI/CD against a pipeline that has run zero times.
 
 4. **The launch decisions have user-visible consequences.** Email paylinks are in the launch, so
    the key-publishing cron must run from day one: without it, nothing republishes Apple's and
