@@ -13,10 +13,12 @@ import { KeyValidationRequest } from "@aztec/stdlib/kernel"
 import {
   PublicKeys,
   computeAppSecretKey,
+  deriveKeys,
   deriveMasterIncomingViewingSecretKey,
-  deriveMasterNullifierHidingKey,
+  deriveMasterNullifierHidingSecretKey,
   deriveMasterOutgoingViewingSecretKey,
   derivePublicKeyFromSecretKey,
+  hashPublicKey,
   type KeyPrefix,
   type PublicKey,
 } from "@aztec/stdlib/keys"
@@ -26,10 +28,14 @@ export interface PaylinkKeyMaterial {
   publicKeys: PublicKeys
   secretKey: Fr
   taggingSecret?: Fr
+  // v5 `PublicKeys` keeps only `tpkMHash`, so the tagging PUBLIC key point — the
+  // one key a caller can supply ("pass in our own tagging key") — rides here.
+  taggingPublicKey?: PublicKey
 }
 
 export interface PaylinkDerivedKeyMaterial extends PaylinkKeyMaterial {
   taggingSecret: Fr
+  taggingPublicKey: PublicKey
 }
 
 type PaylinkKeySet = {
@@ -39,6 +45,10 @@ type PaylinkKeySet = {
   masterIncomingViewingSecretKey: GrumpkinScalar
   masterOutgoingViewingSecretKey: GrumpkinScalar
   masterTaggingSecretKey?: GrumpkinScalar
+  // v5 PublicKeys stores only hashes for n/ov/t (raw point only for ivpk), so
+  // the raw master points the keystore serves are derived here and cached.
+  // Tagging point is absent when only the secret-less claim material is known.
+  masterPublicKeys: Partial<Record<KeyPrefix, PublicKey>>
 }
 
 const PAYLINK_KEY_ACCOUNTS = Symbol.for("obsidion.paylinkKeyAccounts")
@@ -53,7 +63,7 @@ type KeyStoreMethods = {
   getMasterIncomingViewingPublicKey: (account: AztecAddress) => Promise<PublicKey>
   getMasterOutgoingViewingPublicKey: (account: AztecAddress) => Promise<PublicKey>
   getMasterTaggingPublicKey: (account: AztecAddress) => Promise<PublicKey>
-  getMasterSecretKey: (pkM: PublicKey) => Promise<GrumpkinScalar>
+  getMasterSecretKey: (pkMHash: Fr) => Promise<GrumpkinScalar>
   getKeyValidationRequest: (
     pkMHash: Fr,
     contractAddress: AztecAddress,
@@ -82,29 +92,45 @@ export async function derivePaylinkKeys(
     publicKeys,
     secretKey,
     taggingSecret,
+    taggingPublicKey,
   }
 }
 
 /**
  * Rebuild the full paylink `PublicKeys` from `secret` plus the one key that
- * can't be derived from it. The nullifier, incoming-viewing, and outgoing-viewing
- * master keys are pure functions of `secret`; only the tagging key comes from a
- * separate tagging secret, so it is the sole key a share link has to carry.
+ * can't be derived from it. Every master key except tagging (nullifier,
+ * incoming/outgoing viewing, message-signing, fallback) is a pure function of
+ * `secret`, so `deriveKeys` produces them; only the tagging key comes from a
+ * separate tagging secret, so it is the sole key a share link has to carry and
+ * the only slot overridden here (v5 `PublicKeys` stores `tpkMHash`, hence the
+ * `hashPublicKey`).
  */
 export async function reconstructPaylinkPublicKeys(
   secretKey: Fr,
   taggingPublicKey: PublicKey,
 ): Promise<PublicKeys> {
+  const { publicKeys } = await deriveKeys(secretKey)
   return new PublicKeys(
-    await derivePublicKeyFromSecretKey(deriveMasterNullifierHidingKey(secretKey)),
-    await derivePublicKeyFromSecretKey(deriveMasterIncomingViewingSecretKey(secretKey)),
-    await derivePublicKeyFromSecretKey(deriveMasterOutgoingViewingSecretKey(secretKey)),
-    taggingPublicKey,
+    publicKeys.npkMHash,
+    publicKeys.ivpkM,
+    publicKeys.ovpkMHash,
+    await hashPublicKey(taggingPublicKey),
+    publicKeys.mspkMHash,
+    publicKeys.fbpkMHash,
   )
 }
 
 export function derivePaylinkTaggingSecretKey(taggingSecret: Fr): GrumpkinScalar {
   return sha512ToGrumpkinScalar([taggingSecret, DomainSeparator.TSK_M])
+}
+
+/**
+ * The tagging PUBLIC key point behind a paylink's tagging secret. v5 stores only
+ * its hash (`tpkMHash`) on `PublicKeys`, so callers that need the point (e.g. the
+ * share link's `taggingPublicKey`) derive it on demand from the tagging secret.
+ */
+export async function derivePaylinkTaggingPublicKey(taggingSecret: Fr): Promise<PublicKey> {
+  return derivePublicKeyFromSecretKey(derivePaylinkTaggingSecretKey(taggingSecret))
 }
 
 export async function buildPaylinkCompleteAddress(
@@ -145,34 +171,27 @@ async function buildPaylinkKeySet(
   completeAddress: CompleteAddress,
   keyMaterial: PaylinkKeyMaterial,
 ): Promise<PaylinkKeySet> {
-  const masterNullifierHidingKey = deriveMasterNullifierHidingKey(keyMaterial.secretKey)
+  const masterNullifierHidingKey = deriveMasterNullifierHidingSecretKey(keyMaterial.secretKey)
   const masterIncomingViewingSecretKey = deriveMasterIncomingViewingSecretKey(keyMaterial.secretKey)
   const masterOutgoingViewingSecretKey = deriveMasterOutgoingViewingSecretKey(keyMaterial.secretKey)
   const masterTaggingSecretKey = keyMaterial.taggingSecret
     ? derivePaylinkTaggingSecretKey(keyMaterial.taggingSecret)
     : undefined
 
-  assertPublicKeyMatches(
-    "npk_m",
-    await derivePublicKeyFromSecretKey(masterNullifierHidingKey),
-    keyMaterial.publicKeys.masterNullifierPublicKey,
-  )
-  assertPublicKeyMatches(
-    "ivpk_m",
-    await derivePublicKeyFromSecretKey(masterIncomingViewingSecretKey),
-    keyMaterial.publicKeys.masterIncomingViewingPublicKey,
-  )
-  assertPublicKeyMatches(
-    "ovpk_m",
-    await derivePublicKeyFromSecretKey(masterOutgoingViewingSecretKey),
-    keyMaterial.publicKeys.masterOutgoingViewingPublicKey,
-  )
-  if (masterTaggingSecretKey) {
-    assertPublicKeyMatches(
-      "tpk_m",
-      await derivePublicKeyFromSecretKey(masterTaggingSecretKey),
-      keyMaterial.publicKeys.masterTaggingPublicKey,
-    )
+  // v5 PublicKeys stores hashes for npk/ovpk/tpk and the raw point only for ivpk.
+  const pk = keyMaterial.publicKeys
+  const npkPoint = await derivePublicKeyFromSecretKey(masterNullifierHidingKey)
+  const ivpkPoint = await derivePublicKeyFromSecretKey(masterIncomingViewingSecretKey)
+  const ovpkPoint = await derivePublicKeyFromSecretKey(masterOutgoingViewingSecretKey)
+  const tpkPoint = masterTaggingSecretKey
+    ? await derivePublicKeyFromSecretKey(masterTaggingSecretKey)
+    : undefined
+
+  await assertHashMatches("npk_m", npkPoint, pk.npkMHash)
+  assertPointMatches("ivpk_m", ivpkPoint, pk.ivpkM)
+  await assertHashMatches("ovpk_m", ovpkPoint, pk.ovpkMHash)
+  if (tpkPoint) {
+    await assertHashMatches("tpk_m", tpkPoint, pk.tpkMHash)
   }
 
   return {
@@ -182,11 +201,18 @@ async function buildPaylinkKeySet(
     masterIncomingViewingSecretKey,
     masterOutgoingViewingSecretKey,
     masterTaggingSecretKey,
+    masterPublicKeys: { n: npkPoint, iv: ivpkPoint, ov: ovpkPoint, t: tpkPoint },
   }
 }
 
-function assertPublicKeyMatches(label: string, derived: PublicKey, expected: PublicKey) {
+function assertPointMatches(label: string, derived: PublicKey, expected: PublicKey) {
   if (!derived.equals(expected)) {
+    throw new Error(`Paylink ${label} does not match the supplied secret material`)
+  }
+}
+
+async function assertHashMatches(label: string, derived: PublicKey, expectedHash: Fr) {
+  if (!(await hashPublicKey(derived)).equals(expectedHash)) {
     throw new Error(`Paylink ${label} does not match the supplied secret material`)
   }
 }
@@ -250,7 +276,7 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
     account: AztecAddress,
   ) {
     return (
-      findByAddress(this, account)?.publicKeys.masterNullifierPublicKey ??
+      findByAddress(this, account)?.masterPublicKeys.n ??
       (await this[PAYLINK_KEY_ORIGINALS]!.getMasterNullifierPublicKey.call(this, account))
     )
   }
@@ -260,7 +286,7 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
     account: AztecAddress,
   ) {
     return (
-      findByAddress(this, account)?.publicKeys.masterIncomingViewingPublicKey ??
+      findByAddress(this, account)?.masterPublicKeys.iv ??
       (await this[PAYLINK_KEY_ORIGINALS]!.getMasterIncomingViewingPublicKey.call(this, account))
     )
   }
@@ -270,7 +296,7 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
     account: AztecAddress,
   ) {
     return (
-      findByAddress(this, account)?.publicKeys.masterOutgoingViewingPublicKey ??
+      findByAddress(this, account)?.masterPublicKeys.ov ??
       (await this[PAYLINK_KEY_ORIGINALS]!.getMasterOutgoingViewingPublicKey.call(this, account))
     )
   }
@@ -280,15 +306,15 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
     account: AztecAddress,
   ) {
     return (
-      findByAddress(this, account)?.publicKeys.masterTaggingPublicKey ??
+      findByAddress(this, account)?.masterPublicKeys.t ??
       (await this[PAYLINK_KEY_ORIGINALS]!.getMasterTaggingPublicKey.call(this, account))
     )
   }
 
-  keyStore.getMasterSecretKey = async function (this: PatchedKeyStore, pkM: PublicKey) {
-    const match = findByPublicKey(this, pkM)
+  keyStore.getMasterSecretKey = async function (this: PatchedKeyStore, pkMHash: Fr) {
+    const match = await findByPublicKeyHash(this, pkMHash)
     if (match) return secretKeyForPrefix(match.keySet, match.prefix)
-    return this[PAYLINK_KEY_ORIGINALS]!.getMasterSecretKey.call(this, pkM)
+    return this[PAYLINK_KEY_ORIGINALS]!.getMasterSecretKey.call(this, pkMHash)
   }
 
   keyStore.getKeyValidationRequest = async function (
@@ -298,10 +324,11 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
   ) {
     const match = await findByPublicKeyHash(this, pkMHash)
     if (match) {
-      const pkM = publicKeyForPrefix(match.keySet, match.prefix)
       const skM = secretKeyForPrefix(match.keySet, match.prefix)
+      // v5 KeyValidationRequest takes the master-key HASH, not the point — and
+      // the incoming `pkMHash` (which findByPublicKeyHash matched on) IS it.
       return new KeyValidationRequest(
-        pkM,
+        pkMHash,
         await computeAppSecretKey(skM, contractAddress, match.prefix),
       )
     }
@@ -316,7 +343,8 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
     const keySet = findByAddress(this, account)
     if (keySet) {
       for (const prefix of KEY_PREFIXES) {
-        if ((await publicKeyForPrefix(keySet, prefix).hash()).equals(pkMHash)) return true
+        const pk = publicKeyForPrefix(keySet, prefix)
+        if (pk && (await hashPublicKey(pk)).equals(pkMHash)) return true
       }
       return false
     }
@@ -331,25 +359,14 @@ function findByAddress(
   return keyStore[PAYLINK_KEY_ACCOUNTS]?.get(account.toString())
 }
 
-function findByPublicKey(
-  keyStore: PatchedKeyStore,
-  pkM: PublicKey,
-): { keySet: PaylinkKeySet; prefix: KeyPrefix } | undefined {
-  for (const keySet of keyStore[PAYLINK_KEY_ACCOUNTS]?.values() ?? []) {
-    for (const prefix of KEY_PREFIXES) {
-      if (publicKeyForPrefix(keySet, prefix).equals(pkM)) return { keySet, prefix }
-    }
-  }
-  return undefined
-}
-
 async function findByPublicKeyHash(
   keyStore: PatchedKeyStore,
   pkMHash: Fr,
 ): Promise<{ keySet: PaylinkKeySet; prefix: KeyPrefix } | undefined> {
   for (const keySet of keyStore[PAYLINK_KEY_ACCOUNTS]?.values() ?? []) {
     for (const prefix of KEY_PREFIXES) {
-      if ((await publicKeyForPrefix(keySet, prefix).hash()).equals(pkMHash)) {
+      const pk = publicKeyForPrefix(keySet, prefix)
+      if (pk && (await hashPublicKey(pk)).equals(pkMHash)) {
         return { keySet, prefix }
       }
     }
@@ -357,17 +374,8 @@ async function findByPublicKeyHash(
   return undefined
 }
 
-function publicKeyForPrefix(keySet: PaylinkKeySet, prefix: KeyPrefix): PublicKey {
-  switch (prefix) {
-    case "n":
-      return keySet.publicKeys.masterNullifierPublicKey
-    case "iv":
-      return keySet.publicKeys.masterIncomingViewingPublicKey
-    case "ov":
-      return keySet.publicKeys.masterOutgoingViewingPublicKey
-    case "t":
-      return keySet.publicKeys.masterTaggingPublicKey
-  }
+function publicKeyForPrefix(keySet: PaylinkKeySet, prefix: KeyPrefix): PublicKey | undefined {
+  return keySet.masterPublicKeys[prefix]
 }
 
 function secretKeyForPrefix(keySet: PaylinkKeySet, prefix: KeyPrefix): GrumpkinScalar {

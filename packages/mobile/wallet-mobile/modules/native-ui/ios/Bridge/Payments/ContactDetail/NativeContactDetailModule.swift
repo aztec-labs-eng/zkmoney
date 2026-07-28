@@ -17,7 +17,8 @@ public class NativeContactDetailModule: Module {
                 "onIncomingRequestTap",
                 "onBridgeTxTap",
                 "onDeleteContact",
-                "onSeeAllTransactions"
+                "onSeeAllTransactions",
+                "onOpenExplorer"
             )
 
             Prop("visible") { (view, visible: Bool?) in

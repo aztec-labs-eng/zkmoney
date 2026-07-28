@@ -4,6 +4,7 @@ import { QueueStatus } from "@obsidion/core/constants"
 import type { NativeContactChatMessageDTO, NativeContactPayload } from "../../modules/native-ui"
 import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import type { PaymentRequest } from "./requestStorage"
+import { l2ExplorerTxUrl } from "./explorer"
 
 export interface SelectedContact {
   id: string
@@ -100,6 +101,9 @@ export function buildChatMessages(
         timeLabel: transferTimeLabel(status, withdrawal.startTime),
         amount: `-$${formatAmount(withdrawal.amount)}`,
         role: transferRole("sent", status),
+        // The detail sheet displays `id` as the Transaction ID — the L2 burn
+        // tx — so the link points at Aztec Scan, not the L1 release tx.
+        explorerUrl: withdrawal.l2TxHash ? l2ExplorerTxUrl(withdrawal.l2TxHash) : undefined,
         _ts: withdrawal.startTime,
       })
     }
@@ -142,6 +146,7 @@ export function buildChatMessages(
         timeLabel: transferTimeLabel(status, tx.timestamp),
         amount: `${sign}$${fiat.toFixed(2)}`,
         role,
+        explorerUrl: tx.txHash ? l2ExplorerTxUrl(tx.txHash) : undefined,
         _ts: tx.timestamp,
       })
     }

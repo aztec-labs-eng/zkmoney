@@ -3,9 +3,8 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkDirect {
     use aztec::{
-        macros::{functions::{external, initializer}, storage::storage},
-        messages::message_delivery::MessageDelivery,
-        oracle::notes::set_sender_for_tags,
+        macros::{functions::{authorize_once, external, initializer}, storage::storage},
+        messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -15,7 +14,7 @@ pub contract PaylinkDirect {
         execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
-    use public_checks::utils::privately_check_timestamp;
+    use aztec::public_checks::privately_check_timestamp;
 
     /// Fixed commitment hash -- anyone who holds the link can claim.
     global DIRECT_HASH: Field = 0;
@@ -29,6 +28,10 @@ pub contract PaylinkDirect {
     // DEPOSIT
     // =============================================
 
+    /// `sender` is the funding account; refund rights bind to it. Authorization is the token's
+    /// standard gate on the pull below: a self-created link (account entrypoint, msg_sender ==
+    /// sender) needs nothing; a sponsored creation (msg_sender is the FPC) consumes the sender's
+    /// authwit.
     #[external("private")]
     #[initializer]
     fn deposit(
@@ -36,8 +39,9 @@ pub contract PaylinkDirect {
         from_claimable: u64,
         until_claimable: u64,
         token_address: AztecAddress,
+        sender: AztecAddress,
     ) {
-        let sender = self.msg_sender();
+        assert(!sender.is_zero(), "sender required");
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
@@ -50,12 +54,10 @@ pub contract PaylinkDirect {
             token_address,
         };
 
-        unsafe {
-            set_sender_for_tags(self.address);
-        }
-
+        // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
+        // holding the link can discover the note without registering the depositor as a sender.
         self.storage.paylink_direct_note.initialize(paylink_direct_note).deliver(
-            MessageDelivery.ONCHAIN_CONSTRAINED,
+            MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
         transfer(sender, self.address, amount, token_address, self.context);
@@ -65,8 +67,17 @@ pub contract PaylinkDirect {
     // CLAIM
     // =============================================
 
+    /// `recipient` is the payout target, and the claim is authorized BY the recipient via
+    /// `#[authorize_once]`: a self-claim (account entrypoint, msg_sender == recipient) needs
+    /// nothing; any other callstack (an FPC sponsoring the claim, a wrapper contract) consumes
+    /// the recipient's authwit over this exact call. `authwit_nonce` makes each authorization
+    /// single-use, so a claim authwit cannot be replayed for a later call on the same account.
+    /// This is what lets a sponsored claim pay the claimant instead of msg_sender (the FPC)
+    /// while a foreign callstack still cannot redirect the payout to an unconsenting address.
+    #[authorize_once("recipient", "authwit_nonce")]
     #[external("private")]
-    fn claim() {
+    fn claim(recipient: AztecAddress, authwit_nonce: Field) {
+        assert(!recipient.is_zero(), "recipient required");
         let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
             self.context,
             DIRECT_HASH,
@@ -74,7 +85,7 @@ pub contract PaylinkDirect {
         );
 
         execute_claim(
-            self.msg_sender(),
+            recipient,
             self.address,
             from_claimable_val,
             until_claimable_val,

@@ -9,6 +9,8 @@ export type { PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.j
 export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
+export { buildOperationCall } from "./paylinkClaimSubmit.js"
+export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 export {
   buildPaylinkNoteView,
   unpackPaylinkData,
@@ -20,6 +22,7 @@ export {
 export {
   buildPaylinkCompleteAddress,
   derivePaylinkKeys,
+  derivePaylinkTaggingPublicKey,
   derivePaylinkTaggingSecretKey,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,

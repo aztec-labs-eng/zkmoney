@@ -17,8 +17,9 @@ export type CreateErrorOutcome = { kind: "message"; text: string } | { kind: "si
  * `messageFor`; everything else KEEPS its existing meaning — a cancelled sheet
  * is silent, and user-actionable plain errors (the iOS-floor "iOS 18+/26.4+
  * required" messages, account-deploy failures, the "Could not find an available
- * tag" claim error) pass through verbatim rather than being genericized. Only a
- * non-`Error` throw falls back to the caller's `fallback` string.
+ * tag" claim error) pass through verbatim rather than being genericized. A
+ * non-`Error` throw is surfaced via `describeThrown`; the caller's `fallback`
+ * string is used only when no message can be extracted.
  *
  * This is deliberately NOT a blanket "any error → generic copy" mapper:
  * comprehensive typing at the throw sites (every passkey-internal failure is a
@@ -40,7 +41,28 @@ export function resolveCreateError(err: unknown, fallback: string): CreateErrorO
   if (err instanceof Error && /cancel/i.test(err.message)) {
     return { kind: "silent" }
   }
-  return { kind: "message", text: err instanceof Error ? err.message : fallback }
+  return { kind: "message", text: describeThrown(err) || fallback }
+}
+
+/**
+ * Best-effort message from any thrown value. Native JSI/bb rejects with plain
+ * objects or strings (not `Error`s), so an `err.message`-only path drops them to
+ * the generic fallback — this pulls `.message`/string/JSON so the real failure
+ * (mega_vk size, grumpkin off-curve, etc.) reaches the screen.
+ */
+function describeThrown(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === "string") return err
+  if (err && typeof err === "object") {
+    const msg = (err as { message?: unknown }).message
+    if (typeof msg === "string" && msg) return msg
+    try {
+      return JSON.stringify(err)
+    } catch {
+      return String(err)
+    }
+  }
+  return err == null ? "" : String(err)
 }
 
 /**

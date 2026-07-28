@@ -69,8 +69,15 @@ describe("resolveCreateError", () => {
     })
   })
 
-  it("falls back to the caller's fallback only for a non-Error throw", () => {
+  it("surfaces a non-Error thrown string verbatim (native JSI/bb rejects with strings)", () => {
     expect(resolveCreateError("a string blew up", "Could not claim your tag")).toEqual({
+      kind: "message",
+      text: "a string blew up",
+    })
+  })
+
+  it("falls back to the caller's fallback when the throw carries no message", () => {
+    expect(resolveCreateError(null, "Could not claim your tag")).toEqual({
       kind: "message",
       text: "Could not claim your tag",
     })

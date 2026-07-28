@@ -11,7 +11,17 @@
 
 import { useCallback } from "react"
 import { type Hex, type PublicClient, createPublicClient, http } from "viem"
-import { useAccountContext } from "@obsidion/front-core"
+import {
+  AccountServiceClient,
+  createOxideL1Reader,
+  fetchSignupResolver,
+  oxideEnvFromTuple,
+  resolveOxideAccountFactory,
+  resolveStoredR1Key,
+  runOxideRegistration,
+  useAccountContext,
+  type OxideRegistrationResult,
+} from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 
@@ -23,20 +33,11 @@ import {
   OXIDE_ENV_OVERRIDE,
 } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
-import { AccountServiceClient } from "../platform/accountService/AccountServiceClient"
-import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
+import {
+  AccountServiceAttestClient,
+  appAttestAssertionProvider,
+} from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
-import {
-  createOxideL1Reader,
-  fetchSignupResolver,
-  oxideEnvFromTuple,
-  resolveOxideAccountFactory,
-  resolveStoredR1Key,
-} from "../platform/oxide/oxideRegistrationDeps"
-import {
-  runOxideRegistration,
-  type OxideRegistrationResult,
-} from "../platform/oxide/oxideRegistration"
 import { logger } from "@/utils/logger"
 
 // The bootstrap route deploys the OxideAccount and upgrades it to R1 (waiting on
@@ -84,7 +85,7 @@ export function useOxideAccountRegistration() {
       // (manifest-matched record), never pinned — resolver owners change on oxide
       // deployment rolls, and a stale owner in the user record makes every resolve
       // of the tag revert with `Registry__ResolverNotFound`.
-      const resolver = await fetchSignupResolver(publicClient, tuple)
+      const resolver = await fetchSignupResolver(publicClient, tuple, NETWORK)
       // On mainnet the factory is our self-deployed OxideAccountFactory read from the
       // published registry (prod.json's is zero); on testnet it stays the manifest's.
       const accountFactory = await resolveOxideAccountFactory({
@@ -100,6 +101,7 @@ export function useOxideAccountRegistration() {
       const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL, {
         timeoutMs: A1_HTTP_TIMEOUT_MS,
         testMode: ACCOUNT_SERVICE_TEST_MODE,
+        assertionProvider: appAttestAssertionProvider,
       })
       const attest = new AccountServiceAttestClient(
         accountService,

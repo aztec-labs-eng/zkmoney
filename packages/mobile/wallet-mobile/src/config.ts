@@ -12,7 +12,7 @@ import {
 // mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
 // leaf keeps the test from having to extend that mock. Established mobile
 // pattern (see appAttestCircuit.ts, paymentsChat.ts).
-import { OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import { GENERATIONS, OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
@@ -121,9 +121,20 @@ export const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
 export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
 
+// Canonical generation's band (GENERATIONS[].{nodeUrl,services}): sandbox node + service URLs
+// default from the manifest so a cutover flip reroutes the app without env edits. Env overrides
+// still win.
+const GEN_CANONICAL =
+  NETWORK === Network.SANDBOX ? GENERATIONS.find((g) => g.status === "canonical") : undefined
+const GEN_SERVICES: { addressRegistry?: string; emailRegistry?: string; accountService?: string } =
+  GEN_CANONICAL?.services ?? {}
+
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
 export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
-export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ?? "")
+export const EMAIL_REGISTRY_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ||
+    (GEN_SERVICES.emailRegistry ? `${GEN_SERVICES.emailRegistry}/email` : ""),
+)
 // Sandbox default is filled in HERE (not left to ContractService's
 // undefined→localhost fallback) so it goes through toDeviceUrl(): on a
 // physical device with EXPO_PUBLIC_DEV_MACHINE_IP set, "localhost" must be
@@ -132,14 +143,18 @@ export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGI
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(
   (process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "") ||
     (NETWORK === Network.SANDBOX
-      ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
+      ? `${
+          GEN_SERVICES.addressRegistry ?? `http://localhost:${SERVICE_PORTS.addressRegistry}`
+        }/addresses`
       : ""),
 )
 // Obsidion's productionized account-service (a1 gasless onboarding: bundler +
 // paymaster-signer + domain-signer). OUR service at OUR URL — never the
 // manifest's `accountServiceUrl` (oxide's reference service). HTTPS-guarded in
 // release below like the other backend URLs.
-export const ACCOUNT_SERVICE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL ?? "")
+export const ACCOUNT_SERVICE_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL || (GEN_SERVICES.accountService ?? ""),
+)
 export const ACCOUNT_SERVICE_TEST_MODE =
   process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE === "true"
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
@@ -178,9 +193,11 @@ export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
 // Per-network node + L1-RPC pointers. Static EXPO_PUBLIC_* reads (Metro inlines
 // only static member access), so each network's var is named literally. Mainnet
 // node URL defaults empty — the arm exists; the value is filled by the mainnet
-// build profile and asserted non-empty in the release guard below.
+// build profile and asserted non-empty in the release guard below. Sandbox falls
+// back to the generation manifest's canonical node before the constants default.
 const NODE_URL_BY_NETWORK: Record<Network, string> = {
-  [Network.SANDBOX]: process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL,
+  [Network.SANDBOX]:
+    process.env.EXPO_PUBLIC_NODE_URL_SANDBOX || GEN_CANONICAL?.nodeUrl || AZTEC_NODE_URL,
   [Network.TESTNET]: process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
   [Network.MAINNET]: process.env.EXPO_PUBLIC_NODE_URL_MAINNET ?? "",
 }
@@ -225,14 +242,12 @@ const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTR
 // (OXIDE_ENV_PROFILES[network]) — the same value the default resolution would
 // pick, now materialized eagerly so the exported profile is always concrete.
 //
-// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the dev stream, but only to a
-// parity-verified one: the vendored oxide artifacts (class IDs / VKs) match
-// exactly one deployed bytecode lineage, so the allowlist is currently {v4}.
-// Any other stream the manifest exposes (v4new / v5 / mitch-* / vtest) would
-// resolve a manifest whose deployed bytecode the app can't match — fail fast at
-// config load rather than silently resolving then falling back to the registry.
-const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4"]
+// EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the stream. Only the two
+// parity-verified lineages are allowed — v5 (canonical band) and v4 (frozen
+// band / dev.json): other streams the remote manifest exposes (v4new / mitch-*
+// / vtest) would resolve bytecode the app's class IDs don't match.
 const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
+const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4", "v5"]
 if (
   OXIDE_ENV_SELECTOR !== "dev" &&
   OXIDE_ENV_SELECTOR !== "staging" &&
@@ -247,7 +262,9 @@ if (
 }
 const localOxideManifestUrl = toDeviceUrl(
   process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL ||
-    `http://localhost:${SERVICE_PORTS.addressRegistry}/oxide/sandbox.json`,
+    `${
+      GEN_SERVICES.addressRegistry ?? `http://localhost:${SERVICE_PORTS.addressRegistry}`
+    }/oxide/sandbox.json`,
 )
 // The oxide env profile is REQUIRED, not an optional dev override: registration
 // and every tag resolution now run against oxide's Registry (the ens-gateway is
@@ -265,9 +282,12 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
     }
   }
   if (OXIDE_ENV_SELECTOR === "local" || OXIDE_ENV_SELECTOR === "sandbox") {
+    // Canonical band's stack label is the versions.* key on that band's sandbox.json
+    // (:8082 → v4 pre-cutover, :8182 → v5 post-cutover). Hardcoding "v4" after
+    // cutover fetches :8182 and looks up versions.v4 → "no entry for pinned version".
     return {
       manifestUrl: localOxideManifestUrl,
-      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || "v4",
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || GEN_CANONICAL?.stack || "v4",
       expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
     }
   }
@@ -312,7 +332,15 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
         `network with a shipped profile (testnet) or set EXPO_PUBLIC_OXIDE_ENV=dev/local.`,
     )
   }
-  return shipped
+  // Band follows the same canonical-generation rule boot uses, so the manifest tuple (pool,
+  // resolver, l2Token) can never disagree with the booted rollup. Per-band drift-WARN shas live
+  // on the GENERATIONS entries; the shipped profile's own values are the last-resort fallback.
+  const version =
+    process.env.EXPO_PUBLIC_OXIDE_VERSION ||
+    GENERATIONS.find((g) => g.status === "canonical")?.stack ||
+    shipped.version
+  const band = GENERATIONS.find((g) => g.stack === version)
+  return { ...shipped, version, expectedGitSha: band?.expectedGitSha ?? shipped.expectedGitSha }
 }
 export const OXIDE_ENV_OVERRIDE: OxideEnvProfile = resolveRequiredOxideEnvProfile()
 if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {

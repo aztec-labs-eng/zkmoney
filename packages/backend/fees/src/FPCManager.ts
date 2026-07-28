@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
-import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -127,7 +127,7 @@ export class FPCManager {
       options?.sponsoredFpcAddress,
     )
     if (options?.sponsoredFpcAddress) {
-      wallet.setOwnSponsorFPCAddress(AztecAddress.fromString(options.sponsoredFpcAddress))
+      wallet.setOwnSponsorFPCAddress(AztecAddress.fromStringUnsafe(options.sponsoredFpcAddress))
     } else {
       const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
       const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -216,12 +216,15 @@ export class FPCManager {
     } else {
       // Step 2: Bridge fee juice to our FPC
       logger.info(`\n💰 Step 2: Bridging ${feeJuiceAmount} fee juice to our FPC...`)
+      // Block-advancer account is sandbox-only (tx-driven sequencer). Testnet/mainnet
+      // sequencers advance on a wall clock — passing an account there wrongly runs
+      // waitForSandboxL1ToL2Message → sendEmptyTx → "SponsoredFPC not deployed."
       const bridgeResult = await this.bridgingService.bridge(
         feeJuiceAmount,
         ourFPC.address,
         isSandbox,
         bridgeTimeoutSeconds,
-        this.adminAccount,
+        isSandbox ? this.adminAccount : undefined,
       )
       logger.info(`   Bridge result: messageHash=${bridgeResult.messageHash}`)
 
@@ -276,7 +279,7 @@ export class FPCManager {
       recipient,
       isSandbox,
       undefined,
-      this.adminAccount,
+      isSandbox ? this.adminAccount : undefined,
     )
 
     logger.info(`Bridge complete, claiming fee juice...`)
@@ -310,7 +313,7 @@ export class FPCManager {
       fpcAddress,
       isSandbox,
       undefined,
-      this.adminAccount,
+      isSandbox ? this.adminAccount : undefined,
     )
 
     await this.bridgingService.claim(
@@ -387,7 +390,7 @@ export class FPCManager {
         fpc.address,
         isSandbox,
         bridgeTimeoutSeconds,
-        this.adminAccount,
+        isSandbox ? this.adminAccount : undefined,
       )
 
       await this.bridgingService.claim(
@@ -464,7 +467,7 @@ export class FPCManager {
         fpc.address,
         isSandbox,
         bridgeTimeoutSeconds,
-        this.adminAccount,
+        isSandbox ? this.adminAccount : undefined,
       )
 
       await this.bridgingService.claim(
@@ -479,6 +482,72 @@ export class FPCManager {
     const fpcBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
     logger.info(`PasswordFPC balance: ${fpcBalance}`)
 
+    return fpc
+  }
+
+  /**
+   * Deploy ClaimFPC and top it up with fee juice. Unlike the token-accepting FPCs it never earns
+   * anything back, so its balance is pure subsidy — size `feeJuiceAmount` to the campaign.
+   */
+  async deployAndFundClaimFPC(
+    config: unknown,
+    options: {
+      network: Network
+      existingSponsoredPaymentMethod?: FeePaymentMethod
+      feeJuiceAmount?: bigint
+      minBalanceThreshold?: bigint
+      bridgeTimeoutSeconds?: number
+    },
+  ): Promise<RegisteredFPC> {
+    const {
+      network,
+      existingSponsoredPaymentMethod,
+      feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
+      minBalanceThreshold = MIN_BALANCE_THRESHOLD,
+      bridgeTimeoutSeconds = 120,
+    } = options
+
+    const isSandbox = network === Network.SANDBOX
+    const adminAddress = this.adminAccount.getAddress()
+
+    logger.info("Deploying ClaimFPC with funding...")
+
+    // ONE resolved payment method has to cover both legs: the deploy and the fee-juice claim that
+    // funds the new FPC below. Each is its own tx, and a bare `{ from }` REPLACES the wallet's send
+    // defaults rather than merging into them, so either leg left without one bills the admin, who
+    // holds no fee juice. Past bootstrap the wallet's default IS the funded sponsorFPC; an
+    // explicitly passed bootstrap payer wins, and mainnet's direct-fee-juice mode yields none
+    // (correctly — there the admin pays from its own bridged balance).
+    const paymentMethod =
+      existingSponsoredPaymentMethod ??
+      (await this.wallet.getDefaultSendOptions(adminAddress)).fee?.paymentMethod
+
+    const deployOptions: SendInteractionOptions = paymentMethod
+      ? { from: adminAddress, fee: { paymentMethod } }
+      : { from: adminAddress }
+
+    const fpc = await this.fpcService.deployClaimFPC(adminAddress, config, deployOptions)
+    logger.info(`ClaimFPC deployed at: ${fpc.address.toString()}`)
+
+    const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
+    if (currentBalance >= minBalanceThreshold) {
+      logger.info(`ClaimFPC already has sufficient balance (${currentBalance})`)
+    } else {
+      logger.info(`Bridging ${feeJuiceAmount} fee juice to ClaimFPC...`)
+      const bridgeResult = await this.bridgingService.bridge(
+        feeJuiceAmount,
+        fpc.address,
+        isSandbox,
+        bridgeTimeoutSeconds,
+        isSandbox ? this.adminAccount : undefined,
+      )
+
+      await this.bridgingService.claim(bridgeResult, fpc.address, adminAddress, false, paymentMethod)
+    }
+
+    logger.info(
+      `ClaimFPC balance: ${await this.bridgingService.getL2Balance(fpc.address, adminAddress)}`,
+    )
     return fpc
   }
 

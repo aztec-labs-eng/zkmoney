@@ -1,6 +1,6 @@
 import { TxHash } from "@aztec/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { deriveMasterNullifierHidingKey } from "@aztec/stdlib/keys"
+import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import {
   buildPaylinkCompleteAddress,
@@ -74,7 +74,7 @@ async function buildPaylinkSpendMetadata(input: {
   return {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
-    masterNullifierHidingKey: deriveMasterNullifierHidingKey(input.paylinkKeys.secretKey),
+    masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(input.paylinkKeys.secretKey),
     // The real tagging secret key on the creator/refund path (which carries the
     // tagging secret), zero on the link-only claim path (a recipient holds just
     // the tagging PUBLIC key). The TEE claim/refund spend ignores this field

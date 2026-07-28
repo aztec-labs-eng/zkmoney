@@ -165,7 +165,7 @@ vi.mock("@/wallet/config", () => ({ TOKEN_DECIMALS: 18 }))
 
 vi.mock("@/platform", () => ({
   createZkJwtService: () => ({
-    checkAndRecoverProving: () => undefined,
+    checkAndRecoverProving: async () => false,
     matchProofForPaylink: async () => null,
     proveInBackground: () => undefined,
     getCachedZkProof: async () => null,

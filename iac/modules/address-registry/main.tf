@@ -19,6 +19,19 @@ resource "aws_s3_bucket_versioning" "this" {
   versioning_configuration { status = "Enabled" }
 }
 
+# Lets S3 answer preflight OPTIONS. GET/HEAD responses get their CORS headers
+# from the CloudFront policy below, which overrides whatever S3 says.
+resource "aws_s3_bucket_cors_configuration" "this" {
+  bucket = aws_s3_bucket.this.id
+
+  cors_rule {
+    allowed_methods = ["GET", "HEAD"]
+    allowed_origins = ["*"]
+    allowed_headers = ["*"]
+    max_age_seconds = 3600
+  }
+}
+
 # CloudFront in front of the bucket, OAC-only access. Public traffic hits the
 # distribution, never the bucket directly.
 resource "aws_cloudfront_origin_access_control" "this" {
@@ -26,6 +39,50 @@ resource "aws_cloudfront_origin_access_control" "this" {
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
+}
+
+# The registry is public unauthenticated JSON fetched by browser wallets on many
+# origins (wallet hosts, localhost dev), so `*` is the right allow-list.
+resource "aws_cloudfront_response_headers_policy" "cors" {
+  name    = "${var.bucket_name}-cors"
+  comment = "CORS for ${var.bucket_name}"
+
+  cors_config {
+    access_control_allow_credentials = false
+    access_control_max_age_sec       = 3600
+    origin_override                  = true
+
+    access_control_allow_headers { items = ["*"] }
+    access_control_allow_methods { items = ["GET", "HEAD", "OPTIONS"] }
+    access_control_allow_origins { items = ["*"] }
+  }
+}
+
+# Cache key omits headers so forwarding Origin to S3 (for preflight) doesn't
+# fragment the cache — the allow-origin response is `*` regardless of caller.
+resource "aws_cloudfront_cache_policy" "this" {
+  name    = "${var.bucket_name}-cache"
+  comment = "Cache key + TTLs for ${var.bucket_name}"
+
+  # latest.json is short-TTL (operators advance it); per-version objects are immutable.
+  min_ttl     = 0
+  default_ttl = 60
+  max_ttl     = 86400
+
+  parameters_in_cache_key_and_forwarded_to_origin {
+    enable_accept_encoding_brotli = true
+    enable_accept_encoding_gzip   = true
+
+    cookies_config { cookie_behavior = "none" }
+    headers_config { header_behavior = "none" }
+    query_strings_config { query_string_behavior = "none" }
+  }
+}
+
+# Forwards Origin + Access-Control-Request-* to S3 so preflights reach the CORS
+# rule above.
+data "aws_cloudfront_origin_request_policy" "cors_s3" {
+  name = "Managed-CORS-S3Origin"
 }
 
 resource "aws_cloudfront_distribution" "this" {
@@ -43,21 +100,15 @@ resource "aws_cloudfront_distribution" "this" {
   }
 
   default_cache_behavior {
-    allowed_methods        = ["GET", "HEAD"]
+    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
     cached_methods         = ["GET", "HEAD"]
     target_origin_id       = "s3-${aws_s3_bucket.this.id}"
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
 
-    # latest.json is short-TTL (operators advance it); per-version objects are immutable.
-    min_ttl     = 0
-    default_ttl = 60
-    max_ttl     = 86400
-
-    forwarded_values {
-      query_string = false
-      cookies { forward = "none" }
-    }
+    cache_policy_id            = aws_cloudfront_cache_policy.this.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.cors_s3.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.cors.id
   }
 
   restrictions {

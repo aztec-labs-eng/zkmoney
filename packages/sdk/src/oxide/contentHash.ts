@@ -9,7 +9,7 @@ function frFromBigInt(value: bigint): Fr {
 }
 
 function aztecAddressFrom(value: AztecAddress | `0x${string}`): AztecAddress {
-  return typeof value === "string" ? AztecAddress.fromString(value) : value
+  return typeof value === "string" ? AztecAddress.fromStringUnsafe(value) : value
 }
 
 export function computeStealthRecipientHash(

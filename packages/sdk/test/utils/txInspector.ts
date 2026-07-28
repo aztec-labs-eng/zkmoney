@@ -9,6 +9,10 @@ import { TxHash } from "@aztec/stdlib/tx"
 export interface TxInspection {
   txHash: string
   transactionFee: bigint
+  /** Metered L2 gas used by the tx (from the proven kernel tail). */
+  l2Gas?: number
+  /** Metered DA gas used by the tx. */
+  daGas?: number
   nullifierCount: number
   noteHashCount: number
   l2ToL1MsgCount: number
@@ -18,9 +22,14 @@ export interface TxInspection {
   contractClassLogCount: number
 }
 
+/**
+ * The mined tx effect carries only the fee, not the L2/DA gas split — pass
+ * `gasUsed` when available (e.g. from proven kernel tail public inputs).
+ */
 export async function inspectTransaction(
   txHash: TxHash,
   node: { getTxEffect(txHash: any): Promise<any> },
+  gasUsed?: { l2Gas: number; daGas: number },
 ): Promise<TxInspection> {
   const txEffect = await node.getTxEffect(txHash)
   if (!txEffect) {
@@ -32,6 +41,8 @@ export async function inspectTransaction(
   return {
     txHash: txHash.toString(),
     transactionFee: data.transactionFee.toBigInt(),
+    l2Gas: gasUsed?.l2Gas,
+    daGas: gasUsed?.daGas,
     nullifierCount: data.nullifiers.filter((n: Fr) => !n.isZero()).length,
     noteHashCount: data.noteHashes.filter((n: Fr) => !n.isZero()).length,
     l2ToL1MsgCount: data.l2ToL1Msgs.filter((n: Fr) => !n.isZero()).length,

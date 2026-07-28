@@ -1,4 +1,8 @@
+import path from "node:path"
+import { fileURLToPath } from "node:url"
 import { defineConfig } from "vitest/config"
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // Coverage gate.
 //
@@ -19,6 +23,14 @@ import { defineConfig } from "vitest/config"
 // either adding sandbox-driven coverage to CI or adding more sandbox-free
 // unit coverage.
 export default defineConfig({
+  // testnet/xmtp-transfer-lifecycle.testnet.test.ts deep-imports front-core
+  // source (SDK sits below front-core in the dep graph). Those files use the
+  // `src/*` tsconfig alias defined in packages/front-core/tsconfig.json.
+  resolve: {
+    alias: {
+      src: path.resolve(__dirname, "../front-core/src"),
+    },
+  },
   test: {
     globals: true,
     environment: "node",

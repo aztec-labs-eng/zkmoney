@@ -82,25 +82,38 @@ fn main() {
     let bn254_path = output_dir.join("bn254.local");
     save_srs(&bn254_srs, bn254_path.to_str().unwrap());
 
-    // Grumpkin SRS (for inner proofs)
+    // Grumpkin SRS (for inner proofs / ECCVM IPA)
     // Size: 2^16 + 1 = 65,537 points (~4 MB)
+    // Both point sets ship: each bb generation hardcodes its ECCVM VK as MSMs over one set —
+    // v5-line bb (5.0.0-nightly.20260701+) needs v2, the frozen v4 fork needs v1. Proving over
+    // the wrong set fails the IPA G_0 check. cached_net_crs.ts picks the file per generation.
     let grumpkin_num_points = 65537;
-    println!("\n📥 Downloading Grumpkin SRS...");
+    println!("\n📥 Downloading Grumpkin SRS (v2, current bb)...");
     let grumpkin_srs = Srs {
         num_points: grumpkin_num_points,
-        g1_data: download_g1_data("https://crs.aztec.network/grumpkin_g1.dat", grumpkin_num_points),
+        g1_data: download_g1_data("https://crs.aztec.network/grumpkin_g1_v2.dat", grumpkin_num_points),
         g2_data: vec![], // Grumpkin doesn't use G2
     };
-    
+
     let grumpkin_path = output_dir.join("grumpkin.local");
     save_srs(&grumpkin_srs, grumpkin_path.to_str().unwrap());
+
+    println!("\n📥 Downloading Grumpkin SRS (v1, frozen v4 generation)...");
+    let grumpkin_v1_srs = Srs {
+        num_points: grumpkin_num_points,
+        g1_data: download_g1_data("https://crs.aztec.network/grumpkin_g1.dat", grumpkin_num_points),
+        g2_data: vec![],
+    };
+
+    let grumpkin_v1_path = output_dir.join("grumpkin-v1.local");
+    save_srs(&grumpkin_v1_srs, grumpkin_v1_path.to_str().unwrap());
 
     println!("\n✅ All CRS files downloaded successfully!");
     println!("\n📂 Files saved to: {}", output_dir.display());
     println!("\n📝 Next steps:");
     println!("   1. In Xcode, right-click on the wallet-mobile project");
     println!("   2. Select 'Add Files to wallet-mobile'");
-    println!("   3. Choose bn254.local and grumpkin.local from the ios/ folder");
+    println!("   3. Choose bn254.local, grumpkin.local and grumpkin-v1.local from the ios/ folder");
     println!("   4. IMPORTANT: Uncheck 'Copy items if needed' (use reference)");
     println!("   5. IMPORTANT: Check 'Add to targets: wallet-mobile'");
     println!("\n🎉 The app will now bundle CRS locally (no network download needed)!");

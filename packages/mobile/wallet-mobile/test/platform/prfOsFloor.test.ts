@@ -3,6 +3,7 @@ import { Platform } from "react-native"
 import {
   MIN_IOS_MAJOR_FOR_PRF,
   MIN_IOS_MAJOR_FOR_SECURITY_KEY_PRF,
+  MIN_IOS_MINOR_FOR_PRF,
   MIN_IOS_MINOR_FOR_SECURITY_KEY_PRF,
   assertPlatformPrfSupported,
   assertSecurityKeyPrfSupported,
@@ -14,7 +15,7 @@ import {
 
 // prfOsFloor reads Platform.OS / Platform.Version at call time from the shared
 // react-native shim. Mutate them per-case and restore the shim's defaults after
-// each test so other files keep seeing a supported (iOS 18) device.
+// each test so other files keep seeing a supported (iOS 18.4) device.
 const ORIGINAL_OS = Platform.OS
 const ORIGINAL_VERSION = (Platform as { Version?: unknown }).Version
 
@@ -27,9 +28,10 @@ afterEach(() => {
   setPlatform(ORIGINAL_OS, ORIGINAL_VERSION)
 })
 
-describe("MIN_IOS_MAJOR_FOR_PRF", () => {
-  it("is 18 — the platform-PRF floor", () => {
+describe("MIN_IOS_*_FOR_PRF", () => {
+  it("is 18.4 — the platform-PRF floor", () => {
     expect(MIN_IOS_MAJOR_FOR_PRF).toBe(18)
+    expect(MIN_IOS_MINOR_FOR_PRF).toBe(4)
   })
 })
 
@@ -71,14 +73,18 @@ describe("iosMajorVersion", () => {
 })
 
 describe("isPlatformPrfSupported", () => {
-  it("is true for iOS >= 18", () => {
-    setPlatform("ios", "18.0")
+  it("is true for iOS >= 18.4", () => {
+    setPlatform("ios", "18.4")
     expect(isPlatformPrfSupported()).toBe(true)
     setPlatform("ios", "26.4")
     expect(isPlatformPrfSupported()).toBe(true)
   })
 
-  it("is false for iOS < 18 (incl. the app's 15.1 minimum)", () => {
+  it("is false below 18.4 (incl. the divergent 18.0–18.3 range)", () => {
+    setPlatform("ios", "18.3")
+    expect(isPlatformPrfSupported()).toBe(false)
+    setPlatform("ios", "18.0")
+    expect(isPlatformPrfSupported()).toBe(false)
     setPlatform("ios", "17.5")
     expect(isPlatformPrfSupported()).toBe(false)
     setPlatform("ios", "15.1")
@@ -94,14 +100,17 @@ describe("isPlatformPrfSupported", () => {
 })
 
 describe("assertPlatformPrfSupported", () => {
-  it("throws on iOS < 18, naming both the floor and the actual version", () => {
+  it("throws below 18.4, naming both the floor and the actual version", () => {
+    setPlatform("ios", "18.3")
+    expect(() => assertPlatformPrfSupported()).toThrow(/18\.4/)
+    expect(() => assertPlatformPrfSupported()).toThrow(/18\.3/)
     setPlatform("ios", "17.5")
-    expect(() => assertPlatformPrfSupported()).toThrow(/iOS 18/)
-    expect(() => assertPlatformPrfSupported()).toThrow(/iOS 17/)
+    expect(() => assertPlatformPrfSupported()).toThrow(/18\.4/)
+    expect(() => assertPlatformPrfSupported()).toThrow(/17\.5/)
   })
 
-  it("does not throw on iOS >= 18", () => {
-    setPlatform("ios", "18.0")
+  it("does not throw on iOS >= 18.4", () => {
+    setPlatform("ios", "18.4")
     expect(() => assertPlatformPrfSupported()).not.toThrow()
     setPlatform("ios", "26.4")
     expect(() => assertPlatformPrfSupported()).not.toThrow()

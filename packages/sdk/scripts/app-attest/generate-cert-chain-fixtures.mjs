@@ -165,6 +165,10 @@ function getP256PublicKey(privateKey) {
 // Dynamically import @zkpassport/poseidon2 (ESM)
 const { poseidon2Hash } = await import("@zkpassport/poseidon2")
 
+// DomainSeparator.SINGLE_PUBLIC_KEY_HASH — tpk_m_hash = Poseidon2([sep, x, y]), matching
+// @aztec/stdlib hashPublicKey and the circuit's extract_public_values.
+const TPK_M_HASH_DOM_SEP = 3452068255n
+
 /**
  * Pack bytes into 31-byte little-endian field elements, matching Noir's poseidon2_hash_packed.
  * Each chunk: field_val = sum(byte[i*31+j] * 256^j for j=0..30)
@@ -524,13 +528,13 @@ async function generateTaggingPublicKey() {
   const accountsData = await getInitialTestAccountsData()
   const deployerSecret = accountsData[0].secret
   const keys = await deriveKeys(deployerSecret)
-  const tpkM = keys.publicKeys.masterTaggingPublicKey
+  const tpkM = keys.masterTaggingPublicKey
 
   const pkXField = BigInt(tpkM.x.toString())
   const pkYField = BigInt(tpkM.y.toString())
   const pkXBytes = fieldToBytesBE(pkXField)
   const pkYBytes = fieldToBytesBE(pkYField)
-  const tpkMHash = poseidon2Hash([pkXField, pkYField])
+  const tpkMHash = poseidon2Hash([TPK_M_HASH_DOM_SEP, pkXField, pkYField])
 
   return {
     pkX: "0x" + Buffer.from(pkXBytes).toString("hex"),

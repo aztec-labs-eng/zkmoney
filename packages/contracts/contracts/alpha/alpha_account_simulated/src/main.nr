@@ -42,6 +42,12 @@ use aztec::macros::aztec;
 //     - returns `IS_VALID_SELECTOR` (production also returns this constant
 //       after the read).
 //
+//   authorize_intents:
+//     - `assert_is_initialized_private(...)` - KEPT
+//     - signature validation (`validate_normal`) - DROPPED (no gas-emitting
+//       side effects beyond a single read request, same as entrypoint).
+//     - `intents_hashes` note write - KEPT (nullifier + note hash + log).
+//
 //   recover_account{,_setup}:
 //     - For setup variant: `mark_as_initialized_from_private_initializer`.
 //       For non-setup: `assert_is_initialized_private`.
@@ -94,7 +100,7 @@ pub contract ObsidionAccountAlphaSimulated {
         authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
         context::PrivateContext,
         macros::{functions::{allow_phase_change, external, view}, storage::storage},
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         protocol::address::AztecAddress,
         state_vars::{Map, SinglePrivateImmutable},
     };
@@ -207,6 +213,24 @@ pub contract ObsidionAccountAlphaSimulated {
         );
     }
 
+
+    // entrypoint_setup_intents_only: signature validation DROPPED; init marker,
+    // `_enable_key` note write, and intents note write KEPT (gas parity).
+    #[external("private")]
+    fn entrypoint_setup_intents_only(
+        intent_hashes: [Field; INTENT_HASHES_LEN],
+        pub_key_x: [u8; 32],
+        pub_key_y: [u8; 32],
+    ) {
+        mark_as_initialized_from_private_initializer(self.context, false);
+        _enable_key(self.storage, pub_key_x, pub_key_y);
+        let intents_hash = compute_intents_hash(intent_hashes);
+        let bool_note = BoolNote { boolean: true };
+        self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
+    }
+
     ////////////////////////////////////////////////////////////////
     ///////////////// Entrypoint Helper methods ////////////////////
     ////////////////////////////////////////////////////////////////
@@ -234,7 +258,7 @@ pub contract ObsidionAccountAlphaSimulated {
             let intents_hash = compute_intents_hash(intent_hashes);
             let bool_note = BoolNote { boolean: true };
             storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
-                MessageDelivery.ONCHAIN_UNCONSTRAINED,
+                MessageDelivery::onchain_unconstrained(),
             );
         }
 
@@ -259,7 +283,7 @@ pub contract ObsidionAccountAlphaSimulated {
         let key_id = compute_key_id(pub_key_x, pub_key_y);
         let bool_note = BoolNote { boolean: true };
         storage.enabled_keys.at(key_id).initialize(bool_note).deliver(
-            MessageDelivery.ONCHAIN_UNCONSTRAINED,
+            MessageDelivery::onchain_unconstrained(),
         );
     }
 
@@ -285,6 +309,15 @@ pub contract ObsidionAccountAlphaSimulated {
         assert_is_initialized_private(self.context);
         let _ = compute_intents_hash_from_inner_hash(self.context, inner_hash);
         IS_VALID_SELECTOR
+    }
+
+    #[external("private")]
+    fn authorize_intents(intent_hashes: [Field; INTENT_HASHES_LEN]) {
+        let intents_hash = compute_intents_hash(intent_hashes);
+        let bool_note = BoolNote { boolean: true };
+        self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
     }
 
     #[external("private")]

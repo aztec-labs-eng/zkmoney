@@ -71,12 +71,14 @@ export class ObsidionAccountContractManager {
     const contractClass = await getContractClassFromArtifact(manager.artifact)
 
     manager.instance = {
-      version: 1,
+      version: 2,
       salt: DEFAULT_ACCOUNT_SALT,
       deployer: AztecAddress.ZERO,
       currentContractClassId: contractClass.id,
       originalContractClassId: contractClass.id,
       initializationHash: Fr.ZERO,
+      // v5 folds immutables into address derivation; accounts carry none.
+      immutablesHash: Fr.ZERO,
       publicKeys: completeAddress.publicKeys,
       address: completeAddress.address,
     }
@@ -143,6 +145,15 @@ export class ObsidionAccountContractManager {
     )
   }
 
+  /**
+   * Raw master tagging public key point. v5 `PublicKeys` carries only the
+   * domain-separated hash, so consumers that need the point (tag attestation,
+   * app-attest enrollment) re-derive it from the account secret here.
+   */
+  public async getMasterTaggingPublicKey() {
+    return (await deriveKeys(this.secretKey)).masterTaggingPublicKey
+  }
+
   private async registerAccount(): Promise<void> {
     const instance = await this.getContractInstance()
     await this.contractService.registerUserAccount(instance, this.secretKey, this.contractName)
@@ -177,7 +188,7 @@ export class ObsidionAccountContractManager {
       return {
         creationTxHash: nullified.creationTxHash,
         ownerAddressPreimage: completeAddress,
-        masterNullifierHidingKey: keys.masterNullifierHidingKey,
+        masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
         masterTaggingSecretKey: keys.masterTaggingSecretKey,
       }
     }

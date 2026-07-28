@@ -8,11 +8,16 @@
  *      packages/contracts/src/artifacts/target/zkJWT/zkJWT.json
  */
 
+import { canonicalGenerationStack } from "@obsidion/front-core"
 import type { PackagedCircuit } from "../../../modules/noir-prover"
 
-// Metro bundles this JSON at build time.
-import circuitManifest from "../../../../../contracts/src/artifacts/target/zkJWT/zkJWT.json"
+// Version-bearing like the App Attest circuit: the bytecode + derived VK must
+// match the seamed bb (BBRNV4 on a v4-canonical device), so bundle both
+// generations' compiled manifests (inert JSON) and select the canonical one.
+import circuitManifestV5 from "../../../../../contracts/src/artifacts/target/zkJWT/zkJWT.json"
+import circuitManifestV4 from "../../../../generations/v4/contracts/src/artifacts/target/zkJWT/zkJWT.json"
 
 export function getZkJwtCircuitManifest(): PackagedCircuit {
-  return circuitManifest as PackagedCircuit
+  const manifest = canonicalGenerationStack() === "v4" ? circuitManifestV4 : circuitManifestV5
+  return manifest as PackagedCircuit
 }

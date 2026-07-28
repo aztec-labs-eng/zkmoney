@@ -42,7 +42,7 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Hex } from "viem"
@@ -57,7 +57,7 @@ import type { TestAttestationFixture } from "./gen_test_attestation.js"
 
 import { AssertedTokenContract } from "@obsidion/contracts"
 import { Network, type NetworkType } from "../../../src/index.js"
-import { sendEmptyTxs } from "../../../src/utils/helper.js"
+import { getBlockBaseMaxFees, waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import type { ObsidionWalletBackend } from "../../../src/obsidion/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
@@ -185,9 +185,15 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     params.wallet,
   )
 
-  // Match L2Claimer's fee shape: use current minimum fees with a small buffer.
-  const minFees = await params.wallet.node.getCurrentMinFees()
-  const gasSettings = GasSettings.fallback({ maxFeesPerGas: minFees })
+  // Price against the block base fee, not just the min-fee floor, or the sequencer drops the
+  // L2 consume tx as underpriced; see getBlockBaseMaxFees. v5 GasSettings.fallback requires
+  // explicit gasLimits — source them from the network's per-tx gas ceiling.
+  const maxFeesPerGas = await getBlockBaseMaxFees(params.wallet.node)
+  const { txsLimits } = await params.wallet.node.getNodeInfo()
+  const gasSettings = GasSettings.fallback({
+    maxFeesPerGas,
+    gasLimits: Gas.from(txsLimits.gas),
+  })
   const sendOptions = {
     from: params.relayerAccount.getAddress(),
     fee: params.feePaymentMethod
@@ -216,7 +222,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
 
 /**
  * Wait until the L1→L2 register_signer message can be consumed on L2.
- * Sandbox mode advances blocks via empty txs; production polls readiness.
+ * Sandbox mode advances blocks via `waitForSandboxL1ToL2Message`; production polls readiness.
  *
  * The `messageHash` is the inbox leaf hash returned by
  * `Inbox.sendL2Message` (and re-emitted in the `TEEAdded` event's
@@ -236,20 +242,23 @@ async function waitForL1ToL2MessageConsumable(args: {
 
   logger.info(`Waiting for L1→L2 message ${messageHash.toString()} to be consumable...`)
 
+  if (network === Network.SANDBOX) {
+    await waitForSandboxL1ToL2Message(wallet as never, adminAccount, messageHash, {
+      timeoutSeconds: args.timeoutSeconds,
+      feePaymentMethod: args.feePaymentMethod,
+    })
+    logger.info("L1→L2 message is consumable")
+    return
+  }
+
   const deadline = Date.now() + args.timeoutSeconds * 1000
   while (Date.now() < deadline) {
-    if (network === Network.SANDBOX) {
-      logger.debug("Sandbox: advancing chain via empty txs")
-      await sendEmptyTxs(wallet, adminAccount, 2, args.feePaymentMethod)
-    }
     const ready = await isL1ToL2MessageReady(wallet.node, messageHash)
     if (ready) {
       logger.info("L1→L2 message is consumable")
       return
     }
-    if (network !== Network.SANDBOX) {
-      await new Promise((r) => setTimeout(r, 10000))
-    }
+    await new Promise((r) => setTimeout(r, 10000))
   }
   throw new Error(
     `registerTeeSigner: timed out waiting for L1→L2 register_signer message ${messageHash.toString()} after ${args.timeoutSeconds}s`,

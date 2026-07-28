@@ -5,6 +5,8 @@ class ClaimPaylinkViewModel: ObservableObject {
     @Published var step: String = "input"
     @Published var parsedAmount: String = ""
     @Published var parsedType: String = ""
+    /// Plaintext claim email from email-flavor links; empty for other flavors.
+    @Published var parsedEmail: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
     /// True while a native passkey/WebAuthn signing modal is up during the claim

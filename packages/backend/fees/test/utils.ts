@@ -2,6 +2,7 @@ import {
   ContractFunctionInteraction,
   SimulateInteractionOptions,
   DeployMethod,
+  SendInteractionOptions,
 } from "@aztec/aztec.js/contracts"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -9,10 +10,15 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { createAztecNodeClient, type AztecNode } from "@aztec/aztec.js/node"
 import type { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { TxHash } from "@aztec/stdlib/tx"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import {
   CONTRACT_SERVICE_VERSION,
   ContractService,
+  DepositContract,
   Network,
   NodeContractServiceStorage,
 } from "@obsidion/sdk"
@@ -60,6 +66,7 @@ export async function setupFeesTestHarness(
         accountData.secret,
         accountData.salt,
         accountData.signingKey,
+        accountData.type,
       )
       const completeAddress = await manager.getCompleteAddress()
       return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
@@ -106,6 +113,32 @@ export async function setupFeesTestHarness(
   return harness
 }
 
+/** v5 `GasSettings.fallback` requires network `gasLimits` (reads `daGas` from it). */
+export async function getSandboxGasSettings(
+  node: AztecNode,
+  maxFeesMultiplier = 1.5,
+): Promise<GasSettings> {
+  const [fees, { txsLimits }] = await Promise.all([node.getCurrentMinFees(), node.getNodeInfo()])
+  return GasSettings.fallback({
+    gasLimits: Gas.from(txsLimits.gas),
+    maxFeesPerGas: fees.mul(maxFeesMultiplier),
+  })
+}
+
+/** Sandbox-sized contract deploy — wonderland_token exceeds the per-tx DA gas cap. */
+export async function deployDepositContract(
+  wallet: ObsidionWalletTest,
+  from: AztecAddress,
+  sendOptions?: SendInteractionOptions,
+): Promise<DepositContract> {
+  const preArtifact = await import(
+    "../../../contracts/src/artifacts/target/deposit/deposit_contract-Deposit.json"
+  )
+  const artifact = loadContractArtifact(preArtifact as unknown as NoirCompiledContract)
+  const result = await DepositContract.deploy(wallet, artifact).send(sendOptions ?? { from })
+  return ((result as { contract?: DepositContract }).contract ?? result) as DepositContract
+}
+
 export async function setupFeesTestHarnessWithBridge(
   options: FeesTestHarnessOptions = {},
 ): Promise<FeesTestHarnessWithBridge> {
@@ -148,12 +181,10 @@ export function getUtcDateInt(): number {
  * This aligns with the contract's `assert_fresh_app_attest_approval`, which reads
  * the anchor block header timestamp (sourced from Anvil/L1).
  */
-export async function getChainDateInt(node: {
-  getBlock(param: "latest"): Promise<{ timestamp: bigint } | undefined>
-}): Promise<number> {
-  const block = await node.getBlock("latest")
-  if (!block) throw new Error("No L2 block found — is the sandbox running?")
-  const ts = Number(block.timestamp)
+export async function getChainDateInt(node: AztecNode): Promise<number> {
+  const header = (await node.getBlockData("latest"))?.header
+  if (!header) throw new Error("No L2 block found — is the sandbox running?")
+  const ts = Number(header.globalVariables.timestamp)
   const d = new Date(ts * 1000)
   return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
 }

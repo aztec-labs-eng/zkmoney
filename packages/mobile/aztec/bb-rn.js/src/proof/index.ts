@@ -11,6 +11,20 @@ export type ProofData = {
 
 export const PAIRING_POINTS_SIZE = 16;
 
+/** Structured client-IVC proof as returned by the sync decompress API. */
+export type ChonkProofFields = {
+  hidingOinkProof: Uint8Array[];
+  mergeProof: Uint8Array[];
+  eccvmProof: Uint8Array[];
+  ipaProof: Uint8Array[];
+  jointProof: Uint8Array[];
+};
+
+/** Concatenate a structured ChonkProof into flat field elements (order matches upstream bb.js). */
+export function flattenChonkProofFields(proof: ChonkProofFields): Uint8Array[] {
+  return [proof.hidingOinkProof, proof.mergeProof, proof.eccvmProof, proof.ipaProof, proof.jointProof].flat();
+}
+
 // Fields are 32 bytes
 const fieldByteSize = 32;
 

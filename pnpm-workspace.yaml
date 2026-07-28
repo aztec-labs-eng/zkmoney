@@ -12,6 +12,7 @@ packages:
   - packages/cli/xmtp-bot
   - packages/web-bench
   - packages/web-faucet
+  - packages/web-wallet
   - packages/paylink-web
   - packages/auth-web
   - packages/design-system

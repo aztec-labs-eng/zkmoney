@@ -30,7 +30,7 @@ echo ""
 echo "📝 Don't forget to add the .local files to your Xcode project:"
 echo "   - Right-click wallet-mobile in Xcode"
 echo "   - 'Add Files to wallet-mobile'"
-echo "   - Select bn254.local and grumpkin.local"
+echo "   - Select bn254.local, grumpkin.local and grumpkin-v1.local"
 echo "   - Uncheck 'Copy items if needed'"
 echo "   - Check 'Add to targets: wallet-mobile'"
 

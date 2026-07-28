@@ -14,7 +14,7 @@ import type { KVStorage } from "@coinbase/wallet-mobile-sdk/build/WalletMobileSD
 const backing = new Map<string, string>()
 
 export const coinbaseWalletSdkStorage: KVStorage = {
-  set(key: string, value: boolean | string | number | ArrayBuffer): void {
+  set(key: string, value: boolean | string | number | Uint8Array): void {
     backing.set(key, typeof value === "string" ? value : String(value))
   },
   getString(key: string): string | undefined {

@@ -60,6 +60,36 @@ pub struct VerifiedJwtClaims {
     pub iss_hash: Field,
 }
 
+/// Base64url-decode the payload slice of `header_and_payload` inside the circuit.
+///
+/// `base64_decode_offset` must be the index right after the header/payload '.' separator.
+/// The tail past the real payload length is left zero because `decode_var` treats bytes at
+/// index >= len as out-of-bounds and only accepts 0 there; any non-zero byte in the tail makes
+/// the decode unsatisfiable.
+fn decode_payload_json(
+    header_and_payload: BoundedVec<u8, JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN>,
+    base64_decode_offset: u32,
+) -> BoundedVec<u8, JWT_PAYLOAD_JSON_MAX_LEN> {
+    // Bind the offset to the signed '.' separator (ASCII 46) instead of relying on decode_var
+    // to incidentally reject a '.' that slips into the staged buffer.
+    assert(
+        header_and_payload.storage()[base64_decode_offset - 1] == 46,
+        "base64_decode_offset must follow the '.' separator",
+    );
+    // from_parts below asserts payload_len <= JWT_PAYLOAD_MAX_LEN, so an over-long payload is
+    // rejected there.
+    let payload_len = header_and_payload.len() - base64_decode_offset;
+    let mut payload_b64_storage: [u8; JWT_PAYLOAD_MAX_LEN] = [0; JWT_PAYLOAD_MAX_LEN];
+    for i in 0..JWT_PAYLOAD_MAX_LEN {
+        if i < payload_len {
+            payload_b64_storage[i] = header_and_payload.storage()[base64_decode_offset + i];
+        }
+    }
+    let payload_b64: BoundedVec<u8, JWT_PAYLOAD_MAX_LEN> =
+        BoundedVec::from_parts(payload_b64_storage, payload_len);
+    BASE64_URL_DECODER::decode_var(payload_b64)
+}
+
 /// Verify a JWT (Google or Apple) and extract claims.
 ///
 /// Steps:
@@ -87,17 +117,7 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
 
     // 3. Decode the payload portion of header_and_payload inside the circuit.
     //    This binds the decoded JSON to the signed bytes-no separate payload_json witness.
-    let mut payload_b64_storage: [u8; JWT_PAYLOAD_MAX_LEN] = [0; JWT_PAYLOAD_MAX_LEN];
-    for i in 0..JWT_PAYLOAD_MAX_LEN {
-        payload_b64_storage[i] = jwt.header_and_payload.storage()[(i + jwt.base64_decode_offset)
-            % jwt.header_and_payload.len()];
-    }
-    let payload_b64: BoundedVec<u8, JWT_PAYLOAD_MAX_LEN> = BoundedVec::from_parts(
-        payload_b64_storage,
-        jwt.header_and_payload.len() - jwt.base64_decode_offset,
-    );
-    let decoded_payload: BoundedVec<u8, JWT_PAYLOAD_JSON_MAX_LEN> =
-        BASE64_URL_DECODER::decode_var(payload_b64);
+    let decoded_payload = decode_payload_json(jwt.header_and_payload, jwt.base64_decode_offset);
 
     let payload = JwtPayload::new(decoded_payload.storage());
 
@@ -107,7 +127,8 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
     // 5. Check issuer - accept Google or Apple
     let iss_bv: BoundedVec<u8, JWT_ISS_MAX_LEN> = payload.get_claim_string("iss".as_bytes());
     let iss_bytes: [u8; JWT_ISS_MAX_LEN] = iss_bv.storage();
-    assert((iss_bytes == GOOGLE_ISS_BYTES) | (iss_bytes == APPLE_ISS_BYTES), "invalid iss");
+    let is_apple = iss_bytes == APPLE_ISS_BYTES;
+    assert((iss_bytes == GOOGLE_ISS_BYTES) | is_apple, "invalid iss");
 
     // 5b. Derive iss_hash over packed issuer bytes so the on-chain OidcKeyRegistry can scope
     //     trusted keys per issuer.
@@ -116,6 +137,8 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
     // 6. Extract email, sub, aud, iat
     let email_bv: BoundedVec<u8, EMAIL_LEN> = payload.get_claim_string_unique("email".as_bytes());
     assert(email_bv.len() > 0, "email claim is empty");
+    // Provider must have verified the email before we bind it (fail-closed).
+    payload.assert_email_verified(is_apple);
     let sub_bv: BoundedVec<u8, JWT_SUB_MAX_LEN> = payload.get_claim_string_unique("sub".as_bytes());
     assert(sub_bv.len() > 0, "sub claim is empty");
     let aud_bv: BoundedVec<u8, JWT_AUD_MAX_LEN> = payload.get_claim_string("aud".as_bytes());
@@ -141,4 +164,24 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
     assert(nonce_field == expected_nonce, "nonce mismatch");
 
     VerifiedJwtClaims { email_hash, pre_email_hash, aud_hash, iat, jwk_id, iss_hash }
+}
+
+// Regression for the payload-staging tail: an honest `header.payload` shorter than
+// JWT_PAYLOAD_MAX_LEN must round-trip through decode_var. decode_var rejects any non-zero byte
+// past the payload length, so staging has to zero-pad the tail for the decode to be satisfiable.
+#[test]
+fn decode_payload_json_round_trips_short_payload() {
+    // "eyJ" . "eyJhIjoxfQ"  where "eyJhIjoxfQ" is base64url({"a":1}).
+    let hp_bytes = [101, 121, 74, 46, 101, 121, 74, 104, 73, 106, 111, 120, 102, 81];
+    let mut hp: BoundedVec<u8, JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN> = BoundedVec::new();
+    for b in hp_bytes {
+        hp.push(b);
+    }
+    // offset 4 = index right after the '.' at index 3.
+    let decoded = decode_payload_json(hp, 4);
+    let json = decoded.storage();
+    let expected = "{\"a\":1}".as_bytes();
+    for i in 0..expected.len() {
+        assert(json[i] == expected[i], "decoded payload byte mismatch");
+    }
 }

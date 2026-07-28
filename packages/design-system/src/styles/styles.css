@@ -418,6 +418,12 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
+.zkm-quick-action--disabled {
+  cursor: default;
+}
+.zkm-quick-action--disabled .zkm-quick-action__caption {
+  color: #565656;
+}
 
 .zkm-amount-chips {
   display: flex;
@@ -1042,4 +1048,135 @@
 }
 .zkm-method-tile--disabled .zkm-method-tile__label {
   color: #565656;
+}
+
+/* ============================================================
+   Form fields (TextField)
+   ============================================================ */
+
+.zkm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.zkm-field__label {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.zkm-field__box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  transition: box-shadow 0.15s ease;
+}
+.zkm-field__box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--purple-400);
+}
+.zkm-field--error .zkm-field__box,
+.zkm-field--error .zkm-field__box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent-pink);
+}
+.zkm-field__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 15px;
+}
+.zkm-field__input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.6;
+}
+.zkm-field__input:disabled {
+  color: var(--text-secondary);
+}
+.zkm-field__error {
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--accent-pink);
+}
+
+/* ============================================================
+   Gradient hero card (campaign onboarding)
+   ============================================================ */
+
+.zkm-hero-card {
+  border-radius: var(--radius-32);
+  overflow: hidden;
+}
+.zkm-hero-card__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px 24px;
+  text-align: center;
+  background: linear-gradient(135deg, var(--purple-500) 0%, var(--blue-500) 100%);
+}
+.zkm-hero-card__title {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #fff;
+}
+.zkm-hero-card__subtitle {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.82);
+  max-width: 320px;
+}
+.zkm-hero-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 16px;
+  background: rgba(0, 0, 0, 0.55);
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* ============================================================
+   Numbered / icon step row (How it works)
+   ============================================================ */
+
+.zkm-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.zkm-step-row__bullet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  color: var(--purple-400);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+}
+.zkm-step-row__text {
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  padding-top: 6px;
 }

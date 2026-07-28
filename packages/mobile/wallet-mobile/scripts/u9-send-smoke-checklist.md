@@ -1,4 +1,4 @@
-# U9 — live send-smoke runbook (R2a)
+# Live send-smoke runbook
 
 Prove the wallet boots against oxide's live v4 Sepolia (`dev.json`), holds a spendable L2
 balance, and completes a private send via the Sponsor FPC on the live rollup — while
@@ -84,7 +84,7 @@ It mints `shared.token`, deposits into the live `OxidePortal`, waits for L1→L2
 
 - **Fee method on device:** without `EXPO_PUBLIC_USE_SPONSOR_FPC=true`, the send falls back to the
   App-Attest / ZK-sponsor path (enrollment + daily quota). The simplest smoke sets the flag.
-- **Class-ID parity check at boot:** not implemented (a U2 deferral). Verify parity out-of-band
+- **Class-ID parity check at boot:** not implemented. Verify parity out-of-band
   (`pnpm build-contracts -c oxide_token_contract` vs the pin) before trusting a `methods.X is not a
   function` failure.
 - The U9 panel + `u9:fund` are smoke-only tooling gated by `EXPO_PUBLIC_U9_SMOKE`; never ship the

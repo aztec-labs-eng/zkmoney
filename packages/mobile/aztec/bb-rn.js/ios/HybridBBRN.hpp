@@ -3,7 +3,7 @@
 #include "HybridBBRNSpec.hpp"
 
 extern "C" {
-#include "../native/Rust/include/bbrn.h"
+#include "../native/Rust-v5/include/bbrn.h"
 }
 
 namespace margelo::nitro::bbrn {
@@ -258,6 +258,12 @@ public:
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>>
   circuitProve(const std::shared_ptr<ArrayBuffer>& bytecode,
                const std::shared_ptr<ArrayBuffer>& witness) override;
+
+  std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>>
+  circuitProveFlavored(const std::shared_ptr<ArrayBuffer>& bytecode,
+                       const std::shared_ptr<ArrayBuffer>& witness,
+                       const std::string& oracleHashType,
+                       bool disableZk) override;
 
   std::shared_ptr<Promise<bool>>
   circuitVerify(const std::shared_ptr<ArrayBuffer>& vk,

@@ -220,7 +220,7 @@ describe("buildSipaSweepCall", () => {
 
 describe("fetchSipaNoteSecrets", () => {
   it("pages through get_sipa_notes and coerces every message_secret to Fr", async () => {
-    const recipient = AztecAddress.fromBigInt(0xbee0n)
+    const recipient = AztecAddress.fromBigIntUnsafe(0xbee0n)
     const page = (secrets: (Fr | bigint)[]) => ({
       result: {
         len: BigInt(secrets.length),

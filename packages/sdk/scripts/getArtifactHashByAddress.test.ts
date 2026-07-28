@@ -12,7 +12,7 @@ const node = createAztecNodeClient(TESTNET_NODE_URL)
 
 export async function getArtifactHashByAddress() {
   const instance = await node.getContract(
-    AztecAddress.fromString("0x179ffabc2686693f6852eb8b0ef7a5c201759af8521e7696a8705a212b411e9c"),
+    AztecAddress.fromStringUnsafe("0x179ffabc2686693f6852eb8b0ef7a5c201759af8521e7696a8705a212b411e9c"),
   )
   if (!instance) {
     throw new Error("Contract not found")

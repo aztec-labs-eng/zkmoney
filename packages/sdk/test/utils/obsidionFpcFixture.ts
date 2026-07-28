@@ -9,7 +9,6 @@ import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -28,10 +27,17 @@ import { readFileSync } from "fs"
 import { resolve, join } from "path"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ObsidionFPCContract } from "@obsidion/contracts"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import { getChainTimestamp } from "./email.js"
+import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
+import {
+  CERT_CHAIN_VKEY_FIELD_COUNT,
+  SPONSOR_ZK_ENTRYPOINT_SIGNATURE,
+  toOnChainCertChainProof,
+} from "../../src/feePaymentMethod/app_attest_vkey.js"
 
 // ── Constants (internal) ──
 
@@ -40,13 +46,7 @@ const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const MAX_FEE = 1000000000000000000000n // 1e21
 
-// Matches the current ObsidionFPC.fee_entrypoint_sponsor_zk signature; used as the
-// Poseidon2 domain separator over (date, tx_index, tpk_m_hash) for the Schnorr
-// approval. Resolved dynamically so a contract signature change shows up as a test
-// failure here rather than as a silent mismatch.
-const SPONSOR_ZK_SIGNATURE =
-  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
-
+// Resolved dynamically so a contract signature change shows up as a test failure here.
 // Paths to bb output from `node scripts/generate-cert-chain-proof.mjs full --prove`
 const PROOF_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/proof")
 const VK_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/vk")
@@ -62,7 +62,7 @@ const GRUMPKIN_SEED = Buffer.from([
 function loadVkey(): Fr[] {
   const vkBuf = readFileSync(join(VK_DIR, "vk"))
   const fields: Fr[] = []
-  for (let i = 0; i < 115; i++) {
+  for (let i = 0; i < CERT_CHAIN_VKEY_FIELD_COUNT; i++) {
     fields.push(Fr.fromBuffer(Buffer.from(vkBuf.subarray(i * 32, (i + 1) * 32))))
   }
   return fields
@@ -70,7 +70,8 @@ function loadVkey(): Fr[] {
 
 function loadProof(): Fr[] {
   const proofJson = JSON.parse(readFileSync(join(PROOF_DIR, "proof.json"), "utf-8"))
-  return (proofJson.proof as string[]).map((hex: string) => Fr.fromHexString(hex))
+  const raw = (proofJson.proof as string[]).map((hex: string) => Fr.fromHexString(hex))
+  return toOnChainCertChainProof(raw)
 }
 
 async function getObsidionFPCArtifact() {
@@ -106,12 +107,9 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
  * tests must derive `date` from the chain, not the wall clock, to avoid flakes at
  * UTC midnight or against simulated time.
  */
-export async function getChainDateInt(
-  node: { getBlock(param: "latest"): Promise<{ timestamp: bigint } | undefined> },
-): Promise<number> {
-  const block = await node.getBlock("latest")
-  if (!block) throw new Error("No L2 block found — is the sandbox running?")
-  const d = new Date(Number(block.timestamp) * 1000)
+export async function getChainDateInt(node: AztecNode): Promise<number> {
+  const ts = await getChainTimestamp(node)
+  const d = new Date(ts * 1000)
   return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
 }
 
@@ -195,10 +193,8 @@ export async function setupObsidionFPC(
 
   // 5. Register contract on PXE
   const fpcInstance = await node.getContract(fpcAddress)
-  await wallet.pxe.registerContract({
-    instance: fpcInstance!,
-    artifact: fpcArtifact,
-  })
+  await wallet.pxe.registerContractClass(fpcArtifact)
+  await wallet.pxe.registerContract(fpcInstance!)
   await wallet.pxe.registerContractClass(fpcArtifact)
 
   // 6. Fund ObsidionFPC with fee juice via L1 bridge
@@ -219,9 +215,9 @@ export async function setupObsidionFPC(
 
   const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
 
-  await sendEmptyTxs(wallet, deployerAccount, 2)
-
-  await waitForL1ToL2MessageReady(node, Fr.fromHexString(bridgeResult.messageHash), {
+  // Sandbox mines only on txs, so a fixed empty-tx count races the inbox lag —
+  // this helper keeps nudging blocks until the message is ready.
+  await waitForSandboxL1ToL2Message(wallet, deployerAccount, Fr.fromHexString(bridgeResult.messageHash), {
     timeoutSeconds: 120,
   })
 
@@ -263,10 +259,8 @@ export async function registerObsidionFPCOnPXE(
   wallet: ObsidionWalletTest,
   fixture: ObsidionFPCFixture,
 ): Promise<void> {
-  await wallet.pxe.registerContract({
-    instance: fixture.fpcInstance,
-    artifact: fixture.fpcArtifact,
-  })
+  await wallet.pxe.registerContractClass(fixture.fpcArtifact)
+  await wallet.pxe.registerContract(fixture.fpcInstance)
   await wallet.pxe.registerContractClass(fixture.fpcArtifact)
 }
 
@@ -275,8 +269,7 @@ export async function registerObsidionFPCOnPXE(
  */
 export async function computeTpkMHash(secretKey: Fr): Promise<Fr> {
   const keys = await deriveKeys(secretKey)
-  const tpkM = keys.publicKeys.masterTaggingPublicKey
-  return poseidon2HashFoundation([tpkM.x, tpkM.y])
+  return keys.publicKeys.tpkMHash
 }
 
 /**
@@ -294,14 +287,15 @@ export async function buildZkPaymentMethod(
   date: number,
   txIndex: number,
 ): Promise<ZKAppAttestFeePaymentMethod> {
-  const sponsorZkSelector = (await FunctionSelector.fromSignature(SPONSOR_ZK_SIGNATURE)).value
+  const sponsorZkSelector = (await FunctionSelector.fromSignature(SPONSOR_ZK_ENTRYPOINT_SIGNATURE))
+    .value
   const approvalHash = await poseidon2HashWithSeparator(
     [BigInt(date), BigInt(txIndex), fixture.tpkMHash],
     sponsorZkSelector,
   )
 
   const signature = await fixture.schnorrInstance.constructSignature(
-    approvalHash.toBuffer(),
+    approvalHash,
     fixture.grumpkinPrivKey,
   )
   const sigBytes = Array.from(signature.toBuffer())

@@ -1,0 +1,41 @@
+/**
+ * useMigrationFlow — STAGED, UNVERIFIED (needs a simulator/device build).
+ *
+ * Context surface for the resumable v4→v5 migration, mirroring `useRefundFlow`.
+ * The state-machine logic (`advanceMigration`) and its safety invariants
+ * (resume-across-kill, submit-attempt-before-terminal-reconcile, no-portal/recipient) live
+ * in front-core and are unit-tested; this is the React binding.
+ */
+import { createContext, useContext } from "react"
+import type { MigrationPhase } from "@obsidion/front-core"
+
+/**
+ * The migration phase, plus two provider-local sub-states for the post-`done` registry
+ * address-update that rides the same overlay: `updatingAddress` (in-flight, prompting the passkey)
+ * and `addressUpdatePending` (the update failed/was dismissed — the affordance shows Retry).
+ */
+export type MigrationFlowPhase = MigrationPhase | "idle" | "updatingAddress" | "addressUpdatePending"
+
+export interface MigrationFlowValue {
+  /** Current migration phase (`idle` = nothing in flight). */
+  phase: MigrationFlowPhase
+  /** Exited amount for the active/last migration (display), or "". */
+  amount: string
+  /** Failure message when phase === "failed". */
+  error: string
+  /** Start (or, if a persisted record exists, resume) the migration. */
+  startMigration: () => void
+  /** Retry a failed migration from its persisted phase. */
+  retry: () => void
+  /** Dismiss a done/failed prompt (leaves persisted state for reappearance). */
+  dismiss: () => void
+}
+
+export const MigrationFlowContext = createContext<MigrationFlowValue | null>(null)
+
+/** Read the migration-flow state + actions. Throws outside `MigrationFlowProvider`. */
+export function useMigrationFlow(): MigrationFlowValue {
+  const ctx = useContext(MigrationFlowContext)
+  if (!ctx) throw new Error("useMigrationFlow must be used within a MigrationFlowProvider")
+  return ctx
+}

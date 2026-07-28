@@ -54,7 +54,7 @@ describe("circuit fixture", () => {
     )
     const recipientHash = computeStealthRecipientHash(
       sharedSecret,
-      AztecAddress.fromBigInt(fixture.userL2Address),
+      AztecAddress.fromBigIntUnsafe(fixture.userL2Address),
     )
     expect(recipientHash.toBigInt()).toBe(fixture.expectedRecipientHash)
   })

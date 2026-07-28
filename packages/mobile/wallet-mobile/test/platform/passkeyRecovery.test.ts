@@ -114,7 +114,7 @@ describe("PasskeyAPIMobile.recoverWebauthnCredential — assertion count", () =>
   it("security-key recover below iOS 26.4 throws the 26.4 floor BEFORE any assertion", async () => {
     const original = (Platform as { Version?: unknown }).Version
     ;(Platform as { OS: string }).OS = "ios"
-    ;(Platform as { Version?: unknown }).Version = "18.0"
+    ;(Platform as { Version?: unknown }).Version = "18.4"
     try {
       await expect(api.recoverWebauthnCredential("cred-1", undefined, "security-key")).rejects.toThrow(
         /26\.4/,

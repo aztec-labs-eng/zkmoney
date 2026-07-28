@@ -9,6 +9,11 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
+      export type L1Operation = {
+        
+      }
+    
+
 /**
  * Type-safe interface for contract SIPABroadcaster;
  */
@@ -80,11 +85,26 @@ export class SIPABroadcasterContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** broadcast_l1_operation_128k(target: struct, payout_token: struct, l1_calldata_bytes_len: integer, l1_calldata: array) */
+    broadcast_l1_operation_128k: ((target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** broadcast_l1_operation_16k(target: struct, payout_token: struct, l1_calldata_bytes_len: integer, l1_calldata: array) */
+    broadcast_l1_operation_16k: ((target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** broadcast_l1_operation_32k(target: struct, payout_token: struct, l1_calldata_bytes_len: integer, l1_calldata: array) */
+    broadcast_l1_operation_32k: ((target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** broadcast_l1_operation_64k(target: struct, payout_token: struct, l1_calldata_bytes_len: integer, l1_calldata: array) */
+    broadcast_l1_operation_64k: ((target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** broadcast_sipa(recipient: struct, message_secret: field, recovery_address: struct, deposit_pool: struct, deposit_fee_store: struct) */
     broadcast_sipa: ((recipient: AztecAddressLike, message_secret: FieldLike, recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_sipa_notes(recipient: struct, offset: integer) */
     get_sipa_notes: ((recipient: AztecAddressLike, offset: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** l1_operation_event() */
+    l1_operation_event: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -96,5 +116,19 @@ export class SIPABroadcasterContract extends ContractBase {
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
+  
+    public static get events(): { L1Operation: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    return {
+      L1Operation: {
+        abiType: {
+    "kind": "struct",
+    "fields": [],
+    "path": "SIPABroadcaster::L1Operation"
+},
+        eventSelector: EventSelector.fromString("0x103c3e90"),
+        fieldNames: [],
+      }
+    };
+  }
   
 }

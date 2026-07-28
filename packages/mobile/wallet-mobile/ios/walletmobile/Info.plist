@@ -81,6 +81,8 @@
     <string>zk.money uses your camera to scan QR codes for payments and contacts.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Authenticate to securely access your wallet keys</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>zk.money connects to a local Aztec node and backend services on your network for sandbox/development.</string>
     <key>RCTNewArchEnabled</key>
     <true/>
     <key>UIAppFonts</key>

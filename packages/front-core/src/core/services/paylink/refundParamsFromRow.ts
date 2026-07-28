@@ -1,6 +1,7 @@
 import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
-import type { PaylinkTransaction } from "src/types"
+import type { PaylinkTransaction, Transaction } from "src/types"
+import { isRefundInFlight } from "./refundInFlight"
 
 /**
  * Reconstruct the params a creator-side refund needs from the
@@ -43,7 +44,12 @@ export function isPaylinkWithinGracePeriod(row: PaylinkTransaction, nowSec: numb
   return nowSec < (row.fromClaimable ?? -Infinity)
 }
 
-export type PaylinkRefundIneligibleReason = "within-window" | "claimed" | "refunded" | "unavailable"
+export type PaylinkRefundIneligibleReason =
+  | "within-window"
+  | "claimed"
+  | "refunded"
+  | "migrated"
+  | "unavailable"
 
 export type PaylinkRefundEligibility = {
   eligible: boolean
@@ -66,6 +72,7 @@ export function paylinkRefundEligibility(
   if (row.emailPaymentAction !== "Pay To Email") return { eligible: false, reason: "unavailable" }
   if (row.isRefunded) return { eligible: false, reason: "refunded" }
   if (row.isClaimed) return { eligible: false, reason: "claimed" }
+  if (row.isMigrated) return { eligible: false, reason: "migrated" }
   if (
     !row.paylink ||
     !row.taggingSecret ||
@@ -78,4 +85,31 @@ export function paylinkRefundEligibility(
     return { eligible: false, reason: "within-window" }
   }
   return { eligible: true }
+}
+
+/**
+ * Creator PAY rows whose escrow the v4->v5 migration should attempt: refund material intact AND
+ * decodable, no local in-flight/migrated signal, and a create `txHash` (the spend-metadata anchor
+ * and the row key). Local `isClaimed`/`isRefunded` flags are deliberately NOT trusted: a claim or
+ * refund seen only in the pending chain is demoted at cutover (the portal freezes at the proven
+ * checkpoint), so the exit runtime derives spentness from frozen chain state — a truly spent
+ * escrow resolves to an empty unit there. The decode gate keeps a malformed-but-present link from
+ * ever reaching the exit runtime — such rows are skipped with a log, never failed on. The
+ * decoded params are discarded; only raw row strings cross the migration seam.
+ */
+export async function eligibleEscrowRows(rows: Transaction[]): Promise<PaylinkTransaction[]> {
+  const out: PaylinkTransaction[] = []
+  for (const tx of rows) {
+    const row = tx as PaylinkTransaction
+    if (row.emailPaymentAction !== "Pay To Email") continue
+    if (row.isMigrated) continue
+    if (!row.paylink || !row.taggingSecret || !row.txHash) continue
+    if (isRefundInFlight(row.payToEmailSecret ?? "")) continue
+    if ((await refundParamsFromRow(row)) === null) {
+      console.warn(`[MigrationEscrow] row ${row.txHash} skipped: paylink material does not decode`)
+      continue
+    }
+    out.push(row)
+  }
+  return out
 }

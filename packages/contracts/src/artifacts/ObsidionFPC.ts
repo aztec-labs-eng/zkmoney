@@ -87,7 +87,7 @@ config: {
     constructor: ((admin: AztecAddressLike, max_fee: (bigint | number), initial_root_ca_hash: FieldLike, initial_vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** fee_entrypoint_sponsor_zk(cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, root_ca_hash: field, tpk_m_hash: field, signature: array, date: integer, tx_index: integer) */
-    fee_entrypoint_sponsor_zk: ((cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, root_ca_hash: FieldLike, tpk_m_hash: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    fee_entrypoint_sponsor_zk: ((cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, root_ca_hash: FieldLike, tpk_m_hash: FieldLike, signature: FieldLike[], date: (bigint | number), tx_index: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_config() */
     get_config: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

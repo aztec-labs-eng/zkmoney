@@ -1,4 +1,12 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import {
+  createContext,
+  ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react"
 import Constants from "expo-constants"
 import { useAccountContext } from "@obsidion/front-core"
 import { DEMO_SECURITY_LEVEL_DEFAULT, PROFILE_REFERRAL } from "../config"
@@ -9,7 +17,7 @@ import {
   hydrateCurrentWalletIdentity,
 } from "./currentWalletIdentity"
 import { UserProfileStorage } from "./UserProfileStorage"
-import { PasskeyIdentityMapStore } from "../platform/passkey/PasskeyIdentityMapStore"
+import { resolveKeychainTag } from "./keychainTagResolver"
 import {
   CurrentWalletIdentity,
   PersistedUserProfile,
@@ -91,8 +99,7 @@ export function UserProfileProvider({ children, securityLevelOverride }: UserPro
       await hydrateCurrentWalletIdentity({
         l2Address,
         storage,
-        keychainTagResolver: async (addr) =>
-          (await PasskeyIdentityMapStore.get().findByL2Address(addr))?.usertag ?? null,
+        keychainTagResolver: (addr) => resolveKeychainTag(addr, () => cancelled),
       })
     })()
 

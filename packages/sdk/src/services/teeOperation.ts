@@ -116,7 +116,7 @@ export async function loadTeeSigner(
 /**
  * Dedupe `AztecAddress[]` by stringified hex. Object-identity dedupe would
  * miss two `AztecAddress` instances built from the same hex (each call to
- * `AztecAddress.fromString(...)` returns a fresh object), so callers (this
+ * `AztecAddress.fromStringUnsafe(...)` returns a fresh object), so callers (this
  * module and `sendAndWait` in `ServiceBase.ts`) canonicalize via
  * `.toString()` before keying.
  */

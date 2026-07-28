@@ -3,6 +3,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { createLogger, Logger } from "@aztec/foundation/log"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
@@ -13,9 +14,9 @@ import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
+import { waitForSandboxL1ToL2Message, ObsidionWallet } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 /**
@@ -126,8 +127,27 @@ export class FeeJuiceBridgeHandler {
    */
   private async initialize(): Promise<void> {
     if (!this.portalManager) {
-      this.portalManager = await L1FeeJuicePortalManager.new(
-        this.wallet.node,
+      const {
+        l1ContractAddresses: {
+          feeJuiceAddress,
+          feeJuicePortalAddress,
+          feeAssetHandlerAddress,
+        },
+      } = await this.wallet.node.getNodeInfo()
+      if (feeJuiceAddress.isZero() || feeJuicePortalAddress.isZero()) {
+        throw new Error("Portal or token not deployed on L1")
+      }
+      const configuredHandler = process.env.FEE_ASSET_HANDLER
+      const handlerAddress =
+        feeAssetHandlerAddress && !feeAssetHandlerAddress.isZero()
+          ? feeAssetHandlerAddress
+          : configuredHandler
+            ? EthAddress.fromString(configuredHandler)
+            : undefined
+      this.portalManager = new L1FeeJuicePortalManager(
+        feeJuicePortalAddress,
+        feeJuiceAddress,
+        handlerAddress,
         this.l1Client,
         this.logger,
       )
@@ -214,29 +234,29 @@ export class FeeJuiceBridgeHandler {
 
     this.logger.info(`Bridging ${amount} fee juice to ${recipient.toString()}`)
 
-    // NOTE: The Aztec SDK's bridgeTokensPublic `mint` param is broken (commented out in v3.0.0-devnet.20251212),
-    // cuz the code has bugs in minting which blocked us from bridging for testnet.
-    // so we need to manually mint before bridging when mint=true
+    // Mint locally only when the L1 sender is actually short. The aztec.js
+    // bridge helper mints unconditionally when `mint=true`, so after any manual
+    // mint we still deposit with `mint=false`.
+    let l1Balance = await this.getL1Balance()
     if (mint) {
-      const currentBalance = await this.getL1Balance()
-      this.logger.info(`Current L1 balance: ${currentBalance}`)
+      this.logger.info(`Current L1 balance: ${l1Balance}`)
 
-      if (currentBalance < amount) {
+      if (l1Balance < amount) {
         this.logger.info(`Insufficient L1 balance, minting fee juice...`)
         await this.mintOnL1()
+        l1Balance = await this.getL1Balance()
       }
     }
 
     // Bridge tokens from L1 to L2
-    // mint=true only for sandbox (pre-mints on L1 handler before bridging)
+    // Minting, when needed, has already happened above.
     // For testnet, L1 account must already hold fee juice tokens
-    const shouldMint = mint ?? false
+    const shouldMint = false
     this.logger.info(
       `bridgeTokensPublic: recipient=${recipient.toString()}, amount=${amount}, mint=${shouldMint}`,
     )
 
     // Check L1 balance before bridging
-    const l1Balance = await this.getL1Balance()
     this.logger.info(`L1 fee juice balance: ${l1Balance}`)
     if (!shouldMint && l1Balance < amount) {
       this.logger.warn(
@@ -248,29 +268,35 @@ export class FeeJuiceBridgeHandler {
 
     this.logger.info(`Bridged tokens, waiting for L1->L2 message...`)
 
-    // Wait for message to be ready (send empty txs to advance blocks if needed)
-    // This is needed for local testing
-    // do not need this on testnet/mainnet
-    if (mint && account) {
-      console.log("sending empty txs to advance blocks")
-      await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 2)
+    const messageHash = Fr.fromHexString(result.messageHash)
+    // Local tx-driven sequencers (sandbox, migration harness) mine a block only when a tx arrives,
+    // and a message is stamped `inbox lag + 1` checkpoints ahead of the tip. Drive empty blocks via
+    // the node admin RPC (minTxsPerBlock:0) until the message ripens — no account signing, no client
+    // proving; falls back to proven empty txs if the admin API is unreachable.
+    // Callers must pass `account` only for local sequencers. Wall-clock sequencers (testnet/mainnet)
+    // advance on their own — pass undefined so we poll readiness instead of sendEmptyTx.
+    if (account) {
+      await waitForSandboxL1ToL2Message(this.wallet as unknown as ObsidionWallet, account, messageHash, {
+        timeoutSeconds,
+      })
+    } else {
+      await waitForL1ToL2MessageReady(this.wallet.node, messageHash, { timeoutSeconds })
     }
-
-    await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(result.messageHash), {
-      timeoutSeconds,
-    })
 
     // Also wait for the message to be synced by the archiver
     // This is important on testnet where the PXE might not have synced the message yet
     this.logger.info(`Waiting for message ${result.messageHash} to be synced by archiver...`)
+    // v5 replaced isL1ToL2MessageSynced with getL1ToL2MessageCheckpoint,
+    // which resolves to a checkpoint number once the message is synced.
     const isSynced = async () =>
-      await this.wallet.node.isL1ToL2MessageSynced(Fr.fromHexString(result.messageHash))
+      (await this.wallet.node.getL1ToL2MessageCheckpoint(Fr.fromHexString(result.messageHash))) !==
+      undefined
     await retryUntil(isSynced, `L1 to L2 message ${result.messageHash} sync`, timeoutSeconds, 1)
     this.logger.info(`Message ${result.messageHash} synced by archiver`)
 
-    // On testnet, wait for 2 more blocks for the message to become consumable
-    // (there's a 1-2 block lag between when message is synced and when it's available)
-    if (!mint) {
+    // Wall-clock sequencers (testnet/mainnet, no block-advancer) need 2 more blocks for the
+    // message to become consumable. With a block-advancer the loop above already drove it ready.
+    if (!account) {
       const blockAtSync = await this.wallet.node.getBlockNumber()
       const targetBlock = blockAtSync + 2
       this.logger.info(`Waiting for L2 block ${targetBlock} (current: ${blockAtSync})...`)
@@ -318,6 +344,7 @@ export class FeeJuiceBridgeHandler {
     if (feePaymentMethod) {
       const gasSettings = GasSettings.fallback({
         maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
+        gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
       })
       sendOptions.fee = { paymentMethod: feePaymentMethod, gasSettings }
     }
@@ -381,6 +408,7 @@ export class FeeJuiceBridgeHandler {
       gasSettings ||
       GasSettings.fallback({
         maxFeesPerGas: (await this.wallet.node.getCurrentMinFees()).mul(1.5),
+        gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
       })
 
     return {

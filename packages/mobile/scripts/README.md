@@ -18,11 +18,13 @@ cd packages/mobile/scripts
 ### What It Does
 
 1. Downloads BN254 CRS (2^20 = 1,048,576 points, ~67 MB)
-2. Downloads Grumpkin CRS (2^16+1 = 65,537 points, ~4 MB)
+2. Downloads both Grumpkin CRS point sets (2^16+1 = 65,537 points, ~4 MB each): v2 for the current
+   bb, v1 for the frozen v4 generation
 3. Serializes them as bincode `.local` files
 4. Saves to `../wallet-mobile/ios/`:
    - `bn254.local`
-   - `grumpkin.local`
+   - `grumpkin.local` (v2)
+   - `grumpkin-v1.local`
 
 ### After Running
 
@@ -32,7 +34,7 @@ You must add the `.local` files to your Xcode project:
 2. Right-click on the `walletmobile` project (root level)
 3. Select "Add Files to wallet-mobile"
 4. Navigate to `packages/mobile/wallet-mobile/ios/`
-5. Select `bn254.local` and `grumpkin.local`
+5. Select `bn254.local`, `grumpkin.local` and `grumpkin-v1.local`
 6. **IMPORTANT**: Uncheck "Copy items if needed" (use reference only)
 7. **IMPORTANT**: Check "Add to targets: walletmobile"
 8. Click "Add"
@@ -66,7 +68,7 @@ themselves).
 
 ### File Size
 
-Bundling adds ~71 MB to the app size, which is acceptable for the UX improvement of eliminating
+Bundling adds ~75 MB to the app size, which is acceptable for the UX improvement of eliminating
 network dependency and 4.8 seconds of startup time.
 
 ## Other Scripts

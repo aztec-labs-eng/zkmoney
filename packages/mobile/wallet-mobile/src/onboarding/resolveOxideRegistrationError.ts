@@ -1,6 +1,6 @@
 import { OxideManifestValidationError } from "@obsidion/core/oxide"
 
-import { AccountServiceError } from "../platform/accountService/AccountServiceClient"
+import { AccountServiceError } from "@obsidion/front-core"
 import { logger } from "@/utils/logger"
 
 /**
@@ -39,7 +39,10 @@ export function resolveOxideRegistrationError(err: unknown): string {
 
   // fetch rejects with a TypeError on a dropped connection; an
   // AbortController timeout (fetchWithTimeout) rejects with an AbortError.
-  if (err instanceof TypeError || matches(err, /network request failed|failed to fetch|network error/i)) {
+  if (
+    err instanceof TypeError ||
+    matches(err, /network request failed|failed to fetch|network error/i)
+  ) {
     return OFFLINE
   }
   if (isNamed(err, "AbortError") || matches(err, /abort/i)) return TIMED_OUT
@@ -63,7 +66,8 @@ const SERVICE_UNAVAILABLE =
   "Our registration service is temporarily unavailable. Please try again in a moment."
 const AMBIGUOUS =
   "This tag may already be registered. Reopen the app to check — if it isn't yours, try again with a different tag."
-const MANIFEST_UNREACHABLE = "Couldn't reach the registration network. Please try again in a moment."
+const MANIFEST_UNREACHABLE =
+  "Couldn't reach the registration network. Please try again in a moment."
 const NOT_CONFIGURED = "Registration isn't configured on this build."
 const GENERIC = "Couldn't register your tag. Please try again."
 
