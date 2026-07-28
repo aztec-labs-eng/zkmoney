@@ -48,11 +48,14 @@ export function ReorgBootMount({ asyncStorage }: Props): null {
     let cancelled = false
     const unsubs: Array<() => void> = []
 
-    // Structural adapters: front-core is @aztec-free, so branded node types are
-    // converted to plain numbers/strings here. Receipt hash conversion mirrors
-    // TxLifecycleBoot's TxHash.fromString probe.
+    // Structural adapters: front-core takes receipts and headers as plain numbers/strings, so
+    // branded node types are converted here. Chain tips ride the node's own L2Tips and pass
+    // through untouched. Receipt hash conversion mirrors TxLifecycleBoot's TxHash.fromString probe.
     const tipNode = {
-      getBlockNumber: async () => Number(await obsidionWallet.node.getBlockNumber()),
+      getChainTips: () => obsidionWallet.node.getChainTips(),
+      // no interval override anywhere in this mount: the derived slot cadence is the point
+      getSlotDurationSeconds: async () =>
+        (await obsidionWallet.node.getL1Constants()).slotDuration,
       getBlockHeader: async (n: number) => {
         const block = await obsidionWallet.node.getBlock(
           n as Parameters<typeof obsidionWallet.node.getBlock>[0],
