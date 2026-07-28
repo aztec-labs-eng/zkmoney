@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext } from "@obsidion/front-core"
+import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
 import {
   AmountChipRow,
@@ -20,7 +20,9 @@ import { createSipaDepositGateway, type DepositAddress, type DepositStage } from
 import { useL1Wallet } from "./l1Wallet"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
-  resolving: "Getting a fresh deposit address",
+  resolving: "Deriving your deposit address",
+  proving: "Proving it's yours",
+  broadcasting: "Publishing it to the network",
   connecting: "Connecting your wallet",
   minting: "Minting test tokens",
   sending: "Sending from your wallet",
@@ -54,9 +56,15 @@ export function ReceiveScreen() {
   // render — loadWalletIdentity() returns a fresh object each call.
   const handle = loadWalletIdentity()?.handle
   const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const walletRef = useRef(obsidionWallet)
   walletRef.current = obsidionWallet
-  const gateway = useMemo(() => createSipaDepositGateway(() => walletRef.current), [])
+  const contractServiceRef = useRef(contractService)
+  contractServiceRef.current = contractService
+  const gateway = useMemo(
+    () => createSipaDepositGateway(() => walletRef.current, () => contractServiceRef.current ?? undefined),
+    [],
+  )
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
 
   const [deposit, setDeposit] = useState<DepositAddress>()
@@ -64,22 +72,40 @@ export function ReceiveScreen() {
   const [mint, setMint] = useState(isSandbox)
   const [phase, setPhase] = useState<"form" | "depositing" | "sent">("form")
   const [stage, setStage] = useState<DepositStage>()
+  const [publishing, setPublishing] = useState(false)
   const [error, setError] = useState<string>()
   const [copied, setCopied] = useState(false)
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
 
-  const resolveAddress = useCallback(() => {
-    if (!handle) return
-    setError(undefined)
-    gateway
-      .depositAddress(handle)
-      .then(setDeposit)
-      .catch((e) => setError(friendlyError(e)))
-  }, [gateway, handle])
+  // `fresh` derives and broadcasts a new address instead of serving the cached one — a passkey
+  // prompt plus an in-browser proof, so it is only ever user-initiated.
+  const resolveAddress = useCallback(
+    (fresh = false) => {
+      if (!handle) return
+      setError(undefined)
+      gateway
+        .depositAddress(handle, { fresh, onStage: setStage })
+        .then((next) => {
+          setDeposit(next)
+          // The address is usable immediately; publishing is what makes it sweepable, so it gets
+          // its own indicator rather than blocking the address behind a spinner.
+          if (!next.published) return setPublishing(false)
+          setPublishing(true)
+          next.published
+            .catch((e) => setError(friendlyError(e)))
+            .finally(() => setPublishing(false))
+        })
+        .catch((e) => setError(friendlyError(e)))
+        .finally(() => setStage(undefined))
+    },
+    [gateway, handle],
+  )
 
-  useEffect(resolveAddress, [resolveAddress])
+  useEffect(() => {
+    resolveAddress()
+  }, [resolveAddress])
 
   const runDeposit = async () => {
     if (!handle || !validAmount) return
@@ -121,7 +147,9 @@ export function ReceiveScreen() {
         </div>
       )}
 
-      {phase === "depositing" && (
+      {/* Also shown while the address itself is being generated: that runs a passkey unlock, an
+          in-browser proof and a broadcast, so the screen would otherwise sit blank for seconds. */}
+      {(phase === "depositing" || (stage && !deposit)) && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "40px 0" }}>
           <Spinner size={20} />
           <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Working…"}</span>
@@ -220,8 +248,29 @@ export function ReceiveScreen() {
           </div>
 
           <div style={{ borderTop: "1px solid var(--border, rgba(255,255,255,0.08))", paddingTop: 16 }}>
-            <div style={{ color: "var(--text-secondary)", fontSize: 12, marginBottom: 8 }}>
-              Or send manually to this single-use address
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                color: "var(--text-secondary)",
+                fontSize: 12,
+                marginBottom: 8,
+              }}
+            >
+              <span style={{ flex: 1 }}>Or send manually to this address</span>
+              <span
+                role="button"
+                onClick={() => !stage && !publishing && resolveAddress(true)}
+                style={{
+                  fontSize: 12,
+                  color: "var(--accent-green, #6c9)",
+                  cursor: stage || publishing ? "default" : "pointer",
+                  opacity: stage || publishing ? 0.5 : 1,
+                }}
+              >
+                {stage || publishing ? "Generating…" : "New address"}
+              </span>
             </div>
             {deposit ? (
               <GlassRowCard>
@@ -252,7 +301,9 @@ export function ReceiveScreen() {
               </div>
             )}
             <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 8 }}>
-              {deposit ? `Resolved for ${deposit.name}. ` : ""}Single-use — reopen for a fresh one.
+              {publishing
+                ? "Publishing to the network — safe to copy and share now; deposits are swept once it lands."
+                : `${deposit ? `Yours for ${deposit.name}. ` : ""}Reusable — generate a new one to keep senders from sharing an address.`}
             </div>
           </div>
         </>

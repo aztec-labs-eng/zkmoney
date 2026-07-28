@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useAztecContext } from "@obsidion/front-core"
+import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import { createSipaDepositGateway, formatTokenAmount } from "./sipaGateway"
 
@@ -24,9 +24,15 @@ export interface SipaDepositsState {
  */
 export function useSipaDeposits(): SipaDepositsState {
   const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const walletRef = useRef(obsidionWallet)
   walletRef.current = obsidionWallet
-  const gateway = useMemo(() => createSipaDepositGateway(() => walletRef.current), [])
+  const contractServiceRef = useRef(contractService)
+  contractServiceRef.current = contractService
+  const gateway = useMemo(
+    () => createSipaDepositGateway(() => walletRef.current, () => contractServiceRef.current ?? undefined),
+    [],
+  )
 
   const [balanceRaw, setBalanceRaw] = useState(0n)
   const [meta, setMeta] = useState({ symbol: "", decimals: 18 })
