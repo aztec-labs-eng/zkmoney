@@ -1,5 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { EthAddress } from "@aztec/foundation/eth-address"
 import { PublicKeys } from "@aztec/stdlib/keys"
 import {
   ContractArtifact,
@@ -44,6 +45,16 @@ export interface ClaimFpcConfig {
   implementation_address: Fr
   default_uses: number
   max_daily_tx: number
+  /** SIPA self-broadcast (`broadcast_sipa_with_proof`); limb order mirrors the circuit's
+   * K1Point serialization (lo, hi per coordinate). */
+  sipa_broadcaster: AztecAddress
+  sipa_resolver_pub_key_x_lo: Fr
+  sipa_resolver_pub_key_x_hi: Fr
+  sipa_resolver_pub_key_y_lo: Fr
+  sipa_resolver_pub_key_y_hi: Fr
+  sipa_vkey_hash: Fr
+  max_daily_broadcasts: number
+  sipa_broadcast_max_fee: bigint
   entries: ClaimFpcWhitelistEntry[]
 }
 
@@ -200,4 +211,57 @@ export async function buildClaimSponsorPayload(
   opts: CommonOpts & { date: bigint | number; txIndex: number },
 ): Promise<ExecutionPayload> {
   return buildPayload(opts, "sponsor", [BigInt(opts.date), opts.txIndex])
+}
+
+export interface SipaBroadcastPayloadOpts {
+  fpcAddress: AztecAddress
+  fpcArtifact: ContractArtifact
+  user: AztecAddress
+  messageSecret: Fr
+  recoveryAddress: EthAddress
+  depositPool: EthAddress
+  depositFeeStore: EthAddress
+  /** xlo, xhi, ylo, yhi — the circuit's K1Point serialization. */
+  userPubKey: [Fr, Fr, Fr, Fr]
+  day: number
+  broadcastIndex: number
+  proof: Fr[]
+  vkey: Fr[]
+}
+
+/**
+ * Build the `broadcast_sipa_with_proof` ExecutionPayload: a proof-gated SIPA broadcast with no
+ * inner calls, no authwits, no user account involvement. Send with `{ from: NO_FROM }` and
+ * `sendMessagesAs: user` so the minted SIPANote is self-tagged (discoverable without registering
+ * the resolver as a sender).
+ */
+export async function buildSipaBroadcastPayload(
+  opts: SipaBroadcastPayloadOpts,
+): Promise<ExecutionPayload> {
+  const abi = opts.fpcArtifact.functions.find((f) => f.name === "broadcast_sipa_with_proof")
+  if (!abi) throw new Error('ClaimFPC artifact has no "broadcast_sipa_with_proof" function')
+  const selector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
+  const args = encodeArguments(abi, [
+    opts.user,
+    opts.messageSecret,
+    opts.recoveryAddress,
+    opts.depositPool,
+    opts.depositFeeStore,
+    opts.userPubKey,
+    opts.day,
+    opts.broadcastIndex,
+    opts.proof,
+    opts.vkey,
+  ])
+  const entrypointCall = FunctionCall.from({
+    name: abi.name,
+    to: opts.fpcAddress,
+    selector,
+    type: FunctionType.PRIVATE,
+    isStatic: false,
+    hideMsgSender: false,
+    args,
+    returnTypes: abi.returnTypes,
+  })
+  return new ExecutionPayload([entrypointCall], [], [], [], opts.fpcAddress)
 }

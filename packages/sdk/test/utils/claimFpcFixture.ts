@@ -172,10 +172,23 @@ export async function makeNameClaimWitness(
   }
 }
 
+/** SIPA self-broadcast config knobs; zeroed (entrypoint unusable) unless a test opts in. */
+export type ClaimFpcSipaConfig = Pick<
+  ClaimFpcConfig,
+  | "sipa_broadcaster"
+  | "sipa_resolver_pub_key_x_lo"
+  | "sipa_resolver_pub_key_x_hi"
+  | "sipa_resolver_pub_key_y_lo"
+  | "sipa_resolver_pub_key_y_hi"
+  | "sipa_vkey_hash"
+  | "max_daily_broadcasts"
+  | "sipa_broadcast_max_fee"
+>
+
 /** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
 export function makeTestClaimFpcConfig(
   entries: ClaimFpcConfig["entries"],
-  opts?: { defaultUses?: number; maxDailyTx?: number },
+  opts?: { defaultUses?: number; maxDailyTx?: number; sipa?: Partial<ClaimFpcSipaConfig> },
 ): ClaimFpcConfig {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
@@ -193,6 +206,15 @@ export function makeTestClaimFpcConfig(
     implementation_address: new Fr(BigInt(IMPLEMENTATION_ADDRESS)),
     default_uses: opts?.defaultUses ?? 3,
     max_daily_tx: opts?.maxDailyTx ?? 10,
+    sipa_broadcaster: AztecAddress.ZERO,
+    sipa_resolver_pub_key_x_lo: Fr.ZERO,
+    sipa_resolver_pub_key_x_hi: Fr.ZERO,
+    sipa_resolver_pub_key_y_lo: Fr.ZERO,
+    sipa_resolver_pub_key_y_hi: Fr.ZERO,
+    sipa_vkey_hash: Fr.ZERO,
+    max_daily_broadcasts: 0,
+    sipa_broadcast_max_fee: 0n,
+    ...opts?.sipa,
     entries,
   })
 }

@@ -36,6 +36,8 @@ export interface SipaResolutionProof {
   vkey: Fr[]
   vkeyHash: Fr
   publicInputs: Fr[]
+  /** Wall-clock legs of local proof generation. */
+  timings: { witnessMs: number; vkMs: number; proveMs: number }
 }
 
 function hex128(value: bigint): string {
@@ -78,7 +80,9 @@ export async function generateSipaResolutionProof(
     execSync(`${NARGO} compile`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
   }
   writeFileSync(join(CIRCUIT_DIR, "Prover.toml"), proverToml(inputs))
+  const witnessStart = Date.now()
   execSync(`${NARGO} execute`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
+  const witnessMs = Date.now() - witnessStart
 
   const acir = JSON.parse(readFileSync(bytecodeFile, "utf-8")) as { bytecode: string }
   const witness = readFileSync(join(CIRCUIT_DIR, "target/sipa_user_resolution.gz"))
@@ -86,15 +90,19 @@ export async function generateSipaResolutionProof(
   const api = await Barretenberg.new({})
   try {
     const backend = new UltraHonkBackend(acir.bytecode, api)
+    const vkStart = Date.now()
     const vkBytes = await backend.getVerificationKey({ verifierTarget: "noir-recursive" })
+    const vkMs = Date.now() - vkStart
     const vkey: Fr[] = []
     for (let i = 0; i < SIPA_RESOLUTION_VKEY_FIELDS; i++) {
       vkey.push(Fr.fromBuffer(Buffer.from(vkBytes.subarray(i * 32, (i + 1) * 32))))
     }
 
+    const proveStart = Date.now()
     const { proof, publicInputs } = await backend.generateProof(witness, {
       verifierTarget: "noir-recursive",
     })
+    const proveMs = Date.now() - proveStart
     if (proof.length !== SIPA_RESOLUTION_PROOF_FIELDS * 32) {
       throw new Error(`unexpected proof size: ${proof.length / 32} fields`)
     }
@@ -108,6 +116,7 @@ export async function generateSipaResolutionProof(
       vkey,
       vkeyHash: await poseidon2Hash(vkey),
       publicInputs: publicInputs.map((p) => Fr.fromHexString(p)),
+      timings: { witnessMs, vkMs, proveMs },
     }
   } finally {
     await api.destroy().catch(() => {})
