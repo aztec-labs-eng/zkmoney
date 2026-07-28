@@ -523,3 +523,75 @@ jobs:
 
       - name: Run front-core tests
         run: cd packages/front-core && pnpm test
+
+  web-wallet:
+    name: Web Wallet
+    needs: [build-contracts]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts/target
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # web-wallet resolves @obsidion/{core,sdk,front-core} from built dist (only
+      # @obsidion/web-ds is aliased to source), so build the front-core chain first
+      # — build:sdk pulls in contracts + the vendored @oxide/* via build-oxide-tee.
+      - name: Build @obsidion deps
+        run: cd packages/front-core && pnpm build:sdk && pnpm build
+
+      - name: Typecheck web-wallet
+        run: cd packages/web-wallet && pnpm typecheck
+
+      - name: Run web-wallet unit tests
+        run: cd packages/web-wallet && pnpm test

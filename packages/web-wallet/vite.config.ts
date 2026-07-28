@@ -1,0 +1,96 @@
+import { createRequire } from "node:module"
+import path from "path"
+import react from "@vitejs/plugin-react"
+import { defineConfig, type Plugin } from "vite"
+import { nodePolyfills } from "vite-plugin-node-polyfills"
+
+const require = createRequire(import.meta.url)
+
+// Cross-origin isolation enables SharedArrayBuffer → bb.js multithreaded
+// proving. Dev + preview send them here; the production host must send them too.
+const crossOriginIsolation = {
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Embedder-Policy": "require-corp",
+}
+
+// account-service listens on 5060 — the SIP port, on every browser's restricted
+// list (net::ERR_UNSAFE_PORT) — so the app reaches it same-origin through this
+// proxy; the mock TEE enclave rides the same pattern (CORS-free same-origin).
+// Production fronts both behind the app origin the same way.
+const backendProxies = {
+  "/svc/account": {
+    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
+  },
+  "/svc/enclave": {
+    target: process.env.ENCLAVE_TARGET ?? "http://localhost:5071",
+    changeOrigin: true,
+    // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
+    rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
+  },
+  // The SIPA CCIP resolver gateway (deposit-address resolution). Its URL is
+  // baked on-chain as localhost:5070; the browser reaches it same-origin here
+  // (the gateway sends no CORS headers). sipaGateway rewrites the host to this.
+  "/svc/resolver": {
+    target: process.env.RESOLVER_TARGET ?? "http://localhost:5070",
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/svc\/resolver/, "") || "/",
+  },
+}
+
+// vite-plugin-node-polyfills#81 (still open at 0.28.0): the plugin rewrites node
+// builtins to bare "vite-plugin-node-polyfills/shims/*" specifiers, which don't
+// resolve from OTHER workspace packages' dist files under pnpm's strict layout —
+// build resolution AND dev's on-demand transforms both hit it.
+const shimResolveFix: Plugin = {
+  name: "node-polyfills-shim-resolve-fix",
+  resolveId(source: string, _importer: string | undefined, options: { scan?: boolean }) {
+    // The dep optimizer must never see the absolute paths (it records them as
+    // un-bundleable entries); its scan passes `options.scan`.
+    if (options?.scan) return undefined
+    if (/^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.test(source)) {
+      // require.resolve follows the "require" condition (CJS); the browser needs the
+      // ESM twin or the injected default-imports fail at runtime.
+      return require.resolve(source).replace(/dist\/index\.cjs$/, "dist/index.js")
+    }
+  },
+}
+
+// Vite 8's Rolldown bundler handles aztec.js's web workers and .wasm assets
+// natively. Polyfill list is measured, not cargo-culted: `buffer` (aztec.js
+// expects the global), `assert`/`util` (sdk paylink + wallet runtime imports).
+// DEV-SERVER CAVEAT: the dep optimizer discovers the WASM worker packages
+// (bb.js, acvm, sqlite3mc) only when a worker first loads — mid-session — and
+// the re-optimization sweeps already-served chunk hashes out from under the
+// lazy PXE client's dynamic imports, killing an in-flight sync/prove. Excluding
+// them instead breaks CJS interop (detect-node). Long wallet flows must run
+// against `pnpm build && pnpm preview` (no optimizer); the e2e scripts do.
+export default defineConfig({
+  // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
+  // builds emit circuit/oracle traces.
+  define: {
+    "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
+  },
+  plugins: [react(), nodePolyfills({ include: ["buffer", "assert", "util"] }), shimResolveFix],
+  server: {
+    headers: crossOriginIsolation,
+    proxy: backendProxies,
+  },
+  preview: { headers: crossOriginIsolation, proxy: backendProxies },
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "src"),
+      // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
+      // and no build-ordering between the packages. Styles are imported in main.tsx.
+      "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
+      // The native KZG addon enters via the vendored oxide packages: @oxide/oxide-lib
+      // types.js and @oxide/oxide-client import SpongeBlob/Poseidon2Sponge from the
+      // @aztec/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the
+      // addon. The classes actually used are pure JS; KZG is never called client-side.
+      // Mobile has the same problem and the same fix (Metro mock, fail-at-call-time).
+      // Proper fix is upstream: oxide imports from `@aztec/blob-lib/types` (pure subpath).
+      "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
+    },
+  },
+})
