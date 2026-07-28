@@ -275,15 +275,13 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v5",
-    // PIN VALUES PENDING CONFIRMATION against a trusted deploy record (ULT-308) — do
-    // NOT trust because the manifest says so. The manifest is applied after structural
-    // validation only, so this in-binary pin (portal/token/l2Token) is what actually
-    // stops a swapped tuple from reaching deposit CREATE2 + the TEE signer on testnet.
-    manifestPin: {
-      portal: "0x4AA1f446c97029bb92691c7B44bB04F006d3972A",
-      token: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
-      l2Token: "0x157376d72ae829351733920d2ee282a5c95083afcef8d1ddc988fb74e5e379b4",
-    },
+    // No in-binary `manifestPin` here (ULT-308): oxide confirmed portal/token/l2Token ROTATE on
+    // every staging deployment, so a hardcoded pin can't tell a legitimate redeploy from an
+    // attacker swap and would reject every legitimate new manifest until an app release. The trust
+    // anchor for this rotating profile is the signature-verify path (`manifestPublicKey` +
+    // OxideEnvRegistryClient's verify hook), pending oxide's manifest-signing pipeline. The pin
+    // mechanism (`assertOxideManifestPin`) stays available for a profile whose addresses do NOT
+    // rotate; it is deliberately not applied to staging.
   },
   // Only testnet has a baked default. Sandbox uses the local-smoke override;
   // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
