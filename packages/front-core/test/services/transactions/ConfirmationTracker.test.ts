@@ -8,7 +8,9 @@ import {
 } from "../../../src/core/services/transactions/ConfirmationTracker"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
+import type { L2Tips } from "@aztec/stdlib/block"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+import { makeTips } from "../../__test-helpers__/chainTips"
 
 vi.mock("@aztec/aztec.js/node", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@aztec/aztec.js/node")>()
@@ -83,19 +85,27 @@ function makeSched() {
   }
 }
 
+type ReorgEvent = { type: "reorg"; divergence: number } | { type: "deep-reorg" }
+
 function makeWatcher() {
-  const listeners: Array<
-    (e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => void
-  > = []
+  const listeners: Array<(e: ReorgEvent) => void> = []
+  const stateListeners: Array<(tips: L2Tips) => void> = []
   return {
     watcher: {
-      subscribe(l: (e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => void) {
+      subscribe(l: (e: ReorgEvent) => void) {
         listeners.push(l)
         return () => {}
       },
+      subscribeChainState(l: (tips: L2Tips) => void) {
+        stateListeners.push(l)
+        return () => {}
+      },
     },
-    emit: (e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => {
+    emit: (e: ReorgEvent) => {
       for (const l of listeners) l(e)
+    },
+    emitTips: (tips: L2Tips) => {
+      for (const l of stateListeners) l(tips)
     },
   }
 }
@@ -561,6 +571,148 @@ describe("ConfirmationTracker", () => {
       hadAlerted: false,
       reorgEpoch: 2,
     })
+  })
+
+  it("covers AE1: a snapshot advances twenty known anchors with no receipt reads", async () => {
+    const { tracker, chain, sched } = setup()
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    for (let i = 0; i < 20; i++) {
+      const hash = "0x" + (i + 1).toString(16).padStart(64, "0")
+      await seedConfirmed(hash, 42 + i, "0xblock" + i)
+      tracker.track(hash, { blockNumber: 42 + i, blockHash: "0xblock" + i })
+    }
+
+    emitTips(makeTips({ proposed: 100, checkpointed: 90, proven: 30, finalized: 20 }))
+    await flush()
+    await sched.tick() // the regular cadence must not undo the saving either
+    await flush()
+
+    expect(chain.calls).toHaveLength(0)
+  })
+
+  it("covers AE2: the proven tip passing an anchor advances the tier with no receipt read", async () => {
+    const { tracker, chain } = setup()
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+
+    emitTips(makeTips({ proposed: 100, checkpointed: 80, proven: 50 }))
+    await flush()
+
+    expect(chain.calls).toHaveLength(0)
+    expect((await rowByHash(TX)).tier).toBe("proven")
+  })
+
+  it("covers AE4: an anchorless entry takes one receipt read, then rides the tips", async () => {
+    const { tracker, chain } = setup()
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed()
+    tracker.track(TX) // no anchor
+    chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xblock42" })
+
+    emitTips(makeTips({ proposed: 100 }))
+    await flush()
+    expect(chain.calls).toHaveLength(1)
+
+    emitTips(makeTips({ proposed: 110, proven: 50 }))
+    await flush()
+    expect(chain.calls).toHaveLength(1)
+    expect((await rowByHash(TX)).tier).toBe("proven")
+  })
+
+  it("covers AE3: after a reorg only anchors at or above the divergence re-read, then tips resume", async () => {
+    const { tracker, chain } = setup()
+    const { watcher, emit, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed(TX, 42, "0xblock42")
+    await seedConfirmed(TX2, 90, "0xblock90")
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+    tracker.track(TX2, { blockNumber: 90, blockHash: "0xblock90" })
+    chain.script(TX2, { status: "proposed", blockNumber: 90, blockHash: "0xblock90b" })
+
+    emitTips(makeTips({ proposed: 100, proven: 20 }))
+    await flush()
+    expect(chain.calls).toHaveLength(0)
+
+    emit({ type: "reorg", divergence: 80 })
+    await flush()
+    expect(chain.calls).toEqual([TX2.toLowerCase()])
+  })
+
+  it("an anchor invalidated by a reorg is not advanced by comparison until a receipt re-verifies it", async () => {
+    const { tracker, chain } = setup()
+    const { watcher, emit, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+    // the post-reorg re-check fails, so the anchor never regains its verified standing
+    chain.script(TX, "throw", { status: "proposed", blockNumber: 42, blockHash: "0xblock42" })
+
+    emit({ type: "reorg", divergence: 40 })
+    await flush()
+    expect(chain.calls).toHaveLength(1)
+
+    emitTips(makeTips({ proposed: 100, proven: 50 }))
+    await flush()
+    // the receipt path, not the comparison: proven would have been the optimistic answer
+    expect(chain.calls).toHaveLength(2)
+    expect((await rowByHash(TX)).tier).toBe("proposed")
+  })
+
+  it("an anchor at or below the proven tip is never re-checked again", async () => {
+    const { tracker, chain, sched, advance } = setup()
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+
+    emitTips(makeTips({ proposed: 100, proven: 50 }))
+    await flush()
+
+    advance(600_000)
+    await sched.tick()
+    await flush()
+    emitTips(makeTips({ proposed: 120, proven: 70 }))
+    await flush()
+    expect(chain.calls).toHaveLength(0)
+  })
+
+  it("the finalized tip passing an anchor emits finalized and untracks, with no receipt read", async () => {
+    const { tracker, chain, outcomes, sched } = setup()
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+
+    emitTips(makeTips({ proposed: 100, proven: 60, finalized: 50 }))
+    await flush()
+    expect(outcomes).toEqual([{ type: "finalized", txHash: TX }])
+    expect(chain.calls).toHaveLength(0)
+
+    await sched.tick()
+    await flush()
+    expect(chain.calls).toHaveLength(0)
+  })
+
+  it("grace expiry still fires while tips flow and a demoted entry sits unre-included", async () => {
+    const { tracker, chain, sched, outcomes, advance } = setup({ graceWindowMs: 90_000 })
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+    chain.script(TX, { status: "pending" })
+
+    await sched.tick()
+    await flush()
+    expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
+
+    advance(120_000)
+    emitTips(makeTips({ proposed: 100, proven: 50 }))
+    await flush()
+    expect(outcomes.at(-1)).toEqual({ type: "grace-expired", txHash: TX, reorgEpoch: 1 })
   })
 
   it("proven tier slows the re-check cadence", async () => {
