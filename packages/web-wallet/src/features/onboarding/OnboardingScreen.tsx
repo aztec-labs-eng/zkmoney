@@ -1,6 +1,11 @@
 import { useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useAccountContext, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import {
+  useAccountContext,
+  useAztecContext,
+  useContractServiceContext,
+  type XSessionCredential,
+} from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { loadConfig } from "../../config/env"
@@ -49,6 +54,9 @@ export function OnboardingScreen() {
   // material + the account-service claim between them.
   const keysRef = useRef<OnboardingKeys | undefined>(undefined)
   const claimRef = useRef<Awaited<ReturnType<typeof claimTag>> | undefined>(undefined)
+  // The X session credential gates every account-service call in this burst. Deliberately a ref and
+  // never persisted: it dies with the tab, so the wallet carries no live link to a social account.
+  const credentialRef = useRef<XSessionCredential | undefined>(undefined)
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -64,7 +72,8 @@ export function OnboardingScreen() {
 
   const signIn = (chosenHandle: string) =>
     run(async () => {
-      const session = signInWithX(chosenHandle)
+      const session = await signInWithX(chosenHandle, config)
+      credentialRef.current = session.credential
       setHandle(session.handle)
       const status = await getClaimStatus(session.handle, config)
       if (status === "none") setStep("no-reservation")
@@ -79,7 +88,7 @@ export function OnboardingScreen() {
       const keys = await collectOnboardingKeys(account)
       keysRef.current = keys
       addressRef.current = account.getAddress().toString()
-      claimRef.current = await claimTag(handle, keys, config)
+      claimRef.current = await claimTag(handle, keys, config, credentialRef.current)
       setStep("email")
     })
 
@@ -90,7 +99,7 @@ export function OnboardingScreen() {
       setObsidionAccount(keys.account)
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
-      claimRef.current = await claimTag(handle, keys, config)
+      claimRef.current = await claimTag(handle, keys, config, credentialRef.current)
       setStep("email")
     })
 

@@ -37,7 +37,18 @@ Every network-dependent value resolves in `src/config/env.ts`, so switching targ
 | `VITE_ADDRESS_REGISTRY_URL` | `<registry>/addresses/latest.json` | the pointer ContractService resolves |
 | `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | per-network profile | overrides the resolved oxide profile |
 | `VITE_ACCOUNT_SERVICE_URL` | `/svc/account` | vite proxy; 5060 is a browser-restricted port |
-| `VITE_ACCOUNT_SERVICE_TEST_MODE` | `true` | set `false` only where the browser can satisfy the attestation gate |
+| `VITE_ACCOUNT_SERVICE_TEST_MODE` | `true` | `false` switches onboarding to real X sign-in (below); `true` keeps the synthetic keyId a test-mode service accepts |
+
+### X sign-in
+
+With `VITE_ACCOUNT_SERVICE_TEST_MODE=false`, onboarding gates account-service on an X session instead
+of the App Attest a browser cannot produce. It needs an account-service that mints them — set
+`ENABLED_SERVICES=…,xauth`, `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS=app-attest,x-session` and the
+`OXIDE_ACCOUNT_X_{CLIENT_ID,CLIENT_SECRET,REDIRECT_URI}` trio there. The redirect URI must be this
+app's `/auth/x/callback`, registered byte-identically on the X app, or the code exchange is refused.
+
+Sign-in happens once, in a popup, and the session is dropped when onboarding finishes — nothing is
+persisted, so the wallet never carries a live link to a social account. Allow popups on the origin.
 | `VITE_ENCLAVE_URL` | `/svc/enclave` | empty dials the manifest's `enclaveUrl` directly |
 | `VITE_PROVER_ENABLED` | `true` | `false` only where the sequencer accepts unproven txs |
 

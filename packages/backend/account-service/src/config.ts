@@ -13,7 +13,14 @@ import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { Address, Hex } from "viem"
 
-export type SubService = "domain" | "paymaster" | "bundler"
+export type SubService = "domain" | "paymaster" | "bundler" | "xauth"
+
+/**
+ * Which credentials the gate accepts. iOS carries App Attest; a browser cannot, so a web-serving
+ * tier adds "x-session". Both may run at once — the gate picks per request on the material present,
+ * and each resolves its own subject, so enabling one never weakens the other.
+ */
+export type AcceptedCredential = "app-attest" | "x-session"
 
 /** Per-op Tier-A ceilings on the client-controlled packed gas fields (plan §4.3). */
 export interface GasCaps {
@@ -31,6 +38,16 @@ export interface GasCaps {
  * Auto-topup defaults OFF — a leaked signer + auto-topup would amplify the loss to
  * `float + dailyTopUpCap`, so the default deployment is alarm-only.
  */
+export interface XAuthConfig {
+  clientId: string
+  clientSecret: string
+  /** Must match the callback registered on the X app exactly, or the code exchange is refused. */
+  redirectUri: string
+  /** Session lifetime: long enough for one onboarding burst plus a retry, not for persistence. */
+  sessionTtlSeconds: number
+  handshakeTtlSeconds: number
+}
+
 export interface FundingConfig {
   enabled: boolean
   pollIntervalMs: number
@@ -102,14 +119,39 @@ export interface AccountServiceConfig {
   gasCaps: GasCaps
   /** Conservative per-op max paymaster cost, basis of the U7 funding thresholds. */
   perOpMaxCostWei: bigint
-  /** Per-device global signup quota (§4.2 Sybil backstop). */
+  /** Per-subject global signup quota (§4.2 Sybil backstop) — a device, or an X account. */
   signupQuotaPerDevice: number
+  /** Credentials the gate accepts. Defaults to App Attest only. */
+  acceptedCredentials: AcceptedCredential[]
+  /** X sign-in config; required when "xauth" is enabled or "x-session" is accepted. */
+  xAuth?: XAuthConfig
   /** Operator funding monitor (§4.4) — alarm-only by default. */
   funding: FundingConfig
 }
 
+function requireEnv(name: string): string {
+  const v = process.env[name]
+  if (!v) throw new Error(`${name} is required`)
+  return v
+}
+
+function parseAcceptedCredentials(raw: string | undefined): AcceptedCredential[] {
+  const valid: AcceptedCredential[] = ["app-attest", "x-session"]
+  // Defaults to App Attest alone: a tier has to opt in to the browser credential, so adding this
+  // never loosens an existing deployment.
+  const list = (raw ?? "app-attest")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean) as AcceptedCredential[]
+  for (const c of list) {
+    if (!valid.includes(c)) throw new Error(`OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS: unknown credential "${c}"`)
+  }
+  if (list.length === 0) throw new Error("OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS must name at least one credential")
+  return list
+}
+
 function parseEnabledServices(raw: string | undefined): SubService[] {
-  const valid: SubService[] = ["domain", "paymaster", "bundler"]
+  const valid: SubService[] = ["domain", "paymaster", "bundler", "xauth"]
   const list = (raw ?? "domain")
     .split(",")
     .map((s) => s.trim())
@@ -191,9 +233,31 @@ function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
 
 export function loadConfig(): AccountServiceConfig {
   const enabledServices = parseEnabledServices(process.env.ENABLED_SERVICES)
+  const acceptedCredentials = parseAcceptedCredentials(process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS)
   const IS_TEST_MODE = process.env.IS_TEST_MODE === "true"
   const chainId = BigInt(process.env.OXIDE_ACCOUNT_CHAIN_ID ?? "31337")
   assertTestModeAllowed(chainId, IS_TEST_MODE)
+
+  // X sign-in. Fail closed both ways: minting sessions nobody accepts is dead weight, and accepting
+  // a credential we cannot mint locks browsers out with a 401 that looks like a client bug.
+  const wantsXAuth = enabledServices.includes("xauth")
+  const acceptsXSession = acceptedCredentials.includes("x-session")
+  let xAuth: XAuthConfig | undefined
+  if (wantsXAuth || acceptsXSession) {
+    if (wantsXAuth !== acceptsXSession) {
+      throw new Error(
+        'ENABLED_SERVICES "xauth" and OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS "x-session" must be set together — ' +
+          "the first mints the session, the second is what accepts it",
+      )
+    }
+    xAuth = {
+      clientId: requireEnv("OXIDE_ACCOUNT_X_CLIENT_ID"),
+      clientSecret: requireEnv("OXIDE_ACCOUNT_X_CLIENT_SECRET"),
+      redirectUri: requireEnv("OXIDE_ACCOUNT_X_REDIRECT_URI"),
+      sessionTtlSeconds: parseInt(process.env.OXIDE_ACCOUNT_X_SESSION_TTL_SECONDS ?? "900", 10),
+      handshakeTtlSeconds: parseInt(process.env.OXIDE_ACCOUNT_X_HANDSHAKE_TTL_SECONDS ?? "600", 10),
+    }
+  }
 
   const domainOwnerPrivateKey = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY as Hex | undefined
   const domainOwnerKmsKeyArn = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN
@@ -269,6 +333,8 @@ export function loadConfig(): AccountServiceConfig {
     gasCaps,
     perOpMaxCostWei: BigInt(process.env.OXIDE_ACCOUNT_PER_OP_MAX_COST_WEI ?? "430000000000000000"),
     signupQuotaPerDevice: parseInt(process.env.OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE ?? "3", 10),
+    acceptedCredentials,
+    xAuth,
     funding: {
       enabled: process.env.OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED === "true",
       pollIntervalMs: parseInt(process.env.OXIDE_ACCOUNT_FUNDING_POLL_INTERVAL_MS ?? "60000", 10),
