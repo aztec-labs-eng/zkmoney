@@ -1,5 +1,5 @@
 // Post-install fixups for the frozen v4 install (run from package.json's
-// `postinstall` on every npm install / npm ci). Four things, all idempotent:
+// `postinstall` on every npm install / npm ci). Three things, all idempotent:
 //
 //   1. Re-apply the syncContractNotes PXE patch (the exit's escrow-note read
 //      needs it). The patch is the repo's canonical pnpm-format git diff
@@ -19,10 +19,7 @@
 //      branch — always BarretenbergSync — so it's handled by the foundation-v4
 //      native crypto graft in metroResolvers/generationV4Resolver.js, not here.)
 //
-//   3. Align frozen_notes_refund noir_input public params with the cut's circuit
-//      ABI (chain_id / rollup_version / l1_portal — not the underscore forms).
-//
-//   4. Await mobile async abiEncode/abiDecode inside @aztec/noir-noir_js. Upstream
+//   3. Await mobile async abiEncode/abiDecode inside @aztec/noir-noir_js. Upstream
 //      Noir.execute assumes sync WASM ABI helpers; noirc_abi_rn is async JSI, so
 //      without await the Promise is passed to executeProgram and throws
 //      TypeError: undefined is not a function (initialWitness.entries).
@@ -85,34 +82,7 @@ if (!existsSync(foundation)) {
   )
 }
 
-// ---- 3. frozen_notes_refund noir_input public-param names --------------------
-// The cut's circuit ABI uses chain_id / rollup_version / l1_portal (beta.21), but
-// the companion dest/noir_input.js emitted underscore names (_chain_id, …) from a
-// newer oxide mapper. abi_encode then fails with Missing argument: chain_id.
-// Other refund circuits in the same cut already use the non-underscore names.
-const noirInput = join(
-  root,
-  "oxide/yarn-project/refund-proof/dest/frozen_notes_refund/noir_input.js",
-)
-if (!existsSync(noirInput)) {
-  console.log("[v4-postinstall] frozen_notes_refund noir_input absent — skipping ABI rename")
-} else {
-  const src = readFileSync(noirInput, "utf8")
-  if (!src.includes("_chain_id:")) {
-    console.log("[v4-postinstall] frozen_notes_refund noir_input already ABI-aligned — skipping")
-  } else {
-    writeFileSync(
-      noirInput,
-      src
-        .replace(/_chain_id:/g, "chain_id:")
-        .replace(/_rollup_version:/g, "rollup_version:")
-        .replace(/_l1_portal:/g, "l1_portal:"),
-    )
-    console.log("[v4-postinstall] renamed frozen_notes_refund noir_input public params to match circuit ABI")
-  }
-}
-
-// ---- 4. noir_js await async noirc_abi_rn helpers -----------------------------
+// ---- 3. noir_js await async noirc_abi_rn helpers -----------------------------
 function replaceOnce(src, old, neu) {
   if (src.includes(neu)) return { src, changed: false, already: true }
   if (!src.includes(old)) return { src, changed: false, already: false }
