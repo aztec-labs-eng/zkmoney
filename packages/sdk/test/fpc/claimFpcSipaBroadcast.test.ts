@@ -207,6 +207,38 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     TIMEOUT,
   )
 
+  it(
+    "profiles: resolution proof timing + broadcast tx gate counts",
+    async () => {
+      // Simulation-only (skipProofGeneration): consumes no nullifiers, safe alongside the
+      // real broadcast in this suite.
+      const payload = await broadcastPayload({ broadcastIndex: 2 })
+      const profile = await sandbox.wallet.profileTx(payload, {
+        from: NO_FROM,
+        sendMessagesAs: user.getAddress(),
+        additionalScopes: [fpc.fpcAddress, user.getAddress(), broadcaster.address],
+        profileMode: "gates",
+        skipProofGeneration: true,
+      })
+
+      const steps = profile.executionSteps.map((s) => ({
+        fn: s.functionName,
+        gates: s.gateCount ?? 0,
+      }))
+      const total = steps.reduce((acc, s) => acc + s.gates, 0)
+      console.log(
+        `[sipa-profile] resolution proof: witness ${proofBundle.timings.witnessMs}ms, ` +
+          `vk ${proofBundle.timings.vkMs}ms, prove ${proofBundle.timings.proveMs}ms`,
+      )
+      console.table(steps)
+      console.log(`[sipa-profile] total gates: ${total}`)
+
+      expect(steps.length).toBeGreaterThan(0)
+      expect(total).toBeGreaterThan(0)
+    },
+    TIMEOUT,
+  )
+
   // No tampered-proof negative here: proof validity is enforced at PROVING time, and the
   // sandbox runs proverless — a tampered secret sometimes mines. Cover with a realProofs run.
 
