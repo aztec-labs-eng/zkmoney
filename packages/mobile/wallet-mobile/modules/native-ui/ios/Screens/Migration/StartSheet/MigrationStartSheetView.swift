@@ -32,13 +32,15 @@ struct MigrationStartSheetView: View {
                     onDismiss: onDismiss
                 )
                 .appSheetPresentation(
-                    detentHeight: 420,
+                    detentHeight: 430,
                     interactiveDismissDisabled: viewModel.step == "signing"
                 )
             }
     }
 }
 
+/// Figma-style centered modal: hero icon, centered title/body, gradient CTA,
+/// small text link, X close top-right (hidden while signing).
 struct MigrationStartSheetContentView: View {
     let step: String
     var onStart: () -> Void = {}
@@ -47,46 +49,60 @@ struct MigrationStartSheetContentView: View {
     var onDismiss: () -> Void = {}
 
     var body: some View {
+        ZStack(alignment: .topTrailing) {
+            stepBody
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.horizontal, 24)
+                .padding(.top, 36)
+                .padding(.bottom, 24)
+
+            if step != "signing" {
+                closeButton
+            }
+        }
+        .colorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var stepBody: some View {
         switch step {
         case "explainer":
-            shell(
+            layout(
                 title: "First, secure your new address",
                 body: "Before your funds move, you'll sign once with your passkey to bind your address to the new network — so everything you move is delivered to you.",
                 identifier: "migration-start-explainer"
-            ) {
+            ) { badge } actions: {
                 ctaStack(primary: ("Continue", onContinue), secondary: ("Not now", onDismiss))
             }
         case "signing":
-            ConfirmationSheetShell(
+            layout(
                 title: "Secure your new address",
-                onClose: nil,
-                accessibilityIdentifier: "migration-start-signing"
+                body: "Confirm with your passkey…",
+                identifier: "migration-start-signing"
             ) {
-                VStack(spacing: 16) {
-                    ProgressView().tint(.white).scaleEffect(1.4)
-                    Text("Confirm with your passkey…")
-                        .font(.appBody)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 32)
-            } primaryAction: {
+                ProgressView().tint(.white).scaleEffect(1.6).frame(height: 96)
+            } actions: {
                 EmptyView()
             }
         case "retry":
-            shell(
+            layout(
                 title: "Finish securing your address",
                 body: "The signature didn't complete. Your funds haven't moved.",
                 identifier: "migration-start-retry"
             ) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundColor(AppTheme.accentPink)
+                    .frame(height: 96)
+            } actions: {
                 ctaStack(primary: ("Try again", onContinue), secondary: ("Not now", onDismiss))
             }
         default: // pitch
-            shell(
+            layout(
                 title: "Upgrade to a faster zk.money",
                 body: "The upgrade is quick and your funds stay under your control the whole way. It takes about a minute — just keep the app open while it runs.",
                 identifier: "migration-start-pitch"
-            ) {
+            ) { badge } actions: {
                 VStack(spacing: 12) {
                     PrimaryGradientButton(title: "Upgrade now", action: onStart)
                     textButton("Learn more", action: onLearnMore)
@@ -95,25 +111,37 @@ struct MigrationStartSheetContentView: View {
         }
     }
 
-    private func shell<Actions: View>(
+    private var badge: some View {
+        Image("migration-badge", bundle: NativeUIBundle.bundle)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 96, height: 96)
+    }
+
+    private func layout<Hero: View, Actions: View>(
         title: String,
         body: String,
         identifier: String,
-        @ViewBuilder actions: @escaping () -> Actions
+        @ViewBuilder hero: () -> Hero,
+        @ViewBuilder actions: () -> Actions
     ) -> some View {
-        ConfirmationSheetShell(
-            title: title,
-            onClose: onDismiss,
-            accessibilityIdentifier: identifier
-        ) {
+        VStack(spacing: 0) {
+            hero()
+            Text(title)
+                .font(.appTitleMedium)
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+                .padding(.top, 16)
             Text(body)
                 .font(.appBody)
                 .foregroundColor(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-        } primaryAction: {
+                .padding(.top, 12)
+            Spacer(minLength: 16)
             actions()
         }
+        .accessibilityIdentifier(identifier)
     }
 
     private func ctaStack(
@@ -129,10 +157,24 @@ struct MigrationStartSheetContentView: View {
     private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.appBodyMedium)
+                .font(.appCaptionMedium)
                 .foregroundColor(.white.opacity(0.7))
-                .padding(.vertical, 8)
+                .underline()
+                .padding(.vertical, 6)
         }
+    }
+
+    private var closeButton: some View {
+        Button(action: onDismiss) {
+            Image(systemName: "xmark")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white.opacity(0.85))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.white.opacity(0.12)))
+        }
+        .padding(.top, 20)
+        .padding(.trailing, 20)
+        .accessibilityLabel("Close")
     }
 }
 
@@ -144,7 +186,7 @@ private func startSheetPreview(_ step: String) -> some View {
         VStack {
             Spacer()
             MigrationStartSheetContentView(step: step)
-                .frame(height: 420)
+                .frame(height: 430)
                 .background(AppTheme.sheetSurface)
                 .clipShape(TopRoundedRectangle(radius: 24))
         }

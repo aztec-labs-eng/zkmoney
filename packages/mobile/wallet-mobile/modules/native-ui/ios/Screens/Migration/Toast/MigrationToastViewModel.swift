@@ -14,7 +14,7 @@ class MigrationToastViewModel: ObservableObject {
     var defaultLabel: String {
         switch state {
         case "signing": return "Confirm in Passwords…"
-        case "confirm": return "Confirm to finish"
+        case "confirm": return "Confirm it's you, to finish"
         case "finishing": return "Finishing up — safe to leave"
         default: return "Upgrading your account…"
         }

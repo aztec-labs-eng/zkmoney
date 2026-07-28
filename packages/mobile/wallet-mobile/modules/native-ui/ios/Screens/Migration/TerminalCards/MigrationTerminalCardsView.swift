@@ -15,16 +15,17 @@ struct MigrationTerminalCardsView: View {
                 switch viewModel.phase {
                 case "done":
                     card(
-                        title: "Upgrade successful",
-                        icon: "checkmark.circle.fill",
+                        icon: ("checkmark", AppTheme.accentGreen),
+                        title: "Upgrade successful!",
                         body: doneBody,
-                        primary: ("Done", onDismiss)
+                        secondary: ("Done", onDismiss)
                     )
                 case "failed":
                     card(
+                        icon: ("xmark", AppTheme.accentPink),
                         title: "Something interrupted your upgrade",
                         body: viewModel.errorMessage.isEmpty
-                            ? "Your funds are safe. You can pick up where it left off."
+                            ? "Your account and funds are safe. We'll pick up where you left off."
                             : viewModel.errorMessage,
                         primary: ("Resume upgrade", onRetry),
                         secondary: ("Not now", onDismiss)
@@ -49,35 +50,48 @@ struct MigrationTerminalCardsView: View {
         return text
     }
 
+    // Figma layout: hero glyph on top, centered title/body, gradient CTA, small text link.
     private func card(
+        icon: (String, Color),
         title: String,
-        icon: String? = nil,
         body: String,
-        primary: (String, () -> Void),
+        primary: (String, () -> Void)? = nil,
         secondary: (String, () -> Void)? = nil
     ) -> some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 8) {
-                if let icon = icon {
-                    Image(systemName: icon).foregroundColor(.green).font(.title3)
-                }
-                Text(title).font(.title3.bold()).foregroundColor(.white)
+        VStack(spacing: 0) {
+            Image(systemName: icon.0)
+                .font(.system(size: 30, weight: .bold))
+                .foregroundColor(icon.1)
+            Text(title)
+                .font(.appTitleSmall)
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+                .padding(.top, 20)
+            Text(body)
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+            if let primary = primary {
+                PrimaryGradientButton(title: primary.0, action: primary.1)
+                    .padding(.top, 24)
             }
-            .multilineTextAlignment(.center)
-            Text(body).font(.body).foregroundColor(.white.opacity(0.8)).multilineTextAlignment(.center)
-            Button(action: primary.1) {
-                Text(primary.0).fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 14)
-            }
-            .background(Color.blue).foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 12))
             if let secondary = secondary {
-                Button(action: secondary.1) { Text(secondary.0).foregroundColor(.white.opacity(0.7)) }
+                Button(action: secondary.1) {
+                    Text(secondary.0)
+                        .font(.appCaptionMedium)
+                        .foregroundColor(.white.opacity(0.7))
+                        .padding(.vertical, 8)
+                }
+                .padding(.top, primary == nil ? 16 : 8)
             }
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 24).fill(Color(white: 0.12)))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .background(RoundedRectangle(cornerRadius: 28).fill(AppTheme.sheetSurface))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
