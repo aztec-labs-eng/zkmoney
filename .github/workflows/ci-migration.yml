@@ -2,14 +2,22 @@ name: CI — Migration E2E
 
 # The full v4→v5 exit-and-reclaim e2e (packages/sdk/test/migration/run-migration-tests.sh):
 # dual-rollup harness, v4 snapshot realm, seed → cutover → exit legs → broadcast → v5 reclaim.
-# Hours-long, so it is NOT a general PR gate: nightly + manual dispatch, plus PRs that touch
-# this workflow itself (so changes to it must prove they still run). The v4 snapshot cut
-# (~60-90 min) is cached keyed on the alpha SHA; warm runs skip straight to the harness.
+# Hours-long, so it is NOT a general PR gate: the nightly runs against the `next` release
+# train (cron fires from the default branch; the checkout below targets next), plus manual
+# dispatch and PRs that touch this workflow itself (so changes to it must prove they still
+# run). The v4 snapshot cut (~60-90 min) is cached keyed on the pinned v4 SHA; warm runs
+# skip straight to the harness.
 
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Ref to run against (empty = the workflow's own branch)"
+        required: false
+        default: ""
+        type: string
   schedule:
-    - cron: "30 2 * * *" # fires from the default branch only
+    - cron: "30 2 * * *" # fires from the default branch; checks out `next` below
   pull_request:
     paths:
       - ".github/workflows/ci-migration.yml"
@@ -44,6 +52,11 @@ jobs:
           df -h /
 
       - uses: actions/checkout@v4
+        with:
+          # Nightly tests the release train: the code under test is `next` even though the
+          # cron (and this workflow file) run from the default branch. Dispatch can point
+          # anywhere via the ref input; PR runs keep the default merge-ref checkout.
+          ref: ${{ github.event_name == 'schedule' && 'next' || inputs.ref }}
 
       - name: Init oxide submodule
         env:
