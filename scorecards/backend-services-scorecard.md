@@ -79,6 +79,7 @@ See [user-journeys.md](user-journeys.md).
       2026-07-28), but the prod path for it is still commented out, so the decided topology has no
       pipeline yet. A contract deploy publishes `address-registry` outside this pipeline, and no
       prod contracts workflow exists to do that.
+      tracked: [ULT-508](https://linear.app/aztec-labs/issue/ULT-508)
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
@@ -99,12 +100,14 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** `ADMIN_SECRET_KEY` (held by the cron, intentionally separated from the HTTP
       task so a web compromise does not reach it) and `FPC_PASSWORD` are in the shared `/common/`
       parameter bundle, with no rotation. The address registry holds no secrets.
+      tracked: [ULT-514](https://linear.app/aztec-labs/issue/ULT-514)
 2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** the `production` required reviewers for rolls, plus 4 prod-account admins; the
       address-registry bucket is writable by whoever runs a contract deploy
    2. **Status:** RED
    3. **Justification:** Access is broad and unaudited for the Tier-0 piece. Nothing gates a write
       to the document that every client trusts.
+      tracked: [ULT-512](https://linear.app/aztec-labs/issue/ULT-512)
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** never
    2. **Status:** RED
@@ -120,15 +123,18 @@ See [user-journeys.md](user-journeys.md).
    2. **Status:** RED
    3. **Justification:** No alert exists for a stopped key-publishing cron, an empty `PasswordFPC`
       (which pays for the cron's transactions), or a stale address-registry document.
+      tracked: [ULT-517](https://linear.app/aztec-labs/issue/ULT-517)
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** no alerts
+   3. **Justification:** no alerts.
+      tracked: [ULT-517](https://linear.app/aztec-labs/issue/ULT-517)
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** There are [CloudWatch](glossary.md#cloudwatch) logs per task, but no
       tracing. Users would find a stale registry document or a dead cron before we do.
+      tracked: [ULT-517](https://linear.app/aztec-labs/issue/ULT-517)
 
 ## Scalability
 
@@ -139,6 +145,7 @@ expected peak.
    1. **Value:** never
    2. **Status:** RED
    3. **Justification:** No load test exists for the registry read path against the expected peak.
+      tracked: [ULT-522](https://linear.app/aztec-labs/issue/ULT-522)
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
@@ -173,7 +180,7 @@ expected peak.
    2. **Status:** RED
    3. **Justification:** The registry document can be regenerated from the deploy output, and its
       bucket is versioned. The `email-registry` database is single-AZ with 7-day backups. No restore
-      has been run.
+      has been run. tracked: [ULT-524](https://linear.app/aztec-labs/issue/ULT-524)
    4. **Objectives**
       - **Recovery time objective**: minutes: restore an object version or re-publish; roll a task
       - **Recovery point objective**: all recoverable: the registry can be regenerated, and the

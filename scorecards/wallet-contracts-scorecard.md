@@ -93,13 +93,14 @@ See [user-journeys.md](user-journeys.md).
    2. **Status:** RED
    3. **Justification:** `deploy-contracts-{dev,staging}.yml` are dispatch-only. No prod contracts
       workflow exists; a mainnet contract deployment is a script run by hand.
+      tracked: [ULT-508](https://linear.app/aztec-labs/issue/ULT-508)
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
    3. **Justification:** Contracts are immutable. A bad deploy needs a new version key in the
       address registry, plus a migration of state onto that new version, not a rollback. The
       `artifactHash` check refuses an artifact whose hash differs from the recorded value. That is
-      prevention, not recovery.
+      prevention, not recovery. tracked: [ULT-525](https://linear.app/aztec-labs/issue/ULT-525)
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** occasional
    2. **Status:** YELLOW
@@ -114,7 +115,7 @@ See [user-journeys.md](user-journeys.md).
    2. **Status:** YELLOW
    3. **Justification:** `ADMIN_SECRET_KEY` and `FPC_PASSWORD` are in the tier's shared `/common/`
       SSM bundle, with no rotation. The admin key both deploys the contracts and pays for the
-      deploys.
+      deploys. tracked: [ULT-514](https://linear.app/aztec-labs/issue/ULT-514)
 2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** unknown — whoever holds the admin key
    2. **Status:** RED
@@ -130,6 +131,7 @@ See [user-journeys.md](user-journeys.md).
       has started on the issue backlog. Note: `docs/reviews` is a tracked symlink to
       `../../docs/reviews`, outside the repo and broken on this checkout. Any review record it
       points at is not verifiable here; resolve the link or move the reports into the repo.
+      tracked: [ULT-513](https://linear.app/aztec-labs/issue/ULT-513)
 
 ## Observability
 
@@ -139,11 +141,12 @@ See [user-journeys.md](user-journeys.md).
    2. **Status:** RED
    3. **Justification:** Nothing monitors the fee-payment contracts' balances or sponsorship rate,
       how close the App-Attest daily cap is to saturation, or paylink escrows near their refund
-      window.
+      window. tracked: [ULT-518](https://linear.app/aztec-labs/issue/ULT-518)
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** no alerts
+   3. **Justification:** no alerts.
+      tracked: [ULT-518](https://linear.app/aztec-labs/issue/ULT-518)
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** partial
    2. **Status:** YELLOW
@@ -161,6 +164,7 @@ expected peak.
    3. **Justification:** Nobody has measured client-side proving cost for the App-Attest verifier or
       the paylink circuits against the expected peak. Nobody has tested what happens when a
       fee-payment contract's reserve runs out.
+      tracked: [ULT-521](https://linear.app/aztec-labs/issue/ULT-521)
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
@@ -168,11 +172,12 @@ expected peak.
       `ClaimFPC` (paylink claims) and `PasswordFPC` (the [JWK](glossary.md#jwk-and-jwks) cron). Each
       reserve is the throughput limit for its journey, and nothing monitors either. General
       sponsored fees are out: the fees service that issued `ObsidionFPC`'s App-Attest approvals is
-      removed.
+      removed. tracked: [ULT-518](https://linear.app/aztec-labs/issue/ULT-518)
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** hours
    2. **Status:** YELLOW
    3. **Justification:** Adding funds to a fee-payment contract is a manual operator transaction.
+      tracked: [ULT-521](https://linear.app/aztec-labs/issue/ULT-521)
 
 ## Resilience
 
@@ -196,6 +201,7 @@ expected peak.
    3. **Justification:** All state is on-chain, so no state can be lost. But no drill exists for the
       redeploy-and-repoint path that a stuck or compromised contract would need. Also, the paylink
       artifacts contain a baked token address that a cutover recompile must change.
+      tracked: [ULT-525](https://linear.app/aztec-labs/issue/ULT-525)
    4. **Objectives**
       - **Recovery time objective**: hours (deploy a new version key, repoint the registry,
         recompile the paylink family if its baked inputs moved)

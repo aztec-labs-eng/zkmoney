@@ -100,6 +100,7 @@ See [user-journeys.md](user-journeys.md).
       `IF NOT EXISTS` to make that safe. It also treats any error whose message contains "already
       exists" or "does not exist" as "already applied", so a migration that fails for an unrelated
       reason can still report success. Rolling the service back across a schema change is untested.
+      tracked: [ULT-515](https://linear.app/aztec-labs/issue/ULT-515)
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** staging: occasional; prod: no data
    2. **Status:** YELLOW
@@ -120,6 +121,7 @@ See [user-journeys.md](user-journeys.md).
       The agreed target: zk.money generates the key itself, imports it into its own AWS KMS so it
       also holds an offline backup, and gives oxide only the derived address.
       `iac/envs/prod/secrets.tf` implements that target, but it is not deployed yet.
+      tracked: [ULT-510](https://linear.app/aztec-labs/issue/ULT-510)
 2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** `production` required reviewers for deploys; the KMS key policy is account-root
       only with an out-of-band `kms:Sign` grant to the task role; 4 prod-account admins
@@ -137,6 +139,7 @@ See [user-journeys.md](user-journeys.md).
       against one person driving many attested devices, a Sybil attack — is also future work. The
       only bound before the gate is an IP limiter (10 requests per 15 minutes). This is why abuse of
       tag registration is expensive for the operator today.
+      tracked: [ULT-511](https://linear.app/aztec-labs/issue/ULT-511)
 
 ## Observability
 
@@ -147,17 +150,19 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** The funding monitor computes warn/page/critical bands for the paymaster
       EntryPoint deposit and the bundler EOA. But its output is a `console.log` JSON line, and the
       committed staging config leaves the per-op cost that those bands derive from at its inert `0`
-      default.
+      default. tracked: [ULT-516](https://linear.app/aztec-labs/issue/ULT-516)
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No alert sink exists. Nothing pages when onboarding stops.
+      tracked: [ULT-516](https://linear.app/aztec-labs/issue/ULT-516)
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** There are [CloudWatch](glossary.md#cloudwatch) log groups per task, but no
       tracing and no request id that connects the [CloudFront](glossary.md#s3-and-cloudfront) →
       [ALB](glossary.md#alb-application-load-balancer) → task hops.
+      tracked: [ULT-516](https://linear.app/aztec-labs/issue/ULT-516)
 
 ## Scalability
 
@@ -168,19 +173,19 @@ expected peak.
    1. **Value:** never
    2. **Status:** RED
    3. **Justification:** No load test of the onboarding path exists, and the architecture caps the
-      service at one task.
+      service at one task. tracked: [ULT-519](https://linear.app/aztec-labs/issue/ULT-519)
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
    3. **Justification:** The bundler serializes its single L1 EOA nonce in-process. Throughput is
       therefore one `handleOps` inclusion at a time. Nothing measures queue depth or inclusion
-      latency.
+      latency. tracked: [ULT-519](https://linear.app/aztec-labs/issue/ULT-519)
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** cannot — architectural
    2. **Status:** RED
    3. **Justification:** `desired_count = 1` with min==max==1 and autoscaling disabled is required
       for nonce correctness. Horizontal scale needs an externalized nonce, or a bundler-as-a-service
-      (Pimlico was proposed).
+      (Pimlico was proposed). tracked: [ULT-520](https://linear.app/aztec-labs/issue/ULT-520)
 
 ## Resilience
 
@@ -202,6 +207,7 @@ expected peak.
    3. **Justification:** The ledgers are the only record of one-shot sponsorship and of open
       reservation leases. If they are lost, the one-shot can be double-sponsored and reservations
       are blocked. Postgres is single-AZ on staging, with 7-day backups and no restore drill.
+      tracked: [ULT-523](https://linear.app/aztec-labs/issue/ULT-523)
    4. **Objectives**
       - **Recovery time objective**: minutes (roll a new task) once the DB is up
       - **Recovery point objective**: zero sponsorship-ledger loss; a lost one-shot record is money
