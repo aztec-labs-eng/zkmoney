@@ -12,7 +12,7 @@ title: Wallet contracts scorecard
 2. **Owner:** Porco
 3. **Backup owner:** Niall
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -34,6 +34,11 @@ zk.money's own contract set, as distinct from oxide's.
 **On L1:** only the contracts we deploy ourselves on mainnet, where oxide ships none —
 `OxideAccountFactory` and `OxidePaymaster`.
 
+**The TS calling surface** (`@obsidion/sdk`, with the `core` and `contracts` layers under it) — the
+service classes both clients drive these contracts through. Scored here rather than on the client
+cards because it is the contracts' client-side interface; the clients score `@obsidion/front-core`
+as part of their shipped bundles.
+
 **Out of scope:** oxide's portal, token, pool, account, registry, and resolver contracts. This repo
 vendors and pins them, but oxide's cards score them.
 
@@ -43,7 +48,8 @@ Anything a user or developer can interact with, directly or indirectly.
 
 1. **Direct:**
 
-   - Account entrypoints (`entrypoint_with_intent`, auth-key management) called by both clients
+   - Account entrypoints (`entrypoint_with_intent`, auth-key management) called by both clients,
+     through the `@obsidion/sdk` service classes
    - [Paylink](glossary.md#paylink) deposit / claim / refund entrypoints, per flavour
    - FPC fee entrypoints (`fee_entrypoint_private`, `fee_entrypoint_sponsor_zk`, `sponsor_call_zk`)
      and the App-Attest approval path
@@ -118,7 +124,8 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** no audit recorded
    2. **Status:** RED
    3. **Justification:** No zk.money-scoped external audit exists in the repo for the account,
-      paylink, or FPC circuits — the highest-value soundness surface in the product.
+      paylink, or FPC circuits — the highest-value soundness surface in the product — nor for the
+      `@obsidion/sdk` layer that drives them.
       [Codex PR review](glossary.md#codex-pr-review) is advisory and opt-in. An external reviewer
       has started on the issue backlog. Note: `docs/reviews` is a tracked symlink to
       `../../docs/reviews`, outside the repo and broken on this checkout. Any review record it
@@ -157,8 +164,11 @@ expected peak.
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
-   3. **Justification:** At mainnet launch, `obsidionFPC` is the only runtime fee payer. Its reserve
-      is the throughput limit for the whole product, and nothing monitors it.
+   3. **Justification:** At mainnet launch (decision 2026-07-28) the runtime fee payers are
+      `ClaimFPC` (paylink claims) and `PasswordFPC` (the [JWK](glossary.md#jwk-and-jwks) cron). Each
+      reserve is the throughput limit for its journey, and nothing monitors either. General
+      sponsored fees are out of the launch: the fees service that issues `ObsidionFPC`'s App-Attest
+      approvals does not ship to prod.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** hours
    2. **Status:** YELLOW
@@ -175,10 +185,11 @@ expected peak.
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
    1. **Value:** fee payment stops, so sends and onboarding stop
    2. **Status:** RED
-   3. **Justification:** The mainnet launch intentionally ships without `sponsorFPC`. The
-      user-visible consequence: `recoverSigningKey` is disabled at launch, because its recovery
-      transaction pays through `sponsorFPC`'s private fee entrypoint. The initial mainnet product
-      has no signing-key recovery.
+   3. **Justification:** The mainnet launch intentionally ships without `sponsorFPC` — its
+      sponsorship is unconditional, so anyone can drain it, and on mainnet its reserve is real
+      money. The user-visible consequence: `recoverSigningKey` is disabled at launch, because its
+      recovery transaction pays through `sponsorFPC`'s private fee entrypoint. The initial mainnet
+      product has no signing-key recovery.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
@@ -192,9 +203,9 @@ expected peak.
 3. SPOF count
    1. **Value:** 3
    2. **Status:** RED
-   3. **Justification:** The admin account key; `obsidionFPC` as the only mainnet fee payer; and the
-      paylink class ids, which are baked into the compiled artifacts and only change with a
-      recompile and redeploy of the family.
+   3. **Justification:** The admin account key; the `ClaimFPC` and `PasswordFPC` reserves, each the
+      sole fee payer for its journey at launch; and the paylink class ids, which are baked into the
+      compiled artifacts and only change with a recompile and redeploy of the family.
 
 ## Dependencies
 
@@ -207,8 +218,8 @@ Every component or component group this one depends on. Both external and intern
    clients resolve the wrong contracts
 4. Backend services (email-registry [JWK](glossary.md#jwk-and-jwks) cron) - internal - when it
    stops: `OidcKeyRegistry` becomes stale, and email paylink claims stop with no signal
-5. Backend services (fees) - internal - when it stops: no App-Attest approvals, so `ObsidionFPC`
-   cannot sponsor
+5. Backend services (fees; staging only — does not ship to prod) - internal - when it stops: no
+   App-Attest approvals, so `ObsidionFPC` cannot sponsor
 6. Google / Apple [OIDC](glossary.md#oidc-openid-connect) issuers - external - when they rotate keys
    unexpectedly: email paylink claims fail until the registry catches up
 7. oxide vendored contracts + the `vendor/oxide` pin - internal/external - when the pinned source

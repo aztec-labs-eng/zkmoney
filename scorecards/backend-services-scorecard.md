@@ -12,7 +12,7 @@ title: Backend services scorecard
 2. **Owner:** Porco
 3. **Backup owner:** none
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -29,6 +29,11 @@ The remaining Express services and stores.
 - **The paylink store** — serverless: DynamoDB, two Lambdas, and an API Gateway. Staging only.
 - **`config-service`** (port 8083) — publishes the config registry that will replace the
   address-registry pattern. It is built, but nothing consumes it yet.
+
+**Prod launch topology (decision 2026-07-28):** from this group, only `email-registry` (with its
+cron) and the address-registry publish path ship to prod. `fees` and the paylink store do not ship
+to prod. The cron's transactions pay through `PasswordFPC`, deployed and funded with bridged
+[fee juice](glossary.md#fee-juice) at launch.
 
 **Out of scope:** account-service, which has [its own card](account-service-scorecard.md), and the
 sandbox-only oxide runners (`oxide-relayer`, `resolver-service`, `mock-oxide-tee`). Those runners
@@ -73,12 +78,13 @@ See [user-journeys.md](user-journeys.md).
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); prod: `fees`
-      and `email-registry` deferred and commented out — not deployed at all
+   1. **Value:** staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); prod: nothing
+      from this group is wired — `email-registry` is commented out of the workflow and the prod root
    2. **Status:** RED
-   3. **Justification:** The initial mainnet launch ships account-service only. On launch day there
-      is no fees service and no key-publishing cron. A contract deploy publishes `address-registry`
-      outside this pipeline, and no prod contracts workflow exists to do that.
+   3. **Justification:** The launch ships `email-registry` and its key-publishing cron (decision
+      2026-07-28), but the prod path for it is still commented out, so the decided topology has no
+      pipeline yet. A contract deploy publishes `address-registry` outside this pipeline, and no
+      prod contracts workflow exists to do that.
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
@@ -120,7 +126,8 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No alert exists for a stopped key-publishing cron, an empty fee-payment
-      contract, or a stale address-registry document.
+      contract (`PasswordFPC` funds the cron; `ClaimFPC` funds claims), or a stale address-registry
+      document.
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
@@ -166,10 +173,10 @@ expected peak.
       cron)
    2. **Status:** RED
    3. **Justification:** If the address registry is lost, clients have no source for contract
-      addresses. If `fees` is lost, sponsored fee payment stops. The key-publishing cron is the most
-      dangerous failure because nothing breaks immediately: the on-chain key set becomes stale, and
-      then email paylink claims stop, with no signal. The initial mainnet launch ships in exactly
-      that state.
+      addresses. The key-publishing cron is the most dangerous failure because nothing breaks
+      immediately: the on-chain key set becomes stale, and then email paylink claims stop, with no
+      signal. Email paylinks are in the launch, so the cron must run — and be alerted on — from day
+      one.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
@@ -198,8 +205,9 @@ Every component or component group this one depends on. Both external and intern
 3. Google + Apple key endpoints - external - when they rotate keys unexpectedly: the cron publishes
    late, and email claims fail inside that window
 4. Wallet contracts (`OidcKeyRegistry`, the fee-payment contracts, and `PasswordFPC` which pays for
-   the cron's transactions) - internal - `passwordFPC` is skipped at the initial mainnet launch, so
-   the cron would have nothing to pay its fees there
+   the cron's transactions) - internal - `PasswordFPC` is deployed and funded with bridged fee juice
+   at launch (decision 2026-07-28); when its reserve empties, the cron stops and email paylink
+   claims decay silently
 5. Deployments - internal - the contract-deploy workflow writes the address registry; no prod
    workflow exists yet
 6. Account service - internal - reads the registry at boot for the `Registry` / factory / paymaster

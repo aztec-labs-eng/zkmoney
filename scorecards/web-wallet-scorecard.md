@@ -12,7 +12,7 @@ title: Web wallet scorecard
 2. **Owner:** Grego
 3. **Backup owner:** none
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -34,8 +34,13 @@ In scope:
 - **Payments** — paylink create and claim, [SIPA](glossary.md#sipa) deposits through oxide's
   [CCIP-Read](glossary.md#ccip-read-eip-3668) gateway, and fees sponsored by ClaimFPC.
 
-**Out of scope:** the shared logic it uses from `@obsidion/front-core` and `@obsidion/sdk`, and the
-DNS of its future origin — see the [domains scorecard](domains-scorecard.md).
+`@obsidion/front-core` is **in scope as bundled**: the served bundle ships it, so its findings are
+scored here, at the point of shipment.
+
+**Out of scope:** `@obsidion/sdk` and the layers under it — scored on the
+[wallet contracts card](wallet-contracts-scorecard.md#component-description) as the contracts'
+client-side calling surface — and the DNS of its future origin — see the
+[domains scorecard](domains-scorecard.md).
 
 ## Interfaces
 
@@ -211,8 +216,9 @@ Every component or component group this one depends on. Both external and intern
    cannot produce. The web path needs its own proof of ownership before it can onboard anyone
 5. oxide resolver + CCIP gateway + relayer + [TEE](glossary.md#tee-trusted-execution-environment) -
    external - when they fail: deposits do not resolve, arrive, or become spendable
-6. Backend services (fees / ClaimFPC eligibility, email-registry) - internal - when they fail:
-   sponsored fees and email paylink claims stop
+6. Backend services (email-registry) - internal - when it fails: email paylink claims stop. The
+   fees service does not ship to prod (decision 2026-07-28); claim fees pay through the `ClaimFPC`
+   contract, which must not depend on that service — verify with the owner
 7. Wallet contracts - internal - shared with mobile; a class-id or artifact drift breaks this client
    in the same way
 8. Playwright + CI - internal - when flaky: false failures weaken the only automated gate this

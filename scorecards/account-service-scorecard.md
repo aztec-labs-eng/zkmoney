@@ -12,7 +12,7 @@ title: Account service scorecard
 2. **Owner:** Porco
 3. **Backup owner:** none
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -87,8 +87,9 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** to staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); to prod:
       reviewer-gated, tier unapplied
    2. **Status:** YELLOW
-   3. **Justification:** Staging deploys are fully automated through the release train. This is the
-      only service in the initial prod launch, and that path has never run.
+   3. **Justification:** Staging deploys are fully automated through the release train. This is one
+      of the two services in the initial prod launch (with `email-registry`), and that path has
+      never run.
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED

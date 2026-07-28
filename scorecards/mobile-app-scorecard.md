@@ -12,7 +12,7 @@ title: Mobile app scorecard
 2. **Owner:** Niall
 3. **Backup owner:** Porco
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -31,9 +31,13 @@ In scope:
 - **The `@obsidion/*-mobile` wrappers**, which re-export the shared packages against the mobile
   dependencies.
 
-**Out of scope:** the shared TS layers the app uses (`core`, `contracts`, `sdk`, `front-core`),
-except where a mobile fork diverges from them, and the App Store legal review items tracked outside
-this repo.
+`@obsidion/front-core` is **in scope as bundled**: the shipped app includes it, so its findings are
+scored here, at the point of shipment.
+
+**Out of scope:** `@obsidion/sdk` and the layers under it (`core`, `contracts`) — scored on the
+[wallet contracts card](wallet-contracts-scorecard.md#component-description) as the contracts'
+client-side calling surface — except where a mobile fork diverges from them, and the App Store
+legal review items tracked outside this repo.
 
 ## Interfaces
 
