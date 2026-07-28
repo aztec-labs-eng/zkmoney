@@ -12,7 +12,7 @@ title: Deployments scorecard
 2. **Owner:** Randy
 3. **Backup owner:** Porco
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -81,6 +81,7 @@ resolve. Direct:
    2. **Status:** YELLOW
    3. **Justification:** The automated, reviewer-gated path exists end to end. The workflow itself
       enforces the "rc must be green" precondition; it is not a checkbox. Prod has run zero times.
+      tracked: [ULT-331](https://linear.app/aztec-labs/issue/ULT-331)
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED

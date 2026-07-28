@@ -139,10 +139,10 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No error reporting exists in the code: no Sentry integration is anywhere on
-      the branch stack. The 2026-07-27 notes call Sentry "in place but extremely bare-bones";
-      resolve that discrepancy. Either way, Sentry is judged a poor fit: invasive for a privacy
-      product, dropped by ad blockers, and explicit consent is the requirement. No replacement is
-      chosen, so a browser-side failure is only ever a user report.
+      the branch stack. Decision 2026-07-28: adopt Sentry in a minimal, privacy-preserving
+      configuration — PII-minimal, no default PII, allowlisted event fields, amounts and addresses
+      redacted. Until it lands, a browser-side failure is only ever a user report.
+      tracked: [ULT-504](https://linear.app/aztec-labs/issue/ULT-504)
 
 ## Scalability
 
@@ -182,7 +182,8 @@ expected peak.
       creator who loses local state cannot reconstruct or refund an unclaimed paylink. The shared
       link stays claimable, because its payload is inline. The agreed fix derives the secret from
       the master secret key by index, with the index scoped per product or issued by a server-side
-      counter, so web and mobile never derive the same index. The notes also describe sequential,
+      counter, so web and mobile never derive the same index (tracked:
+      [ULT-489](https://linear.app/aztec-labs/issue/ULT-489)). The notes also describe sequential,
       browser-local FPC transaction nonces that would desync across browsers. That code is not found
       on the branch; verify with the owner.
 2. Last tested RTO / RPO
