@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest"
+import type { L2Tips } from "@aztec/stdlib/block"
 import {
   hasBlockMoved,
   isRevertedInclusion,
+  tierForAnchor,
   type ReorgTxReceiptLike,
 } from "../../../src/core/services/chain/receiptTypes"
+import { makeTips, type TipHeights } from "../../__test-helpers__/chainTips"
 
 const receipt = (over: Partial<ReorgTxReceiptLike>): ReorgTxReceiptLike => ({
   status: "proposed",
@@ -66,5 +69,30 @@ describe("hasBlockMoved", () => {
     expect(hasBlockMoved({}, { blockNumber: 43, blockHash: "0xh" })).toBe(false)
     expect(hasBlockMoved({ blockNumber: 42, blockHash: "0xh" }, {})).toBe(false)
     expect(hasBlockMoved({ blockNumber: 42 }, { blockNumber: 42, blockHash: "0xh" })).toBe(false)
+  })
+})
+
+describe("tierForAnchor", () => {
+  const tips = (over: TipHeights = {}): L2Tips =>
+    makeTips({ proposed: 100, checkpointed: 80, proven: 60, finalized: 40, ...over })
+
+  it("returns the highest tier whose tip is at or above the anchor", () => {
+    expect(tierForAnchor(tips(), 40)).toBe("finalized")
+    expect(tierForAnchor(tips(), 41)).toBe("proven")
+    expect(tierForAnchor(tips(), 60)).toBe("proven")
+    expect(tierForAnchor(tips(), 61)).toBe("checkpointed")
+    expect(tierForAnchor(tips(), 81)).toBe("proposed")
+    expect(tierForAnchor(tips(), 100)).toBe("proposed")
+  })
+
+  it("returns undefined for an anchor above every tip", () => {
+    expect(tierForAnchor(tips(), 101)).toBeUndefined()
+  })
+
+  it("skips a missing tier rather than throwing", () => {
+    expect(tierForAnchor(tips({ proven: undefined }), 61)).toBe("checkpointed")
+    expect(tierForAnchor(tips({ finalized: undefined, proven: undefined }), 40)).toBe("checkpointed")
+    expect(tierForAnchor(makeTips({ proposed: 10 }), 5)).toBe("proposed")
+    expect(tierForAnchor(makeTips({}), 5)).toBeUndefined()
   })
 })

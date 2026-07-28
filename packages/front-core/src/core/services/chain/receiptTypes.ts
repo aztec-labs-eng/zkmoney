@@ -1,5 +1,8 @@
-// Shared structural receipt shape for reorg-aware code. Keeps front-core
-// @aztec-free: platform layers adapt a real node client to ReorgNodeLike.
+// Shared receipt shape for reorg-aware code. Receipts stay structural — platform layers adapt a
+// real node client to ReorgNodeLike — while chain tips ride the node's own L2Tips type, which
+// every adapter can pass through untouched.
+
+import type { L2Tips } from "@aztec/stdlib/block"
 
 /** v5 six-tier tx status. Mirrors @aztec TxStatus values without importing them. */
 export type L2TxTier = "dropped" | "pending" | "proposed" | "checkpointed" | "proven" | "finalized"
@@ -50,4 +53,25 @@ export function hasBlockMoved(
 /** Minimal node surface for receipt lookups. */
 export interface ReorgNodeLike {
   getTxReceipt(txHash: string): Promise<ReorgTxReceiptLike>
+}
+
+/** Highest → lowest, so the first tip covering an anchor is that anchor's tier. */
+const TIER_ORDER = ["finalized", "proven", "checkpointed", "proposed"] as const
+
+/** Height a tier's tip points at. `proposed` is a bare block id; the confirmed tiers nest one. */
+function tipHeight(tips: L2Tips, tier: (typeof TIER_ORDER)[number]): number | undefined {
+  const block = tier === "proposed" ? tips.proposed : tips[tier]?.block
+  return block?.number
+}
+
+/**
+ * The anchor's tier, or undefined when the chain has not reached it yet.
+ * Tier progress is a property of the chain, so this replaces a per-payment receipt read.
+ */
+export function tierForAnchor(tips: L2Tips, anchorBlock: number): L2TxTier | undefined {
+  for (const tier of TIER_ORDER) {
+    const height = tipHeight(tips, tier)
+    if (height !== undefined && anchorBlock <= height) return tier
+  }
+  return undefined
 }
