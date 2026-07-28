@@ -15,7 +15,7 @@ import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { HttpError } from "../../httpError.js"
-import { requireAppAttest, type AppAttestGateOptions } from "../../gating/appAttest.js"
+import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
 import { onboardingLimiter } from "../../gating/rateLimiting.js"
 import { UserOpSchema, serializeUserOp, toPackedUserOp } from "../userOp.js"
 import { PaymasterService, sponsorRequestFingerprint } from "./paymaster_service.js"
@@ -34,7 +34,7 @@ export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string) =>
 
 export function createPaymasterRouter(
   service: PaymasterService,
-  gateDeps: Omit<AppAttestGateOptions, "preimage">,
+  gateDeps: Omit<CredentialGateOptions, "preimage">,
 ): Router {
   const router = Router()
 
@@ -42,7 +42,7 @@ export function createPaymasterRouter(
     res.json({ service: "paymaster", paymaster: service.paymaster })
   })
 
-  const gate: RequestHandler = requireAppAttest({
+  const gate: RequestHandler = requireCredential({
     ...gateDeps,
     preimage: (req) => PAYMASTER_SPONSOR_PREIMAGE(sponsorRequestFingerprint(toPackedUserOp(req.body.userOp))),
   })

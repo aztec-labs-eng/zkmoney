@@ -53,6 +53,8 @@ export interface InitializePXEOptions {
    * create).
    */
   wallet?: ObsidionWallet
+  /** Explicit client-proving override; defaults per-network when unset. */
+  proverEnabled?: boolean
 }
 
 interface AztecContextProps {
@@ -189,12 +191,12 @@ export const AztecProvider = ({
 
       let newPxe: PXE | undefined
       {
-        // Create browser-compatible PXE using client/lazy (imported at top)
-        // Workaround: Browser environments have proving issues, so we disable it
-        // Enable client proving whenever a native prover is injected (mobile),
-        // not only on testnet — otherwise sandbox boots would submit an empty
-        // proof and never exercise the native chonk prover.
-        const proverEnabled = isProd || !!customProver
+        // Create browser-compatible PXE using client/lazy (imported at top).
+        // An explicit override wins (the web wallet proves for real against
+        // sandbox); otherwise enable proving for prod or whenever a native prover
+        // is injected (mobile), so sandbox boots exercise the native chonk prover
+        // instead of submitting an empty proof.
+        const proverEnabled = opts.proverEnabled ?? (isProd || !!customProver)
 
         const pxeConfig = Object.assign(getPXEConfig(), {
           proverEnabled,

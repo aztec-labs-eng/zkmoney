@@ -372,6 +372,20 @@ struct ClaimPaylinkContentView: View {
 
     private var detailsCard: some View {
         VStack(spacing: 20) {
+            if !viewModel.parsedEmail.isEmpty {
+                HStack(spacing: 8) {
+                    Text("To")
+                        .font(.scaledSen(14))
+                        .foregroundColor(AppTheme.secondaryText)
+                    Spacer(minLength: 8)
+                    Text(viewModel.parsedEmail)
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+            }
             HStack(spacing: 8) {
                 Text("Date")
                     .font(.scaledSen(14))
@@ -599,6 +613,7 @@ struct ClaimPaylinkContentView: View {
     vm.step = "confirm"
     vm.parsedAmount = "120.00"
     vm.parsedType = "Email"
+    vm.parsedEmail = "alice@example.com"
     vm.counterparty = "Someone"
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()

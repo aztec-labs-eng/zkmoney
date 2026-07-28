@@ -19,6 +19,17 @@ export interface AssertionProvider {
   generateAssertion(keyId: string, clientDataHashB64: string): Promise<string>
 }
 
+/**
+ * Signs gated requests with a session credential — the browser path, where no platform attestation
+ * exists. `subject` is what the server re-derives from the session and matches against the `keyId`
+ * in the body, so it is the value callers must pass as `keyId`.
+ */
+export interface SessionCredentialProvider {
+  readonly subject: string
+  /** Headers proving this request: a signature over the raw clientDataHash plus a fresh counter. */
+  authorize(clientDataHash: Uint8Array): Promise<Record<string, string>>
+}
+
 /** ERC-4337 v0.8 PackedUserOperation, JSON wire shape (mirrors the backend `UserOpSchema`). */
 export interface UserOpJson {
   sender: Hex
@@ -120,19 +131,33 @@ export class AccountServiceClient {
   private readonly timeoutMs: number
   private readonly testMode: boolean
   private readonly assertionProvider?: AssertionProvider
+  private readonly sessionProvider?: SessionCredentialProvider
 
   constructor(
     baseUrl: string,
-    opts: { timeoutMs?: number; testMode?: boolean; assertionProvider?: AssertionProvider } = {},
+    opts: {
+      timeoutMs?: number
+      testMode?: boolean
+      assertionProvider?: AssertionProvider
+      sessionProvider?: SessionCredentialProvider
+    } = {},
   ) {
     if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
-    if (!opts.testMode && !opts.assertionProvider) {
-      throw new Error("AccountServiceClient: an assertionProvider is required outside testMode")
+    if (!opts.testMode && !opts.assertionProvider && !opts.sessionProvider) {
+      throw new Error(
+        "AccountServiceClient: an assertionProvider or sessionProvider is required outside testMode",
+      )
     }
     this.baseUrl = baseUrl.replace(/\/$/, "")
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.testMode = opts.testMode ?? false
     this.assertionProvider = opts.assertionProvider
+    this.sessionProvider = opts.sessionProvider
+  }
+
+  /** The subject gated calls must carry as `keyId`, when a session credential is in use. */
+  get subject(): string | undefined {
+    return this.sessionProvider?.subject
   }
 
   /** POST /attest/key — open route; relays the one-time attestation. No assertion header. */
@@ -183,8 +208,14 @@ export class AccountServiceClient {
   ): Promise<T> {
     if (this.testMode) return this.post(path, body)
 
-    const clientDataHash = Buffer.from(sha256(Buffer.from(preimage, "utf-8"))).toString("base64")
-    const assertion = await this.assertionProvider!.generateAssertion(keyId, clientDataHash)
+    const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+    if (this.sessionProvider) {
+      return this.post(path, body, await this.sessionProvider.authorize(clientDataHash))
+    }
+    const assertion = await this.assertionProvider!.generateAssertion(
+      keyId,
+      Buffer.from(clientDataHash).toString("base64"),
+    )
     return this.post(path, body, { "x-app-attest-assertion": assertion })
   }
 

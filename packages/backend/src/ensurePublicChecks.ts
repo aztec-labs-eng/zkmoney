@@ -21,16 +21,24 @@ export async function ensurePublicChecksPublished(
   }
   console.log(`   PublicChecks address: ${canonical}`)
 
+  // A bare `{ from }` REPLACES the wallet's default send options rather than merging into them, so
+  // the sender would pay from its own fee juice — which a deploy admin doesn't have. The defaults
+  // route the fee through the funded sponsorFPC the callers set up. Resolved only when something
+  // actually needs publishing: with both already on chain there is nothing to pay for, and a
+  // narrowly-scoped deploy (`--includes`) never sets an FPC on the wallet, so asking for send
+  // options up front would throw on the very path that has no work to do.
+  const sendOptions = async () => await wallet.getDefaultSendOptions(from)
+
   if (!(await wallet.getContractClassMetadata(contractClass.id)).isContractClassPubliclyRegistered) {
     console.log("   Publishing PublicChecks class...")
-    await (await publishContractClass(wallet, PublicChecksArtifact)).send({ from })
+    await (await publishContractClass(wallet, PublicChecksArtifact)).send(await sendOptions())
   } else {
     console.log("   PublicChecks class already registered")
   }
 
   if (!(await wallet.getContractMetadata(instance.address)).isContractPublished) {
     console.log("   Publishing PublicChecks instance...")
-    await publishInstance(wallet, instance).send({ from })
+    await publishInstance(wallet, instance).send(await sendOptions())
   } else {
     console.log("   PublicChecks instance already published")
   }

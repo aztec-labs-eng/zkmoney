@@ -12,16 +12,22 @@
  */
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
-import { AccountStorage, type WebAuthnData } from "@obsidion/front-core"
+import {
+  AccountServiceClient,
+  AccountStorage,
+  createOxideL1Reader,
+  deriveBootstrapKey,
+  type OxideL1Reader,
+  type WebAuthnData,
+} from "@obsidion/front-core"
 
-import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
-import { createOxideL1Reader } from "../platform/oxide/oxideRegistrationDeps"
-import type { OxideL1Reader } from "../platform/oxide/oxideRegistration"
 import { makeOxideR1UserOpSigner } from "../platform/oxide/oxideR1UserOpSigner"
 import { runOxideL2AddressUpdate } from "../platform/oxide/oxideL2AddressUpdate"
 import { PasskeyAPIMobile } from "../platform/passkey/PasskeyAPIMobile"
-import { AccountServiceClient } from "../platform/accountService/AccountServiceClient"
-import { AccountServiceAttestClient } from "../platform/accountService/AccountServiceAttestClient"
+import {
+  AccountServiceAttestClient,
+  appAttestAssertionProvider,
+} from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 import { logger } from "@/utils/logger"
 
@@ -94,6 +100,8 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
 
     const accountService = new AccountServiceClient(accountServiceUrl, {
       testMode: accountServiceTestMode,
+      // sponsor + bundle are gated; without this the client refuses to construct outside test mode.
+      assertionProvider: appAttestAssertionProvider,
     })
     const attest = new AccountServiceAttestClient(
       accountService,
