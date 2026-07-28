@@ -37,6 +37,7 @@ import {
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployOxideAccountFactory,
+  deployOperationExecutor,
   deployOxidePaymaster,
   deployOxidePortal,
   deployPool,
@@ -134,6 +135,14 @@ const REQUIRED: RequiredSpec[] = [
   // nitroValidator makes MockNitroValidator-backed enclave registration fail confusingly instead
   // of failing fast here.
   { env: "OXIDE_SANDBOX_NITRO_VALIDATOR", field: "shared.nitroValidator", pattern: L1_ADDRESS },
+  // Required: the relayer's env-registry parse hard-requires current.operationExecutor, and its
+  // L1-operations submitter sends sweep/finalization txs TO it — a manifest without one kills the
+  // relayer at boot.
+  {
+    env: "OXIDE_SANDBOX_OPERATION_EXECUTOR",
+    field: "current.operationExecutor",
+    pattern: L1_ADDRESS,
+  },
 ]
 
 type OxideSandboxOutputs = {
@@ -153,6 +162,7 @@ type OxideSandboxOutputs = {
   portal: string
   pool: string
   subsidyManager: string
+  operationExecutor: string
   l2Token: string
   l2SipaBroadcaster: string
   rollupVersion: string
@@ -292,6 +302,7 @@ function envOutputs(): OxideSandboxOutputs {
     subsidyManager: required(REQUIRED[9]),
     l2Token: required(REQUIRED[10]),
     l2SipaBroadcaster: required(REQUIRED[11]),
+    operationExecutor: required(REQUIRED[13]),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     nitroValidator: requiredNonZero(REQUIRED[12]),
@@ -709,6 +720,9 @@ async function deployLocalOxideSandbox(params: {
     portalContract.address,
     priceFeed,
   )
+  // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
+  // manifest entry at boot.
+  const operationExecutor = await deployOperationExecutor(extendedClient)
 
   console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
   const {
@@ -760,6 +774,7 @@ async function deployLocalOxideSandbox(params: {
     portal: portalContract.address.toString(),
     pool: pool.toString(),
     subsidyManager: subsidyManager.toString(),
+    operationExecutor: operationExecutor.toString(),
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
@@ -928,6 +943,7 @@ deployment and only writes config from those supplied addresses.`)
           portal: outputs.portal,
           pool: outputs.pool,
           subsidyManager: outputs.subsidyManager,
+          operationExecutor: outputs.operationExecutor,
           l2Token: outputs.l2Token,
           l2SipaBroadcaster: outputs.l2SipaBroadcaster,
           enclaveUrl,
