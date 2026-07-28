@@ -112,7 +112,7 @@ describe("reorg e2e (sandbox)", () => {
     },
   }
   const tipNode = {
-    getBlockNumber: async () => Number(await node.getBlockNumber()),
+    getChainTips: () => node.getChainTips(),
     getBlockHeader: async (n: number) => {
       const block = await node.getBlock(n)
       if (!block) return undefined

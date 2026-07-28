@@ -3,10 +3,13 @@ import {
   ChainTipWatcher,
   type ChainTipEvent,
 } from "../../../src/core/services/chain/ChainTipWatcher"
+import { makeTips } from "../../__test-helpers__/chainTips"
 
 /** Scripted chain: mutable height→hash map behind the node adapter. */
-function makeChain() {
+function makeChain(opts: { slotDurationSeconds?: number | "throw" } = {}) {
   const hashes = new Map<number, string>()
+  const tipHeight = () => (hashes.size === 0 ? 0 : Math.max(...hashes.keys()))
+  let provenTip: number | undefined
   return {
     /** Write hashes for heights from..to with the given fork tag. */
     setRange(from: number, to: number, tag = "a") {
@@ -21,13 +24,24 @@ function makeChain() {
     truncate(tip: number) {
       for (const h of [...hashes.keys()]) if (h > tip) hashes.delete(h)
     },
+    /** Proven tip the fake reports; bounds backfill. */
+    setProvenTip(n: number | undefined) {
+      provenTip = n
+    },
     node: {
-      async getBlockNumber() {
-        return hashes.size === 0 ? 0 : Math.max(...hashes.keys())
+      async getChainTips() {
+        return makeTips(
+          { proposed: tipHeight(), proven: provenTip },
+          (n) => hashes.get(n) ?? `missing-${n}`,
+        )
       },
       async getBlockHeader(n: number) {
         const hash = hashes.get(n)
         return hash === undefined ? undefined : { number: n, hash }
+      },
+      async getSlotDurationSeconds() {
+        if (opts.slotDurationSeconds === "throw") throw new Error("constants unavailable")
+        return opts.slotDurationSeconds
       },
     },
   }
@@ -37,11 +51,13 @@ function makeChain() {
 function makeSched() {
   let cb: (() => unknown) | null = null
   let setCalls = 0
+  const intervals: number[] = []
   return {
     scheduler: {
-      setInterval: (fn: () => void, _ms: number) => {
+      setInterval: (fn: () => void, ms: number) => {
         cb = fn
         setCalls++
+        intervals.push(ms)
         return 1
       },
       clearInterval: (_handle: unknown) => {
@@ -52,19 +68,24 @@ function makeSched() {
       await cb?.()
     },
     setCalls: () => setCalls,
+    intervals: () => intervals,
     hasTimer: () => cb !== null,
   }
 }
 
-function setup(opts: { windowDepth?: number } = {}) {
+function setup(
+  opts: { windowDepth?: number; slotDurationSeconds?: number | "throw"; derive?: boolean } = {},
+) {
   ChainTipWatcher.reset()
-  const chain = makeChain()
+  const chain = makeChain({ slotDurationSeconds: opts.slotDurationSeconds })
   const sched = makeSched()
   const events: ChainTipEvent[] = []
   const watcher = ChainTipWatcher.get({
     node: chain.node,
     windowDepth: opts.windowDepth ?? 8,
     scheduler: sched.scheduler,
+    // pinning skips the slot-duration read; the cadence tests opt out
+    ...(opts.derive ? {} : { pollIntervalMs: 10_000 }),
   })
   watcher.subscribe((e) => events.push(e))
   watcher.start()
@@ -198,6 +219,84 @@ describe("ChainTipWatcher", () => {
     chain.setRange(1001, 1002)
     await sched.tick()
     expect(events).toEqual([])
+  })
+
+  it("emits a chain-state snapshot every poll, including when nothing moved", async () => {
+    const { chain, sched, events, watcher } = setup()
+    const snapshots: number[] = []
+    watcher.subscribeChainState((tips) => snapshots.push(tips.proposed.number))
+    await warmTo(chain, sched)
+    await sched.tick() // no advance
+    expect(events).toEqual([])
+    expect(snapshots).toEqual([10, 14, 14])
+  })
+
+  it("backfills the gap headers when the tip advances by more than one block", async () => {
+    const { chain, sched, events } = setup({ windowDepth: 64 })
+    await warmTo(chain, sched) // window 10..14
+    const fetched: number[] = []
+    const orig = chain.node.getBlockHeader
+    chain.node.getBlockHeader = async (n: number) => {
+      fetched.push(n)
+      return orig(n)
+    }
+    chain.setRange(15, 20)
+    await sched.tick()
+    expect(events).toEqual([])
+    // walk-back match at 14, then the skipped heights 15..19 (20 comes from the tips snapshot)
+    expect(fetched).toEqual([14, 15, 16, 17, 18, 19])
+  })
+
+  it("backfill never descends below the proven tip", async () => {
+    const { chain, sched } = setup({ windowDepth: 64 })
+    await warmTo(chain, sched) // window 10..14
+    chain.setProvenTip(990)
+    const fetched: number[] = []
+    const orig = chain.node.getBlockHeader
+    chain.node.getBlockHeader = async (n: number) => {
+      fetched.push(n)
+      return orig(n)
+    }
+    chain.setRange(15, 1000)
+    await sched.tick()
+    // one window depth would reach back to 937; the proven tip stops it at 990
+    expect(Math.min(...fetched.filter((n) => n > 14))).toBe(990)
+  })
+
+  it("derives the poll interval from the reported slot duration", async () => {
+    const { sched } = setup({ derive: true, slotDurationSeconds: 36 })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(sched.intervals().at(-1)).toBe(36_000)
+  })
+
+  it("floors an implausibly small slot duration rather than spinning", async () => {
+    const { sched } = setup({ derive: true, slotDurationSeconds: 0.01 })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(sched.intervals().at(-1)).toBe(1_000)
+  })
+
+  it("keeps the default interval and still polls when the slot-duration read fails", async () => {
+    const { chain, sched, events } = setup({ derive: true, slotDurationSeconds: "throw" })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(sched.intervals()).toEqual([10_000])
+    await warmTo(chain, sched)
+    chain.rewriteFrom(12, 14, "b")
+    await sched.tick()
+    expect(events).toEqual([{ type: "reorg", divergence: 12 }])
+  })
+
+  it("a throwing chain-state listener does not break other listeners", async () => {
+    const { chain, sched, watcher } = setup()
+    const seen: number[] = []
+    watcher.subscribeChainState(() => {
+      throw new Error("boom")
+    })
+    watcher.subscribeChainState((tips) => seen.push(tips.proposed.number))
+    await warmTo(chain, sched)
+    expect(seen).toEqual([10, 14])
   })
 
   it("a throwing listener does not break other listeners", async () => {
