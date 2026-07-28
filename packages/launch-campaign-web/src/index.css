@@ -28,16 +28,25 @@ body {
   background: var(--surface-dark);
 }
 
-/* Violet wash bleeding past the top edge, cooling to blue on the right and dying
-   out well before the fold. */
+/* Violet core off the top-left corner, spreading across the upper two thirds and cooling
+   through indigo to a teal edge on the right, then a veil sinking the lower third to black.
+   Layers are listed front-to-back, so the veil paints over the washes. */
 .lc-page__glow {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(1000px 620px at 6% -8%, rgba(160, 0, 255, 0.6), transparent 68%),
-    radial-gradient(900px 560px at 52% -14%, rgba(99, 58, 255, 0.45), transparent 70%),
-    radial-gradient(760px 560px at 100% 22%, rgba(0, 153, 255, 0.1), transparent 70%);
+    linear-gradient(
+      to bottom,
+      rgba(7, 7, 7, 0) 66%,
+      rgba(7, 7, 7, 0.55) 80%,
+      rgba(7, 7, 7, 0.92) 91%,
+      #070707 100%
+    ),
+    radial-gradient(700px 700px at 1% 15%, rgba(150, 52, 246, 0.9), transparent 68%),
+    radial-gradient(1250px 920px at 24% 6%, rgba(120, 44, 220, 0.85), transparent 74%),
+    radial-gradient(1300px 900px at 74% 20%, rgba(56, 46, 160, 0.9), transparent 76%),
+    radial-gradient(720px 620px at 100% 48%, rgba(26, 116, 162, 0.5), transparent 72%);
 }
 
 .lc-page__content {
@@ -189,20 +198,25 @@ body {
   display: flex;
 }
 
+/* Frosted glass: the background wash stays visible through the card, softened by the blur
+   and lifted by a hairline edge. */
 .lc-step {
   display: flex;
   flex-direction: column;
   width: 100%;
   min-height: 215px;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .lc-step__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--radius-full);
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-primary);

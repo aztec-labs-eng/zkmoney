@@ -1,19 +1,21 @@
-import { Icon, PrimaryGradientButton, type IconName } from "@obsidion/web-ds"
+import type { ReactNode } from "react"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GiftIcon, MessageIcon } from "./icons"
 import { StepCard } from "./StepCard"
 
-const STEPS: { icon: IconName; title: string; body: string }[] = [
+const STEPS: { icon: ReactNode; title: string; body: string }[] = [
   {
-    icon: "x-logo",
+    icon: <Icon name="x-logo" size={19} />,
     title: "1. Verify with X",
     body: "Connect your X account to join the waitlist and verify your identity.",
   },
   {
-    icon: "chat-bubble",
+    icon: <MessageIcon />,
     title: "2. Share your public @tag",
     body: "Repost",
   },
   {
-    icon: "gift",
+    icon: <GiftIcon />,
     title: "3. Unlock early access",
     body: "Prove you're an Aztec contributor or refer friends to jump the queue.",
   },

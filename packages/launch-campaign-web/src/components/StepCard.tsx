@@ -1,7 +1,8 @@
-import { Card, Icon, type IconName } from "@obsidion/web-ds"
+import type { ReactNode } from "react"
+import { Card } from "@obsidion/web-ds"
 
 export interface StepCardProps {
-  icon: IconName
+  icon: ReactNode
   title: string
   body: string
 }
@@ -10,9 +11,7 @@ export interface StepCardProps {
 export function StepCard({ icon, title, body }: StepCardProps) {
   return (
     <Card radius={12} padding={32} className="lc-step">
-      <span className="lc-step__icon">
-        <Icon name={icon} size={18} />
-      </span>
+      <span className="lc-step__icon">{icon}</span>
       <h2 className="lc-step__title zkm-type-card-title">{title}</h2>
       <p className="lc-step__body zkm-type-body">{body}</p>
     </Card>
