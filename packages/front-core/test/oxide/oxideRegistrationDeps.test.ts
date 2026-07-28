@@ -14,10 +14,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   selectManifestSipaResolver: sdkMocks.selectManifestSipaResolver,
 }))
 
+import { PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
 import {
   fetchSignupResolver,
   oxideEnvFromTuple,
-  PREFERRED_RESOLVER_OWNER,
   resolveOxideAccountFactory,
   resolveStoredR1Key,
 } from "../../src/oxide/oxideRegistrationDeps"
