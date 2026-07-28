@@ -1,0 +1,38 @@
+name: CI — Scorecards Freshness
+
+on:
+  schedule:
+    # Daily: catches issues closed in Linear without the card being updated.
+    - cron: "0 6 * * *"
+  pull_request:
+    paths:
+      - "scorecards/**"
+      - "docs/scorecards/**"
+      - "scripts/check-scorecard-freshness.mjs"
+      - ".github/workflows/ci-scorecards-freshness.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-scorecards-freshness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: tracked links vs Linear
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check tracked links against Linear
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        run: node scripts/check-scorecard-freshness.mjs
