@@ -53,8 +53,6 @@ export function ReorgBootMount({ asyncStorage }: Props): null {
     // through untouched. Receipt hash conversion mirrors TxLifecycleBoot's TxHash.fromString probe.
     const tipNode = {
       getChainTips: () => obsidionWallet.node.getChainTips(),
-      // no interval override anywhere in this mount: the derived slot cadence is the point
-      getL1Constants: () => obsidionWallet.node.getL1Constants(),
       getBlockHeader: async (n: number) => {
         const block = await obsidionWallet.node.getBlock(
           n as Parameters<typeof obsidionWallet.node.getBlock>[0],

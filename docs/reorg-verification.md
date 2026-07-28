@@ -66,12 +66,9 @@ exact alert that leg asserts never fires.
 
 The reorg layer itself is never the slow part: it emitted its outcome **80 ms** after the prune.
 
-Block-gating is now explicit in the poll rather than incidental to it. `ChainTipWatcher` derives its
-cadence from the network's slot duration (`getL1Constants().slotDuration`, read once at start,
-falling back to 10 s and floored at 1 s), because polling faster than the chain produces blocks just
-re-reads the same tip. The e2e harness pins `pollIntervalMs: 400` to keep detection tight against a
-sandbox it is actively driving; that override also skips the slot-duration read, so the harness is
-unaffected by the derived cadence.
+Because detection is block-gated, `ChainTipWatcher` polls on a fixed 30 s tick — faster only re-reads
+the same tip. The e2e harness overrides it with `pollIntervalMs: 400` to keep detection tight against
+a sandbox it is actively driving.
 
 This is what the "virgin-chain instability" always was, and it was misread as chain flakiness across
 several sessions. Every one of the symptoms — `Existing nullifier` on the re-gossip, "no demote

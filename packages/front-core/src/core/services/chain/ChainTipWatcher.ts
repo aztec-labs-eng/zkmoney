@@ -5,14 +5,11 @@
 // regressions feed in via reportAnchorRegression. While frozen it stands down entirely.
 
 import type { L2Tips } from "@aztec/stdlib/block"
-import type { L1RollupConstants } from "@aztec/stdlib/epoch-helpers"
 
 /** Minimal node surface for chain-state watching. */
 export interface ChainTipNodeLike {
   getChainTips(): Promise<L2Tips>
   getBlockHeader(n: number): Promise<{ number: number; hash: string } | undefined>
-  /** Rollup constants; the poll cadence follows slotDuration. Omit to keep the default. */
-  getL1Constants?(): Promise<Pick<L1RollupConstants, "slotDuration">>
 }
 
 export type ChainTipEvent = { type: "reorg"; divergence: number } | { type: "deep-reorg" }
@@ -28,7 +25,7 @@ export interface ChainTipWatcherOptions {
   node: ChainTipNodeLike
   /** Rolling header-window depth; default sized to cover an epoch prune. */
   windowDepth?: number
-  /** Pins the cadence, skipping the slot-duration read. Tests and the e2e harness use it. */
+  /** Overrides the default tick. Tests and the e2e harness use it. */
   pollIntervalMs?: number
   /** Override for unit tests — defaults to `setInterval` / `clearInterval`. */
   scheduler?: {
@@ -40,9 +37,9 @@ export interface ChainTipWatcherOptions {
 }
 
 const DEFAULT_WINDOW_DEPTH = 64
-const DEFAULT_POLL_INTERVAL_MS = 10_000
-/** Floor for the derived cadence, so a nonsense slot duration can't spin the poll into a hot loop. */
-const MIN_DERIVED_POLL_INTERVAL_MS = 1_000
+// Detection is block-gated, so this only needs to sit under any real slot time — polling faster
+// than the chain builds blocks just re-reads the same tip.
+const DEFAULT_POLL_INTERVAL_MS = 30_000
 
 export class ChainTipWatcher {
   private static instance: ChainTipWatcher | null = null
@@ -68,8 +65,6 @@ export class ChainTipWatcher {
   private running = false
   private frozen = false
   private tickInFlight = false
-  private intervalPinned = false
-  private cadenceResolved = false
 
   private constructor() {}
 
@@ -82,10 +77,7 @@ export class ChainTipWatcher {
     if (options && !inst.node) {
       inst.node = options.node
       if (options.windowDepth !== undefined) inst.windowDepth = options.windowDepth
-      if (options.pollIntervalMs !== undefined) {
-        inst.pollIntervalMs = options.pollIntervalMs
-        inst.intervalPinned = true
-      }
+      if (options.pollIntervalMs !== undefined) inst.pollIntervalMs = options.pollIntervalMs
       if (options.scheduler) inst.scheduler = options.scheduler
       if (options.now) inst.now = options.now
     }
@@ -120,29 +112,6 @@ export class ChainTipWatcher {
     if (!this.node) throw new Error("First call to ChainTipWatcher.get() requires options")
     this.running = true
     this.intervalHandle = this.scheduler.setInterval(() => this.tick(), this.pollIntervalMs)
-    if (!this.intervalPinned) void this.adoptSlotCadence(this.node)
-  }
-
-  /**
-   * Detection is gated by block production, so the useful cadence is the network's slot time.
-   * Rollup constants are fixed per rollup: read once, and keep the default on any failure.
-   */
-  private async adoptSlotCadence(node: ChainTipNodeLike): Promise<void> {
-    if (this.cadenceResolved) return
-    this.cadenceResolved = true
-    let seconds: number | undefined
-    try {
-      seconds = (await node.getL1Constants?.())?.slotDuration
-    } catch (err) {
-      console.warn("[ChainTipWatcher] slot duration read failed; keeping the default poll:", err)
-      return
-    }
-    if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return
-    const derived = Math.max(MIN_DERIVED_POLL_INTERVAL_MS, Math.round(seconds * 1000))
-    if (!this.running || derived === this.pollIntervalMs) return
-    this.pollIntervalMs = derived
-    this.scheduler.clearInterval(this.intervalHandle)
-    this.intervalHandle = this.scheduler.setInterval(() => this.tick(), derived)
   }
 
   stop(): void {

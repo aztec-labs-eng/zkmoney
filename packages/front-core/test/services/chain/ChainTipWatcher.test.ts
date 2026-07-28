@@ -6,7 +6,7 @@ import {
 import { makeTips } from "../../__test-helpers__/chainTips"
 
 /** Scripted chain: mutable height→hash map behind the node adapter. */
-function makeChain(opts: { slotDurationSeconds?: number | "throw" } = {}) {
+function makeChain() {
   const hashes = new Map<number, string>()
   const tipHeight = () => (hashes.size === 0 ? 0 : Math.max(...hashes.keys()))
   let provenTip: number | undefined
@@ -39,10 +39,6 @@ function makeChain(opts: { slotDurationSeconds?: number | "throw" } = {}) {
         const hash = hashes.get(n)
         return hash === undefined ? undefined : { number: n, hash }
       },
-      async getL1Constants() {
-        if (opts.slotDurationSeconds === "throw") throw new Error("constants unavailable")
-        return { slotDuration: opts.slotDurationSeconds as number }
-      },
     },
   }
 }
@@ -51,13 +47,11 @@ function makeChain(opts: { slotDurationSeconds?: number | "throw" } = {}) {
 function makeSched() {
   let cb: (() => unknown) | null = null
   let setCalls = 0
-  const intervals: number[] = []
   return {
     scheduler: {
-      setInterval: (fn: () => void, ms: number) => {
+      setInterval: (fn: () => void, _ms: number) => {
         cb = fn
         setCalls++
-        intervals.push(ms)
         return 1
       },
       clearInterval: (_handle: unknown) => {
@@ -68,24 +62,19 @@ function makeSched() {
       await cb?.()
     },
     setCalls: () => setCalls,
-    intervals: () => intervals,
     hasTimer: () => cb !== null,
   }
 }
 
-function setup(
-  opts: { windowDepth?: number; slotDurationSeconds?: number | "throw"; derive?: boolean } = {},
-) {
+function setup(opts: { windowDepth?: number } = {}) {
   ChainTipWatcher.reset()
-  const chain = makeChain({ slotDurationSeconds: opts.slotDurationSeconds })
+  const chain = makeChain()
   const sched = makeSched()
   const events: ChainTipEvent[] = []
   const watcher = ChainTipWatcher.get({
     node: chain.node,
     windowDepth: opts.windowDepth ?? 8,
     scheduler: sched.scheduler,
-    // pinning skips the slot-duration read; the cadence tests opt out
-    ...(opts.derive ? {} : { pollIntervalMs: 10_000 }),
   })
   watcher.subscribe((e) => events.push(e))
   watcher.start()
@@ -263,30 +252,8 @@ describe("ChainTipWatcher", () => {
     expect(Math.min(...fetched.filter((n) => n > 14))).toBe(990)
   })
 
-  it("derives the poll interval from the reported slot duration", async () => {
-    const { sched } = setup({ derive: true, slotDurationSeconds: 36 })
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(sched.intervals().at(-1)).toBe(36_000)
-  })
 
-  it("floors an implausibly small slot duration rather than spinning", async () => {
-    const { sched } = setup({ derive: true, slotDurationSeconds: 0.01 })
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(sched.intervals().at(-1)).toBe(1_000)
-  })
 
-  it("keeps the default interval and still polls when the slot-duration read fails", async () => {
-    const { chain, sched, events } = setup({ derive: true, slotDurationSeconds: "throw" })
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(sched.intervals()).toEqual([10_000])
-    await warmTo(chain, sched)
-    chain.rewriteFrom(12, 14, "b")
-    await sched.tick()
-    expect(events).toEqual([{ type: "reorg", divergence: 12 }])
-  })
 
   it("a throwing chain-state listener does not break other listeners", async () => {
     const { chain, sched, watcher } = setup()
