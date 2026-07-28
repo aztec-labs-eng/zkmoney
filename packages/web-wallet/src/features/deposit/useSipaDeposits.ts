@@ -41,9 +41,27 @@ export function useSipaDeposits(): SipaDepositsState {
       setSyncing(true)
       try {
         const result = await gateway.sync(obsidionWallet, tokenService)
+        // Locked sessions return null; a healthy tick logs its counts so
+        // silence always means "not running", never "ran and found nothing".
+        if (result) console.debug("[sipaDeposits] sync:", result)
         // A claim (or a reconciled crash-claim) changed the balance — refresh
-        // the shared asset layer that useBalance renders from.
-        if (result && result.claimed + result.reconciled > 0) await loadAssets()
+        // the shared asset layer that useBalance renders from, scoped to the
+        // token row (same shape as useAsset's own post-tx refresh; a bare
+        // loadAssets() reads TokenStorage, which web never populates).
+        if (result && result.claimed + result.reconciled > 0) {
+          const token = await tokenService.fetchTokenInformation()
+          await loadAssets({
+            bypassLoadingCheck: true,
+            tokensToUpdateBalance: [
+              {
+                address: token.address,
+                symbol: token.symbol,
+                decimals: token.decimals,
+                name: token.name,
+              },
+            ],
+          })
+        }
       } catch (e) {
         console.warn("[sipaDeposits] sync failed (will retry):", e)
       } finally {

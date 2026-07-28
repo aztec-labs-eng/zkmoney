@@ -42,6 +42,9 @@ function createAppServices() {
     // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
     // and `VITE_ENCLAVE_URL=""` dials the manifest's URL directly.
     assetOptions: {
+      // Same seed as mobile: without it TokenStorage stays empty on web and
+      // every loadAssets short-circuits to an empty asset list — no balance.
+      initialTokensToLoad: ["BOLD"],
       teeSignerSource: createOxideTeeSignerSource({
         l1RpcUrl: config.l1RpcUrl,
         l1Chain: config.l1Chain,
