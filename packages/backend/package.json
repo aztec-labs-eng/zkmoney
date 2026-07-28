@@ -22,7 +22,7 @@
     "transfer:anvil": "tsx scripts/transferAnvil.ts",
     "sandbox:fund-sponsor-fpc": "tsx scripts/fundSandboxSponsorFpc.ts",
     "publish:public-checks": "rm -rf pxe-* && tsx scripts/publishPublicChecks.ts",
-    "sandbox:deploy-claim-fpc": "tsx scripts/deployClaimFpcSandbox.ts",
+    "sandbox:deploy-claim-fpc": "rm -rf pxe-* && tsx scripts/deploy.ts --network sandbox --includes claimFpc",
     "sandbox:fund-asserted": "tsx scripts/fundSandboxAssertedDeposit.ts",
     "sandbox:drive-blocks": "tsx scripts/driveSandboxBlocks.ts",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",

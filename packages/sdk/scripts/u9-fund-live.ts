@@ -103,7 +103,7 @@ async function main(): Promise<void> {
     )
   }
 
-  const recipient = AztecAddress.fromString(phoneAddr)
+  const recipient = AztecAddress.fromStringUnsafe(phoneAddr)
   const amount = parseUnits(amountStr, decimals)
   const secret = Fr.random()
   const recipientHash = Fr.fromHexString(computeStealthRecipientHash(secret.toBigInt(), recipient))

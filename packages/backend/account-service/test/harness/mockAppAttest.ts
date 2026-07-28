@@ -12,7 +12,7 @@
  */
 
 import { createHash } from "node:crypto"
-import type { AppAttestAssertionVerifier } from "../../src/gating/appAttest.js"
+import type { AppAttestAssertionVerifier } from "../../src/gating/appAttestCredential.js"
 
 export class MockAppAttestVerifier implements AppAttestAssertionVerifier {
   async verifyAssertion(

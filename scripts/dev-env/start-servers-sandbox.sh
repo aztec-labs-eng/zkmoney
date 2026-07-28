@@ -10,12 +10,7 @@
 
 set -e
 
-# cast send 0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1 "mint(address)" 0xf39F…2266 --private-key 0xac0974…ff80 --rpc-url http://localhost:8545,
-
-# - node-v4 (:8880): d67c3a3d347dfe73c953ed5cd0cd3ca0224261db948f8c4d62527b4b8316c693
-# - node-v5 (:8881): 33e74264e82f0f904a4ac59ed85ee4bff2ed038ce3c372267a48d2e153bc3c7d
-
-BACKEND_DIR="$(cd "$(dirname "$0")/../../../backend" && pwd)"
+BACKEND_DIR="$(cd "$(dirname "$0")/../../packages/backend" && pwd)"
 REPO_ROOT="$(cd "$BACKEND_DIR/../.." && pwd)"
 NETWORK="sandbox"
 
@@ -31,9 +26,10 @@ for arg in "$@"; do
   esac
 done
 
-# Per-generation contract version — default/base ports follow the canonical v4 slot; --v5 uses the
-# v5 slot. Override CONTRACT_VERSION for one-off plain current-stack sandboxes.
-CONTRACT_VERSION=${CONTRACT_VERSION:-$([ "$GEN" = "v5" ] && echo "0.0.3" || echo "0.0.2")}
+# Contract version slot. Defaulted below once node is resolved, to CONTRACT_SERVICE_VERSION — the
+# key address-registry serves at /addresses/latest.json and every ContractService stamps locally, so a
+# slot deployed under anything else is invisible to the wallet. Override for a one-off.
+CONTRACT_VERSION="${CONTRACT_VERSION:-}"
 
 # Dual-rollup harness modes (packages/sdk/test/migration/harness). This tree's Aztec pin can't speak to
 # the 4.3.0 node-v4, so --v4 delegates to the alpha worktree's launcher against :8080; --v5 targets
@@ -109,6 +105,8 @@ resolve_pnpm() {
 }
 resolve_node
 resolve_pnpm
+
+: "${CONTRACT_VERSION:=$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 
 if [ "$GEN" = "v5" ] && [ -z "${FEE_ASSET_HANDLER:-}" ]; then
   HARNESS_ADDRS="$REPO_ROOT/packages/sdk/test/migration/harness/state/addresses.json"
@@ -190,43 +188,36 @@ if [ "$NEEDS_DEPLOY" = "1" ]; then
   FORCE_DEPLOY=1
 fi
 
-# 0c. Deploy the Obsidion-owned contracts (FPCs, identityRegistry, assertedToken, paylinks) on top
-# of the oxide stack — deploy.ts requires this two-step order (oxide first, then run:deploy). It's
-# idempotent: contracts already in deployed-contracts.json are skipped unless --force-deploy. Gate
-# on the served version block existing so a warm launch skips the slow PXE spin-up.
-REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.json"
-NEEDS_CONTRACTS=0
-if [ ! -f "$REGISTRY_PATH" ] || [ "$FORCE_DEPLOY" = "1" ]; then
-  NEEDS_CONTRACTS=1
-elif ! node -e "process.exit(require('$REGISTRY_PATH')['$CONTRACT_VERSION']?.paylinkDirect ? 0 : 1)" 2>/dev/null; then
-  NEEDS_CONTRACTS=1
-fi
-if [ "$NEEDS_CONTRACTS" = "1" ]; then
-  echo "Deploying Obsidion contracts (version $CONTRACT_VERSION)..."
-  DEPLOY_ARGS=(--network sandbox --version "$CONTRACT_VERSION")
-  [ "$FORCE_DEPLOY" = "1" ] && DEPLOY_ARGS+=(--force)
-  (cd "$BACKEND_DIR" && "${PNPM[@]}" run run:deploy "${DEPLOY_ARGS[@]}")
-  echo ""
-fi
-
-# 0c. Bootstrap the Obsidion L2 contract set when the chain is fresh or the sandbox slot was never
-# filled. Order matters: sandbox never bridges fee-juice into a fresh sponsorFPC, and every other
-# contract pays its own deploy through it. run:deploy is idempotent and on sandbox re-checks that
-# registry addresses actually exist on-chain, so a rerun self-heals partial deploys.
-OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-0.0.2}"
+# 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, assertedToken, paylinks) on top
+# of the oxide stack — deploy.ts requires that order (oxide first, then run:deploy). Order matters
+# within it too: sandbox never bridges fee-juice into a fresh sponsorFPC, and every other contract
+# pays its own deploy through it, hence sponsorFPC → fund → the rest. run:deploy is idempotent and on
+# sandbox re-checks that registry addresses actually exist on-chain, so a rerun self-heals partial
+# deploys. `sponsorFPC` is the gate because the deploy PERSISTS it; paylink addresses never reach the
+# registry file, so gating on one of those re-ran the whole deploy on every warm launch.
+OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
 REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.json"
 NEEDS_OBSIDION="$NEEDS_DEPLOY"
-if [ "$NEEDS_OBSIDION" = "0" ] && \
+if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$REGISTRY_PATH" ]; then
+  NEEDS_OBSIDION=1
+elif [ "$NEEDS_OBSIDION" = "0" ] && \
    ! node -e "process.exit(require('$REGISTRY_PATH')['$OBSIDION_VERSION']?.sponsorFPC?.address?.sandbox ? 0 : 1)" 2>/dev/null; then
   NEEDS_OBSIDION=1
 fi
 if [ "$NEEDS_OBSIDION" = "1" ]; then
   echo "Deploying Obsidion contracts (version $OBSIDION_VERSION)..."
+  FORCE_ARG=()
+  [ "$FORCE_DEPLOY" = "1" ] && FORCE_ARG=(--force)
+  # USE_*_ARTIFACT keeps artifact resolution local: without them ContractService fetches each
+  # artifact by hash from the PRODUCTION registry, which has no object for a locally-built hash and
+  # answers with an HTML 404 that surfaces as "Unexpected token '<' ... is not valid JSON".
   (cd "$BACKEND_DIR" && \
+    export USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true && \
+    export GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" && \
     export EMAIL_REGISTRY_URL_SANDBOX="${EMAIL_REGISTRY_URL_SANDBOX:-http://localhost:5010/email}" && \
-    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" --includes sponsorFPC && \
-    pnpm sandbox:fund-sponsor-fpc && \
-    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION")
+    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" --includes sponsorFPC "${FORCE_ARG[@]}" && \
+    OXIDE_SANDBOX_VERSION_OBSIDION="$OBSIDION_VERSION" pnpm sandbox:fund-sponsor-fpc && \
+    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" "${FORCE_ARG[@]}")
   echo ""
 fi
 
@@ -258,6 +249,18 @@ ADDR_PORT=$((8082 + PORT_OFFSET))
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
 ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
 ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
+
+# account-service tenant DB (domain_claims / app_attest_keys / sponsorship_claims) —
+# its postgres came up with packages/backend/docker-compose.yml above. Apply migrations
+# (idempotent); retry until postgres is accepting connections. Without this the
+# domain-signer /sign 503s on the missing claims table (onboarding never lands the claim).
+echo "Migrating account-service DB..."
+for _ in $(seq 1 15); do
+  (cd "$BACKEND_DIR/account-service" && \
+    DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
+    pnpm db:migrate) && break
+  sleep 2
+done
 
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."

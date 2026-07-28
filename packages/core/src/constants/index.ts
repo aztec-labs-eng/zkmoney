@@ -31,6 +31,9 @@ export const DEFAULT_CONTRACTS = {
   fpcUSDContract: "fpcUSDContract",
   fpcEURContract: "fpcEURContract",
   obsidionFPC: "obsidionFPC",
+  // Campaign sponsorship for clients without App Attest: eligibility is the
+  // user's NameClaim + bootstrap-key binding, not a device attestation.
+  claimFpc: "claimFpc",
   obsidionAccountAlpha: "obsidionAccountAlpha",
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   paylinkEmail: "paylinkEmail",
@@ -46,6 +49,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.fpcUSDContract,
   DEFAULT_CONTRACTS.fpcEURContract,
   DEFAULT_CONTRACTS.obsidionFPC,
+  DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.paylinkEmail,
