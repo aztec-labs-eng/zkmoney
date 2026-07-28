@@ -602,4 +602,72 @@ describe("OxideEnvRegistryClient", () => {
 
     expect(seen).toHaveLength(1)
   })
+
+  // ULT-308 manifest-pin: the in-binary address pin must reject a poisoned
+  // tuple on EVERY tier — including a cached tuple restored from storage that
+  // skips the raw-manifest parse — so a swapped portal cannot ride the cache
+  // path onto deposit CREATE2 + the TEE signer.
+  describe("manifestPin address pin (ULT-308)", () => {
+    const PIN = {
+      portal: fixture.versions.v4.current.portal as string,
+      token: fixture.shared.token as string,
+      l2Token: fixture.versions.v4.current.l2Token as string,
+    }
+
+    it("rejects a poisoned CACHED tuple (swapped portal) and applies nothing", async () => {
+      const poisoned = extractOxideEnvTuple(fixture, "v4").tuple
+      const swapped: OxideEnvTuple = {
+        ...poisoned,
+        portal: "0x37b19a128ee7cd86c674a38aa0976d81a765e4c4",
+      }
+      const cached: CachedOxideTuple = { tuple: swapped, manifestVersion: "v4", fetchedAt: 7 }
+      const { storage } = makeCacheStorage(cached)
+      const client = makeClient({
+        profile: { ...PROFILE, manifestPin: PIN },
+        fetchFunction: fetchThrowing(),
+        storage,
+      })
+
+      await client.initialize()
+
+      expect(client.getCurrentTuple()).toBeNull()
+      expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
+    })
+
+    it("keeps a cached tuple whose addresses match the pin", async () => {
+      const { tuple } = extractOxideEnvTuple(fixture, "v4")
+      const cached: CachedOxideTuple = { tuple, manifestVersion: "v4", fetchedAt: 7 }
+      const { storage } = makeCacheStorage(cached)
+      const client = makeClient({
+        profile: { ...PROFILE, manifestPin: PIN },
+        fetchFunction: fetchThrowing(),
+        storage,
+      })
+
+      await client.initialize()
+
+      expect(client.getCurrentTuple()?.portal).toBe(PIN.portal)
+      expect(client.getResolutionState().source).toBe("cache")
+    })
+
+    it("refresh() rejects a LIVE manifest with a swapped portal even without requireProdSchema", async () => {
+      const bad = clone(fixture)
+      bad.versions.v4.current.portal = "0x37b19a128ee7cd86c674a38aa0976d81a765e4c4"
+      const { storage, getCache } = makeCacheStorage()
+      const client = makeClient({
+        profile: { ...PROFILE, manifestPin: PIN },
+        fetchFunction: fetchReturning(bad),
+        storage,
+      })
+      const seen: OxideEnvTuple[] = []
+      client.subscribe((t) => seen.push(t))
+
+      await client.refresh()
+
+      expect(client.getCurrentTuple()).toBeNull()
+      expect(getCache()).toBeNull()
+      expect(seen).toHaveLength(0)
+      expect(client.getResolutionState().failureMode).toBe("manifest-incompatible")
+    })
+  })
 })

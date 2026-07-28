@@ -15,12 +15,19 @@ import type {
 // parity fixture asserts the two agree on the shared address fields.
 import {
   OxideManifestValidationError,
+  assertOxideManifestPin,
   assertProdOxideTuple,
   extractOxideEnvTuple,
   resolveOxideEnvProfile,
 } from "@obsidion/core/oxide"
+import type { ExtractOxideEnvTupleOptions } from "@obsidion/core/oxide"
 
-export { OxideManifestValidationError, extractOxideEnvTuple, resolveOxideEnvProfile }
+export {
+  OxideManifestValidationError,
+  assertOxideManifestPin,
+  extractOxideEnvTuple,
+  resolveOxideEnvProfile,
+}
 
 // OxideEnvRegistryClient — runtime consumer of oxide's hosted env-registry
 // manifest (schema v2). Resolves one atomic tuple per fetch: the
@@ -193,13 +200,15 @@ export class OxideEnvRegistryClient {
         if (!response.ok) {
           throw new Error(`oxide env registry: HTTP ${response.status}`)
         }
+        // Signature-verify hook (ULT-308): a no-op today (no profile pins a key),
+        // but if a key is pinned it FAILS CLOSED until the signed-manifest
+        // pipeline is wired. Runs on the raw response, before we trust the body.
+        await this.verifyManifestSignature(response)
         const manifest: unknown = await response.json()
         const { tuple, timestampMs } = extractOxideEnvTuple(
           manifest,
           this.profile.version,
-          this.requireProdSchema
-            ? { requireProdSchema: true, expectedGitSha: this.profile.expectedGitSha }
-            : undefined,
+          this.extractOpts(),
         )
         if (this.disposed) return
         this.failureMode = null
@@ -217,10 +226,13 @@ export class OxideEnvRegistryClient {
           // manifest: on mainnet the boot brick fires only on "manifest-incompatible"
           // with no applied tuple, so downgrading that to "fetch-failed" here would
           // let a build with a proven-bad pinned manifest boot quietly and retry
-          // instead of failing loud. Keep the actionable classification. Scoped to
-          // the prod gate so testnet/sandbox failure classification is unchanged.
+          // instead of failing loud. Keep the actionable classification whenever a
+          // hard gate is in force — the mainnet prod gate OR the ULT-308 address
+          // pin (which just discarded a poisoned cached tuple); otherwise
+          // testnet/sandbox failure classification is unchanged.
+          const hardGate = this.requireProdSchema || Boolean(this.profile.manifestPin)
           const keepIncompatible =
-            this.requireProdSchema && this.failureMode === "manifest-incompatible" && !this.appliedTuple
+            hardGate && this.failureMode === "manifest-incompatible" && !this.appliedTuple
           if (!keepIncompatible) {
             this.failureMode = "fetch-failed"
           }
@@ -236,6 +248,47 @@ export class OxideEnvRegistryClient {
       }
     })()
     return this.inFlight
+  }
+
+  /**
+   * Build the extractor options for this profile. Emits opts when EITHER the
+   * mainnet prod gate is on OR the profile carries an in-binary address pin
+   * (ULT-308) — the pin must be threaded even on the lenient testnet/staging
+   * posture (requireProdSchema false), which is why opts is no longer prod-only.
+   * Returns undefined when neither applies (unchanged legacy behavior).
+   */
+  private extractOpts(): ExtractOxideEnvTupleOptions | undefined {
+    const opts: ExtractOxideEnvTupleOptions = {}
+    if (this.requireProdSchema) {
+      opts.requireProdSchema = true
+      opts.expectedGitSha = this.profile.expectedGitSha
+    }
+    if (this.profile.manifestPin) opts.manifestPin = this.profile.manifestPin
+    return Object.keys(opts).length > 0 ? opts : undefined
+  }
+
+  /**
+   * Signature-verify hook (ULT-308) for a FUTURE signed manifest. Inert today:
+   * no profile pins a manifestPublicKey, so this returns immediately and
+   * behavior is unchanged. When a key IS pinned it would verify a detached
+   * signature (a sibling `.sig` object or an envelope field) against that key
+   * and throw OxideManifestValidationError on mismatch.
+   *
+   * TODO(ULT-308): wire to oxide's signed-manifest pipeline (see Notion "Wallet
+   * Config Profiles" — signed registry.json → immutable signed profile
+   * snapshots). Coordinate the signature envelope + key with oxide/Randy. Do NOT
+   * implement Ed25519 verification against a nonexistent signing pipeline.
+   *
+   * Until a verifier is wired, a pinned key FAILS CLOSED (throws) rather than
+   * silently accepting an unverified manifest.
+   */
+  private async verifyManifestSignature(_response: Response): Promise<void> {
+    const publicKey = this.profile.manifestPublicKey
+    if (!publicKey) return
+    throw new OxideManifestValidationError(
+      `oxide env registry: manifestPublicKey is pinned but no signed-manifest verifier is wired ` +
+        `(ULT-308) — failing closed rather than applying an unverified manifest.`,
+    )
   }
 
   /** Cancel timers, subscriptions, AND any in-flight fetch (R14); a late
@@ -265,6 +318,21 @@ export class OxideEnvRegistryClient {
       }
       const timestampMs = Date.parse(cached.tuple.timestamp)
       if (Number.isNaN(timestampMs)) return
+      // ULT-308: a cached tuple restored from storage skips the raw-manifest
+      // parse, so re-apply the in-binary address pin here too — a poisoned
+      // cached tuple (swapped portal/token/l2Token) must not ride the cache path
+      // live. Enforced regardless of requireProdSchema (protects testnet).
+      if (this.profile.manifestPin) {
+        try {
+          assertOxideManifestPin(cached.tuple, this.profile.manifestPin)
+        } catch (error) {
+          this.failureMode = "manifest-incompatible"
+          console.error(
+            `[OxideEnvRegistryClient] discarding cached tuple — ${(error as Error).message}`,
+          )
+          return
+        }
+      }
       // Mainnet: a cached tuple restored from storage skips the raw-manifest
       // parse, so re-apply the same prod gate here — a stale/mismatched cached
       // tuple (wrong gitSha, missing prod field) must not go live warn-only.

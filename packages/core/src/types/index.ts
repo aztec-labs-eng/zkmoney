@@ -94,6 +94,37 @@ export interface OxideEnvProfile {
    * out of drift observability.
    */
   expectedGitSha?: string
+  /**
+   * In-binary pin for the load-bearing tuple addresses (ULT-308). The manifest
+   * is fetched over HTTPS and applied after STRUCTURAL validation only — no
+   * signature, no address check — so a swapped portal/token/l2Token would flow
+   * into deposit CREATE2 + the TEE signer and could redirect funds. When set,
+   * every applied tuple (live AND cached) must match this pin case-insensitively
+   * or it is rejected as `manifest-incompatible`, closing that cascade
+   * regardless of network. FAIL CLOSED: the pin is trusted over the manifest.
+   */
+  manifestPin?: OxideManifestPin
+  /**
+   * Bundled Ed25519 public key (hex or base64) for a FUTURE signed manifest
+   * (ULT-308). Inert today — no profile sets it and no verifier is wired — but
+   * when present it arms the signature-verify hook in OxideEnvRegistryClient,
+   * which FAILS CLOSED (rejects the fetch) until the signed-manifest pipeline
+   * exists. Coordinate the signature envelope + key with oxide/Randy.
+   */
+  manifestPublicKey?: string
+}
+
+/**
+ * The load-bearing tuple addresses pinned in-binary (ULT-308). Compared
+ * case-insensitively (EVM/field hex) against every applied tuple so a manifest
+ * that structurally validates but swaps one of these three cannot go live.
+ * `portal`/`token` are L1 (20-byte) addresses; `l2Token` is an L2 (32-byte)
+ * field address.
+ */
+export interface OxideManifestPin {
+  portal: string
+  token: string
+  l2Token: string
 }
 
 /**

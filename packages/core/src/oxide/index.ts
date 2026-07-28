@@ -18,7 +18,7 @@
 // attestation triple.
 
 import { OXIDE_ENV_PROFILES, type Network } from "../constants/index.js"
-import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
+import type { OxideEnvProfile, OxideEnvTuple, OxideManifestPin } from "../types/index.js"
 
 /**
  * Storage key for the per-account XMTP binding in the OxideAccount KV store
@@ -136,6 +136,14 @@ export interface ExtractOxideEnvTupleOptions {
    * OxideEnvRegistryClient emits for testnet/staging).
    */
   expectedGitSha?: string
+  /**
+   * In-binary pin for the load-bearing addresses (ULT-308). When set, the
+   * extracted tuple's portal/token/l2Token MUST match it case-insensitively or
+   * extraction throws — enforced REGARDLESS of requireProdSchema, so it protects
+   * testnet/staging (where a swapped address feeds deposit CREATE2 + the TEE
+   * signer), not just mainnet.
+   */
+  manifestPin?: OxideManifestPin
 }
 
 /**
@@ -169,6 +177,29 @@ export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnv
       `oxide env registry: mainnet manifest gitSha ${JSON.stringify(tuple.gitSha)} != expected ` +
         `${JSON.stringify(opts.expectedGitSha)} — same-sha parity is enforced on mainnet.`,
     )
+  }
+}
+
+/**
+ * Enforce the in-binary address pin (ULT-308) on an already-extracted tuple:
+ * `portal`/`token`/`l2Token` MUST case-insensitively equal the pinned values or
+ * this throws, naming the mismatched field. The manifest is fetched over the
+ * network and applied after STRUCTURAL validation only, so a swapped
+ * portal/token/l2Token would otherwise flow into deposit CREATE2 + the TEE
+ * signer and could redirect funds. The pin is trusted over the manifest and is
+ * enforced independent of requireProdSchema (it protects testnet/staging too).
+ * Split out so the cached-tuple path — which restores a persisted tuple without
+ * re-parsing the raw manifest — reuses the exact same check.
+ */
+export function assertOxideManifestPin(tuple: OxideEnvTuple, pin: OxideManifestPin): void {
+  const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  for (const field of ["portal", "token", "l2Token"] as const) {
+    if (!eq(tuple[field], pin[field])) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: ${field} ${JSON.stringify(tuple[field])} does not match the ` +
+          `in-binary pin ${JSON.stringify(pin[field])} (ULT-308) — refusing the manifest tuple.`,
+      )
+    }
   }
 }
 
@@ -261,6 +292,10 @@ export function extractOxideEnvTuple(
     frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
   }
+  // The in-binary address pin (ULT-308) is enforced FIRST and regardless of
+  // requireProdSchema — it closes the swapped-address cascade on every network,
+  // not just under the mainnet prod gate.
+  if (opts?.manifestPin) assertOxideManifestPin(tuple, opts.manifestPin)
   if (opts) assertProdOxideTuple(tuple, opts)
   return { tuple: Object.freeze(tuple), timestampMs }
 }
