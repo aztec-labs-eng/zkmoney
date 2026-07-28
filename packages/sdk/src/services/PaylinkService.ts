@@ -52,8 +52,8 @@ import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNot
 
 export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 
-// Paylink base domain (ULT-79). Prod default; override per environment via the
-// PAYLINK_DOMAIN env var (e.g. https://paylink.staging.zk.money for staging), mirroring the
+// Paylink claim-link domain. Prod default; override per environment via the
+// PAYLINK_DOMAIN env var (e.g. https://claim.staging.zk.money for staging), mirroring the
 // backend's ALLOWED_PAYLINK_DOMAINS env pattern.
 const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 
@@ -86,6 +86,9 @@ export type PaylinkParams = {
   paylinkType: string
   amount: bigint
   commitment?: FieldLike
+  // Plaintext claim email (email flavor). Display hint so the claimer knows which
+  // account to sign in with; the commitment is what the contract enforces.
+  email?: string
   // The only public key a paylink can't derive from `secret`
   taggingPublicKey: PublicKey
   // Creator-only: the tagging secret behind `taggingPublicKey`.
