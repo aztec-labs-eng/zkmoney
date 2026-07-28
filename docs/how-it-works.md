@@ -232,7 +232,7 @@ Downloading the app registers the user's tag with the Oxide Registry on L1. This
 
 ## Payment Links
 
-The sender creates a payment link that any recipient can claim, even without the app. Today the link can be bound to an email address or claimed by anyone holding the link (bearer). X handle and passport binding are designed but not currently live in the app.
+The sender creates a payment link that any recipient can claim, even without the app. Today the link can be bound to an email address or claimed by anyone holding the link (bearer). X handle and passport binding are planned post-launch.
 
 The app makes an L2 transaction (an Oxide transfer), sending funds to an escrow-like contract on L2. The claimant can take the funds only by proving ownership of whatever the link is tied to.
 
@@ -290,8 +290,6 @@ flowchart TD
 
 If a transaction is taking too long to confirm, the user can cancel it. Cancel submits a competing transaction that reuses the same nonce as the original, so only one of the two can be mined. The user pays gas for the cancel.
 
-The same mechanism can resubmit the original payload at a higher fee instead of canceling it, called Speed Up. Only Cancel is exposed in the app today.
-
 # Recovery paths
 
 The combined system must survive four failure modes to count as non-custodial. Two converge on the recovery kit. The other two are protocol-level: passkey sync handles app loss, and permissionless enclave registration handles operator downtime.
@@ -304,7 +302,9 @@ flowchart LR
     F4[Relayer down] --> R4[Permissionless deposit and exit via local recovery kit]
 ```
 
-The exit script requires basic command-line knowledge and Chrome. It works on Linux, macOS, and Windows. The recovery kit requires running a local Python server and launching a specific version of Chrome with certificate checking disabled, so Chrome can resolve localhost to the zk.money domain and access the user's passkey.
+The recovery kit is a self-contained static web bundle plus helper scripts, distributed as a reproducible, checksummed release artifact so it outlives the services it replaces. It needs no app, wallet, or live Aztec node — only an L1 RPC and a snapshot of the rollup state at the point of failure.
+
+Running it requires basic command-line knowledge and Chrome, on Linux, macOS, or Windows: a local server serves the bundle, and Chrome is launched with certificate checking disabled so it resolves localhost to the zk.money domain and can access the user's passkey.
 
 # Deployment and Operations
 
@@ -315,7 +315,7 @@ Obsidion Labs Limited, an entity incorporated in the BVI entity, will launch and
 - **Default Oxide role operators:**
   - a SIPA Resolver
   - an Oxide Enclave, running on AWS Nitro
-  - a Relayer, which will incorporate address screening by Predicate
+  - a Relayer, which will incorporate address screening by TRM
 - **Contract deployment:** the Oxide contracts deploy from an Obsidion Labs Ethereum wallet, including the portal's one-time PCR0 initialization. After that step, no party — Obsidion Labs included — holds admin, pause, or upgrade rights over any contract.
 - **Clients and distribution:** the iOS app (built in CI and submitted to the App Store), the web frontend (deployed to Vercel), the SDK and other npm packages, and the local recovery kit.
 - **Supporting infrastructure:** metering for the sponsored Fee Payment Contract, and the zk.money website, which is marketing-only — no transactions start from it.
@@ -332,7 +332,7 @@ At launch, there should be at least 1 other entity running a Relayer with whom O
 - **Apple App Store:** mobile app distribution, relevant at install and on every update. Obsidion Labs pays for the Apple Developer Program. Apple can reject, delay, or pull the iOS app; the recovery paths outside iOS (see Recovery Paths) and the planned Android app mitigate this.
 - **GitHub and GitHub Actions:** source of truth for code, plus CI/CD for building the app and packaging and deploying all binaries and infrastructure. Obsidion Labs pays the vendor subscriptions. Whoever controls these surfaces controls what code reaches end users.
 - **Domain registrar and DNS (AWS):** web access to the zk.money website. Obsidion Labs pays the registrar fee. A DNS takedown of zk.money is possible but low-impact, since no transactions occur from the website.
-- **Predicate address screening:** sanctions screening of Ethereum addresses on deposit and withdrawal, enforced by the Obsidion relayer declining to act for high-risk addresses. Obsidion Labs pays the API subscription for its relayer; anyone running their own relayer pays their own costs and chooses what screening, if any, to apply.
+- **TRM address screening:** sanctions screening of Ethereum addresses on deposit and withdrawal, enforced by the Obsidion relayer declining to act for high-risk addresses. Obsidion Labs pays the API subscription for its relayer; anyone running their own relayer pays their own costs and chooses what screening, if any, to apply.
 
 ## Software Supply Chain
 
@@ -340,7 +340,7 @@ While the contracts are immutable, the client supply chain is not: compromise of
 
 ## Sanctions Measures and Caps
 
-- **Geoblocking** in the frontend for sanctioned jurisdictions — Iran, North Korea, Cuba, and the Crimea, Donetsk, and Luhansk sub-regions of Ukraine — plus the UK and New York State.
+- **Geoblocking** at the frontend and service level for sanctioned jurisdictions — Iran, North Korea, Cuba, and the Crimea, Donetsk, and Luhansk sub-regions of Ukraine — plus the UK and New York State.
 - **Address screening:** Ethereum addresses are screened for sanctions status (directly sanctioned addresses only) during deposit and withdrawal actions, offchain, by the Obsidion relayer. The relayer can decline to act on a failed screen, but it cannot block the transaction outright: relaying is permissionless and users can perform it themselves, so a declined transaction is a refusal of service by one provider, not a protocol-level freeze.
 - **Transaction caps**, described under Oxide Transaction Limits above, as a default safeguard.
 
