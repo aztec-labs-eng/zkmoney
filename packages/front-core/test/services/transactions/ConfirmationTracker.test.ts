@@ -573,7 +573,7 @@ describe("ConfirmationTracker", () => {
     })
   })
 
-  it("covers AE1: a snapshot advances twenty known anchors with no receipt reads", async () => {
+  it("a snapshot advances twenty known anchors with no receipt reads", async () => {
     const { tracker, chain, sched } = setup()
     const { watcher, emitTips } = makeWatcher()
     tracker.connectWatcher(watcher)
@@ -591,7 +591,7 @@ describe("ConfirmationTracker", () => {
     expect(chain.calls).toHaveLength(0)
   })
 
-  it("covers AE2: the proven tip passing an anchor advances the tier with no receipt read", async () => {
+  it("the proven tip passing an anchor advances the tier with no receipt read", async () => {
     const { tracker, chain } = setup()
     const { watcher, emitTips } = makeWatcher()
     tracker.connectWatcher(watcher)
@@ -605,7 +605,7 @@ describe("ConfirmationTracker", () => {
     expect((await rowByHash(TX)).tier).toBe("proven")
   })
 
-  it("covers AE4: an anchorless entry takes one receipt read, then rides the tips", async () => {
+  it("an anchorless entry takes one receipt read, then rides the tips", async () => {
     const { tracker, chain } = setup()
     const { watcher, emitTips } = makeWatcher()
     tracker.connectWatcher(watcher)
@@ -623,7 +623,7 @@ describe("ConfirmationTracker", () => {
     expect((await rowByHash(TX)).tier).toBe("proven")
   })
 
-  it("covers AE3: after a reorg only anchors at or above the divergence re-read, then tips resume", async () => {
+  it("after a reorg only anchors at or above the divergence re-read, then tips resume", async () => {
     const { tracker, chain } = setup()
     const { watcher, emit, emitTips } = makeWatcher()
     tracker.connectWatcher(watcher)
@@ -662,7 +662,7 @@ describe("ConfirmationTracker", () => {
     expect((await rowByHash(TX)).tier).toBe("proposed")
   })
 
-  it("an anchor at or below the proven tip is never re-checked again", async () => {
+  it("an anchor at or below the proven tip costs no further receipt reads", async () => {
     const { tracker, chain, sched, advance } = setup()
     const { watcher, emitTips } = makeWatcher()
     tracker.connectWatcher(watcher)
@@ -677,6 +677,23 @@ describe("ConfirmationTracker", () => {
     await flush()
     emitTips(makeTips({ proposed: 120, proven: 70 }))
     await flush()
+    expect(chain.calls).toHaveLength(0)
+  })
+
+  it("a proven entry still finalizes once the finalized tip reaches it", async () => {
+    const { tracker, chain, outcomes } = setup()
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed()
+    tracker.track(TX, { blockNumber: 42, blockHash: "0xblock42" })
+
+    emitTips(makeTips({ proposed: 100, proven: 50 })) // anchor is now immutable
+    await flush()
+    expect(outcomes).toEqual([])
+
+    emitTips(makeTips({ proposed: 200, proven: 150, finalized: 100 }))
+    await flush()
+    expect(outcomes).toEqual([{ type: "finalized", txHash: TX }])
     expect(chain.calls).toHaveLength(0)
   })
 

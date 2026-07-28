@@ -5,13 +5,14 @@
 // regressions feed in via reportAnchorRegression. While frozen it stands down entirely.
 
 import type { L2Tips } from "@aztec/stdlib/block"
+import type { L1RollupConstants } from "@aztec/stdlib/epoch-helpers"
 
 /** Minimal node surface for chain-state watching. */
 export interface ChainTipNodeLike {
   getChainTips(): Promise<L2Tips>
   getBlockHeader(n: number): Promise<{ number: number; hash: string } | undefined>
-  /** Rollup slot duration in seconds. Adapters that omit it keep the default cadence. */
-  getSlotDurationSeconds?(): Promise<number | undefined>
+  /** Rollup constants; the poll cadence follows slotDuration. Omit to keep the default. */
+  getL1Constants?(): Promise<Pick<L1RollupConstants, "slotDuration">>
 }
 
 export type ChainTipEvent = { type: "reorg"; divergence: number } | { type: "deep-reorg" }
@@ -131,7 +132,7 @@ export class ChainTipWatcher {
     this.cadenceResolved = true
     let seconds: number | undefined
     try {
-      seconds = await node.getSlotDurationSeconds?.()
+      seconds = (await node.getL1Constants?.())?.slotDuration
     } catch (err) {
       console.warn("[ChainTipWatcher] slot duration read failed; keeping the default poll:", err)
       return
@@ -189,7 +190,7 @@ export class ChainTipWatcher {
 
     if (this.window.size === 0) {
       // cold: seed at the tip without emitting a reorg
-      this.record(tip, proposed.hash)
+      this.window.set(tip, proposed.hash)
       this.emitChainState(tips)
       return
     }
@@ -230,11 +231,11 @@ export class ChainTipWatcher {
     this.emit({ type: "deep-reorg" })
     this.window.clear()
     if (tipHash !== undefined) {
-      this.record(tip, tipHash)
+      this.window.set(tip, tipHash)
       return
     }
     const header = await node.getBlockHeader(tip)
-    if (header) this.record(tip, header.hash)
+    if (header) this.window.set(tip, header.hash)
   }
 
   /**
@@ -261,18 +262,14 @@ export class ChainTipWatcher {
       }
     }
     if (tipHash !== undefined) {
-      this.record(tip, tipHash)
+      this.window.set(tip, tipHash)
     } else {
       const header = await node.getBlockHeader(tip)
-      if (header) this.record(tip, header.hash)
+      if (header) this.window.set(tip, header.hash)
     }
     for (const h of [...this.window.keys()]) {
       if (h <= tip - this.windowDepth) this.window.delete(h)
     }
-  }
-
-  private record(height: number, hash: string): void {
-    this.window.set(height, hash)
   }
 
   private dropAbove(height: number): void {

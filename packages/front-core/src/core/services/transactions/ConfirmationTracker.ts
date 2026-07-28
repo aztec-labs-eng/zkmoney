@@ -74,8 +74,6 @@ interface WatchEntry {
    * what keeps tier-from-tips from becoming a silent false-promotion.
    */
   anchorVerified: boolean
-  /** At or below the proven tip, so the chain can no longer move it. */
-  settled: boolean
 }
 
 export class ConfirmationTracker {
@@ -177,7 +175,6 @@ export class ConfirmationTracker {
       if (state?.demoted) {
         existing.demoted = true
         existing.anchorVerified = false
-        existing.settled = false
         existing.graceDeadline ??= this.now() + this.graceWindowMs
       }
       return
@@ -192,7 +189,6 @@ export class ConfirmationTracker {
       alerted: false,
       // a demoted handoff carries a stale anchor: it must re-read before tips may advance it
       anchorVerified: anchor?.blockNumber !== undefined && !state?.demoted,
-      settled: false,
     })
   }
 
@@ -221,7 +217,6 @@ export class ConfirmationTracker {
       for (const entry of this.entries.values()) {
         if (!affected(entry)) continue
         entry.anchorVerified = false
-        entry.settled = false
       }
       void this.recheck(affected)
     })
@@ -250,7 +245,6 @@ export class ConfirmationTracker {
       for (const entry of [...this.entries.values()]) {
         if (this.frozen) return
         if (!this.entries.has(entry.txHash.toLowerCase())) continue
-        if (entry.settled) continue
         try {
           if (this.servedByTips(entry)) await this.advanceByTips(entry, tips)
           else await this.checkEntry(entry)
@@ -279,8 +273,6 @@ export class ConfirmationTracker {
       return
     }
     if (tier !== entry.tier) await this.writeAnchor(entry, undefined, undefined, tier)
-    const provenTip = tips.proven?.block?.number
-    if (provenTip !== undefined && anchor <= provenTip) entry.settled = true
   }
 
   /**
@@ -332,7 +324,6 @@ export class ConfirmationTracker {
     try {
       const now = this.now()
       await this.recheck((entry) => {
-        if (entry.settled) return false
         // a receipt would only re-learn what the last snapshot already established
         if (this.lastTips !== null && this.servedByTips(entry)) return false
         if (entry.tier !== "proven") return true
@@ -429,7 +420,6 @@ export class ConfirmationTracker {
     entry.tier = undefined
     // the anchor is what just moved, so tips may not advance it again until a receipt re-reads it
     entry.anchorVerified = false
-    entry.settled = false
     entry.graceDeadline = this.now() + this.graceWindowMs
     this.emit({ type: "demoted", txHash: entry.txHash })
   }

@@ -39,9 +39,9 @@ function makeChain(opts: { slotDurationSeconds?: number | "throw" } = {}) {
         const hash = hashes.get(n)
         return hash === undefined ? undefined : { number: n, hash }
       },
-      async getSlotDurationSeconds() {
+      async getL1Constants() {
         if (opts.slotDurationSeconds === "throw") throw new Error("constants unavailable")
-        return opts.slotDurationSeconds
+        return { slotDuration: opts.slotDurationSeconds as number }
       },
     },
   }

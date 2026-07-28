@@ -54,8 +54,7 @@ export function ReorgBootMount({ asyncStorage }: Props): null {
     const tipNode = {
       getChainTips: () => obsidionWallet.node.getChainTips(),
       // no interval override anywhere in this mount: the derived slot cadence is the point
-      getSlotDurationSeconds: async () =>
-        (await obsidionWallet.node.getL1Constants()).slotDuration,
+      getL1Constants: () => obsidionWallet.node.getL1Constants(),
       getBlockHeader: async (n: number) => {
         const block = await obsidionWallet.node.getBlock(
           n as Parameters<typeof obsidionWallet.node.getBlock>[0],
