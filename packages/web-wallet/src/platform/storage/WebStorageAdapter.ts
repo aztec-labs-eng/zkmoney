@@ -3,8 +3,7 @@ import type { IStorageAdapter } from "@obsidion/front-core"
 /**
  * Every adapter key lives under this prefix so `clear()` can wipe front-core's
  * state without touching keys other modules own directly (the claimed
- * identity, the FPC tx-index — `localStorage.clear()` here would hand the FPC
- * a reused nullifier index).
+ * identity, the passkey breadcrumbs).
  */
 export const WEB_STORAGE_PREFIX = "obsidion."
 

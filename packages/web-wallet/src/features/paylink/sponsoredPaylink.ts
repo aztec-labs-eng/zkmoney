@@ -65,13 +65,6 @@ async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponso
   return {
     fpcAddress: (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!,
     fpcArtifact: await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-    // Per-chain-day sponsor index the FPC nullifies on (user, date, txIndex).
-    resolveTxIndex: (date) => {
-      const key = `webwallet.fpc.txindex.${date}`
-      const n = Number(localStorage.getItem(key) ?? "0")
-      localStorage.setItem(key, String(n + 1))
-      return n
-    },
   }
 }
 

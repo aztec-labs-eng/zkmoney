@@ -44,7 +44,6 @@ import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { getChainDateInt } from "../utils/obsidionFpcFixture.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import {
   type ClaimFPCFixture,
@@ -285,8 +284,6 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           accountCall: { call: createAuthCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
           combinedAuthWitness: createWitness,
-          date: await getChainDateInt(node),
-          txIndex: 0,
         },
       )
       const created = await wallet.sendTx(createOp.payload, {
@@ -337,8 +334,6 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           accountCall: { call: claimAuthCall, classWitness: accountWitness },
           intentHashes: [claimIntent],
           combinedAuthWitness: claimWitness,
-          date: await getChainDateInt(node),
-          txIndex: 1,
         },
       )
       await wallet.sendTx(claimOp.payload, {

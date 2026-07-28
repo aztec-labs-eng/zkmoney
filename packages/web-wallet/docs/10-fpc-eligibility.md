@@ -20,8 +20,8 @@ title: FPC subscription eligibility from the NameClaim
 > no-exec setup variant is whitelisted — the payload-executing `entrypoint_setup_with_intent`
 > never is, closing the smuggled-payload griefing vector — and the whitelist thereby selects
 > which account classes may onboard. Per-day/per-user limits mirror ObsidionFPC's
-> `sponsor_zk` (date-freshness via `fpc_lib`, per-(date, tx_index, user) nullifier,
-> `tx_index < max_daily_tx`). The spike's `sign_up`/`subscribe`/`sponsor` + `SlotNote` surface has
+> `sponsor_zk`; ClaimFPC's own rate limit is the SubscriptionNote itself
+> (`{uses, refilled_at}`, refilling to `max_daily_tx` after `refill_period`). The spike's `sign_up`/`subscribe`/`sponsor` + `SlotNote` surface has
 > been REMOVED from ObsidionFPC. `ByClass` is proven e2e with SPONSORED DIRECT-PAYLINK CREATION:
 > `PaylinkDirect.deposit` takes an explicit `sender` (single flow — the token's standard
 > from-vs-msg_sender gate authorizes the pull: nothing for self-created, the sender's collapsed
@@ -121,8 +121,8 @@ fn subscribe_with_name_claim(
    addresses) and not the digest (claim retries differ only in `deadline` and would multiply
    subscriptions). Per-config subscriptions (aztec-kit's multi-app model) are deliberately
    dropped: the product is "N free txs for claiming your tag", so one
-   `SubscriptionNote{uses: cfg.default_uses}` with the whitelist as a per-call gate. Exposure per
-   user: `default_uses × max_fee`.
+   `SubscriptionNote{uses, refilled_at}` with the whitelist as a per-call gate. Exposure per
+   user: `max_daily_tx × max_fee` per refill window (no lifetime cap; the funding is the kill switch).
 6. **`deadline` is signed data only — never enforced.** Load-bearing for migration recovery
    (§4): after a rollup-version migration every claim's deadline is long expired; L2 replay is
    bounded by the nullifier, which is fresh per rollup version.

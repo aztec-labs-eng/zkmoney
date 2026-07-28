@@ -80,8 +80,6 @@ export interface SponsoredTeeOperationArgs {
   accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
-  date: bigint | number
-  txIndex: number
 }
 
 export interface SponsoredTeeOperationResult {
@@ -115,7 +113,9 @@ export async function buildSponsoredTeeOperation(
   const fixedCalls = (args.accountCall ? 1 : 0) + 2 // auth? + reset + publish_da
   if (operations.length + fixedCalls > MAX_SPONSORED_CALLS) {
     throw new Error(
-      `sponsored TEE batch would need ${operations.length + fixedCalls} calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
+      `sponsored TEE batch would need ${
+        operations.length + fixedCalls
+      } calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
     )
   }
   for (const op of operations) {
@@ -151,7 +151,9 @@ export async function buildSponsoredTeeOperation(
     classWitnesses.push(undefined)
     const collectedOpCapsules: Capsule[] = []
     for (let i = 0; i < operations.length; i++) {
-      const { call, capsules } = await toCallAndCapsules(buildOperationCall(operations[i]!, opCapsules))
+      const { call, capsules } = await toCallAndCapsules(
+        buildOperationCall(operations[i]!, opCapsules),
+      )
       innerCalls.push(call)
       classWitnesses.push(operationClassWitnesses[i])
       collectedOpCapsules.push(...capsules)
@@ -168,8 +170,6 @@ export async function buildSponsoredTeeOperation(
       classWitnesses,
       intentHashes: args.intentHashes,
       combinedAuthWitness: args.combinedAuthWitness,
-      date: args.date,
-      txIndex: args.txIndex,
       extraCapsules: dedupeCapsules([...collectedOpCapsules, ...extraCapsules]),
     })
   }
@@ -187,7 +187,10 @@ export async function buildSponsoredTeeOperation(
 
     const deposits: DepositClaim[] = []
     for (const claim of collected.claims) {
-      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash)
+      const witness = await node.getL1ToL2MessageMembershipWitness(
+        anchorBlockHash,
+        claim.messageHash,
+      )
       if (!witness) {
         throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`)
       }
@@ -233,8 +236,13 @@ export async function buildSponsoredTeeOperation(
       deposits: deposits.length,
     })
     const signOutput = await signer.signTokenOperation(tokenOperation)
-    const { signatures, requiredNullifiers, teeNotes, withdrawalMessageHashes, withdrawalSignatures } =
-      signOutput
+    const {
+      signatures,
+      requiredNullifiers,
+      teeNotes,
+      withdrawalMessageHashes,
+      withdrawalSignatures,
+    } = signOutput
     const { createdNotes, withdrawals } = tokenOperation
 
     const sigCapsules = await Promise.all(
@@ -254,7 +262,11 @@ export async function buildSponsoredTeeOperation(
     )
     const withdrawalSigCapsules = await Promise.all(
       withdrawals.map((withdrawal, k) =>
-        buildWithdrawalSignatureCapsule(tokenContract.address, withdrawal, withdrawalSignatures[k]!),
+        buildWithdrawalSignatureCapsule(
+          tokenContract.address,
+          withdrawal,
+          withdrawalSignatures[k]!,
+        ),
       ),
     )
     const realCallCapsules = [

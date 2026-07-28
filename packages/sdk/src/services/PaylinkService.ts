@@ -110,14 +110,12 @@ export type PaylinkParams = {
  * ClaimFPC sponsorship inputs for the `NO_FROM`, gasless paylink legs. The
  * account-entrypoint (self-paid) create/claim methods take none of this; the
  * sponsored methods wrap the SAME TEE-attested op in a ClaimFPC batch instead
- * of paying through the sender's account. `resolveTxIndex(date)` yields the
- * per-chain-day sponsor index the FPC nullifies on (caller-managed state);
- * `fpcArtifact` is passed in because ClaimFPC is not a `DEFAULT_CONTRACTS` entry.
+ * of paying through the sender's account. Rate limiting is the FPC's own
+ * SubscriptionNote (daily refill) — no client-managed state.
  */
 export interface PaylinkSponsorContext {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
-  resolveTxIndex: (date: number) => number | Promise<number>
 }
 
 export class PaylinkService extends ServiceBase {
@@ -825,13 +823,6 @@ export class PaylinkService extends ServiceBase {
   }
 
   /** UTC yyyymmdd of the chain head — the FPC nullifies sponsorship on (user, date, txIndex). */
-  private async chainDateInt(): Promise<number> {
-    const block = await this.wallet.node.getBlock("latest" as never)
-    if (!block) throw new Error("no L2 block — is the node running?")
-    const d = new Date(Number(block.header.globalVariables.timestamp) * 1000)
-    return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
-  }
-
   private async registerSponsorFpc(sponsor: PaylinkSponsorContext): Promise<ContractArtifact> {
     const instance = await this.wallet.node.getContract(sponsor.fpcAddress)
     if (!instance) throw new Error(`ClaimFPC not found on-chain at ${sponsor.fpcAddress}`)
@@ -918,7 +909,6 @@ export class PaylinkService extends ServiceBase {
       .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
 
     const accountCall = await this.buildAuthorizeIntentsCall(user, [intentHash])
-    const date = await this.chainDateInt()
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -940,8 +930,6 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
-        date,
-        txIndex: await sponsor.resolveTxIndex(date),
       },
     )
 
@@ -1008,7 +996,6 @@ export class PaylinkService extends ServiceBase {
       .createAuthWit(await computeIntentsOnlySignatureHash([claimIntentHash]))
 
     const accountCall = await this.buildAuthorizeIntentsCall(user, [claimIntentHash])
-    const date = await this.chainDateInt()
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -1037,8 +1024,6 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [claimIntentHash],
         combinedAuthWitness: combinedWitness,
-        date,
-        txIndex: await sponsor.resolveTxIndex(date),
       },
     )
 
