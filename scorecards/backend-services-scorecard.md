@@ -25,11 +25,13 @@ The remaining Express services and stores.
 - **`address-registry`** (port 8082 locally; [S3 and CloudFront](glossary.md#s3-and-cloudfront) at
   `addresses.zk.money` in the cloud tiers) — the versioned contract-address document that every
   client and service resolves from. This is the Tier-0 component of the group.
+- **`config-service`** (port 8083 locally) — the planned replacement for `address-registry`: the
+  same pattern — no server in the cloud tiers, a versioned static JSON document — with richer
+  per-version info. Built, but nothing consumes it yet and the cutover work has not started; until
+  it lands, `address-registry` is what ships. Once live, it inherits the Tier-0 role.
 
-**Removed (decision 2026-07-28):** the `fees` service, the serverless paylink store, and
-`config-service` are cut from the product. `address-registry` stays the address-distribution
-pattern; `config-service` does not replace it. Their code is still in the tree pending deletion;
-nothing below scores them.
+**Removed (decision 2026-07-28):** the `fees` service and the serverless paylink store are cut
+from the product. Their code is still in the tree pending deletion; nothing below scores them.
 
 **Out of scope:** account-service, which has [its own card](account-service-scorecard.md), and the
 sandbox-only oxide runners (`oxide-relayer`, `resolver-service`, `mock-oxide-tee`). Those runners
@@ -44,6 +46,8 @@ Anything a user or developer can interact with, directly or indirectly.
    - `addresses/latest.json` → `addresses/<version>.json` behind CloudFront, read by every client
      and service at boot
    - `email-registry` HTTP endpoints, and the hourly key-publishing cron task
+   - `config-service`'s `publish:entry` and `serve` — the future registry's tooling; nothing
+     consumes it yet
 
 2. **Indirect:**
    - Contract resolution for the whole system; the address document is the single deploy handoff
