@@ -8,11 +8,13 @@ const mocks = vi.hoisted(() => ({
   encodeRecoverErc20Call: vi.fn(),
 }))
 
-vi.mock("@obsidion/front-core", () => ({
-  deriveRecoveryAddress: mocks.deriveRecoveryAddress,
-  deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
+vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
   buildRecoverErc20Digest: mocks.buildRecoverErc20Digest,
   signSipaRecovery: mocks.signSipaRecovery,
+}))
+vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
+  deriveRecoveryAddress: mocks.deriveRecoveryAddress,
+  deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
 }))
 vi.mock("@obsidion/sdk", () => ({
   encodeRecoverErc20Call: mocks.encodeRecoverErc20Call,
@@ -24,7 +26,7 @@ vi.mock("@aztec/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
 
-import { runSipaRecovery } from "../../../src/platform/oxide/sipaRecovery"
+import { runSipaRecovery } from "../../src/oxide/sipaRecovery"
 
 const SIPA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const RECOVERY = "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"

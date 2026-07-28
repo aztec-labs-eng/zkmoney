@@ -13,16 +13,11 @@ import {
   sponsorRequestFingerprint,
   type DeployArgs,
   type UserOpJson,
-} from "../../../src/platform/accountService/AccountServiceClient"
+} from "../../src/oxide/accountServiceClient"
 
-vi.mock("../../../modules/app-attest", () => ({
-  AppAttest: {
-    isSupported: () => true,
-    generateKey: vi.fn(async () => "test-key"),
-    attestKey: vi.fn(async () => "test-attestation"),
-    generateAssertion: vi.fn(async () => "test-assertion"),
-  },
-}))
+// Stands in for the platform attestation (App Attest on mobile); returns a fixed
+// assertion so the gated-route header can be asserted.
+const assertionProvider = { generateAssertion: vi.fn(async () => "test-assertion") }
 
 // ── Fixed parity vectors (shared byte-for-byte with the backend parity test) ──
 const FIXED_OP: UserOpJson = {
@@ -93,7 +88,7 @@ describe("AccountServiceClient HTTP", () => {
     }
     fetchMock.mockResolvedValueOnce(json(sponsored))
 
-    const client = new AccountServiceClient("https://as.example.com/")
+    const client = new AccountServiceClient("https://as.example.com/", { assertionProvider })
     const out = await client.sponsor({ keyId: "k1", userOp: FIXED_OP })
 
     expect(out).toEqual(sponsored)
@@ -118,7 +113,7 @@ describe("AccountServiceClient HTTP", () => {
 
   it("relays /attest/key WITHOUT an assertion header", async () => {
     fetchMock.mockResolvedValueOnce(json({ keyId: "k1" }, 201))
-    const client = new AccountServiceClient("https://as.example.com")
+    const client = new AccountServiceClient("https://as.example.com", { assertionProvider })
     await client.registerKey({ keyId: "k1", attestation: "att" })
     const [, init] = fetchMock.mock.calls[0]
     expect(init.headers["x-app-attest-assertion"]).toBeUndefined()
@@ -127,7 +122,7 @@ describe("AccountServiceClient HTTP", () => {
 
   it("surfaces a 409 as a typed AccountServiceError carrying the status", async () => {
     fetchMock.mockResolvedValueOnce(json({ error: "name already registered" }, 409))
-    const client = new AccountServiceClient("https://as.example.com")
+    const client = new AccountServiceClient("https://as.example.com", { assertionProvider })
     const err = await client.sponsor({ keyId: "k1", userOp: FIXED_OP }).catch((e) => e)
     expect(err).toBeInstanceOf(AccountServiceError)
     expect(err).toMatchObject({ status: 409, name: "AccountServiceError" })

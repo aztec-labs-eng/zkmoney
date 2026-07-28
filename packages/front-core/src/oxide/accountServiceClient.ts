@@ -1,24 +1,23 @@
 /**
- * AccountServiceClient — the mobile client for Obsidion's productionized
- * account-service (a1 gasless onboarding). Drives the five routes against OUR
- * service (base URL from `ACCOUNT_SERVICE_URL` config — NOT the manifest's
- * `accountServiceUrl`, which is oxide's reference service).
+ * AccountServiceClient — drives Obsidion's account-service (a1 gasless onboarding)
+ * routes. Every mutating route is attestation-gated: the client builds a
+ * service-namespaced preimage, `sha256`es it, and sends the digest's assertion in
+ * `x-app-attest-assertion`. How the assertion is produced is platform-specific
+ * (App Attest on iOS), so it is injected via `AssertionProvider`; `testMode`
+ * clients (web on sandbox, where the server gate is a pass-through) send none.
  *
- * Every mutating route is App-Attest gated: the client builds a service-namespaced
- * preimage, `sha256`es it, and sends the base64 digest as an Apple assertion in
- * `x-app-attest-assertion`. Two preimages (`SPONSOR`, `DEPLOY`) are keccak
- * fingerprints the backend keeps un-exported, so they are replicated here
- * byte-for-byte and pinned by a parity test against the server.
- *
- * `/attest/key` is the one open route — it consumes a one-time attestation, not
- * an assertion (U4 builds the attestation; this client only relays it).
+ * The `SPONSOR` / `DEPLOY` preimages are keccak fingerprints the backend keeps
+ * un-exported, replicated here byte-for-byte and pinned by a parity test against
+ * the server.
  */
 
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 
-import { AppAttest } from "../../../modules/app-attest"
-import { fetchWithTimeout } from "../fetchWithTimeout"
+/** Produces the platform attestation assertion over a base64 clientDataHash. */
+export interface AssertionProvider {
+  generateAssertion(keyId: string, clientDataHashB64: string): Promise<string>
+}
 
 /** ERC-4337 v0.8 PackedUserOperation, JSON wire shape (mirrors the backend `UserOpSchema`). */
 export interface UserOpJson {
@@ -62,7 +61,7 @@ export interface BundleResponse {
   [k: string]: unknown
 }
 
-// ── App-Attest preimages (byte-identical to the account-service routers) ──────
+// ── Attestation preimages (byte-identical to the account-service routers) ─────
 
 export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
   `OBSIDION_ACCT_AUTH_V1:ATTEST:${keyId}`
@@ -120,15 +119,23 @@ export class AccountServiceClient {
   private readonly baseUrl: string
   private readonly timeoutMs: number
   private readonly testMode: boolean
+  private readonly assertionProvider?: AssertionProvider
 
-  constructor(baseUrl: string, opts: { timeoutMs?: number; testMode?: boolean } = {}) {
+  constructor(
+    baseUrl: string,
+    opts: { timeoutMs?: number; testMode?: boolean; assertionProvider?: AssertionProvider } = {},
+  ) {
     if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
+    if (!opts.testMode && !opts.assertionProvider) {
+      throw new Error("AccountServiceClient: an assertionProvider is required outside testMode")
+    }
     this.baseUrl = baseUrl.replace(/\/$/, "")
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.testMode = opts.testMode ?? false
+    this.assertionProvider = opts.assertionProvider
   }
 
-  /** POST /attest/key — open route; relays the one-time attestation (U4 builds it). No assertion header. */
+  /** POST /attest/key — open route; relays the one-time attestation. No assertion header. */
   async registerKey(req: { keyId: string; attestation: string }): Promise<{ keyId: string }> {
     return this.post("/attest/key", req)
   }
@@ -177,7 +184,7 @@ export class AccountServiceClient {
     if (this.testMode) return this.post(path, body)
 
     const clientDataHash = Buffer.from(sha256(Buffer.from(preimage, "utf-8"))).toString("base64")
-    const assertion = await AppAttest.generateAssertion(keyId, clientDataHash)
+    const assertion = await this.assertionProvider!.generateAssertion(keyId, clientDataHash)
     return this.post(path, body, { "x-app-attest-assertion": assertion })
   }
 
@@ -186,18 +193,26 @@ export class AccountServiceClient {
     body: unknown,
     extraHeaders: Record<string, string> = {},
   ): Promise<T> {
-    const res = await fetchWithTimeout(`${this.baseUrl}${path}`, this.timeoutMs, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...extraHeaders },
-      body: JSON.stringify(body),
-    })
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    let res: Response
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...extraHeaders },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })
+    } finally {
+      clearTimeout(timer)
+    }
     if (!res.ok) {
-      const body = await res.json().catch(() => ({} as Record<string, unknown>))
+      const errBody = await res.json().catch(() => ({}) as Record<string, unknown>)
       const message =
-        typeof body === "object" && body !== null && "error" in body
-          ? String((body as { error: unknown }).error)
+        typeof errBody === "object" && errBody !== null && "error" in errBody
+          ? String((errBody as { error: unknown }).error)
           : res.statusText
-      throw new AccountServiceError(res.status, message, body)
+      throw new AccountServiceError(res.status, message, errBody)
     }
     return res.json() as Promise<T>
   }

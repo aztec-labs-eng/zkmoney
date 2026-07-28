@@ -22,6 +22,9 @@
     "transfer:anvil": "tsx scripts/transferAnvil.ts",
     "sandbox:fund-sponsor-fpc": "tsx scripts/fundSandboxSponsorFpc.ts",
     "publish:public-checks": "rm -rf pxe-* && tsx scripts/publishPublicChecks.ts",
+    "sandbox:deploy-claim-fpc": "tsx scripts/deployClaimFpcSandbox.ts",
+    "sandbox:fund-asserted": "tsx scripts/fundSandboxAssertedDeposit.ts",
+    "sandbox:drive-blocks": "tsx scripts/driveSandboxBlocks.ts",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
     "test": "vitest run",
     "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
@@ -43,6 +46,7 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
+    "@oxide/oxide-lib": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@peculiar/asn1-schema": "^2.3.13",

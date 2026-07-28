@@ -281,6 +281,16 @@ class ParkSentinel {
 }
 
 /**
+ * Canonical key returned by `buildSendRequest` for NO_FROM sends. They don't
+ * park (a sponsored batch has no user fee leg to bump; cancel/speed-up rebuild
+ * through the account entrypoint), so there's no key to match. It is not a
+ * sha256 hex digest, so it never equals a real parked key and the parked
+ * fast-path always falls through for NO_FROM. Wiring park/cancel for NO_FROM
+ * later means deriving a real per-tx key for that leg instead of this.
+ */
+const NO_FROM_UNPARKED_KEY = "obsidion.cancel.canonicalKey.no-from.unparked"
+
+/**
  * Discriminated branch added to `sendTx`'s public return shape ONLY when
  * the caller has invoked `suspendCurrentProve` mid-prove. Upstream callers
  * that never invoke suspend NEVER observe this branch, preserving the
@@ -738,12 +748,6 @@ export class ObsidionWallet extends BaseWallet {
     opts: SimulateInteractionOptions,
     forEstimation = false,
   ): Promise<TxSimulationResultWithAppOffset> {
-    if (opts.from === NO_FROM) {
-      throw new Error(
-        "ObsidionWallet.simulateTx does not support NO_FROM -- use a concrete AztecAddress",
-      )
-    }
-
     const feeOptions = await this.completeFeeOptions({
       from: opts.from,
       feePayer: executionPayload.feePayer,
@@ -751,8 +755,13 @@ export class ObsidionWallet extends BaseWallet {
       forEstimation,
     })
 
+    // The public-static fast path simulates with a concrete sender; NO_FROM
+    // payloads (a single private FPC/deploy entrypoint call) have none and
+    // nothing optimizable — route everything through the entrypoint sim.
     const { optimizableCalls, remainingCalls } =
-      extractOptimizablePublicStaticCalls(executionPayload)
+      opts.from === NO_FROM
+        ? { optimizableCalls: [], remainingCalls: executionPayload.calls }
+        : extractOptimizablePublicStaticCalls(executionPayload)
     const remainingPayload: ExecutionPayload = {
       ...executionPayload,
       calls: remainingCalls,
@@ -778,7 +787,8 @@ export class ObsidionWallet extends BaseWallet {
         ? simulateViaNode(
             this.node,
             optimizableCalls,
-            opts.from,
+            // Empty optimizableCalls under NO_FROM (guard above) — never reached.
+            opts.from as AztecAddress,
             chainInfo,
             feeOptions.gasSettings,
             blockHeader,
@@ -787,14 +797,26 @@ export class ObsidionWallet extends BaseWallet {
           )
         : Promise.resolve([]),
       remainingCalls.length > 0
-        ? this.simulateViaStubEntrypoint(remainingPayload, {
-            from: opts.from,
-            feeOptions,
-            additionalScopes: opts.additionalScopes,
-            skipTxValidation: opts.skipTxValidation ?? true,
-            skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
-            sendMessagesAs: opts.sendMessagesAs,
-          })
+        ? opts.from === NO_FROM
+          ? // NO_FROM (FPC-sponsored batches, signerless deploys): upstream's
+            // DefaultEntrypoint simulation — the stub override below re-points
+            // the SENDER's account class, which doesn't exist here.
+            this.simulateViaEntrypoint(remainingPayload, {
+              from: opts.from,
+              feeOptions,
+              additionalScopes: opts.additionalScopes,
+              skipTxValidation: opts.skipTxValidation ?? true,
+              skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
+              sendMessagesAs: opts.sendMessagesAs,
+            })
+          : this.simulateViaStubEntrypoint(remainingPayload, {
+              from: opts.from,
+              feeOptions,
+              additionalScopes: opts.additionalScopes,
+              skipTxValidation: opts.skipTxValidation ?? true,
+              skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
+              sendMessagesAs: opts.sendMessagesAs,
+            })
         : Promise.resolve(null),
     ])
 
@@ -1111,20 +1133,13 @@ export class ObsidionWallet extends BaseWallet {
       throw err
     }
 
-    // Signerless deploys (e.g. `DeployAccountMethod.send` from
-    // `ObsidionWalletBackend.createAdminAccount`) call `sendTx` with
-    // `from === NO_FROM`. They route through upstream's `DefaultEntrypoint`
-    // and have nothing to do with the parked-prove / cancellation machinery,
-    // so delegate to `BaseWallet.sendTx` directly (the sync above still
-    // applies — `BaseWallet.sendTx` goes straight to `pxe.proveTx`, which no
-    // longer syncs on its own).
-    if (opts.from === NO_FROM) {
-      try {
-        return await super.sendTx(executionPayload, opts)
-      } finally {
-        releaseAnchorPin()
-      }
-    }
+    // NO_FROM sends (FPC-sponsored batches — including staged TEE finalizes —
+    // and signerless deploys like `createAdminAccount`) ride the SAME pipeline
+    // below: `simulateTxAssumingSynced` and `buildSendRequest` both dispatch
+    // to upstream's `DefaultEntrypoint` when `from === NO_FROM`, so the single
+    // top-of-send sync, the staged `finalize`, gas-delta enforcement, and the
+    // parked-prove machinery all apply uniformly. Pending-record persistence
+    // is the one exception (see the persist site: no user fee leg to bump).
 
     const proveTxPerfLogs = readPerfLogFlag()
     // Single-simulation wall-clock, spanned at step 0 below and handed to the
@@ -1653,26 +1668,28 @@ export class ObsidionWallet extends BaseWallet {
           // can discriminate "submitted but tracking failed" from generic
           // non-AbortErrors. The tx is on-chain regardless; UX should reflect
           // that rather than mis-classifying it as a generic send failure.
-          // `opts.from` is narrowed to `AztecAddress` by the NO_FROM
-          // early-return at the top of `sendTx`; closure scope loses that
-          // narrowing, so cast inline.
-          try {
-            // TODO(paylink self-tag): record drops opts.sendMessagesAs, so a
-            // later speed-up re-tags (creator → paylink). See the speedup prove.
-            await this.persistPendingRecord({
-              txHash: txHash.toString(),
-              txNonce,
-              from: opts.from as AztecAddress,
-              executionPayload: effectivePayload,
-              feeOptions,
-              kind: flowKind,
-              kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
-            })
-          } catch (persistErr) {
-            throw new SubmittedPendingRecordPersistError(
-              txHash.toString(),
-              persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
-            )
+          // NO_FROM txs skip tracking: cancel/speed-up build their
+          // replacement through the ACCOUNT entrypoint, and a sponsored batch
+          // has no user fee leg to bump.
+          if (opts.from !== NO_FROM) {
+            try {
+              // TODO(paylink self-tag): record drops opts.sendMessagesAs, so a
+              // later speed-up re-tags (creator → paylink). See the speedup prove.
+              await this.persistPendingRecord({
+                txHash: txHash.toString(),
+                txNonce,
+                from: opts.from,
+                executionPayload: effectivePayload,
+                feeOptions,
+                kind: flowKind,
+                kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
+              })
+            } catch (persistErr) {
+              throw new SubmittedPendingRecordPersistError(
+                txHash.toString(),
+                persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
+              )
+            }
           }
 
           return { txHash, offchainOutput }
@@ -2615,18 +2632,23 @@ export class ObsidionWallet extends BaseWallet {
    * Single shared helper that BOTH the parked-fast-path canonical-key check
    * AND the inside-scope normal-path tx build use.
    *
-   * Bypasses upstream `BaseWallet.createTxExecutionRequestFromPayloadAndFee`
-   * (which hard-codes `txNonce: Fr.random()` with no override parameter)
-   * and mirrors its internals. Accepting `txNonce` as an explicit parameter
-   * lets the parked-fast-path pass the parked nonce for the key check.
+   * NO_FROM (FPC-sponsored batches, signerless deploys) delegates to upstream's
+   * `BaseWallet.createTxExecutionRequestFromPayloadAndFee` — no account means no
+   * txNonce/cancellable/fee-method entrypoint options and no park/cancel leg, so
+   * there's nothing to add over upstream's DefaultEntrypoint dispatch. The
+   * account path can't delegate: upstream hard-codes `txNonce: Fr.random()` with
+   * no override, and the parked-fast-path needs to pin an explicit `txNonce` to
+   * match a canonical key — so it mirrors upstream's internals with `txNonce`
+   * (and the pre-sign `isCancelled` guard) threaded through.
    *
    * Returns the canonical submission `key` so the parked-fast-path does not
    * need to know the encoding — there's exactly ONE source of truth for the
    * encoding (this method) and changing it here updates both the key match
-   * AND the actual `txRequest`.
+   * AND the actual `txRequest`. NO_FROM returns the unparked sentinel; see
+   * `NO_FROM_UNPARKED_KEY`.
    *
-   * Future contributor: the canonical key uses `jsonStringify` (foundation's
-   * BigInt/Buffer-aware variant) over a domain-tagged envelope of
+   * Future contributor: the account canonical key uses `jsonStringify`
+   * (foundation's BigInt/Buffer-aware variant) over a domain-tagged envelope of
    * (encodedExecutionPayload, encodedFeeOptions, txNonce.toString()). It is
    * NOT consensus-critical — it's only used for parked-prove reuse — so
    * encoding stability across SDK versions is sufficient. Do not migrate to
@@ -2640,21 +2662,21 @@ export class ObsidionWallet extends BaseWallet {
     txNonce: Fr,
     isCancelled?: () => boolean,
   ): Promise<{ txRequest: TxExecutionRequest; canonicalKey: string }> {
+    if (from === NO_FROM) {
+      const txRequest = await super.createTxExecutionRequestFromPayloadAndFee(
+        executionPayload,
+        NO_FROM,
+        feeOptions,
+      )
+      return { txRequest, canonicalKey: NO_FROM_UNPARKED_KEY }
+    }
+
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
     const finalExecutionPayload = feeExecutionPayload
       ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
       : executionPayload
     const chainInfo = await this.getChainInfo()
 
-    // Build the txRequest. `from` must be a concrete AztecAddress here
-    // (NO_FROM is handled by upstream's DefaultEntrypoint path which we
-    // do not exercise from sendTx for ObsidionWallet — alpha accounts are
-    // always concrete senders).
-    if (from === NO_FROM) {
-      // Mirrors upstream behavior — but ObsidionWallet does not support
-      // NO_FROM in sendTx today; we keep symmetry for parity.
-      throw new Error("ObsidionWallet.sendTx does not support NO_FROM")
-    }
     const fromAccount = await this.getAccountFromAddress(from)
     // `isCancelled` rides `executionOptions` as a runtime field (base
     // `Account.createTxExecutionRequest` is typed `DefaultAccountEntrypointOptions`,

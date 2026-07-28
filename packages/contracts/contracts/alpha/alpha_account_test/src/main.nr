@@ -21,27 +21,21 @@ pub contract ObsidionAccountAlphaTest {
     };
 
     use aztec::macros::functions::initialization_utils::{
-        mark_as_initialized_from_private_initializer,
-        assert_is_initialized_private,
+        assert_is_initialized_private, mark_as_initialized_from_private_initializer,
     };
-
 
     use sha256::sha256_var;
 
     use alpha_lib::utils::{
-        compute_intents_hash,
-        compute_intents_hash_from_inner_hash,
-        compute_combined_payloads_and_intents_hash,
-        set_as_fee_payer,
-        push_tx_nullifier_if_cancellable,
-        handle_recovery_fee,
+        compute_combined_payloads_and_intents_hash, compute_intents_hash,
+        compute_intents_hash_from_inner_hash, compute_intents_only_signature_hash,
+        handle_recovery_fee, INTENT_HASHES_LEN, push_tx_nullifier_if_cancellable, set_as_fee_payer,
         verify_master_key_ownership,
-        INTENT_HASHES_LEN,
     };
 
+    use alpha_lib::keys::compute_key_id;
     use alpha_lib::notes::BoolNote;
     use alpha_lib::payloads::AppPayload;
-    use alpha_lib::keys::compute_key_id;
 
     use crate::authwit::load_alpha_ecdsa_witness;
 
@@ -62,7 +56,15 @@ pub contract ObsidionAccountAlphaTest {
     fn entrypoint(app_payload: AppPayload, fee_method: u8, cancellable: bool) {
         assert_is_initialized_private(self.context);
         assert(validate_normal(self.storage, app_payload.hash()), "entrypoint validation failed");
-        execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, false, empty_hashes);
+        execute_calls(
+            self.storage,
+            self.context,
+            app_payload,
+            cancellable,
+            fee_method,
+            false,
+            empty_hashes,
+        );
     }
 
     #[external("private")]
@@ -75,8 +77,19 @@ pub contract ObsidionAccountAlphaTest {
     ) {
         assert_is_initialized_private(self.context);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
-        assert(validate_normal(self.storage, outer_hash), "entrypoint_with_intent validation failed");
-        execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, true, intent_hashes);
+        assert(
+            validate_normal(self.storage, outer_hash),
+            "entrypoint_with_intent validation failed",
+        );
+        execute_calls(
+            self.storage,
+            self.context,
+            app_payload,
+            cancellable,
+            fee_method,
+            true,
+            intent_hashes,
+        );
     }
 
     #[external("private")]
@@ -93,7 +106,15 @@ pub contract ObsidionAccountAlphaTest {
             validate_setup(self.storage, app_payload.hash(), pub_key_x, pub_key_y),
             "entrypoint_setup validation failed",
         );
-        execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, false, empty_hashes);
+        execute_calls(
+            self.storage,
+            self.context,
+            app_payload,
+            cancellable,
+            fee_method,
+            false,
+            empty_hashes,
+        );
     }
 
     #[external("private")]
@@ -112,7 +133,41 @@ pub contract ObsidionAccountAlphaTest {
             validate_setup(self.storage, outer_hash, pub_key_x, pub_key_y),
             "entrypoint_setup_with_intent validation failed",
         );
-        execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, true, intent_hashes);
+        execute_calls(
+            self.storage,
+            self.context,
+            app_payload,
+            cancellable,
+            fee_method,
+            true,
+            intent_hashes,
+        );
+    }
+
+
+    /// Sponsored-onboarding constructor: initializes the account, enables the key, and authorizes
+    /// an intent batch -- and executes NOTHING. Dispatched by a sponsoring FPC as a whitelisted
+    /// call; the no-payload shape is what makes it whitelistable (a sponsor cannot be made to pay
+    /// for caller-chosen calls through it). Signature: the intents-only hash, as in
+    /// `authorize_intents`.
+    #[external("private")]
+    fn entrypoint_setup_intents_only(
+        intent_hashes: [Field; INTENT_HASHES_LEN],
+        pub_key_x: [u8; 32],
+        pub_key_y: [u8; 32],
+    ) {
+        mark_as_initialized_from_private_initializer(self.context, false);
+        let outer_hash = compute_intents_only_signature_hash(intent_hashes);
+        assert(
+            validate_setup(self.storage, outer_hash, pub_key_x, pub_key_y),
+            "entrypoint_setup_intents_only validation failed",
+        );
+
+        let intents_hash = compute_intents_hash(intent_hashes);
+        let bool_note = BoolNote { boolean: true };
+        self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
     }
 
     ////////////////////////////////////////////////////////////////
@@ -154,7 +209,12 @@ pub contract ObsidionAccountAlphaTest {
         let key_id = compute_key_id(witness.pub_key_x, witness.pub_key_y);
         assert(storage.enabled_keys.at(key_id).get_note().boolean, "key not enabled");
 
-        verify_ecdsa_k256(witness.pub_key_x, witness.pub_key_y, outer_hash, witness.signature)
+        verify_ecdsa_k256(
+            witness.pub_key_x,
+            witness.pub_key_y,
+            outer_hash,
+            witness.signature,
+        )
     }
 
     #[contract_library_method]
@@ -188,7 +248,11 @@ pub contract ObsidionAccountAlphaTest {
     ////////////////////////////////////////////////////////////////
 
     #[contract_library_method]
-    fn _enable_key(storage: Storage<&mut PrivateContext>, pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
+    fn _enable_key(
+        storage: Storage<&mut PrivateContext>,
+        pub_key_x: [u8; 32],
+        pub_key_y: [u8; 32],
+    ) {
         let key_id = compute_key_id(pub_key_x, pub_key_y);
         let bool_note = BoolNote { boolean: true };
         storage.enabled_keys.at(key_id).initialize(bool_note).deliver(
@@ -207,6 +271,22 @@ pub contract ObsidionAccountAlphaTest {
         let intents_hash = compute_intents_hash_from_inner_hash(self.context, inner_hash);
         self.storage.intents_hashes.at(intents_hash).get_note();
         IS_VALID_SELECTOR
+    }
+
+    /// Authorizes an intent batch without executing any calls, writing the same
+    /// `intents_hashes` note as `entrypoint_with_intent`. Deliberately NOT gated on
+    /// msg_sender: the expected caller is a sponsoring FPC, and authorization comes
+    /// from the user's ECDSA signature over the intent hashes alone.
+    #[external("private")]
+    fn authorize_intents(intent_hashes: [Field; INTENT_HASHES_LEN]) {
+        let outer_hash = compute_intents_only_signature_hash(intent_hashes);
+        assert(validate_normal(self.storage, outer_hash), "authorize_intents validation failed");
+
+        let intents_hash = compute_intents_hash(intent_hashes);
+        let bool_note = BoolNote { boolean: true };
+        self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
     }
 
     #[external("private")]

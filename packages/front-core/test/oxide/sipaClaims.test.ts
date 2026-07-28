@@ -14,21 +14,23 @@ const mocks = vi.hoisted(() => ({
   canonicalGenerationStack: vi.fn(() => "v5"),
 }))
 
-// The composition's collaborators are all unit-tested in their own packages
+// The composition's collaborators are all unit-tested in their own modules
 // (sdk reads, front-core crypto); here they are mocked so the test pins the
 // ORCHESTRATION: sequencing, store patches, dedup, and failure isolation.
-// @aztec modules get minimal fakes — the mobile foundation fork isn't built
-// in CI.
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaNoteSecrets: mocks.fetchSipaNoteSecrets,
   readSweepEvents: mocks.readSweepEvents,
   readDepositMessageKey: mocks.readDepositMessageKey,
   readSipaFundingStatus: mocks.readSipaFundingStatus,
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("../../src/core/services/deposits/sipa/sipaAddress", () => ({
+  computeSIPAAddress: mocks.computeSIPAAddress,
+}))
+vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
   computeStealthRecipientHash: mocks.computeStealthRecipientHash,
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
-  computeSIPAAddress: mocks.computeSIPAAddress,
+}))
+vi.mock("src/core", () => ({
   canonicalGenerationStack: mocks.canonicalGenerationStack,
 }))
 vi.mock("@aztec/aztec.js/messaging", () => ({
@@ -38,7 +40,7 @@ vi.mock("@aztec/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
 
-import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../../src/platform/oxide/sipaClaims"
+import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
 
 const SIPA_A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
 const SIPA_B = "0xcccccccccccccccccccccccccccccccccccccccc" as Address

@@ -1,5 +1,5 @@
 /**
- * SIPA discovery setup — the one-time PXE wiring that lets this phone discover
+ * SIPA discovery setup — the one-time PXE wiring that lets a device discover
  * resolver-published SIPA deposit notes. The Labs resolver broadcasts a
  * `SIPANote` from its L2 account, and the PXE only decodes notes from
  * registered senders, for contracts whose artifact it holds. So:
@@ -13,8 +13,9 @@
  *      `@obsidion/contracts` (class-id parity pinned by the drift sentinel
  *      test there).
  *
- * Pure over injected collaborators (narrow PXE/node surfaces, viem client) so
- * the sequence is testable without a PXE or RPC.
+ * Pure over injected collaborators (narrow PXE/node surfaces, viem client,
+ * resolved tuple, network) so the sequence is testable without a PXE or RPC.
+ * Shared by every wallet front end; the platform supplies the collaborators.
  */
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -23,16 +24,15 @@ import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  Network,
   fetchSipaResolverRecords,
   selectManifestSipaResolver,
   type SipaResolverRecord,
 } from "@obsidion/sdk"
-// Generation-aware: the sdk barrel bundles only the v5 broadcaster artifact,
-// whose VK size a v4 PXE rejects at registerContractClass. See the local loader.
-import { getGenerationSipaBroadcasterArtifact } from "./sipaBroadcasterArtifact"
-import { canonicalGenerationStack } from "@obsidion/front-core"
+import { getGenerationSipaBroadcasterArtifact } from "./generationSipaBroadcasterArtifact"
+import { canonicalGenerationStack } from "src/core"
 
-import { RESOLVER_SELECTION_POLICY } from "./oxideRegistrationDeps"
+import { resolverSelectionPolicy } from "./oxideRegistrationDeps"
 
 /** The narrow PXE surface the setup drives. Registration shape is per-generation:
  * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
@@ -74,8 +74,9 @@ export async function setupSipaDiscovery(deps: {
   node: SipaDiscoveryNode
   publicClient: PublicClient
   tuple: OxideEnvTuple
+  network: Network
 }): Promise<SipaDiscoverySetup> {
-  const { pxe, node, publicClient, tuple } = deps
+  const { pxe, node, publicClient, tuple, network } = deps
   const { registry, pool, depositFeeStore, l2SipaBroadcaster } = tuple
   if (!registry || !pool || !depositFeeStore || !l2SipaBroadcaster) {
     throw new Error(
@@ -84,7 +85,7 @@ export async function setupSipaDiscovery(deps: {
     )
   }
 
-  // sdk's reads are typed against @aztec/viem; the app's plain-viem client is
+  // sdk's reads are typed against @aztec/viem; a plain-viem client is
   // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
   const records = await fetchSipaResolverRecords(
     publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
@@ -98,7 +99,7 @@ export async function setupSipaDiscovery(deps: {
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    ...RESOLVER_SELECTION_POLICY,
+    ...resolverSelectionPolicy(network),
   })
   // Duck-typed like registerContractInPXE: the v5 PXE registers senders via
   // registerTaggingSecretSource; the 4.3.0 PXE via registerSender.

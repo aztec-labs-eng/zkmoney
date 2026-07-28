@@ -143,7 +143,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       privateKey: config.domainOwnerPrivateKey,
       kmsKeyArn: config.domainOwnerKmsKeyArn,
     })
-    domainService = new DomainService(domainConfigFrom(config), signer, claimStore)
+    // Sign deadlines against chain time when an L1 client exists (see DomainService.chainNow).
+    const chainNow = publicClient
+      ? async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)
+      : undefined
+    domainService = new DomainService(domainConfigFrom(config), signer, claimStore, chainNow)
     app.use("/domain", createDomainRouter(domainService, gateDeps))
   }
 

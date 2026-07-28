@@ -342,6 +342,9 @@ jobs:
         if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
 
+      - name: Run Claim FPC Tests
+        run: cd packages/sdk && pnpm test -- fpc/
+
       # Real XMTP `dev` env + real PXE. Gated behind RUN_INTEGRATION so it
       # only runs where the env var is set (here); local full-suite runs skip
       # it. Uses fresh random EOAs + an sentAtNs lower bound to tolerate the

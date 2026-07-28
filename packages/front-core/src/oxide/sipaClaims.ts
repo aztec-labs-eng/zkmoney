@@ -21,23 +21,16 @@
  * exit.
  *
  * Per-note failures are isolated: one bad SIPA must not stall the rest.
+ * Pure over injected collaborators; shared by every wallet front end.
  */
 
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Fr } from "@aztec/aztec.js/fields"
-import { canonicalGenerationStack } from "@obsidion/front-core"
+import { canonicalGenerationStack } from "src/core"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import {
-  computeSIPAAddress,
-  computeStealthRecipientHash,
-  deriveRecoveryAddress,
-  type SIPADepositRecord,
-  type SIPADepositStore,
-  type SipaK1Point,
-} from "@obsidion/front-core"
 import {
   fetchSipaNoteSecrets,
   readDepositMessageKey,
@@ -46,7 +39,18 @@ import {
   type SIPABroadcasterContract,
   type TokenService,
 } from "@obsidion/sdk"
-import { logger } from "@/utils/logger"
+import { logger } from "src/utils/logger"
+
+import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import {
+  computeStealthRecipientHash,
+  deriveRecoveryAddress,
+  type SipaK1Point,
+} from "../core/services/deposits/sipa/stealth"
+import type {
+  SIPADepositRecord,
+  SIPADepositStore,
+} from "../core/services/deposits/SIPADepositStore"
 
 /** Node surface for the settlement check — the union of the v4 (`getBlock`) and
  * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */

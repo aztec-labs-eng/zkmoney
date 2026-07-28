@@ -83,6 +83,9 @@ intents_hashes: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** authorize_intents(intent_hashes: array) */
+    authorize_intents: ((intent_hashes: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** enable_key(pub_key_x: array, pub_key_y: array) */
     enable_key: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
@@ -94,6 +97,9 @@ intents_hashes: {
 
     /** entrypoint_setup(app_payload: struct, fee_method: integer, cancellable: boolean, pub_key_x: array, pub_key_y: array) */
     entrypoint_setup: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number), cancellable: boolean, pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** entrypoint_setup_intents_only(intent_hashes: array, pub_key_x: array, pub_key_y: array) */
+    entrypoint_setup_intents_only: ((intent_hashes: FieldLike[], pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** entrypoint_setup_with_intent(app_payload: struct, fee_method: integer, intent_hashes: array, cancellable: boolean, pub_key_x: array, pub_key_y: array) */
     entrypoint_setup_with_intent: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number), intent_hashes: FieldLike[], cancellable: boolean, pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

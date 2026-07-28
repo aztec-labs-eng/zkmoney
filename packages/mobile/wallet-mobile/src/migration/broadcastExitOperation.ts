@@ -14,7 +14,7 @@ import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldat
 import { ContractService, DEFAULT_CONTRACTS, SIPABroadcasterContract } from "@obsidion/sdk"
 
 import type { MobileV4ExitPayload } from "./v4StackDeps"
-import { getGenerationSipaBroadcasterArtifact } from "../platform/oxide/sipaBroadcasterArtifact"
+import { getGenerationSipaBroadcasterArtifact } from "@obsidion/front-core"
 import {
   isCanonicalToolchainActive,
   withCanonicalToolchainLease,

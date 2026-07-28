@@ -19,17 +19,22 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Address, Hex } from "viem"
+import { encodeRecoverErc20Call } from "@obsidion/sdk"
+import { logger } from "src/utils/logger"
+
 import {
   buildRecoverErc20Digest,
+  signSipaRecovery,
+} from "../core/services/deposits/sipa/recoverySignature"
+import {
   deriveRecoveryAddress,
   deriveRecoveryPrivateKey,
-  signSipaRecovery,
-  type SIPADepositRecord,
-  type SIPADepositStore,
   type SipaK1Point,
-} from "@obsidion/front-core"
-import { encodeRecoverErc20Call } from "@obsidion/sdk"
-import { logger } from "@/utils/logger"
+} from "../core/services/deposits/sipa/stealth"
+import type {
+  SIPADepositRecord,
+  SIPADepositStore,
+} from "../core/services/deposits/SIPADepositStore"
 
 export interface SipaRecoveryDeps {
   record: Pick<
@@ -88,7 +93,10 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   })
 
   logger.log(
-    `[sipaRecovery] recovering ${record.sipaAddress.slice(0, 10)}… → ${deps.target.slice(0, 10)}… (awaiting wallet signature)`,
+    `[sipaRecovery] recovering ${record.sipaAddress.slice(0, 10)}… → ${deps.target.slice(
+      0,
+      10,
+    )}… (awaiting wallet signature)`,
   )
   const hash = await deps.sendTransaction(call.to, call.data)
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)

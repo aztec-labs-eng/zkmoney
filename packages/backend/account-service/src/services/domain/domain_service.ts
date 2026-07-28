@@ -31,11 +31,31 @@ export interface SignNameOutput {
 }
 
 export class DomainService {
+  /**
+   * `chainNow` supplies the clock the deadline is signed against. The Registry
+   * enforces `block.timestamp`, so when an L1 client is available the chain's
+   * clock is the correct one — local aztec networks warp anvil time far ahead
+   * of wall clock, and wall-clock deadlines there expire at birth. Domain-only
+   * deployments (no L1 RPC) fall back to wall clock, which matches chain time
+   * on real networks.
+   */
   constructor(
     private readonly config: DomainConfig,
     private readonly signer: OperatorSigner,
     private readonly claims: PgClaimStore,
+    private readonly chainNow?: () => Promise<number>,
   ) {}
+
+  private async nowSeconds(): Promise<number> {
+    if (this.chainNow) {
+      try {
+        return await this.chainNow()
+      } catch {
+        // transient RPC failure: wall clock keeps domain signing available
+      }
+    }
+    return Math.floor(Date.now() / 1000)
+  }
 
   get registry(): Address {
     return this.config.registry
@@ -50,7 +70,7 @@ export class DomainService {
   }
 
   async signName(input: SignNameInput): Promise<SignNameOutput> {
-    const nowSeconds = Math.floor(Date.now() / 1000)
+    const nowSeconds = await this.nowSeconds()
     const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
 
     // Only the store calls are wrapped for 503; the HttpErrors below are thrown

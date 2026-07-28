@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { p256 } from "@noble/curves/p256"
-import { sha256 } from "@noble/hashes/sha256"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { hexToBytes } from "viem"
 
 import {
   pubkeyToR1KeyArg,
   toWebAuthnAuthArg,
   type PasskeySignResult,
-} from "../../../src/platform/oxide/oxideWebAuthn"
+} from "../../src/oxide/oxideWebAuthn"
 
 // Fixed P-256 key (deterministic).
 const PRIV = hexToBytes(`0x${"07".repeat(32)}`)
@@ -19,11 +19,11 @@ const CLIENT_DATA_JSON = `{"type":"webauthn.get","challenge":"AAAA","origin":"ht
 // The exact message the OZ/oxide verifier checks: sha256(authenticatorData ‖ sha256(clientDataJSON)).
 function webauthnMessageHash(authenticatorDataHex: string, clientDataJSON: string): Uint8Array {
   const authData = hexToBytes(authenticatorDataHex as `0x${string}`)
-  const clientHash = sha256(new TextEncoder().encode(clientDataJSON))
+  const clientHash = new Uint8Array(sha256(new TextEncoder().encode(clientDataJSON)))
   const message = new Uint8Array(authData.length + clientHash.length)
   message.set(authData)
   message.set(clientHash, authData.length)
-  return sha256(message)
+  return new Uint8Array(sha256(message))
 }
 
 function passkeyResult(r: bigint, s: bigint): PasskeySignResult {

@@ -65,6 +65,12 @@ pub fn compute_combined_payloads_and_intents_hash(
     poseidon2_hash_with_separator(hashes, DOM_SEP__SIGNATURE_PAYLOAD)
 }
 
+/// Signature payload for intents-only authorization (no app payload). Cannot collide with the
+/// 5-element combined form above: poseidon2 domain-separates by input length.
+pub fn compute_intents_only_signature_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> Field {
+    poseidon2_hash_with_separator(intent_hashes, DOM_SEP__SIGNATURE_PAYLOAD)
+}
+
 pub fn compute_intents_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> Field {
     let result = poseidon2_hash_with_separator(intent_hashes, DOM_SEP__INTENTS_HASH);
     result

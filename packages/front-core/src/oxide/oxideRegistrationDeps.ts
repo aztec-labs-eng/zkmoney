@@ -9,19 +9,19 @@ import {
   type R1PublicKeyArg,
   getAccountNonce,
   getAuthKeys,
+  getUser,
   getUserOpHash,
   predictAccountAddress,
   readUserAddress,
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { AccountStorage } from "@obsidion/front-core"
 import { Network, fetchSipaResolverRecords, selectManifestSipaResolver } from "@obsidion/sdk"
+import { logger } from "src/utils/logger"
 
-import { NETWORK } from "../../config"
+import { AccountStorage } from "../core/storages/AccountStorage"
 import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
-import { logger } from "@/utils/logger"
 
 /**
  * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
@@ -39,17 +39,21 @@ export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8
 
 /**
  * Per-network anti-squatter policy for `selectManifestSipaResolver`, shared by
- * BOTH resolver callers (signup + SIPA deposit discovery) so they can't drift.
+ * ALL resolver callers (signup + SIPA deposit discovery) so they can't drift.
  * Testnet/sandbox use the known staging operator as the `preferredOwner`
  * tie-break; the first mainnet build ships with NO known operator and instead
  * fails closed on multiple manifest-matching candidates rather than silently
  * first-matching. If oxide later designates a canonical mainnet resolver owner
  * it becomes a manifest/config value.
  */
-export const RESOLVER_SELECTION_POLICY: { preferredOwner?: Address; failOnAmbiguousMatch: boolean } =
-  NETWORK === Network.MAINNET
+export function resolverSelectionPolicy(network: Network): {
+  preferredOwner?: Address
+  failOnAmbiguousMatch: boolean
+} {
+  return network === Network.MAINNET
     ? { failOnAmbiguousMatch: true }
     : { preferredOwner: PREFERRED_RESOLVER_OWNER, failOnAmbiguousMatch: false }
+}
 
 /**
  * The resolver owner to record into `User.resolver` at signup, read from the live
@@ -61,6 +65,7 @@ export const RESOLVER_SELECTION_POLICY: { preferredOwner?: Address; failOnAmbigu
 export async function fetchSignupResolver(
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
+  network: Network,
 ): Promise<Address> {
   const { registry, pool, depositFeeStore } = tuple
   logger.log("[OxideRegistration] fetchSignupResolver", {
@@ -75,10 +80,8 @@ export async function fetchSignupResolver(
         "signup needs it to record a live resolver",
     )
   }
-  // sdk reads are typed against @aztec/viem; the app's plain-viem client is
-  // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
   const records = await fetchSipaResolverRecords(
-    publicClient as unknown as Parameters<typeof fetchSipaResolverRecords>[0],
+    publicClient as Parameters<typeof fetchSipaResolverRecords>[0],
     registry as Parameters<typeof fetchSipaResolverRecords>[1],
   )
   logger.log("[OxideRegistration] resolver records", {
@@ -95,7 +98,7 @@ export async function fetchSignupResolver(
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
-    ...RESOLVER_SELECTION_POLICY,
+    ...resolverSelectionPolicy(network),
   })
   logger.log("[OxideRegistration] selected resolver", {
     owner: record.owner,
@@ -164,16 +167,15 @@ export function oxideEnvFromTuple(
 
 /** Wrap a viem L1 PublicClient in the reads the registration flow needs. */
 export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
-  // @oxide/l1-contracts is typed against @aztec/viem; the mobile app uses viem
-  // directly. The two viem copies are runtime-identical but nominally distinct to
-  // tsc, so bridge the client at the call boundary.
-  const client = publicClient as unknown as Parameters<typeof predictAccountAddress>[0]
+  const client = publicClient as Parameters<typeof predictAccountAddress>[0]
   return {
-    predictAccountAddress: (factory, bootstrap) => predictAccountAddress(client, factory, bootstrap),
+    predictAccountAddress: (factory, bootstrap) =>
+      predictAccountAddress(client, factory, bootstrap),
     getAccountNonce: (entryPoint, account) => getAccountNonce(client, entryPoint, account),
     readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
+    getUser: (registry, account) => getUser(client, registry, account),
     getUserOpHash: (entryPoint, op) =>
-      getUserOpHash(client, entryPoint, op as unknown as Parameters<typeof getUserOpHash>[2]),
+      getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     getAuthKeys: (account) => getAuthKeys(client, account),
   }
 }
