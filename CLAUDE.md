@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
-version: `v5.0.1` (vendored oxide at aztec `5.0.1`).
+version: `v5.1.0` (vendored oxide at aztec `5.1.0`).
 
 The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
 change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the three
@@ -112,7 +112,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
-cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest SubsidyManager is passed as --deposit-subsidy-manager, plus --withdrawal-subsidy-manager in withdrawals mode, unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
+cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest's distinct deposit/withdrawal SubsidyManagers feed --deposit-subsidy-manager and, in withdrawals mode, --withdrawal-subsidy-manager — both unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
 For local testnet wiring of all services together, see
@@ -532,7 +532,8 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### iOS build notes
 
-- Platform: iOS 18.4+ (ARM64 device + simulator; floor set by WebAuthn-PRF reliability: PRF is absent below 18 and divergent on 18.0-18.3)
+- Platform: iOS 18.4+ (ARM64 device + simulator; floor set by WebAuthn-PRF reliability: PRF is
+  absent below 18 and divergent on 18.0-18.3)
 - Android: not yet implemented
 - C++20 required (React Native New Architecture + Fabric)
 - CRS files (bn254.local, grumpkin.local) must be manually added to Xcode project

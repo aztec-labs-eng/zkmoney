@@ -14,7 +14,7 @@ import {
   requireSpendMetadataResolver,
 } from "../teeOperation.js"
 import { resolveFeePaymentMethod } from "../helpers/feeResolution.js"
-import type { SpendMetadataResolver } from "../../oxide/index.js"
+import type { ClaimantMetadataResolver, SpendMetadataResolver } from "../../oxide/index.js"
 import { buildOperationCall as paylinkOuterCallBuilder } from "./paylinkClaimSubmit.js"
 
 /**
@@ -47,7 +47,7 @@ export interface PreparedDepositSubmit {
 /**
  * Shared preparation helper for `PaylinkService.createPaylinkContract`.
  * Wraps `buildTeeOperation` with the `outerCall` op variant so the inner
- * `transfer_private_to_private(sender, paylink, amount)` triggered by the
+ * `transfer(sender, paylink, amount)` triggered by the
  * noir `deposit` initializer ships with the TEE capsules required for
  * `validate_note` to accept the paylink-owned balance note.
  *
@@ -84,7 +84,11 @@ export async function prepareDepositSubmit(args: {
   depositInteraction: ContractFunctionInteraction
   paylinkInstance: ContractInstanceWithAddress
   authwit: AuthWitness
-  options?: MethodOptions<{ resolveSpendMetadata?: SpendMetadataResolver }>
+  options?: MethodOptions<{
+    resolveSpendMetadata?: SpendMetadataResolver
+    /** Claimant metadata for lazy deposit claims the funding pull may consume. */
+    resolveClaimantMetadata?: ClaimantMetadataResolver
+  }>
 }): Promise<PreparedDepositSubmit> {
   const {
     wallet,
@@ -134,6 +138,7 @@ export async function prepareDepositSubmit(args: {
       ],
       buildOperationCall: paylinkOuterCallBuilder,
       resolveSpendMetadata,
+      resolveClaimantMetadata: options?.resolveClaimantMetadata,
     },
   )
 

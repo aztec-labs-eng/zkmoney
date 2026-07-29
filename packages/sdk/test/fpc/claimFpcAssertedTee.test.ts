@@ -6,8 +6,8 @@
  * `buildSponsoredTeeOperation`.
  *
  * Batch shapes (MAX_SPONSORED_CALLS = 4, exactly):
- *   create: [authorize_intents(pull), reset_randomness_index, deposit, publish_da]
- *   claim:  [authorize_intents(claim), reset_randomness_index, claim,   publish_da]
+ *   create: [authorize_intents(pull), deposit, publish_da]
+ *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
@@ -138,12 +138,6 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         {
           kind: KIND_BY_ADDRESS,
           target: tokenField,
-          selector: await tokenSelector("reset_randomness_index"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_ADDRESS,
-          target: tokenField,
           selector: await tokenSelector("publish_da"),
           max_fee: MAX_FEE,
         },
@@ -246,7 +240,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         publicKeys: instance.publicKeys.toNoirStruct() as never,
       }
 
-      const pull = tokenContract.methods.transfer_private_to_private!(
+      const pull = tokenContract.methods.transfer!(
         userAddr,
         instance.address,
         PAYLINK_AMOUNT,
@@ -280,6 +274,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           ],
           buildOperationCall,
           resolveSpendMetadata: userSpendResolver,
+          resolveClaimantMetadata: await user.makeClaimantMetadataResolver(),
           operationClassWitnesses: [paylinkWitness],
           accountCall: { call: createAuthCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
@@ -296,7 +291,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
 
       // ── Sponsored CLAIM back to the user, recipient-authorized ────────────
       const balanceBefore = (
-        await tokenContract.methods.balance_of_private!(userAddr).simulate({ from: userAddr })
+        await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
       ).result
       const claimInteraction = escrow.methods.claim!(userAddr, Fr.random())
       const claimIntent = await computeAuthWitMessageHash(
@@ -344,7 +339,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       })
 
       const balanceAfter = (
-        await tokenContract.methods.balance_of_private!(userAddr).simulate({ from: userAddr })
+        await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
       ).result
       expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
     },

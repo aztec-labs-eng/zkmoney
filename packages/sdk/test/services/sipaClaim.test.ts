@@ -31,7 +31,7 @@ import {
   MULTICALL3_ADDRESS,
   buildSipaSweepCall,
   encodeRecoverErc20Call,
-  fetchSipaNoteSecrets,
+  fetchSipaNotes,
   readDepositFee,
   readDepositMessageKey,
   readSipaFundingStatus,
@@ -47,8 +47,8 @@ function depositLog(portal: Address, key: Hex, index: bigint) {
   const topics = encodeEventTopics({
     abi: OxidePortalEventsAbi,
     eventName: "Deposit",
-    args: { recipientHash: `0x${"11".repeat(32)}` },
-  } as never)
+    args: { recipientCommitment: `0x${"11".repeat(32)}` as Hex },
+  })
   const data = encodeAbiParameters(parseAbiParameters("uint256, bytes32, uint256"), [
     1000n,
     key,
@@ -171,17 +171,18 @@ describe("readDepositFee", () => {
 
 describe("buildSipaSweepCall", () => {
   const deployArgs: SipaDeployArgs = {
-    recipientHash: `0x${"11".repeat(32)}`,
+    recipientCommitment: `0x${"11".repeat(32)}`,
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     rollupVersion: 4127419662n,
     depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
     depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
-  } as never
+    resweepable: false,
+  }
   const sweepArgs: SweepArgs = {
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
     relayer: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
     subsidyManager: "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
-  } as never
+  }
 
   it("sweeps a deployed SIPA directly (a second deploy would revert on the CREATE2 collision)", () => {
     const call = buildSipaSweepCall({
@@ -218,13 +219,13 @@ describe("buildSipaSweepCall", () => {
   })
 })
 
-describe("fetchSipaNoteSecrets", () => {
-  it("pages through get_sipa_notes and coerces every message_secret to Fr", async () => {
+describe("fetchSipaNotes", () => {
+  it("pages through get_sipa_notes and coerces every shared_secret_salt to Fr", async () => {
     const recipient = AztecAddress.fromBigIntUnsafe(0xbee0n)
     const page = (secrets: (Fr | bigint)[]) => ({
       result: {
         len: BigInt(secrets.length),
-        storage: secrets.map((message_secret) => ({ message_secret })),
+        storage: secrets.map((shared_secret_salt) => ({ shared_secret_salt, resweepable: false })),
       },
     })
     const pages = [
@@ -241,10 +242,11 @@ describe("fetchSipaNoteSecrets", () => {
       },
     } as unknown as SIPABroadcasterContract
 
-    const secrets = await fetchSipaNoteSecrets(broadcaster, recipient)
-    expect(secrets).toHaveLength(12)
-    expect(secrets.every((secret) => secret instanceof Fr)).toBe(true)
-    expect(secrets[11].toBigInt()).toBe(12n)
+    const notes = await fetchSipaNotes(broadcaster, recipient)
+    expect(notes).toHaveLength(12)
+    expect(notes.every((note) => note.sharedSecretSalt instanceof Fr)).toBe(true)
+    expect(notes[11].sharedSecretSalt.toBigInt()).toBe(12n)
+    expect(notes.every((note) => note.resweepable === false)).toBe(true)
     // page offsets follow aztec.nr's view_notes cap
     expect(calls.map((args) => args[1])).toEqual([0, 10])
   })

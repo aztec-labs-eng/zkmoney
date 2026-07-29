@@ -7,7 +7,7 @@
  * Forked from the pin's end-to-end/src/account.test.ts deploy choreography
  * (vendor/oxide/yarn-project/end-to-end), tracking the pin's deploy-helper
  * signatures — several return structured results (e.g. deployResolverVerifierAndZkTranscriptLib
- * → { verifier, ... }, deployRegistryAndSIPAFactory → { registry, ... }), so destructure the
+ * → { verifier, ... }, deployAccountRegistryAndSIPAFactory → { registry, ... }), so destructure the
  * address each caller needs.
  */
 
@@ -15,7 +15,7 @@ import {
   deployEntryPoint,
   deployOxideAccountFactory,
   deployOxidePaymaster,
-  deployRegistryAndSIPAFactory,
+  deployAccountRegistryAndSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,
   fundPaymaster,
 } from "@oxide/l1-contracts"
@@ -125,7 +125,7 @@ export async function deployCanonicalEntryPoint(
 
 /**
  * Deploys the full registration set. The resolver verifier is deployed but never
- * exercised (the service never calls `resolveWithProof`); `deployRegistryAndSIPAFactory`
+ * exercised (the service never calls `resolveWithProof`); `deployAccountRegistryAndSIPAFactory`
  * transitively deploys the SIPAFactory it links against.
  */
 export async function deployRegistrationSet(params: {
@@ -141,11 +141,27 @@ export async function deployRegistrationSet(params: {
   const entryPoint = await deployCanonicalEntryPoint(deployerWallet, publicClient)
   const factory = await deployOxideAccountFactory(deployerWallet, publicClient)
 
-  const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, entryPoint, sponsor, bundler)
-  await fundPaymaster(deployerWallet, publicClient, paymaster, params.paymasterFunding ?? parseEther("1"))
+  const paymaster = await deployOxidePaymaster(
+    deployerWallet,
+    publicClient,
+    entryPoint,
+    sponsor,
+    bundler,
+  )
+  await fundPaymaster(
+    deployerWallet,
+    publicClient,
+    paymaster,
+    params.paymasterFunding ?? parseEther("1"),
+  )
 
   const { verifier } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient)
-  const { registry } = await deployRegistryAndSIPAFactory(deployerWallet, publicClient, verifier, domainOwner)
+  const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
+    deployerWallet,
+    publicClient,
+    verifier,
+    domainOwner,
+  )
 
   return { entryPoint, factory, paymaster, registry }
 }
@@ -159,7 +175,13 @@ export async function deployFundedPaymaster(
   bundler: Address,
   funding: bigint = parseEther("1"),
 ): Promise<Address> {
-  const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, entryPoint, sponsor, bundler)
+  const paymaster = await deployOxidePaymaster(
+    deployerWallet,
+    publicClient,
+    entryPoint,
+    sponsor,
+    bundler,
+  )
   await fundPaymaster(deployerWallet, publicClient, paymaster, funding)
   return paymaster
 }
