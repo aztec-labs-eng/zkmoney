@@ -48,20 +48,37 @@ export interface LocalConfig {
 
 // @obsidion/core/constants
 export const LOCAL_CONFIG_DEFAULTS: LocalConfig = { devMode: false }
-export const CONFIG_STORAGE_KEY = "obsidion_config" // matches the obsidion_* key convention
+/** Every setting persists under its own storage key: `obsidion_config:<key>`. */
+export const CONFIG_STORAGE_KEY_PREFIX = "obsidion_config:"
 ```
 
-Persistence rules:
+Persistence rules — **one entry per setting**, not one JSON blob for the whole config:
 
-- The persisted value is a **sparse JSON object of explicit overrides only**, merged over
-  `LOCAL_CONFIG_DEFAULTS` at read time. A key the user never touched tracks future default
-  changes automatically, and the sparse shape is what makes the remote layer
+- Each setting is stored under `CONFIG_STORAGE_KEY_PREFIX + key` (e.g.
+  `obsidion_config:devMode`), with the value JSON-encoded so booleans and future object-shaped
+  settings round-trip. On the mobile sqlite backend this is literally one row per setting; on
+  web, one localStorage entry per setting.
+- Storage stays **sparse**: only explicitly-set keys have an entry. A missing entry resolves to
+  `LOCAL_CONFIG_DEFAULTS`, so a key the user never touched tracks future default changes, and
+  per-key resolution is what makes the remote layer
   ([§8](#8-remote-config-v2--sketch-not-in-scope)) a natural middle layer rather than a
   migration.
-- Malformed persisted JSON is discarded and rebuilt from defaults (same policy as
-  `NetworkStorage` — config carries no user-authored data that can't be re-derived).
-- Unknown keys in the stored object are preserved on write (forward compatibility when an older
-  build reads a newer build's store).
+- Writes can't collide across settings. A single-blob design does read-merge-write on one entry,
+  so two concurrent writers (two web-wallet tabs sharing localStorage; a UI toggle racing a
+  background service) can clobber each other's *unrelated* keys. Per-setting entries scope
+  last-write-wins to the one key being written — the intended semantics.
+- A malformed value is discarded and falls back to the default **for that key only** (parse
+  failure costs one setting, not the whole config).
+- Forward compatibility is free: entries written by a newer build sit under their own keys, and
+  an older build never reads or rewrites them.
+- Cold boot primes the in-memory snapshot by reading the known key list — the schema is closed
+  and enumerable from `LOCAL_CONFIG_DEFAULTS` — so `IStorageAdapter` needs no prefix-scan
+  addition.
+
+Trade-off, accepted: no cross-key atomicity (a multi-setting update is not transactional).
+Settings are independent by design; if a future feature genuinely needs an atomically-updated
+group, that group becomes one key whose value is an object — per-key granularity and
+object-valued entries compose.
 
 ## 4. `ConfigService` API (front-core)
 
@@ -91,8 +108,9 @@ export class ConfigService {
 Design notes:
 
 - **Async-first** because `IStorageAdapter` is async. The service keeps an in-memory snapshot
-  after the first read, so repeat `get`s don't hit disk; `set` writes through and then notifies
-  listeners.
+  after the first read, so repeat `get`s don't hit disk; `set` writes through the single entry
+  for that key and then notifies listeners. `reset(key)` removes that key's entry; `reset()`
+  removes every known key's entry.
 - **Singleton `.get(adapter)`** matches every existing front-core storage class, so wiring code
   reads the same as `AccountStorage.get(adapter)` et al.
 - **No React inside the service.** The React surface is a thin hook beside the existing
@@ -119,9 +137,10 @@ New `SqliteStorageAdapter implements IStorageAdapter` at
 `@op-engineering/op-sqlite` (already linked into the app via `@obsidion/aztec-sqlite-store`).
 
 - Own DB file (`obsidion_config.sqlite`) with a single table
-  `kv(key TEXT PRIMARY KEY, value TEXT)`. Kept separate from the PXE's `aztec_kv.sqlite` so PXE
-  wipes/re-syncs never clear user settings, and the adapter has no coupling to the PXE store
-  lifecycle.
+  `kv(key TEXT PRIMARY KEY, value TEXT)` — one row per setting, so the per-entry model
+  ([§3](#3-data-model)) maps 1:1 onto the engine's natural shape. Kept separate from the PXE's
+  `aztec_kv.sqlite` so PXE wipes/re-syncs never clear user settings, and the adapter has no
+  coupling to the PXE store lifecycle.
 - It is a **generic KV adapter, not config-specific** — other front-core storages currently on
   `AsyncStorageAdapter` can migrate to it later without new plumbing.
 - Plain op-sqlite, not `AztecAsyncKVStore`: that interface exists to satisfy aztec store
@@ -201,9 +220,10 @@ A second config layer between baked defaults and local overrides. Resolution ord
 **local override > remote > baked default**.
 
 - `RemoteConfigSource` fetches a JSON document from a configured endpoint, validates it against a
-  schema, and caches it under its own storage key (with `fetchedAt`/etag) via the same injected
-  adapter. Boot reads the cache, refreshes in the background; fetch failure falls back to cache,
-  then defaults — the app never blocks on remote config.
+  schema, and caches it per key under its own prefix (`obsidion_config_remote:<key>`, plus one
+  metadata entry for `fetchedAt`/etag) via the same injected adapter. Boot reads the cache,
+  refreshes in the background; fetch failure falls back to cache, then defaults — the app never
+  blocks on remote config.
 - Remote-controllable keys are **whitelisted by type**: a `RemoteConfig` type distinct from
   `LocalConfig`, with the service exposing one resolved view. Dev Mode stays local-only.
 - Env vars this would subsume (today `EXPO_PUBLIC_*` in `wallet-mobile/src/config.ts` and
@@ -231,6 +251,12 @@ A second config layer between baked defaults and local overrides. Resolution ord
 
 ## 10. Alternatives considered
 
+- **Whole config as a single JSON blob under one key** (the shape every existing front-core
+  storage uses): rejected — read-merge-write on one entry lets concurrent writers clobber each
+  other's unrelated keys, one malformed write costs the whole config, and forward compatibility
+  needs unknown-key preservation bookkeeping on every write
+  ([§3](#3-data-model)). The blob shape remains right for storages holding one logical value (a
+  contact list, a network map); config is N independent values.
 - **Schema colocated in front-core** (as `NetworkConfig`/`NetworkStorageConfig` are): rejected.
   The decision tree sends pure types/constants to core, and remote config's future values
   (contract addresses) will be wanted by sdk-layer code that cannot import front-core.
