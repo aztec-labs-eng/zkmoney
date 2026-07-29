@@ -58,6 +58,47 @@ persisted, so the wallet never carries a live link to a social account. Allow po
 Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
 sponsored onboarding and the paylink rail both fail closed without it.
 
+## Deploy
+
+`.github/workflows/deploy-web-wallet.yml` ships this package to a single Vercel project (zkpassport
+org) as a **prebuilt** deploy: GitHub Actions builds everything, then `vercel build` +
+`vercel deploy --prebuilt --archive=tgz` upload the finished output. Vercel's build container never
+runs — it can't clone the private `vendor/oxide` submodule or run the Aztec/Foundry toolchains the
+statically-imported contract artifacts need.
+
+The workflow chains off `CI — Sandbox Tests` (`workflow_run`), so only green commits deploy:
+
+- push to `next` → the project's **production slot** (acts as staging; `main`/`alpha` don't deploy)
+- PRs → **preview slot**, only when the PR touches wallet-relevant paths (this package or its build
+  chain); the `deploy-preview` label forces a preview on any PR. The URL is upserted as a PR comment.
+- `workflow_dispatch` → manual escape hatch (`production: false` for a preview from `next`)
+
+Build/output settings are pinned in [vercel.json](./vercel.json), not the dashboard: Vite framework,
+`pnpm build`, `dist/`, empty install command (CI installs at the repo root first). It also serves
+the two things the static host must add — COOP/COEP headers (`crossOriginIsolated` →
+`SharedArrayBuffer` → multithreaded bb.js proving; dev/preview get the same pair from
+`vite.config.ts`) and the SPA fallback rewrite for client-side routes.
+
+GitHub repo secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID` (zkpassport team id),
+`VERCEL_WEB_WALLET_PROJECT_ID` (plus the existing `OXIDE_SUBMODULE_PAT`).
+
+One-time Vercel dashboard setup:
+
+- **Root Directory must stay empty** — the CLI runs with `--cwd packages/web-wallet`; a root
+  directory set on the project would double the path. Build settings come from `vercel.json`.
+- **Disable Git-integration builds** (disconnect the repo, or set the Ignored Build Step to
+  `exit 0`) — a Vercel-side build can only fail, see above.
+- **Per-slot env vars** (production/preview): the `VITE_*` table above, minus the dev-proxy
+  defaults. `vercel pull --environment=<slot>` fetches them and `vercel build` bakes them into the
+  bundle, so each slot carries its own network config without a repo change.
+
+Not solved by the deploy pipeline: `/svc/account`, `/svc/enclave` and `/svc/resolver` are dev-proxy
+paths — the deployed host needs either absolute `VITE_*_URL`s (with CORS on those services) or
+`vercel.json` rewrites once the target hostnames are fixed (account-service's default port 5060 is
+browser-restricted, so this must land before onboarding works on a deployed host). Custom domains
+(`wallet.zk.money` DNS in `iac/dns/records.tf` + the auth-web related-origins/AASA ask, U9) attach
+to the project later; production-slot deploys auto-alias to whatever domains the project holds.
+
 ## Product shape
 
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
