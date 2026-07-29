@@ -10,50 +10,17 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage"
+import { REQUEST_STORAGE_KEY } from "@obsidion/front-core"
+import type { PaymentRequest, RequestStatus } from "@obsidion/front-core"
 
-const STORAGE_KEY = "obsidion.payment-requests.v1"
+export type {
+  PaymentRequest,
+  RequestDirection,
+  RequestKind,
+  RequestStatus,
+} from "@obsidion/front-core"
 
-export type RequestDirection = "outgoing" | "incoming"
-
-export type RequestStatus = "pending" | "cancelled" | "declined" | "fulfilled"
-
-/**
- * How the request was created: `"contact"` (announced to a saved contact over
- * XMTP) or `"link"` (a shareable `…/request#<fragment>` link). Older rows
- * predate the field and migrate-on-read to `"contact"`.
- */
-export type RequestKind = "contact" | "link"
-
-export interface PaymentRequest {
-  id: string
-  /** Bare tag (no leading `@`, no `.zk.money`). Matches ContactStorage. */
-  contactTag: string
-  /** USD amount as a number. */
-  amount: number
-  /** Asset symbol — currently always "BOLD". */
-  asset: string
-  direction: RequestDirection
-  status: RequestStatus
-  /** ms since epoch. */
-  createdAt: number
-  /** Optional free-form note. */
-  note?: string
-  /** Contact request vs shareable link. Defaults to `"contact"` on read. */
-  kind?: RequestKind
-  /** Token contract address (hex) — carried on requests delivered over XMTP. */
-  tokenAddress?: string
-  /** Raw amount in the token's base units (stringified). `"0"` = "any amount". */
-  amountAtomic?: string
-  /** Decimal exponent `amountAtomic` was scaled by — keeps a re-shared link
-   * self-describing even after the ambient per-network decimals change. */
-  tokenDecimals?: number
-  /** Optional soft expiry (epoch ms). */
-  expiresAt?: number
-  /** Hash of the L2 send that fulfilled this request. */
-  fulfillmentTxHash?: string
-  /** Aztec network the request targets. */
-  networkId?: string
-}
+const STORAGE_KEY = REQUEST_STORAGE_KEY
 
 interface StoredShape {
   requests: PaymentRequest[]

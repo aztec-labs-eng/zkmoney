@@ -848,7 +848,10 @@ decode as 6.
 
 - **Storage:** `IStorageAdapter` interface plus `AccountStorage`, `TransactionStorage`,
   `BalanceStorage`, `TokenStorage`, `TokenPriceStorage`, `ContactStorage`, `SIPADepositStore`,
-  `WithdrawalStorage`, `TxRaceStorage`, `PendingTxStore`. `EncryptedStorageAdapter` wraps any
+  `WithdrawalStorage`, `TxRaceStorage`, `PendingTxStore`, `RequestStorage` (the
+  `IStorageAdapter`-backed payment-request store, consumed by web; mobile keeps its own AsyncStorage
+  store with the same row shape, storage key, and monotonic status guard, importing the
+  `PaymentRequest` type family from here). `EncryptedStorageAdapter` wraps any
   adapter with derived-key encryption. (The legacy `DepositStorage` died with the stealth-deposit
   decommission; `WithdrawalStorage` is back — rebuilt on the shared `RecordStorage` kernel — with L1
   withdrawal finalization, §2.4.2.)
@@ -860,6 +863,11 @@ decode as 6.
   re-pointed from relayer-HTTP-polling to on-chain watching (§2.4.2), taking an injected sdk
   `WithdrawalFinalizationReader` so it originates no contract call. SIPA tracking is client-driven
   in the mobile flow hook.)
+- **Contact-chat assembly:** `core/paymentsChat.ts` — `buildChatMessages` / `buildContactPayload`, a
+  pure presenter merging transfers, requests, paylinks, and bridge records (SIPA deposits + L1
+  withdrawals) into neutral `ChatMessage` / `ContactChatPayload` shapes, with the explorer-URL
+  builder injected. Mobile's `utils/paymentsChat.ts` binds the L2 explorer and re-types the output
+  to the structurally-identical SwiftUI DTOs; web feeds its own sources.
 - **Forward tag resolution** runs entirely in front-core: `composeWireNameHash` (relocated here from
   the mobile workspace to keep the resolver layer-legal — it raw-`namehash`es
   `<bareTag>.<ensDomain>` off the wire domain `tuple.ensDomain`: `oxidestaging.eth` on testnet,
