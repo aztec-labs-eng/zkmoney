@@ -21,6 +21,9 @@ PXE on the device with native proving, holds the master key in the
 [Secure Enclave](glossary.md#secure-enclave) and keychain, and is the primary product. It is also
 the only shipped client today.
 
+**Parked (2026-07-29):** the launch is web-first. No work is planned from this card, and it is not
+re-reviewed until mobile work resumes.
+
 In scope:
 
 - **The app** — the Expo Router pages, and the SwiftUI native UI hosted through Expo Modules.

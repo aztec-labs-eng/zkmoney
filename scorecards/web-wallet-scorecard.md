@@ -12,14 +12,16 @@ title: Web wallet scorecard
 2. **Owner:** Grego
 3. **Backup owner:** none
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-28
+5. **Last reviewed:** 2026-07-29
 
 ## Component Description
 
 The browser wallet: `packages/web-wallet`, a Vite/React app that runs a full PXE in the browser tab.
 
-**Status: not shipped.** It lives on the stacked `gj/pr7`–`gj/pr11` branches. It is not merged to
-`next`, it has no CI job, and it has no deploy target. Every CI/CD check below scores that state.
+**Status: merged, not yet deployed.** The `gj/pr7`–`gj/pr11` stack landed on `next` (2026-07-28).
+`ci-sandbox.yml` now typechecks and Vitest-tests the package and runs the Playwright e2e job on
+PRs. The `zkmoney-web-wallet` Vercel project exists as the deploy target, but its first
+deployments fail while configuration lands. Every CI/CD check below scores that state.
 
 In scope:
 
@@ -82,21 +84,22 @@ See [user-journeys.md](user-journeys.md).
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** not applicable — unmerged and undeployed
+   1. **Value:** merged and CI-gated; no working deploy yet
    2. **Status:** RED
-   3. **Justification:** `.github/workflows` has no `web-wallet` job, and no deploy target exists.
-      The branch stack's CI is red, possibly on a stale environment token. That failure blocks the
-      merge.
+   3. **Justification:** `ci-sandbox.yml` gates PRs (typecheck, Vitest, Playwright e2e). The Vercel
+      deploy target exists but every deployment fails while its configuration lands, so nothing
+      serves users yet.
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** Nothing is deployed, so there is nothing to roll back. No hosting target is
-      chosen, so the rollback mechanism is undecided.
+   3. **Justification:** Nothing is deployed, so there is nothing to roll back. Hosting is Vercel
+      (decision 2026-07-28), so the mechanism is known — redeploying a prior immutable deployment —
+      but it has never been exercised.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** no data
    2. **Status:** RED
    3. **Justification:** Zero deploys. Playwright covers three flows end to end, more than mobile
-      has. It has never gated a release.
+      has, and now gates PRs in `ci-sandbox.yml`; it has never gated a deploy.
 
 ## Security
 
@@ -111,11 +114,12 @@ See [user-journeys.md](user-journeys.md).
       under `getDerivedKey("pending-store")`. The "always encrypted at rest, weak key management"
       description applies only to the record store.
 2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
-   1. **Value:** unknown — no hosting target chosen
+   1. **Value:** the `zkmoney-web-wallet` Vercel project's members — uninventoried
    2. **Status:** RED
-   3. **Justification:** The future holder of the Vercel or
-      [CloudFront](glossary.md#s3-and-cloudfront) project can serve arbitrary JavaScript to every
-      user. That holder is not decided yet.
+   3. **Justification:** Whoever can deploy that Vercel project can serve arbitrary JavaScript to
+      every user. Membership and its [SSO](glossary.md#sso-and-mfa)+MFA posture are not recorded —
+      the same gap the [domains card](domains-scorecard.md#security) flags for the other two Vercel
+      projects.
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** open, undocumented
    2. **Status:** RED

@@ -10,6 +10,10 @@ One `<component>-scorecard.md` per component group, built from
 [`glossary.md`](glossary.md) defines every term the cards use that goes beyond basic Ethereum and
 Aztec knowledge. A card that uses an unexplained term is defective; add the term to the glossary.
 
+[`launch-gate.md`](launch-gate.md) defines what must hold before the web launch: three outcomes —
+no lost funds, survives 1k users/day, quick detection and smooth recovery — plus the ability to
+ship fixes fast. The gate, not green cards, is the readiness bar.
+
 ## Motivation
 
 Maintain a complete view of the state of the whole system. Use it to see the weakest link and the
@@ -52,15 +56,22 @@ recovery kit as the last recovery path. This makes it the most important gap in 
 
 ## Filling out a card
 
-- Five pillars: CI/CD, Security, Observability, Scalability, Resilience. No more than 3 checks per
-  pillar.
+- Five pillars: CI/CD, Security, Observability, Scalability, Resilience. Up to 3 checks per pillar.
+- A check that genuinely does not apply to a component gets `N/A — <one clause why>` as its value
+  and counts GREEN. Do not force three checks per pillar. N/A is a judgment with a reason; an
+  unknown is not N/A.
 - Every check gets a value, a status of GREEN, YELLOW or RED, and a one-line justification.
 - Unknown is RED, never blank.
 - Group status is the worst check, not the average.
+- Green is not the goal; [the launch gate](launch-gate.md) is. A red check outside the gate is
+  worked at Medium/Low priority or consciously accepted with a named owner — never silently
+  dropped.
 - When a red check has work in flight, end the justification with a link to the tracking issue
   (`tracked: ULT-123`). When the work lands, replace the link with the new value and status. The
   card records status; the issue records the work. Never both.
-- Review again on an agreed schedule and update **Last reviewed**.
+- Re-review a card when its facts change, and update **Last reviewed**. Cards on the launch path
+  get attention; parked cards (mobile) are not re-reviewed until they un-park.
+  `ci-scorecards-freshness.yml` checks daily that no card links a closed Linear issue.
 
 ## Reading the first pass (2026-07-27)
 
