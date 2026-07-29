@@ -57,8 +57,7 @@ locals {
   # Subdomain → { origin_id, port } for public services.
   # The address-registry is served by its own S3+CloudFront distribution below.
   cf_routes = {
-    email   = { origin_id = "email-registry", port = 5010 }
-    paylink = { origin_id = "paylink-storage", port = 5020 }
+    email = { origin_id = "email-registry", port = 5010 }
   }
 }
 
@@ -87,7 +86,6 @@ locals {
     "postgres",
     "email-registry",
     "email-registry-jwk-cron",
-    "paylink-storage",
   ]
 }
 
