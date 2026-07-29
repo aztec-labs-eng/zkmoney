@@ -70,7 +70,7 @@ export function registryDomainSeparator(): Uint8Array {
   return toBytes(
     domainSeparator({
       domain: {
-        name: "Oxide Registry",
+        name: "Oxide AccountRegistry",
         version: "1",
         chainId: L1_CHAIN,
         verifyingContract: REGISTRY_ADDRESS,
@@ -117,7 +117,7 @@ export async function makeNameClaimWitness(
 
   const claimSig = await domainOwner.signTypedData({
     domain: {
-      name: "Oxide Registry",
+      name: "Oxide AccountRegistry",
       version: "1",
       chainId: L1_CHAIN,
       verifyingContract: REGISTRY_ADDRESS,

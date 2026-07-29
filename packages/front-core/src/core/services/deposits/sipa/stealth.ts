@@ -16,7 +16,9 @@
  */
 
 import { toBufferBE } from "@aztec/foundation/bigint-buffer"
+import { DomainSeparator } from "@aztec/constants"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { sha256ToField } from "@aztec/foundation/crypto/sha256"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -28,10 +30,6 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 // pinned by the circuit-fixture tests.
 export const MAX_NONCE = 1_000_000
 const DOM_SEP__STEALTH_K = 0x8b6a41145c2309231109ae29649177a76f92d7df34703281d44018b565e9f3n
-/** "OXIDE_BRIDGE_V1\0" */
-const DOMAIN_MAGIC = Buffer.from([
-  0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
-])
 
 const CURVE_ORDER = secp256k1.CURVE.n
 
@@ -104,16 +102,20 @@ export function deriveSharedSecret(
 }
 
 /**
- * oxide's `computeRecipientHash`:
- * `sha256ToField(DOMAIN_MAGIC ‖ messageSecret ‖ recipient)` — the value a
- * SIPA is bound to on L1 and the L2 claim asserts against. Implemented
- * locally (pure hash) so front-core takes no dependency on the vendored
- * package; pinned to the circuit fixture in tests.
+ * oxide's `computeRecipientCommitment`:
+ * `poseidon2HashWithSeparator([sharedSecretSalt, recipient], SECRET_HASH)` — the
+ * recipient commitment a SIPA is bound to on L1 and the L2 claim asserts
+ * against. Implemented locally (pure hash) so front-core takes no dependency
+ * on the vendored package; pinned to the circuit fixture in tests.
  */
-export function computeStealthRecipientHash(messageSecret: Fr, recipient: AztecAddress): Fr {
-  return sha256ToField([
-    Buffer.concat([DOMAIN_MAGIC, messageSecret.toBuffer(), recipient.toField().toBuffer()]),
-  ])
+export function computeStealthRecipientHash(
+  sharedSecretSalt: Fr,
+  recipient: AztecAddress,
+): Promise<Fr> {
+  return poseidon2HashWithSeparator(
+    [sharedSecretSalt, recipient.toField()],
+    DomainSeparator.SECRET_HASH,
+  )
 }
 
 function pointToEthAddress(point: ReturnType<typeof toPoint>): EthAddress {

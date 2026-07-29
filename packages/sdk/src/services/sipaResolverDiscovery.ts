@@ -11,7 +11,7 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { RegistryAbi, readResolver } from "@oxide/l1-contracts"
+import { AccountRegistryAbi, readResolver } from "@oxide/l1-contracts"
 
 export interface SipaResolverRecord {
   /** The resolver's L1 record-owner EOA (the `resolverSignup` caller). */
@@ -31,7 +31,7 @@ export async function fetchSipaResolverRecords(
 ): Promise<SipaResolverRecord[]> {
   const owners = (await publicClient.readContract({
     address: registry,
-    abi: RegistryAbi,
+    abi: AccountRegistryAbi,
     functionName: "getResolvers",
   } as any)) as Address[]
   return Promise.all(

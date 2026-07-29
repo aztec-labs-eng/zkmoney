@@ -319,7 +319,7 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
   version: "v5",
-  expectedGitSha: "77e06a28e5e48fd901ef2919ffc0531d48ddf1e6",
+  expectedGitSha: "49f7819abbe323170efcfcc205aa7a3ac8d35669",
 }
 
 // ── Service ports ────────────────────────────────────────────────────
@@ -345,12 +345,12 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x03c78d1d882a61c86f689cfb032764e2ccaaafbe6707483b0c289b1b0fde0790",
-  paylinkEmail: "0x012941e88911e4934c0730ac0917e8c78208b93c6ee80b33a22a220081ca0234",
+  paylinkDirect: "0x0726f55eb1bd72bdc57102f552bc8d200358989cf47dd04484bbf99281144daa",
+  paylinkEmail: "0x2d061601bce3fdc8f7b116669bf12a44b23032de80ee78d6efe27ea9abebedfa",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x043b596d471a13fe8d9884dc8deb93a3ee2e6498c4b9c2bb5a84e933854c9b09"
+  "0x1e45039fec7f21afc54e7ecbed75f50c0312912bbe357f6c196145dce376b739"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -442,10 +442,10 @@ export const GENERATIONS = [
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
     nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
-    portalAddress: "0x381f8c78B2A8EE4c4917db0a2D771A04f4F549cE",
+    portalAddress: "0x4AA1f446c97029bb92691c7B44bB04F006d3972A",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "34db3667568ed726c194b2d1579b8efca285a003",
+    expectedGitSha: "aff68f33acb4785858076af50a944e1c0605f111",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {

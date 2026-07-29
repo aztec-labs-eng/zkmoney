@@ -7,7 +7,7 @@
  * Shape parity with the account-entrypoint variant, with two differences the
  * sponsored batch imposes:
  *   - calls are `FunctionCall` structs dispatched by the FPC (whitelisted:
- *     `reset_randomness_index` + `publish_da` ByAddress on the token, the
+ *     `publish_da` ByAddress on the token, the
  *     operation targets ByClass), not an account `BatchCall`;
  *   - capsules ride the ExecutionPayload tx-globally (`extraCapsules`) —
  *     they are keyed by (contract, slot), so per-call attachment was never
@@ -38,6 +38,7 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import {
   type Operation,
   type SpendMetadataResolver,
+  type ClaimantMetadataResolver,
   buildTokenOperation,
   collectTokenEffects,
 } from "../oxide/index.js"
@@ -73,6 +74,8 @@ export interface SponsoredTeeOperationArgs {
   operations: Operation[]
   buildOperationCall: (op: Operation, capsules: Capsule[]) => ContractFunctionInteraction
   resolveSpendMetadata?: SpendMetadataResolver
+  /** Claimant metadata (address preimage + nullifier hiding key) for lazy deposit claims. */
+  resolveClaimantMetadata?: ClaimantMetadataResolver
   additionalScopes?: AztecAddress[]
   /** Class witnesses aligned with `operations` (undefined for ByAddress targets). */
   operationClassWitnesses: (ClassWitnessInput | undefined)[]
@@ -105,6 +108,7 @@ export async function buildSponsoredTeeOperation(
     operations,
     buildOperationCall,
     resolveSpendMetadata,
+    resolveClaimantMetadata,
     operationClassWitnesses,
   } = args
   if (operations.length === 0) {
@@ -134,7 +138,6 @@ export async function buildSponsoredTeeOperation(
   ])
 
   const seedCapsule = buildSeedCapsule(tokenContract.address)
-  const resetCall = (await tokenContract.methods.reset_randomness_index!().request()).calls[0]!
 
   const assembleSponsored = async (
     opCapsules: Capsule[],
@@ -147,8 +150,6 @@ export async function buildSponsoredTeeOperation(
       innerCalls.push(args.accountCall.call)
       classWitnesses.push(args.accountCall.classWitness)
     }
-    innerCalls.push(resetCall)
-    classWitnesses.push(undefined)
     const collectedOpCapsules: Capsule[] = []
     for (let i = 0; i < operations.length; i++) {
       const { call, capsules } = await toCallAndCapsules(
@@ -183,9 +184,14 @@ export async function buildSponsoredTeeOperation(
     const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
     const anchorBlockHash = await anchorBlockHeader.hash()
 
-    const collected = collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+    const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
 
     const deposits: DepositClaim[] = []
+    if (collected.claims.length > 0 && !resolveClaimantMetadata) {
+      throw new Error(
+        `buildSponsoredTeeOperation: produced ${collected.claims.length} deposit claim(s) but no resolveClaimantMetadata was supplied`,
+      )
+    }
     for (const claim of collected.claims) {
       const witness = await node.getL1ToL2MessageMembershipWitness(
         anchorBlockHash,
@@ -200,10 +206,13 @@ export async function buildSponsoredTeeOperation(
           `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
         )
       }
+      const claimant = await resolveClaimantMetadata!(claim.recipient)
       deposits.push({
         recipient: claim.recipient,
+        recipientAddressPreimage: claimant.ownerAddressPreimage,
+        masterNullifierHidingKey: claimant.masterNullifierHidingKey,
         amount: claim.amount,
-        messageSecret: claim.messageSecret,
+        sharedSecretSalt: claim.sharedSecretSalt,
         messageLeafIndex: claim.inboxIndex,
         siblingPath: siblingPath.toTuple(),
       })
@@ -306,7 +315,6 @@ export async function buildSponsoredTeeOperation(
     log.info("assembled sponsored exec payload", {
       callLayout: [
         ...(args.accountCall ? ["account-auth"] : []),
-        "reset_randomness_index",
         ...operations.map((op) => `op:${op.kind}`),
         "publish_da",
       ],

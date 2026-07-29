@@ -13,7 +13,7 @@ import assert from "assert"
  * `contractInstance.methods.claim!(recipient)` (the payout target; explicit so
  * the claim works from any callstack, including FPC-sponsored) and routes
  * through the shared `preparePaylinkClaimSubmit` helper so the inner
- * `transfer_private_to_private(paylink, recipient, amount)` carries the TEE
+ * `transfer(paylink, recipient, amount, 0)` carries the TEE
  * capsules in the same batched tx.
  */
 export class PaylinkDirectClaimService extends ServiceBase implements ClaimService {

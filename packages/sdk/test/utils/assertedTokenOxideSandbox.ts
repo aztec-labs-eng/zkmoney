@@ -21,6 +21,8 @@ import { L1_CHAIN_ID, L1_RPC_URL, tokenDecimalsForNetwork } from "@obsidion/core
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { deriveKeys } from "@aztec/stdlib/keys"
+import type { ClaimantMetadataResolver } from "../../src/oxide/index.js"
 import { parseUnits } from "viem"
 import { getContract, createPublicClient, createWalletClient, http } from "viem"
 import type { Address, PublicClient, WalletClient } from "viem"
@@ -143,7 +145,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
 }): Promise<void> {
   const { oxideStack, wallet, feePaymentMethod, claimSender } = params
   const portalAddr = params.oxideStack.l1Deployment.tokenPortal as Address
-  const recipientHashHex = computeStealthRecipientHash(
+  const recipientHashHex = await computeStealthRecipientHash(
     params.sharedSecretFr.toBigInt(),
     params.recipient,
   )
@@ -190,9 +192,12 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   // runs with the recipient as `from` (claimSender only advances blocks for the L1->L2 message above).
   await params.tokenContract
     .withWallet(wallet)
-    .methods.store_unclaimed_deposit(new Fr(event.leafIndex), params.amount, params.recipient, {
-      message_secret: params.sharedSecretFr,
-    })
+    .methods.store_unclaimed_deposit(
+      new Fr(event.leafIndex),
+      params.amount,
+      params.recipient,
+      params.sharedSecretFr,
+    )
     .simulate({ from: params.recipient })
 }
 
@@ -255,6 +260,8 @@ export type AssertedTokenSandbox = {
   oxideStack: SandboxTeePortalStack
   /** Spend-metadata resolver bound to the Schnorr fixture keys. */
   resolveSpendMetadata: SpendMetadataResolver
+  /** Claimant-metadata resolver bound to the Schnorr fixture keys (lazy deposit claims). */
+  resolveClaimantMetadata: ClaimantMetadataResolver
   rollupVersion: bigint
   /** Shared secret binding the initial L1 deposit stored for the relayer account. */
   bridgeSharedSecret: Fr
@@ -356,6 +363,22 @@ export async function setupAssertedTokenSandbox(
       creationTxHash: nullified.creationTxHash,
     })
   }
+  // Deposit-privacy counterpart of the spend resolver: lazy deposit claims carry the
+  // claimant's address preimage + master nullifier hiding key (ObsidionAccounts derive
+  // this themselves; Schnorr fixtures bind it from the test account data).
+  const accountsByAddress = new Map(accounts.map((account) => [account.getAddress().toString(), account]))
+  const resolveClaimantMetadata: ClaimantMetadataResolver = async (recipient) => {
+    const account = accountsByAddress.get(recipient.toString())
+    const accountData = spendKeysByAddress.get(recipient.toString())
+    if (!account || !accountData) {
+      throw new Error(`No test account data for deposit claim recipient ${recipient}`)
+    }
+    return {
+      ownerAddressPreimage: account.getCompleteAddress(),
+      masterNullifierHidingKey: (await deriveKeys(accountData.secret))
+        .masterNullifierHidingSecretKey,
+    }
+  }
 
   const tokenService = await TokenService.create(wallet, holderAccount, undefined, teeSigner)
   const portalEth = EthAddress.fromString(oxideStack.l1Deployment.tokenPortal)
@@ -427,6 +450,7 @@ export async function setupAssertedTokenSandbox(
     teeSigner,
     oxideStack,
     resolveSpendMetadata,
+    resolveClaimantMetadata,
     rollupVersion,
     bridgeSharedSecret,
     tokenDecimals,

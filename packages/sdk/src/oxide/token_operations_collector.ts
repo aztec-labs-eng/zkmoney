@@ -1,15 +1,14 @@
 // Vendored from `@oxide/oxide-client/token_operations_collector.ts`
 // (upstream `vendor/oxide/yarn-project/oxide-client/src/token_operations_collector.ts`),
 // with a single local edit:
-//   - `collectTokenEffects` filters offchain effects by BOTH the
-//     `OFFCHAIN_MESSAGE_IDENTIFIER` discriminator AND the per-effect-type
-//     serialized length. Mirrors the colleague's upstream PR
-//     (`ch/paylinkInterface`, commit `300e8ac`). The upstream filter
-//     rejected only the identifier discriminator — that worked when token
-//     contracts didn't emit private events, but paylink's
-//     `transfer_private_to_private` inner call now emits TransferEvent
-//     receipts via `self.emit(...).deliver_to(_, OFFCHAIN)`, which the
-//     collector tried to parse as token-accounting effects and crashed.
+//   - `collectTokenEffects` filters offchain effects by the
+//     `OFFCHAIN_MESSAGE_IDENTIFIER` discriminator, the call-authwit request
+//     selector (upstream parity), AND the per-effect-type serialized length.
+//     The length filter is the local addition: token contracts emit private
+//     events via `self.emit(...).deliver_to(_, OFFCHAIN)` (e.g. paylink's
+//     inner `transfer` emits Transfer receipts), which the upstream
+//     discriminator-only filter would try to parse as token-accounting
+//     effects and crash on.
 //
 // Withdrawals are parsed from the offchain `WithdrawalEffect` stream (typ 3,
 // 6 fields: typ, recipient, amount, processor_tip, prover_tip, randomness)
@@ -24,6 +23,7 @@
 // upstream module so that test code (which constructs resolvers via
 // upstream `buildSpendMetadata`) and SDK code reference the same nominal
 // type and don't drift apart.
+import { CallAuthorizationRequest } from "@aztec/aztec.js/authorization"
 import { ARCHIVE_HEIGHT } from "@aztec/constants"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -46,7 +46,7 @@ import type {
   TokenOperation,
 } from "@oxide/oxide-lib/types.js"
 
-import { produceAncestorEffectsHints } from "@oxide/oxide-client/produce_ancestor_effects_hints.js"
+import { produceTxEffectsAtAnchorHints } from "@oxide/oxide-client/produce_tx_effects_hints.js"
 import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.js"
 
 // Re-export — see file header. The patched collector below imports and
@@ -55,6 +55,8 @@ import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.
 export {
   type SpendMetadata,
   type SpendMetadataResolver,
+  type ClaimantMetadata,
+  type ClaimantMetadataResolver,
   type NullificationEffectData,
   type InsertionEffectData,
   type ClaimEffectData,
@@ -109,7 +111,7 @@ const WITHDRAWAL_EFFECT_LEN = 6
 
 // ClaimEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
-//   [3] message_secret (Field), [4] inbox_index (Field), [5] message_hash (Field)
+//   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
 const CLAIM_EFFECT_LEN = 6
 
 export interface CollectedTokenEffects {
@@ -153,22 +155,26 @@ export interface CollectedTokenEffects {
  * The result has matching pairs cancelled out, which makes downstream hydration safe (no
  * attempt to look up creation effects for a `TxHash.ZERO` note that never landed).
  */
-export function collectTokenEffects(
+export async function collectTokenEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
-): CollectedTokenEffects {
+): Promise<CollectedTokenEffects> {
   const localEffects = offchainEffects.map((e) => ({
     ...e,
     data: e.data.map((f) => Fr.fromString(f.toString())),
   }))
 
-  // Offchain messages (notes delivered via `deliver_offchain_message`) and private events
-  // (`self.emit(...).deliver_to(_, OFFCHAIN)`, e.g. TransferEvent receipts) go through the
+  // Offchain messages (notes delivered via `deliver_offchain_message`), private events
+  // (`self.emit(...).deliver_to(_, OFFCHAIN)`, e.g. Transfer receipts), and call-authwit
+  // authorization requests (`#[authorize_once]` on delegated transfer/withdraw) go through the
   // same offchain-effects stream as the TEE accounting records. The TEE only signs the
-  // accounting records defined in oxide_token_contract/src/effects.nr, so filter by both
-  // discriminator and serialized length before parsing.
+  // accounting records defined in oxide_token_contract/src/effects.nr, so filter by
+  // discriminator, authwit selector, and serialized length before parsing.
+  const callAuthwitSelector = (await CallAuthorizationRequest.getSelector()).toField()
   const tokenOffchainEffects = localEffects.filter(
-    (e) => e.contractAddress.equals(tokenAddress) && isTokenAccountingEffect(e.data),
+    (e) =>
+      e.contractAddress.equals(tokenAddress) &&
+      isTokenAccountingEffect(e.data, callAuthwitSelector),
   )
   if (tokenOffchainEffects.length === 0) {
     throw new Error(`No offchain effects found for contract ${tokenAddress}`)
@@ -245,13 +251,13 @@ export async function buildTokenOperation(
   const spentNotes: SpendValidationData[] = await Promise.all(
     collected.nullifiedNotes.map(async (nullified, i) => {
       const metadata = spendMetadata[i]!
-      const { effects: creationEffects, hints } = await produceAncestorEffectsHints(
+      const { effects: creationEffects, hints } = await produceTxEffectsAtAnchorHints(
         node,
         metadata.creationTxHash,
         anchorBlockHash,
       )
 
-      const creationMetadata = extractMetadata(creationEffects)
+      const creationMetadata = await extractMetadata(creationEffects, tokenAddress)
 
       // A block's own hash isn't in its own archive, so when the creation's anchor equals the
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
@@ -305,8 +311,12 @@ export async function buildTokenOperation(
 
 // -- Helper functions ------------------------------------------------------------
 
-function isTokenAccountingEffect(data: Fr[]): boolean {
-  if (data.length === 0 || data[0]!.equals(OFFCHAIN_MESSAGE_IDENTIFIER)) {
+function isTokenAccountingEffect(data: Fr[], callAuthwitSelector: Fr): boolean {
+  if (
+    data.length === 0 ||
+    data[0]!.equals(OFFCHAIN_MESSAGE_IDENTIFIER) ||
+    data[0]!.equals(callAuthwitSelector)
+  ) {
     return false
   }
 
@@ -379,7 +389,7 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
   return {
     recipient: AztecAddress.fromFieldUnsafe(data[1]!),
     amount: data[2]!.toBigInt(),
-    messageSecret: data[3]!,
+    sharedSecretSalt: data[3]!,
     inboxIndex: data[4]!.toBigInt(),
     messageHash: data[5]!,
   }

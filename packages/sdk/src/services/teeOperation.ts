@@ -22,16 +22,13 @@ import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import {
   type SpendMetadataResolver,
+  type ClaimantMetadataResolver,
   buildTokenOperation,
   collectTokenEffects,
   type L2SubmitContext,
   type Operation,
 } from "../oxide/index.js"
-import {
-  TEEMetadata,
-  type DepositClaim,
-  type TeeSigner,
-} from "@oxide/oxide-lib/types.js"
+import { TEEMetadata, type DepositClaim, type TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   priceDeclaredEffectDeltas,
   type FinalizedPayload,
@@ -182,17 +179,16 @@ export interface BuildTeeOperationResult {
  *
  * Per component (teeNotes / requiredNullifiers / withdrawalMessageHashes, one
  * capsule field per item):
- *   - items are chunked into logs whose payload is `[componentDaTag,
- *     ...chunk]` with at most `PRIVATE_LOG_CIPHERTEXT_LEN` payload fields,
- *     i.e. `PRIVATE_LOG_CIPHERTEXT_LEN - 1` items per log;
- *   - `emit_private_log_vec_unsafe(0, payload)` prepends the protocol log
- *     tag, so a log's `emittedLength` is `2 + chunkSize`;
- *   - an EMPTY component still emits one tag-only log (`emittedLength` 2) —
- *     `chunk_to_log_payloads` seeds `current_log` with the DA tag and the
- *     trailing `len() > 0` push always fires.
+ *   - items are chunked into item-only payloads of at most
+ *     `PRIVATE_LOG_CIPHERTEXT_LEN` fields (`DA_COMPONENT_LOG_PAYLOAD_LENGTH`
+ *     in `da.nr`);
+ *   - `emit_private_log_unsafe(componentDaTag, payload)` prepends the single
+ *     siloed tag field, so a log's `emittedLength` is `1 + chunkSize`;
+ *   - an EMPTY component emits NO log — `chunk_to_log_payloads` pushes
+ *     nothing when there are no items.
  *
  * The TEE metadata component is a single unchunked log of
- * `2 + metadataFields` (`[protocolTag, metadataDaTag, ...serialize()]`).
+ * `1 + metadataFields` (`[metadataDaTag, ...serialize()]`).
  *
  * Exported for the sandbox-free unit tests in `scripts/`.
  */
@@ -204,12 +200,12 @@ export function computePublishDaLogEmittedLengths(counts: {
 }): number[] {
   const componentLogEmittedLengths = (numItems: number): number[] => {
     if (numItems === 0) {
-      return [2]
+      return []
     }
-    const itemsPerLog = PRIVATE_LOG_CIPHERTEXT_LEN - 1
+    const itemsPerLog = PRIVATE_LOG_CIPHERTEXT_LEN
     const lengths: number[] = []
     for (let remaining = numItems; remaining > 0; remaining -= itemsPerLog) {
-      lengths.push(2 + Math.min(remaining, itemsPerLog))
+      lengths.push(1 + Math.min(remaining, itemsPerLog))
     }
     return lengths
   }
@@ -217,7 +213,7 @@ export function computePublishDaLogEmittedLengths(counts: {
     ...componentLogEmittedLengths(counts.teeNotes),
     ...componentLogEmittedLengths(counts.requiredNullifiers),
     ...componentLogEmittedLengths(counts.withdrawalMessageHashes),
-    2 + counts.metadataFields,
+    1 + counts.metadataFields,
   ]
 }
 
@@ -297,8 +293,8 @@ export function requireSpendMetadataResolver(
  *      notes during sim when `batchSender = claimer.account`.
  *   6. Renamed `args.contract` → `args.tokenContract` throughout the function
  *      signature, body destructure, and every internal reference. Clarifies
- *      that this is always the asserted-token contract (which still owns
- *      `reset_randomness_index` and `publish_da`), even when the per-op call goes
+ *      that this is always the asserted-token contract (which owns
+ *      `publish_da`), even when the per-op call goes
  *      through a different contract (paylink) supplied by the
  *      `buildOperationCall` closure.
  *   7. The upstream pre-simulation (`wallet.simulateTx` on the
@@ -308,7 +304,7 @@ export function requireSpendMetadataResolver(
  *      (block sync + private execution + public simulation) per TEE
  *      dispatch. The TEE pipeline instead lives in `sendOpts.finalize`,
  *      which consumes the wallet's simulation result. Determinism makes
- *      this sound: the seed capsule + `reset_randomness_index` derive note
+ *      this sound: the seed capsule derives note
  *      randomness from the seed, not the tx nonce, so the finalized batch
  *      reproduces exactly the notes the wallet's simulation produced and
  *      the TEE attested.
@@ -330,7 +326,7 @@ export async function buildTeeOperation(
     operations: Operation[]
     /** Per-operation call builder. Callers supply a closure mapping
      *  `(op, capsules)` to the contract method invocation to insert into the
-     *  batch (e.g. `tokenContract.methods.transfer_private_to_private(...)`
+     *  batch (e.g. `tokenContract.methods.transfer(...)`
      *  or `paylinkContract.methods.claim(...)`), with `.with({ capsules })`
      *  attached. The closure replaces oxide's internal switch helper. */
     buildOperationCall: (op: Operation, capsules: Capsule[]) => ContractFunctionInteraction
@@ -341,6 +337,11 @@ export async function buildTeeOperation(
      *  omit it; `buildTeeOperation` throws a clear error if a nullification
      *  shows up without a resolver. */
     resolveSpendMetadata?: SpendMetadataResolver
+    /** Resolves a lazy deposit claim's recipient into the claimant metadata
+     *  (address preimage + master nullifier hiding key) the TEE needs to key
+     *  the deposit-message nullifier. Optional — only required when the
+     *  simulated batch consumes at least one unclaimed deposit. */
+    resolveClaimantMetadata?: ClaimantMetadataResolver
     /** Extra addresses whose private state PXE should expose during the
      *  simulation. Required for paylink flavour where `batchSender =
      *  claimer.account` but the spent notes are owned by `paylink.address`. */
@@ -353,6 +354,7 @@ export async function buildTeeOperation(
     operations,
     buildOperationCall,
     resolveSpendMetadata,
+    resolveClaimantMetadata,
     additionalScopes: argsAdditionalScopes,
   } = args
   if (operations.length === 0) {
@@ -382,15 +384,15 @@ export async function buildTeeOperation(
   ])
 
   const seedCapsule = buildSeedCapsule(tokenContract.address)
-  const resetCall = tokenContract.methods.reset_randomness_index!()
 
-  // 1. Simulation-shape batch: [reset_randomness_index, ...ops] with only the
-  // deterministic-randomness seed capsule. The wallet simulates this shape
-  // exactly once inside `sendTx`; that single pass is its authwit/gas source
-  // AND the offchain-effects feed the TEE attests over. The seed capsule +
-  // `reset_randomness_index` derive note randomness from the seed (not the tx
-  // nonce), so the finalized batch below reproduces these notes bit-exactly.
-  const simBatchCalls: ContractFunctionInteraction[] = [resetCall]
+  // 1. Simulation-shape batch: [...ops] with only the deterministic-randomness
+  // seed capsule. The wallet simulates this shape exactly once inside `sendTx`;
+  // that single pass is its authwit/gas source AND the offchain-effects feed
+  // the TEE attests over. The seed capsule derives note randomness from the
+  // seed (not the tx nonce) — the token's randomness index lives in transient
+  // storage, so no reset call opens the batch — and the finalized batch below
+  // reproduces these notes bit-exactly.
+  const simBatchCalls: ContractFunctionInteraction[] = []
   for (const op of operations) {
     simBatchCalls.push(buildOperationCall(op, [seedCapsule]))
   }
@@ -406,7 +408,7 @@ export async function buildTeeOperation(
     const anchorBlockHash = await anchorBlockHeader.hash()
 
     // 2a. Effects collection (filters offchain effects by contract address).
-    const collected = collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+    const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
 
     // Bridge assertions: claims need an inbox membership witness fetched from the node.
     // Withdrawals flow through the offchain `WithdrawalEffect` the collector already parsed
@@ -414,8 +416,16 @@ export async function buildTeeOperation(
     // hand-rolled withdrawals accumulator here — `buildTokenOperation` sources them from
     // `collected.withdrawals`.
     const deposits: DepositClaim[] = []
+    if (collected.claims.length > 0 && !resolveClaimantMetadata) {
+      throw new Error(
+        `buildTeeOperation: produced ${collected.claims.length} deposit claim(s) but no resolveClaimantMetadata was supplied`,
+      )
+    }
     for (const claim of collected.claims) {
-      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash)
+      const witness = await node.getL1ToL2MessageMembershipWitness(
+        anchorBlockHash,
+        claim.messageHash,
+      )
       if (!witness) {
         throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`)
       }
@@ -425,10 +435,13 @@ export async function buildTeeOperation(
           `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
         )
       }
+      const claimant = await resolveClaimantMetadata!(claim.recipient)
       deposits.push({
         recipient: claim.recipient,
+        recipientAddressPreimage: claimant.ownerAddressPreimage,
+        masterNullifierHidingKey: claimant.masterNullifierHidingKey,
         amount: claim.amount,
-        messageSecret: claim.messageSecret,
+        sharedSecretSalt: claim.sharedSecretSalt,
         messageLeafIndex: claim.inboxIndex,
         siblingPath: siblingPath.toTuple(),
       })
@@ -487,8 +500,13 @@ export async function buildTeeOperation(
       withdrawalMessageHashes: signOutput.withdrawalMessageHashes.length,
       signerEthAddress: signer.ethAddress.toString(),
     })
-    const { signatures, requiredNullifiers, teeNotes, withdrawalMessageHashes, withdrawalSignatures } =
-      signOutput
+    const {
+      signatures,
+      requiredNullifiers,
+      teeNotes,
+      withdrawalMessageHashes,
+      withdrawalSignatures,
+    } = signOutput
     const { createdNotes, withdrawals } = tokenOperation
     const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
 
@@ -520,7 +538,11 @@ export async function buildTeeOperation(
     // (real signature) — same emittedLength — so it does not contribute to `gasDelta`.
     const withdrawalSigCapsules = await Promise.all(
       withdrawals.map((withdrawal, k) =>
-        buildWithdrawalSignatureCapsule(tokenContract.address, withdrawal, withdrawalSignatures[k]!),
+        buildWithdrawalSignatureCapsule(
+          tokenContract.address,
+          withdrawal,
+          withdrawalSignatures[k]!,
+        ),
       ),
     )
 
@@ -536,7 +558,7 @@ export async function buildTeeOperation(
       signer.publicKey,
       await opAnchorBlockHeader.hash(),
     )
-    const realBatchCalls: ContractFunctionInteraction[] = [resetCall]
+    const realBatchCalls: ContractFunctionInteraction[] = []
     for (const op of operations) {
       realBatchCalls.push(buildOperationCall(op, realCallCapsules))
     }
@@ -571,8 +593,8 @@ export async function buildTeeOperation(
       privateLogEmittedLengths: publishDaLogLengths,
     })
 
-    // Pre-return: confirms the assembled exec payload includes `reset_randomness_index`,
-    // the per-op call(s), and the closing `publish_da` (which fans out the four
+    // Pre-return: confirms the assembled exec payload includes
+    // the per-op call(s) and the closing `publish_da` (which fans out the four
     // DA capsules — TEE notes, required nullifiers, TEE metadata, withdrawal
     // message hashes). If `publish_da` is missing from the layout below, the tx is NOT
     // going through the oxide pipeline and PXE will drop the freshly-minted
@@ -582,11 +604,7 @@ export async function buildTeeOperation(
     // confidence log to be lazy).
     teeOpLogger.info("assembled exec payload", {
       tokenContract: tokenContract.address.toString(),
-      callLayout: [
-        "reset_randomness_index",
-        ...operations.map((op) => `op:${op.kind}`),
-        "publish_da",
-      ],
+      callLayout: [...operations.map((op) => `op:${op.kind}`), "publish_da"],
       totalCalls: realBatchCalls.length,
       perCallCapsulesOnOps: realCallCapsules.length,
       publishDaCapsules: 4, // teeNotes, requiredNullifiers, teeMetadata, withdrawalMessageHashes
