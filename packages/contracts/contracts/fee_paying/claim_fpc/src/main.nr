@@ -39,12 +39,11 @@ pub contract ClaimFPC {
         },
         state_vars::{Owned, PrivateSet, PublicImmutable, StateVariable},
     };
-    use fpc_lib::assert_fresh_app_attest_approval;
+    use fpc_lib::MAX_AUTHORIZATION_TTL_SECONDS;
 
     global MAX_SPONSORED_CALLS: u32 = 4;
 
     global DOM_SEP__CLAIM_SUBSCRIPTION: u32 = 1236;
-    global DOM_SEP__DAILY_SPONSOR: u32 = 1237;
 
     #[storage]
     struct Storage<Context> {
@@ -142,47 +141,52 @@ pub contract ClaimFPC {
         self.context.set_as_fee_payer();
         self.context.end_setup();
 
-        // This tx is the first use.
+        // This tx is the first use of the first daily window.
         self.storage.subscriptions.at(user).insert(SubscriptionNote {
-            uses: config.default_uses - 1,
+            uses: config.max_daily_tx - 1,
+            refilled_at: self.context.get_anchor_block_header().timestamp(),
         }).deliver(MessageDelivery::onchain_unconstrained());
 
         self.internal._dispatch_calls(calls);
     }
 
     /// A follow-up sponsored batch. Identity is the SubscriptionNote itself (only the owner's PXE
-    /// can produce it), so the per-day cap rates a user's own spend. Limits mirror ObsidionFPC's
-    /// sponsor_zk: date freshness (anchor-day match with midnight tolerance + expiration capping)
-    /// and a per-(date, tx_index, user) nullifier with tx_index bounded by config.
+    /// can produce it), and the note chain is also the rate limiter: each batch pops the note and
+    /// re-inserts it with one fewer use; an exhausted note refills to the daily cap once the
+    /// configured refill period of chain time has passed since its last refill. The check cannot be gamed with
+    /// a stale anchor: the popped note only exists in anchors at or after its insertion, so
+    /// anchor_ts - refilled_at is genuine chain-time elapsed.
     #[external("private")]
     #[allow_phase_change]
     fn sponsor(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
         user: AztecAddress,
-        date: u64,
-        tx_index: u32,
     ) {
         let (config, batch_max_fee) = self.internal._entrypoint_preamble(calls, class_witnesses);
+
+        let anchor_ts = self.context.get_anchor_block_header().timestamp();
 
         let options = NoteGetterOptions::new().set_limit(1);
         let subscriptions = self.storage.subscriptions.at(user).pop_notes(options);
         assert(subscriptions.len() > 0, "No active subscription for this user");
         let subscription = subscriptions.get(0);
-        if subscription.uses > 0 {
-            self.storage.subscriptions.at(user).insert(SubscriptionNote {
-                uses: subscription.uses - 1,
-            }).deliver(MessageDelivery::onchain_unconstrained());
+        let refreshed = if subscription.uses > 0 {
+            SubscriptionNote { uses: subscription.uses - 1, refilled_at: subscription.refilled_at }
         } else {
-            assert(false, "subscription exhausted");
-        }
+            assert(
+                anchor_ts >= subscription.refilled_at + config.refill_period,
+                "daily allowance exhausted",
+            );
+            SubscriptionNote { uses: config.max_daily_tx - 1, refilled_at: anchor_ts }
+        };
+        self.storage.subscriptions.at(user).insert(refreshed).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
 
-        assert_fresh_app_attest_approval(self.context, date);
-        assert(tx_index < config.max_daily_tx, "tx_index exceeds daily limit");
-        self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
-            [date as Field, tx_index as Field, user.to_field()],
-            DOM_SEP__DAILY_SPONSOR,
-        ));
+        // Proven-but-unmined batches stay valid only briefly (mempool hygiene; the note chain
+        // already serializes a user's sponsored txs).
+        self.context.set_expiration_timestamp(anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS);
 
         self.internal._assert_fee_within_max(batch_max_fee);
         self.context.set_as_fee_payer();

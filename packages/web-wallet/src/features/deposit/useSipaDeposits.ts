@@ -1,35 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useAztecContext } from "@obsidion/front-core"
+import { useCallback, useEffect, useState } from "react"
+import { useAssetContext, useAztecContext } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
-import { createSipaDepositGateway, formatTokenAmount } from "./sipaGateway"
+import { getSipaDepositGateway } from "./sipaGateway"
 
-/** How often to poll for swept deposits + balance while a wallet tab is open. */
+/** How often to poll for swept deposits while a wallet tab is open. */
 const SYNC_INTERVAL_MS = 12_000
 
 export interface SipaDepositsState {
-  /** Spendable balance, display-formatted with the token's decimals. */
-  balanceDisplay: string
-  tokenSymbol: string
   records: SIPADepositRecord[]
   syncing: boolean
-  /** Force a discovery/claim pass + balance refresh now. */
+  /** Force a discovery/claim pass now. */
   refresh: () => void
 }
 
 /**
- * Drives the browser SIPA deposit loop: discovery (once) + a claim sync pass on
- * an interval, tracking the resulting balance. Sync is a no-op while the wallet
- * is locked (the claim path needs the unlocked key), so a refreshed session
- * starts crediting deposits as soon as the first action unlocks it.
+ * Drives the browser SIPA deposit loop: discovery (once) + a claim sync pass
+ * on an interval. Balance is NOT read here — a claim credits the shared asset
+ * layer, so this hook triggers front-core's `loadAssets` and `useBalance`
+ * renders the result. Sync is a no-op while the wallet is locked (the claim
+ * path needs the unlocked key), so a refreshed session starts crediting
+ * deposits as soon as it unlocks.
  */
 export function useSipaDeposits(): SipaDepositsState {
   const { obsidionWallet } = useAztecContext()
-  const walletRef = useRef(obsidionWallet)
-  walletRef.current = obsidionWallet
-  const gateway = useMemo(() => createSipaDepositGateway(() => walletRef.current), [])
+  const { tokenService, loadAssets } = useAssetContext()
+  const gateway = getSipaDepositGateway()
 
-  const [balanceRaw, setBalanceRaw] = useState(0n)
-  const [meta, setMeta] = useState({ symbol: "", decimals: 18 })
   const [records, setRecords] = useState<SIPADepositRecord[]>(() => gateway.records())
   const [syncing, setSyncing] = useState(false)
   const [tick, setTick] = useState(0)
@@ -37,31 +33,42 @@ export function useSipaDeposits(): SipaDepositsState {
   useEffect(() => gateway.subscribe(setRecords), [gateway])
 
   useEffect(() => {
-    let cancelled = false
-    gateway
-      .tokenMeta()
-      .then((m) => !cancelled && setMeta(m))
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [gateway])
-
-  useEffect(() => {
+    if (!obsidionWallet || !tokenService) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
 
     const runOnce = async () => {
       setSyncing(true)
       try {
-        await gateway.sync()
-        const bal = await gateway.balance()
-        if (!cancelled) setBalanceRaw(bal)
+        const result = await gateway.sync(obsidionWallet, tokenService)
+        // Locked sessions return null; a healthy tick logs its counts so
+        // silence always means "not running", never "ran and found nothing".
+        if (result) console.debug("[sipaDeposits] sync:", result)
+        // A claim (or a reconciled crash-claim) changed the balance — refresh
+        // the shared asset layer that useBalance renders from, scoped to the
+        // token row (same shape as useAsset's own post-tx refresh; a bare
+        // loadAssets() reads TokenStorage, which web never populates).
+        if (result && result.claimed + result.reconciled > 0) {
+          const token = await tokenService.fetchTokenInformation()
+          await loadAssets({
+            bypassLoadingCheck: true,
+            tokensToUpdateBalance: [
+              {
+                address: token.address,
+                symbol: token.symbol,
+                decimals: token.decimals,
+                name: token.name,
+              },
+            ],
+          })
+        }
       } catch (e) {
-        console.warn("[sipaDeposits] sync/balance failed (will retry):", e)
+        console.warn("[sipaDeposits] sync failed (will retry):", e)
       } finally {
-        if (!cancelled) setSyncing(false)
-        if (!cancelled) timer = setTimeout(runOnce, SYNC_INTERVAL_MS)
+        if (!cancelled) {
+          setSyncing(false)
+          timer = setTimeout(runOnce, SYNC_INTERVAL_MS)
+        }
       }
     }
     runOnce()
@@ -71,16 +78,10 @@ export function useSipaDeposits(): SipaDepositsState {
       clearTimeout(timer)
     }
     // `tick` re-arms the loop immediately on a manual refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gateway, tick])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadAssets is not identity-stable; the loop keys on wallet/tokenService/tick
+  }, [gateway, obsidionWallet, tokenService, tick])
 
   const refresh = useCallback(() => setTick((t) => t + 1), [])
 
-  return {
-    balanceDisplay: formatTokenAmount(balanceRaw, meta.decimals),
-    tokenSymbol: meta.symbol,
-    records,
-    syncing,
-    refresh,
-  }
+  return { records, syncing, refresh }
 }

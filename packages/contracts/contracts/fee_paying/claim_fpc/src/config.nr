@@ -42,10 +42,12 @@ pub struct Config {
     /// L1 `OxideAccountFactory` address and its `implementation` (ERC-1167 clone target).
     pub factory_address: Field,
     pub implementation_address: Field,
-    /// Sponsored txs minted per claim (the first one is consumed by the claiming tx itself).
-    pub default_uses: u32,
-    /// Per-user per-day sponsored tx cap (mirrors ObsidionFPC's MAX_DAILY_TX model).
+    /// Per-user sponsored tx allowance per refill window. The SubscriptionNote carries the
+    /// remaining uses and refills to this cap once `refill_period` seconds of chain time have
+    /// passed since its last refill (see notes.nr).
     pub max_daily_tx: u32,
+    /// Refill window in seconds (86400 in production; short in test deployments).
+    pub refill_period: u64,
     pub entries: [WhitelistEntry; MAX_WHITELIST_ENTRIES],
 }
 

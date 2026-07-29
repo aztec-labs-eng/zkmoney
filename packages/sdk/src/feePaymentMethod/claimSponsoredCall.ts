@@ -42,8 +42,10 @@ export interface ClaimFpcConfig {
   registry_domain_separator_lo: Fr
   factory_address: Fr
   implementation_address: Fr
-  default_uses: number
+  /** Sponsored-tx allowance per refill window; the SubscriptionNote refills to this cap. */
   max_daily_tx: number
+  /** Refill window in seconds (86400 in production). */
+  refill_period: bigint
   entries: ClaimFpcWhitelistEntry[]
 }
 
@@ -70,7 +72,10 @@ export function makeClaimFpcConfig(
 /** Split a 32-byte value into the (hi, lo) 16-byte field halves config.nr stores. */
 export function bytes32ToFieldPair(bytes: Uint8Array): [Fr, Fr] {
   if (bytes.length !== 32) throw new Error("expected 32 bytes")
-  return [Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), bytes.slice(0, 16)])), Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), bytes.slice(16, 32)]))]
+  return [
+    Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), bytes.slice(0, 16)])),
+    Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), bytes.slice(16, 32)])),
+  ]
 }
 
 /** ABI shape of an unused ClassWitness slot (never dereferenced by the contract). */
@@ -195,9 +200,11 @@ export async function buildClaimSubscribePayload(
   ])
 }
 
-/** Build the `sponsor` ExecutionPayload: a follow-up sponsored batch under the daily limits. */
-export async function buildClaimSponsorPayload(
-  opts: CommonOpts & { date: bigint | number; txIndex: number },
-): Promise<ExecutionPayload> {
-  return buildPayload(opts, "sponsor", [BigInt(opts.date), opts.txIndex])
+/**
+ * Build the `sponsor` ExecutionPayload: a follow-up sponsored batch. Rate
+ * limiting lives entirely in the contract's SubscriptionNote (daily refill) —
+ * the client supplies no date or index.
+ */
+export async function buildClaimSponsorPayload(opts: CommonOpts): Promise<ExecutionPayload> {
+  return buildPayload(opts, "sponsor", [])
 }

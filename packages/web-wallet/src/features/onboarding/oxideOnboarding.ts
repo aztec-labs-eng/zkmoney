@@ -14,10 +14,9 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
-import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { createPublicClient, http, keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
+import { DEFAULT_CONTRACTS, L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -28,7 +27,6 @@ import {
   createOxideL1Reader,
   deriveBootstrapKey,
   fetchSignupResolver,
-  loadOxideManifestTuple,
   oxideEnvFromTuple,
   pubkeyToR1KeyArg,
   resolveTagViaRegistry,
@@ -40,26 +38,28 @@ import type {
   ObsidionAccount,
   AlphaAuthProvider,
   ContractService,
+  RecoverPasskeyResult,
 } from "@obsidion/sdk"
 import {
   buildClaimSubscribePayload,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "@obsidion/sdk"
-import claimFpcJson from "../../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json"
-import accountJson from "../../../../contracts/src/artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json"
-import { resolveClaimFpcAddress } from "../../platform/contracts/claimFpc"
+import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
-export type ClaimStatus = "reserved" | "claimed" | "none"
+/** Tag format shared by every handle input (X handle rules). */
+export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/
+
+export type ClaimStatus = "reserved" | "claimed"
 
 export type EnterResult =
   | { entered: true; handle: string; address: string; account: ObsidionAccount }
   /** The passkey's predicted account has no Registry record — claim first. */
   | { entered: false; reason: "unclaimed" }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
-  | { entered: false; reason: "confirm"; entered_claim: EnteredClaim; account: ObsidionAccount }
+  | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
 
 export type FpcStage = "deriving" | "signing" | "proving" | "submitting"
 
@@ -102,10 +102,6 @@ function l1Client(config: WebWalletConfig) {
   return createPublicClient({ transport: http(config.l1RpcUrl) })
 }
 
-function oxideTuple(config: WebWalletConfig) {
-  return loadOxideManifestTuple({ ...config.oxideProfile, network: config.network })
-}
-
 function pubkeyHexFrom(x: Buffer, y: Buffer): string {
   return `0x${Buffer.concat([x, y]).toString("hex")}`
 }
@@ -117,6 +113,31 @@ async function persistAccount(account: ObsidionAccount, credentialId: string, pu
     account.getCompleteAddress().toString(),
     { credentialId, pubkey, authenticatorType: "platform" },
   )
+}
+
+/**
+ * Commit a recovered passkey's MSK, rebuild the account on this wallet, and
+ * persist the breadcrumbs + account record — the shared tail of both recovery
+ * flows (reuse-for-a-new-tag and fresh-device enter).
+ */
+async function adoptRecoveredAccount(
+  wallet: ObsidionWallet,
+  recovered: RecoverPasskeyResult,
+  msk: Fr,
+): Promise<ObsidionAccount> {
+  const auth = getAuthService()
+  await auth.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })
+  const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
+  await auth.recordRecoveryMetadata({
+    credentialId: recovered.credentialId,
+    l2Address: account.getAddress().toString(),
+    pubkey: recovered.pubkey,
+    prfSlot: "first",
+    isMskRoot: true,
+    authenticatorType: recovered.authenticatorType,
+  })
+  await persistAccount(account, recovered.credentialId, recovered.pubkey)
+  return account
 }
 
 /**
@@ -150,6 +171,11 @@ export interface XSession {
 /** Where X returns the user; must match `OXIDE_ACCOUNT_X_REDIRECT_URI` on the service exactly. */
 export const X_CALLBACK_PATH = "/auth/x/callback"
 
+/** A stalled authorize page (or a swallowed callback) must not hang onboarding forever. */
+const X_SIGNIN_TIMEOUT_MS = 5 * 60_000
+/** The popup posts its message and immediately closes — give delivery a beat past the close. */
+const X_POPUP_CLOSE_GRACE_MS = 1_500
+
 /**
  * Opens X's authorize page in a popup and waits for the callback route to relay the code back. The
  * popup (rather than a full redirect) is what lets onboarding keep its in-memory keys — a redirect
@@ -160,9 +186,12 @@ async function awaitXAuthorization(authorizeUrl: string, expectedState: string):
   if (!popup) throw new Error("the X sign-in popup was blocked — allow popups and try again")
 
   return new Promise<string>((resolve, reject) => {
+    let closeGrace: ReturnType<typeof setTimeout> | undefined
     const settle = (fn: () => void) => {
       window.removeEventListener("message", onMessage)
       clearInterval(closedPoll)
+      clearTimeout(timeout)
+      clearTimeout(closeGrace)
       fn()
     }
     const onMessage = (event: MessageEvent) => {
@@ -177,10 +206,22 @@ async function awaitXAuthorization(authorizeUrl: string, expectedState: string):
       if (!data.code) return settle(() => reject(new Error("X sign-in returned no code")))
       settle(() => resolve(data.code!))
     }
-    // A user who closes the popup gets an error, not a hang.
+    // A user who closes the popup gets an error, not a hang — after a grace
+    // period, because the callback posts its message and then closes ITSELF,
+    // and delivery may land just after the poll sees the window gone.
     const closedPoll = setInterval(() => {
-      if (popup.closed) settle(() => reject(new Error("X sign-in was cancelled")))
+      if (popup.closed) {
+        clearInterval(closedPoll)
+        closeGrace = setTimeout(
+          () => settle(() => reject(new Error("X sign-in was cancelled"))),
+          X_POPUP_CLOSE_GRACE_MS,
+        )
+      }
     }, 500)
+    const timeout = setTimeout(
+      () => settle(() => reject(new Error("X sign-in timed out — try again"))),
+      X_SIGNIN_TIMEOUT_MS,
+    )
     window.addEventListener("message", onMessage)
   })
 }
@@ -189,15 +230,26 @@ export async function signInWithX(
   prefillHandle: string | undefined,
   config: WebWalletConfig,
 ): Promise<XSession> {
-  const handle = (prefillHandle || `web${Date.now().toString(36)}`).toLowerCase()
-  if (config.accountServiceTestMode) return { handle }
+  if (config.accountServiceTestMode) {
+    // Synthetic handle only here — the gate is a pass-through and the e2e
+    // needs unique tags per run.
+    const handle = (prefillHandle || `web${Date.now().toString(36)}`).toLowerCase()
+    return { handle }
+  }
+  if (!prefillHandle) throw new Error("choose your @tag before signing in")
 
   const { authorizeUrl, state } = await startXSignIn(config.accountServiceUrl)
   const code = await awaitXAuthorization(authorizeUrl, state)
-  return { handle, credential: await createXSession(config.accountServiceUrl, { code, state }) }
+  return {
+    handle: prefillHandle.toLowerCase(),
+    credential: await createXSession(config.accountServiceUrl, { code, state }),
+  }
 }
 
-export async function getClaimStatus(handle: string, config: WebWalletConfig): Promise<ClaimStatus> {
+export async function getClaimStatus(
+  handle: string,
+  config: WebWalletConfig,
+): Promise<ClaimStatus> {
   const resolution = await resolveTagViaRegistry(handle, {
     publicClient: l1Client(config),
     ...config.oxideProfile,
@@ -216,24 +268,17 @@ export async function getClaimStatus(handle: string, config: WebWalletConfig): P
  * so the caller seeds `useAccount`'s context and continues the claim.
  */
 export async function reusePasskeyAccount(wallet: ObsidionWallet): Promise<OnboardingKeys> {
-  const auth = getAuthService()
-  const recovered = await auth.recoverPasskey()
+  const recovered = await getAuthService().recoverPasskey()
   const secretKey = recovered.candidates.first
   if (!secretKey) throw new Error("the passkey returned no key material — cannot reuse it")
-  await auth.commitSecret({ secretKey, authProvider: recovered.authProvider })
-
-  const account = await wallet.createObsidionAccount(secretKey, recovered.authProvider)
-  await auth.recordRecoveryMetadata({
-    credentialId: recovered.credentialId,
-    l2Address: account.getAddress().toString(),
-    pubkey: recovered.pubkey,
-    prfSlot: "first",
-    isMskRoot: true,
-    authenticatorType: recovered.authenticatorType,
-  })
-  await persistAccount(account, recovered.credentialId, recovered.pubkey)
+  const account = await adoptRecoveredAccount(wallet, recovered, secretKey)
   const [x, y] = await recovered.authProvider.getPubkeys()
-  return { account, secretKey, authProvider: recovered.authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
+  return {
+    account,
+    secretKey,
+    authProvider: recovered.authProvider,
+    pubkeyHex: pubkeyHexFrom(x, y),
+  }
 }
 
 export async function claimTag(
@@ -242,13 +287,14 @@ export async function claimTag(
   config: WebWalletConfig,
   credential?: XSessionCredential,
 ): Promise<NameClaimResponse> {
-  const tuple = await oxideTuple(config)
+  const tuple = await getOxideTuple(config)
+  const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
   const publicClient = l1Client(config)
   const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
   const env = oxideEnvFromTuple(tuple, {
     resolver,
     l1ChainId: config.l1ChainId,
-    accountFactory: tuple.accountFactory as Hex,
+    accountFactory,
   })
   const result = await runOxideRegistration({
     tag: handle,
@@ -287,13 +333,11 @@ export async function connectFpc(
   onStage("deriving")
 
   const address = keys.account.getAddress()
-  const tuple = await oxideTuple(config)
+  const tuple = await getOxideTuple(config)
+  const ensDomain = requireTupleField(tuple, "ensDomain")
 
-  // Address from the address registry; artifact from the compiled workspace JSON.
-  const fpcAddress = await resolveClaimFpcAddress(contractService)
-  const fpcArtifact: ContractArtifact = loadContractArtifact(
-    claimFpcJson as unknown as NoirCompiledContract,
-  )
+  const fpcAddress = (await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
+  const fpcArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
   const fpcInstance = await wallet.node.getContract(fpcAddress)
   if (!fpcInstance) throw new Error(`ClaimFPC not found on-chain at ${fpcAddress}`)
   await wallet.registerContract(fpcInstance, fpcArtifact)
@@ -314,7 +358,9 @@ export async function connectFpc(
   const combinedAuthWitness = await keys.authProvider.createAuthWit(
     await computeIntentsOnlySignatureHash([]),
   )
-  const accountArtifact = loadContractArtifact(accountJson as unknown as NoirCompiledContract)
+  const accountArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.obsidionAccountAlpha,
+  )
   const pub = Buffer.from(keys.pubkeyHex.replace(/^0x/, ""), "hex")
   const setupCall = (
     await Contract.at(address, accountArtifact, wallet).methods.entrypoint_setup_intents_only!(
@@ -331,12 +377,12 @@ export async function connectFpc(
   const bindingSig = await bootstrap.sign({
     hash: keccak256(
       concatHex([
-        toHex(new TextEncoder().encode("OBSIDION_L2_BINDING_V1")),
+        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
         address.toString() as Hex,
       ]),
     ),
   })
-  const nameHash = composeWireNameHash(handle, tuple.ensDomain!)
+  const nameHash = composeWireNameHash(handle, ensDomain)
 
   const payload = await buildClaimSubscribePayload({
     fpcAddress,
@@ -379,11 +425,13 @@ export async function enterWithPasskey(
   config: WebWalletConfig,
   handle?: string,
 ): Promise<EnterResult> {
-  const auth = getAuthService()
-  const tuple = await oxideTuple(config)
+  const tuple = await getOxideTuple(config)
+  const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
+  const registry = requireTupleField(tuple, "registry") as Hex
+  const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1Client(config))
 
-  const recovered = await auth.recoverPasskey(undefined, {
+  const recovered = await getAuthService().recoverPasskey(undefined, {
     // Single-assertion pubkey recovery: the candidate matching the r1 key
     // onboarding installed on the predicted OxideAccount is the credential's
     // key; any miss (unregistered account, rotated key, RPC hiccup) falls back
@@ -391,7 +439,7 @@ export async function enterWithPasskey(
     selectPubkey: async (candidates, mskCandidate) => {
       try {
         const account = await l1.predictAccountAddress(
-          tuple.accountFactory as Hex,
+          accountFactory,
           deriveBootstrapKey(mskCandidate).address,
         )
         const onchain = new Set(
@@ -412,43 +460,33 @@ export async function enterWithPasskey(
   // Reverse lookup: the MSK's bootstrap key CREATE2-predicts the OxideAccount,
   // and the Registry's `users[account]` record proves whether it claimed a tag —
   // ownership is by construction (only this passkey derives that account).
-  const predicted = await l1.predictAccountAddress(
-    tuple.accountFactory as Hex,
-    deriveBootstrapKey(msk).address,
-  )
-  const user = await l1.getUser(tuple.registry as Hex, predicted)
+  const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
+  const user = await l1.getUser(registry, predicted)
   if (/^0x0+$/.test(user.nameHash)) return { entered: false, reason: "unclaimed" }
 
-  await auth.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })
-  const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
-  const address = account.getAddress().toString()
-  await auth.recordRecoveryMetadata({
-    credentialId: recovered.credentialId,
-    l2Address: address,
-    pubkey: recovered.pubkey,
-    prfSlot: "first",
-    isMskRoot: true,
-    authenticatorType: recovered.authenticatorType,
-  })
-  await persistAccount(account, recovered.credentialId, recovered.pubkey)
-  const entered_claim: EnteredClaim = {
+  const account = await adoptRecoveredAccount(wallet, recovered, msk)
+  const claim: EnteredClaim = {
     nameHash: user.nameHash.toLowerCase(),
-    address,
-    ensDomain: tuple.ensDomain!,
+    address: account.getAddress().toString(),
+    ensDomain,
   }
   // Naming the claim: the caller-supplied handle (claim link / X session),
   // verified against the on-chain nameHash — a wrong one confirms manually.
-  if (handle && tagMatches(entered_claim, handle)) {
-    return { entered: true, handle, address, account }
+  if (handle && tagMatches(claim, handle)) {
+    return { entered: true, handle, address: claim.address, account }
   }
-  return { entered: false, reason: "confirm", entered_claim, account }
+  return { entered: false, reason: "confirm", claim, account }
 }
 
 export function tagMatches(entered: EnteredClaim, handle: string): boolean {
   return composeWireNameHash(handle, entered.ensDomain).toLowerCase() === entered.nameHash
 }
 
-export function confirmTag(entered: EnteredClaim, handle: string): { handle: string; address: string } {
-  if (!tagMatches(entered, handle)) throw new Error(`@${handle} is not the tag this passkey claimed`)
+export function confirmTag(
+  entered: EnteredClaim,
+  handle: string,
+): { handle: string; address: string } {
+  if (!tagMatches(entered, handle))
+    throw new Error(`@${handle} is not the tag this passkey claimed`)
   return { handle, address: entered.address }
 }

@@ -12,7 +12,7 @@ the pieces that are oxide-hosted-only.
 
 ## 1. Local stack (sandbox)
 
-Bring-up: **`pnpm sandbox:up` (`scripts/dev-env/sandbox-up.sh`, shared with mobile)** — idempotent, wraps
+Bring-up: **`pnpm sandbox:up` from `packages/web-wallet/` (`scripts/dev-env/sandbox-up.sh`, shared with mobile)** — idempotent, wraps
 `start-servers-sandbox.sh` and adds the pieces the mobile launcher assumes pre-existing: anvil
 with the P256 precompile (`--odyssey` on foundry ≤1.3, `--hardfork osaka` on newer anvils — the
 CI probe vector is asserted), the `@oxide/noir-contracts.js` materialization (contract compile +
@@ -27,8 +27,7 @@ would skip the deploy and leave every service pointing at dead contracts. Verifi
 a cold machine (post-crash) 2026-07-20. `pnpm test:e2e:smoke` (Playwright, `e2e/smoke.spec.ts`)
 then asserts that `/` with a seeded identity boots the PXE to the wallet home ("Total balance")
 with zero console errors, that `/` without an identity redirects to `/claim`, and that
-`/claim/:handle` renders without the PXE gate. The manual sequence it encodes (item 4 is NOT yet built — the claim wizard
-runs on its mock gateway until the backend X-session layer lands):
+`/claim/:handle` renders without the PXE gate. The manual sequence it encodes:
 
 1. `aztec start --local-network` (30–45s; probe `node_getNodeInfo`).
 2. `pnpm oxide:sandbox:deploy` — deploys the local oxide stack, writes `sandbox.json`
@@ -37,8 +36,9 @@ runs on its mock gateway until the backend X-session layer lands):
    accepts the web attestation stub), `fees` (5040, deploys/funds the FPC incl. the new
    entrypoint), `mock-oxide-tee` (5071) + `registerSandboxEnclave.ts`, `resolver-service`,
    `oxide-relayer` (deposits mode).
-4. X-session stub: a tiny local service that "verifies" any handle — same API shape as the
-   production X-session layer ([01 §3](./01-x-signup.md#3-the-decided-web-flow)).
+4. X session: on sandbox `accountServiceTestMode` defaults true, the gate is a pass-through, and
+   `signInWithX` adopts the typed handle (unique synthetic tags for e2e); the real `/xauth` OAuth
+   layer ([01 §3](./01-x-signup.md#3-the-decided-web-flow)) is exercised off-sandbox.
 5. Funding: `pnpm oxide:sandbox:fund-sipa` mints TestERC20 to a SIPA address — this is how tests
    get L2 balance (the full deposit rail exercised, not mocked).
 6. Web wallet: `pnpm dev` — the `VITE_NETWORK`/`VITE_NODE_URL`/`VITE_REGISTRY_URL` defaults

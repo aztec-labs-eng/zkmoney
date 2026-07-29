@@ -5,9 +5,10 @@
  *     initialized + first transfer: the batch carries the account class's no-payload setup
  *     constructor (ByClass-whitelisted) plus the transfer, gated by the (synthetic) domain-owner
  *     NameClaim and the bootstrap-key L2 binding signature.
- *  2. `sponsor` — follow-up under the per-day/per-user limits; SubscriptionNote decrements.
+ *  2. `sponsor` — follow-up batches; the SubscriptionNote decrements and refills after the
+ *     configured window once exhausted.
  *  3. Negative paths: claim replay (same oxide account), non-whitelisted call, bad claim
- *     signature, daily tx_index replay, tx_index over the cap.
+ *     signature, exhausted allowance before the refill window.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
@@ -40,7 +41,6 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, deployTestToken, getChainTimestamp, mintTokensToPrivate } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
-import { getChainDateInt } from "../utils/obsidionFpcFixture.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
@@ -76,6 +76,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     saltedInitializationHash: Fr
     publicKeys: never
   }
+  let whitelistEntries: Parameters<typeof makeTestClaimFpcConfig>[0]
 
   function transferInteraction(from: AztecAddress, nonce: number, amount = TRANSFER_AMOUNT) {
     return token.methods.transfer_private_to_private(from, recipient, amount, nonce)
@@ -86,11 +87,12 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     provider: EcdsaK256AlphaAuthProvider,
     nonce: number,
     amount = TRANSFER_AMOUNT,
+    fpcAddress?: AztecAddress,
   ) {
     const interaction = transferInteraction(account.getAddress(), nonce, amount)
     const call = (await interaction.request()).calls[0]!
     const intentHash = await computeAuthWitMessageHash(
-      { caller: fpc.fpcAddress, action: interaction },
+      { caller: fpcAddress ?? fpc.fpcAddress, action: interaction },
       { chainId: account.getChainId(), version: account.getVersion() },
     )
     const combinedWitness = await provider.createAuthWit(
@@ -168,43 +170,41 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     const depositSelector = await paylinkSelector("deposit")
 
     const sampleCall = (await transferInteraction(user.getAddress(), 0).request()).calls[0]!
-    // Uses budget: subscribe burns 1, then the sponsor test, the sponsored paylink
+    // Allowance budget: subscribe burns 1, then the sponsor test, the sponsored paylink
     // creation, and the sponsored claim each burn one more.
-    const config = makeTestClaimFpcConfig(
-      [
-        {
-          kind: KIND_BY_ADDRESS,
-          target: token.address.toField(),
-          selector: sampleCall.selector.toField(),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: paylinkClassId,
-          selector: depositSelector.toField(),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: paylinkClassId,
-          selector: (await paylinkSelector("claim")).toField(),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: (await accountSelector("entrypoint_setup_intents_only")).toField(),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: (await accountSelector("authorize_intents")).toField(),
-          max_fee: MAX_FEE,
-        },
-      ],
-      { defaultUses: 5 },
-    )
+    whitelistEntries = [
+      {
+        kind: KIND_BY_ADDRESS,
+        target: token.address.toField(),
+        selector: sampleCall.selector.toField(),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: paylinkClassId,
+        selector: depositSelector.toField(),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: paylinkClassId,
+        selector: (await paylinkSelector("claim")).toField(),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: accountWitness.classId,
+        selector: (await accountSelector("entrypoint_setup_intents_only")).toField(),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: accountWitness.classId,
+        selector: (await accountSelector("authorize_intents")).toField(),
+        max_fee: MAX_FEE,
+      },
+    ]
+    const config = makeTestClaimFpcConfig(whitelistEntries, { maxDailyTx: 5 })
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
   }, TIMEOUT)
@@ -253,7 +253,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const uses = await fpcContract.methods
         .get_subscription_uses(user.getAddress())
         .simulate({ from: user.getAddress() })
-      expect(Number(uses.result)).toBe(fpc.config.default_uses - 1)
+      expect(Number(uses.result)).toBe(fpc.config.max_daily_tx - 1)
     },
     TIMEOUT,
   )
@@ -274,8 +274,6 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
-        date: await getChainDateInt(wallet.node),
-        txIndex: 0,
       })
 
       await wallet.sendTx(payload, {
@@ -287,38 +285,103 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const uses = await fpcContract.methods
         .get_subscription_uses(user.getAddress())
         .simulate({ from: user.getAddress() })
-      expect(Number(uses.result)).toBe(fpc.config.default_uses - 2)
+      expect(Number(uses.result)).toBe(fpc.config.max_daily_tx - 2)
     },
     TIMEOUT,
   )
 
   it(
-    "rejects a sponsor with tx_index over the daily cap",
+    "sponsor: an exhausted allowance refuses, then refills after the refill period",
     async () => {
-      const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
-        user,
-        userAuthProvider,
-        3,
-      )
-      const payload = await buildClaimSponsorPayload({
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        user: user.getAddress(),
-        innerCalls: [call],
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-        date: await getChainDateInt(wallet.node),
-        txIndex: fpc.config.max_daily_tx,
-      })
-      await expect(
-        wallet.sendTx(payload, {
-          from: NO_FROM,
-          sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress()],
+      // Tiny second FPC: allowance 2 (subscribe consumes 1), short refill window.
+      // The SAME user re-subscribes here -- the subscription nullifier is siloed
+      // per FPC instance -- with the same whitelist so the transfer stays sponsorable.
+      const REFILL_SECONDS = 300
+      const fpc2 = await setupClaimFPC(
+        wallet,
+        admin,
+        sponsoredFeePaymentMethod,
+        makeTestClaimFpcConfig(whitelistEntries, {
+          maxDailyTx: 2,
+          refillPeriodSeconds: BigInt(REFILL_SECONDS),
         }),
-      ).rejects.toThrow(/tx_index exceeds daily limit/i)
+      )
+      const fpc2Contract = ClaimFPCContract.at(fpc2.fpcAddress, fpc2.fpcArtifact, wallet)
+      const sendOpts = {
+        from: NO_FROM,
+        sendMessagesAs: user.getAddress(),
+        additionalScopes: [fpc2.fpcAddress, user.getAddress()],
+      } as const
+
+      const sponsorOnce = async (nonce: number) => {
+        const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
+          user,
+          userAuthProvider,
+          nonce,
+          TRANSFER_AMOUNT,
+          fpc2.fpcAddress,
+        )
+        return buildClaimSponsorPayload({
+          fpcAddress: fpc2.fpcAddress,
+          fpcArtifact: fpc2.fpcArtifact,
+          user: user.getAddress(),
+          innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
+          classWitnesses: [accountWitness, undefined],
+          intentHashes: [intentHash],
+          combinedAuthWitness: combinedWitness,
+        })
+      }
+
+      // Subscribe (first use: allowance 2 -> 1).
+      {
+        const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
+        const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
+          user,
+          userAuthProvider,
+          30,
+          TRANSFER_AMOUNT,
+          fpc2.fpcAddress,
+        )
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: fpc2.fpcAddress,
+          fpcArtifact: fpc2.fpcArtifact,
+          user: user.getAddress(),
+          innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
+          classWitnesses: [accountWitness, undefined],
+          intentHashes: [intentHash],
+          combinedAuthWitness: combinedWitness,
+          claim: witness,
+        })
+        await wallet.sendTx(payload, sendOpts)
+      }
+
+      // Second use exhausts the allowance (uses 1 -> 0)...
+      await wallet.sendTx(await sponsorOnce(31), sendOpts)
+      // ...so the next sponsor refuses.
+      await expect(wallet.sendTx(await sponsorOnce(32), sendOpts)).rejects.toThrow(
+        /daily allowance exhausted/i,
+      )
+
+      // Advance chain time past the window (the sandbox clock warps per block;
+      // each mint mines one). Bounded so a stuck clock fails loudly.
+      const start = await getChainTimestamp(wallet.node)
+      for (let i = 0; i < 12; i++) {
+        if ((await getChainTimestamp(wallet.node)) >= start + REFILL_SECONDS) break
+        await mintTokensToPrivate(token, wallet, recipient, 1n, {
+          from: admin.getAddress(),
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
+        })
+      }
+      expect(await getChainTimestamp(wallet.node)).toBeGreaterThanOrEqual(start + REFILL_SECONDS)
+
+      // The refill grants a fresh allowance (2 -> this use leaves 1).
+      await wallet.sendTx(await sponsorOnce(33), sendOpts)
+      const uses = await fpc2Contract.methods
+        .get_subscription_uses(user.getAddress())
+        .simulate({ from: user.getAddress() })
+      expect(Number(uses.result)).toBe(fpc2.config.max_daily_tx - 1)
     },
-    TIMEOUT,
+    TIMEOUT * 3,
   )
 
   it(
@@ -331,8 +394,6 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         fpcArtifact: fpc.fpcArtifact,
         user: user.getAddress(),
         innerCalls: [call],
-        date: await getChainDateInt(wallet.node),
-        txIndex: 1,
       })
       await expect(
         wallet.sendTx(payload, {
@@ -443,8 +504,6 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         classWitnesses: [accountWitness, paylinkWitness],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
-        date: await getChainDateInt(wallet.node),
-        txIndex: 3,
       })
 
       await wallet.sendTx(payload, {
@@ -487,8 +546,6 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         classWitnesses: [accountWitness, paylinkWitness],
         intentHashes: [claimIntentHash],
         combinedAuthWitness: claimWitness,
-        date: await getChainDateInt(wallet.node),
-        txIndex: 4,
       })
       await wallet.sendTx(claimPayload, {
         from: NO_FROM,

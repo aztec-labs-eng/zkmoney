@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import { WEB_STORAGE_PREFIX, WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 
 describe("WebStorageAdapter", () => {
   const adapter = new WebStorageAdapter()
@@ -23,5 +23,14 @@ describe("WebStorageAdapter", () => {
     expect(await adapter.getItem("b")).toBe("2")
     await adapter.clear()
     expect(await adapter.getItem("b")).toBeNull()
+  })
+
+  it("namespaces its keys and clear() leaves foreign keys alone", async () => {
+    await adapter.setItem("mine", "1")
+    localStorage.setItem("webwallet.identity", "keep")
+    expect(localStorage.getItem(`${WEB_STORAGE_PREFIX}mine`)).toBe("1")
+    await adapter.clear()
+    expect(await adapter.getItem("mine")).toBeNull()
+    expect(localStorage.getItem("webwallet.identity")).toBe("keep")
   })
 })

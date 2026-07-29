@@ -39,9 +39,8 @@ is tag → address only (one-way nameHash; no reverse lookup; no gasless rename)
 
 ## 3. The decided web flow
 
-1. **Browser → account-service:** X OAuth (PKCE). Copy web-faucet's load-bearing details:
-   canonical-host bounce (`login.ts:27-31`), `state`+`nonce` in one short-lived cookie
-   (`login.ts:33-37`).
+1. **Browser → account-service:** X OAuth (PKCE), mirroring web-faucet's load-bearing details:
+   canonical-host bounce, `state`+`nonce` in one short-lived cookie.
 2. **Server ↔ X (only contact):** exchange the code, `GET /2/users/me` → `{numeric id, handle}`.
    X access token is then discarded.
 3. **Server session** (HttpOnly cookie) binds `{x_user_id, handle}`.
@@ -58,11 +57,14 @@ The signed claim doubles as the L2 fee-sponsorship eligibility witness — see
 [10-fpc-eligibility](./10-fpc-eligibility.md) (the FPC additionally requires the user's own
 bootstrap-key binding, so the authority's scope never grows).
 
-**To build** (backend team, parallel to roadmap P3): the X OAuth session layer + the session gate
-on the four routes + the per-X-id quota. Needs X OAuth app credentials (ask filed). Trust delta:
-the domainOwner was already trusted for name allocation (DESIGN.md §2.6 — it cannot substitute a
-name the user didn't sign for); it is now additionally trusted to have verified the X session.
-Same operator, same class.
+**Built:** the X OAuth session layer lives in
+`packages/backend/account-service/src/services/xauth/` (`router.ts`, `x_api.ts`,
+`x_auth_service.ts`), the session gate in `src/gating/xSessionCredential.ts`, the session ledger
+in migration `src/db/migrations/004_x_sessions.sql`; the browser client is front-core's
+`xSessionClient.ts` (non-extractable session key, nothing persisted). Trust delta: the domainOwner
+was already trusted for name allocation (DESIGN.md §2.6 — it cannot substitute a name the user
+didn't sign for); it is additionally trusted to have verified the X session. Same operator, same
+class.
 
 ## 4. Practical notes
 

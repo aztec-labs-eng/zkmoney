@@ -1,6 +1,7 @@
 import { Network } from "@obsidion/sdk"
-import { L1_CHAIN_ID, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import { l1ChainIdForNetwork, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
+import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type WebWalletConfig = {
   network: Network
@@ -17,6 +18,8 @@ export type WebWalletConfig = {
   oxideProfile: OxideEnvProfile
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
+  /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
+  l1Chain: Chain
   rpId: string
   rpName: string
   l1RpcUrl: string
@@ -24,7 +27,9 @@ export type WebWalletConfig = {
   /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
-   * without it cannot satisfy a live gate.
+   * without it cannot satisfy a live gate. Defaults ON only for sandbox —
+   * every other network runs the real X-session credential unless the flag
+   * is explicitly set, and mainnet refuses it outright.
    */
   accountServiceTestMode: boolean
   /**
@@ -34,6 +39,12 @@ export type WebWalletConfig = {
   enclaveUrl: string
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
+  /**
+   * Sandbox only: the CCIP resolver origin baked on-chain, rewritten to the
+   * same-origin `/svc/resolver` proxy before viem's gateway fetch. Unset off
+   * sandbox — real deployments bake a publicly reachable resolver.
+   */
+  sipaResolverOrigin?: string
 }
 
 const NETWORKS: Record<string, Network> = {
@@ -42,10 +53,18 @@ const NETWORKS: Record<string, Network> = {
   mainnet: Network.MAINNET,
 }
 
-const L1_CHAIN_ID_BY_NETWORK: Record<Network, number> = {
-  [Network.MAINNET]: L1_CHAIN_ID.MAINNET,
-  [Network.TESTNET]: L1_CHAIN_ID.SEPOLIA,
-  [Network.SANDBOX]: L1_CHAIN_ID.LOCAL,
+/** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
+export function l1ChainFor(chainId: number): Chain {
+  switch (chainId) {
+    case mainnet.id:
+      return mainnet
+    case sepolia.id:
+      return sepolia
+    case foundry.id:
+      return foundry
+    default:
+      return { ...foundry, id: chainId, name: `Chain ${chainId}` }
+  }
 }
 
 /**
@@ -80,21 +99,44 @@ function resolveOxideProfile(
   }
 }
 
+/**
+ * Fail closed: the bypass defaults on only where the account-service itself is
+ * a test-mode instance (sandbox). A testnet/mainnet build that never sets the
+ * flag gets the real gate; mainnet refuses an explicit bypass.
+ */
+function resolveAccountServiceTestMode(
+  env: Record<string, string | undefined>,
+  network: Network,
+): boolean {
+  const raw = env.VITE_ACCOUNT_SERVICE_TEST_MODE
+  const testMode = raw === undefined ? network === Network.SANDBOX : raw === "true"
+  if (testMode && network === Network.MAINNET) {
+    throw new Error(
+      "VITE_ACCOUNT_SERVICE_TEST_MODE=true bypasses the personhood gate — not valid on mainnet",
+    )
+  }
+  return testMode
+}
+
 /** Fail fast on unknown values — a typo'd network must never fall through to a default. */
-export function loadConfig(env: Record<string, string | undefined> = import.meta.env): WebWalletConfig {
+export function loadConfig(
+  env: Record<string, string | undefined> = import.meta.env,
+): WebWalletConfig {
   const rawNetwork = env.VITE_NETWORK ?? "sandbox"
   const network = NETWORKS[rawNetwork]
   if (network === undefined) {
     throw new Error(`Unknown VITE_NETWORK "${rawNetwork}" (expected sandbox|testnet|mainnet)`)
   }
   const registryUrl = env.VITE_REGISTRY_URL ?? "http://localhost:8082"
+  const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
     nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
     registryUrl,
     addressRegistryUrl: env.VITE_ADDRESS_REGISTRY_URL ?? `${registryUrl}/addresses/latest.json`,
     oxideProfile: resolveOxideProfile(env, network, registryUrl),
-    l1ChainId: L1_CHAIN_ID_BY_NETWORK[network],
+    l1ChainId,
+    l1Chain: l1ChainFor(l1ChainId),
     // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
     rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
     rpName: env.VITE_PASSKEY_RP_NAME ?? "zk.money",
@@ -102,9 +144,24 @@ export function loadConfig(env: Record<string, string | undefined> = import.meta
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
-    accountServiceTestMode: env.VITE_ACCOUNT_SERVICE_TEST_MODE !== "false",
+    accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     // Same-origin proxy (vite.config.ts) to the enclave.
     enclaveUrl: env.VITE_ENCLAVE_URL ?? "/svc/enclave",
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
+    sipaResolverOrigin:
+      network === Network.SANDBOX
+        ? env.VITE_SIPA_RESOLVER_ORIGIN ?? "http://localhost:5070"
+        : undefined,
   }
+}
+
+let cached: WebWalletConfig | undefined
+
+/**
+ * The process-wide config, resolved once. Every runtime consumer goes through
+ * here — `loadConfig` stays pure for tests, and a future config service swaps
+ * in behind this accessor without touching call sites.
+ */
+export function getConfig(): WebWalletConfig {
+  return (cached ??= loadConfig())
 }

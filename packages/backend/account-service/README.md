@@ -2,7 +2,7 @@
 
 Obsidion's productionized **account-service** — the L1 ERC-4337 onboarding operator that lets an L2-native user claim and own their `Registry` name. Forked/productionized from oxide's test-only `@oxide/account-service` (#180).
 
-Design: [`docs/plans/2026-06-26-002-design-account-service-productionization-plan.md`](../../../docs/plans/2026-06-26-002-design-account-service-productionization-plan.md).
+Design: DESIGN.md §3.5 (backend services). The original productionization plan lives in the untracked local `docs/plans/` scratch area and is not part of the repo.
 
 ## Status
 

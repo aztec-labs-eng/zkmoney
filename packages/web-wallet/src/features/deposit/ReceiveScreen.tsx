@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext } from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
 import {
   AmountChipRow,
@@ -14,9 +13,10 @@ import {
   TextField,
   Toast,
 } from "@obsidion/web-ds"
-import { loadConfig } from "../../config/env"
+import { getConfig } from "../../config/env"
+import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { createSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
@@ -48,15 +48,12 @@ function friendlyError(e: unknown): string {
  */
 export function ReceiveScreen() {
   const navigate = useNavigate()
-  const config = loadConfig()
+  const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
   // A string (not the object) so the resolve effect below doesn't re-fire every
   // render — loadWalletIdentity() returns a fresh object each call.
   const handle = loadWalletIdentity()?.handle
-  const { obsidionWallet } = useAztecContext()
-  const walletRef = useRef(obsidionWallet)
-  walletRef.current = obsidionWallet
-  const gateway = useMemo(() => createSipaDepositGateway(() => walletRef.current), [])
+  const gateway = getSipaDepositGateway()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
 
   const [deposit, setDeposit] = useState<DepositAddress>()
@@ -65,21 +62,25 @@ export function ReceiveScreen() {
   const [phase, setPhase] = useState<"form" | "depositing" | "sent">("form")
   const [stage, setStage] = useState<DepositStage>()
   const [error, setError] = useState<string>()
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
 
-  const resolveAddress = useCallback(() => {
+  // Every resolve burns a fresh single-use SIPA — cancel on unmount so a slow
+  // CCIP response doesn't set state on a dead component.
+  useEffect(() => {
     if (!handle) return
+    let cancelled = false
     setError(undefined)
     gateway
       .depositAddress(handle)
-      .then(setDeposit)
-      .catch((e) => setError(friendlyError(e)))
+      .then((d) => !cancelled && setDeposit(d))
+      .catch((e) => !cancelled && setError(friendlyError(e)))
+    return () => {
+      cancelled = true
+    }
   }, [gateway, handle])
-
-  useEffect(resolveAddress, [resolveAddress])
 
   const runDeposit = async () => {
     if (!handle || !validAmount) return
@@ -89,6 +90,7 @@ export function ReceiveScreen() {
       const res = await gateway.deposit({
         tag: handle,
         amountDisplay: parsed.toString(),
+        from: l1.account ?? undefined,
         mint,
         onStage: setStage,
       })
@@ -98,13 +100,6 @@ export function ReceiveScreen() {
       setError(friendlyError(e))
       setPhase("form")
     }
-  }
-
-  const copy = async () => {
-    if (!deposit) return
-    await navigator.clipboard.writeText(deposit.address)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
   }
 
   return (
@@ -133,7 +128,9 @@ export function ReceiveScreen() {
           <div style={{ textAlign: "center", padding: "40px 0 16px" }}>
             <DoubleCheckIcon size={40} />
             <h1 style={{ fontSize: 24, fontWeight: 700, margin: "16px 0 6px" }}>Deposit sent</h1>
-            <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}>
+            <p
+              style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}
+            >
               It’ll appear in your balance shortly — the deposit is swept and claimed automatically.
             </p>
           </div>
@@ -146,8 +143,12 @@ export function ReceiveScreen() {
       {phase === "form" && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
-            <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>Deposit from Ethereum</h1>
-            <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}>
+            <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>
+              Deposit from Ethereum
+            </h1>
+            <p
+              style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}
+            >
               Connect an L1 wallet and send the deposit token — it lands in your private balance
               automatically, no gas or setup for you as the recipient.
             </p>
@@ -164,9 +165,34 @@ export function ReceiveScreen() {
               <GlassRowCard>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <Icon name="link" size={18} color="var(--text-secondary)" />
-                  <span style={{ flex: 1, fontSize: 13, fontFamily: "monospace" }}>
-                    {short(l1.account)}
-                  </span>
+                  {l1.accounts.length > 1 ? (
+                    // Send-from picker over the permitted accounts. In-app because the
+                    // wallet only emits accountsChanged for already-permitted accounts —
+                    // its own active-account switch is invisible to this origin otherwise.
+                    <select
+                      value={l1.account}
+                      onChange={(e) => l1.selectAccount(e.target.value as `0x${string}`)}
+                      style={{
+                        flex: 1,
+                        fontSize: 13,
+                        fontFamily: "monospace",
+                        background: "transparent",
+                        color: "inherit",
+                        border: "none",
+                        outline: "none",
+                      }}
+                    >
+                      {l1.accounts.map((a) => (
+                        <option key={a} value={a} style={{ color: "#000" }}>
+                          {short(a)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span style={{ flex: 1, fontSize: 13, fontFamily: "monospace" }}>
+                      {short(l1.account)}
+                    </span>
+                  )}
                   <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                     {l1.wrongChain ? "wrong network" : `chain ${l1.chainId}`}
                   </span>
@@ -175,7 +201,7 @@ export function ReceiveScreen() {
                     onClick={l1.switchAccount}
                     style={{ fontSize: 12, color: "var(--accent-green, #6c9)", cursor: "pointer" }}
                   >
-                    Switch
+                    Add account
                   </span>
                 </div>
               </GlassRowCard>
@@ -204,7 +230,15 @@ export function ReceiveScreen() {
             />
 
             {isSandbox && (
-              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: 13,
+                  color: "var(--text-secondary)",
+                }}
+              >
                 <input type="checkbox" checked={mint} onChange={(e) => setMint(e.target.checked)} />
                 Mint test tokens first (sandbox faucet — connect the anvil deployer account)
               </label>
@@ -219,7 +253,9 @@ export function ReceiveScreen() {
             />
           </div>
 
-          <div style={{ borderTop: "1px solid var(--border, rgba(255,255,255,0.08))", paddingTop: 16 }}>
+          <div
+            style={{ borderTop: "1px solid var(--border, rgba(255,255,255,0.08))", paddingTop: 16 }}
+          >
             <div style={{ color: "var(--text-secondary)", fontSize: 12, marginBottom: 8 }}>
               Or send manually to this single-use address
             </div>
@@ -227,7 +263,7 @@ export function ReceiveScreen() {
               <GlassRowCard>
                 <div
                   style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}
-                  onClick={copy}
+                  onClick={() => deposit && copy(deposit.address)}
                   role="button"
                 >
                   <span

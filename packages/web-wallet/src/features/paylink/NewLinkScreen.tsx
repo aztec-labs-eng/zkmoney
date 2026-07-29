@@ -20,7 +20,7 @@ import {
 } from "@obsidion/web-ds"
 import type { CreateStage, PaymentLink } from "./types"
 import { createSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import { loadConfig } from "../../config/env"
+import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 
 type Phase = "amount" | "confirm" | "proving" | "success"
@@ -45,7 +45,7 @@ export function NewLinkScreen() {
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
   const [error, setError] = useState<string>()
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -63,21 +63,15 @@ export function NewLinkScreen() {
         tokenService,
         contractService,
         teeSigner,
-        config: loadConfig(),
       }
-      setLink(await createSponsoredLink(deps, parsed.toFixed(2), setStage))
+      // The raw string goes through — parseEscrowAmount keeps full precision
+      // at the token's decimals.
+      setLink(await createSponsoredLink(deps, amount, setStage))
       setPhase("success")
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setPhase("confirm")
     }
-  }
-
-  const copy = async () => {
-    if (!link) return
-    await navigator.clipboard.writeText(link.url)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
   }
 
   return (
@@ -177,9 +171,18 @@ export function NewLinkScreen() {
             </div>
           </GlassRowCard>
           <div
-            style={{ marginTop: "auto", padding: "24px 0", display: "flex", flexDirection: "column", gap: 12 }}
+            style={{
+              marginTop: "auto",
+              padding: "24px 0",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
           >
-            <PrimaryGradientButton title={copied ? "Copied!" : "Copy link"} onClick={copy} />
+            <PrimaryGradientButton
+              title={copied ? "Copied!" : "Copy link"}
+              onClick={() => copy(link.url)}
+            />
             <PrimaryGradientButton
               title="View link"
               buttonStyle="dark"

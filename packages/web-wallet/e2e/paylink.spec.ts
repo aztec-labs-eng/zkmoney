@@ -31,7 +31,8 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
     { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
   ).toString()
   const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
-  if (!paramsMatch) throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${fundOut.slice(-800)}`)
+  if (!paramsMatch)
+    throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${fundOut.slice(-800)}`)
   await page.evaluate(
     (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
     JSON.parse(paramsMatch[1]!),
@@ -46,9 +47,10 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByRole("button", { name: "Create link" }).click()
   await raceErrorToast(page, "Link created")
 
-  // View: the link is self-contained in the fragment.
+  // View: the link is self-contained in the fragment. Amounts render at the
+  // token's real decimals (formatUnits), so 5 tokens display as "$5".
   await page.getByRole("button", { name: "View link" }).click()
-  await expect(page.getByText("$5.00")).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
 
   // Claim: sponsored, payout to the active account.

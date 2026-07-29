@@ -120,6 +120,14 @@
         "sandbox": ""
       },
       "artifactHash": "0x267c7c07b11df11980ec9e2e5891b7eb9e6f5df9dd8887b4f0da9037f70bec99"
+    },
+    "claimFpc": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": ""
     }
   }
 }
