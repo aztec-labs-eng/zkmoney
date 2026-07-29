@@ -1355,6 +1355,27 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   )
   console.log(`   Admin account: ${adminAddress.toString()}`)
 
+  /**
+   * Read the reserve back off-chain after funding it. A bridge that lands at the wrong address, or
+   * a claim that silently no-ops, otherwise shows up much later as a fee failure on an unrelated
+   * step. `floor` is the caller's expectation minus whatever the FPC may have spent paying for its
+   * own deployment.
+   */
+  const assertReserveFunded = async (
+    label: string,
+    fpcAddress: AztecAddress,
+    floor: bigint,
+  ): Promise<void> => {
+    const balance = await bridgeHandler.getL2Balance(fpcAddress, adminAddress)
+    console.log(`   ${label} reserve verified: ${balance} fee juice (expected >= ${floor})`)
+    if (balance < floor) {
+      throw new Error(
+        `${label} reserve is ${balance} but at least ${floor} was expected at ` +
+          `${fpcAddress.toString()}. The bridge or claim did not land.`,
+      )
+    }
+  }
+
   // Save admin account to registry
   const adminArtifactHash = (await computeArtifactHash(SchnorrAccountContractArtifact)).toString()
   saveDeploymentProgress("adminAccount", adminAddress.toString(), adminArtifactHash, options)
@@ -1600,6 +1621,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
               wallet.setAllowDirectFeeJuice(false)
               wallet.setOwnSponsorFPCAddress(fpcToFund)
             }
+            await assertReserveFunded("sponsorFPC", fpcToFund, existing + feeJuiceAmount)
           }
         }
       } catch (error) {
@@ -1759,6 +1781,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
 
         console.log(`   ✅ PasswordFPC deployed + funded at: ${passwordFPC.address.toString()}`)
+
+        // The FPC paid its own deployment out of this reserve, so allow one fee limit of slack.
+        const bootstrapAmount = resolveFeeJuiceAmount("PASSWORD_FPC_FEE_JUICE_AMOUNT")
+        const bootstrapFeeLimit = (await createDeploymentGasSettings(wallet, 2))
+          .getFeeLimit()
+          .toBigInt()
+        await assertReserveFunded(
+          "PasswordFPC",
+          passwordFPC.address,
+          bootstrapAmount > bootstrapFeeLimit ? bootstrapAmount - bootstrapFeeLimit : 0n,
+        )
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : String(error)
         console.error(`   ❌ Failed to deploy PasswordFPC: ${errorMsg}`)
@@ -1935,11 +1968,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             claimPayer,
             claimPayer ? claimGas : undefined,
           )
-          console.log(
-            `   PasswordFPC balance now ${await bridgeHandler.getL2Balance(
-              passwordFpcAddress,
-              adminAddress,
-            )}`,
+          // The reserve may have paid for its own refill claim, so allow one fee limit of slack.
+          const topUpTarget = reserve + topUpAmount
+          await assertReserveFunded(
+            "PasswordFPC",
+            passwordFpcAddress,
+            topUpTarget > feeLimit ? topUpTarget - feeLimit : 0n,
           )
         }
       } catch (error) {
@@ -2131,6 +2165,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             minBalanceThreshold: resolveFeeJuiceMinBalance("OBSIDION_FPC_MIN_BALANCE"),
             bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
           },
+        )
+
+        // ObsidionFPC never pays for its own funding leg, so the full amount must be there —
+        // unless the reserve was already above the threshold and funding was skipped.
+        const obsidionAmount = resolveFeeJuiceAmount("OBSIDION_FPC_FEE_JUICE_AMOUNT")
+        const obsidionMinBalance = resolveFeeJuiceMinBalance("OBSIDION_FPC_MIN_BALANCE")
+        await assertReserveFunded(
+          "ObsidionFPC",
+          obsidionFPC.address,
+          obsidionAmount < obsidionMinBalance ? obsidionAmount : obsidionMinBalance,
         )
 
         saveDeploymentProgress(
