@@ -14,6 +14,7 @@ import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { computeSaltedInitializationHash, type ContractInstance } from "@aztec/stdlib/contract"
 import { createLogger } from "@aztec/foundation/log"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
@@ -33,6 +34,7 @@ import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import {
   type ClaimFpcConfig,
+  type ClassWitnessInput,
   type NameClaimWitness,
   bytes32ToFieldPair,
   makeClaimFpcConfig,
@@ -48,6 +50,15 @@ const IMPLEMENTATION_ADDRESS = "0x00000000000000000000000000000000000eeee3" as H
 const L1_CHAIN = 31337
 
 const DOMAIN_OWNER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
+
+/** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
+export async function classWitnessFor(instance: ContractInstance): Promise<ClassWitnessInput> {
+  return {
+    classId: instance.originalContractClassId,
+    saltedInitializationHash: await computeSaltedInitializationHash(instance),
+    publicKeys: instance.publicKeys.toNoirStruct(),
+  }
+}
 
 export interface SyntheticOxideIdentity {
   bootstrapPk: Hex

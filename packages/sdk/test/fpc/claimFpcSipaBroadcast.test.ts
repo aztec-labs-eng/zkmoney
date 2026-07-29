@@ -18,14 +18,9 @@ import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { loadContractArtifact, FunctionSelector } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { readFileSync } from "fs"
-import { resolve } from "path"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import { foundry } from "viem/chains"
 import {
@@ -38,7 +33,7 @@ import {
   encodeSweep,
   predictSIPA,
 } from "@oxide/l1-contracts"
-import { SIPABroadcasterContract } from "@obsidion/contracts"
+import { SIPABroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   SipaSelfResolver,
   epochDay,
@@ -61,7 +56,7 @@ import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccoun
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { L1_RPC_URL } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, L1_RPC_URL } from "@obsidion/core/constants"
 import {
   OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
   setupAssertedTokenSandbox,
@@ -70,6 +65,7 @@ import {
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import {
   type ClaimFPCFixture,
+  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   setupClaimFPC,
@@ -101,10 +97,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
   let feeStore: Address
   let subsidyManager: Address
 
-  function broadcastPayload(overrides?: {
-    messageSecret?: Fr
-    day?: number
-  }) {
+  function broadcastPayload(overrides?: { messageSecret?: Fr; day?: number }) {
     return buildSipaBroadcastPayload({
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
@@ -137,28 +130,10 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
     user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
 
-    const accountArtifact = loadContractArtifact(
-      JSON.parse(
-        readFileSync(
-          resolve(
-            __dirname,
-            "../../../contracts/src/artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json",
-          ),
-          "utf-8",
-        ),
-      ) as NoirCompiledContract,
-    )
+    const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     const accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
-    const userInstance = await user.getContractInstance()
-    const accountWitness = {
-      classId: userInstance.originalContractClassId,
-      saltedInitializationHash: await computeSaltedInitializationHash(userInstance),
-      publicKeys: userInstance.publicKeys.toNoirStruct() as never,
-    }
-    const setupSelector = await FunctionSelector.fromNameAndParameters(
-      accountArtifact.functions.find((f) => f.name === "entrypoint_setup_intents_only")!.name,
-      accountArtifact.functions.find((f) => f.name === "entrypoint_setup_intents_only")!.parameters,
-    )
+    const accountWitness = await classWitnessFor(await user.getContractInstance())
+    const setupSelector = await accountContract.methods.entrypoint_setup_intents_only!.selector()
 
     // L2: fresh SIPABroadcaster.
     const broadcasterArtifact = getSipaBroadcasterArtifact()
@@ -281,7 +256,11 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       await sendBroadcast(await broadcastPayload())
 
       const secrets = await fetchSipaNoteSecrets(
-        SIPABroadcasterContract.at(broadcaster.address, getSipaBroadcasterArtifact(), sandbox.wallet),
+        SIPABroadcasterContract.at(
+          broadcaster.address,
+          getSipaBroadcasterArtifact(),
+          sandbox.wallet,
+        ),
         user.getAddress(),
       )
       expect(secrets.map((s) => s.toString())).toContain(resolution.messageSecret.toString())
@@ -338,7 +317,11 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       }
 
       const secrets = await fetchSipaNoteSecrets(
-        SIPABroadcasterContract.at(broadcaster.address, getSipaBroadcasterArtifact(), sandbox.wallet),
+        SIPABroadcasterContract.at(
+          broadcaster.address,
+          getSipaBroadcasterArtifact(),
+          sandbox.wallet,
+        ),
         user.getAddress(),
       )
       expect(
@@ -365,7 +348,13 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       )
 
       // The "sender" funds the counterfactual address with the portal's underlying token.
-      await mintTestTokens(relayerWallet, publicClient, l1Deployment.testToken, sipa, DEPOSIT_AMOUNT)
+      await mintTestTokens(
+        relayerWallet,
+        publicClient,
+        l1Deployment.testToken,
+        sipa,
+        DEPOSIT_AMOUNT,
+      )
 
       // The "relayer" deploys the clone and sweeps — the same two calls its multicall batches.
       const deployHash = await relayerWallet.sendTransaction({
