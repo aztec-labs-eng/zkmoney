@@ -17,7 +17,7 @@ import {
   deriveRecoveryPrivateKey,
   deriveSharedSecret,
   type SipaK1Point,
-} from "../../../../src/core/services/deposits/sipa"
+} from "../../src/services/sipaStealth.js"
 
 const CURVE_ORDER = secp256k1.CURVE.n
 
