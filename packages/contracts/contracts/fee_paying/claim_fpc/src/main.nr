@@ -26,7 +26,6 @@ pub contract ClaimFPC {
 
     use aztec::{
         authwit::entrypoint::FunctionCall,
-        context::PrivateContext,
         macros::{
             functions::{allow_phase_change, external, initializer, internal},
             storage::storage,
@@ -168,7 +167,7 @@ pub contract ClaimFPC {
     }
 
     /// A follow-up sponsored batch. Identity is the SubscriptionNote itself (only the owner's PXE
-    /// can produce it), and the note chain is also the rate limiter via `consume_subscription`.
+    /// can produce it), and the note chain is also the rate limiter via `_consume_subscription`.
     #[external("private")]
     #[allow_phase_change]
     fn sponsor(
@@ -179,8 +178,7 @@ pub contract ClaimFPC {
         let (config, batch_max_fee) = self.internal._entrypoint_preamble(calls, class_witnesses);
 
         let anchor_ts = self.context.get_anchor_block_header().timestamp();
-        consume_subscription(
-            self.storage,
+        self.internal._consume_subscription(
             user,
             config.max_daily_tx,
             config.refill_period,
@@ -200,7 +198,7 @@ pub contract ClaimFPC {
 
     /// Proof-gated SIPA self-broadcast: a user-side resolution proof (sipa_user_resolution, VK
     /// pinned in config) binds the sponsored note content, and one SubscriptionNote use pays for
-    /// the fee (same rate limiter as `sponsor` — no user signature; the owner's PXE supplies the
+    /// the fee (same rate limiter as `sponsor` - no user signature; the owner's PXE supplies the
     /// note via `additionalScopes`). Replay is blocked per-resolution (recipient-hash nullifier).
     /// `deposit_pool` / `deposit_fee_store` are resolver metadata the proof does not cover; junk
     /// values only hurt the user's own deposit.
@@ -249,8 +247,7 @@ pub contract ClaimFPC {
 
         assert_fresh_epoch_day(self.context, day);
 
-        consume_subscription(
-            self.storage,
+        self.internal._consume_subscription(
             user,
             config.max_daily_tx,
             config.refill_period,
@@ -275,20 +272,19 @@ pub contract ClaimFPC {
     /// Pop the user's SubscriptionNote, spend one use (or refill), and re-insert. Shared by
     /// `sponsor` and `broadcast_sipa_with_proof`. A stale-anchor game is impossible: the popped
     /// note only exists in anchors at or after its insertion, so elapsed chain time is genuine.
-    #[contract_library_method]
-    fn consume_subscription(
-        storage: Storage<&mut PrivateContext>,
+    #[internal("private")]
+    fn _consume_subscription(
         user: AztecAddress,
         max_daily_tx: u32,
         refill_period: u64,
         anchor_ts: u64,
     ) {
         let options = NoteGetterOptions::new().set_limit(1);
-        let subscriptions = storage.subscriptions.at(user).pop_notes(options);
+        let subscriptions = self.storage.subscriptions.at(user).pop_notes(options);
         assert(subscriptions.len() > 0, "No active subscription for this user");
         let refreshed =
             refresh_subscription_note(subscriptions.get(0), anchor_ts, max_daily_tx, refill_period);
-        storage.subscriptions.at(user).insert(refreshed).deliver(
+        self.storage.subscriptions.at(user).insert(refreshed).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
     }
