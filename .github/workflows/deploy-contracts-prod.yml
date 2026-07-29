@@ -1,0 +1,307 @@
+# Prod-tier contracts deploy → Aztec mainnet. Same shape as
+# deploy-contracts-staging.yml; gated by the `production` GH environment
+# (required reviewers). `includes` is REQUIRED: a mainnet deploy names its
+# contract set explicitly — there is no deploy-everything default — and
+# sponsorFPC is always excluded (its sponsorship is unconditional, so a funded
+# mainnet instance is drainable). Publishes the address registry to S3
+# (addresses/<version>.json + the latest.json pointer).
+
+name: Deploy contracts (prod)
+
+env:
+  AZTEC_VERSION: 5.0.1
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Contract version (e.g. 0.0.3)"
+        required: true
+        type: string
+      includes:
+        description: "Comma-separated contracts to deploy (required — e.g. oidcKeyRegistry,passwordFPC,claimFpc)"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry-run only (no L1/L2 txs, no S3 write)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-contracts-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to mainnet
+    runs-on: ubuntu-latest
+    environment: production
+    # Cold-cache runs spend 25-40 min on aztec install + Noir build before the
+    # deploy starts; the credential refresh before the S3 steps makes >1h safe.
+    timeout-minutes: 120
+    # Inputs are operator/API-controlled strings running under the prod OIDC
+    # role: they reach shell only through env, never interpolated into run
+    # bodies, and are validated before any AWS step.
+    env:
+      VERSION: ${{ inputs.version }}
+      INCLUDES: ${{ inputs.includes }}
+    steps:
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::version '$VERSION' must be X.Y.Z"; exit 1; }
+          # deploy.ts splits --includes on commas with NO trimming, so require
+          # exactly the shape it will parse: bare names and commas, nothing
+          # else. A spaced or padded token would pass a lenient check here yet
+          # match nothing at deploy time — deploying less than asked while the
+          # run still publishes.
+          [[ "$INCLUDES" =~ ^[A-Za-z0-9]+(,[A-Za-z0-9]+)*$ ]] || {
+            echo "::error::includes must be comma-separated contract names, no spaces"; exit 1; }
+          # Mirrors DeployableContract (packages/backend/src/deploy.types.ts,
+          # values from DEFAULT_CONTRACTS in packages/core/src/constants).
+          # deploy.ts casts includes without validating, so an unknown name
+          # would deploy nothing and still publish — reject it here.
+          VALID="assertedToken oidcKeyRegistry fpcContract fpcUSDContract fpcEURContract obsidionFPC claimFpc obsidionAccountAlpha obsidionAccountAlphaTest paylinkEmail paylinkDirect passwordFPC"
+          IFS=',' read -ra TOKENS <<< "$INCLUDES"
+          for t in "${TOKENS[@]}"; do
+            if [ "$t" = "sponsorFPC" ]; then
+              echo "::error::sponsorFPC never deploys on mainnet (drainable; launch decision 2026-07-28)"
+              exit 1
+            fi
+            ok=0
+            for v in $VALID; do
+              if [ "$t" = "$v" ]; then ok=1; break; fi
+            done
+            if [ "$ok" != 1 ]; then
+              echo "::error::Unknown contract '$t'. Valid: $VALID"
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # @obsidion/contracts top-level imports gitignored Noir JSON artifacts.
+      # Split restore/save + did_install flag: a plain post-step cache save
+      # could store a broken/empty ~/.aztec under the immutable version key.
+      - name: Restore Aztec installation
+        id: cache-aztec
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            aztec-installation-${{ env.AZTEC_VERSION }}-
+
+      - name: Install Foundry (pinned nightly)
+        run: |
+          set -euo pipefail
+          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+          sudo mkdir -p /opt/foundry/bin
+          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+          rm /tmp/foundry.tar.gz
+          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
+          /opt/foundry/bin/forge --version
+
+      - name: Install Aztec
+        id: install-aztec
+        run: |
+          set -euo pipefail
+          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::notice::aztec install present from cache restore"
+            echo "did_install=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # -f: a failed download must fail the step, not hand bash an empty script.
+          curl -fsSL "https://install.aztec.network/${AZTEC_VERSION}" -o /tmp/aztec-install.sh
+          VERSION="$AZTEC_VERSION" bash -i /tmp/aztec-install.sh
+          test -x "$HOME/.aztec/bin/aztec-up" || {
+            echo "::error::aztec install did not produce ~/.aztec/bin/aztec-up"; exit 1; }
+          echo "did_install=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Aztec installation
+        if: steps.install-aztec.outputs.did_install == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh
+
+      - name: Build workspace packages
+        run: pnpm --filter @obsidion/sdk build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: eu-west-2
+
+      - name: Fetch deploy parameters
+        run: |
+          set -euo pipefail
+          # 3rd arg: alias the value to a second env-var name (step-level
+          # `env: X: ${{ env.Y }}` drops masked secrets).
+          fetch() {
+            local path="$1"; local key="$2"; local alias="${3:-}"
+            v=$(aws ssm get-parameter \
+              --name "${path}${key}" \
+              --with-decryption \
+              --query Parameter.Value --output text)
+            if [ -z "$v" ]; then
+              echo "::error::Parameter ${path}${key} is empty"; exit 1
+            fi
+            echo "::add-mask::$v"
+            echo "$key=$v" >> "$GITHUB_ENV"
+            if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
+          }
+          fetch /obsidion/prod/common/ ADMIN_SECRET_KEY
+          # deploy.ts Step D3 (PasswordFPC) fails closed via assertFpcPassword()
+          # unless FPC_PASSWORD is set — seeded by seed-prod-secrets.sh.
+          fetch /obsidion/prod/common/ FPC_PASSWORD
+          # NETWORK_DEFAULTS.mainnet reads the *_MAINNET names.
+          fetch /obsidion/prod/common/ L1_RPC_URL L1_RPC_URL_MAINNET
+          fetch /obsidion/prod/common/ NODE_URL NODE_URL_MAINNET
+          fetch /obsidion/prod/deploy/ L1_PRIVATE_KEY
+          # oidcKeyRegistry deploy throws unless GOOGLE_CLIENT_ID and
+          # EMAIL_REGISTRY_URL are non-empty.
+          fetch /obsidion/prod/deploy/ GOOGLE_CLIENT_ID
+          fetch /obsidion/prod/email-registry/ EMAIL_REGISTRY_URL
+          # claimFpc: mainnet has no baked oxide profile, and the domain-owner
+          # key resolves from the running account-service (/domain/info).
+          fetch /obsidion/prod/deploy/ OXIDE_MANIFEST_URL
+          fetch /obsidion/prod/deploy/ OXIDE_VERSION
+          fetch /obsidion/prod/deploy/ ACCOUNT_SERVICE_URL
+
+      # Restore the prior attempt's S3 checkpoint for this version (if any) so
+      # deploy.ts idempotency resumes where it left off. Pairs with the persist
+      # step below (the checkpoint is written there + per-contract by deploy.ts).
+      - name: Restore registry progress from S3
+        id: restore
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          dst=packages/backend/address-registry/deployed-contracts.json
+          key="addresses/${VERSION}.json"
+          # Distinguish "no checkpoint yet" from S3 errors: resuming without an
+          # existing checkpoint would redeploy already-deployed contracts under
+          # fresh addresses, so only a definitive 404 may start fresh.
+          if out=$(aws s3api head-object --bucket "$S3_BUCKET" --key "$key" 2>&1); then
+            aws s3 cp "s3://${S3_BUCKET}/${key}" "$dst"
+            echo "Restored prior progress for ${VERSION}"
+            jq -r --arg v "$VERSION" '.[$v] // {} | keys[]' "$dst" | sed 's/^/  - /'
+          elif echo "$out" | grep -q "Not Found\|404\|NoSuchKey"; then
+            echo "No prior object for ${VERSION} — starting from the committed registry"
+          else
+            echo "::error::S3 checkpoint probe failed (not a 404): $out"
+            exit 1
+          fi
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
+      - name: Deploy
+        working-directory: packages/backend
+        env:
+          NETWORK: mainnet
+          USE_HARDCODED_ARTIFACT: "true"
+          # Enables deploy.ts per-contract S3 checkpointing (unset locally =
+          # no S3 writes).
+          REGISTRY_S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(--network mainnet --version "$VERSION" --includes "$INCLUDES" --excludes sponsorFPC)
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dryRun)
+          fi
+          pnpm exec tsx scripts/deploy.ts "${args[@]}"
+
+      # Long deploys can exceed the 1h OIDC token; refresh so persist/upload
+      # don't fail auth.
+      - name: Refresh AWS credentials
+        if: ${{ always() && inputs.dry_run != true }}
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: eu-west-2
+
+      # always(): persist the checkpoint to the versioned key even on deploy failure.
+      # latest.json (the pointer consumers follow) flips only on the success step below;
+      # no-store stops CloudFront caching a partial before the immutable final upload.
+      # Gated on the restore step having succeeded: when a step before Restore fails,
+      # the local registry file is just the committed one — uploading it would clobber
+      # a prior attempt's real checkpoint and force redeploys on the next resume.
+      - name: Persist registry progress to S3
+        if: ${{ always() && inputs.dry_run != true && steps.restore.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          src=packages/backend/address-registry/deployed-contracts.json
+          [ -f "$src" ] || { echo "no registry file produced — nothing to persist"; exit 0; }
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${VERSION}.json" \
+            --content-type application/json \
+            --cache-control "no-store"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
+      - name: Upload registry to S3
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          src=packages/backend/address-registry/deployed-contracts.json
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${VERSION}.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=31536000,immutable"
+          jq -n --arg v "$VERSION" '{ version: $v }' > /tmp/latest.json
+          aws s3 cp /tmp/latest.json \
+            "s3://${S3_BUCKET}/addresses/latest.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=60"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}

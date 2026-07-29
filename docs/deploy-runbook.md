@@ -4,18 +4,18 @@ title: Contract deployment runbook (operator)
 
 # Contract deployment runbook (operator)
 
-Two on-chain deploy jobs for the **mainnet** (chain 1) bring-up, run locally by a single funded
-operator EOA (the one that holds the funds):
+Two on-chain deploy jobs for the **mainnet** (chain 1) bring-up:
 
-1. **L2 Obsidion contracts** — the admin account, the App-Attest `obsidionFPC`, and the OIDC key
-   registry, via the unified deployer (`pnpm run:deploy:mainnet`).
+1. **L2 Obsidion contracts** — via the reviewer-gated `deploy-contracts-prod.yml` dispatch (§1.3).
+   The local `pnpm run:deploy:mainnet` path in this doc is the fallback; the Setup section below
+   applies only to that local path.
 2. **L1 ERC-4337 sponsor stack** — `OxideAccountFactory` + `OxidePaymaster` for gasless onboarding,
-   via `deploy-and-fund.local.ts` (deploy + fund).
+   via `deploy-and-fund.local.ts` (deploy + fund), run locally by a funded operator EOA.
 
 Both write their addresses into **one** file —
-`packages/backend/address-registry/deployed-contracts.json` — so the whole handoff is that single
-file: run both jobs, hand the file back, and we seed the addresses into SSM and roll the services.
-Nothing here needs AWS access.
+`packages/backend/address-registry/deployed-contracts.json`. The workflow publishes it to the
+address-registry bucket itself; the local jobs hand the file back for seeding into SSM, and need no
+AWS access.
 
 ## Setup (from a fresh clone)
 
@@ -24,7 +24,7 @@ Nothing here needs AWS access.
 shells out to `yarn install` + `forge build`.
 
 ```sh
-git clone --recurse-submodules -b v4-mainnet <repo-url> && cd obsidion-wallet   # branch matters: the launch ships from v4-mainnet, NOT the default branch
+git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # branch matters: deploy from the promoted release cursor (main), not an arbitrary branch
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
 node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1-2 min cold)
 ```
@@ -33,11 +33,11 @@ That is the **whole** setup for Part 2 — the L1 ERC-4337 script pulls only vie
 `@oxide/l1-contracts`, so it needs no Aztec toolchain and no SDK build.
 
 Part 1 (the L2 deploy) is heavier — it **compiles Noir contracts**, so it needs the Aztec toolchain
-pinned to the SDK version (`v4.3.0`); a mismatched `aztec-nargo` / `bb` produces different bytecode
+pinned to the SDK version (`v5.0.1`); a mismatched `aztec-nargo` / `bb` produces different bytecode
 and class-ids.
 
 ```sh
-aztec-up -v 4.3.0     # aztec-nargo + bb at v4.3.0 — MUST match the pinned @aztec/* SDK
+aztec-up -v 5.0.1     # aztec-nargo + bb at v5.0.1 — MUST match the pinned @aztec/* SDK
 pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
 pnpm build:backend    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts)
 ```
@@ -56,7 +56,7 @@ on a fresh clone it fails until `pnpm build-contracts` has run. See
 
 ---
 
-## Part 1 — L2 Obsidion contracts (`run:deploy:mainnet`)
+## Part 1 — L2 Obsidion contracts (`deploy-contracts-prod.yml`; local fallback `run:deploy:mainnet`)
 
 Run from `packages/backend`. The deployer is idempotent: it skips anything already at its registry
 address and saves progress after each contract, so a crash is safe to re-run.
@@ -78,33 +78,35 @@ export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
 
 ### 1.2 Preview (no transactions)
 
-`--dryRun` prints the resolved network / version / URLs and exits before any node call or deploy:
+Dispatch `deploy-contracts-prod.yml` with `dry_run: true`, or locally — `--dryRun` prints the
+resolved network / version / URLs and exits before any node call or deploy:
 
 ```sh
-pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --dryRun
+pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --includes <set> --dryRun
 ```
 
 ### 1.3 Deploy
 
-The launch deploys the smallest working set — the admin account, the App-Attest `obsidionFPC` (the
-runtime fee payer), and the `oidcKeyRegistry` (seeded once with the current Google/Apple JWK sets):
-
-```sh
-pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --includes obsidionFPC,oidcKeyRegistry
-```
+Mainnet deploys run through `deploy-contracts-prod.yml`, gated by the `production` environment's
+required reviewers: dispatch with the contract version and an **explicit `includes` set** — the
+workflow has no deploy-everything default, validates every name, and always excludes `sponsorFPC`.
+It fetches its inputs from `/obsidion/prod/*` SSM, runs `deploy.ts --network mainnet`, and
+publishes `addresses/<version>.json` + the `addresses/latest.json` pointer to the address-registry
+bucket.
 
 The admin account self-bootstraps by bridging fee juice from L1; addresses land under the version
 key in `deployed-contracts.json`. The L1 token + portal are **oxide-deployed** — the deployer
 doesn't touch them (their registry slots are filled by `sync-from-oxide`).
 
-- **No `sponsorFPC`** — it is an ungated (drainable) FPC, and on device the runtime fee payer is
-  `obsidionFPC`, not `sponsorFPC`, so mainnet skips it. The admin pays every deploy directly from
-  its bridged fee juice (`initFPC` tolerates the missing `sponsorFPC` on mainnet).
-- **No `passwordFPC`** — it only funds the email-registry JWK-sync cron, which is not run at launch
-  (provider keys don't rotate within the window), so `FPC_PASSWORD` is not required.
-- **The `email-registry` service is not deployed/run** — the app does not call it at runtime.
+- **No `sponsorFPC`** — it is an ungated (drainable) FPC; the workflow hard-excludes it, so no
+  dispatch can deploy it. The admin pays every deploy directly from its bridged fee juice
+  (`initFPC` tolerates the missing `sponsorFPC` on mainnet).
+- **`passwordFPC` is deployed** — the email-registry JWK cron is in the launch and pays its
+  transactions through it, so `FPC_PASSWORD` must be seeded.
+- **An `includes` containing `claimFpc`** needs the prod account-service serving `/domain/info`
+  first — the deploy resolves the domain-owner public key from it.
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`); re-enabling
-  it means deploying `sponsorFPC` or repointing recovery to `obsidionFPC`.
+  it means deploying `sponsorFPC` or repointing recovery to another fee payer.
 
 `GOOGLE_CLIENT_ID` (the mainnet OAuth client id) is required — `oidcKeyRegistry` bakes it as an
 allowed `aud` and fetches live Google/Apple JWKS at deploy, so the deploy host needs egress to those

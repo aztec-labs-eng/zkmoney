@@ -1,6 +1,6 @@
 # secrets.tf — account-service operator key material for the prod tier:
 #   - KMS signing keys (domainOwner BYOK, paymaster-signer AWS-generated)
-#   - SSM SecureString shells seeded out-of-band (the bundler raw key)
+#   - SSM SecureString parameters seeded out-of-band (the bundler raw key)
 # Also holds the shared tier locals (env, name_prefix) used across the root.
 
 locals {
@@ -24,14 +24,15 @@ locals {
       ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
       FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars"
     }
-    # DEFERRED (2026-07-14): email-registry is not yet wired into the prod
-    # tier (see iac/envs/prod/email-registry.tf and the runbook's "Re-enabling
-    # deferred services" section). Its secret bundle is commented out so no
-    # unseeded REPLACE shells are created for a service that won't run.
+    # email-registry is in the launch topology, but its infra is not applied yet
+    # (iac/envs/prod/email-registry.tf is one commented block). Its bundle stays
+    # commented so the expected-key manifest and the task-role path scoping cover
+    # only running services; uncomment together with the service — see the
+    # runbook's "Enabling email-registry" section.
     # email-registry = {
-    #   # DATABASE_URL is patched in post-bootstrap by rds-bootstrap.sh (placeholder
-    #   # until then); the JWK cron reads it from this same bundle.
-    #   DATABASE_URL            = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
+    #   # DATABASE_URL is written post-bootstrap by rds-bootstrap.sh; the JWK
+    #   # cron reads it from this same bundle.
+    #   DATABASE_URL            = "Written post-bootstrap by rds-bootstrap.sh"
     #   ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the prod tier (e.g. zk.money)"
     #   EMAIL_REGISTRY_URL      = "Public email-registry URL for the prod tier (e.g. https://email-registry.zk.money/email)"
     # }

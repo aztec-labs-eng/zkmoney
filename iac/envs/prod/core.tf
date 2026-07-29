@@ -80,9 +80,9 @@ resource "aws_acm_certificate_validation" "alb" {
 }
 
 # ─── ECS foundation ──────────────────────────────────────────────────────────
-# Shared foundation for the backend services. account-service is the only one
-# wired up so far; email-registry is deferred (its *.tf file is commented out —
-# see the runbook's "Re-enabling deferred services" section).
+# Shared foundation for the backend services. account-service runs today;
+# email-registry is in the launch but its *.tf block is commented pending infra
+# enable — see the runbook's "Enabling email-registry" section.
 
 # ALB ingress lock: only accept traffic proxied through CloudFront edge nodes;
 # direct ALB-hostname hits get TCP RST.
@@ -150,8 +150,8 @@ resource "random_password" "origin_verify" {
 # The bastion exists to bootstrap RDS (created above by module.core). Per-service
 # databases, LOGIN roles, and the DATABASE_URL SSM values are created out-of-band
 # by iac/scripts/rds-bootstrap.sh (run on the bastion via SSM Session Manager
-# with TIER=prod; its SERVICES list covers account-service for the initial launch
-# — email-registry is deferred), NOT by Terraform.
+# with TIER=prod; its SERVICES list covers account-service — email-registry's DB
+# is added when that service's infra is enabled), NOT by Terraform.
 
 module "bastion" {
   source = "../../modules/bastion"

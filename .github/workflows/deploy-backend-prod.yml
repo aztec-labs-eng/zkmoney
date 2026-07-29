@@ -30,14 +30,14 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AZTEC_VERSION: 4.3.0 # must match pnpm-lock.yaml
+  AZTEC_VERSION: 5.0.1 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
   NAME_PREFIX: obsidion-prod
 
 jobs:
-  # DEFERRED (2026-07-14): email-registry (and its jwk-cron) is not yet wired into the
-  # prod pipeline — only account-service ships. Its build/roll entries are commented
-  # out below; see the runbook's "Re-enabling deferred services" section.
+  # Two images, three deploy targets: email-registry-jwk-cron shares the
+  # email-registry image (different CMD in its task def); account-service is its
+  # own image.
   build-images:
     name: Build + push images
     runs-on: ubuntu-latest
@@ -66,14 +66,13 @@ jobs:
         run: |
           set -euo pipefail
           declare -A SERVICE_TO_IMAGE=(
-            # DEFERRED (2026-07-14): re-add to re-enable — see runbook.
-            # [email-registry]=email-registry
-            # [email-registry-jwk-cron]=email-registry
+            [email-registry]=email-registry
+            [email-registry-jwk-cron]=email-registry
             [account-service]=account-service
           )
           declare -A NEED=()
           if [ -z "${REQUESTED// /}" ]; then
-            NEED=([account-service]=1) # DEFERRED: email-registry not yet in the prod pipeline
+            NEED=([email-registry]=1 [account-service]=1)
           else
             IFS=',' read -ra SVCS <<< "$REQUESTED"
             for raw in "${SVCS[@]}"; do
@@ -88,7 +87,7 @@ jobs:
             done
           fi
           {
-            # DEFERRED (2026-07-14): email_registry output omitted — service not built.
+            echo "email_registry=${NEED[email-registry]:-0}"
             echo "account_service=${NEED[account-service]:-0}"
             echo "built=${!NEED[*]}"
           } >> "$GITHUB_OUTPUT"
@@ -188,21 +187,17 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      # DEFERRED (2026-07-14): email-registry is not yet wired into the prod
-      # pipeline — see the runbook's "Re-enabling deferred services" section.
-      # Uncomment the step (and its SERVICE_TO_IMAGE / NEED / plan-roll matrix
-      # entries) to re-enable.
-      # - name: Build + push (email-registry)
-      #   if: steps.images.outputs.email_registry == '1'
-      #   uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-      #   with:
-      #     context: .
-      #     file: iac/backend-compose/Dockerfile.service
-      #     build-args: |
-      #       SERVICE_DIR=packages/backend/email-registry
-      #       ENTRY=app.ts
-      #     tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
-      #     push: true
+      - name: Build + push (email-registry)
+        if: steps.images.outputs.email_registry == '1'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=packages/backend/email-registry
+            ENTRY=app.ts
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
+          push: true
 
       - name: Build + push (account-service)
         if: steps.images.outputs.account_service == '1'
@@ -241,11 +236,9 @@ jobs:
           set -euo pipefail
           # kind: service = register + update-service + wait; scheduled = register
           # only (the EventBridge Scheduler resolves the family to LATEST each fire).
-          # DEFERRED (2026-07-14): email-registry (+ jwk-cron) not yet in the
-          # prod pipeline — see the runbook. jq ignores the #-commented lines.
           ALL=$(jq -nc '[
-            # {"name":"email-registry", "image":"email-registry", "kind":"service"},
-            # {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+            {"name":"email-registry", "image":"email-registry", "kind":"service"},
+            {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
             {"name":"account-service", "image":"account-service", "kind":"service"}
           ]')
           if [ -z "${REQUESTED:-}" ]; then
@@ -257,7 +250,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (email-registry deferred — see runbook)"
+            echo "::error::No matching services in '$REQUESTED'. Valid: email-registry, email-registry-jwk-cron, account-service"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"

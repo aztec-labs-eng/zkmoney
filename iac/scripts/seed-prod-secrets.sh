@@ -12,10 +12,16 @@
 #
 #   2. PROMPT (operator-supplied); blank defers (leaves the key unset):
 #      - common/L1_RPC_URL                          (paid mainnet RPC)
+#      - common/NODE_URL                            (mainnet Aztec node RPC)
 #      - account-service/OXIDE_ACCOUNT_L1_RPC_URL   (paid mainnet RPC)
 #      - account-service/OXIDE_ACCOUNT_REGISTRY     (deployed Registry addr)
 #      - account-service/OXIDE_ACCOUNT_FACTORY      (deployed OxideAccountFactory)
 #      - account-service/OXIDE_ACCOUNT_PAYMASTER    (deployed OxidePaymaster)
+#      - deploy/L1_PRIVATE_KEY                      (mainnet deployer EOA key)
+#      - deploy/GOOGLE_CLIENT_ID                    (oidcKeyRegistry deploy input)
+#      - deploy/OXIDE_MANIFEST_URL                  (oxide env-registry manifest URL)
+#      - deploy/OXIDE_VERSION                       (oxide manifest version key)
+#      - deploy/ACCOUNT_SERVICE_URL                 (claimFpc domain-owner source)
 #
 #   3. HARDCODE from the prod domain:
 #      - email-registry/ALLOWED_PAYLINK_DOMAINS
@@ -198,14 +204,22 @@ prompt "account-service/OXIDE_ACCOUNT_REGISTRY" "OXIDE_ACCOUNT_REGISTRY (deploye
 prompt "account-service/OXIDE_ACCOUNT_FACTORY" "OXIDE_ACCOUNT_FACTORY (deployed factory 0x…)" "OxideAccountFactory address" false
 prompt "account-service/OXIDE_ACCOUNT_PAYMASTER" "OXIDE_ACCOUNT_PAYMASTER (deployed paymaster 0x…)" "OxidePaymaster address" false
 
+# deploy-contracts-prod.yml fetches all six of the following fail-closed: a
+# blank here defers seeding, but the workflow is not dispatchable until every
+# one is non-empty.
+prompt "common/NODE_URL" "common NODE_URL (mainnet Aztec node RPC)" "mainnet Aztec node RPC" true
+prompt "deploy/L1_PRIVATE_KEY" "deploy L1_PRIVATE_KEY (mainnet deployer EOA key 0x…)" "mainnet deployer EOA key" true
+prompt "deploy/GOOGLE_CLIENT_ID" "deploy GOOGLE_CLIENT_ID" "oidcKeyRegistry deploy input" false
+prompt "deploy/OXIDE_MANIFEST_URL" "deploy OXIDE_MANIFEST_URL (oxide manifest URL)" "oxide env-registry manifest URL" false
+prompt "deploy/OXIDE_VERSION" "deploy OXIDE_VERSION (manifest version key, e.g. v5)" "oxide manifest version key" false
+prompt "deploy/ACCOUNT_SERVICE_URL" "deploy ACCOUNT_SERVICE_URL (https://account.<domain>)" "claimFpc domain-owner source" false
+
 # ── 3. Hardcode (from --domain) ───────────────────────────────────────────────
 
 echo
 echo "==> Hardcode (from --domain $DOMAIN)"
-# DEFERRED (2026-07-14): email-registry is not in the initial prod launch — see
-# the runbook's "Re-enabling deferred services" section. Uncomment to re-enable.
-# hardcode "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN" "paylink domain allowlist"
-# hardcode "email-registry/EMAIL_REGISTRY_URL" "https://email-registry.$DOMAIN/email" "self-reference URL"
+hardcode "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN" "paylink domain allowlist"
+hardcode "email-registry/EMAIL_REGISTRY_URL" "https://email-registry.$DOMAIN/email" "self-reference URL"
 
 # ── 4. Report ─────────────────────────────────────────────────────────────────
 
@@ -219,6 +233,8 @@ paws ssm get-parameters-by-path --path "/obsidion/$TIER/" --recursive \
 echo
 echo "  Anything still expected-but-missing (no shells exist, so unseeded keys"
 echo "  are simply absent) is caught by:  TIER=$TIER iac/scripts/validate-secrets.sh"
+echo "  Exception: the deploy/* + common/NODE_URL params are enforced by"
+echo "  deploy-contracts-prod.yml at dispatch (fail-closed fetch), not by that gate."
 echo "  DATABASE_URLs come from rds-bootstrap.sh; contract addresses you left"
 echo "  blank get seeded after the contract deploy (re-run this script)."
 

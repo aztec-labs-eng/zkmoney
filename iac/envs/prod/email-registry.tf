@@ -1,11 +1,12 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# DEFERRED (2026-07-14): email-registry (HTTP service + JWK cron) is NOT part of
-# the initial prod launch. The whole service is commented out below.
-# account-service is the only service that ships first. To turn it back on, see
-# the runbook's "Re-enabling deferred services" section
-# (iac/docs/prod-deploy-runbook.md) — reversal is uncomment + re-add the
-# secrets.tf / rds-bootstrap.sh / seed-prod-secrets.sh / deploy-backend-prod.yml
-# lines it lists, then re-bootstrap the email-registry DB.
+# email-registry (HTTP service + JWK cron) is in the launch topology, but its
+# infra is not applied yet: the whole block below is commented out. To enable,
+# follow the runbook's "Enabling email-registry" section
+# (iac/docs/prod-deploy-runbook.md): uncomment this file + the secrets.tf
+# bundle, add the DB to rds-bootstrap.sh, extend secrets-expected/prod.txt,
+# run `terraform validate`, then apply (first apply MUST pass
+# -var 'email_registry_track_deployed_image=false') and bootstrap the DB.
+# The CI workflow and the secret seeder already cover the service.
 # ─────────────────────────────────────────────────────────────────────────────
 
 /*
@@ -25,6 +26,17 @@ variable "email_registry_image_tag" {
   default     = "latest"
 }
 
+variable "email_registry_track_deployed_image" {
+  description = "Reuse the live task-def image (true, the default; CI deploy rolls own it) vs pin email_registry_image_tag (false). A cold bring-up MUST pass -var 'email_registry_track_deployed_image=false' for the first apply — the track data source errors when the task-def family does not exist yet."
+  type        = bool
+  default     = true
+}
+
+variable "email_registry_aztec_node_url" {
+  description = "Mainnet Aztec node RPC for the email-registry runtime (AZTEC_NODE_URL_MAINNET task env). The runtime reads it at module import, before the SSM secrets load, so it must be task env — not part of the secret bundle."
+  type        = string
+}
+
 module "email_registry" {
   source = "../../modules/ecs-service"
 
@@ -32,7 +44,7 @@ module "email_registry" {
   name_prefix = local.name_prefix
 
   image                = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
-  track_deployed_image = true
+  track_deployed_image = var.email_registry_track_deployed_image
   container_port       = 5010
 
   env = {
@@ -41,6 +53,8 @@ module "email_registry" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
+    # Read at module import, before the SSM secrets load — must be task env.
+    AZTEC_NODE_URL_MAINNET  = var.email_registry_aztec_node_url
     ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
@@ -76,7 +90,7 @@ module "email_registry_jwk_cron" {
   memory = 2048
 
   image                = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
-  track_deployed_image = true
+  track_deployed_image = var.email_registry_track_deployed_image
   command              = ["node", "--import", "tsx", "jwk-cron.ts"]
   schedule_expression  = "cron(0 * * * ? *)" # hourly, on the hour, UTC
 
@@ -85,6 +99,8 @@ module "email_registry_jwk_cron" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
+    # Read at module import, before the SSM secrets load — must be task env.
+    AZTEC_NODE_URL_MAINNET  = var.email_registry_aztec_node_url
     ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
     ONE_SHOT                = "true"
   }

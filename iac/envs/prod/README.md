@@ -1,26 +1,28 @@
 # envs/prod
 
-**The seed of the mainnet tier.** This root now defines the shared foundation
+**The seed of the mainnet tier.** This root defines the shared foundation
 (`core.tf` — zk.money zone + edge/ALB certs, VPC, ALB, RDS, ECS cluster, ECR,
-CloudFront WAF), the operator key material + SSM shells (`secrets.tf`), the
-bastion for DB bootstrap (in `core.tf`), the address registry (`address-registry.tf`),
-and the two ECS services: **email-registry** + its JWK
-cron (`email-registry.tf`) and **account-service** (`account-service.tf`). The
-zk.money zone lives in the prod account (managed by `iac/dns`), so DNS is
-in-account — no cross-account plays like the dev/staging delegated subzones.
-(Staging's serverless paylink stack is not mirrored here.) **Nothing is applied
-yet**; bring-up needs image builds, DB bootstrap, secret seeding, and on-chain
-key registration — see the per-section notes and "When this gets built out".
+CloudFront WAF), the operator key material (`secrets.tf`; prod creates no SSM
+parameter shells — the seeder owns the values), the bastion for DB bootstrap
+(in `core.tf`), the address registry (`address-registry.tf`), and the ECS
+services: **email-registry** + its JWK cron (`email-registry.tf`, commented
+pending enable) and **account-service** (`account-service.tf`). The zk.money
+zone lives in the prod account (managed by `iac/dns`), so DNS is in-account — no
+cross-account plays like the dev/staging delegated subzones. (Staging's
+serverless paylink stack is not mirrored here.) The Phase-1 slice (operator
+keys) is applied; the rest of the bring-up — image builds, DB bootstrap, secret
+seeding, on-chain key registration — is pending. See
+`iac/docs/prod-deploy-runbook.md` and the per-section notes.
 
 ## Address registry (`address-registry.tf`)
 
 S3 + CloudFront static store for contract-address JSON, served at
 `addresses.zk.money` (shared wildcard edge cert from `core.tf`). It has no
-container/DB/ALB and doesn't touch the ECS foundation. Populated out-of-band by
-the contract-deploy workflow uploading `addresses/*.json` (a prod deploy-contracts
-workflow is a separate future piece). Prod services read the raw CloudFront
-domain via the `address_registry_url` output, same as staging. Requires the
-zk.money zone to exist in the prod account (the `core.tf` data source resolves it).
+container/DB/ALB and doesn't touch the ECS foundation. Populated out-of-band
+by `deploy-contracts-prod.yml` uploading `addresses/*.json`. Prod services
+read the raw CloudFront domain via the `address_registry_url` output, same as
+staging. Requires the zk.money zone to exist in the prod account (the
+`core.tf` data source resolves it).
 
 ## email-registry (`email-registry.tf`)
 
@@ -28,6 +30,8 @@ Email-verification service (port 5010, DB-backed) plus an hourly **JWK cron**
 (EventBridge → Fargate, same image / different entrypoint) that publishes
 Google's JWK set into the EmailRegistry contract. `DATABASE_URL` is bootstrapped
 out-of-band (see Database bootstrap below). Served at `email-registry.zk.money`.
+The whole block is commented out until its enable — see the prod runbook's
+"Enabling email-registry" section.
 
 **Not built:** the Mailgun async-delivery path (SQS queue + consumer). Staging
 declares a `mailgun-deliver` secret bundle but never wires the SQS modules to any
@@ -45,8 +49,9 @@ Diverges from staging (which used raw keys): the two signers are the **KMS keys*
 below, wired as `OXIDE_ACCOUNT_{DOMAIN_OWNER,PAYMASTER_SIGNER}_KMS_KEY_ARN` env
 vars, with the `kms:Sign` grant on the task role. Only the **bundler** stays a
 raw hot key in SSM (so `ALLOW_RAW_KEYS=true` remains). `ENABLED_SERVICES`
-defaults to `"domain"` — the phased bring-up (App-Attest first, zero funds at
-risk); flip to `"domain,paymaster,bundler"` after. `OXIDE_ACCOUNT_CHAIN_ID=1`
+defaults to the full `"domain,paymaster,bundler"`; the phased bring-up passes
+`-var 'account_service_enabled_services=domain'` first (App-Attest with zero
+funds at risk), then falls back to the default. `OXIDE_ACCOUNT_CHAIN_ID=1`
 (mainnet).
 
 ## The keys: two KMS secp256k1 signers for account-service
@@ -151,11 +156,12 @@ OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN     = <domain_owner_key_arn>
 OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN = <paymaster_signer_key_arn>
 ```
 
-The bundler stays a raw hot key. Its SSM shell is **pre-created** at
-`/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` (value
-`REPLACE`, by `module.secrets`); seed it out-of-band (run the service with
-`ALLOW_RAW_KEYS=true`). It's rotatable, so **generate a fresh key** for prod
-rather than reusing one — apply first so the shell exists, then overwrite it:
+The bundler stays a raw hot key at
+`/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY`, seeded
+out-of-band (`seed-prod-secrets.sh`, or the commands below — `put-parameter
+--overwrite` creates the parameter when absent; prod Terraform creates no
+shells). Run the service with `ALLOW_RAW_KEYS=true`. It's rotatable, so
+**generate a fresh key** for prod rather than reusing one:
 
 ```bash
 # fresh secp256k1 EOA — captured into vars, key never printed
@@ -182,18 +188,19 @@ allowlist it on `OxidePaymaster` (`setBundlerAllowed`, or
 preflight fails closed until it's allowlisted.
 
 The remaining account-service SSM keys (`OXIDE_ACCOUNT_REGISTRY` / `FACTORY` /
-`PAYMASTER` / `L1_RPC_URL`, and `DATABASE_URL`) are added to `local.secrets` when
-the ECS service is built out.
+`PAYMASTER` / `L1_RPC_URL`) are declared in `local.secrets` and seeded by
+`seed-prod-secrets.sh`; `DATABASE_URL` is written by `rds-bootstrap.sh`.
 
 ## Database bootstrap (`core.tf`)
 
 `core.tf` creates RDS, the **bastion**, and the bastion→RDS ingress rule.
-Per-service databases, LOGIN roles, and the `DATABASE_URL` SSM
-values are created **out-of-band** by `iac/scripts/rds-bootstrap.sh` (run on the
-bastion via SSM Session Manager with `TIER=prod`) — its SERVICES list already
-covers email-registry + account-service. Terraform never creates the per-service
-DB or the `DATABASE_URL` parameter (that's why `DATABASE_URL` is only a
-placeholder shell in `secrets.tf`, and account-service doesn't declare it at all).
+Per-service databases, LOGIN roles, and the `DATABASE_URL` SSM values are
+created **out-of-band** by `iac/scripts/rds-bootstrap.sh` (run on the bastion
+via SSM Session Manager with `TIER=prod`) — its SERVICES list covers
+account-service; email-registry's line is commented until that service's
+enable. Terraform never creates the per-service DB or the `DATABASE_URL`
+parameter (that's why `DATABASE_URL` appears in `secrets.tf` only as a
+manifest entry, and account-service doesn't declare it at all).
 
 ## Tearing down the KMS PoC
 
