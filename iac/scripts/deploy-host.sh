@@ -32,14 +32,18 @@ cd "$REPO_PATH"
 #   - scripts/build_contracts.sh (Noir compile reads vendor/oxide/noir-projects)
 #   - Dockerfile.service (pnpm install resolves vendor/oxide/yarn-project/* as
 #     workspaces per pnpm-workspace.yaml)
-# OXIDE_SUBMODULE_PAT comes via setsid env from the workflow kickoff. Without
-# it, vendor/oxide stays empty and the docker build fails on missing workspace
-# package.jsons. Credential rewrite keeps the PAT out of any committed/persisted
-# git config.
+# OXIDE_SUBMODULE_PAT comes via env from the workflow kickoff; without it
+# vendor/oxide stays empty and the docker build fails on missing workspaces.
+# Pass the credential rewrite via GIT_CONFIG_* env vars (git's -c config, but in the
+# environment, not on the command line), carried across the user switch by
+# sudo --preserve-env. The child gits of the recursive submodule inherit them.
 if [ -n "${OXIDE_SUBMODULE_PAT:-}" ]; then
-  sudo -u ubuntu git -C "$REPO_PATH" \
-    -c "url.https://${OXIDE_SUBMODULE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-    submodule update --init --recursive vendor/oxide
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0="url.https://${OXIDE_SUBMODULE_PAT}@github.com/aztec-labs-eng/.insteadOf"
+  export GIT_CONFIG_VALUE_0="https://github.com/aztec-labs-eng/"
+  sudo --preserve-env=GIT_CONFIG_COUNT,GIT_CONFIG_KEY_0,GIT_CONFIG_VALUE_0 -u ubuntu \
+    git -C "$REPO_PATH" submodule update --init --recursive vendor/oxide
+  unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 else
   echo "::warning::OXIDE_SUBMODULE_PAT not set — skipping vendor/oxide submodule init. Builds that depend on it will fail."
 fi

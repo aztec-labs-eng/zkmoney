@@ -227,12 +227,18 @@ jobs:
             CONTRACTS_SHA='${{ env.CONTRACTS_SHA }}'
             CONTRACTS_ARTIFACTS_BUCKET='${{ env.CONTRACTS_ARTIFACTS_BUCKET }}'
 
-            AUTH_URL="https://x-access-token:${GH_TOKEN}@github.com/${REPO_SLUG}.git"
             PUBLIC_URL="https://github.com/${REPO_SLUG}.git"
+            # Pass the token via GIT_CONFIG_* env vars (git's -c config in the
+            # environment), not an embedded https://x-access-token:${GH_TOKEN}@ URL
+            # that would land on git's command line.
+            ORG="${REPO_SLUG%/*}"
+            export GIT_CONFIG_COUNT=1
+            export GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/${ORG}/.insteadOf"
+            export GIT_CONFIG_VALUE_0="https://github.com/${ORG}/"
             if [ ! -d "$REPO_PATH/.git" ]; then
               sudo mkdir -p "$REPO_PATH"
               sudo chown ubuntu:ubuntu "$REPO_PATH"
-              sudo -u ubuntu git clone "$AUTH_URL" "$REPO_PATH"
+              sudo --preserve-env=GIT_CONFIG_COUNT,GIT_CONFIG_KEY_0,GIT_CONFIG_VALUE_0 -u ubuntu git clone "$PUBLIC_URL" "$REPO_PATH"
             fi
             cd "$REPO_PATH"
             sudo -u ubuntu git remote set-url origin "$PUBLIC_URL"
@@ -243,7 +249,7 @@ jobs:
             # is the GH_TOKEN scoped to obsidion-wallet, not OXIDE_SUBMODULE_PAT.
             # deploy-host.sh handles vendor/oxide explicitly with the right PAT
             # via the credential-rewrite pattern, so skip the auto-recurse here.
-            sudo -u ubuntu git fetch --no-recurse-submodules "$AUTH_URL" --prune --tags '+refs/heads/*:refs/remotes/origin/*'
+            sudo --preserve-env=GIT_CONFIG_COUNT,GIT_CONFIG_KEY_0,GIT_CONFIG_VALUE_0 -u ubuntu git fetch --no-recurse-submodules origin --prune --tags '+refs/heads/*:refs/remotes/origin/*'
             sudo -u ubuntu git checkout "$DEPLOY_REF"
             # reset --hard rather than pull --ff-only: the dev host has no local
             # commits to protect, and force-pushes to feature branches are normal
@@ -256,13 +262,18 @@ jobs:
             sudo rm -f /var/log/obsidion-deploy.log /tmp/obsidion-deploy.pid /tmp/obsidion-deploy.status
             sudo install -o ubuntu -g ubuntu -m 644 /dev/null /var/log/obsidion-deploy.log
 
-            # setsid detaches from this session so SSM cmd exits while the
-            # deploy continues. stdin closed, stdout+stderr → log file.
-            sudo -u ubuntu setsid env \
+            # Drop the token rewrite before the long-running deploy child (deploy-host.sh
+            # sets its own for the PAT).
+            unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+
+            # setsid detaches from this session so the SSM command exits while the deploy
+            # continues. stdin closed, stdout+stderr -> log file. Pass the PAT via
+            # sudo --preserve-env instead of `env PAT=...` so it isn't on the command line.
+            export OXIDE_SUBMODULE_PAT
+            sudo --preserve-env=OXIDE_SUBMODULE_PAT -u ubuntu setsid env \
               REPO_PATH="$REPO_PATH" DEPLOY_REF="$DEPLOY_REF" SERVICES="$SERVICES" \
               CONTRACTS_SHA="$CONTRACTS_SHA" \
               CONTRACTS_ARTIFACTS_BUCKET="$CONTRACTS_ARTIFACTS_BUCKET" \
-              OXIDE_SUBMODULE_PAT="$OXIDE_SUBMODULE_PAT" \
               bash "$REPO_PATH/iac/scripts/deploy-host.sh" \
               </dev/null >>/var/log/obsidion-deploy.log 2>&1 &
             DEPLOY_PID=$!
