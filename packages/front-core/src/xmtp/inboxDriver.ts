@@ -3,24 +3,23 @@
  * consented XMTP conversations every 5s and dispatches new
  * AztecSendTransfer messages to TransferReceiver.
  *
- * Why this exists: useXmtpConversation only processes the currently-open
- * DM. A user who never opens the chat with a contact who paid them never
- * sees the receive land in TransactionStore at all. This driver runs
- * independently of any tab / hook so verified incoming transfers are
+ * Why this exists: per-conversation chat hooks only process the
+ * currently-open DM. A user who never opens the chat with a contact who paid
+ * them never sees the receive land in TransactionStore at all. This driver
+ * runs independently of any tab / hook so verified incoming transfers are
  * ingested for every consented conversation, on a single 5s cadence,
  * while the app is foregrounded.
  *
- * Lifecycle is owned by the wiring (app/_layout.tsx):
+ * Lifecycle is owned by the platform wiring (mobile's driver mount):
  *   - `start()` after PXE + XMTP are both ready (idempotent)
- *   - `stop()` on AppState "background"
- *   - `start()` on AppState "active"
- *   - `inactive` transitions are intentionally ignored
+ *   - `stop()` when the app leaves the foreground
+ *   - `start()` on return to foreground
  *
- * Streaming: this migration adds a stream fast-path plus a tiered backstop
- * (Units 4-5). The driver consumes the manager's `subscribeAllMessages` /
- * `syncAllConversations` primitives; the per-conversation cursor + verifier
- * budget below stay authoritative — the stream is only a "this conversation
- * changed" signal, never a trusted content source.
+ * Streaming: a stream fast-path plus a tiered backstop. The driver consumes
+ * the client port's `subscribeAllMessages` / `syncAllConversations`
+ * primitives; the per-conversation cursor + verifier budget below stay
+ * authoritative — the stream is only a "this conversation changed" signal,
+ * never a trusted content source.
  *
  * Correctness invariants:
  *   - Cursor map is bound to the live xmtpInstallationId. On mismatch
@@ -30,24 +29,25 @@
  *   - Cursor advances on accepted | rejected | duplicate. On deferred
  *     (or a per-message throw), the cursor stays unmoved and the
  *     message is re-presented on the next cycle.
+ *   - Cursor math is bigint (ns timestamps exceed 2^53); persisted values
+ *     stay JSON numbers when losslessly representable (the RN SDK's number
+ *     timestamps always are), decimal strings otherwise.
  *   - Verifier-call budget is global per pollOnce (50); when exhausted,
  *     the next cycle resumes from `resumeConversationId` so under
  *     sustained backlog every conversation is eventually visited.
- *   - All persistence happens in one AsyncStorage write at end of cycle.
+ *   - All persistence happens in one storage write at end of cycle.
  *     A mid-cycle crash drops the in-memory advances; reprocessed rows
  *     hit the store-layer idempotency.
  */
 
-import type { Conversation, DecodedMessage } from "@xmtp/react-native-sdk"
+import { type AztecSendTransferContent, type AztecPaymentRequestContent } from "@obsidion/sdk"
 
-import {
-  type ConnectBackStatus,
-  type IStorageAdapter,
-  type PendingReceiveHintStore,
-  type ReceiveInput,
-  type ReceiveStatus,
-  type RequestReceiveStatus,
-} from "@obsidion/front-core"
+import type { IStorageAdapter } from "../core/storages/adapter"
+import type { PendingReceiveHintStore } from "../core/services/transactions/PendingReceiveHintStore"
+import type { ConnectBackStatus } from "./ConnectBackReceiver"
+import type { ReceiveInput, ReceiveStatus } from "./receiverTypes"
+import type { RequestReceiveStatus } from "./requestReceiverTypes"
+import type { InboxConversation, InboxMessage, XmtpClientManagerLike } from "./types"
 
 /**
  * Structural surface the driver consumes from `TransferReceiver`. Using a
@@ -74,45 +74,6 @@ export interface ConnectBackReceiverLike {
 }
 
 /**
- * Structural surface from `XmtpClientManager`. Same reasoning as
- * `TransferReceiverLike` — keeps tests trivial; the real manager
- * satisfies it because the methods/accessor exist.
- */
-export interface XmtpClientManagerLike {
-  isReady(): boolean
-  readonly installationId: string | null
-  listConversations(): Promise<Conversation<any>[]>
-  messagesAfter(
-    conversation: Conversation<any>,
-    sentNs: number,
-    limit?: number,
-  ): Promise<DecodedMessage<any>[]>
-  // ── Streaming-migration surface (consumed in Units 4-5). The real
-  //    XmtpClientManager satisfies these; tests fake them. ──
-  /** Like `messagesAfter` but reads the local DB without a per-conversation sync. */
-  messagesAfterLocal(
-    conversation: Conversation<any>,
-    sentNs: number,
-    limit?: number,
-  ): Promise<DecodedMessage<any>[]>
-  /** Network-sync only allowed+unknown conversations that have unread messages. */
-  syncAllConversations(): Promise<{ numEligible: number; numSynced: number }>
-  /** Resolve a conversation id (the cursor-map key) to a live handle, or undefined. */
-  findConversation(id: string): Promise<Conversation<any> | undefined>
-  /** Subscribe to all incoming messages (allowed+unknown); returns a cancel handle. */
-  subscribeAllMessages(
-    onMessage: (message: DecodedMessage<any>) => void,
-    onClose?: () => void,
-  ): Promise<() => void>
-  /**
-   * Resolve the authenticated DM peer's XMTP (Ethereum-format) address. Async,
-   * may return null when the peer isn't resolvable. Used by the connect-back
-   * dispatch branch to attribute the inbound handshake to a sender.
-   */
-  getDmPeerAddress(conversation: Conversation<any>): Promise<string | null>
-}
-
-/**
  * Structural surface the driver consumes from `RequestReceiver`. Same reasoning
  * as `TransferReceiverLike` — a hand-rolled fake satisfies it and the real
  * receiver does too because the method signature matches.
@@ -120,8 +81,6 @@ export interface XmtpClientManagerLike {
 export interface RequestReceiverLike {
   process(input: { content: AztecPaymentRequestContent }): Promise<RequestReceiveStatus>
 }
-import { type AztecSendTransferContent, type AztecPaymentRequestContent } from "@obsidion/sdk"
-import { logger } from "@/utils/logger"
 
 const POLL_INTERVAL_MS = 5_000
 const VERIFIER_BUDGET_PER_CYCLE = 50
@@ -132,7 +91,7 @@ const VERIFIER_BUDGET_PER_CYCLE = 50
 const CONNECT_BACK_BUDGET_PER_CYCLE = 10
 const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 
-// Stream-driven dirty drain (Unit 3). Coalesce a burst of markDirty() calls into
+// Stream-driven dirty drain. Coalesce a burst of markDirty() calls into
 // one drain, and cap how many conversations a single drain syncs so an attacker
 // minting many conversations can't drive unbounded sync work — the overflow
 // stays dirty for the next drain.
@@ -144,8 +103,9 @@ const MAX_DIRTY_DRAIN_BATCH = 20
 // the probe's unread-discovery misses can wait, so it is a correctness knob.
 const FULL_SWEEP_INTERVAL_MS = 2 * 60_000
 
-// Stream reconnect (RN has no auto-reconnect). Bounded exponential backoff;
-// correctness is independent of reconnect — the probe + full sweep back it.
+// Stream reconnect (the SDKs have no auto-reconnect). Bounded exponential
+// backoff; correctness is independent of reconnect — the probe + full sweep
+// back it.
 const RECONNECT_BASE_MS = 1_000
 const RECONNECT_MAX_MS = 30_000
 
@@ -155,20 +115,19 @@ const RECONNECT_MAX_MS = 30_000
 // only a true hang trips it; on trip the guard is released and the next tick runs.
 const CONSUMER_DEADLINE_MS = 5 * 60_000
 
-// Hardcoded to match the string the XMTP RN SDK puts on
-// `DecodedMessage.contentTypeId`. Matches the precedent in
-// useXmtpConversation.ts. Bumping the codec version requires updating
-// this string in both places.
+// Hardcoded to match the string the XMTP SDKs put on the decoded message's
+// content-type id. Bumping the codec version requires updating this string
+// everywhere it is matched.
 const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 // Connect-back handshake content type. Mirrors the codec id
 // `ConnectBackContentTypeId` from `@obsidion/sdk`; hardcoded here for the same
-// reason as the transfer type id above (the RN SDK stamps a plain string).
+// reason as the transfer type id above (the SDKs stamp a plain string).
 const CONNECT_BACK_TYPE_ID = "obsidion.xyz/connect-back:1.0"
 // Payment-request content type. Mirrors `AztecPaymentRequestContentTypeId` from
-// `@obsidion/sdk`; hardcoded here for the same reason as the ids above (the RN
-// SDK stamps a plain string). Payment-request messages are cheap (a local
-// storage write, no PXE / verifier), so they share the connect-back per-cycle
-// budget rather than the verifier budget.
+// `@obsidion/sdk`; hardcoded here for the same reason as the ids above.
+// Payment-request messages are cheap (a local storage write, no PXE /
+// verifier), so they share the connect-back per-cycle budget rather than the
+// verifier budget.
 const PAYMENT_REQUEST_TYPE_ID = "obsidion.xyz/payment-request:1.0"
 
 export interface CurrentAccountInfo {
@@ -184,7 +143,16 @@ interface DriverLogger {
 
 interface CursorMap {
   installationId: string | null
-  cursors: Record<string, number> // conversationId -> lastSentNs
+  cursors: Record<string, bigint> // conversationId -> lastSentNs
+  resumeConversationId?: string
+}
+
+// On-disk shape: cursor values are JSON numbers when losslessly representable
+// (always true for the RN SDK's number timestamps, so mobile's stored maps
+// stay readable and identically formatted), decimal strings otherwise.
+interface PersistedCursorMap {
+  installationId: string | null
+  cursors: Record<string, number | string>
   resumeConversationId?: string
 }
 
@@ -217,6 +185,7 @@ export interface XmtpInboxReceiverDriverOptions {
   currentAccount: () => Promise<CurrentAccountInfo | null>
   asyncStorage: IStorageAdapter
   hintStore?: Pick<PendingReceiveHintStore, "upsertHint">
+  /** Platform logger; defaults to `console`. */
   logger?: DriverLogger
   /** Override for tests; defaults to POLL_INTERVAL_MS. */
   pollIntervalMs?: number
@@ -272,7 +241,7 @@ export class XmtpInboxReceiverDriver {
   private state: CursorMap = { installationId: null, cursors: {} }
   private loaded = false
 
-  // ── Stream-driven dirty drain (Units 3-5) ──
+  // ── Stream-driven dirty drain ──
   private readonly dirtyIds = new Set<string>()
   private drainDebounceHandle: ReturnType<typeof setTimeout> | null = null
   private pendingDrain = false
@@ -286,7 +255,7 @@ export class XmtpInboxReceiverDriver {
   // (and vice versa).
   private liveConnectBackBudget: number
 
-  // ── Stream fast-path (Unit 4) ──
+  // ── Stream fast-path ──
   private streamCancel: (() => void) | null = null
   private streamWanted = false
   private reconnectAttempts = 0
@@ -302,8 +271,7 @@ export class XmtpInboxReceiverDriver {
     this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
     this.fullSweepIntervalMs = opts.fullSweepIntervalMs ?? FULL_SWEEP_INTERVAL_MS
     this.verifierBudgetPerCycle = opts.verifierBudgetPerCycle ?? VERIFIER_BUDGET_PER_CYCLE
-    this.connectBackBudgetPerCycle =
-      opts.connectBackBudgetPerCycle ?? CONNECT_BACK_BUDGET_PER_CYCLE
+    this.connectBackBudgetPerCycle = opts.connectBackBudgetPerCycle ?? CONNECT_BACK_BUDGET_PER_CYCLE
     this.debugEnabled = opts.debug ?? false
     this.liveBudget = this.verifierBudgetPerCycle
     this.liveConnectBackBudget = this.connectBackBudgetPerCycle
@@ -414,9 +382,9 @@ export class XmtpInboxReceiverDriver {
 
   /**
    * Mark a conversation as having (possibly) new messages. Called by the stream
-   * fast-path (Unit 4). Coalesces a burst into one debounced drain; the drain
-   * re-reads authoritatively via the cursor and verifies — the mark is only a
-   * "this conversation changed" signal, never trusted content.
+   * fast-path. Coalesces a burst into one debounced drain; the drain re-reads
+   * authoritatively via the cursor and verifies — the mark is only a "this
+   * conversation changed" signal, never trusted content.
    */
   markDirty(conversationId: string): void {
     this.dirtyIds.add(conversationId)
@@ -508,20 +476,21 @@ export class XmtpInboxReceiverDriver {
     await this.startRun("drainDirty", () => this.runDirtyCycle())
   }
 
-  // ── Stream fast-path (Unit 4) ────────────────────────────────────────────
+  // ── Stream fast-path ─────────────────────────────────────────────────────
 
   /**
    * Subscribe to the message stream and route each delivered message to
    * markDirty. The stream is a signal — only `msg.topic` is read; the drain
    * re-reads + verifies authoritatively. Idempotent. The driver owns the
    * subscription so the topic->id map and reconnect state sit with the dirty-set
-   * state they feed; the Mount just calls start/stopStream on AppState.
+   * state they feed; the platform wiring just calls start/stopStream on
+   * foreground transitions.
    */
   async startStream(): Promise<void> {
     this.streamWanted = true
     // `streamStarting` guards the await window: subscribeAllMessages is async, so
-    // two overlapping starts (e.g. AppState `active` racing the reconnect timer)
-    // could otherwise open two subscriptions and leak the first.
+    // two overlapping starts (e.g. a foreground transition racing the reconnect
+    // timer) could otherwise open two subscriptions and leak the first.
     if (this.streamCancel || this.streamStarting) return
     if (!this.opts.xmtp.isReady()) return
     this.streamStarting = true
@@ -551,7 +520,7 @@ export class XmtpInboxReceiverDriver {
     }
   }
 
-  /** Cancel the stream and stop reconnecting (AppState background / teardown). */
+  /** Cancel the stream and stop reconnecting (background / teardown). */
   stopStream(): void {
     this.streamWanted = false
     // Reset backoff so the next start() (foreground return) reconnects from the
@@ -571,8 +540,8 @@ export class XmtpInboxReceiverDriver {
     }
   }
 
-  private async onStreamMessage(msg: DecodedMessage<any>): Promise<void> {
-    const topic = (msg as { topic?: string }).topic
+  private async onStreamMessage(msg: InboxMessage): Promise<void> {
+    const topic = msg.topic
     if (!topic) return
     let id = this.topicToId.get(topic)
     if (!id) {
@@ -585,7 +554,7 @@ export class XmtpInboxReceiverDriver {
   }
 
   private onStreamClose(): void {
-    // RN streams don't auto-reconnect. Re-arm with bounded backoff if still
+    // Streams don't auto-reconnect. Re-arm with bounded backoff if still
     // wanted; correctness is independent (probe + sweep back it).
     this.streamCancel = null
     if (this.streamWanted) this.scheduleReconnect()
@@ -602,12 +571,12 @@ export class XmtpInboxReceiverDriver {
   }
 
   /**
-   * Rebuild the topic->id map from the conversation list (each Conversation
+   * Rebuild the topic->id map from the conversation list (each conversation
    * carries `.topic` and `.id`). The stream delivers `msg.topic`; the cursor map
    * is keyed by `conversation.id`.
    */
   private async refreshTopicMap(): Promise<void> {
-    let convs: Conversation<any>[]
+    let convs: InboxConversation[]
     try {
       convs = await this.opts.xmtp.listConversations()
     } catch (err) {
@@ -616,8 +585,7 @@ export class XmtpInboxReceiverDriver {
     }
     this.topicToId.clear()
     for (const c of convs) {
-      const topic = (c as { topic?: string }).topic
-      if (topic) this.topicToId.set(topic, getConvId(c))
+      if (c.topic) this.topicToId.set(c.topic, c.id)
     }
   }
 
@@ -659,10 +627,9 @@ export class XmtpInboxReceiverDriver {
     })
 
     // Enumerate consented conversations. listConversations doesn't return
-    // consent state inline — it's a per-conversation async call (see
-    // useXmtpInbox.summarize precedent). Treat throw as "unknown" to keep
-    // the conversation eligible.
-    let allConversations: Conversation<any>[]
+    // consent state inline — it's a per-conversation async call. Treat throw
+    // as "unknown" to keep the conversation eligible.
+    let allConversations: InboxConversation[]
     try {
       allConversations = await this.opts.xmtp.listConversations()
     } catch (err) {
@@ -685,7 +652,7 @@ export class XmtpInboxReceiverDriver {
     // wrap around. If the saved id no longer matches a consented
     // conversation, start from the beginning.
     const startIdx = this.findResumeIndex(consented)
-    const ordered: Conversation<any>[] = [
+    const ordered: InboxConversation[] = [
       ...consented.slice(startIdx),
       ...consented.slice(0, startIdx),
     ]
@@ -720,7 +687,7 @@ export class XmtpInboxReceiverDriver {
    * its round-robin resume point).
    */
   private async drainConversations(
-    conversations: Conversation<any>[],
+    conversations: InboxConversation[],
     currentAccount: CurrentAccountInfo,
     budget: number,
     local = false,
@@ -742,7 +709,7 @@ export class XmtpInboxReceiverDriver {
       verifierBudget = result.budgetRemaining
       this.liveConnectBackBudget = result.connectBackBudgetRemaining
       if (result.exhaustedMidConversation) {
-        exhaustedConvId = getConvId(conv)
+        exhaustedConvId = conv.id
         break
       }
     }
@@ -772,9 +739,9 @@ export class XmtpInboxReceiverDriver {
     const ids = allIds.slice(0, MAX_DIRTY_DRAIN_BATCH)
     for (const id of allIds.slice(MAX_DIRTY_DRAIN_BATCH)) this.dirtyIds.add(id)
 
-    const resolved: Conversation<any>[] = []
+    const resolved: InboxConversation[] = []
     for (const id of ids) {
-      let conv: Conversation<any> | undefined
+      let conv: InboxConversation | undefined
       try {
         conv = await this.opts.xmtp.findConversation(id)
       } catch (err) {
@@ -802,8 +769,8 @@ export class XmtpInboxReceiverDriver {
       // Budget ran out partway: re-queue the exhausted conversation + the rest of
       // this batch. Don't trigger an immediate re-drain (it would busy-loop on a
       // zero budget) — the next sweep / probe tick refreshes the budget.
-      const idx = batch.findIndex((c) => getConvId(c) === exhaustedConvId)
-      if (idx >= 0) for (const conv of batch.slice(idx)) this.dirtyIds.add(getConvId(conv))
+      const idx = batch.findIndex((c) => c.id === exhaustedConvId)
+      if (idx >= 0) for (const conv of batch.slice(idx)) this.dirtyIds.add(conv.id)
     } else if (this.dirtyIds.size > 0 && this.liveBudget > 0) {
       // Overflow / new marks remain and budget is left — keep draining.
       this.pendingDrain = true
@@ -818,17 +785,16 @@ export class XmtpInboxReceiverDriver {
    * senders for the shared budget. Denied are dropped; a missing/throwing
    * consentState() is treated as unknown (eligible, low priority).
    */
-  private async consentOrdered(conversations: Conversation<any>[]): Promise<Conversation<any>[]> {
-    const allowed: Conversation<any>[] = []
-    const unknown: Conversation<any>[] = []
+  private async consentOrdered(conversations: InboxConversation[]): Promise<InboxConversation[]> {
+    const allowed: InboxConversation[] = []
+    const unknown: InboxConversation[] = []
     for (const c of conversations) {
-      const asAny = c as unknown as { consentState?: () => Promise<string> }
-      if (typeof asAny.consentState !== "function") {
+      if (typeof c.consentState !== "function") {
         unknown.push(c)
         continue
       }
       try {
-        const state = await asAny.consentState()
+        const state = await c.consentState()
         if (state === "denied") continue
         if (state === "allowed") allowed.push(c)
         else unknown.push(c)
@@ -846,20 +812,19 @@ export class XmtpInboxReceiverDriver {
    * allowed before unknown for the shared budget).
    */
   private async filterConsentedDebug(
-    conversations: Conversation<any>[],
-  ): Promise<{ consented: Conversation<any>[]; deniedCount: number }> {
-    const consented: Conversation<any>[] = []
+    conversations: InboxConversation[],
+  ): Promise<{ consented: InboxConversation[]; deniedCount: number }> {
+    const consented: InboxConversation[] = []
     let deniedCount = 0
     for (const c of conversations) {
-      const asAny = c as unknown as { consentState?: () => Promise<string> }
-      if (typeof asAny.consentState !== "function") {
-        // SDK lacks the call — include defensively (matches useXmtpInbox
-        // fallback for missing updateConsent).
+      if (typeof c.consentState !== "function") {
+        // SDK lacks the call — include defensively (matches the inbox UI's
+        // fallback for a missing consent surface).
         consented.push(c)
         continue
       }
       try {
-        const state = await asAny.consentState()
+        const state = await c.consentState()
         if (state === "denied") {
           deniedCount += 1
         } else {
@@ -873,9 +838,9 @@ export class XmtpInboxReceiverDriver {
     return { consented, deniedCount }
   }
 
-  private findResumeIndex(consented: Conversation<any>[]): number {
+  private findResumeIndex(consented: InboxConversation[]): number {
     if (!this.state.resumeConversationId) return 0
-    const idx = consented.findIndex((c) => getConvId(c) === this.state.resumeConversationId)
+    const idx = consented.findIndex((c) => c.id === this.state.resumeConversationId)
     return idx >= 0 ? idx : 0
   }
 
@@ -887,7 +852,7 @@ export class XmtpInboxReceiverDriver {
    * for that specific message.
    */
   private async processConversation(
-    conv: Conversation<any>,
+    conv: InboxConversation,
     budget: number,
     connectBackBudget: number,
     currentAccount: CurrentAccountInfo,
@@ -897,10 +862,10 @@ export class XmtpInboxReceiverDriver {
     connectBackBudgetRemaining: number
     exhaustedMidConversation: boolean
   }> {
-    const convId = getConvId(conv)
-    const cursor = this.state.cursors[convId] ?? 0
+    const convId = conv.id
+    const cursor = this.state.cursors[convId] ?? 0n
 
-    let messages: DecodedMessage<any>[]
+    let messages: InboxMessage[]
     try {
       // The probe reads locally (syncAllConversations already pulled the network
       // state); the full sweep does a per-conversation network sync.
@@ -920,7 +885,9 @@ export class XmtpInboxReceiverDriver {
     // order, but we don't rely on it. Ties on sentNs are deduped via the
     // in-cycle just-seen set keyed by (sentNs, id).
     messages.sort((a, b) => {
-      if (a.sentNs !== b.sentNs) return a.sentNs - b.sentNs
+      const an = toNs(a.sentNs)
+      const bn = toNs(b.sentNs)
+      if (an !== bn) return an < bn ? -1 : 1
       return a.id.localeCompare(b.id)
     })
 
@@ -937,7 +904,8 @@ export class XmtpInboxReceiverDriver {
     let connectBackBudgetRemaining = connectBackBudget
 
     for (const msg of messages) {
-      const dedupKey = `${msg.sentNs}:${msg.id}`
+      const sentNs = toNs(msg.sentNs)
+      const dedupKey = `${sentNs}:${msg.id}`
       if (seen.has(dedupKey)) continue
       seen.add(dedupKey)
 
@@ -953,7 +921,7 @@ export class XmtpInboxReceiverDriver {
           })
           // No handler wired — treat like any other non-transfer content:
           // advance the cursor and move on (no re-loop).
-          advancedTo = msg.sentNs
+          advancedTo = sentNs
           continue
         }
 
@@ -978,13 +946,13 @@ export class XmtpInboxReceiverDriver {
               msgId: shortenId(msg.id),
               content,
             })
-            advancedTo = msg.sentNs
+            advancedTo = sentNs
             continue
           }
           uuid = content.uuid
         } catch (err) {
           this.warn("decoding connect-back failed", { convId, msgId: msg.id, err })
-          advancedTo = msg.sentNs
+          advancedTo = sentNs
           continue
         }
 
@@ -1043,7 +1011,7 @@ export class XmtpInboxReceiverDriver {
         }
 
         // accepted (terminal) — advance.
-        advancedTo = msg.sentNs
+        advancedTo = sentNs
         continue
       }
 
@@ -1056,7 +1024,7 @@ export class XmtpInboxReceiverDriver {
             convId: shortenId(convId),
             msgId: shortenId(msg.id),
           })
-          advancedTo = msg.sentNs
+          advancedTo = sentNs
           continue
         }
 
@@ -1074,7 +1042,7 @@ export class XmtpInboxReceiverDriver {
           requestContent = msg.content() as AztecPaymentRequestContent
         } catch (err) {
           this.warn("decoding payment-request failed", { convId, msgId: msg.id, err })
-          advancedTo = msg.sentNs
+          advancedTo = sentNs
           continue
         }
 
@@ -1103,14 +1071,14 @@ export class XmtpInboxReceiverDriver {
         }
 
         // accepted | duplicate | ignored: terminal for this message; advance.
-        advancedTo = msg.sentNs
+        advancedTo = sentNs
         continue
       }
 
       if (msg.contentTypeId !== AZTEC_SEND_TRANSFER_TYPE_ID) {
         // Non-transfer content (text, reaction, etc.) — advance cursor
         // and skip. No verifier budget consumed.
-        advancedTo = msg.sentNs
+        advancedTo = sentNs
         continue
       }
 
@@ -1126,7 +1094,7 @@ export class XmtpInboxReceiverDriver {
         content = msg.content() as AztecSendTransferContent
       } catch (err) {
         this.warn("decoding payment metadata failed", { convId, msgId: msg.id, err })
-        advancedTo = msg.sentNs
+        advancedTo = sentNs
         continue
       }
 
@@ -1138,7 +1106,7 @@ export class XmtpInboxReceiverDriver {
           content,
           peerAddress: "",
           xmtpMessageId: msg.id,
-          receivedAtMs: Math.floor(msg.sentNs / 1_000_000),
+          receivedAtMs: Number(sentNs / 1_000_000n),
           currentAccount,
         })
       } catch (err) {
@@ -1181,7 +1149,7 @@ export class XmtpInboxReceiverDriver {
             return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
           }
 
-          advancedTo = msg.sentNs
+          advancedTo = sentNs
           continue
         }
 
@@ -1192,7 +1160,7 @@ export class XmtpInboxReceiverDriver {
       }
 
       // accepted | rejected | duplicate: terminal for this message; advance.
-      advancedTo = msg.sentNs
+      advancedTo = sentNs
     }
 
     this.state.cursors[convId] = advancedTo
@@ -1211,16 +1179,25 @@ export class XmtpInboxReceiverDriver {
     try {
       const json = await this.opts.asyncStorage.getItem(CURSOR_STORAGE_KEY)
       if (!json) return
-      const parsed = JSON.parse(json) as CursorMap
+      const parsed = JSON.parse(json) as PersistedCursorMap
       if (
         parsed &&
         typeof parsed === "object" &&
         parsed.cursors &&
         typeof parsed.cursors === "object"
       ) {
+        const cursors: Record<string, bigint> = {}
+        for (const [id, v] of Object.entries(parsed.cursors)) {
+          try {
+            cursors[id] = BigInt(v)
+          } catch {
+            // Unparseable cursor — drop it; the conversation reprocesses and
+            // the store-layer idempotency absorbs duplicates.
+          }
+        }
         this.state = {
           installationId: parsed.installationId ?? null,
-          cursors: { ...parsed.cursors },
+          cursors,
           resumeConversationId: parsed.resumeConversationId,
         }
       }
@@ -1231,32 +1208,44 @@ export class XmtpInboxReceiverDriver {
 
   private async persist(): Promise<void> {
     try {
-      await this.opts.asyncStorage.setItem(CURSOR_STORAGE_KEY, JSON.stringify(this.state))
+      const cursors: Record<string, number | string> = {}
+      for (const [id, v] of Object.entries(this.state.cursors)) {
+        cursors[id] = serializeNs(v)
+      }
+      const persisted: PersistedCursorMap = {
+        installationId: this.state.installationId,
+        cursors,
+        resumeConversationId: this.state.resumeConversationId,
+      }
+      await this.opts.asyncStorage.setItem(CURSOR_STORAGE_KEY, JSON.stringify(persisted))
     } catch (err) {
       this.warn("persisting cursor map failed", err)
     }
   }
 
   private warn(...args: unknown[]): void {
-    if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
-    else logger.warn("[XmtpInboxReceiverDriver]", ...args)
+    ;(this.opts.logger ?? console).warn("[XmtpInboxReceiverDriver]", ...args)
   }
 
   private info(...args: unknown[]): void {
-    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
-    else logger.log("[XmtpInboxReceiverDriver]", ...args)
+    ;(this.opts.logger ?? console).log("[XmtpInboxReceiverDriver]", ...args)
   }
 
   /** No-op when `opts.debug` is false. */
   private debug(...args: unknown[]): void {
     if (!this.debugEnabled) return
-    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
-    else logger.log("[XmtpInboxReceiverDriver]", ...args)
+    ;(this.opts.logger ?? console).log("[XmtpInboxReceiverDriver]", ...args)
   }
 }
 
-function getConvId(c: Conversation<any>): string {
-  return (c as unknown as { id: string }).id
+function toNs(v: number | bigint): bigint {
+  return typeof v === "bigint" ? v : BigInt(v)
+}
+
+/** Persist a cursor as a JSON number when lossless, else as a decimal string. */
+function serializeNs(v: bigint): number | string {
+  const n = Number(v)
+  return Number.isFinite(n) && BigInt(n) === v ? n : v.toString()
 }
 
 /** First 8 chars of a hex/id-like string + "…" — keeps debug logs compact. */

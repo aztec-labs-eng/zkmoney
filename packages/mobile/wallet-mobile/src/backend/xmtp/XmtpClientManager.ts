@@ -175,13 +175,15 @@ export class XmtpClientManager {
    */
   async messagesAfter(
     conversation: Conversation<any>,
-    sentNs: number,
+    sentNs: number | bigint,
     limit?: number,
   ): Promise<DecodedMessage<any>[]> {
     await conversation.sync()
     return conversation.messages({
       direction: "ASCENDING",
-      afterNs: sentNs,
+      // The RN SDK takes number ns. Lossless for any cursor this installation
+      // wrote (they originate as RN numbers).
+      afterNs: Number(sentNs),
       limit,
     }) as Promise<DecodedMessage<any>[]>
   }
@@ -195,12 +197,12 @@ export class XmtpClientManager {
    */
   async messagesAfterLocal(
     conversation: Conversation<any>,
-    sentNs: number,
+    sentNs: number | bigint,
     limit?: number,
   ): Promise<DecodedMessage<any>[]> {
     return conversation.messages({
       direction: "ASCENDING",
-      afterNs: sentNs,
+      afterNs: Number(sentNs),
       limit,
     }) as Promise<DecodedMessage<any>[]>
   }
@@ -432,9 +434,9 @@ export class XmtpClientManager {
    */
   async findConversation(conversationId: string): Promise<Conversation<any> | undefined> {
     const client = this.requireClient()
-    return client.conversations.findConversation(
-      conversationId as ConversationId,
-    ) as Promise<Conversation<any> | undefined>
+    return client.conversations.findConversation(conversationId as ConversationId) as Promise<
+      Conversation<any> | undefined
+    >
   }
 
   // ── Internal ────────────────────────────────────────────────────────────
