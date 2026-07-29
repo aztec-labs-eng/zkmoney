@@ -84,7 +84,7 @@ export interface GetOrCreateWalletOptions {
 /**
  * Resolve the fee payment method for sandbox txs.
  *
- * Priority (matches deploy.ts setupFeePaymentMethod):
+ * Priority (the deploy pipeline's sandbox/testnet sponsorFPC-then-SponsoredFPC fallback):
  *   1. Our deployed `sponsorFPC` from the address registry, wrapped in
  *      `ObsidionFeeJuicePaymentMethod` (the FPC the wallet uses in production).
  *   2. Aztec Labs' default `SponsoredFPC` registered manually on the PXE.

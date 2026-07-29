@@ -101,11 +101,15 @@ Options:
   -h, --help                  Show this help message
 
 Available Contracts:
-  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry,
-  obsidionAccount, assertedToken, paylinkEmail, paylinkDirect
+  sponsorFPC (not on mainnet), obsidionFPC, passwordFPC, claimFpc,
+  webauthnModule, devModule, oidcKeyRegistry, obsidionAccount,
+  assertedToken, paylinkEmail, paylinkDirect
 
 Environment Variables:
   ADMIN_SECRET_KEY        Secret key for admin account
+  FPC_PASSWORD            PasswordFPC fee password (required on testnet and mainnet)
+  PASSWORD_FPC_SALT       Salt for the PasswordFPC address (default 1); change to redeploy
+                          against an unchanged artifact
   GOOGLE_CLIENT_ID        Google OAuth client ID
   EMAIL_REGISTRY_URL      Email-registry URL (self-reference embedded in deployed contracts)
   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)

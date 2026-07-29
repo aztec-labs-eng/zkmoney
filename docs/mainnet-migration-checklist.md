@@ -137,15 +137,16 @@ portal}`. It does **not** write these mainnet L2 contract slots, all empty today
 
 | Slot | Owner |
 | --- | --- |
-| `sponsorFPC` | mainnet L2 contract deployment (oxide/deploy) |
 | `obsidionFPC` | mainnet L2 contract deployment (oxide/deploy) |
 | `oidcKeyRegistry` | mainnet L2 contract deployment (oxide/deploy) |
 | `passwordFPC` | mainnet L2 contract deployment (oxide/deploy) |
 | `adminAccount` | mainnet L2 contract deployment (oxide/deploy) |
 
-Without `sponsorFPC` the mobile boot's `initFPC()` throws — "manifest publish + sync" alone is
-insufficient. (`l1Addresses.mainnet.factory` is a separate onboarding blocker — the self-deployed
-OxideAccountFactory must be published there, or onboarding fails closed.)
+`sponsorFPC` has no mainnet slot: the deployer gates it out of mainnet in code (drainable —
+decision 2026-07-28), and a mainnet-active build must boot without it. "Manifest publish + sync"
+alone is still insufficient for the slots above. (`l1Addresses.mainnet.factory` is a separate
+onboarding blocker — the self-deployed OxideAccountFactory must be published there, or onboarding
+fails closed.)
 
 - **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
   wallet-side arm.
@@ -161,12 +162,12 @@ the baked mainnet code path as far as a testnet-pointed build can.
 `EXPO_PUBLIC_ENABLE_MAINNET=true` and all pointers (node, L1 RPC, rollup id, shadow registry, oxide
 manifest) aimed at **testnet**, then `expo run:ios --device`.
 
-**Prerequisite (or it can't boot):** a mainnet-active build reads the **mainnet** L2 contract slots,
-which are empty today, and `initFPC()` throws if `sponsorFPC` is missing. Point the shadow at a
-registry whose **mainnet** L2 slots — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`, `passwordFPC`,
-`assertedToken`, `adminAccount` — hold the **testnet** addresses (a served shadow registry via
-`EXPO_PUBLIC_ADDRESS_REGISTRY_URL`, or a local `deployed-contracts.json` copy with mainnet :=
-testnet values).
+**Prerequisite (or it can't boot):** a mainnet-active build reads the **mainnet** L2 contract
+slots, which are empty today. Point the shadow at a registry whose **mainnet** L2 slots —
+`obsidionFPC`, `oidcKeyRegistry`, `passwordFPC`, `assertedToken`, `adminAccount` — hold the
+**testnet** addresses (a served shadow registry via `EXPO_PUBLIC_ADDRESS_REGISTRY_URL`, or a local
+`deployed-contracts.json` copy with mainnet := testnet values). `sponsorFPC` stays empty on
+mainnet by design; the mainnet code path must not require it.
 
 **Reliably validates:** config-boot → oxide-profile resolution → tag-resolution → deposit-**address**
 generation.

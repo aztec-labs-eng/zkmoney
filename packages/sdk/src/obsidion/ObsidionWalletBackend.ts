@@ -55,10 +55,10 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   }
 
   /**
-   * Set the address of our own Sponsored FPC
-   * This should be called after deploying our Sponsored FPC
+   * Set the address of our own Sponsored FPC (null clears it).
+   * This should be called after deploying our Sponsored FPC.
    */
-  setOwnSponsorFPCAddress(address: AztecAddress): void {
+  setOwnSponsorFPCAddress(address: AztecAddress | null): void {
     this.ownSponsorFPCAddress = address
   }
 

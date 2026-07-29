@@ -86,8 +86,17 @@ max_fee: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** __emit_public_init_nullifier() */
+    __emit_public_init_nullifier: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** bootstrap_set_storage(admin: struct, password_hash: field, max_fee: integer) */
+    bootstrap_set_storage: ((admin: AztecAddressLike, password_hash: FieldLike, max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** constructor(password: string, max_fee: integer) */
     constructor: ((password: string, max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** constructor_and_pay(admin: struct, password_hash: field, max_fee: integer) */
+    constructor_and_pay: ((admin: AztecAddressLike, password_hash: FieldLike, max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** fee_entrypoint_private(max_fee: integer, nonce: field, password: string) */
     fee_entrypoint_private: ((max_fee: (bigint | number), nonce: FieldLike, password: string) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

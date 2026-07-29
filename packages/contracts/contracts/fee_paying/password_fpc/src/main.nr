@@ -3,15 +3,19 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PasswordFPC {
     use aztec::{
+        hash::hash_args,
         macros::{
             functions::{allow_phase_change, external, initializer, only_self, view},
+            functions::initialization_utils::compute_initialization_hash,
             storage::storage,
         },
+        oracle::get_contract_instance::get_contract_instance_initialization_hash_avm,
         protocol::{
+            abis::function_selector::FunctionSelector,
             abis::gas_settings::GasSettings,
             address::AztecAddress,
             hash::poseidon2_hash,
-            traits::Serialize,
+            traits::{Serialize, ToField},
         },
         state_vars::PublicImmutable,
     };
@@ -44,6 +48,49 @@ pub contract PasswordFPC {
         let password_hash = get_password_hash(password);
         // PublicImmutable must be written from public context, so enqueue an init call.
         self.enqueue(PasswordFPC::at(self.address)._set_storage(admin, password_hash, max_fee));
+    }
+
+    // Bootstrap constructor: becomes the fee payer of the very transaction that deploys it, so
+    // fee juice bridged to this (deterministic) address and claimed earlier in the same payload
+    // funds the reserve the transaction spends from. Lets a fresh chain get an FPC without any
+    // pre-funded account.
+    //
+    // Ends setup and enqueues nothing. A sequencer only admits allow-listed public calls during
+    // setup (FeeJuice's claim credit is on that list; app calls are not), so everything this
+    // deployment needs in public — class and instance publication, the storage write — has to be
+    // ordered after this call, in the revertible phase.
+    //
+    // Single-use by construction: an instance's address commits to the initializer selector and
+    // args, and the initialization nullifier can only ever be emitted once. `admin` is explicit
+    // rather than `msg_sender()` because the deploying entrypoint is not the admin.
+    #[external("private")]
+    #[initializer]
+    #[allow_phase_change]
+    fn constructor_and_pay(admin: AztecAddress, password_hash: Field, max_fee: u128) {
+        assert_fee_within_max(self.context.gas_settings(), max_fee);
+        self.context.set_as_fee_payer();
+        self.context.end_setup();
+    }
+
+    // Storage write for the bootstrap path, which cannot enqueue it from the constructor (see
+    // above). Callable by anyone on purpose, and safe for it: the asserted initialization hash
+    // pins every argument to this contract's address, so the only values anyone can write are the
+    // ones the address already committed to, and PublicImmutable's own nullifier makes the write
+    // single-use. Takes the hash, never the password — this is public calldata.
+    #[external("public")]
+    fn bootstrap_set_storage(admin: AztecAddress, password_hash: Field, max_fee: u128) {
+        let expected = compute_initialization_hash(
+            comptime {
+                FunctionSelector::from_signature("constructor_and_pay((Field),Field,u128)")
+            },
+            hash_args([admin.to_field(), password_hash, max_fee.to_field()]),
+        );
+        let actual = get_contract_instance_initialization_hash_avm(self.address).unwrap();
+        assert(actual == expected, "arguments do not match this address");
+
+        self.storage.admin.initialize(admin);
+        self.storage.password.initialize(password_hash);
+        self.storage.max_fee.initialize(max_fee);
     }
 
     #[external("public")]

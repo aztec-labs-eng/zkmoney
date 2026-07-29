@@ -12,7 +12,7 @@ import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
-import { Account, BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -325,6 +325,8 @@ export class FeeJuiceBridgeHandler {
    * @param claimAddress - Account to use for claiming
    * @param noVerifyBalance - Whether to skip balance verification
    * @param feePaymentMethod - Optional fee payment method (for testnet, use existing Sponsored FPC)
+   * @param gasSettings - Optional explicit gas settings for the claim tx; callers that size a
+   *   reserve check against a fee limit pass the same settings here so the check and the tx agree
    */
   async claim(
     bridgeResult: BridgeResult,
@@ -332,6 +334,7 @@ export class FeeJuiceBridgeHandler {
     claimAddress: AztecAddress,
     noVerifyBalance: boolean = false,
     feePaymentMethod?: FeePaymentMethod,
+    gasSettings?: NonNullable<SendInteractionOptions["fee"]>["gasSettings"],
   ): Promise<void> {
     await this.initialize()
 
@@ -342,11 +345,13 @@ export class FeeJuiceBridgeHandler {
 
     // If fee payment method is provided, use it (for testnet with existing Sponsored FPC)
     if (feePaymentMethod) {
-      const gasSettings = GasSettings.fallback({
-        maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
-        gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
-      })
-      sendOptions.fee = { paymentMethod: feePaymentMethod, gasSettings }
+      const gas =
+        gasSettings ??
+        GasSettings.fallback({
+          maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
+          gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
+        })
+      sendOptions.fee = { paymentMethod: feePaymentMethod, gasSettings: gas }
     }
 
     const { receipt } = await this.feeJuiceContract!.methods.claim(
@@ -375,6 +380,7 @@ export class FeeJuiceBridgeHandler {
    * @param timeoutSeconds - Timeout for waiting for message
    * @param account - Account to use for bridging and claiming (optional, testing)
    * @param feePaymentMethod - Optional fee payment method for claim tx (for testnet)
+   * @param gasSettings - Optional explicit gas settings for the claim tx (see claim())
    * @returns Final L2 balance
    */
   async bridgeAndClaim(
@@ -383,11 +389,12 @@ export class FeeJuiceBridgeHandler {
     claimAccount: AztecAddress,
     mint?: boolean,
     timeoutSeconds?: number,
-    account?: BaseAccount,
+    account?: Account,
     feePaymentMethod?: FeePaymentMethod,
+    gasSettings?: NonNullable<SendInteractionOptions["fee"]>["gasSettings"],
   ): Promise<bigint> {
     const bridgeResult = await this.bridge(amount, recipient, mint, timeoutSeconds, account)
-    await this.claim(bridgeResult, recipient, claimAccount, false, feePaymentMethod)
+    await this.claim(bridgeResult, recipient, claimAccount, false, feePaymentMethod, gasSettings)
 
     return await this.getL2Balance(recipient, claimAccount)
   }

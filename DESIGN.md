@@ -3227,11 +3227,20 @@ slot is network-divergent under one key — the legacy CREATE2 stealth factory o
 empty/zero mainnet slot fails closed rather than being taken as a resolved address — a mainnet
 `ContractService` refuses tuple-less empty/zero `token`/`portal`, and onboarding refuses an
 empty/zero `factory`. `initFPC()` requires `sponsorFPC` on testnet/sandbox but tolerates its absence
-on mainnet, whose initial launch skips the ungated (drainable) `sponsorFPC` — `obsidionFPC`
-(App-Attest) is the runtime fee payer there, and the admin pays deploys from its own bridged fee
-juice (`getDefaultSendOptions` falls back to `PREEXISTING_FEE_JUICE`). For the same reason the
-client signing-key recovery flow (`recoverSigningKey`) is disabled on the initial mainnet launch:
-its recovery tx pays through `sponsorFPC`'s `fee_entrypoint_private`, which is not deployed there.
+on mainnet, where the deployer gates the ungated (drainable) `sponsorFPC` out in code —
+`obsidionFPC` (App-Attest) is the runtime fee payer there, and the deploy pipeline's admin pays
+its transactions through `PasswordFPC`'s private fee entrypoint (`PasswordFPCPaymentMethod` with
+`FPC_PASSWORD`, the same path as the email-registry JWK cron; the PasswordFPC reserve is the
+single recurring bridge target, topped up by deploy re-runs. PasswordFPC is deployed and activated
+ahead of every other step, and funds its own deployment — a bootstrap constructor
+(`constructor_and_pay`) nominates the not-yet-deployed FPC as fee payer and leaves the setup phase
+open, so a `claim_and_end_setup` batched behind the deployment credits the reserve from juice
+bridged to the derived address before the fee settles. The deploy admin therefore never holds fee
+juice on any network. Testnet runs the identical flow — the networks differ only in whether
+`sponsorFPC` is deployed at all, which no longer decides how the deployer pays for
+anything). For the same reason the client signing-key recovery
+flow (`recoverSigningKey`) is disabled on the initial mainnet launch: its recovery tx pays through
+`sponsorFPC`'s `fee_entrypoint_private`, which is not deployed there.
 
 **The config-registry successor.** `packages/config-registry` (`@obsidion/config-registry`, a
 dependency-free leaf like core) plus `packages/backend/config-service` implement the canonical
@@ -3414,9 +3423,10 @@ oxide pointers, backend URLs); **backend runtime env** (`NETWORK=mainnet`, `NODE
 **runtime-fetched** (the oxide manifest content, plus the `token`/`portal`/`assertedToken` registry
 rows patched by `sync-from-oxide` under a mandatory `OXIDE_EXPECTED_GIT_SHA` strict-schema
 preflight); and **cutover blockers `sync` does not write** — `adminAccount` / `obsidionFPC` /
-`oidcKeyRegistry`, which come from the mainnet L2 deployment (the initial launch skips the ungated
-`sponsorFPC` and the JWK-cron `passwordFPC`; `initFPC()` tolerates a missing `sponsorFPC` on
-mainnet, where `obsidionFPC` is the runtime fee payer), plus the L1 `OxideAccountFactory` (+
+`oidcKeyRegistry` / `passwordFPC`, which come from the mainnet L2 deployment (`passwordFPC` is the
+deploy pipeline's own fee payer and the JWK cron's; the deployer gates the ungated `sponsorFPC`
+out of mainnet in code, and `initFPC()` tolerates its absence there, where `obsidionFPC` is the
+runtime fee payer), plus the L1 `OxideAccountFactory` (+
 `OxidePaymaster`) the operator self-deploys and publishes to `l1Addresses.mainnet.factory`, read and
 reconciled at onboarding (§5.3). The hard-required build-baked pointers are covered by a Release
 non-empty assertion at config load so a forgotten var fails the build rather than shipping

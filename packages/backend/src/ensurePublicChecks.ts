@@ -1,3 +1,4 @@
+import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -11,6 +12,7 @@ import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 export async function ensurePublicChecksPublished(
   wallet: ObsidionWalletBackend,
   from: AztecAddress,
+  sendOptionsFactory?: () => Promise<SendInteractionOptions>,
 ): Promise<void> {
   const { instance, contractClass } = await getStandardPublicChecks()
   const canonical = STANDARD_PUBLIC_CHECKS_ADDRESS.toString()
@@ -22,14 +24,18 @@ export async function ensurePublicChecksPublished(
   console.log(`   PublicChecks address: ${canonical}`)
 
   // A bare `{ from }` REPLACES the wallet's default send options rather than merging into them, so
-  // the sender would pay from its own fee juice — which a deploy admin doesn't have. The defaults
-  // route the fee through the funded sponsorFPC the callers set up. Resolved only when something
-  // actually needs publishing: with both already on chain there is nothing to pay for, and a
-  // narrowly-scoped deploy (`--includes`) never sets an FPC on the wallet, so asking for send
-  // options up front would throw on the very path that has no work to do.
-  const sendOptions = async () => await wallet.getDefaultSendOptions(from)
+  // the sender would pay from its own fee juice — which a deploy admin doesn't have. An explicit
+  // factory (the mainnet PasswordFPC payer) wins; otherwise the wallet defaults route the fee
+  // through the funded sponsorFPC the callers set up. Resolved only when something actually needs
+  // publishing: with both already on chain there is nothing to pay for, and a narrowly-scoped
+  // deploy (`--includes`) never sets an FPC on the wallet, so asking for send options up front
+  // would throw on the very path that has no work to do.
+  const sendOptions = async () =>
+    sendOptionsFactory ? await sendOptionsFactory() : await wallet.getDefaultSendOptions(from)
 
-  if (!(await wallet.getContractClassMetadata(contractClass.id)).isContractClassPubliclyRegistered) {
+  if (
+    !(await wallet.getContractClassMetadata(contractClass.id)).isContractClassPubliclyRegistered
+  ) {
     console.log("   Publishing PublicChecks class...")
     await (await publishContractClass(wallet, PublicChecksArtifact)).send(await sendOptions())
   } else {

@@ -19,7 +19,7 @@ import { execFileSync } from "child_process"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
-import { FeePaymentMethod, FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -40,6 +40,7 @@ import {
   TokenService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
+  PasswordFPCPaymentMethod,
   getBlockBaseMaxFees,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
@@ -73,6 +74,7 @@ import {
   DeploymentSummary,
 } from "./deploy.types.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
+import { resolvePasswordFpc } from "./fpc/resolvePasswordFpc.js"
 import dotenv from "dotenv"
 import type { Address, PublicClient, WalletClient } from "viem"
 dotenv.config()
@@ -431,70 +433,6 @@ function saveL1Addresses(
   console.log(`   📝 Saved L1 addresses for ${network} to registry`)
 }
 
-/**
- * Setup fee payment method for deployments
- *
- * Priority:
- * 1. Use our existing FPC from registry if available (with ObsidionFeeJuicePaymentMethod)
- * 2. Use Aztec's existing Sponsored FPC as fallback for bootstrap
- *
- * NOTE: Aztec's FPC is only used for bootstrap operations (admin account, our FPC deployment).
- * Once our FPC is deployed, we switch to ObsidionFeeJuicePaymentMethod.
- */
-async function setupFeePaymentMethod(
-  wallet: ObsidionWalletBackend,
-  fpcDeployer: FPCDeployer,
-  contractService: ContractService,
-  options: DeployOptions,
-): Promise<FeePaymentMethod | undefined> {
-  // 1. Try to use our existing FPC from the registry
-  const existingOurFPC = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-  if (existingOurFPC) {
-    console.log(`Using existing Sponsored FPC from registry: ${existingOurFPC}`)
-
-    // Register it with PXE so it can be used
-    try {
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-      const instance = await wallet.node.getContract(existingOurFPC)
-      if (instance) {
-        await wallet.pxe.registerContractClass(artifact)
-        await wallet.pxe.registerContract(instance)
-        wallet.setOwnSponsorFPCAddress(existingOurFPC)
-
-        // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
-        const gasSettings = await createDeploymentGasSettings(wallet)
-        return new ObsidionFeeJuicePaymentMethod(existingOurFPC, gasSettings)
-      }
-    } catch (error) {
-      console.warn(`Could not register existing FPC, will use Aztec's FPC for bootstrap`)
-    }
-  }
-
-  // 2. Bootstrap: Use Aztec's existing Sponsored FPC
-  // NOTE: Do NOT set wallet.setOwnSponsorFPCAddress here - that's only for our FPC
-  console.log("No existing FPC found, using Aztec's Sponsored FPC for bootstrap...")
-  try {
-    const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
-      options.sponsoredFpcAddress,
-    )
-    return paymentMethod
-  } catch (error) {
-    if (options.network === Network.SANDBOX) {
-      // Sandbox: SponsoredFPC might not be registered with PXE yet — register it manually
-      console.log("Registering sandbox SponsoredFPC...")
-      const { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } = await import(
-        "@obsidion/sdk"
-      )
-      const instance = await getSponsoredFPCInstance()
-      const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
-      await wallet.pxe.registerContractClass(SponsoredFPCContract.artifact)
-      await wallet.pxe.registerContract(instance)
-      return await getSponsoredFeePaymentMethod(wallet.pxe)
-    }
-    throw error
-  }
-}
-
 async function createDeploymentGasSettings(
   wallet: ObsidionWalletBackend,
   maxFeesMultiplier = 1,
@@ -509,42 +447,21 @@ async function createDeploymentGasSettings(
   })
 }
 
-// Amount of fee juice to bridge to the admin account on its first deploy.
-// Must cover: admin's own deploy tx + deploying sponsorFPC + bridging FJ to sponsorFPC
-// + a few more contract deploys before sponsorFPC takes over fee payment.
-const ADMIN_BOOTSTRAP_FEE_JUICE = 1000n * 10n ** 18n
-
 /**
- * Bootstrap the admin account WITHOUT depending on Aztec's SponsoredFPC.
+ * Load the admin account; deploy it only when a bootstrap fee payer is available.
  *
- * The classic flow funds admin by routing its deploy tx through Aztec's canonical
- * SponsoredFPC — which (a) doesn't exist on mainnet and (b) on testnet drifts
- * between releases, requiring a matching artifact we often don't have. Both
- * problems go away if admin pays for its own deployment by claiming a bridged
- * L1→L2 fee-juice message in the same tx that deploys it.
- *
- * Flow:
- *   1. Derive admin's deterministic future address from (secret, salt, signingKey).
- *   2. If already initialized on-chain: load & return (idempotent).
- *   3. Else: bridge `ADMIN_BOOTSTRAP_FEE_JUICE` from L1 to admin's future address.
- *   4. Deploy admin with `FeeJuicePaymentMethodWithClaim` — the deploy tx both
- *      claims the bridged message (crediting admin with fee juice) and pays its
- *      own fee from that same balance.
- *
- * Sandbox specifics: `bridgeHandler.bridge(..., mint=true, account)` mints fee
- * juice on L1 then sends empty L2 txs via `account` to advance blocks so the
- * L1→L2 message becomes consumable. We use a pre-funded sandbox test account
- * as that block-advancer. On testnet/mainnet block advancement is wall-clock
- * (real sequencer), so no block-advancer account is needed.
+ * The deploy script never bridges fee juice to the admin account: every network's
+ * admin already exists, and steady-state fee payment goes through FPCs. Fresh-network
+ * genesis: sandbox uses the canonical SponsoredFPC; testnet passes Aztec's testnet
+ * SponsoredFPC via --sponsoredFpcAddress; mainnet genesis is a manual runbook
+ * operation (see docs/deploy-runbook.md).
  */
 async function bootstrapAdminAccount(
   wallet: ObsidionWalletBackend,
   adminSecretKey: Fr,
   adminSalt: Fr,
   adminSigningKey: Fq | undefined,
-  bridgeHandler: FeeJuiceBridgeHandler,
-  isSandbox: boolean,
-  sandboxBootstrapPaymentMethod?: FeePaymentMethod,
+  getBootstrapPaymentMethod?: () => Promise<FeePaymentMethod>,
 ): Promise<{ adminAccount: Account; adminAddress: AztecAddress }> {
   // Register the admin instance on PXE first (idempotent). `run:deploy` starts
   // each invocation with `rm -rf pxe-*`, so without this the subsequent
@@ -564,82 +481,27 @@ async function bootstrapAdminAccount(
     return { adminAccount, adminAddress }
   }
 
-  console.log(`   Admin not deployed, bootstrapping fee payment...`)
-
-  if (isSandbox && sandboxBootstrapPaymentMethod) {
-    console.log(`   Deploying admin with sandbox SponsoredFPC bootstrap payer...`)
-    await wallet.createAdminAccount(
-      adminSecretKey,
-      adminSalt,
-      adminSigningKey,
-      sandboxBootstrapPaymentMethod,
+  if (!getBootstrapPaymentMethod) {
+    throw new Error(
+      "Admin account is not deployed and no bootstrap fee payer is available. The deploy " +
+        "script never bridges fee juice to the admin; pass --sponsoredFpcAddress (testnet " +
+        "genesis) or follow the fresh-network genesis procedure in docs/deploy-runbook.md.",
     )
-    console.log(`   Admin deployed with sandbox SponsoredFPC bootstrap payer.`)
-    return { adminAccount, adminAddress }
   }
 
-  // We can only mint fee juice on L1 when the node advertises the FeeAssetHandler
-  // faucet via getNodeInfo. A stock sandbox does; the migration harness deploys the
-  // faucet but leaves it unadvertised, so aztec.js can't mint. There the L1 bridger
-  // must be pre-funded out of band (FeeAssetHandler.mint) and we bridge with no mint.
-  const feeAssetHandler = (await wallet.node.getNodeInfo()).l1ContractAddresses
-    .feeAssetHandlerAddress
-  const canMintOnL1 = isSandbox && feeAssetHandler !== undefined && !feeAssetHandler.isZero()
-
-  // Any local tx-driven node (stock sandbox or migration harness) needs a pre-funded account
-  // to send block-advancing empty txs between the L1 bridge tx and the admin deploy — the
-  // sequencer only builds a block when a tx arrives. Wall-clock sequencers (testnet/mainnet)
-  // advance on their own, so no block-advancer is required there.
-  let blockAdvancer: Account | undefined
-  if (isSandbox) {
-    const { getInitialTestAccountsData } = await import("@aztec/accounts/testing")
-    const accountsData = await getInitialTestAccountsData()
-    // getAdminAccount loads an already-deployed Schnorr account (registers the
-    // instance on PXE, adds to wallet accounts). Sandbox pre-deploys these test
-    // accounts with fee juice, so this one is funded and can send empty txs.
-    blockAdvancer = await wallet.getAdminAccount(
-      accountsData[0].secret,
-      accountsData[0].salt,
-      accountsData[0].signingKey,
-    )
-
-    // The block-advancer's empty txs are sponsored by Aztec's canonical SponsoredFPC. A fresh
-    // PXE (rm -rf pxe-*) hasn't registered it yet — register the instance so getContracts() finds
-    // it before we send. The node deploys this FPC (SPONSORED_FPC=true), so the address matches.
-    const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
-    const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
-    const sponsoredFpc = await getSponsoredFPCInstance()
-    const known = await wallet.pxe.getContracts()
-    if (!known.find((c) => c.equals(sponsoredFpc.address))) {
-      await wallet.pxe.registerContract({
-        instance: sponsoredFpc,
-        artifact: SponsoredFPCContract.artifact,
-      })
-    }
-  }
-
-  console.log(`   Bridging ${ADMIN_BOOTSTRAP_FEE_JUICE} fee juice to admin...`)
-  const bridgeResult = await bridgeHandler.bridge(
-    ADMIN_BOOTSTRAP_FEE_JUICE,
-    adminAddress,
-    canMintOnL1, // mint on L1 only when the faucet is advertised
-    300,
-    blockAdvancer,
-  )
-  console.log(`   Bridge message synced: ${bridgeResult.messageHash}`)
-
-  const claimPaymentMethod = new FeeJuicePaymentMethodWithClaim(adminAddress, {
-    claimAmount: bridgeResult.claimAmount,
-    claimSecret: bridgeResult.claimSecret,
-    messageLeafIndex: bridgeResult.messageLeafIndex,
-  })
-
+  console.log(`   Admin not deployed, deploying with bootstrap payer...`)
+  const bootstrapPaymentMethod = await getBootstrapPaymentMethod()
   // createAdminAccount is idempotent on PXE registration (our admin is already
   // registered via the earlier getAdminAccount call), and will execute the
   // deploy tx since metadata says not-initialized. Once it returns, the same
   // adminAccount handle from the earlier load is valid to send txs with.
-  await wallet.createAdminAccount(adminSecretKey, adminSalt, adminSigningKey, claimPaymentMethod)
-  console.log(`   Admin deployed, fee juice claimed in same tx.`)
+  await wallet.createAdminAccount(
+    adminSecretKey,
+    adminSalt,
+    adminSigningKey,
+    bootstrapPaymentMethod,
+  )
+  console.log(`   Admin deployed with bootstrap payer.`)
 
   return { adminAccount, adminAddress }
 }
@@ -1098,9 +960,9 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
 
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
-  const sortedKeys: ContractName[] = (
-    ["paylinkDirect", "paylinkEmail"] as ContractName[]
-  ).filter((k) => paylinks[k] !== undefined)
+  const sortedKeys: ContractName[] = (["paylinkDirect", "paylinkEmail"] as ContractName[]).filter(
+    (k) => paylinks[k] !== undefined,
+  )
   const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
   const newSection =
     PAYLINK_CLASS_IDS_BEGIN +
@@ -1339,9 +1201,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const proverEnabled =
     nodeInfo.realProofs || network !== Network.SANDBOX || process.env.PROVER_ENABLED === "true"
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
-  // Mainnet skips the drainable SponsorFPC, so its deploys pay from the admin's
-  // own bridged fee juice. testnet/sandbox keep the fail-loud "SponsorFPC not set"
-  // guard (a missing SponsorFPC there is an error, not the intended state).
+  // Mainnet gates the drainable SponsorFPC out, so pre-D4 mainnet txs pay admin-direct;
+  // the D4 postlude then activates the PasswordFPC payer and turns this off. testnet/sandbox
+  // keep the fail-loud "SponsorFPC not set" guard (a missing SponsorFPC there is an error,
+  // not the intended state).
   wallet.setAllowDirectFeeJuice(network === Network.MAINNET)
   console.log(`   Connected to Aztec node (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
@@ -1370,8 +1233,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // B. L1 client + bridge handler
   // ─────────────────────────────────────────────────────────────
   //
-  // Hoisted above Step C so the admin self-bootstrap path can bridge fee juice
-  // to admin before its deploy tx. Step D / D2 reuse this same handler.
+  // The bridge handler funds FPC reserves only (Step D / D3 / D2 and the post-D3 top-up).
+  // The admin is never one of them — funding it, which only a chain without a live
+  // PasswordFPC needs, is a manual `bridge:fee-juice` step.
 
   const l1PrivateKey = process.env.L1_PRIVATE_KEY
   if (network !== Network.SANDBOX && !options.l1Clients && !options.l1Mnemonic && !l1PrivateKey) {
@@ -1414,6 +1278,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           useTestnetArtifact: false,
         })
       : undefined
+  // Testnet genesis: Aztec's SponsoredFPC (via --sponsoredFpcAddress) pays the admin deploy AND
+  // Step D, since the freshly deployed admin holds no fee juice and nothing bridges to it.
+  // Resolved once here so both consumers share it. Mainnet has no sponsored FPC.
+  const bootstrapPaymentMethod =
+    network !== Network.SANDBOX && options.sponsoredFpcAddress
+      ? await fpcDeployer.registerAndGetExistingSponsoredFPC(options.sponsoredFpcAddress)
+      : undefined
 
   // ─────────────────────────────────────────────────────────────
   // C. Admin Account Setup (self-bootstrap, no external FPC)
@@ -1438,9 +1309,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     adminSecretKey,
     adminSalt,
     options.adminSigningKey,
-    bridgeHandler,
-    network === Network.SANDBOX,
-    sandboxBootstrapPaymentMethod,
+    network === Network.SANDBOX
+      ? async () => sandboxBootstrapPaymentMethod!
+      : bootstrapPaymentMethod
+      ? async () => bootstrapPaymentMethod
+      : undefined,
   )
   console.log(`   Admin account: ${adminAddress.toString()}`)
 
@@ -1453,7 +1326,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ObsidionFeeJuicePaymentMethod(sponsorFPC). Without this, partial re-deploys
   // (e.g. `--includes assertedToken,oidcKeyRegistry`) that skip Step D would leave the
   // wallet thinking it has no fee payer and throw on every downstream tx.
-  const existingSponsorFPC = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+  // Mainnet has no sponsorFPC by decision (drainable): never hydrate one there, even
+  // from a stale/poisoned registry entry — post-D3 fee payment must stay on PasswordFPC.
+  const existingSponsorFPC =
+    network === Network.MAINNET
+      ? null
+      : await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (existingSponsorFPC) {
     try {
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
@@ -1472,11 +1350,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // If ownSponsorFPCAddress is set, subsequent txs default to
   // ObsidionFeeJuicePaymentMethod(sponsorFPC) via `wallet.getDefaultSendOptions`.
   // Otherwise (first-ever deploy), Step D below will deploy + fund sponsorFPC
-  // and set ownSponsorFPCAddress at its end. Between Step C and that point,
-  // leaving feePaymentMethod undefined means `{ from: adminAddress }` flows
-  // through to BaseWallet.completeFeeOptions, which defaults the account
-  // entrypoint to PREEXISTING_FEE_JUICE (admin pays from its own FJ balance).
-  let feePaymentMethod: FeePaymentMethod | undefined = undefined
+  // and set ownSponsorFPCAddress at its end. Between Step C and that point, the
+  // explicit bootstrap payer (testnet genesis) covers the sends; without one,
+  // `{ from: adminAddress }` flows through to BaseWallet.completeFeeOptions,
+  // which defaults the account entrypoint to PREEXISTING_FEE_JUICE (admin pays
+  // from its own FJ balance — the mainnet pre-D4 window).
+  let feePaymentMethod: FeePaymentMethod | undefined = bootstrapPaymentMethod
 
   // Shared FPC infrastructure (used by Step D and D2, reuses bridgeHandler above)
   let fpcManager: FPCManager | undefined
@@ -1485,9 +1364,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // D. Sponsored FPC Deployment (Both sandbox and testnet)
   // ─────────────────────────────────────────────────────────────
 
-  // Always deploy our own FPC for consistency across environments.
-  // This ensures ObsidionFeeJuicePaymentMethod works everywhere.
-  const shouldDeployOurFPC = shouldDeploy("sponsorFPC", options)
+  // Deploy our own FPC on sandbox/testnet so ObsidionFeeJuicePaymentMethod works there.
+  // Mainnet gates it out in code (decision 2026-07-28: unconditional sponsorship makes it
+  // drainable, and its reserve would be real money) — not merely by runbook --includes.
+  const shouldDeployOurFPC = shouldDeploy("sponsorFPC", options) && network !== Network.MAINNET
+  if (network === Network.MAINNET && shouldDeploy("sponsorFPC", options)) {
+    console.log("\n📦 Step D: mainnet — sponsorFPC gated out (decision 2026-07-28), skipping.")
+  }
 
   if (shouldDeployOurFPC) {
     const existingFPCInRegistry = await contractService.getContractAddress(
@@ -1693,16 +1576,412 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // D3. PasswordFPC Deployment (testnet+ — sandbox deploys don't
+  // carry FPC_PASSWORD, except under the PASSWORD_FPC_ON_SANDBOX
+  // rehearsal flag, which runs the full mainnet-shaped fee flow
+  // on a local sandbox)
+  // ─────────────────────────────────────────────────────────────
+
+  const passwordFpcOnSandbox = process.env.PASSWORD_FPC_ON_SANDBOX === "true"
+  // Fixed by default: the deploy derives its address from this, so a run that fails after the
+  // bridge landed is recovered by re-running to the same address. Override to redeploy against an
+  // unchanged artifact (rotating FPC_PASSWORD), which would otherwise collide with the live
+  // instance — an artifact change moves the address on its own.
+  const passwordFpcSalt = process.env.PASSWORD_FPC_SALT
+    ? Fr.fromString(process.env.PASSWORD_FPC_SALT)
+    : Fr.ONE
+  const shouldDeployPasswordFPC =
+    shouldDeploy(DEFAULT_CONTRACTS.passwordFPC, options) &&
+    (network !== Network.SANDBOX || passwordFpcOnSandbox)
+
+  if (shouldDeployPasswordFPC) {
+    const existingPasswordFPC = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+    const passwordFPCArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+    const currentPasswordFPCArtifactHash = (
+      await computeArtifactHash(passwordFPCArtifact)
+    ).toString()
+    const savedPasswordFPCArtifactHash = getSavedArtifactHash(
+      DEFAULT_CONTRACTS.passwordFPC,
+      options,
+    )
+    const passwordFPCArtifactMatches =
+      savedPasswordFPCArtifactHash === currentPasswordFPCArtifactHash
+
+    let passwordFpcExistsOnChain = false
+    if (existingPasswordFPC) {
+      try {
+        const instance = await node.getContract(existingPasswordFPC)
+        passwordFpcExistsOnChain = instance !== undefined
+      } catch {
+        passwordFpcExistsOnChain = false
+      }
+    }
+
+    if (
+      existingPasswordFPC &&
+      passwordFpcExistsOnChain &&
+      !options.forceRedeploy &&
+      passwordFPCArtifactMatches
+    ) {
+      console.log(`\n📦 Step D3: PasswordFPC already exists at ${existingPasswordFPC}, skipping...`)
+      // NOTE: artifact-hash idempotency does NOT detect a changed FPC_PASSWORD (the password is
+      // an immutable constructor arg, not part of the artifact). If the secret was rotated,
+      // redeploy with --force; otherwise the on-chain password will diverge from consumers'.
+      results.push({
+        contractName: DEFAULT_CONTRACTS.passwordFPC,
+        address: existingPasswordFPC.toString(),
+        artifactHash: "",
+        skipped: true,
+        reason: "Already deployed",
+      })
+    } else {
+      if (existingPasswordFPC && passwordFpcExistsOnChain && !passwordFPCArtifactMatches) {
+        console.log(
+          `\n📦 Step D3: PasswordFPC artifact changed for ${existingPasswordFPC}; deploying fresh instance...`,
+        )
+      } else if (existingPasswordFPC && !passwordFpcExistsOnChain) {
+        console.log(
+          `\n📦 Step D3: PasswordFPC in registry (${existingPasswordFPC}) not found on-chain`,
+        )
+        console.log(`   📝 Deploying fresh PasswordFPC...`)
+      } else {
+        console.log("\n📦 Step D3: Deploying PasswordFPC...")
+      }
+
+      try {
+        // Fail closed: never deploy against a missing / "REPLACE" / invalid password.
+        const password = assertFpcPassword()
+
+        if (!fpcManager) {
+          fpcManager = new FPCManager(
+            wallet,
+            fpcDeployer,
+            bridgeHandler,
+            adminAccount,
+            contractService,
+          )
+        }
+
+        // Every network deploys the FPC the same way: it funds itself. `constructor_and_pay`
+        // nominates the not-yet-deployed FPC as fee payer and leaves setup open, and a claim
+        // batched behind the deployment credits the reserve from juice bridged to the derived
+        // address before the fee settles. The sender only signs.
+        //
+        // Uniform on purpose — an existing payer (testnet's sponsorFPC) could cover the deploy,
+        // but then testnet would never exercise the one path mainnet's launch depends on, and the
+        // new instance would still need a separate funding leg afterwards. Self-funding is one tx
+        // for both, and its failures surface on testnet instead of on mainnet.
+        //
+        // The address is persisted before the postlude runs, so a crash leaves a registry entry
+        // the next run heals rather than an orphaned instance it redeploys over.
+        const passwordFPC = await fpcDeployer.deployPasswordFPCSelfFunded({
+          admin: adminAddress,
+          sender: adminAddress,
+          password,
+          salt: passwordFpcSalt,
+          gasSettings: await createDeploymentGasSettings(wallet, 2),
+          bridge: async (fpcAddress) => {
+            const bridgeResult = await bridgeHandler.bridge(
+              process.env.PASSWORD_FPC_FEE_JUICE_AMOUNT
+                ? BigInt(process.env.PASSWORD_FPC_FEE_JUICE_AMOUNT)
+                : 1000n * 10n ** 18n,
+              fpcAddress,
+              network === Network.SANDBOX,
+              600,
+              network === Network.SANDBOX ? adminAccount : undefined,
+            )
+            // The salt is fixed, so a re-run redeploys to the same address and this message stays
+            // claimable there rather than being stranded.
+            console.log(
+              `   ⚠️  Bridge landed. If the deploy fails, re-run, then claim it with:\n` +
+                `   pnpm bridge:fee-juice -n ${network} --recipient ${fpcAddress.toString()} ` +
+                `--claimPayer passwordFpc --passwordFpcAddress ${fpcAddress.toString()} ` +
+                `--claimOnly '${JSON.stringify({
+                  claimAmount: bridgeResult.claimAmount.toString(),
+                  claimSecret: bridgeResult.claimSecret.toString(),
+                  messageHash: bridgeResult.messageHash,
+                  messageLeafIndex: bridgeResult.messageLeafIndex.toString(),
+                })}'`,
+            )
+            return bridgeResult
+          },
+        })
+
+        saveDeploymentProgress(
+          DEFAULT_CONTRACTS.passwordFPC,
+          passwordFPC.address.toString(),
+          currentPasswordFPCArtifactHash,
+          options,
+        )
+
+        results.push({
+          contractName: DEFAULT_CONTRACTS.passwordFPC,
+          address: passwordFPC.address.toString(),
+          artifactHash: currentPasswordFPCArtifactHash,
+          skipped: false,
+        })
+
+        console.log(`   ✅ PasswordFPC deployed + funded at: ${passwordFPC.address.toString()}`)
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ Failed to deploy PasswordFPC: ${errorMsg}`)
+        errors.push({ contractName: DEFAULT_CONTRACTS.passwordFPC, error: errorMsg })
+      }
+    }
+  }
+
+  // After Step D, our FPC should be set on wallet (either from registry or newly deployed).
+  // Clear feePaymentMethod - subsequent testnet/sandbox operations then use
+  // wallet.getDefaultSendOptions(). Mainnet fee payment is decided by the PasswordFPC
+  // postlude directly below.
+  if (wallet.getOwnSponsorFPCAddress()) {
+    feePaymentMethod = undefined
+  } else if (options.sponsoredFpcAddress) {
+    // FPC deployment failed but we have a bootstrap FPC — keep using it for remaining deploys
+    console.log(
+      "   ⚠️  Our FPC not deployed, continuing with Aztec's SponsoredFPC for remaining deploys",
+    )
+    // DON'T use setOwnSponsorFPCAddress — that uses our custom artifact which is incompatible
+    // Keep feePaymentMethod as the SponsoredFeePaymentMethod from bootstrap
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // D4. PasswordFPC postlude: reserve top-up, then payer activation
+  // ─────────────────────────────────────────────────────────────
+  //
+  // Steady state bridges fee juice to FPC reserves only, never to the admin. Every post-D3 admin
+  // tx pays through PasswordFPC's fee_entrypoint_private with FPC_PASSWORD — the same path the
+  // email-registry JWK cron uses — activated here as: resolve + verify the password → heal the
+  // reserve → fee-enforced probe → activate. Testnet runs this identically to mainnet so the
+  // launch path is exercised before launch; the two differ only in whether sponsorFPC exists at
+  // all, which no longer decides how the deploy pays for anything. Ordering is load-bearing twice
+  // over: password verification runs BEFORE any L1 bridge (a claim that can never succeed must
+  // not consume real funds), and the heal runs BEFORE setAllowDirectFeeJuice(false), while a
+  // fallback claim is still possible — that window is what makes a drained reserve recoverable.
+  let abortPostD3 = false
+  let postD3SendOptions: (() => Promise<SendInteractionOptions>) | undefined
+  const runPasswordFpcPostlude = network !== Network.SANDBOX || passwordFpcOnSandbox
+  const activatePasswordFpcPayer = runPasswordFpcPostlude
+
+  if (runPasswordFpcPostlude) {
+    const passwordFpcAddress = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+
+    if (!passwordFpcAddress && activatePasswordFpcPayer) {
+      const msg =
+        "PasswordFPC not in the registry after Step D3 — the PasswordFPC fee payer cannot " +
+        "activate, and no admin transaction can pay fees. Include passwordFPC in this run or " +
+        "deploy it first."
+      console.error(`   ❌ ${msg}`)
+      errors.push({ contractName: DEFAULT_CONTRACTS.passwordFPC, error: msg })
+      abortPostD3 = true
+    }
+
+    // Resolve + verify FPC_PASSWORD before any funds move. resolvePasswordFpc registers the
+    // FPC with this run's fresh PXE (every invocation starts with `rm -rf pxe-*`, so the D3
+    // skip path leaves it unregistered) — the top-up claim and both probes need that. The
+    // simulation here runs with fee enforcement OFF: it executes fee_entrypoint_private's
+    // in-circuit password assert without requiring a funded reserve, so a rotated or wrong
+    // password aborts before the L1 bridge instead of stranding the bridged message.
+    let passwordFpcSource: Awaited<ReturnType<typeof resolvePasswordFpc>> | undefined
+    if (activatePasswordFpcPayer && passwordFpcAddress && !abortPostD3) {
+      try {
+        passwordFpcSource = await resolvePasswordFpc(
+          { contractService, node: wallet.node, pxe: wallet.pxe },
+          process.env.FPC_PASSWORD,
+        )
+        // Mainnet-only invariant: U4 gates sponsorFPC out there, so a set address means a
+        // poisoned registry or a gate regression. The sandbox rehearsal legitimately has one.
+        if (network === Network.MAINNET && wallet.getOwnSponsorFPCAddress()) {
+          throw new Error(
+            "invariant violated: ownSponsorFPCAddress is set on mainnet while activating the " +
+              "PasswordFPC payer",
+          )
+        }
+        const probeGas = await createDeploymentGasSettings(wallet, 2)
+        const feeJuiceL2 = await bridgeHandler.getFeeJuiceContractL2()
+        await feeJuiceL2.methods.check_balance(0n).simulate({
+          from: adminAddress,
+          fee: {
+            paymentMethod: new PasswordFPCPaymentMethod(
+              passwordFpcSource.password,
+              passwordFpcSource.address,
+              probeGas,
+            ),
+            gasSettings: probeGas,
+          },
+        })
+        console.log(`   PasswordFPC password verified against ${passwordFpcSource.address}`)
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ PasswordFPC payer resolution failed: ${errorMsg}`)
+        errors.push({ contractName: "passwordFPC:activation", error: errorMsg })
+        passwordFpcSource = undefined
+        abortPostD3 = true
+      }
+    }
+
+    // Reserve top-up (check-and-fund). One canonical gas-settings object sizes the reserve
+    // check, the payment method, and the claim tx, so the check compares against the fee
+    // limit the tx actually uses.
+    if (passwordFpcAddress && !abortPostD3) {
+      try {
+        const topUpAmount = process.env.PASSWORD_FPC_FEE_JUICE_AMOUNT
+          ? BigInt(process.env.PASSWORD_FPC_FEE_JUICE_AMOUNT)
+          : 1000n * 10n ** 18n
+        const minBalance = process.env.PASSWORD_FPC_MIN_BALANCE
+          ? BigInt(process.env.PASSWORD_FPC_MIN_BALANCE)
+          : 100n * 10n ** 18n
+        const reserve = await bridgeHandler.getL2Balance(passwordFpcAddress, adminAddress)
+        if (reserve >= minBalance) {
+          console.log(`   PasswordFPC fee-juice balance ${reserve} — no funding needed`)
+        } else {
+          console.log(
+            `   PasswordFPC balance ${reserve} below ${minBalance} — bridging ${topUpAmount} fee juice...`,
+          )
+          const claimGas = await createDeploymentGasSettings(wallet, 2)
+          const feeLimit = claimGas.getFeeLimit().toBigInt()
+          // Payer preference, most-self-sufficient first: the reserve refills itself when it can
+          // cover the claim's fee limit; otherwise a sponsorFPC if this network has one (testnet,
+          // sandbox rehearsal); otherwise the sandbox bootstrap payer; otherwise admin-direct,
+          // which is the break-glass landing path for a drained mainnet reserve. Every method is
+          // rebuilt with claimGas — the wallet default embeds its own gas settings, and mixing two
+          // gas objects lets a base-fee move fail the claim after the bridge already ran. An admin
+          // that cannot cover the claim must fail BEFORE the L1 bridge leg, or the message strands.
+          const sponsorAddress = wallet.getOwnSponsorFPCAddress()
+          let claimPayer: FeePaymentMethod | undefined
+          if (reserve >= feeLimit && passwordFpcSource) {
+            claimPayer = new PasswordFPCPaymentMethod(
+              passwordFpcSource.password,
+              passwordFpcSource.address,
+              claimGas,
+            )
+          } else if (sponsorAddress) {
+            claimPayer = new ObsidionFeeJuicePaymentMethod(sponsorAddress, claimGas)
+          } else if (network === Network.SANDBOX) {
+            claimPayer = sandboxBootstrapPaymentMethod
+          } else {
+            const adminJuice = await bridgeHandler.getL2Balance(adminAddress, adminAddress)
+            if (adminJuice < feeLimit) {
+              throw new Error(
+                `PasswordFPC reserve (${reserve}) and admin fee-juice balance (${adminJuice}) ` +
+                  `are both below the claim fee limit (${feeLimit}). Bridge to the admin first ` +
+                  `(pnpm bridge:fee-juice -n ${network} --recipient ` +
+                  `${adminAddress.toString()}) and re-run.`,
+              )
+            }
+            claimPayer = undefined
+          }
+          // Separate bridge and claim legs with the recovery command logged between them: if
+          // the claim fails, the L1→L2 message stays claimable via the printed
+          // `pnpm bridge:fee-juice -n <network> --recipient <fpc> --claimPayer admin
+          // --claimOnly '<blob>'` instead of dying with the process.
+          const bridgeResult = await bridgeHandler.bridge(
+            topUpAmount,
+            passwordFpcAddress,
+            network === Network.SANDBOX,
+            600,
+            network === Network.SANDBOX ? adminAccount : undefined,
+          )
+          console.log(`   ⚠️  SAVE THIS — retry the claim with:`)
+          console.log(
+            `   pnpm bridge:fee-juice -n ${network} --recipient ${passwordFpcAddress.toString()} ` +
+              `--claimPayer admin --claimOnly '${JSON.stringify({
+                claimAmount: bridgeResult.claimAmount.toString(),
+                claimSecret: bridgeResult.claimSecret.toString(),
+                messageHash: bridgeResult.messageHash,
+                messageLeafIndex: bridgeResult.messageLeafIndex.toString(),
+              })}'`,
+          )
+          await bridgeHandler.claim(
+            bridgeResult,
+            passwordFpcAddress,
+            adminAddress,
+            false,
+            claimPayer,
+            claimPayer ? claimGas : undefined,
+          )
+          console.log(
+            `   PasswordFPC balance now ${await bridgeHandler.getL2Balance(
+              passwordFpcAddress,
+              adminAddress,
+            )}`,
+          )
+        }
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ PasswordFPC funding check failed: ${errorMsg}`)
+        errors.push({ contractName: "passwordFPC:funding", error: errorMsg })
+      }
+    }
+
+    // Activation: a fee-ENFORCED probe of the same empty-tx shape. skipFeeEnforcement
+    // defaults to true in simulation — overriding it is the point: this proves the reserve
+    // can actually cover a fee at current prices before the payer goes live. The payload is
+    // a private call, so the simulation runs through the entrypoint path and executes
+    // fee_entrypoint_private (a leading public-static call would take the node fast path and
+    // skip fees entirely).
+    if (activatePasswordFpcPayer && passwordFpcSource && !abortPostD3) {
+      try {
+        const source = passwordFpcSource
+        // Fresh options per tx: the payment method captures gas settings at construction, so a
+        // single instance reused across a long deploy would carry stale fee limits.
+        postD3SendOptions = async () => {
+          const gas = await createDeploymentGasSettings(wallet, 2)
+          return {
+            from: adminAddress,
+            fee: {
+              paymentMethod: new PasswordFPCPaymentMethod(source.password, source.address, gas),
+              gasSettings: gas,
+            },
+          }
+        }
+
+        const feeJuiceL2 = await bridgeHandler.getFeeJuiceContractL2()
+        const probeOptions = await postD3SendOptions()
+        await feeJuiceL2.methods
+          .check_balance(0n)
+          .simulate({ ...probeOptions, skipFeeEnforcement: false })
+        console.log(
+          `   ✅ PasswordFPC payer active for all remaining steps (probe passed at ${source.address.toString()})`,
+        )
+
+        wallet.setAllowDirectFeeJuice(false)
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ PasswordFPC payer activation failed: ${errorMsg}`)
+        errors.push({ contractName: "passwordFPC:activation", error: errorMsg })
+        // Leave allow-direct as-is: nothing below runs, and a recovery re-run needs the
+        // pre-activation admin-direct window.
+        postD3SendOptions = undefined
+        abortPostD3 = true
+      }
+    }
+  }
+
+  if (abortPostD3) {
+    console.error(
+      "   ⏭️  Skipping all remaining deploy steps — no usable fee payer. See errors above; " +
+        "the summary below still reflects everything done so far.",
+    )
+  }
+
   // PublicChecks is required for paylink claim (and other public-kernel paths). Sandbox
   // tests publish it via ensurePublicChecksPublished; do the same on every deploy once a
   // fee payer is available. Idempotent.
   {
     const sponsorReady = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-    if (sponsorReady || network === Network.MAINNET) {
+    if ((sponsorReady || network === Network.MAINNET) && !abortPostD3) {
       try {
         console.log("\n📦 Step D.5: Ensuring PublicChecks is published...")
         const { ensurePublicChecksPublished } = await import("./ensurePublicChecks.js")
-        await ensurePublicChecksPublished(wallet, adminAddress)
+        await ensurePublicChecksPublished(wallet, adminAddress, postD3SendOptions)
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : String(error)
         console.error(`   ❌ PublicChecks publish failed: ${errorMsg}`)
@@ -1715,7 +1994,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // D2. ObsidionFPC Deployment
   // ─────────────────────────────────────────────────────────────
 
-  const shouldDeployObsidionFPC = shouldDeploy(DEFAULT_CONTRACTS.obsidionFPC, options)
+  const shouldDeployObsidionFPC =
+    shouldDeploy(DEFAULT_CONTRACTS.obsidionFPC, options) && !abortPostD3
 
   if (shouldDeployObsidionFPC) {
     // Ensure Aztec's deterministic SponsoredFPC is registered with PXE
@@ -1798,7 +2078,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           )
         }
 
-        // Use our own funded SponsorFPC as fee payer (feePaymentMethod was cleared after Step D)
+        // Fee payer order: the activated PasswordFPC payer when the postlude set one (mainnet
+        // and the sandbox rehearsal), else an explicit bootstrap payer, else our own funded
+        // SponsorFPC reconstructed from the wallet's address. Both of this step's txs — the
+        // deploy and the funding claim after its L1 bridge — go through it, so the admin's own
+        // fee juice is never a fallback here.
         const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
         let obsidionFpcFeeMethod: FeePaymentMethod | undefined = feePaymentMethod
         if (!obsidionFpcFeeMethod && ownFpcAddress) {
@@ -1813,7 +2097,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           certChainRootCaHash,
           {
             network,
-            existingSponsoredPaymentMethod: obsidionFpcFeeMethod,
+            existingSponsoredPaymentMethod: postD3SendOptions ? undefined : obsidionFpcFeeMethod,
+            sendOptionsFactory: postD3SendOptions,
             bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
           },
         )
@@ -1867,141 +2152,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
-  // D3. PasswordFPC Deployment (testnet+ only — the relayer + JWK
-  // cron consumers are sandbox-exempt, and sandbox deploys don't
-  // carry FPC_PASSWORD)
-  // ─────────────────────────────────────────────────────────────
-
-  const shouldDeployPasswordFPC =
-    shouldDeploy(DEFAULT_CONTRACTS.passwordFPC, options) && network !== Network.SANDBOX
-
-  if (shouldDeployPasswordFPC) {
-    const existingPasswordFPC = await contractService.getContractAddress(
-      DEFAULT_CONTRACTS.passwordFPC,
-    )
-    const passwordFPCArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.passwordFPC,
-    )
-    const currentPasswordFPCArtifactHash = (
-      await computeArtifactHash(passwordFPCArtifact)
-    ).toString()
-    const savedPasswordFPCArtifactHash = getSavedArtifactHash(
-      DEFAULT_CONTRACTS.passwordFPC,
-      options,
-    )
-    const passwordFPCArtifactMatches =
-      savedPasswordFPCArtifactHash === currentPasswordFPCArtifactHash
-
-    let passwordFpcExistsOnChain = false
-    if (existingPasswordFPC) {
-      try {
-        const instance = await node.getContract(existingPasswordFPC)
-        passwordFpcExistsOnChain = instance !== undefined
-      } catch {
-        passwordFpcExistsOnChain = false
-      }
-    }
-
-    if (
-      existingPasswordFPC &&
-      passwordFpcExistsOnChain &&
-      !options.forceRedeploy &&
-      passwordFPCArtifactMatches
-    ) {
-      console.log(`\n📦 Step D3: PasswordFPC already exists at ${existingPasswordFPC}, skipping...`)
-      // NOTE: artifact-hash idempotency does NOT detect a changed FPC_PASSWORD (the password is
-      // an immutable constructor arg, not part of the artifact). If the secret was rotated,
-      // redeploy with --force; otherwise the on-chain password will diverge from consumers'.
-      results.push({
-        contractName: DEFAULT_CONTRACTS.passwordFPC,
-        address: existingPasswordFPC.toString(),
-        artifactHash: "",
-        skipped: true,
-        reason: "Already deployed",
-      })
-    } else {
-      if (existingPasswordFPC && passwordFpcExistsOnChain && !passwordFPCArtifactMatches) {
-        console.log(
-          `\n📦 Step D3: PasswordFPC artifact changed for ${existingPasswordFPC}; deploying fresh instance...`,
-        )
-      } else if (existingPasswordFPC && !passwordFpcExistsOnChain) {
-        console.log(
-          `\n📦 Step D3: PasswordFPC in registry (${existingPasswordFPC}) not found on-chain`,
-        )
-        console.log(`   📝 Deploying fresh PasswordFPC...`)
-      } else {
-        console.log("\n📦 Step D3: Deploying PasswordFPC...")
-      }
-
-      try {
-        // Fail closed: never deploy against a missing / "REPLACE" / invalid password.
-        const password = assertFpcPassword()
-
-        if (!fpcManager) {
-          fpcManager = new FPCManager(
-            wallet,
-            fpcDeployer,
-            bridgeHandler,
-            adminAccount,
-            contractService,
-          )
-        }
-
-        // Pay the one-time deploy with our own funded SponsorFPC (feePaymentMethod was cleared
-        // after Step D) — reconstruct it from the wallet's own FPC address, as Step D2 does.
-        const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
-        let passwordFpcFeeMethod: FeePaymentMethod | undefined = feePaymentMethod
-        if (!passwordFpcFeeMethod && ownFpcAddress) {
-          passwordFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
-            ownFpcAddress,
-            await createDeploymentGasSettings(wallet),
-          )
-        }
-
-        const passwordFPC = await fpcManager.deployAndFundPasswordFPC(password, {
-          network,
-          existingSponsoredPaymentMethod: passwordFpcFeeMethod,
-          // Step D3 is testnet+ only (gated above), so the longer testnet bridge timeout applies.
-          bridgeTimeoutSeconds: 600,
-        })
-
-        saveDeploymentProgress(
-          DEFAULT_CONTRACTS.passwordFPC,
-          passwordFPC.address.toString(),
-          currentPasswordFPCArtifactHash,
-          options,
-        )
-
-        results.push({
-          contractName: DEFAULT_CONTRACTS.passwordFPC,
-          address: passwordFPC.address.toString(),
-          artifactHash: currentPasswordFPCArtifactHash,
-          skipped: false,
-        })
-
-        console.log(`   ✅ PasswordFPC deployed at: ${passwordFPC.address.toString()}`)
-      } catch (error) {
-        const errorMsg = error instanceof Error ? error.message : String(error)
-        console.error(`   ❌ Failed to deploy PasswordFPC: ${errorMsg}`)
-        errors.push({ contractName: DEFAULT_CONTRACTS.passwordFPC, error: errorMsg })
-      }
-    }
-  }
-
-  // After Step D/D2, our FPC should be set on wallet (either from registry or newly deployed).
-  // Clear feePaymentMethod - subsequent operations will use wallet.getDefaultSendOptions().
-  if (wallet.getOwnSponsorFPCAddress()) {
-    feePaymentMethod = undefined
-  } else if (options.sponsoredFpcAddress) {
-    // FPC deployment failed but we have a bootstrap FPC — keep using it for remaining deploys
-    console.log(
-      "   ⚠️  Our FPC not deployed, continuing with Aztec's SponsoredFPC for remaining deploys",
-    )
-    // DON'T use setOwnSponsorFPCAddress — that uses our custom artifact which is incompatible
-    // Keep feePaymentMethod as the SponsoredFeePaymentMethod from bootstrap
-  }
-
-  // ─────────────────────────────────────────────────────────────
   // E. Contract Deployments
   // ─────────────────────────────────────────────────────────────
 
@@ -2013,6 +2163,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     deployFn: () => Promise<{ address: AztecAddress }>,
     getArtifact: () => Promise<ContractArtifact>,
   ): Promise<void> => {
+    if (abortPostD3) {
+      console.log(`   ⏭️  ${contractName} skipped — no usable fee payer (see errors above)`)
+      return
+    }
     if (!shouldDeploy(contractName, options)) {
       return
     }
@@ -2091,7 +2245,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         contractService,
       )
 
-      const contract = await emailRegistryServer.deployOidcKeyRegistry()
+      // On mainnet the wallet has no default payer (no sponsorFPC, allow-direct off after
+      // activation) — every send threads the PasswordFPC options explicitly. Testnet passes
+      // undefined and keeps the sponsorFPC wallet default.
+      const contract = await emailRegistryServer.deployOidcKeyRegistry(
+        postD3SendOptions ? await postD3SendOptions() : undefined,
+      )
       oidcKeyRegistryAddress = contract.address
 
       // Batch add all AUDs + JWKs in a single tx
@@ -2109,6 +2268,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         [googleClientId, appleAud],
         googleJwkIds,
         appleJwkIds,
+        postD3SendOptions ? await postD3SendOptions() : undefined,
       )
 
       return { address: contract.address }
@@ -2148,17 +2308,29 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
         }),
         token: AztecAddress.fromStringUnsafe(tuple.l2Token),
-        artifacts: { token: tokenArtifact, paylinkDirect: paylinkArtifact, account: accountArtifact },
+        artifacts: {
+          token: tokenArtifact,
+          paylinkDirect: paylinkArtifact,
+          account: accountArtifact,
+        },
       })
 
       if (!fpcManager) {
-        fpcManager = new FPCManager(wallet, fpcDeployer, bridgeHandler, adminAccount, contractService)
+        fpcManager = new FPCManager(
+          wallet,
+          fpcDeployer,
+          bridgeHandler,
+          adminAccount,
+          contractService,
+        )
       }
-      // feePaymentMethod is undefined past Step D by design — deployAndFundClaimFPC then falls back
-      // to the wallet's own funded SponsorFPC.
+      // Mainnet: the PasswordFPC options factory pays both legs (deploy + funding claim) with
+      // fresh gas per tx. Testnet: feePaymentMethod is undefined past Step D by design —
+      // deployAndFundClaimFPC then falls back to the wallet's own funded SponsorFPC.
       const fpc = await fpcManager.deployAndFundClaimFPC(config, {
         network,
         existingSponsoredPaymentMethod: feePaymentMethod,
+        sendOptionsFactory: postD3SendOptions,
       })
       return { address: fpc.address }
     },
@@ -2239,7 +2411,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // OxideAccountFactory is deployed by the operator runbook, not here.
   const isSandbox = network === Network.SANDBOX
   const needsL1Deploy = isSandbox && !l1PortalAddress
-  if (options.deployL1 && needsL1Deploy) {
+  if (options.deployL1 && needsL1Deploy && !abortPostD3) {
     console.log(`\n📦 Step F0: Deploying local L1 bridge stack (${network})...`)
 
     try {
@@ -2339,12 +2511,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     (options.deployTokens && options.deployTokens.length > 0) ||
     includesAssertedToken
 
-  if (shouldDeployTokens) {
+  if (shouldDeployTokens && !abortPostD3) {
     console.log(`\n📦 Step F: Deploying the consolidated bridge/token (assertedToken)...`)
 
     try {
-      // Build send options with fee payment (uses bootstrap FPC if our FPC isn't deployed)
-      const tokenSendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+      // Build send options with fee payment: the PasswordFPC payer when active (mainnet /
+      // rehearsal), else the bootstrap FPC or wallet default.
+      const tokenSendOptions = postD3SendOptions
+        ? await postD3SendOptions()
+        : await createSendOptions(wallet, adminAddress, feePaymentMethod)
 
       // When force-redeploying, the old bridge artifact may not match the on-chain version.
       // Remove stale addresses so TokenService.create doesn't try to register them.
@@ -2404,7 +2579,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       console.error(`   ❌ Failed to deploy bridge/tokens: ${errorMsg}`)
       errors.push({ contractName: "tokens", error: errorMsg })
     }
-  } else if (options.tokenAddresses) {
+  } else if (options.tokenAddresses && !abortPostD3) {
     // Use a pre-deployed token address (consolidated assertedToken contract)
     console.log("\n📦 Step F: Registering pre-deployed tokens...")
 
@@ -2432,7 +2607,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // to initialize. Locally, the portal deployed in F0 must be linked to the
   // bridge deployed in Step F.
 
-  if (network === Network.SANDBOX) {
+  if (network === Network.SANDBOX && !abortPostD3) {
     // Resolve bridge address from the local JSON file (saveDeploymentProgress writes here,
     // but ContractService's in-memory map may not have the freshly deployed address yet)
     let l2BridgeAddress: string | undefined
@@ -2562,7 +2737,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   const shouldBuildPaylink = contractDirs.length > 0
 
-  if (shouldBuildPaylink) {
+  if (shouldBuildPaylink && !abortPostD3) {
     console.log("\n📦 Step G: Paylink compile + class id snapshot refresh...")
     try {
       // Refresh the ZKJWT_VKEY_HASH constant + committed vk whenever the email

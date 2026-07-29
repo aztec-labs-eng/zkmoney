@@ -5,9 +5,14 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { FPCPaymentType } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import type { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import type { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
-import { setupFeesTestHarnessWithBridge, deployDepositContract } from "./utils.js"
+import {
+  setupFeesTestHarnessWithBridge,
+  deployDepositContract,
+  getSandboxGasSettings,
+} from "./utils.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 
 import dotenv from "dotenv"
@@ -180,5 +185,75 @@ describe("FeeJuiceBridgeHandler", () => {
       expect(balance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
       console.log("Our Sponsored FPC balance:", balance.toString())
     }, 180000)
+  })
+
+  describe("Explicit gas settings on claim", () => {
+    it("honors caller-provided gas settings for the claim tx", async () => {
+      const recipient = deployerAccount.getAddress()
+      const bridgeResult = await bridgeHandler.bridge(
+        FEE_JUICE_AMOUNT,
+        recipient,
+        true,
+        undefined,
+        deployerAccount,
+      )
+
+      // Distinguishable settings: a fee limit too small to pay any tx. Only a real
+      // pass-through can fail on it — the internal recompute would produce workable settings
+      // and succeed, so a rejection here proves the explicit object reached the claim.
+      const tinyGas = GasSettings.fallback({
+        maxFeesPerGas: await wallet.node.getCurrentMinFees(),
+        gasLimits: Gas.from({ daGas: 1, l2Gas: 1 }),
+      })
+      await expect(
+        bridgeHandler.claim(bridgeResult, recipient, recipient, true, sponsoredFeePaymentMethod, tinyGas),
+      ).rejects.toThrow()
+
+      // The failed claim consumed nothing — adequate settings complete the same message.
+      const before = await bridgeHandler.getL2Balance(recipient, recipient)
+      await bridgeHandler.claim(
+        bridgeResult,
+        recipient,
+        recipient,
+        false,
+        sponsoredFeePaymentMethod,
+        await getSandboxGasSettings(wallet.node, 2),
+      )
+      const after = await bridgeHandler.getL2Balance(recipient, recipient)
+      expect(after).toBeGreaterThan(before)
+    }, 240000)
+  })
+
+  describe("Self-paying claim (fee paid from the claimed juice)", () => {
+    it("consumes the bridge message exactly once, in fee setup", async () => {
+      const recipient = deployerAccount.getAddress()
+      const before = await bridgeHandler.getL2Balance(recipient, recipient)
+
+      const bridgeResult = await bridgeHandler.bridge(
+        FEE_JUICE_AMOUNT,
+        recipient,
+        true,
+        undefined,
+        deployerAccount,
+      )
+
+      // One minimal tx whose FEE is the claim: claim_and_end_setup consumes the L1→L2
+      // message during fee setup and credits the recipient with the remainder. No
+      // FeeJuice.claim call is made with this bridgeResult.
+      const claimSendOptions = await bridgeHandler.createFeePaymentMethodWithClaim({
+        sender: recipient,
+        bridgeResult,
+      })
+      const feeJuice = await bridgeHandler.getFeeJuiceContractL2()
+      await feeJuice.methods.check_balance(0n).send(claimSendOptions)
+
+      const after = await bridgeHandler.getL2Balance(recipient, recipient)
+      expect(after).toBeGreaterThan(before)
+
+      // The message is spent: an app-level claim with the same bridgeResult must fail.
+      await expect(
+        bridgeHandler.claim(bridgeResult, recipient, recipient, true, sponsoredFeePaymentMethod),
+      ).rejects.toThrow()
+    }, 240000)
   })
 })

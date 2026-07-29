@@ -164,7 +164,7 @@ by:
    `ContractService`, registered on the PXE, used via `ObsidionFeeJuicePaymentMethod`. Same FPC the
    wallet itself uses.
 2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the registry has no entry. Mirrors
-   the `setupFeePaymentMethod` behavior in `packages/backend/src/deploy.ts`.
+   the deploy pipeline's sandbox/testnet bootstrap fallback in `packages/backend/src/deploy.ts`.
 
 The PXE data directory is `pxe-{rollupAddress}` in the CWD (matches the relayer). After a sandbox
 restart the rollup address changes, so a fresh PXE dir is created — no manual cleanup.

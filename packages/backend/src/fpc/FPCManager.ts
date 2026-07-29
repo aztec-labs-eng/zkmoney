@@ -19,7 +19,7 @@ import {
   L1_RPC_URL,
 } from "@obsidion/core/constants"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
-import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
+import { FeeJuiceBridgeHandler, type BridgeResult } from "./FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 export const SANDBOX_URL = AZTEC_NODE_URL
@@ -227,6 +227,7 @@ export class FPCManager {
         isSandbox ? this.adminAccount : undefined,
       )
       logger.info(`   Bridge result: messageHash=${bridgeResult.messageHash}`)
+      this.logClaimRecoveryBlob(bridgeResult, ourFPC.address, network)
 
       // Step 3: Claim fee juice for our FPC
       logger.info("\n💰 Step 3: Claiming fee juice for our FPC...")
@@ -261,6 +262,29 @@ export class FPCManager {
   }
 
   /**
+   * Print the claim-retry command between a funding bridge and its claim, so a failed claim
+   * never orphans the L1→L2 message (the secret otherwise dies with the process). The
+   * recipient is an FPC, not the admin, so the retry needs an explicit claim payer.
+   */
+  private logClaimRecoveryBlob(
+    bridgeResult: BridgeResult,
+    recipient: AztecAddress,
+    network: Network,
+  ): void {
+    const blob = JSON.stringify({
+      claimAmount: bridgeResult.claimAmount.toString(),
+      claimSecret: bridgeResult.claimSecret.toString(),
+      messageHash: bridgeResult.messageHash,
+      messageLeafIndex: bridgeResult.messageLeafIndex.toString(),
+    })
+    logger.info(`   ⚠️  SAVE THIS — retry the claim with:`)
+    logger.info(
+      `   pnpm bridge:fee-juice -n ${network} --recipient ${recipient.toString()} ` +
+        `--claimPayer admin --claimOnly '${blob}'`,
+    )
+  }
+
+  /**
    * Bridge and claim fee juice to the admin account
    */
   async getFeeJuiceAndDeploy(
@@ -268,6 +292,8 @@ export class FPCManager {
     isSandbox: boolean,
     recipientAddress?: AztecAddress,
     feePaymentMethod?: FeePaymentMethod,
+    /** Only shapes the printed claim-retry command. */
+    network: Network = isSandbox ? Network.SANDBOX : Network.TESTNET,
   ): Promise<bigint> {
     const adminAddress = this.adminAccount.getAddress()
 
@@ -283,6 +309,7 @@ export class FPCManager {
     )
 
     logger.info(`Bridge complete, claiming fee juice...`)
+    this.logClaimRecoveryBlob(bridgeResult, recipient, network)
 
     // Claim the bridged fee juice to the admin account
     await this.bridgingService.claim(bridgeResult, recipient, adminAddress, false, feePaymentMethod)
@@ -301,6 +328,8 @@ export class FPCManager {
     fpcAddress: AztecAddress,
     isSandbox: boolean,
     feePaymentMethod?: FeePaymentMethod,
+    /** Only shapes the printed claim-retry command. */
+    network: Network = isSandbox ? Network.SANDBOX : Network.TESTNET,
   ): Promise<bigint> {
     if (!this.sponsoredFPCAddress) {
       throw new Error("Sponsored FPC not deployed. Call deploySponsoredFPC first.")
@@ -315,6 +344,7 @@ export class FPCManager {
       undefined,
       isSandbox ? this.adminAccount : undefined,
     )
+    this.logClaimRecoveryBlob(bridgeResult, fpcAddress, network)
 
     await this.bridgingService.claim(
       bridgeResult,
@@ -348,6 +378,8 @@ export class FPCManager {
     options: {
       network: Network
       existingSponsoredPaymentMethod?: FeePaymentMethod
+      /** Builds fresh send options per tx; see deployAndFundClaimFPC. Wins over the above. */
+      sendOptionsFactory?: () => Promise<SendInteractionOptions>
       feeJuiceAmount?: bigint
       minBalanceThreshold?: bigint
       bridgeTimeoutSeconds?: number
@@ -356,6 +388,7 @@ export class FPCManager {
     const {
       network,
       existingSponsoredPaymentMethod,
+      sendOptionsFactory,
       feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
       minBalanceThreshold = MIN_BALANCE_THRESHOLD,
       bridgeTimeoutSeconds = 120,
@@ -366,8 +399,10 @@ export class FPCManager {
 
     logger.info("Deploying ObsidionFPC with funding...")
 
-    const deployOptions: SendInteractionOptions = { from: adminAddress }
-    if (existingSponsoredPaymentMethod) {
+    const deployOptions: SendInteractionOptions = sendOptionsFactory
+      ? await sendOptionsFactory()
+      : { from: adminAddress }
+    if (!sendOptionsFactory && existingSponsoredPaymentMethod) {
       deployOptions.fee = { paymentMethod: existingSponsoredPaymentMethod }
     }
 
@@ -392,95 +427,21 @@ export class FPCManager {
         bridgeTimeoutSeconds,
         isSandbox ? this.adminAccount : undefined,
       )
+      this.logClaimRecoveryBlob(bridgeResult, fpc.address, network)
 
+      const claimFee = sendOptionsFactory ? (await sendOptionsFactory()).fee : undefined
       await this.bridgingService.claim(
         bridgeResult,
         fpc.address,
         adminAddress,
         false,
-        existingSponsoredPaymentMethod,
+        claimFee?.paymentMethod ?? existingSponsoredPaymentMethod,
+        claimFee?.gasSettings,
       )
     }
 
     const fpcBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
     logger.info(`ObsidionFPC balance: ${fpcBalance}`)
-
-    return fpc
-  }
-
-  /**
-   * Deploy the PasswordFPC contract and fund it with fee juice.
-   *
-   * The password gates *who* may pay fees; the contract also enforces a generous per-tx
-   * `max_fee` ceiling (see FPCDeployer.deployPasswordFPC). The password is immutable once
-   * deployed, so deploy with the intended secret — a wrong value means redeploy.
-   *
-   * @param password - The fee-payment password (str<31>, high-entropy secret)
-   * @param options - Deployment and funding options (incl. optional `maxFeeCap`)
-   * @returns Deployed FPC contract details
-   */
-  async deployAndFundPasswordFPC(
-    password: string,
-    options: {
-      network: Network
-      existingSponsoredPaymentMethod?: FeePaymentMethod
-      feeJuiceAmount?: bigint
-      minBalanceThreshold?: bigint
-      bridgeTimeoutSeconds?: number
-      maxFeeCap?: bigint
-    },
-  ): Promise<RegisteredFPC> {
-    const {
-      network,
-      existingSponsoredPaymentMethod,
-      feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
-      minBalanceThreshold = MIN_BALANCE_THRESHOLD,
-      bridgeTimeoutSeconds = 120,
-      maxFeeCap,
-    } = options
-
-    const isSandbox = network === Network.SANDBOX
-    const adminAddress = this.adminAccount.getAddress()
-
-    logger.info("Deploying PasswordFPC with funding...")
-
-    const deployOptions: SendInteractionOptions = { from: adminAddress }
-    if (existingSponsoredPaymentMethod) {
-      deployOptions.fee = { paymentMethod: existingSponsoredPaymentMethod }
-    }
-
-    const fpc = await this.fpcService.deployPasswordFPC(
-      adminAddress,
-      password,
-      deployOptions,
-      maxFeeCap,
-    )
-    logger.info(`PasswordFPC deployed at: ${fpc.address.toString()}`)
-
-    const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
-    if (currentBalance >= minBalanceThreshold) {
-      logger.info(`PasswordFPC already has sufficient balance (${currentBalance})`)
-    } else {
-      logger.info(`Bridging ${feeJuiceAmount} fee juice to PasswordFPC...`)
-      const bridgeResult = await this.bridgingService.bridge(
-        feeJuiceAmount,
-        fpc.address,
-        isSandbox,
-        bridgeTimeoutSeconds,
-        isSandbox ? this.adminAccount : undefined,
-      )
-
-      await this.bridgingService.claim(
-        bridgeResult,
-        fpc.address,
-        adminAddress,
-        false,
-        existingSponsoredPaymentMethod,
-      )
-    }
-
-    const fpcBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
-    logger.info(`PasswordFPC balance: ${fpcBalance}`)
 
     return fpc
   }
@@ -494,6 +455,12 @@ export class FPCManager {
     options: {
       network: Network
       existingSponsoredPaymentMethod?: FeePaymentMethod
+      /**
+       * Builds fresh send options per tx. Invoked separately for the deploy leg and the
+       * funding-claim leg, so the two txs never share one payment-method instance (methods
+       * capture gas settings at construction). Wins over existingSponsoredPaymentMethod.
+       */
+      sendOptionsFactory?: () => Promise<SendInteractionOptions>
       feeJuiceAmount?: bigint
       minBalanceThreshold?: bigint
       bridgeTimeoutSeconds?: number
@@ -502,6 +469,7 @@ export class FPCManager {
     const {
       network,
       existingSponsoredPaymentMethod,
+      sendOptionsFactory,
       feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
       minBalanceThreshold = MIN_BALANCE_THRESHOLD,
       bridgeTimeoutSeconds = 120,
@@ -512,17 +480,21 @@ export class FPCManager {
 
     logger.info("Deploying ClaimFPC with funding...")
 
-    // ONE resolved payment method has to cover both legs: the deploy and the fee-juice claim that
+    // A resolved payment method has to cover both legs: the deploy and the fee-juice claim that
     // funds the new FPC below. Each is its own tx, and a bare `{ from }` REPLACES the wallet's send
     // defaults rather than merging into them, so either leg left without one bills the admin, who
     // holds no fee juice. Past bootstrap the wallet's default IS the funded sponsorFPC; an
-    // explicitly passed bootstrap payer wins, and mainnet's direct-fee-juice mode yields none
-    // (correctly — there the admin pays from its own bridged balance).
+    // explicitly passed bootstrap payer wins, and on mainnet the caller supplies
+    // sendOptionsFactory (the PasswordFPC payer), so the default-lookup path is bypassed there.
     const paymentMethod =
       existingSponsoredPaymentMethod ??
-      (await this.wallet.getDefaultSendOptions(adminAddress)).fee?.paymentMethod
+      (sendOptionsFactory
+        ? undefined
+        : (await this.wallet.getDefaultSendOptions(adminAddress)).fee?.paymentMethod)
 
-    const deployOptions: SendInteractionOptions = paymentMethod
+    const deployOptions: SendInteractionOptions = sendOptionsFactory
+      ? await sendOptionsFactory()
+      : paymentMethod
       ? { from: adminAddress, fee: { paymentMethod } }
       : { from: adminAddress }
 
@@ -542,7 +514,16 @@ export class FPCManager {
         isSandbox ? this.adminAccount : undefined,
       )
 
-      await this.bridgingService.claim(bridgeResult, fpc.address, adminAddress, false, paymentMethod)
+      this.logClaimRecoveryBlob(bridgeResult, fpc.address, network)
+      const claimFee = sendOptionsFactory ? (await sendOptionsFactory()).fee : undefined
+      await this.bridgingService.claim(
+        bridgeResult,
+        fpc.address,
+        adminAddress,
+        false,
+        claimFee?.paymentMethod ?? paymentMethod,
+        claimFee?.gasSettings,
+      )
     }
 
     logger.info(

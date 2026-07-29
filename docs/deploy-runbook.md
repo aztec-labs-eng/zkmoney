@@ -69,12 +69,14 @@ Set in the environment (we hand you the secret values):
 export ADMIN_SECRET_KEY=0x...         # L2 admin account secret (we provide)
 export L1_PRIVATE_KEY=0x...           # your funded EOA key — funds the fee-juice bridge
 export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
+export FPC_PASSWORD=...               # PasswordFPC fee password (we provide) — required on every
+                                      # mainnet run: the admin pays all its txs through PasswordFPC
 ```
 
 > **Your L1 account must already hold the fee-juice asset** (the L2 gas token) — not just ETH for
-> gas. The deploy bridges that balance to the admin so it can pay for its own deploys; it does
-> **not** mint fee juice. Hold it beforehand — the run warns loudly if the L1 fee-juice balance is
-> short.
+> gas. The deploy bridges that balance to the **PasswordFPC reserve** — the single recurring bridge
+> target; the admin account is never bridged to. It does **not** mint fee juice. Hold it beforehand
+> — the run warns loudly if the L1 fee-juice balance is short.
 
 ### 1.2 Preview (no transactions)
 
@@ -86,23 +88,50 @@ pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mai
 
 ### 1.3 Deploy
 
-The launch deploys the smallest working set — the admin account, the App-Attest `obsidionFPC` (the
-runtime fee payer), and the `oidcKeyRegistry` (seeded once with the current Google/Apple JWK sets):
+The launch deploys the smallest working set — the admin account, `passwordFPC` (the deploy
+pipeline's own fee payer, and the JWK cron's), the `oidcKeyRegistry` (seeded once with the current
+Google/Apple JWK sets), and the App-Attest `obsidionFPC`:
 
 ```sh
-pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --includes obsidionFPC,oidcKeyRegistry
+pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --includes passwordFPC,obsidionFPC,oidcKeyRegistry
 ```
 
-The admin account self-bootstraps by bridging fee juice from L1; addresses land under the version
-key in `deployed-contracts.json`. The L1 token + portal are **oxide-deployed** — the deployer
-doesn't touch them (their registry slots are filled by `sync-from-oxide`).
+Addresses land under the version key in `deployed-contracts.json`. The L1 token + portal are
+**oxide-deployed** — the deployer doesn't touch them (their registry slots are filled by
+`sync-from-oxide`).
 
-- **No `sponsorFPC`** — it is an ungated (drainable) FPC, and on device the runtime fee payer is
-  `obsidionFPC`, not `sponsorFPC`, so mainnet skips it. The admin pays every deploy directly from
-  its bridged fee juice (`initFPC` tolerates the missing `sponsorFPC` on mainnet).
-- **No `passwordFPC`** — it only funds the email-registry JWK-sync cron, which is not run at launch
-  (provider keys don't rotate within the window), so `FPC_PASSWORD` is not required.
-- **The `email-registry` service is not deployed/run** — the app does not call it at runtime.
+**Fee payment on mainnet:** PasswordFPC is deployed and activated first, ahead of every other step.
+From that point every admin transaction (PublicChecks, `obsidionFPC`, contract deploys, registry
+writes, OIDC key seeding) pays through `PasswordFPC`'s private fee entrypoint with `FPC_PASSWORD` —
+the same path the email-registry JWK cron uses. Testnet runs this identically, so a testnet deploy
+is a real rehearsal of it. A mainnet run aborts its remaining steps unless PasswordFPC is resolvable
+and its reserve usable, so **scoped runs must include `passwordFPC` or target a chain where it is
+already deployed and funded**, and `FPC_PASSWORD` is required on every run. Re-runs top the reserve
+up automatically when it falls below `PASSWORD_FPC_MIN_BALANCE` (bridge amount
+`PASSWORD_FPC_FEE_JUICE_AMOUNT`). If the reserve ever drains below one claim fee: bridge to the
+admin manually (`pnpm bridge:fee-juice -n mainnet --recipient <admin>` — the default claim payer is
+self-paying, so the claim tx pays its own fee out of the bridged juice) and re-run; the
+pre-activation window pays the refill admin-direct. If a funding claim ever fails after its bridge
+landed, the run prints a ready-to-paste retry command (`--claimPayer admin --claimOnly '<blob>'`)
+that replays the claim without re-bridging.
+
+- **The admin never needs fee juice.** PasswordFPC pays for its own deployment: on a chain with no
+  usable FPC the deployer bridges to the FPC's derived address and sends one transaction that
+  deploys it via a bootstrap constructor — which nominates the not-yet-deployed FPC as fee payer —
+  and claims the bridged juice behind it, funding the reserve before the fee settles. The admin
+  signs and spends nothing. Every later step, `obsidionFPC` included, is ordered after activation
+  and pays through PasswordFPC, so the reserve is the only thing the deployer ever bridges to. The
+  bootstrap address is fixed-salt and therefore reproducible: if the deploy fails after the bridge
+  landed, re-running redeploys to the same address and the run prints the command to claim the
+  earlier message there.
+- **No `sponsorFPC`** — it is an ungated (drainable) FPC; the deployer gates it out of mainnet in
+  code (deploy, registry hydration, and funding are all skipped there).
+- **Admin account genesis is a manual procedure** — the deploy script never bridges fee juice to the
+  admin, so on a genuinely fresh network the admin contract must already be deployed before the run
+  (testnet: pass Aztec's SponsoredFPC via `--sponsoredFpcAddress` as the bootstrap payer; a fresh
+  mainnet has no sponsored FPC and needs an operator-crafted claim-funded deploy). Every current
+  network's admin already exists. This is the one remaining thing on a fresh chain that costs fee
+  juice — the deploy pipeline itself no longer does.
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`); re-enabling
   it means deploying `sponsorFPC` or repointing recovery to `obsidionFPC`.
 

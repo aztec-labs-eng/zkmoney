@@ -13,9 +13,15 @@ import {
   fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCContract,
+  PasswordFPCBootstrapPaymentMethod,
+  computeFpcPasswordHash,
 } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { BatchCall, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
+import { ProtocolContractAddress } from "@aztec/aztec.js/protocol"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import type { BridgeResult } from "./FeeJuiceBridgeHandler.js"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
 // `aztec start --local-network`).
 import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
@@ -241,6 +247,129 @@ export class FPCDeployer {
       address: fpcAddress,
       assetAddress: AztecAddress.ZERO, // Multi-asset: no single accepted asset
       paymentType: FPCPaymentType.OBSIDION_FPC,
+      instance,
+      artifact,
+    }
+  }
+
+  /**
+   * Deploy a PasswordFPC that pays for its own deployment.
+   *
+   * `constructor_and_pay` makes the not-yet-deployed FPC the fee payer, funded by juice bridged to
+   * the address this method derives and claimed earlier in the same transaction. The sender only
+   * signs — it spends no fee juice, so this is the one path that brings up an FPC on a chain where
+   * nothing is funded yet.
+   *
+   * `bridge` is invoked with the derived address rather than taking a pre-made claim, so the
+   * bridge target and the deploy target cannot drift apart. The salt is fixed, making the address
+   * reproducible: a crash between the bridge and the deploy is recovered by re-running.
+   */
+  async deployPasswordFPCSelfFunded(opts: {
+    admin: AztecAddress
+    sender: AztecAddress
+    password: string
+    gasSettings: GasSettings
+    bridge: (fpcAddress: AztecAddress) => Promise<BridgeResult>
+    salt?: Fr
+    maxFeeCap?: bigint
+  }): Promise<RegisteredFPC> {
+    assert(this.contractService, "Contract service is required")
+    const { admin, sender, password, gasSettings, bridge } = opts
+    const maxFeeCap = opts.maxFeeCap ?? PLACEHOLDER_MAX_FEE
+    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.passwordFPC)
+
+    // The hash, not the password: the storage write below happens in a public call, so the
+    // plaintext must never enter the payload.
+    const passwordHash = await computeFpcPasswordHash(password)
+
+    // universalDeploy: the address must not depend on which account sends the tx, and
+    // `constructor_and_pay` accepts any sender when the instance carries a zero deployer.
+    const deployMethod = PasswordFPCContract.deployWithOpts(
+      {
+        method: "constructor_and_pay",
+        wallet: this.wallet,
+        artifact,
+        instantiation: { salt: opts.salt ?? Fr.ONE, universalDeploy: true },
+      },
+      admin,
+      passwordHash,
+      maxFeeCap,
+    )
+
+    const fpcAddress = (await deployMethod.getInstance()).address
+    console.log(`PasswordFPC will deploy at: ${fpcAddress.toString()}`)
+
+    // The address is a function of (class id, salt, constructor args), so redeploying an unchanged
+    // artifact with the same salt lands on the live instance. Fail before bridging rather than
+    // inside the deploy tx — an artifact change moves the address by itself, so this only bites a
+    // same-artifact redeploy such as a password rotation.
+    if (await this.wallet.node.getContract(fpcAddress)) {
+      throw new Error(
+        `PasswordFPC already deployed at ${fpcAddress.toString()} for salt ${(opts.salt ?? Fr.ONE).toString()}. ` +
+          `Set PASSWORD_FPC_SALT to a fresh value to deploy another instance at this artifact.`,
+      )
+    }
+
+    const claim = await bridge(fpcAddress)
+
+    // Order is load-bearing, and the phase boundary is why. A sequencer only admits allow-listed
+    // public calls during setup — FeeJuice's own claim credit is on that list, ordinary app calls
+    // are not — so the claim has to come first, while setup is still open, and everything public
+    // that this deployment needs has to come after `constructor_and_pay` closes it. Publication is
+    // deferred out of the deploy request for exactly that reason.
+    const feeJuice = await FeeJuiceContract.at(
+      AztecAddress.fromStringUnsafe(ProtocolContractAddress.FeeJuice.toString()),
+      this.wallet,
+    )
+    const claimInteraction = feeJuice.methods.claim(
+      fpcAddress,
+      claim.claimAmount,
+      claim.claimSecret,
+      claim.messageLeafIndex,
+    )
+
+    const deployPayload = await deployMethod.request({
+      fee: undefined,
+      skipClassPublication: true,
+      skipInstancePublication: true,
+    })
+
+    const pendingInstance = await deployMethod.getInstance()
+    const publishClassInteraction = await publishContractClass(this.wallet, artifact)
+    const publishInstanceInteraction = publishInstance(this.wallet, pendingInstance)
+    const fpcContract = await PasswordFPCContract.at(fpcAddress, artifact, this.wallet)
+    const setStorageInteraction = fpcContract.methods.bootstrap_set_storage(
+      admin,
+      passwordHash,
+      maxFeeCap,
+    )
+
+    await new BatchCall(this.wallet, [
+      claimInteraction,
+      deployPayload,
+      publishClassInteraction,
+      publishInstanceInteraction,
+      setStorageInteraction,
+    ]).send({
+      from: sender,
+      fee: {
+        paymentMethod: new PasswordFPCBootstrapPaymentMethod(fpcAddress, gasSettings),
+        gasSettings,
+      },
+    })
+
+    const instance = await this.wallet.node.getContract(fpcAddress)
+    if (!instance) {
+      throw new Error(`Failed to get contract instance for PasswordFPC at ${fpcAddress.toString()}`)
+    }
+    await this.wallet.pxe.registerContractClass(artifact)
+    await this.wallet.pxe.registerContract(instance)
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.passwordFPC, fpcAddress)
+
+    return {
+      address: fpcAddress,
+      assetAddress: AztecAddress.ZERO,
+      paymentType: FPCPaymentType.PASSWORD_FPC,
       instance,
       artifact,
     }

@@ -159,4 +159,68 @@ describe("Fee Manager Initialization", () => {
     expect(balance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
     console.log("Our Sponsored FPC balance:", balance.toString())
   }, 300000)
+
+  it("invokes sendOptionsFactory separately for deployAndFundClaimFPC's two legs", async () => {
+    // A zero-valued but structurally complete config encodes and deploys (nothing
+    // dereferences the zero keys at deploy time), so both legs run: the deploy tx and the
+    // funding claim must each consult the factory for fresh send options.
+    const { makeClaimFpcConfig } = await import("@obsidion/sdk")
+    const zeroConfig = makeClaimFpcConfig({
+      domain_owner_pub_key_x_hi: Fr.ZERO,
+      domain_owner_pub_key_x_lo: Fr.ZERO,
+      domain_owner_pub_key_y_hi: Fr.ZERO,
+      domain_owner_pub_key_y_lo: Fr.ZERO,
+      registry_domain_separator_hi: Fr.ZERO,
+      registry_domain_separator_lo: Fr.ZERO,
+      factory_address: Fr.ZERO,
+      implementation_address: Fr.ZERO,
+      max_daily_tx: 1,
+      refill_period: 86400n,
+      entries: [],
+    })
+
+    let calls = 0
+    const factory = async () => {
+      calls++
+      return {
+        from: feeManager.getDeployerAccount().getAddress(),
+        fee: {
+          paymentMethod: sponsoredFPCPaymentMethod,
+          gasSettings: await getSandboxGasSettings(feeManager.getWallet().node, 2),
+        },
+      }
+    }
+
+    await feeManager.deployAndFundClaimFPC(zeroConfig, {
+      network: Network.SANDBOX,
+      sendOptionsFactory: factory,
+      feeJuiceAmount: FEE_JUICE_AMOUNT,
+    })
+
+    expect(calls).toBe(2)
+  }, 300000)
+
+  it("invokes sendOptionsFactory separately for deployAndFundObsidionFPC's two legs", async () => {
+    // ObsidionFPC is deployed after the PasswordFPC payer activates on mainnet, so both of its
+    // legs must route through the caller's factory rather than the admin's own fee juice.
+    let calls = 0
+    const factory = async () => {
+      calls++
+      return {
+        from: feeManager.getDeployerAccount().getAddress(),
+        fee: {
+          paymentMethod: sponsoredFPCPaymentMethod,
+          gasSettings: await getSandboxGasSettings(feeManager.getWallet().node, 2),
+        },
+      }
+    }
+
+    await feeManager.deployAndFundObsidionFPC(Fr.ZERO, Fr.ZERO, {
+      network: Network.SANDBOX,
+      sendOptionsFactory: factory,
+      feeJuiceAmount: FEE_JUICE_AMOUNT,
+    })
+
+    expect(calls).toBe(2)
+  }, 300000)
 })
