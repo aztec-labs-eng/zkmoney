@@ -144,7 +144,6 @@ ZONE=dev.zk.money
 curl https://addresses.$ZONE/addresses/latest.json
 curl https://email.$ZONE/health
 curl https://paylink.$ZONE/
-curl https://fees.$ZONE/fees/api/health
 ```
 
 ## Step 6 — Seed initial state
@@ -182,7 +181,7 @@ Every compose container ships stdout/stderr to CloudWatch Logs under `/obsidion/
 ```sh
 aws logs tail /obsidion/dev/email-registry --follow --region eu-west-2
 
-for svc in postgres email-registry email-registry-jwk-cron paylink-storage fees; do
+for svc in postgres email-registry email-registry-jwk-cron paylink-storage; do
   aws logs tail "/obsidion/dev/$svc" --since 1h --region eu-west-2 \
     --format short 2>/dev/null | grep -iE "error|fatal" \
     | sed "s/^/[$svc] /"

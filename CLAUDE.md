@@ -16,7 +16,7 @@ Any change to:
   `packages/proving-progress/**` (the cross-package types and contract callers documented in
   DESIGN.md §3.1–§3.3)
 - `packages/l1-bridge/**` (Solidity portal + stealth factory + TS utils — DESIGN.md §2.4, §3.6)
-- `packages/backend/**` (the six Express/Bun services — DESIGN.md §3.5, §5)
+- `packages/backend/**` (the Express services — DESIGN.md §3.5, §5)
 - `packages/mobile/{wallet-mobile,aztec,noir,obsidion}/**` (the mobile workspace, JSI forks, and
   wrappers — DESIGN.md §3.4)
 - `.github/workflows/**` (CI gates documented in DESIGN.md §4.3)
@@ -95,6 +95,7 @@ cd packages/l1-bridge && pnpm test             # Forge tests (Solidity)
 cd packages/l1-bridge && pnpm test:ts          # Bridge TS tests (Vitest)
 cd packages/front-core && pnpm test            # Front-core tests (Vitest)
 cd packages/backend && pnpm typecheck          # Aggregate typecheck across all backend services
+cd packages/backend && pnpm test:fpc           # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
 > **NOTE**: Always use `pnpm build` (not raw `tsc` or `npx tsc`) to typecheck and build packages.
@@ -111,7 +112,6 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 ```shell
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
-cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
 cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest SubsidyManager is passed as --deposit-subsidy-manager, plus --withdrawal-subsidy-manager in withdrawals mode, unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
@@ -145,7 +145,6 @@ packages/
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Express API server
-    fees/            — Fee payment contract service
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
     account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
@@ -317,6 +316,11 @@ migrated yet — they're called out here so new code doesn't follow them as prec
   `DepositAddressService` is a pure HTTP client to the ENS gateway, and `dateUtils` is a pure-TS
   leaf helper. Both could move to `@obsidion/front-core`. They're left in the mobile workspace for
   now because their callers all live there and the move would balloon scope on the next refactor.
+- **The FPC deploy helpers in `packages/backend/src/fpc/`** (`FPCDeployer`, `FeeJuiceBridgeHandler`,
+  `FPCManager`) — they deploy and call contracts, so by the decision tree they belong in sdk. They
+  stay in backend because every caller is backend deploy tooling and they carry operator concerns
+  (viem L1 clients, env handling) that don't belong in the client-bundled sdk. Promoting them is a
+  deliberate follow-up, not something to copy.
 
 When adding new code, follow the rules — don't follow these exceptions.
 

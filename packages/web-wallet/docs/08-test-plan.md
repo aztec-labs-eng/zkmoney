@@ -33,9 +33,9 @@ with zero console errors, that `/` without an identity redirects to `/claim`, an
 2. `pnpm oxide:sandbox:deploy` — deploys the local oxide stack, writes `sandbox.json`
    (served by address-registry at `/oxide/sandbox.json`).
 3. Services: `address-registry` (8082), `account-service` (5060, `IS_TEST_MODE=true` — the gate
-   accepts the web attestation stub), `fees` (5040, deploys/funds the FPC incl. the new
-   entrypoint), `mock-oxide-tee` (5071) + `registerSandboxEnclave.ts`, `resolver-service`,
-   `oxide-relayer` (deposits mode).
+   accepts the web attestation stub), `mock-oxide-tee` (5071) + `registerSandboxEnclave.ts`,
+   `resolver-service`, `oxide-relayer` (deposits mode). FPC deploy/funding happens in the deploy
+   step above, not in a service.
 4. X session: on sandbox `accountServiceTestMode` defaults true, the gate is a pass-through, and
    `signInWithX` adopts the typed handle (unique synthetic tags for e2e); the real `/xauth` OAuth
    layer ([01 §3](./01-x-signup.md#3-the-decided-web-flow)) is exercised off-sandbox.

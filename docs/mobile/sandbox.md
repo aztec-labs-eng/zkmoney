@@ -99,7 +99,6 @@ The launcher starts:
 
 - `address-registry` on `8082`
 - `email-registry` on `5010`
-- `fees` on `5040`
 - `account-service` on `5060`
 - `resolver-service` on `5070` (the CCIP deposit-address gateway + SIPA watcher)
 - `oxide-relayer` (sweeps funded SIPAs into the portal; deposits-only by default)
@@ -133,7 +132,6 @@ curl -s http://localhost:8082/health
 curl -s http://localhost:8082/addresses/latest.json
 curl -s http://localhost:8082/oxide/sandbox.json
 curl -s http://localhost:5010/health
-curl -s http://localhost:5040/health
 curl -s http://localhost:5060/health
 curl -s http://localhost:5070/health
 curl -s http://localhost:5071/health   # --with-enclave only
