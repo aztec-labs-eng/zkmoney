@@ -881,8 +881,13 @@ decode as 6.
   QR-handshake verify, and the XMTP incoming-transfer sender check on mobile all consume it through
   the shared front-core `resolveTagViaRegistry` / `isTagRegisteredOnRegistry` helpers, which load the
   manifest through the single `loadOxideManifestTuple` (the one place the mainnet prod-gate +
-  `entryPoint`/`ensDomain` overlay live) and take the L1 client + chain as config; mobile passes its
-  Expo config through a thin platform shim, and onboarding's tag-availability probe reads through the
+  `entryPoint`/`ensDomain` overlay live) — or take a caller-supplied pre-loaded tuple that skips the
+  fetch — and take the L1 client + chain as config; mobile passes its
+  Expo config through a thin platform shim (always fetching), web's binder
+  (`features/contacts/registryResolution.ts`) passes the process-cached `getOxideTuple` for debounced
+  type-ahead and omits it on the commit path (add-contact confirm, handshake `verifyTag`) so a
+  manifest rotated between resolution and commit is re-read rather than persisted stale, and
+  onboarding's tag-availability probe reads through the
   same helpers — so the ens-gateway
   `resolveL2`/`lookupTag` routes are no longer called at runtime (the `TagService` client is deleted
   along with the gateway package). Tag-initiated XMTP sender/note discovery is restored on a
