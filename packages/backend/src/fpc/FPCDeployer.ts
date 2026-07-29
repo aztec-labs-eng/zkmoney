@@ -335,8 +335,6 @@ export class FPCDeployer {
     })
 
     const pendingInstance = await deployMethod.getInstance()
-    const publishClassInteraction = await publishContractClass(this.wallet, artifact)
-    const publishInstanceInteraction = publishInstance(this.wallet, pendingInstance)
     const fpcContract = await PasswordFPCContract.at(fpcAddress, artifact, this.wallet)
     const setStorageInteraction = fpcContract.methods.bootstrap_set_storage(
       admin,
@@ -344,11 +342,21 @@ export class FPCDeployer {
       maxFeeCap,
     )
 
+    // The class is shared by every instance of this artifact, so a second deploy at a fresh salt
+    // finds it already registered — publishing again collides on the class nullifier and takes the
+    // whole tx down. The instance is always new.
+    const classPublished = (
+      await this.wallet.getContractClassMetadata(pendingInstance.currentContractClassId)
+    ).isContractClassPubliclyRegistered
+    if (classPublished) {
+      console.log("PasswordFPC class already published; skipping class registration")
+    }
+
     await new BatchCall(this.wallet, [
       claimInteraction,
       deployPayload,
-      publishClassInteraction,
-      publishInstanceInteraction,
+      ...(classPublished ? [] : [await publishContractClass(this.wallet, artifact)]),
+      publishInstance(this.wallet, pendingInstance),
       setStorageInteraction,
     ]).send({
       from: sender,
