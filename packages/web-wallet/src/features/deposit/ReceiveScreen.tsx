@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
@@ -79,35 +79,53 @@ export function ReceiveScreen() {
     (fresh = false) => {
       if (!handle || !obsidionWallet || !contractService) return
       setError(undefined)
+      // `stage` is cleared per terminal branch, never on the outer chain: `depositAddress` settles
+      // as soon as the address is known, while the publish behind it keeps reporting stages. A
+      // single outer `finally` would clear the stage before those arrive and leave it stuck on the
+      // last one forever — which disables the refresh control below for the rest of the mount.
       gateway
         .depositAddress(obsidionWallet, contractService, handle, { fresh, onStage: setStage })
         .then((next) => {
           setDeposit(next)
           // The address is usable immediately; publishing is what makes it sweepable, so it gets
           // its own indicator rather than blocking the address behind a spinner.
-          if (!next.published) return setPublishing(false)
+          if (!next.published) {
+            setPublishing(false)
+            setStage(undefined)
+            return
+          }
           setPublishing(true)
           next.published
             .catch((e) => setError(friendlyError(e)))
-            .finally(() => setPublishing(false))
+            .finally(() => {
+              setPublishing(false)
+              setStage(undefined)
+            })
         })
-        .catch((e) => setError(friendlyError(e)))
-        .finally(() => setStage(undefined))
+        .catch((e) => {
+          setError(friendlyError(e))
+          setStage(undefined)
+        })
     },
     [gateway, handle, obsidionWallet, contractService],
   )
 
+  // Once per mount, not once per `resolveAddress` identity: every derivation costs a proof and one
+  // sponsored-broadcast slot, so a context value re-identifying must not silently buy another.
+  const resolved = useRef(false)
   useEffect(() => {
+    if (resolved.current) return
+    resolved.current = true
     resolveAddress()
   }, [resolveAddress])
 
   const runDeposit = async () => {
-    if (!handle || !validAmount || !obsidionWallet || !contractService) return
+    if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
     setPhase("depositing")
     setError(undefined)
     try {
       const res = await gateway.deposit(obsidionWallet, contractService, {
-        tag: handle,
+        target: deposit,
         amountDisplay: parsed.toString(),
         from: l1.account ?? undefined,
         mint,
@@ -333,8 +351,8 @@ export function ReceiveScreen() {
               {publishing
                 ? "Publishing to the network — safe to copy and share now; deposits are swept once it lands."
                 : `${
-                    deposit ? `Yours for ${deposit.name}. ` : ""
-                  }Reusable — generate a new one to keep senders from sharing an address.`}
+                    deposit ? `For ${deposit.name}. ` : ""
+                  }Single-use — reopen for a fresh one, so senders never share an address.`}
             </div>
           </div>
         </>

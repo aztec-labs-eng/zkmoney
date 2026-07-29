@@ -39,12 +39,6 @@ export type WebWalletConfig = {
   enclaveUrl: string
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
-  /**
-   * Sandbox only: the CCIP resolver origin baked on-chain, rewritten to the
-   * same-origin `/svc/resolver` proxy before viem's gateway fetch. Unset off
-   * sandbox — real deployments bake a publicly reachable resolver.
-   */
-  sipaResolverOrigin?: string
 }
 
 const NETWORKS: Record<string, Network> = {
@@ -148,10 +142,6 @@ export function loadConfig(
     // Same-origin proxy (vite.config.ts) to the enclave.
     enclaveUrl: env.VITE_ENCLAVE_URL ?? "/svc/enclave",
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
-    sipaResolverOrigin:
-      network === Network.SANDBOX
-        ? env.VITE_SIPA_RESOLVER_ORIGIN ?? "http://localhost:5070"
-        : undefined,
   }
 }
 

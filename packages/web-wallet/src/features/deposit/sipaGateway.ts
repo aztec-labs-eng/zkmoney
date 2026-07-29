@@ -64,6 +64,7 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { getL1Clients } from "./l1Wallet"
 import { generateSipaResolutionProof } from "./sipaResolutionProver"
 
@@ -105,26 +106,64 @@ interface CachedSipa {
   published: boolean
 }
 
-function readCachedSipa(key: string): CachedSipa | null {
+/**
+ * Exported for the cache tests: every branch below routes funds, and a mistake is only visible
+ * once a sender has already paid an address nobody sweeps.
+ */
+export function readCachedSipa(key: string): CachedSipa | null {
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as CachedSipa
-    return typeof parsed?.address === "string" && Number.isInteger(parsed.day) ? parsed : null
+    // Every field is checked because every field is load-bearing: `nonce` is what regenerates the
+    // message secret, and a missing one makes the publish step derive a DIFFERENT address than the
+    // one already handed to the user.
+    return typeof parsed?.address === "string" &&
+      Number.isInteger(parsed.day) &&
+      Number.isInteger(parsed.nonce) &&
+      typeof parsed.published === "boolean"
+      ? parsed
+      : null
   } catch {
     return null
   }
 }
 
-function writeCachedSipa(key: string, entry: CachedSipa): void {
+export function writeCachedSipa(key: string, entry: CachedSipa): void {
   localStorage.setItem(key, JSON.stringify(entry))
+}
+
+/** Identifies one derivation, so a publish can never be shared with the address that replaced it. */
+export function publishKey(cacheKey: string, entry: CachedSipa): string {
+  return `${cacheKey}:${entry.day}:${entry.nonce}`
+}
+
+export type SipaCacheDecision = "republish" | "derive"
+
+/**
+ * Each address is handed out once: a published entry has been shown to someone, so the next view
+ * derives a new one rather than linking a second sender to the first.
+ *
+ * `republish` is the one case worth keeping an entry for — an address derived earlier today whose
+ * broadcast never landed. Abandoning it would strand anything already sent to it, so the next view
+ * finishes publishing it instead. An entry from an earlier day cannot be rescued (the FPC rejects a
+ * proof whose day isn't the anchor day), so it is replaced.
+ */
+export function decideSipaCache(
+  cached: CachedSipa | null,
+  day: number,
+  fresh: boolean,
+): SipaCacheDecision {
+  if (fresh || !cached || cached.published) return "derive"
+  return cached.day === day ? "republish" : "derive"
 }
 
 export interface SipaDepositGateway {
   /**
-   * THIS wallet's deposit address, self-derived and broadcast on L2 so the relayer will sweep it.
-   * Needs an unlocked session (the derivation uses the stealth key) and costs a proof, so the
-   * result is cached; `fresh` mints a new one at the price of another proof.
+   * A single-use deposit address for THIS wallet, self-derived and broadcast on L2 so the relayer
+   * will sweep it. Needs an unlocked session (the derivation uses the stealth key) and costs a
+   * proof plus one sponsored-broadcast slot per call, so callers resolve once per view rather than
+   * per render. `fresh` discards even an unpublished derivation instead of finishing it.
    */
   depositAddress(
     wallet: ObsidionWallet,
@@ -133,17 +172,16 @@ export interface SipaDepositGateway {
     opts?: { fresh?: boolean; onStage?: (stage: DepositStage) => void },
   ): Promise<DepositAddress>
   /**
-   * Full self-initiated deposit: derive + broadcast a SIPA address, then transfer
-   * `amountDisplay` of the token to it from the connected L1 wallet (optionally
-   * minting first on the sandbox faucet token). `from` pins the sending account
-   * to the app's selection. The deposit lands in the L2 balance automatically
-   * via the sync loop once the relayer sweeps it.
+   * Full self-initiated deposit: transfer `amountDisplay` of the token from the connected L1 wallet
+   * to `target` (optionally minting first on the sandbox faucet token), waiting for that address's
+   * broadcast to land first so the relayer will sweep it. `from` pins the sending account to the
+   * app's selection. The deposit lands in the L2 balance automatically via the sync loop.
    */
   deposit(
     wallet: ObsidionWallet,
     contractService: ContractService,
     params: {
-      tag: string
+      target: DepositAddress
       amountDisplay: string
       from?: Hex
       mint?: boolean
@@ -267,6 +305,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return epochDay(block.header.globalVariables.timestamp)
   }
 
+  /**
+   * Scoped to the deployment AND the account: pool rolls with every redeploy, and the same @tag can
+   * be re-claimed by a different account. A hit from either would hand out an address this wallet
+   * cannot sweep. Deliberately outside `WEB_STORAGE_PREFIX` — a published address cost a proof and
+   * survives a front-core state reset, so `WebStorageAdapter.clear()` must not take it.
+   */
+  private addressCacheKey(tuple: OxideEnvTuple, tag: string): string {
+    const account = loadWalletIdentity()?.address ?? "unknown"
+    const pool = requireTupleField(tuple, "pool")
+    return `webwallet.sipa.address.${this.config.network}.${pool}.${account}.${tag}`
+  }
+
   async depositAddress(
     wallet: ObsidionWallet,
     contractService: ContractService,
@@ -277,21 +327,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const tuple = await getOxideTuple(this.config)
     const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
 
-    // Cached rather than re-derived per view because the address stays fundable forever once
-    // broadcast and a fresh one costs another proof — the tradeoff is linkage, every sender paying
-    // this wallet hits the same address until `fresh` is asked for.
-    const cacheKey = `webwallet.sipa.address.${tag}`
+    // A view gets its own address, so senders paying this wallet cannot be linked to each other by
+    // a shared deposit address. The cache exists only to finish an unpublished derivation, never to
+    // hand the same address out twice.
+    const cacheKey = this.addressCacheKey(tuple, tag)
     const cached = readCachedSipa(cacheKey)
-    // A published address needs nothing further — return it without touching the session keys.
-    if (!opts?.fresh && cached?.published) return { address: cached.address, name }
-
     const day = await this.chainEpochDay(wallet)
 
-    // An unpublished address can be published later, but ONLY on the day it was derived: the
-    // message secret is a function of (day, nonce) and the FPC rejects a proof whose day isn't the
-    // anchor day. A leftover from an earlier day can therefore never become sweepable, so it must
-    // not be handed out again — derive a new one instead.
-    if (!opts?.fresh && cached && cached.day === day) {
+    if (cached && decideSipaCache(cached, day, opts?.fresh ?? false) === "republish") {
       return {
         address: cached.address,
         name,
@@ -348,8 +391,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * Prove the resolution and sponsor the L2 broadcast that makes the address sweepable. Runs
-   * behind the returned address; in-flight publishes are deduplicated per cache key so the screen
-   * remounting mid-proof doesn't start a second one (and burn a second daily slot).
+   * behind the returned address; in-flight publishes are deduplicated so the screen remounting
+   * mid-proof doesn't start a second one (and burn a second daily slot).
+   *
+   * Keyed by the ENTRY rather than the cache key: a `fresh` derivation must never adopt the publish
+   * of the address it replaced, or the screen hands out one address while another is broadcast.
    */
   private publish(
     wallet: ObsidionWallet,
@@ -359,12 +405,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     cacheKey: string,
     onStage?: (stage: DepositStage) => void,
   ): Promise<void> {
-    const inflight = this.publishing.get(cacheKey)
+    const key = publishKey(cacheKey, entry)
+    const inflight = this.publishing.get(key)
     if (inflight) return inflight
     const run = this.runPublish(wallet, contractService, tuple, entry, cacheKey, onStage).finally(
-      () => this.publishing.delete(cacheKey),
+      () => this.publishing.delete(key),
     )
-    this.publishing.set(cacheKey, run)
+    this.publishing.set(key, run)
     return run
   }
 
@@ -379,13 +426,21 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const keys = await this.unlockedKeys(wallet)
     if (!keys) throw new Error("no account for this session — enter with your passkey first")
     await this.broadcastSipa(wallet, contractService, tuple, keys, entry, onStage)
-    writeCachedSipa(cacheKey, { ...entry, published: true })
+    // Only stamp the entry this publish actually broadcast. A slower publish finishing after a
+    // newer derivation replaced it would otherwise mark the NEW address published without ever
+    // having told the relayer about it.
+    const current = readCachedSipa(cacheKey)
+    if (current?.day === entry.day && current?.nonce === entry.nonce) {
+      writeCachedSipa(cacheKey, { ...entry, published: true })
+    }
   }
 
   /**
    * Prove a derived resolution and sponsor the L2 broadcast that tells the relayer the address
-   * exists. Re-derives from the cached `(day, nonce)` — deterministic, and an ECDH is free next
-   * to the proof.
+   * exists. Re-derives from the cached `(day, nonce)` rather than being handed the first
+   * derivation's result: the second derivation is INDEPENDENT, which is what makes the equality
+   * check below a real check rather than a tautology. It costs one extra Registry read against a
+   * multi-second proof.
    */
   private async broadcastSipa(
     wallet: ObsidionWallet,
@@ -396,13 +451,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     onStage?: (stage: DepositStage) => void,
   ): Promise<void> {
     const { day } = entry
-    const { resolution, resolver, selfResolver, stealth, user } = await this.deriveSipa(
+    const { address, resolution, resolver, selfResolver, stealth, user } = await this.deriveSipa(
       wallet,
       tuple,
       keys,
       day,
       entry.nonce,
     )
+    // The user already holds `entry.address` and may have shared it. Broadcasting anything else
+    // strands whatever they were sent, so refuse rather than publish the wrong one.
+    if (address.toLowerCase() !== entry.address.toLowerCase()) {
+      throw new Error("derived deposit address changed — refusing to broadcast a different one")
+    }
 
     onStage?.("proving")
     const { proof, vkey } = await generateSipaResolutionProof({
@@ -449,7 +509,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     wallet: ObsidionWallet,
     contractService: ContractService,
     params: {
-      tag: string
+      target: DepositAddress
       amountDisplay: string
       from?: Hex
       mint?: boolean
@@ -457,11 +517,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     },
   ): Promise<{ txHash: Hex; address: Address; name: string }> {
     const onStage = params.onStage ?? (() => {})
-    const [{ address, name, published }, meta, tuple] = await Promise.all([
-      this.depositAddress(wallet, contractService, params.tag, { onStage }),
-      this.tokenMeta(),
-      getOxideTuple(this.config),
-    ])
+    // Funds the address the caller is already showing. Deriving one here would send to an address
+    // the user never saw — and, since each derivation is single-use, burn a second proof.
+    const { address, name, published } = params.target
+    const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
     // Unlike a displayed address — which is safe to hand out early, since an unswept SIPA just
     // waits — this path is about to MOVE money, so it waits for the broadcast to land rather than
     // funding an address the relayer might never hear about.
