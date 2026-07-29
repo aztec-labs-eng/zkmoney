@@ -298,7 +298,7 @@ export function ReceiveScreen() {
                   opacity: stage || publishing ? 0.5 : 1,
                 }}
               >
-                {stage || publishing ? "Generating…" : "New address"}
+                {stage || publishing ? "Generating…" : "Refresh address"}
               </span>
             </div>
             {deposit ? (
@@ -332,7 +332,9 @@ export function ReceiveScreen() {
             <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 8 }}>
               {publishing
                 ? "Publishing to the network — safe to copy and share now; deposits are swept once it lands."
-                : `${deposit ? `Yours for ${deposit.name}. ` : ""}Reusable — generate a new one to keep senders from sharing an address.`}
+                : `${
+                    deposit ? `Yours for ${deposit.name}. ` : ""
+                  }Reusable — generate a new one to keep senders from sharing an address.`}
             </div>
           </div>
         </>
