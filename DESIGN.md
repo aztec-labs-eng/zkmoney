@@ -857,7 +857,8 @@ decode as 6.
   enumerates known keys and never calls `adapter.clear()`. React binding lives beside the other
   front-core hooks: `ConfigProvider`/`useConfigService` plus `useConfig`/`useConfigValue`/
   `useDevMode`. The composition root constructs the one instance and awaits `init()` before first
-  render.
+  render; `init()` never rejects (hydration failures fall back to defaults), so a dead storage
+  backend costs the persisted overrides, never boot.
 - **Services:** `BridgeActivityFeed`, `TxLifecycleService`, `WithdrawalTrackingService`,
   `RegistryTagResolver`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`. (The legacy
   `DepositTrackingService` poller died with its backend; `WithdrawalTrackingService` is back but
@@ -987,7 +988,10 @@ generic op-sqlite KV adapter (one row per key) with its own `obsidion_config.sql
 separate from the PXE store so PXE wipes and re-syncs never clear settings. `_layout.tsx`
 constructs the `ConfigService` (§3.3) at module scope, awaits `init()` inside `PXEInitializer`
 before the gated tree renders, and mounts `ConfigProvider` above `ObsidionCoreProvider`. The
-Profile tab's Dev Mode toggle binds to `useDevMode()` through the `NativeProfileTab` bridge.
+Profile tab's Dev Mode toggle binds to `useDevMode()` through the `NativeProfileTab` bridge. The
+`resetApp` wipe (log out and full reset) clears the config store through the live service
+connection, since deleting the file under an open connection risks the same SIGABRT as a second
+PXE connection.
 
 **Generation coexistence (v4 frozen alongside canonical v5).** To carry both rollup generations in
 one binary across the migration cutover, the frozen v4 JS stack ships as a committed snapshot under

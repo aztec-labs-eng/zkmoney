@@ -10,7 +10,6 @@ import { NativeBootLoadingView } from "../modules/native-ui"
 
 import {
   ConfigProvider,
-  ConfigService,
   ObsidionCoreProvider,
   ObsidionAppProvider,
   useAccountContext,
@@ -57,13 +56,13 @@ import {
   BridgeNotificationProducer,
   NotificationProducerRegistry,
   MobileContractServiceStorage,
-  SqliteStorageAdapter,
   TransferReceiveNotificationProducer,
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
   registerPaylinkClaimedNotificationTargets,
   resolveGenerationArtifact,
 } from "../src/platform"
+import { configService } from "../src/platform/config/configService"
 import { TransactionStorage } from "@obsidion/front-core"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
@@ -108,9 +107,6 @@ import { logger } from "@/utils/logger"
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
-// App settings live in their own sqlite file; hydrated in PXEInitializer
-// before the gated tree renders, so no screen sees a defaults flash.
-const configService = new ConfigService(new SqliteStorageAdapter())
 
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,

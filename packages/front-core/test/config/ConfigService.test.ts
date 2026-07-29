@@ -35,6 +35,28 @@ describe("ConfigService", () => {
       await service.init()
       expect(storage.watcherCount).toBe(1)
     })
+
+    it("fails open when storage reads throw: init resolves and serves defaults", async () => {
+      class BrokenReadAdapter extends InMemoryStorageAdapter {
+        override async getItem(): Promise<string | null> {
+          throw new Error("storage unavailable")
+        }
+      }
+      const service = new ConfigService(new BrokenReadAdapter())
+      await expect(service.init()).resolves.toBeUndefined()
+      expect(service.getSnapshot()).toEqual(LOCAL_CONFIG_DEFAULTS)
+    })
+
+    it("fails open when watch wiring throws", async () => {
+      class BrokenWatchAdapter extends InMemoryStorageAdapter {
+        watch(): () => void {
+          throw new Error("watch unsupported")
+        }
+      }
+      const service = new ConfigService(new BrokenWatchAdapter())
+      await expect(service.init()).resolves.toBeUndefined()
+      expect(service.get("devMode")).toBe(false)
+    })
   })
 
   describe("malformed values", () => {

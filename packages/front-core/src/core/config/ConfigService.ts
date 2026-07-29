@@ -14,7 +14,7 @@ const storageKeyFor = (key: keyof LocalConfig) => CONFIG_STORAGE_KEY_PREFIX + ke
  * Observable persisted app settings. One JSON-encoded storage entry per
  * setting; a missing, malformed, or type-mismatched entry resolves to the
  * default for that key only. The snapshot is replaced immutably on every
- * change, so reference identity is the change signal — `getSnapshot` +
+ * change, so reference identity is the change signal: `getSnapshot` +
  * `subscribe` plug straight into React's useSyncExternalStore but carry no
  * React dependency. The composition root constructs the one instance and
  * awaits init() before first render.
@@ -27,16 +27,33 @@ export class ConfigService {
 
   constructor(private storage: IStorageAdapter) {}
 
-  /** Hydrate the snapshot from storage and wire external-change invalidation. Idempotent. */
+  /**
+   * Hydrate the snapshot from storage and wire external-change invalidation.
+   * Idempotent, and never rejects: boot paths block on init(), and a dead
+   * storage backend must cost the persisted overrides, not the wallet (every
+   * key has a safe default).
+   */
   init(): Promise<void> {
     return (this.initPromise ??= this.doInit())
   }
 
   private async doInit(): Promise<void> {
-    await Promise.all(CONFIG_KEYS.map((key) => this.hydrateKey(key)))
-    this.unwatch = this.storage.watch?.(CONFIG_STORAGE_KEY_PREFIX, (storageKey) => {
-      void this.applyExternalChange(storageKey)
-    })
+    await Promise.all(
+      CONFIG_KEYS.map((key) =>
+        this.hydrateKey(key).catch((err) => {
+          logger.warn(`[ConfigService] Hydration failed for "${key}", using default:`, err)
+        }),
+      ),
+    )
+    try {
+      this.unwatch = this.storage.watch?.(CONFIG_STORAGE_KEY_PREFIX, (storageKey) => {
+        void this.applyExternalChange(storageKey).catch((err) => {
+          logger.warn("[ConfigService] External-change refresh failed:", err)
+        })
+      })
+    } catch (err) {
+      logger.warn("[ConfigService] watch wiring failed:", err)
+    }
   }
 
   /** Stop reacting to external storage changes. */
@@ -68,7 +85,7 @@ export class ConfigService {
 
   /**
    * Remove the override(s); values fall back to defaults. Enumerates known
-   * keys — never adapter.clear(), which on web wipes storage shared with the
+   * keys, never adapter.clear(), which on web wipes storage shared with the
    * rest of the app.
    */
   async reset(key?: keyof LocalConfig): Promise<void> {
