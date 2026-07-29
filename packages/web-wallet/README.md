@@ -143,6 +143,6 @@ to the project later; production-slot deploys auto-alias to whatever domains the
 
 ## External dependencies (tracked in roadmap §3)
 
-oxide: Registry `NameClaimConsumed` event (U6). (The exit-path authwit check (U5) landed
-upstream.) Ops: related-origins/AASA for `wallet.zk.money`
+oxide: Registry `NameClaimConsumed` event (U6). (The exit-path authwit check (U5) landed —
+withdrawals are live under ClaimFPC sponsorship.) Ops: related-origins/AASA for `wallet.zk.money`
 (U9), X OAuth credentials + `OXIDE_ACCOUNT_X_*` secrets on the staging tier.

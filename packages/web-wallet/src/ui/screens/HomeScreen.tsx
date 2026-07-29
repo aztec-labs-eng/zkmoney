@@ -57,7 +57,7 @@ export function HomeScreen() {
           { title: "Send", icon: "send", onClick: () => navigate("/links/new") },
           { title: "Request", icon: "receive", disabled: true },
           { title: "Add funds", icon: "arrow-down-circle", onClick: () => navigate("/receive") },
-          { title: "Withdraw", icon: "arrow-up-circle", disabled: true },
+          { title: "Withdraw", icon: "arrow-up-circle", onClick: () => navigate("/withdraw") },
         ]}
       />
 
