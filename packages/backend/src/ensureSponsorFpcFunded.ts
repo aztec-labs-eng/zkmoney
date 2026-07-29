@@ -5,12 +5,12 @@ import { ANVIL_TEST_MNEMONIC, L1_CHAIN_ID } from "@obsidion/core/constants"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { FeeJuiceBridgeHandler } from "./fpc/FeeJuiceBridgeHandler.js"
 
-const SPONSOR_FPC_FEE_JUICE_AMOUNT = process.env.FPC_FEE_JUICE_AMOUNT
-  ? BigInt(process.env.FPC_FEE_JUICE_AMOUNT)
+const SPONSOR_FPC_FEE_JUICE_AMOUNT = process.env.SPONSOR_FPC_FEE_JUICE_AMOUNT
+  ? BigInt(process.env.SPONSOR_FPC_FEE_JUICE_AMOUNT)
   : 1000n * 10n ** 18n
 // Refill when the balance drops below this — a dust remainder is as unusable as zero.
-const MIN_BALANCE_THRESHOLD = process.env.FPC_MIN_BALANCE
-  ? BigInt(process.env.FPC_MIN_BALANCE)
+const MIN_BALANCE_THRESHOLD = process.env.SPONSOR_FPC_MIN_BALANCE
+  ? BigInt(process.env.SPONSOR_FPC_MIN_BALANCE)
   : 100n * 10n ** 18n
 const DRIVE_TIMEOUT_SECONDS = 120
 

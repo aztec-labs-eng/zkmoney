@@ -58,6 +58,16 @@ export interface DeployOptions {
   l1HdIndex?: number
 
   // ─────────────────────────────────────────────────────────────
+  // Fee-juice funding
+  // ─────────────────────────────────────────────────────────────
+  /**
+   * Fee juice to bridge into each FPC reserve, in wei. Applies to every funding leg unless a
+   * per-FPC env override is set. Testnet/mainnet only — sandbox bridges by minting, where the
+   * portal fixes the amount. The CLI takes whole fee juice and scales it here.
+   */
+  feeJuiceAmount?: bigint
+
+  // ─────────────────────────────────────────────────────────────
   // Contract selection
   // ─────────────────────────────────────────────────────────────
   /**

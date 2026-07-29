@@ -1118,6 +1118,44 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
 
+  const DEFAULT_FEE_JUICE_AMOUNT = 1000n * 10n ** 18n
+  const DEFAULT_FEE_JUICE_MIN_BALANCE = 100n * 10n ** 18n
+  /**
+   * Funding amounts, most specific first: the per-FPC env override, then `--feeJuiceAmount`, then
+   * the default. Every leg resolves through here so one flag can size a whole deploy.
+   */
+  const resolveFeeJuiceAmount = (envKey: string): bigint =>
+    process.env[envKey]
+      ? BigInt(process.env[envKey])
+      : options.feeJuiceAmount ?? DEFAULT_FEE_JUICE_AMOUNT
+  const resolveFeeJuiceMinBalance = (envKey: string): bigint =>
+    process.env[envKey] ? BigInt(process.env[envKey]) : DEFAULT_FEE_JUICE_MIN_BALANCE
+  /**
+   * A reserve funded below its own top-up threshold never reaches it, so every later run bridges
+   * again — a slow leak that reads as normal operation. Refuse up front instead.
+   */
+  const assertFundingSized = (label: string, amountEnv: string, minEnv: string): void => {
+    const amount = resolveFeeJuiceAmount(amountEnv)
+    const minBalance = resolveFeeJuiceMinBalance(minEnv)
+    if (amount < minBalance) {
+      throw new Error(
+        `${label} fee-juice amount (${amount}) is below its top-up threshold (${minBalance}), so ` +
+          `every run would bridge again. Raise the amount or lower ${minEnv}.`,
+      )
+    }
+  }
+
+  // Sandbox amounts are pinned to the portal's mint amount, so there is nothing to size there.
+  if (network !== Network.SANDBOX) {
+    if (options.feeJuiceAmount !== undefined) {
+      console.log(`   Fee-juice per reserve: ${options.feeJuiceAmount} (env overrides still win)`)
+    }
+    assertFundingSized("PasswordFPC", "PASSWORD_FPC_FEE_JUICE_AMOUNT", "PASSWORD_FPC_MIN_BALANCE")
+    assertFundingSized("sponsorFPC", "SPONSOR_FPC_FEE_JUICE_AMOUNT", "SPONSOR_FPC_MIN_BALANCE")
+    assertFundingSized("ObsidionFPC", "OBSIDION_FPC_FEE_JUICE_AMOUNT", "OBSIDION_FPC_MIN_BALANCE")
+    assertFundingSized("ClaimFPC", "CLAIM_FPC_FEE_JUICE_AMOUNT", "CLAIM_FPC_MIN_BALANCE")
+  }
+
   if (!nodeUrl) {
     throw new Error(
       `Aztec node URL is not configured for network=${network}. Pass --nodeUrl — mainnet has no ` +
@@ -1537,12 +1575,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         } else {
           // Testnet: wall-clock wait (no block-advancer). Claim must pay from admin FJ —
           // clear ownSponsor + allow direct FJ so the empty FPC isn't used as fee payer.
-          const feeJuiceAmount = process.env.FPC_FEE_JUICE_AMOUNT
-            ? BigInt(process.env.FPC_FEE_JUICE_AMOUNT)
-            : 1000n * 10n ** 18n
-          const minBalance = process.env.FPC_MIN_BALANCE
-            ? BigInt(process.env.FPC_MIN_BALANCE)
-            : 100n * 10n ** 18n
+          const feeJuiceAmount = resolveFeeJuiceAmount("SPONSOR_FPC_FEE_JUICE_AMOUNT")
+          const minBalance = resolveFeeJuiceMinBalance("SPONSOR_FPC_MIN_BALANCE")
           const existing = await bridgeHandler.getL2Balance(fpcToFund, adminAddress)
           if (existing >= minBalance) {
             console.log(`   sponsorFPC fee-juice balance ${existing} — no funding needed`)
@@ -1687,9 +1721,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           gasSettings: await createDeploymentGasSettings(wallet, 2),
           bridge: async (fpcAddress) => {
             const bridgeResult = await bridgeHandler.bridge(
-              process.env.PASSWORD_FPC_FEE_JUICE_AMOUNT
-                ? BigInt(process.env.PASSWORD_FPC_FEE_JUICE_AMOUNT)
-                : 1000n * 10n ** 18n,
+              resolveFeeJuiceAmount("PASSWORD_FPC_FEE_JUICE_AMOUNT"),
               fpcAddress,
               network === Network.SANDBOX,
               600,
@@ -1832,12 +1864,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     // limit the tx actually uses.
     if (passwordFpcAddress && !abortPostD3) {
       try {
-        const topUpAmount = process.env.PASSWORD_FPC_FEE_JUICE_AMOUNT
-          ? BigInt(process.env.PASSWORD_FPC_FEE_JUICE_AMOUNT)
-          : 1000n * 10n ** 18n
-        const minBalance = process.env.PASSWORD_FPC_MIN_BALANCE
-          ? BigInt(process.env.PASSWORD_FPC_MIN_BALANCE)
-          : 100n * 10n ** 18n
+        const topUpAmount = resolveFeeJuiceAmount("PASSWORD_FPC_FEE_JUICE_AMOUNT")
+        const minBalance = resolveFeeJuiceMinBalance("PASSWORD_FPC_MIN_BALANCE")
         const reserve = await bridgeHandler.getL2Balance(passwordFpcAddress, adminAddress)
         if (reserve >= minBalance) {
           console.log(`   PasswordFPC fee-juice balance ${reserve} — no funding needed`)
@@ -2099,6 +2127,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             network,
             existingSponsoredPaymentMethod: postD3SendOptions ? undefined : obsidionFpcFeeMethod,
             sendOptionsFactory: postD3SendOptions,
+            feeJuiceAmount: resolveFeeJuiceAmount("OBSIDION_FPC_FEE_JUICE_AMOUNT"),
+            minBalanceThreshold: resolveFeeJuiceMinBalance("OBSIDION_FPC_MIN_BALANCE"),
             bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
           },
         )
@@ -2331,6 +2361,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         network,
         existingSponsoredPaymentMethod: feePaymentMethod,
         sendOptionsFactory: postD3SendOptions,
+        feeJuiceAmount: resolveFeeJuiceAmount("CLAIM_FPC_FEE_JUICE_AMOUNT"),
+        minBalanceThreshold: resolveFeeJuiceMinBalance("CLAIM_FPC_MIN_BALANCE"),
       })
       return { address: fpc.address }
     },

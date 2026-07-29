@@ -33,6 +33,10 @@ on:
         required: false
         type: boolean
         default: false
+      fee_juice_amount:
+        description: "Fee juice to bridge into each FPC reserve, in whole fee juice (e.g. 1000). Leave empty for the 1000 default."
+        required: false
+        type: string
 
 permissions:
   id-token: write
@@ -224,6 +228,10 @@ jobs:
           fi
           if [ "${{ inputs.force }}" = "true" ]; then
             args+=(--force)
+          fi
+          fee_juice_amount="${{ inputs.fee_juice_amount }}"
+          if [ -n "$fee_juice_amount" ]; then
+            args+=(--feeJuiceAmount "$fee_juice_amount")
           fi
           pnpm exec tsx scripts/deploy.ts "${args[@]}"
 

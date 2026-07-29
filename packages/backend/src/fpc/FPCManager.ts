@@ -26,8 +26,8 @@ export const SANDBOX_URL = AZTEC_NODE_URL
 
 const logger = createLogger("FPCManager")
 
-/** Fixed amount of fee juice to fund the Sponsored FPC */
-const SPONSOR_FPC_FEE_JUICE_AMOUNT = 1000n * 10n ** 18n
+/** Fee juice to fund an FPC with when the caller does not size it. */
+const DEFAULT_FPC_FEE_JUICE_AMOUNT = 1000n * 10n ** 18n
 /** Minimum balance threshold - skip funding if above this */
 const MIN_BALANCE_THRESHOLD = 100n * 10n ** 18n
 
@@ -180,7 +180,7 @@ export class FPCManager {
     const {
       network,
       existingSponsoredPaymentMethod,
-      feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
+      feeJuiceAmount = DEFAULT_FPC_FEE_JUICE_AMOUNT,
       minBalanceThreshold = MIN_BALANCE_THRESHOLD,
       bridgeTimeoutSeconds = 120,
     } = options
@@ -389,7 +389,7 @@ export class FPCManager {
       network,
       existingSponsoredPaymentMethod,
       sendOptionsFactory,
-      feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
+      feeJuiceAmount = DEFAULT_FPC_FEE_JUICE_AMOUNT,
       minBalanceThreshold = MIN_BALANCE_THRESHOLD,
       bridgeTimeoutSeconds = 120,
     } = options
@@ -470,7 +470,7 @@ export class FPCManager {
       network,
       existingSponsoredPaymentMethod,
       sendOptionsFactory,
-      feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
+      feeJuiceAmount = DEFAULT_FPC_FEE_JUICE_AMOUNT,
       minBalanceThreshold = MIN_BALANCE_THRESHOLD,
       bridgeTimeoutSeconds = 120,
     } = options

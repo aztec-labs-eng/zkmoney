@@ -67,6 +67,7 @@ const { values } = parseArgs({
     portalAddress: { type: "string" },
     depositorAddress: { type: "string" },
     recompilePaylinks: { type: "boolean", default: false },
+    feeJuiceAmount: { type: "string" },
     dryRun: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -88,6 +89,8 @@ Options:
   --includes <contracts>      Comma-separated contracts to deploy (default: all)
   --excludes <contracts>      Comma-separated contracts to skip
   --force                     Force redeploy even if contract exists
+  --feeJuiceAmount <n>        Fee juice to bridge into each FPC reserve, in whole fee juice
+                              (e.g. 1000). Testnet/mainnet only. Default 1000
   --nodeUrl <url>             Aztec node URL (default: http://localhost:8080)
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
@@ -110,6 +113,9 @@ Environment Variables:
   FPC_PASSWORD            PasswordFPC fee password (required on testnet and mainnet)
   PASSWORD_FPC_SALT       Salt for the PasswordFPC address (default 1); change to redeploy
                           against an unchanged artifact
+  *_FEE_JUICE_AMOUNT      Per-FPC funding override in wei (PASSWORD_FPC_, OBSIDION_FPC_,
+                          CLAIM_FPC_, SPONSOR_FPC_). Wins over --feeJuiceAmount
+  *_MIN_BALANCE           Per-FPC top-up threshold in wei, same prefixes
   GOOGLE_CLIENT_ID        Google OAuth client ID
   EMAIL_REGISTRY_URL      Email-registry URL (self-reference embedded in deployed contracts)
   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
@@ -158,34 +164,61 @@ const excludes = values.excludes?.flatMap((v) => String(v).split(",")) as
   | undefined
 const deployTokens = values.tokens?.flatMap((v) => String(v).split(","))
 
+/**
+ * `--feeJuiceAmount` is whole fee juice, not wei: a CI text box holding 21 digits is one fat
+ * finger away from bridging ten times the intended amount on mainnet.
+ */
+const FEE_JUICE_DECIMALS = 10n ** 18n
+const feeJuiceAmount = ((): bigint | undefined => {
+  if (values.feeJuiceAmount === undefined) {
+    return undefined
+  }
+  const raw = String(values.feeJuiceAmount).trim()
+  if (!/^[0-9]+$/.test(raw) || BigInt(raw) === 0n) {
+    console.error(`--feeJuiceAmount must be a positive whole number of fee juice, got "${raw}"`)
+    process.exit(1)
+  }
+  if (network === Network.SANDBOX) {
+    console.error(
+      "--feeJuiceAmount is not supported on sandbox: bridging there mints, and the portal fixes " +
+        "the amount. Drop the flag, or target testnet/mainnet.",
+    )
+    process.exit(1)
+  }
+  return BigInt(raw) * FEE_JUICE_DECIMALS
+})()
+
 // Run deployment
 async function main() {
   if (values.dryRun) {
     console.log("=".repeat(60))
     console.log("DRY RUN — no contracts will be deployed.")
     console.log("=".repeat(60))
-    console.log(JSON.stringify(
-      {
-        network,
-        version: values.version,
-        includes,
-        excludes,
-        forceRedeploy: Boolean(values.force),
-        deployL1: Boolean(values.deployL1),
-        deployLocalTokens: Boolean(values.deployTokens),
-        deployTokens,
-        nodeUrl: values.nodeUrl,
-        l1RpcUrl: values.l1RpcUrl,
-        l1ChainId: values.l1ChainId,
-        registryPath: values.registryPath,
-        recompilePaylinks: Boolean(values.recompilePaylinks),
-        // Secrets intentionally redacted.
-        adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
-        adminSalt: values.adminSalt ? "<set>" : undefined,
-      },
-      null,
-      2,
-    ))
+    console.log(
+      JSON.stringify(
+        {
+          network,
+          version: values.version,
+          includes,
+          excludes,
+          forceRedeploy: Boolean(values.force),
+          deployL1: Boolean(values.deployL1),
+          deployLocalTokens: Boolean(values.deployTokens),
+          deployTokens,
+          nodeUrl: values.nodeUrl,
+          l1RpcUrl: values.l1RpcUrl,
+          l1ChainId: values.l1ChainId,
+          registryPath: values.registryPath,
+          recompilePaylinks: Boolean(values.recompilePaylinks),
+          feeJuiceAmount: feeJuiceAmount?.toString(),
+          // Secrets intentionally redacted.
+          adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
+          adminSalt: values.adminSalt ? "<set>" : undefined,
+        },
+        null,
+        2,
+      ),
+    )
     process.exit(0)
   }
 
@@ -207,6 +240,7 @@ async function main() {
         : undefined,
       adminSalt: values.adminSalt ? Fr.fromString(String(values.adminSalt)) : undefined,
       registryPath: values.registryPath ? String(values.registryPath) : undefined,
+      feeJuiceAmount,
       sponsoredFpcAddress: values.sponsoredFpcAddress
         ? String(values.sponsoredFpcAddress)
         : undefined,

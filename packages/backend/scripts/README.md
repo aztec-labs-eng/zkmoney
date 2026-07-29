@@ -230,6 +230,20 @@ recovered by re-running to the same address. Redeploying an unchanged artifact â
 `FPC_PASSWORD`, say â€” needs a fresh `PASSWORD_FPC_SALT`; the run fails before bridging if the
 derived address is already live.
 
+### Sizing the reserves
+
+`--feeJuiceAmount` sets how much fee juice each FPC reserve is funded with, in **whole fee juice**
+(`--feeJuiceAmount 1000` bridges 1000 FJ). Default is 1000. It is testnet/mainnet-only and the run
+rejects it on sandbox, where bridging mints and the portal fixes the amount. The
+`deploy-contracts-dev` and `deploy-contracts-staging` workflows expose it as the optional
+`fee_juice_amount` input and pass it straight through to this flag.
+
+Per-FPC env overrides win over the flag and are in **wei**, not whole fee juice:
+`PASSWORD_FPC_FEE_JUICE_AMOUNT`, `OBSIDION_FPC_FEE_JUICE_AMOUNT`, `CLAIM_FPC_FEE_JUICE_AMOUNT`,
+`SPONSOR_FPC_FEE_JUICE_AMOUNT`, each with a `*_MIN_BALANCE` counterpart setting the top-up
+threshold. A run whose resolved amount is below its own threshold aborts before bridging: the
+reserve could never reach the threshold, so every later run would bridge again.
+
 Fee-juice bridging waits differently by network: sandbox passes a block-advancer account (drives
 empty blocks); testnet/mainnet omit it and poll wall-clock readiness. A deploy that succeeds but
 fails mid-fund still writes the FPC's address to the registry (`sponsorFPC` and `passwordFPC`
