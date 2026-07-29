@@ -351,6 +351,9 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
 
 export const EXPECTED_TOKEN_CLASS_ID =
   "0x043b596d471a13fe8d9884dc8deb93a3ee2e6498c4b9c2bb5a84e933854c9b09"
+
+export const EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID =
+  "0x0d7e04cf000d7051736d47db9c724f68370d0caff61879680ab9e43216ebc1ed"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──

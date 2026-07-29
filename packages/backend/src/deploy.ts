@@ -997,6 +997,7 @@ function splitAroundMarkedSection(
 interface PaylinkClassIdSnapshot {
   paylinks: Partial<Record<ContractName, string>>
   token: string
+  account: string
 }
 
 /**
@@ -1036,6 +1037,10 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     repoRoot,
     "packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json",
   )
+  const ACCOUNT_ARTIFACT = resolve(
+    repoRoot,
+    "packages/contracts/src/artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json",
+  )
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
   const currentSource = readFs(constantsPath, "utf-8")
@@ -1052,6 +1057,8 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     section.match(new RegExp(`${key}\\s*:\\s*"(0x[0-9a-fA-F]+)"`))?.[1]
   const extractTokenFromSection = (): string | undefined =>
     section.match(/EXPECTED_TOKEN_CLASS_ID\s*=\s*\n?\s*"(0x[0-9a-fA-F]+)"/)?.[1]
+  const extractAccountFromSection = (): string | undefined =>
+    section.match(/EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID\s*=\s*\n?\s*"(0x[0-9a-fA-F]+)"/)?.[1]
 
   // Compute per-paylink class IDs (preserving prior values where artifacts
   // are missing on disk).
@@ -1095,6 +1102,25 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     token = prior
   }
 
+  // Compute the account class ID (same preservation rule). Pinning
+  // obsidionAccountAlpha means a bytecode bump that would strand existing
+  // accounts (ULT-189) trips the drift sentinel and is caught before ship.
+  let account: string
+  if (existsSync(ACCOUNT_ARTIFACT)) {
+    const accountArtifact = loadContractArtifact(JSON.parse(readFs(ACCOUNT_ARTIFACT, "utf-8")))
+    account = (await getContractClassFromArtifact(accountArtifact)).id.toString()
+  } else {
+    const prior = extractAccountFromSection()
+    if (!prior) {
+      throw new Error(
+        `refreshPaylinkClassIdSnapshot: alpha_account artifact not found at ${ACCOUNT_ARTIFACT} ` +
+          `and no prior EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID exists. Run a full deploy or recompile.`,
+      )
+    }
+    console.log(`   alpha_account: artifact missing, preserving prior snapshot value`)
+    account = prior
+  }
+
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
   const sortedKeys: ContractName[] = (
@@ -1117,6 +1143,9 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     "\n" +
     "export const EXPECTED_TOKEN_CLASS_ID =\n" +
     `  "${token}"\n` +
+    "\n" +
+    "export const EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID =\n" +
+    `  "${account}"\n` +
     PAYLINK_CLASS_IDS_END
 
   const newSource = before + newSection + after
@@ -1136,7 +1165,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     console.log(`   Refreshed paylink class id snapshot in ${constantsPath}`)
   }
 
-  return { paylinks, token }
+  return { paylinks, token, account }
 }
 
 /**
