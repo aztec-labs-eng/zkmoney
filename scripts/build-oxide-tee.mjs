@@ -26,7 +26,15 @@
 // the script is idempotent and a full from-cold run is ~60-120s.
 
 import { execFileSync } from "node:child_process"
-import { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, readFileSync } from "node:fs"
+import {
+  existsSync,
+  statSync,
+  readdirSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -108,6 +116,21 @@ function run(cmd, args, cwd) {
 
 // --- Upstream-build steps (idempotent) -------------------------------------
 
+// The forge/ABI sentinels are existence-based, so a vendor pin bump would
+// otherwise leave stale L1 artifacts (and gen_abis crashing on interfaces the
+// stale `out/` lacks). Stamp the submodule SHA; on mismatch, invalidate the
+// forge outputs + generated ABIs so they rebuild against the new pin.
+const VENDOR_SHA_STAMP = resolve(L1_CONTRACTS, "out/.vendor-sha")
+const vendorSha = execFileSync("git", ["-C", VENDOR_ROOT, "rev-parse", "HEAD"], {
+  encoding: "utf8",
+}).trim()
+if (!existsSync(VENDOR_SHA_STAMP) || readFileSync(VENDOR_SHA_STAMP, "utf8").trim() !== vendorSha) {
+  console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs + ABIs`)
+  rmSync(resolve(L1_CONTRACTS, "out"), { recursive: true, force: true })
+  rmSync(resolve(NITRO, "out"), { recursive: true, force: true })
+  rmSync(ABI_DIR, { recursive: true, force: true })
+}
+
 if (!existsSync(SENTINELS.yarnInstall)) {
   console.error("vendor/oxide/l1-contracts: yarn install (pulls @aztec/l1-artifacts)")
   run("yarn", ["install"], L1_CONTRACTS)
@@ -128,6 +151,10 @@ if (!allAbisExist) {
   console.error("vendor/oxide/yarn-project/l1-contracts: gen_abis.mjs")
   run("node", ["scripts/gen_abis.mjs"], resolve(YARN_PROJECT, "l1-contracts"))
 }
+
+// Everything pin-derived is now in place — stamp the pin so the next run
+// short-circuits (and a future pin bump invalidates again).
+writeFileSync(VENDOR_SHA_STAMP, `${vendorSha}\n`)
 
 // Stub the three refund-circuit artifacts that @oxide/refund-proof
 // JSON-imports (frozen_notes_refund, frozen_deposit_refund,

@@ -16,10 +16,7 @@
 // of the type stay portable.
 import type { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import type { AuthWitness } from "@aztec/aztec.js/authorization"
-import type {
-  ContractFunctionInteraction,
-  OffchainMessage,
-} from "@aztec/aztec.js/contracts"
+import type { ContractFunctionInteraction, OffchainMessage } from "@aztec/aztec.js/contracts"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -58,14 +55,19 @@ export interface L2SubmitContext {
 export type Operation =
   | {
       kind: "transfer"
-      /** Owner of the notes being spent. Must equal the batch `from`. */
+      /** Owner of the notes being spent. Equals the batch `from`, OR a delegating owner whose
+       *  authwit (keyed by `authwitNonce`) authorizes the caller. */
       from: AztecAddress
       to: AztecAddress
       amount: bigint
+      /** Salt for the `#[authorize_once]` authwit hash on delegated calls. Zero when
+       *  `from` is the caller itself. */
+      authwitNonce?: Fr
     }
   | {
       kind: "withdraw"
-      /** Owner of the notes being spent. Must equal the batch `from`. */
+      /** Owner of the notes being spent. Equals the batch `from`, OR a delegating owner whose
+       *  authwit (keyed by `authwitNonce`) authorizes the caller. */
       from: AztecAddress
       l1Recipient: EthAddress
       amount: bigint
@@ -75,6 +77,9 @@ export type Operation =
       /** User-funded amount deducted from `amount` at L1 settlement to pay the prover whose proof
        *  first made the withdrawal consumable. obsidion is compat-only — callers pass `0n`. */
       proverTip: bigint
+      /** Salt for the `#[authorize_once]` authwit hash on delegated calls. Zero when
+       *  `from` is the caller itself. */
+      authwitNonce?: Fr
     }
   | {
       /**
