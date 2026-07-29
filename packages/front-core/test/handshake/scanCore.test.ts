@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest"
-import type { HandshakeInlinePacket } from "@obsidion/front-core"
 import {
   runQRHandshakeScan,
   withReentrancyGuard,
@@ -10,9 +9,10 @@ import {
   ERR_INVALID,
   ERR_TAG_MISMATCH,
   ERR_SCAN_IN_FLIGHT,
+  type HandshakeInlinePacket,
   type QRHandshakeScanDeps,
   type ReentrancyGuard,
-} from "../../src/hooks/useQRHandshakeScan.core"
+} from "../../src/index.js"
 
 /**
  * Serverless scanner-flow test. The pure `runQRHandshakeScan` core composes the
@@ -279,7 +279,10 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   it("edge: self-scan (own L2 address) → ignored", async () => {
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       decodeInline: (() =>
-        packet({ xmtpHandle: SHARER_XMTP, l2Address: "0xL2ME" })) as unknown as QRHandshakeScanDeps["decodeInline"],
+        packet({
+          xmtpHandle: SHARER_XMTP,
+          l2Address: "0xL2ME",
+        })) as unknown as QRHandshakeScanDeps["decodeInline"],
     })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
@@ -310,7 +313,9 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       // A kind the codec might one day emit but the scanner doesn't yet handle.
       decodeInline: (() =>
-        packet({ kind: "privacy" as unknown as HandshakeInlinePacket["kind"] })) as unknown as QRHandshakeScanDeps["decodeInline"],
+        packet({
+          kind: "privacy" as unknown as HandshakeInlinePacket["kind"],
+        })) as unknown as QRHandshakeScanDeps["decodeInline"],
     })
 
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
