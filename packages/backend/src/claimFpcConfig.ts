@@ -34,12 +34,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const MAX_FEE = 10n ** 21n
 /** Per-user sponsored-tx allowance per refill window (the SubscriptionNote refills to this cap). */
 const MAX_DAILY_TX = 20
-/**
- * Self-broadcast deposit addresses granted per (user, day). The FPC cannot check the L1 registry,
- * so anyone able to prove a derivation against the pinned resolver key is eligible and this cap is
- * the only bound on sponsor drain — fresh L2 addresses mint fresh caps, so keep it tight.
- */
-const MAX_DAILY_BROADCASTS = 5
 const REFILL_PERIOD_SECONDS = 86400n
 
 const FACTORY_IMPLEMENTATION_ABI = [
@@ -140,7 +134,6 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     sipa_resolver_pub_key_y_lo: resolverKey?.yLo ?? Fr.ZERO,
     sipa_resolver_pub_key_y_hi: resolverKey?.yHi ?? Fr.ZERO,
     sipa_vkey_hash: sipa ? await computeSipaResolutionVkeyHash() : Fr.ZERO,
-    max_daily_broadcasts: sipa ? MAX_DAILY_BROADCASTS : 0,
     sipa_broadcast_max_fee: sipa ? MAX_FEE : 0n,
     refill_period: REFILL_PERIOD_SECONDS,
     entries: [

@@ -11,8 +11,9 @@
  * ECDH is symmetric, so `SipaSelfResolver` reproduces exactly what the resolver would have derived
  * from the user's registry stealth key and the resolver's — no gateway, no CCIP read, no CORS. The
  * relayer still has to learn the address exists, which is what the sponsored
- * `broadcast_sipa_with_proof` does: an in-browser proof of the derivation buys a SIPANote on L2
- * with no user signature and no fee. From there the rail is unchanged — a sender does a plain
+ * `broadcast_sipa_with_proof` does: an in-browser proof of the derivation plus one
+ * SubscriptionNote use (same rate limiter as `sponsor`) buys a SIPANote on L2 with no user
+ * signature. From there the rail is unchanged — a sender does a plain
  * ERC-20 transfer, the relayer sweeps into the portal, this wallet discovers the note, reads the L1
  * `Sweep` for the claim inputs, and lazy-claims via `TokenService.claimSweptDeposit` (the free
  * `store_unclaimed_deposit` utility sim) — after which the shared asset layer's balance reflects
@@ -422,7 +423,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       )
     }
     const broadcaster = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
-    const broadcastIndex = currentBroadcastIndex(user.toString(), day)
     const payload = await buildSipaBroadcastPayload({
       fpcAddress,
       fpcArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
@@ -433,27 +433,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
       userPubKey: selfResolver.userPubKeyLimbs(),
       day,
-      broadcastIndex,
       proof,
       vkey,
     })
-    // NO_FROM: eligibility is the proof, so the tx carries no account call and no signature. The
-    // note is self-tagged so this PXE discovers what it just minted.
-    try {
-      await wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: user,
-        additionalScopes: [fpcAddress, user, broadcaster],
-      })
-    } catch (e) {
-      // A duplicate-nullifier rejection means the slot WAS spent (by a tx we lost track of), so
-      // step past it; every other failure leaves it unspent and the retry reuses it.
-      if (/existing nullifier/i.test(String(e))) {
-        consumeBroadcastIndex(user.toString(), day, broadcastIndex)
-      }
-      throw e
-    }
-    consumeBroadcastIndex(user.toString(), day, broadcastIndex)
+    // NO_FROM: proof + SubscriptionNote (via additionalScopes) — no account call / signature.
+    // The SIPANote is self-tagged so this PXE discovers what it just minted.
+    await wallet.sendTx(payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [fpcAddress, user, broadcaster],
+    })
   }
 
   async deposit(
@@ -572,24 +561,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
     return this.store.onListChanged(listener)
   }
-}
-
-/**
- * The per-(user, day) broadcast slot the FPC nullifies on. It must survive reloads, but it is only
- * spent by a tx that LANDS — a broadcast that reverts in simulation never emitted the nullifier, so
- * burning the slot anyway would let a handful of failed attempts exhaust the daily cap and lock
- * receiving until UTC midnight.
- */
-function broadcastIndexKey(user: string, day: number): string {
-  return `webwallet.sipa.broadcastIndex.${user}.${day}`
-}
-
-function currentBroadcastIndex(user: string, day: number): number {
-  return Number(localStorage.getItem(broadcastIndexKey(user, day)) ?? "0")
-}
-
-function consumeBroadcastIndex(user: string, day: number, index: number): void {
-  localStorage.setItem(broadcastIndexKey(user, day), String(index + 1))
 }
 
 /** Format raw token units for display with the token's decimals. */

@@ -22,7 +22,7 @@ pub contract ClaimFPC {
         binding_digest, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
         field_to_eth_address, fields_to_bytes32, name_claim_digest,
     };
-    use crate::notes::SubscriptionNote;
+    use crate::notes::{refresh_subscription_note, SubscriptionNote};
 
     use aztec::{
         authwit::entrypoint::FunctionCall,
@@ -40,7 +40,7 @@ pub contract ClaimFPC {
         },
         state_vars::{Owned, PrivateSet, PublicImmutable, StateVariable},
     };
-    use fpc_lib::MAX_AUTHORIZATION_TTL_SECONDS;
+    use fpc_lib::{assert_fresh_epoch_day, MAX_AUTHORIZATION_TTL_SECONDS};
     use oxide_lib::recipient_hash::compute_recipient_hash;
     use sipa_broadcaster_contract::SIPABroadcaster;
     use std::verify_proof_with_type;
@@ -49,15 +49,11 @@ pub contract ClaimFPC {
 
     global DOM_SEP__CLAIM_SUBSCRIPTION: u32 = 1236;
     global DOM_SEP__SIPA_RESOLUTION: u32 = 1238;
-    global DOM_SEP__SIPA_DAILY_BROADCAST: u32 = 1239;
 
     // Recursive proof constants (matching paylink_email / obsidion_fpc).
     global VKEY_SIZE: u32 = 115;
     global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
-
-    global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
-    global SECONDS_IN_DAY: u64 = 86400;
 
     #[storage]
     struct Storage<Context> {
@@ -172,11 +168,7 @@ pub contract ClaimFPC {
     }
 
     /// A follow-up sponsored batch. Identity is the SubscriptionNote itself (only the owner's PXE
-    /// can produce it), and the note chain is also the rate limiter: each batch pops the note and
-    /// re-inserts it with one fewer use; an exhausted note refills to the daily cap once the
-    /// configured refill period of chain time has passed since its last refill. The check cannot be gamed with
-    /// a stale anchor: the popped note only exists in anchors at or after its insertion, so
-    /// anchor_ts - refilled_at is genuine chain-time elapsed.
+    /// can produce it), and the note chain is also the rate limiter via `consume_subscription`.
     #[external("private")]
     #[allow_phase_change]
     fn sponsor(
@@ -187,22 +179,12 @@ pub contract ClaimFPC {
         let (config, batch_max_fee) = self.internal._entrypoint_preamble(calls, class_witnesses);
 
         let anchor_ts = self.context.get_anchor_block_header().timestamp();
-
-        let options = NoteGetterOptions::new().set_limit(1);
-        let subscriptions = self.storage.subscriptions.at(user).pop_notes(options);
-        assert(subscriptions.len() > 0, "No active subscription for this user");
-        let subscription = subscriptions.get(0);
-        let refreshed = if subscription.uses > 0 {
-            SubscriptionNote { uses: subscription.uses - 1, refilled_at: subscription.refilled_at }
-        } else {
-            assert(
-                anchor_ts >= subscription.refilled_at + config.refill_period,
-                "daily allowance exhausted",
-            );
-            SubscriptionNote { uses: config.max_daily_tx - 1, refilled_at: anchor_ts }
-        };
-        self.storage.subscriptions.at(user).insert(refreshed).deliver(
-            MessageDelivery::onchain_unconstrained(),
+        consume_subscription(
+            self.storage,
+            user,
+            config.max_daily_tx,
+            config.refill_period,
+            anchor_ts,
         );
 
         // Proven-but-unmined batches stay valid only briefly (mempool hygiene; the note chain
@@ -216,16 +198,12 @@ pub contract ClaimFPC {
         self.internal._dispatch_calls(calls);
     }
 
-    /// Proof-gated SIPA self-broadcast: eligibility is a user-side resolution proof
-    /// (sipa_user_resolution circuit, VK pinned in config) instead of a SubscriptionNote or any
-    /// signature. The proof shows `message_secret` is a genuine stealth derivation for `user`
-    /// against the config-pinned resolver key; the recipient hash is recomputed from the
-    /// arguments, so the sponsored broadcast is exactly the proven resolution. Replay is blocked
-    /// per-resolution (recipient-hash nullifier) and volume per-(user, day) by `broadcast_index`.
-    /// The FPC cannot read the L1 registry, so eligibility is "anyone who can prove a
-    /// derivation" -- the daily cap is the only drain bound. `deposit_pool` / `deposit_fee_store`
-    /// are resolver metadata the proof does not cover; junk values only hurt the user's own
-    /// deposit.
+    /// Proof-gated SIPA self-broadcast: a user-side resolution proof (sipa_user_resolution, VK
+    /// pinned in config) binds the sponsored note content, and one SubscriptionNote use pays for
+    /// the fee (same rate limiter as `sponsor` — no user signature; the owner's PXE supplies the
+    /// note via `additionalScopes`). Replay is blocked per-resolution (recipient-hash nullifier).
+    /// `deposit_pool` / `deposit_fee_store` are resolver metadata the proof does not cover; junk
+    /// values only hurt the user's own deposit.
     #[external("private")]
     #[allow_phase_change]
     fn broadcast_sipa_with_proof(
@@ -236,7 +214,6 @@ pub contract ClaimFPC {
         deposit_fee_store: EthAddress,
         user_pub_key: [Field; 4], // xlo, xhi, ylo, yhi -- the circuit's K1Point serialization
         day: u32,
-        broadcast_index: u32,
         proof: [Field; PROOF_SIZE],
         vkey: [Field; VKEY_SIZE],
     ) {
@@ -272,19 +249,18 @@ pub contract ClaimFPC {
 
         assert_fresh_epoch_day(self.context, day);
 
-        // One broadcast per resolution (a resolution is single-use)...
+        consume_subscription(
+            self.storage,
+            user,
+            config.max_daily_tx,
+            config.refill_period,
+            self.context.get_anchor_block_header().timestamp(),
+        );
+
+        // One broadcast per resolution (a resolution is single-use).
         self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
             [recipient_hash],
             DOM_SEP__SIPA_RESOLUTION,
-        ));
-        // ...and a per-(user, day) volume cap.
-        assert(
-            broadcast_index < config.max_daily_broadcasts,
-            "broadcast_index exceeds daily limit",
-        );
-        self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
-            [day as Field, broadcast_index as Field, user.to_field()],
-            DOM_SEP__SIPA_DAILY_BROADCAST,
         ));
 
         self.internal._assert_fee_within_max(config.sipa_broadcast_max_fee);
@@ -296,26 +272,25 @@ pub contract ClaimFPC {
             .call(self.context);
     }
 
-    /// Epoch-day freshness (fpc_lib's date logic on plain `timestamp / 86400` days): the anchor
-    /// day, or the adjacent day within an hour of midnight. Caps tx expiration to the earlier of
-    /// anchor + TTL and end of the anchor day.
+    /// Pop the user's SubscriptionNote, spend one use (or refill), and re-insert. Shared by
+    /// `sponsor` and `broadcast_sipa_with_proof`. A stale-anchor game is impossible: the popped
+    /// note only exists in anchors at or after its insertion, so elapsed chain time is genuine.
     #[contract_library_method]
-    fn assert_fresh_epoch_day(context: &mut PrivateContext, day: u32) {
-        let anchor_ts = context.get_anchor_block_header().timestamp();
-        let anchor_day = (anchor_ts / SECONDS_IN_DAY) as u32;
-        let time_in_day = anchor_ts - (anchor_day as u64) * SECONDS_IN_DAY;
-
-        let is_anchor_day = day == anchor_day;
-        // Last hour: accept next day (client clock crossed midnight, anchor hasn't yet).
-        let is_next_day = (day == anchor_day + 1)
-            & (time_in_day >= SECONDS_IN_DAY - MAX_AUTHORIZATION_TTL_SECONDS);
-        // First hour: accept previous day (anchor crossed midnight, client derived moments before).
-        let is_prev_day = (day + 1 == anchor_day) & (time_in_day < MAX_AUTHORIZATION_TTL_SECONDS);
-        assert(is_anchor_day | is_next_day | is_prev_day, "invalid broadcast day");
-
-        let end_of_anchor_day = ((anchor_day as u64) + 1) * SECONDS_IN_DAY - 1;
-        let ttl_expiration = anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS;
-        context.set_expiration_timestamp(std::cmp::min(ttl_expiration, end_of_anchor_day));
+    fn consume_subscription(
+        storage: Storage<&mut PrivateContext>,
+        user: AztecAddress,
+        max_daily_tx: u32,
+        refill_period: u64,
+        anchor_ts: u64,
+    ) {
+        let options = NoteGetterOptions::new().set_limit(1);
+        let subscriptions = storage.subscriptions.at(user).pop_notes(options);
+        assert(subscriptions.len() > 0, "No active subscription for this user");
+        let refreshed =
+            refresh_subscription_note(subscriptions.get(0), anchor_ts, max_daily_tx, refill_period);
+        storage.subscriptions.at(user).insert(refreshed).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
     }
 
     /// Shared entrypoint gate: top-of-stack, every non-empty call whitelisted. Returns the config

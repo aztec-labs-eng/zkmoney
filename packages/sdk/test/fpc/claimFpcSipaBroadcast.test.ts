@@ -1,25 +1,32 @@
 /**
  * ClaimFPC proof-gated SIPA self-broadcast e2e, against a live sandbox + Anvil:
  *
- *  1. The user self-resolves a SIPA (SipaSelfResolver: own stealth key × resolver pubkey ECDH)
+ *  1. Subscribe the user (NameClaim + setup-only batch) so a SubscriptionNote exists — broadcast
+ *     spends one use, same rate limiter as `sponsor`.
+ *  2. The user self-resolves a SIPA (SipaSelfResolver: own stealth key × resolver pubkey ECDH)
  *     and proves the derivation with the sipa_user_resolution circuit.
- *  2. `broadcast_sipa_with_proof` sponsors the SIPABroadcaster call with ZERO user signatures —
- *     no account contract call, no authwit, no SubscriptionNote. Eligibility is the proof.
- *  3. The minted SIPANote is self-tagged (sendMessagesAs = user) and discoverable.
- *  4. The L1 leg: predict the SIPA via the Registry, fund it with the portal's underlying token,
+ *  3. `broadcast_sipa_with_proof` sponsors the SIPABroadcaster call with ZERO user signatures —
+ *     no account call / authwit; eligibility is the proof + the SubscriptionNote (via scopes).
+ *  4. The minted SIPANote is self-tagged (sendMessagesAs = user) and discoverable.
+ *  5. The L1 leg: predict the SIPA via the Registry, fund it with the portal's underlying token,
  *     then act as the relayer (deploy clone + sweep → Pool.tippedDeposit → portal → inbox) and
  *     record the deposit with store_unclaimed_deposit — balance reflects the swept amount.
- *  5. Negative paths: tampered secret, replayed resolution, broadcast_index at the cap.
+ *  6. Negative paths: tampered secret, replayed resolution.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { loadContractArtifact, FunctionSelector } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { parseUnits } from "viem"
-import type { Address, Hex } from "viem"
+import { readFileSync } from "fs"
+import { resolve } from "path"
+import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import { foundry } from "viem/chains"
 import {
   MockV3AggregatorAbi,
@@ -43,7 +50,15 @@ import {
   readSweepEvents,
   type SipaK1Point,
 } from "../../src/index.js"
-import { buildSipaBroadcastPayload } from "../../src/feePaymentMethod/index.js"
+import {
+  KIND_BY_CLASS,
+  buildClaimSubscribePayload,
+  buildSipaBroadcastPayload,
+  computeIntentsOnlySignatureHash,
+  padIntentHashes,
+} from "../../src/feePaymentMethod/index.js"
+import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { L1_RPC_URL } from "@obsidion/core/constants"
@@ -55,6 +70,7 @@ import {
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import {
   type ClaimFPCFixture,
+  makeNameClaimWitness,
   makeTestClaimFpcConfig,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
@@ -64,15 +80,17 @@ import {
 } from "../utils/sipaResolutionProof.js"
 
 const MAX_FEE = 10n ** 21n
-const MAX_DAILY_BROADCASTS = 5
 const NONCE = 4242
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n
+const BOOTSTRAP_PK = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba" as Hex
+const NAME_HASH = toBytes(keccak256(toBytes("sipa-broadcast")))
 
 describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
   let sandbox: AssertedTokenSandbox
   let admin: BaseAccount
-  let user: BaseAccount
+  let user: ObsidionAccount
+  let userAuthProvider: EcdsaK256AlphaAuthProvider
   let broadcaster: SIPABroadcasterContract
   let fpc: ClaimFPCFixture
   let resolver: SipaSelfResolver
@@ -86,7 +104,6 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
   function broadcastPayload(overrides?: {
     messageSecret?: Fr
     day?: number
-    broadcastIndex?: number
   }) {
     return buildSipaBroadcastPayload({
       fpcAddress: fpc.fpcAddress,
@@ -98,7 +115,6 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       depositFeeStore: EthAddress.fromString(feeStore),
       userPubKey: resolver.userPubKeyLimbs(),
       day: overrides?.day ?? resolution.day,
-      broadcastIndex: overrides?.broadcastIndex ?? 0,
       proof: proofBundle.proof,
       vkey: proofBundle.vkey,
     })
@@ -115,8 +131,34 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
   beforeAll(async () => {
     sandbox = await setupAssertedTokenSandbox()
     admin = sandbox.accounts[0]!
-    user = sandbox.accounts[1]!
     const { wallet, node, sponsoredFeePaymentMethod } = sandbox
+
+    const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
+    user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
+
+    const accountArtifact = loadContractArtifact(
+      JSON.parse(
+        readFileSync(
+          resolve(
+            __dirname,
+            "../../../contracts/src/artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json",
+          ),
+          "utf-8",
+        ),
+      ) as NoirCompiledContract,
+    )
+    const accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
+    const userInstance = await user.getContractInstance()
+    const accountWitness = {
+      classId: userInstance.originalContractClassId,
+      saltedInitializationHash: await computeSaltedInitializationHash(userInstance),
+      publicKeys: userInstance.publicKeys.toNoirStruct() as never,
+    }
+    const setupSelector = await FunctionSelector.fromNameAndParameters(
+      accountArtifact.functions.find((f) => f.name === "entrypoint_setup_intents_only")!.name,
+      accountArtifact.functions.find((f) => f.name === "entrypoint_setup_intents_only")!.parameters,
+    )
 
     // L2: fresh SIPABroadcaster.
     const broadcasterArtifact = getSipaBroadcasterArtifact()
@@ -175,26 +217,66 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       userL2Address: user.getAddress(),
     })
 
-    // FPC pinned to the broadcaster, resolver key, and circuit VK. Empty call whitelist —
-    // the proof-gated entrypoint never consults it.
+    // FPC: SIPA pins + setup whitelist so we can mint a SubscriptionNote before broadcasting.
     const limbs = k1PointLimbs(resolverPub)
-    const config = makeTestClaimFpcConfig([], {
-      sipa: {
-        sipa_broadcaster: broadcaster.address,
-        sipa_resolver_pub_key_x_lo: limbs.xLo,
-        sipa_resolver_pub_key_x_hi: limbs.xHi,
-        sipa_resolver_pub_key_y_lo: limbs.yLo,
-        sipa_resolver_pub_key_y_hi: limbs.yHi,
-        sipa_vkey_hash: proofBundle.vkeyHash,
-        max_daily_broadcasts: MAX_DAILY_BROADCASTS,
-        sipa_broadcast_max_fee: MAX_FEE,
+    const config = makeTestClaimFpcConfig(
+      [
+        {
+          kind: KIND_BY_CLASS,
+          target: accountWitness.classId,
+          selector: setupSelector.toField(),
+          max_fee: MAX_FEE,
+        },
+      ],
+      {
+        maxDailyTx: 10,
+        sipa: {
+          sipa_broadcaster: broadcaster.address,
+          sipa_resolver_pub_key_x_lo: limbs.xLo,
+          sipa_resolver_pub_key_x_hi: limbs.xHi,
+          sipa_resolver_pub_key_y_lo: limbs.yLo,
+          sipa_resolver_pub_key_y_hi: limbs.yHi,
+          sipa_vkey_hash: proofBundle.vkeyHash,
+          sipa_broadcast_max_fee: MAX_FEE,
+        },
       },
-    })
+    )
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
+
+    // Subscribe (setup-only): mints the SubscriptionNote broadcast will consume.
+    const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
+    const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
+    const setupCall = (
+      await accountContract.methods
+        .entrypoint_setup_intents_only(
+          padIntentHashes([]),
+          Array.from(pubKeyX),
+          Array.from(pubKeyY),
+        )
+        .request()
+    ).calls[0]!
+    await wallet.sendTx(
+      await buildClaimSubscribePayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        user: user.getAddress(),
+        innerCalls: [setupCall],
+        classWitnesses: [accountWitness],
+        combinedAuthWitness: await userAuthProvider.createAuthWit(
+          await computeIntentsOnlySignatureHash([]),
+        ),
+        claim: witness,
+      }),
+      {
+        from: NO_FROM,
+        sendMessagesAs: user.getAddress(),
+        additionalScopes: [fpc.fpcAddress, user.getAddress()],
+      },
+    )
   }, TIMEOUT)
 
   it(
-    "broadcasts a self-resolved SIPA with zero user signatures; the note is self-discoverable",
+    "broadcasts a self-resolved SIPA with zero user signatures (subscription note via scopes); the note is self-discoverable",
     async () => {
       await sendBroadcast(await broadcastPayload())
 
@@ -212,7 +294,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     async () => {
       // Simulation-only (skipProofGeneration): consumes no nullifiers, safe alongside the
       // real broadcast in this suite.
-      const payload = await broadcastPayload({ broadcastIndex: 2 })
+      const payload = await broadcastPayload()
       const profile = await sandbox.wallet.profileTx(payload, {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
@@ -247,7 +329,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     async () => {
       // The dup nullifier surfaces at submission ("Existing nullifier") or at block build
       // (dropped: txEffect stays undefined) depending on mempool timing. Either way: one note.
-      const payload = await broadcastPayload({ broadcastIndex: 1 })
+      const payload = await broadcastPayload()
       try {
         const result = (await sendBroadcast(payload)) as { txEffect?: unknown }
         expect(result?.txEffect).toBeUndefined()
@@ -262,15 +344,6 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       expect(
         secrets.filter((s) => s.toString() === resolution.messageSecret.toString()),
       ).toHaveLength(1)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "rejects a broadcast_index at the daily cap",
-    async () => {
-      const payload = await broadcastPayload({ broadcastIndex: MAX_DAILY_BROADCASTS })
-      await expect(sendBroadcast(payload)).rejects.toThrow(/broadcast_index exceeds daily limit/i)
     },
     TIMEOUT,
   )

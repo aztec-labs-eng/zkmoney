@@ -181,7 +181,6 @@ export type ClaimFpcSipaConfig = Pick<
   | "sipa_resolver_pub_key_y_lo"
   | "sipa_resolver_pub_key_y_hi"
   | "sipa_vkey_hash"
-  | "max_daily_broadcasts"
   | "sipa_broadcast_max_fee"
 >
 
@@ -211,7 +210,6 @@ export function makeTestClaimFpcConfig(
     sipa_resolver_pub_key_y_lo: Fr.ZERO,
     sipa_resolver_pub_key_y_hi: Fr.ZERO,
     sipa_vkey_hash: Fr.ZERO,
-    max_daily_broadcasts: 0,
     sipa_broadcast_max_fee: 0n,
     ...opts?.sipa,
     refill_period: opts?.refillPeriodSeconds ?? 86400n,

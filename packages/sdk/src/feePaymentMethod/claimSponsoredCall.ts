@@ -53,7 +53,6 @@ export interface ClaimFpcConfig {
   sipa_resolver_pub_key_y_lo: Fr
   sipa_resolver_pub_key_y_hi: Fr
   sipa_vkey_hash: Fr
-  max_daily_broadcasts: number
   sipa_broadcast_max_fee: bigint
   /** Refill window in seconds (86400 in production). */
   refill_period: bigint
@@ -231,16 +230,16 @@ export interface SipaBroadcastPayloadOpts {
   /** xlo, xhi, ylo, yhi — the circuit's K1Point serialization. */
   userPubKey: [Fr, Fr, Fr, Fr]
   day: number
-  broadcastIndex: number
   proof: Fr[]
   vkey: Fr[]
 }
 
 /**
- * Build the `broadcast_sipa_with_proof` ExecutionPayload: a proof-gated SIPA broadcast with no
- * inner calls, no authwits, no user account involvement. Send with `{ from: NO_FROM }` and
- * `sendMessagesAs: user` so the minted SIPANote is self-tagged (discoverable without registering
- * the resolver as a sender).
+ * Build the `broadcast_sipa_with_proof` ExecutionPayload: proof-gated SIPA broadcast that also
+ * consumes one SubscriptionNote use (same rate limiter as `sponsor`). No inner calls, no authwits,
+ * no user account signature — send with `{ from: NO_FROM, additionalScopes: [fpc, user, …],
+ * sendMessagesAs: user }` so the PXE can supply the subscription note and self-tag the minted
+ * SIPANote.
  */
 export async function buildSipaBroadcastPayload(
   opts: SipaBroadcastPayloadOpts,
@@ -256,7 +255,6 @@ export async function buildSipaBroadcastPayload(
     opts.depositFeeStore,
     opts.userPubKey,
     opts.day,
-    opts.broadcastIndex,
     opts.proof,
     opts.vkey,
   ])
