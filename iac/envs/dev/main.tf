@@ -48,13 +48,6 @@ locals {
       # EMAIL_REGISTRY_URL is read from /compose/ by the deploy workflow (same
       # value used at runtime — no point duplicating).
     }
-    fees = {
-      # Empty for now. Alpha's FPC refactor (commit 0eb2285e2) folded App Attest
-      # + Quote + ObsidionFPC into the sponsor-zk on-chain flow, so the fees
-      # service no longer needs OBSIDION_FPC_OPERATOR_KEY or APP_ATTEST_SIGNING_KEY.
-      # Kept as a service bundle so the secrets loader still has a path to walk
-      # when a runtime value gets added back.
-    }
     email-registry-jwk = {
       # ADMIN_SECRET_KEY comes from /common/. Service-specific values would
       # land here if any get added later.
@@ -66,7 +59,6 @@ locals {
   cf_routes = {
     email   = { origin_id = "email-registry", port = 5010 }
     paylink = { origin_id = "paylink-storage", port = 5020 }
-    fees    = { origin_id = "fees", port = 5040 }
   }
 }
 
@@ -96,7 +88,6 @@ locals {
     "email-registry",
     "email-registry-jwk-cron",
     "paylink-storage",
-    "fees",
   ]
 }
 

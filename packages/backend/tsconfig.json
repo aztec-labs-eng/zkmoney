@@ -6,7 +6,7 @@
     "noImplicitOverride": true,
     "allowArbitraryExtensions": true,
     // Top-level backend tsconfig is for editor IntelliSense only. Each
-    // sub-service (address-registry/, fees/, email-registry/, …) has its
+    // sub-service (address-registry/, email-registry/, …) has its
     // own tsconfig that governs its build. Keeping noEmit here stops bare
     // `tsc` invocations in this dir from writing .js/.d.ts adjacent to
     // sources (which has polluted the tree repeatedly).

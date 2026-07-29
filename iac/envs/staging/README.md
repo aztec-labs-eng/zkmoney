@@ -55,13 +55,13 @@ After apply:
 ## First-time apply: chicken-and-egg with ECR
 
 The ECR repo is created with `image_tag_mutability = "IMMUTABLE"` and the service modules consume
-per-service image tags (`fees_image_tag`, `email_registry_image_tag`,
+per-service image tags (`email_registry_image_tag`,
 `account_service_image_tag`). `terraform.tfvars.example` defaults each of those to `"latest"`. There
 is no per-service image build/push workflow yet (only `deploy-contracts-{dev,staging}.yml` exist
 under `.github/workflows/`).
 
 A naive single `terraform apply` therefore creates ECS services that try to pull
-`obsidion-staging:fees-latest` etc. from a repo that has no images yet — pulls fail, services never
+`obsidion-staging:email-registry-latest` etc. from a repo that has no images yet — pulls fail, services never
 reach steady state.
 
 Bring-up sequence on first apply:
