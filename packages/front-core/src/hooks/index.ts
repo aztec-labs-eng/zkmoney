@@ -1,4 +1,5 @@
 export * from "./useAccount"
+export * from "./useConfig"
 export * from "./useTokenAction"
 export * from "./useAsset"
 export * from "./usePaylink"

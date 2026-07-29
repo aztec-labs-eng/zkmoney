@@ -9,6 +9,8 @@ import { StatusBar } from "expo-status-bar"
 import { NativeBootLoadingView } from "../modules/native-ui"
 
 import {
+  ConfigProvider,
+  ConfigService,
   ObsidionCoreProvider,
   ObsidionAppProvider,
   useAccountContext,
@@ -55,6 +57,7 @@ import {
   BridgeNotificationProducer,
   NotificationProducerRegistry,
   MobileContractServiceStorage,
+  SqliteStorageAdapter,
   TransferReceiveNotificationProducer,
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
@@ -105,6 +108,9 @@ import { logger } from "@/utils/logger"
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
+// App settings live in their own sqlite file; hydrated in PXEInitializer
+// before the gated tree renders, so no screen sees a defaults flash.
+const configService = new ConfigService(new SqliteStorageAdapter())
 
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
@@ -174,6 +180,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         try {
           logger.log("[_layout.tsx] Initializing PXE...")
           setPxeStage("Initializing wallet…")
+          await configService.init()
           // The canonical generation's {simulator, prover}, not a hardcoded
           // version. Same classes/order as before for v5.
           const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
@@ -387,7 +394,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             // useAssetContext / useAccountContext / useAztecContext for the
             // TokenService, obsidionAccount, and rollupAddress the driver's
             // currentAccount resolver needs.
-
           } catch (err) {
             logger.warn("[_layout.tsx] bridge resume failed:", err)
           }
@@ -781,7 +787,9 @@ function WithdrawalTrackingBoot() {
           // clients are runtime-identical; the cast bridges the two Chain/Client
           // type copies (same seam as the l1Chain cast below). Cast to the reader's
           // own expected param type so a real ctor-signature change still surfaces.
-          publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
+          publicClient as unknown as ConstructorParameters<
+            typeof L1WithdrawalFinalizationReader
+          >[0],
           { portal: wiring.portal, pool: wiring.pool },
         )
         const tracker = WithdrawalTrackingService.get({
@@ -838,45 +846,47 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <ObsidionCoreProvider
-        networkConfig={{
-          activeNetwork: NETWORK,
-          nodeUrl: NODE_URL || undefined,
-          l1RpcUrl: L1_RPC_URL || undefined,
-          enableMainnet: ENABLE_MAINNET,
-        }}
-        storageAdapter={asyncStorageAdapter}
-        contractServiceStorage={contractServiceStorage}
-        contractServiceOptions={contractServiceOptions}
-        isTestAccount={IS_TEST_ACCOUNT}
-      >
-        <PXEInitializer>
-          <UserProfileProvider>
-            <BottomSheetProvider>
-              <PaylinkClaimProvider>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="profile" />
-                  <Stack.Screen name="settings" />
-                  <Stack.Screen name="onboarding" />
-                </Stack>
-                {/* Global paylink-claim sheet + deeplink listener. Lives over
+      <ConfigProvider service={configService}>
+        <ObsidionCoreProvider
+          networkConfig={{
+            activeNetwork: NETWORK,
+            nodeUrl: NODE_URL || undefined,
+            l1RpcUrl: L1_RPC_URL || undefined,
+            enableMainnet: ENABLE_MAINNET,
+          }}
+          storageAdapter={asyncStorageAdapter}
+          contractServiceStorage={contractServiceStorage}
+          contractServiceOptions={contractServiceOptions}
+          isTestAccount={IS_TEST_ACCOUNT}
+        >
+          <PXEInitializer>
+            <UserProfileProvider>
+              <BottomSheetProvider>
+                <PaylinkClaimProvider>
+                  <Stack screenOptions={{ headerShown: false }}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen name="profile" />
+                    <Stack.Screen name="settings" />
+                    <Stack.Screen name="onboarding" />
+                  </Stack>
+                  {/* Global paylink-claim sheet + deeplink listener. Lives over
                     every tab (inside BottomSheetProvider for tab-bar hiding and
                     ObsidionAppProvider for the claim hooks) so a deeplinked
                     link surfaces the Accept/Decline sheet over Home, not just
                     inside the Send tab. */}
-                <PaylinkClaimMount />
-                {/* Inbound payment-request deeplinks route to the Send tab's
+                  <PaylinkClaimMount />
+                  {/* Inbound payment-request deeplinks route to the Send tab's
                     fulfill flow (see PaymentRequestClaimMount). */}
-                <PaymentRequestClaimMount />
-                {/* Global error/info modal: see src/errors/errorModal.ts. */}
-                <ErrorModalHost />
-              </PaylinkClaimProvider>
-            </BottomSheetProvider>
-          </UserProfileProvider>
-          <StatusBar style="light" />
-        </PXEInitializer>
-      </ObsidionCoreProvider>
+                  <PaymentRequestClaimMount />
+                  {/* Global error/info modal: see src/errors/errorModal.ts. */}
+                  <ErrorModalHost />
+                </PaylinkClaimProvider>
+              </BottomSheetProvider>
+            </UserProfileProvider>
+            <StatusBar style="light" />
+          </PXEInitializer>
+        </ObsidionCoreProvider>
+      </ConfigProvider>
     </SafeAreaProvider>
   )
 }

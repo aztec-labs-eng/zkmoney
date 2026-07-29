@@ -688,7 +688,10 @@ A new piece of code lands in the deepest layer that fits:
 - Browser-only (WebAuthn ceremonies, localStorage/OPFS, vite/DOM glue) → **web-wallet**; its `src/platform/` mirrors mobile's adapter pattern (storage adapter, auth service, contract-service storage) over the same front-core seams, and nothing imports from it.
 
 `@obsidion/core` is the lever that lets backend services typecheck without first building Noir
-artifacts. It has zero workspace deps and pulls `@aztec/*` through `peerDependencies` only.
+artifacts. It has zero workspace deps and pulls `@aztec/*` through `peerDependencies` only. It also
+carries the config-service schema (`LocalConfig`, `LOCAL_CONFIG_DEFAULTS`,
+`CONFIG_STORAGE_KEY_PREFIX`, §3.3): the schema sits in core so future remote-config values
+(endpoints, contract addresses) stay readable from sdk-layer code that cannot import front-core.
 
 ### 3.2 SDK — direct contract callers
 
@@ -842,6 +845,19 @@ decode as 6.
   withdrawal finalization, §2.4.2.)
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC.
   That is node RPC, not contract interaction, so it stays here.
+- **ConfigService** (`core/config/`): observable persisted app settings shared by mobile and web,
+  first setting `devMode` (no behavioral effect yet). One JSON-encoded entry per setting under
+  `obsidion_config:<key>`; a missing, malformed, or type-mismatched entry resolves to
+  `LOCAL_CONFIG_DEFAULTS` for that key only. Immutable snapshot + `subscribe` contract shaped for
+  `useSyncExternalStore`; `IStorageAdapter` is constructor-injected (sqlite on mobile, localStorage
+  on web), deliberately not the `.get()` first-call-injection singleton the other storages use (see
+  docs/proposals/config-service.md). The adapter interface gains an optional
+  `watch(prefix, onChange)` capability so another context's writes invalidate the snapshot live
+  (web: the browser `storage` event, so a toggle in one tab updates the others). `reset()`
+  enumerates known keys and never calls `adapter.clear()`. React binding lives beside the other
+  front-core hooks: `ConfigProvider`/`useConfigService` plus `useConfig`/`useConfigValue`/
+  `useDevMode`. The composition root constructs the one instance and awaits `init()` before first
+  render.
 - **Services:** `BridgeActivityFeed`, `TxLifecycleService`, `WithdrawalTrackingService`,
   `RegistryTagResolver`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`. (The legacy
   `DepositTrackingService` poller died with its backend; `WithdrawalTrackingService` is back but
@@ -965,6 +981,13 @@ mobile-compatible deps without source modification.
 
 **Metro resolution** aliases `@obsidion/core/types` and `@obsidion/core/constants` to source files
 so Metro does not fall through to compiled `dist/` paths.
+
+**App settings** persist through `SqliteStorageAdapter` (`wallet-mobile/src/platform/adapters/`), a
+generic op-sqlite KV adapter (one row per key) with its own `obsidion_config.sqlite` DB file, kept
+separate from the PXE store so PXE wipes and re-syncs never clear settings. `_layout.tsx`
+constructs the `ConfigService` (§3.3) at module scope, awaits `init()` inside `PXEInitializer`
+before the gated tree renders, and mounts `ConfigProvider` above `ObsidionCoreProvider`. The
+Profile tab's Dev Mode toggle binds to `useDevMode()` through the `NativeProfileTab` bridge.
 
 **Generation coexistence (v4 frozen alongside canonical v5).** To carry both rollup generations in
 one binary across the migration cutover, the frozen v4 JS stack ships as a committed snapshot under

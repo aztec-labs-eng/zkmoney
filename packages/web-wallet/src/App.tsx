@@ -1,7 +1,9 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   AccountProvider,
   AssetProvider,
+  ConfigProvider,
+  ConfigService,
   ObsidionCoreProvider,
   createOxideTeeSignerSource,
   useContractServiceContext,
@@ -34,9 +36,11 @@ import { HomeScreen } from "./ui/screens/HomeScreen"
  */
 function createAppServices() {
   const config = getConfig()
+  const storageAdapter = new WebStorageAdapter()
   return {
     config,
-    storageAdapter: new WebStorageAdapter(),
+    storageAdapter,
+    configService: new ConfigService(storageAdapter),
     contractServiceStorage: new BrowserContractServiceStorage(config.network),
     // TEE co-signer for asserted-token operations. Portal comes from the oxide
     // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
@@ -115,50 +119,59 @@ function WalletGate() {
 
 export function App() {
   const [services] = useState(createAppServices)
+  // Config hydrates before the rest of the tree (and so before PXE boot):
+  // the future remote layer feeds endpoints into that very boot path.
+  const [configReady, setConfigReady] = useState(false)
+  useEffect(() => {
+    void services.configService.init().then(() => setConfigReady(true))
+  }, [services])
+  if (!configReady) return null
   return (
-    <ObsidionCoreProvider
-      networkConfig={{ activeNetwork: services.config.network, nodeUrl: services.config.nodeUrl }}
-      storageAdapter={services.storageAdapter}
-      contractServiceStorage={services.contractServiceStorage}
-      contractServiceOptions={{
-        useHardcodedArtifact: true,
-        useLocalArtifactForToken: true,
-        addressRegistryURL: services.config.addressRegistryUrl,
-        oxideEnvProfile: services.config.oxideProfile,
-      }}
-    >
-      <PxeBootProvider>
-        <BrowserRouter>
-          <Routes>
-            {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
+    <ConfigProvider service={services.configService}>
+      <ObsidionCoreProvider
+        networkConfig={{ activeNetwork: services.config.network, nodeUrl: services.config.nodeUrl }}
+        storageAdapter={services.storageAdapter}
+        contractServiceStorage={services.contractServiceStorage}
+        contractServiceOptions={{
+          useHardcodedArtifact: true,
+          useLocalArtifactForToken: true,
+          addressRegistryURL: services.config.addressRegistryUrl,
+          oxideEnvProfile: services.config.oxideProfile,
+        }}
+      >
+        <PxeBootProvider>
+          <BrowserRouter>
+            <Routes>
+              {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
                 popup that only relays the code to its opener, so booting a PXE there would be a
                 multi-second stall for a window about to close. */}
-            <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
-            <Route element={<AppShell />}>
-              {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
-              <Route element={<AccountGate />}>
-                {/* Onboarding needs only useAccount — kept out of the asset layer. */}
-                <Route path="claim/:handle?" element={<OnboardingScreen />} />
-                <Route path="enter" element={<EnterAppScreen />} />
-                {/* Wallet + paylink surfaces additionally mount the asset layer. */}
-                <Route element={<AssetGate assetOptions={services.assetOptions} />}>
-                  {/* Wallet surface additionally requires a claimed identity + unlocked MSK. */}
-                  <Route element={<WalletGate />}>
-                    <Route element={<TabLayout />}>
-                      <Route index element={<HomeScreen />} />
-                      <Route path="activity" element={<ActivityScreen />} />
+              <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
+              <Route element={<AppShell />}>
+                {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
+                <Route element={<AccountGate />}>
+                  {/* Onboarding needs only useAccount — kept out of the asset layer. */}
+                  <Route path="claim/:handle?" element={<OnboardingScreen />} />
+                  <Route path="enter" element={<EnterAppScreen />} />
+                  {/* Wallet + paylink surfaces additionally mount the asset layer. */}
+                  <Route element={<AssetGate assetOptions={services.assetOptions} />}>
+                    {/* Wallet surface additionally requires a claimed identity + unlocked MSK. */}
+                    <Route element={<WalletGate />}>
+                      <Route element={<TabLayout />}>
+                        <Route index element={<HomeScreen />} />
+                        <Route path="activity" element={<ActivityScreen />} />
+                      </Route>
+                      <Route path="links/new" element={<NewLinkScreen />} />
+                      <Route path="receive" element={<ReceiveScreen />} />
                     </Route>
-                    <Route path="links/new" element={<NewLinkScreen />} />
-                    <Route path="receive" element={<ReceiveScreen />} />
+                    {/* Link view is identity-free but needs the asset layer to claim. */}
+                    <Route path="link" element={<LinkViewScreen />} />
                   </Route>
-                  {/* Link view is identity-free but needs the asset layer to claim. */}
-                  <Route path="link" element={<LinkViewScreen />} />
                 </Route>
               </Route>
-            </Route>
-          </Routes>
-        </BrowserRouter>
-      </PxeBootProvider>
-    </ObsidionCoreProvider>
+            </Routes>
+          </BrowserRouter>
+        </PxeBootProvider>
+      </ObsidionCoreProvider>
+    </ConfigProvider>
   )
 }
