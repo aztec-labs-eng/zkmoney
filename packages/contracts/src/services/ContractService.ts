@@ -40,6 +40,21 @@ let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = n
 /**
  * Simplified service for managing contract artifacts and instances
  */
+/**
+ * Thrown when the account contract instance derived for registration doesn't
+ * match the account's stored address — i.e. the running build's account
+ * bytecode (class id) differs from the version the account was created with, so
+ * deriving from it would target a different, empty address and strand the user's
+ * funds (ULT-189). A typed error so the boot path can route to a recovery flow
+ * ("install the matching wallet version") instead of silently swallowing it.
+ */
+export class AccountArtifactDriftError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "AccountArtifactDriftError"
+  }
+}
+
 export class ContractService {
   private node: AztecNode
   private pxe: PXE
@@ -969,8 +984,10 @@ export class ContractService {
         )
 
         if (!compAddress.address.equals(address)) {
-          throw new Error(
-            `Registered account address ${compAddress.toString()} does not match expected address ${address.toString()}`,
+          throw new AccountArtifactDriftError(
+            `Registered account address ${compAddress.toString()} does not match expected address ${address.toString()} — ` +
+              `the account's stored address was derived from a different account-contract class id than this build bundles. ` +
+              `Deriving from the current artifact would strand the account's funds; install the matching wallet version.`,
           )
         }
 

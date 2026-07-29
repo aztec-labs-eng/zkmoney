@@ -12,13 +12,44 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { ContractService, ContractName } from "@obsidion/contracts"
+import {
+  ContractService,
+  ContractName,
+  AccountArtifactDriftError,
+  DEFAULT_CONTRACTS,
+  EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID,
+} from "@obsidion/contracts"
 import type {
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
+
+/**
+ * Fail loud if the bundled production account artifact's class id has drifted
+ * from the pinned value (ULT-189). Account addresses are derived from the class
+ * id, so a build whose account bytecode differs from the canonical pinned
+ * version derives a different address than accounts were created at — silently
+ * stranding funds. Only the production `obsidionAccountAlpha` is pinned; the
+ * test/simulated variants legitimately have their own class ids and are skipped.
+ * The CI drift sentinel enforces this at build time; this is the runtime net.
+ */
+export async function assertAccountArtifactPinned(
+  artifact: ContractArtifact,
+  contractName: ContractName,
+): Promise<void> {
+  if (contractName !== DEFAULT_CONTRACTS.obsidionAccountAlpha) return
+  const classId = (await getContractClassFromArtifact(artifact)).id.toString()
+  if (classId !== EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID) {
+    throw new AccountArtifactDriftError(
+      `Bundled obsidionAccountAlpha class id ${classId} does not match the pinned ` +
+        `${EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID}. This build's account bytecode differs from the ` +
+        `canonical version accounts were created with; deriving an address from it would strand funds. ` +
+        `Install the matching wallet version.`,
+    )
+  }
+}
 
 export interface AlphaContractManagerOptions {
   artifact: ContractArtifact
@@ -46,14 +77,15 @@ export class ObsidionAccountContractManager {
     register: boolean = false,
   ) {
     const manager = new ObsidionAccountContractManager(secretKey, options)
+    // Fail loud on account-bytecode drift before deriving an address from it.
+    await assertAccountArtifactPinned(manager.artifact, manager.contractName)
     await manager.getContractInstance()
 
     if (register) {
-      manager.contractRegistration = manager
-        .registerAccount()
-        .catch((error) => {
-          console.error("Error during account registration:", error)
-        })
+      // Do NOT swallow: a drift (stored address != derived) must surface as
+      // AccountArtifactDriftError via ensureContractRegistered so the boot path
+      // routes to recovery instead of presenting a silently-broken account.
+      manager.contractRegistration = manager.registerAccount()
     }
 
     return manager
@@ -67,6 +99,8 @@ export class ObsidionAccountContractManager {
   ) {
     const manager = new ObsidionAccountContractManager(secretKey, options)
     manager.completeAddress = completeAddress
+    // Fail loud on account-bytecode drift before deriving an address from it.
+    await assertAccountArtifactPinned(manager.artifact, manager.contractName)
 
     const contractClass = await getContractClassFromArtifact(manager.artifact)
 
@@ -84,11 +118,8 @@ export class ObsidionAccountContractManager {
     }
 
     if (register) {
-      manager.contractRegistration = manager
-        .registerAccount()
-        .catch((error) => {
-          console.error("Error during account registration:", error)
-        })
+      // Do NOT swallow (see create()): drift must surface via ensureContractRegistered.
+      manager.contractRegistration = manager.registerAccount()
     }
 
     return manager
