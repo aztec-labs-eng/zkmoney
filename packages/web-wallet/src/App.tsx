@@ -3,6 +3,7 @@ import {
   AccountProvider,
   AssetProvider,
   ContactStorage,
+  IssuedConnectStorage,
   ObsidionCoreProvider,
   createOxideTeeSignerSource,
   useContractServiceContext,
@@ -21,6 +22,7 @@ import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
+import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
@@ -42,6 +44,8 @@ function createAppServices() {
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
+  // Per-device ledger of minted handshake codes (my-code); screens reuse via get().
+  IssuedConnectStorage.get(storageAdapter)
   return {
     config,
     storageAdapter,
@@ -159,6 +163,7 @@ export function App() {
                     <Route path="links/new" element={<NewLinkScreen />} />
                     <Route path="receive" element={<ReceiveScreen />} />
                     <Route path="contacts" element={<ContactsScreen />} />
+                    <Route path="contacts/my-code" element={<MyCodeScreen />} />
                     <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
                   </Route>
                   {/* Link view is identity-free but needs the asset layer to claim. */}
