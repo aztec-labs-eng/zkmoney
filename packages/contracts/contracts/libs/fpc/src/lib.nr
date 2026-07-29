@@ -10,8 +10,8 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 // TODO: this needs to be a mutable that the admin can set.
 // Mirrored client-side by MAX_DAILY_SPONSOR_ZK_TX (appAttestConstants.ts); keep in sync.
 global MAX_DAILY_TX: u16 = 100;
-global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
-global SECONDS_IN_DAY: u64 = 86400;
+pub global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
+pub global SECONDS_IN_DAY: u64 = 86400;
 
 // Some fun public immutable helpers
 

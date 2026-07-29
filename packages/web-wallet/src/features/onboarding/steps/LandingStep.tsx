@@ -8,14 +8,13 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
+import { HANDLE_RE } from "../oxideOnboarding"
 import { OnboardingFrame } from "../OnboardingFrame"
-
-const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/
 
 /**
  * Claim landing (Figma 1971:4132): hero + how-it-works + "Sign up with X".
- * Until the backend X-session layer lands, the handle comes from the claim link
- * or is typed here — the X button stubs the session around it.
+ * The handle comes from the claim link or is typed here; the X button runs the
+ * real sign-in unless the account-service is in test mode (sandbox/e2e).
  */
 export function LandingStep({
   handle,

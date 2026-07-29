@@ -214,6 +214,13 @@ export function l1ChainIdForNetwork(network: Network): number {
   return id
 }
 
+/**
+ * Prefix of the bootstrap key's L2 binding message,
+ * keccak(L2_BINDING_MESSAGE_PREFIX || l2_address_be32). Must match ClaimFPC's
+ * in-circuit BINDING_PREFIX (claim_fpc/src/eligibility.nr).
+ */
+export const L2_BINDING_MESSAGE_PREFIX = "OBSIDION_L2_BINDING_V1"
+
 export const L1_RPC_URL = {
   LOCAL: "http://localhost:8545",
   SEPOLIA: "https://eth-sepolia.public.blastapi.io",

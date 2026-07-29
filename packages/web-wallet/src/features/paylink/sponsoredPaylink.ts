@@ -1,6 +1,6 @@
 /**
  * Web glue for the ClaimFPC-sponsored DIRECT paylink rail. The sponsored
- * create/claim/view orchestration now lives in the shared `PaylinkService`
+ * create/claim/view orchestration lives in the shared `PaylinkService`
  * (converged with mobile); this module only supplies the web-specific
  * inputs: the `PaylinkSponsorContext` (ClaimFPC address+artifact + per-chain-day
  * sponsor index), the localStorage-parked funding-deposit redemption, and the
@@ -8,10 +8,8 @@
  * front-core contexts and call these helpers.
  */
 import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import type { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { formatUnits } from "viem"
 import {
   PaylinkService,
   ContractService,
@@ -19,18 +17,16 @@ import {
   decodePaylinkInline,
   type ObsidionAccount,
   type ObsidionWallet,
-  type PaylinkParams,
   type PaylinkSponsorContext,
   type TeeSigner,
   type TokenService,
 } from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import claimFpcJson from "../../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json"
-import { resolveClaimFpcAddress } from "../../platform/contracts/claimFpc"
-import type { WebWalletConfig } from "../../config/env"
+import { DEFAULT_CONTRACTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { parseEscrowAmount } from "@obsidion/front-core"
+import { getConfig } from "../../config/env"
 import type { CreateStage, PaymentLink } from "./types"
 
-const DECIMALS = 18n
+/** How long a fresh link stays claimable. */
 const CLAIM_WINDOW_SECONDS = 30n * 86400n
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
 
@@ -40,7 +36,6 @@ export interface SponsoredPaylinkDeps {
   tokenService: TokenService
   contractService: ContractService
   teeSigner: TeeSigner
-  config: WebWalletConfig
 }
 
 interface PendingDeposit {
@@ -50,15 +45,8 @@ interface PendingDeposit {
   messageSecret: string
 }
 
-function toWei(display: string): bigint {
-  const [whole, frac = ""] = display.split(".")
-  return BigInt((whole || "0") + frac.padEnd(Number(DECIMALS), "0").slice(0, Number(DECIMALS)))
-}
-
-function toDisplay(wei: bigint): string {
-  const unit = 10n ** DECIMALS
-  const cents = (wei * 100n) / unit
-  return `${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`
+async function tokenDecimals(deps: SponsoredPaylinkDeps): Promise<number> {
+  return (await deps.tokenService.fetchTokenInformation()).decimals
 }
 
 function service(deps: SponsoredPaylinkDeps): PaylinkService {
@@ -75,15 +63,8 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
 /** ClaimFPC address + artifact + the per-chain-day sponsor index. */
 async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponsorContext> {
   return {
-    fpcAddress: await resolveClaimFpcAddress(deps.contractService),
-    fpcArtifact: loadContractArtifact(claimFpcJson as unknown as NoirCompiledContract),
-    // Per-chain-day sponsor index the FPC nullifies on (user, date, txIndex).
-    resolveTxIndex: (date) => {
-      const key = `webwallet.fpc.txindex.${date}`
-      const n = Number(localStorage.getItem(key) ?? "0")
-      localStorage.setItem(key, String(n + 1))
-      return n
-    },
+    fpcAddress: (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!,
+    fpcArtifact: await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   }
 }
 
@@ -130,7 +111,8 @@ export async function createSponsoredLink(
   const sponsor = await sponsorContext(deps)
   await redeemPendingDeposits(deps)
 
-  const wei = toWei(amountDisplay)
+  const decimals = await tokenDecimals(deps)
+  const { atomic: amount } = parseEscrowAmount(amountDisplay, decimals)
   const block = await deps.wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
   const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
@@ -139,19 +121,12 @@ export async function createSponsoredLink(
   // proving marker around it (the fine-grained sheet is the passkey prompt itself).
   onStage?.("proving")
   const params = await svc.createSponsoredPaylink(
-    { amount: wei, token: deps.tokenService.tokenAddress, until_claimable: until },
+    { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
     sponsor,
   )
   onStage?.("submitting")
   const fragment = encodePaylinkInline(params)
-  return {
-    id: params.initHash.toString().slice(2, 10),
-    url: `${location.origin}/link#${fragment}`,
-    fragment,
-    amount: toDisplay(wei),
-    status: "unclaimed",
-    createdAt: Date.now(),
-  }
+  return { ...linkShape(fragment, amount, decimals), createdAt: Date.now() }
 }
 
 /** Sponsored claim of a DIRECT paylink, paying out to the active account. */
@@ -168,34 +143,49 @@ export async function claimSponsoredLink(
   onStage?.("submitting")
 }
 
-/** Decode a link fragment into its display shape — no wallet needed (a
- *  not-yet-onboarded visitor can still see the amount). Status is unknown. */
-export function decodeLink(fragment: string): PaymentLink {
-  const params = decodePaylinkInline(fragment)
+function linkShape(fragment: string, amount: bigint, decimals: number): PaymentLink {
   return {
     id: fragment.slice(0, 8),
     url: `${location.origin}/link#${fragment}`,
     fragment,
-    amount: toDisplay(params.amount),
+    amount: formatUnits(amount, decimals),
     status: "unclaimed",
     createdAt: 0,
   }
 }
 
-/** Decode a link + read its on-chain status (claimed = escrow note nullified). */
+/**
+ * Decode a link fragment into its display shape — no wallet needed (a
+ * not-yet-onboarded visitor can still see the amount, formatted with the
+ * network token's decimals since no token service exists yet). Status is
+ * unknown until `viewLink` checks the chain.
+ */
+export function decodeLink(fragment: string): PaymentLink {
+  const params = decodePaylinkInline(fragment)
+  return linkShape(fragment, params.amount, tokenDecimalsForNetwork(getConfig().network))
+}
+
+/**
+ * Decode a link + read its on-chain status. `sync_note` throws BOTH when the
+ * escrow note is gone (claimed) and on transport failures — only the former
+ * may render as "claimed", so transport-looking errors are rethrown for the
+ * screen to surface.
+ */
 export async function viewLink(deps: SponsoredPaylinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
   const link = decodeLink(fragment)
   try {
-    await service(deps).sync_note(
+    const note = await service(deps).sync_note(
       params.paylinkType as never,
       params.secret,
       params.initHash,
       params.taggingPublicKey,
       deps.account,
     )
-    return link
-  } catch {
+    return { ...link, amount: formatUnits(note.amount, await tokenDecimals(deps)) }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (/fetch|network|timeout|ECONN|abort/i.test(msg)) throw e
     return { ...link, status: "claimed" }
   }
 }

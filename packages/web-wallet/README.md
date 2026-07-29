@@ -5,9 +5,9 @@ title: web-wallet — launch-campaign browser wallet
 # web-wallet — launch-campaign browser wallet
 
 The zk.money **web wallet** for the launch campaign: users claim their X handle as their
-username, see their private L2 balances, and generate payment links. The package currently holds
-the scaffold, browser platform seams, and the design docs; the build order is the
-[implementation roadmap](./docs/07-implementation-plan.md).
+username, see their private L2 balances, and generate payment links. The package holds the
+running app — onboarding (passkey → gasless L1 claim → ClaimFPC sponsored setup), the paylink
+and SIPA-deposit rails, the browser platform seams, the Playwright e2e, and the design docs.
 
 ## Run it locally
 
@@ -18,6 +18,7 @@ pnpm test:e2e:smoke  # headless assertion: PXE boots clean, gate + claim landing
 pnpm sandbox:down    # stop everything; --wipe also drops per-sandbox state for a cold restart
 ```
 
+All four run from `packages/web-wallet/` (`sandbox:down` also exists at the repo root).
 `sandbox:up` is idempotent — it completes a partially-up stack, detects a wiped chain under a
 surviving `sandbox.json`, and never restarts a healthy anvil/aztec. Details and the manual
 sequence it encodes: [test plan §1](./docs/08-test-plan.md#1-local-stack-sandbox). Logs land in
@@ -25,8 +26,9 @@ sequence it encodes: [test plan §1](./docs/08-test-plan.md#1-local-stack-sandbo
 
 ## Pointing it at another network
 
-Every network-dependent value resolves in `src/config/env.ts`, so switching targets is env-only.
-`VITE_NETWORK` picks the L1 chain id and the oxide profile; everything else overrides a default.
+Every network-dependent value resolves once in `src/config/env.ts` (`loadConfig`, consumed
+through the memoized `getConfig()`), so switching targets is env-only. `VITE_NETWORK` picks the
+L1 chain id and the oxide profile; everything else overrides a default.
 
 | Var | Default | Notes |
 | --- | --- | --- |
@@ -37,20 +39,21 @@ Every network-dependent value resolves in `src/config/env.ts`, so switching targ
 | `VITE_ADDRESS_REGISTRY_URL` | `<registry>/addresses/latest.json` | the pointer ContractService resolves |
 | `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | per-network profile | overrides the resolved oxide profile |
 | `VITE_ACCOUNT_SERVICE_URL` | `/svc/account` | vite proxy; 5060 is a browser-restricted port |
-| `VITE_ACCOUNT_SERVICE_TEST_MODE` | `true` | `false` switches onboarding to real X sign-in (below); `true` keeps the synthetic keyId a test-mode service accepts |
+| `VITE_ACCOUNT_SERVICE_TEST_MODE` | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet |
+| `VITE_ENCLAVE_URL` | `/svc/enclave` | empty dials the manifest's `enclaveUrl` directly |
+| `VITE_PROVER_ENABLED` | `true` | `false` only where the sequencer accepts unproven txs |
+| `VITE_SIPA_RESOLVER_ORIGIN` | `http://localhost:5070` (sandbox only) | the CCIP resolver origin rewritten to the `/svc/resolver` proxy |
 
 ### X sign-in
 
-With `VITE_ACCOUNT_SERVICE_TEST_MODE=false`, onboarding gates account-service on an X session instead
-of the App Attest a browser cannot produce. It needs an account-service that mints them — set
+Without test mode, onboarding gates account-service on an X session instead of the App Attest a
+browser cannot produce. It needs an account-service that mints them — set
 `ENABLED_SERVICES=…,xauth`, `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS=app-attest,x-session` and the
 `OXIDE_ACCOUNT_X_{CLIENT_ID,CLIENT_SECRET,REDIRECT_URI}` trio there. The redirect URI must be this
 app's `/auth/x/callback`, registered byte-identically on the X app, or the code exchange is refused.
 
 Sign-in happens once, in a popup, and the session is dropped when onboarding finishes — nothing is
 persisted, so the wallet never carries a live link to a social account. Allow popups on the origin.
-| `VITE_ENCLAVE_URL` | `/svc/enclave` | empty dials the manifest's `enclaveUrl` directly |
-| `VITE_PROVER_ENABLED` | `true` | `false` only where the sequencer accepts unproven txs |
 
 Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
 sponsored onboarding and the paylink rail both fail closed without it.
@@ -71,16 +74,17 @@ sponsored onboarding and the paylink rail both fail closed without it.
 
 | Doc | Kind | Contents |
 | --- | --- | --- |
-| [07-implementation-plan](./docs/07-implementation-plan.md) | **Roadmap** | Current state, ordered remaining work with acceptance criteria, genuine unknowns (U1–U9), repo structure. **Start here.** |
-| [01-x-signup](./docs/01-x-signup.md) | Plan | The decided X-signup flow: session-gated `NameClaim` on the existing account-service rail; what exists vs what to build. |
+| [07-implementation-plan](./docs/07-implementation-plan.md) | Roadmap (largely delivered) | Build order, acceptance criteria, unknowns (U1–U9), repo structure. |
+| [01-x-signup](./docs/01-x-signup.md) | Design | The X-signup flow: session-gated `NameClaim` on the existing account-service rail. |
 | [02-sipa-oxide](./docs/02-sipa-oxide.md) | Reference | SIPA deposits, ENS-CCIP resolution, TEE co-signing, prod-vs-sandbox, browser integration checklist. |
 | [03-passkeys-prf](./docs/03-passkeys-prf.md) | Reference + checklist | PRF→MSK derivation, browser replication checklist, cross-surface parity rules, risks. |
-| [04-account-authwit](./docs/04-account-authwit.md) | Design (Noir done) | Batch authwit model + `authorize_intents`; SDK side is roadmap P1. |
-| [05-fpc-sponsorship](./docs/05-fpc-sponsorship.md) | Reference | Existing fee systems (ObsidionFPC/App-Attest), aztec-kit TS reference for P1, why ClaimFPC has no shared state. |
+| [04-account-authwit](./docs/04-account-authwit.md) | Design | Batch authwit model + `authorize_intents` (Noir + SDK shipped). |
+| [05-fpc-sponsorship](./docs/05-fpc-sponsorship.md) | Reference | Existing fee systems (ObsidionFPC/App-Attest), why ClaimFPC has no shared state. |
 | [06-code-reuse](./docs/06-code-reuse.md) | Reference | Reuse inventory: what's browser-safe, what was ported, what gaps remain. |
 | [08-test-plan](./docs/08-test-plan.md) | Plan | Full flow locally on sandbox (Playwright + virtual authenticator), testnet profile flip, device parity matrix. |
-| [09-v5-migration](./docs/09-v5-migration.md) | Plan | Develop on v4.3.0, release on v5; drift inventory; v5-shaped-code rules; standing spike branch. |
+| [09-v5-migration](./docs/09-v5-migration.md) | Historical | The completed v4.3.0 → v5 migration plan and its drift inventory. |
 | [10-fpc-eligibility](./docs/10-fpc-eligibility.md) | **Design** | `ClaimFPC`: NameClaim + bootstrap-binding eligibility, typed whitelist, multi-call dispatch, flow coverage, migration recoverability. |
+| [11-sandbox-e2e](./docs/11-sandbox-e2e.md) | Reference | The sandbox e2e: dev-env bring-up, the CI gate, shared-code changes it depends on. |
 
 ## Decisions (settled)
 
@@ -90,16 +94,15 @@ sponsored onboarding and the paylink rail both fail closed without it.
    nested fee entrypoint was rejected — it can't constrain what it pays for). Eligibility =
    NameClaim + user bootstrap-key L2 binding; zero backend changes; migration-recoverable from
    the master secret + public L1.
-3. **Aztec version:** develop on v4.3.0 now; **release ships on v5** (flip = release gate; all
-   new code v5-shaped; no account upgrade path — the authwit/ClaimFPC class event lands with the
-   flip).
+3. **Aztec version:** v5.0.1 across the repo (the plan to develop on v4.3.0 and flip at release
+   completed — see [09](./docs/09-v5-migration.md)).
 4. **Web origin:** `wallet.zk.money` (related-origins/AASA asks filed; PRF device-parity testing
    deferred — software parity runs in CI).
-5. **Stack:** React + Vite 8 (minimal config, measured polyfills), Tailwind v4 + Figma token
-   pipeline, OPFS-sqlite storage (v5-native), memory-only MSK.
+5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed
+   from source, OPFS-sqlite storage, memory-only MSK.
 
 ## External dependencies (tracked in roadmap §3)
 
-oxide: exit-path authwit check (U5), Registry `NameClaimConsumed` event (U6), v5 roll timing.
-Ops: related-origins/AASA for `wallet.zk.money` (U9), X OAuth credentials, backend X-session
-layer (account-service team).
+oxide: exit-path authwit check (U5), Registry `NameClaimConsumed` event (U6).
+Ops: related-origins/AASA for `wallet.zk.money` (U9), X OAuth credentials + `OXIDE_ACCOUNT_X_*`
+secrets on the staging tier.

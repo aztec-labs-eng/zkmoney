@@ -22,18 +22,26 @@ export async function addVirtualAuthenticator(context: BrowserContext, page: Pag
 }
 
 /**
- * Drive the full onboarding flow (see onboarding.spec.ts for the per-stage
- * commentary) and land on the wallet home. Returns the account's L2 address
- * from the persisted identity.
+ * Drive the full onboarding flow and land on the wallet home. Each stage
+ * transition is itself an on-chain assertion: the passkey step is only reached
+ * after a live Registry claim-status read; the email step only after
+ * runOxideRegistration confirmed the name resolves to the derived account on
+ * L1; the wallet home only after the sponsored ClaimFPC setup tx mined
+ * (proven in-browser when the build has the prover on). Returns the account's
+ * L2 address from the persisted identity.
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)
   await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
+  // Test-mode X session adopts the handle; claim status is a real Registry read.
   await page.getByRole("button", { name: /Sign up with/ }).click()
   await expect(page.getByText(`Secure @${handle}`)).toBeVisible({ timeout: 30_000 })
+  // Real ceremony + gasless L1 claim (waits on PXE boot when it is still coming up).
   await page.getByRole("button", { name: "Create passkey" }).click()
   await expect(page.getByText("Stay in the loop")).toBeVisible({ timeout: 600_000 })
   await page.getByRole("button", { name: "Skip for now" }).click()
+  await expect(page.getByText("Setting up your account")).toBeVisible({ timeout: 15_000 })
+  // Sponsored setup: sync + (optional) in-browser WASM proving, then home.
   await expect(page.getByText("Total balance")).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,

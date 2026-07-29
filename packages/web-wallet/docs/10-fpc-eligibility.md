@@ -5,7 +5,7 @@ title: FPC subscription eligibility from the NameClaim
 # FPC subscription eligibility from the NameClaim
 
 > **Status (2026-07-20): IMPLEMENTED.** Contract at
-> `packages/contracts/contracts/fee_paying/claim_fpc/` (compiled on the v4.3.0 pin), SDK payload
+> `packages/contracts/contracts/fee_paying/claim_fpc/`, SDK payload
 > builders in `packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts`, sandbox e2e green at
 > `packages/sdk/test/fpc/claimFpc.test.ts` (synthetic domain-owner/bootstrap identity — the
 > fixture `test/utils/claimFpcFixture.ts` reproduces the L1 bytes: OZ clone-with-immutable-args
@@ -20,8 +20,8 @@ title: FPC subscription eligibility from the NameClaim
 > no-exec setup variant is whitelisted — the payload-executing `entrypoint_setup_with_intent`
 > never is, closing the smuggled-payload griefing vector — and the whitelist thereby selects
 > which account classes may onboard. Per-day/per-user limits mirror ObsidionFPC's
-> `sponsor_zk` (date-freshness via `fpc_lib`, per-(date, tx_index, user) nullifier,
-> `tx_index < max_daily_tx`). The spike's `sign_up`/`subscribe`/`sponsor` + `SlotNote` surface has
+> `sponsor_zk`; ClaimFPC's own rate limit is the SubscriptionNote itself
+> (`{uses, refilled_at}`, refilling to `max_daily_tx` after `refill_period`). The spike's `sign_up`/`subscribe`/`sponsor` + `SlotNote` surface has
 > been REMOVED from ObsidionFPC. `ByClass` is proven e2e with SPONSORED DIRECT-PAYLINK CREATION:
 > `PaylinkDirect.deposit` takes an explicit `sender` (single flow — the token's standard
 > from-vs-msg_sender gate authorizes the pull: nothing for self-created, the sender's collapsed
@@ -79,7 +79,7 @@ entries `ByAddress(address, selector)` | `ByClass(class_id, selector)`, each wit
 `max_fee` (a paylink-create costs a multiple of a transfer). `ByClass` is what makes per-link escrow contracts and fresh account
 instances whitelistable: the sponsor call carries per-call witnesses
 `{class_id, salt, init_hash, deployer, public_keys}` and proves
-`target == AztecAddress::compute_from_class_id(...)` — poseidon-based, cheap, in v4.3.0 protocol
+`target == AztecAddress::compute_from_class_id(...)` — poseidon-based, cheap, in protocol
 types (`aztec_address.nr:157`; in-repo precedent: `recover_account` computes addresses
 in-circuit). Load-bearing either way: the claim binds no call surface, so without the whitelist
 an eligible user could have arbitrary calls sponsored.
@@ -121,8 +121,8 @@ fn subscribe_with_name_claim(
    addresses) and not the digest (claim retries differ only in `deadline` and would multiply
    subscriptions). Per-config subscriptions (aztec-kit's multi-app model) are deliberately
    dropped: the product is "N free txs for claiming your tag", so one
-   `SubscriptionNote{uses: cfg.default_uses}` with the whitelist as a per-call gate. Exposure per
-   user: `default_uses × max_fee`.
+   `SubscriptionNote{uses, refilled_at}` with the whitelist as a per-call gate. Exposure per
+   user: `max_daily_tx × max_fee` per refill window (no lifetime cap; the funding is the kill switch).
 6. **`deadline` is signed data only — never enforced.** Load-bearing for migration recovery
    (§4): after a rollup-version migration every claim's deadline is long expired; L2 replay is
    bounded by the nullifier, which is fresh per rollup version.
@@ -204,9 +204,6 @@ the interim one.
 
 ## 6. Sequencing
 
-- The spike proves top-of-stack mechanics on the aztec-kit shape; `subscribe_with_name_claim` +
-  `sign_up`/`SlotNote` deletion + `Config` extension land in the same class-migration event as
-  the authwit rework / v5 flip ([05 §4](./05-fpc-sponsorship.md#3-why-claimfpc-has-no-shared-mutable-state)).
 - The Registry event ask goes to oxide now; it gates nothing (calldata-decode is the interim
   recovery path) but should land before the first rollup-version migration after launch.
 - No backend work is on the critical path.

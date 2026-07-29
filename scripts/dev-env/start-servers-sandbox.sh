@@ -6,7 +6,8 @@
 # still work.
 # Against the dual-rollup harness, pass --v4 (alpha worktree stack on :8080) or --v5 (this tree on
 # :8081); no flag = plain sandbox on :8080.
-# Requires: docker (for postgres), aztec sandbox running on localhost:8080
+# Requires: docker (for postgres) and a running aztec node for the selected mode (sandbox-up.sh
+# brings one up on :8080; the dual-rollup harness serves :8081 for --v5).
 
 set -e
 

@@ -1,5 +1,6 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 import type { RecoveryMetadata } from "@obsidion/sdk"
+import { WEB_STORAGE_PREFIX } from "../storage/WebStorageAdapter"
 
 const STORAGE_KEY = "obsidion_web_passkey_identity_map"
 const MAP_VERSION = 1
@@ -7,14 +8,6 @@ const MAP_VERSION = 1
 type StoredEntry = RecoveryMetadata & { rpId: string; createdAt: number }
 type StoredMap = { version: number; entries: Record<string, StoredEntry> }
 
-/**
- * Recovery-breadcrumb store (`credentialId → RecoveryMetadata`), the web
- * counterpart of mobile's iCloud-synced `PasskeyIdentityMapStore`. Browser
- * storage is device-local, so a fresh browser legitimately has no record —
- * callers must handle map-less recovery (pubkey recovery + verify-before-
- * commit) rather than treat absence as an error. Entries are tagged with the
- * RP they were registered under and ignored when read under a different RP.
- */
 /**
  * Sync probe for route gating: does this device hold an MSK-root passkey
  * breadcrumb for `rpId`? Reads localStorage directly (the adapter is async but
@@ -24,7 +17,7 @@ type StoredMap = { version: number; entries: Record<string, StoredEntry> }
  */
 export function hasMskRootBreadcrumb(rpId: string): boolean {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(WEB_STORAGE_PREFIX + STORAGE_KEY)
     if (!raw) return false
     const parsed = JSON.parse(raw) as StoredMap
     return Object.values(parsed.entries ?? {}).some((e) => e.rpId === rpId && e.isMskRoot)
@@ -33,11 +26,16 @@ export function hasMskRootBreadcrumb(rpId: string): boolean {
   }
 }
 
+/**
+ * Recovery-breadcrumb store (`credentialId → RecoveryMetadata`), the web
+ * counterpart of mobile's iCloud-synced `PasskeyIdentityMapStore`. Browser
+ * storage is device-local, so a fresh browser legitimately has no record —
+ * callers must handle map-less recovery (pubkey recovery + verify-before-
+ * commit) rather than treat absence as an error. Entries are tagged with the
+ * RP they were registered under and ignored when read under a different RP.
+ */
 export class WebPasskeyIdentityMap {
-  constructor(
-    private readonly storage: IStorageAdapter,
-    private readonly rpId: string,
-  ) {}
+  constructor(private readonly storage: IStorageAdapter, private readonly rpId: string) {}
 
   private async load(): Promise<StoredMap> {
     try {

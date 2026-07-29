@@ -32,8 +32,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 
 /** Per-call fee ceiling on every whitelist entry. */
 const MAX_FEE = 10n ** 21n
-/** Sponsored txs granted per NameClaim, and the per-user daily cap. */
-const DEFAULT_USES = 10
+/** Per-user sponsored-tx allowance per refill window (the SubscriptionNote refills to this cap). */
 const MAX_DAILY_TX = 20
 /**
  * Self-broadcast deposit addresses granted per (user, day). The FPC cannot check the L1 registry,
@@ -41,6 +40,7 @@ const MAX_DAILY_TX = 20
  * the only bound on sponsor drain — fresh L2 addresses mint fresh caps, so keep it tight.
  */
 const MAX_DAILY_BROADCASTS = 5
+const REFILL_PERIOD_SECONDS = 86400n
 
 const FACTORY_IMPLEMENTATION_ABI = [
   {
@@ -133,7 +133,6 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     registry_domain_separator_lo: sepLo,
     factory_address: new Fr(BigInt(factory)),
     implementation_address: new Fr(BigInt(implementation)),
-    default_uses: DEFAULT_USES,
     max_daily_tx: MAX_DAILY_TX,
     sipa_broadcaster: sipa?.broadcaster ?? AztecAddress.ZERO,
     sipa_resolver_pub_key_x_lo: resolverKey?.xLo ?? Fr.ZERO,
@@ -143,14 +142,50 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     sipa_vkey_hash: sipa ? await computeSipaResolutionVkeyHash() : Fr.ZERO,
     max_daily_broadcasts: sipa ? MAX_DAILY_BROADCASTS : 0,
     sipa_broadcast_max_fee: sipa ? MAX_FEE : 0n,
+    refill_period: REFILL_PERIOD_SECONDS,
     entries: [
-      { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(artifacts.token, "transfer_private_to_private"), max_fee: MAX_FEE },
-      { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(artifacts.token, "publish_da"), max_fee: MAX_FEE },
-      { kind: KIND_BY_ADDRESS, target: tokenField, selector: await selectorField(artifacts.token, "reset_randomness_index"), max_fee: MAX_FEE },
-      { kind: KIND_BY_CLASS, target: paylinkClassId, selector: await selectorField(artifacts.paylinkDirect, "deposit"), max_fee: MAX_FEE },
-      { kind: KIND_BY_CLASS, target: paylinkClassId, selector: await selectorField(artifacts.paylinkDirect, "claim"), max_fee: MAX_FEE },
-      { kind: KIND_BY_CLASS, target: accountClassId, selector: await selectorField(artifacts.account, "entrypoint_setup_intents_only"), max_fee: MAX_FEE },
-      { kind: KIND_BY_CLASS, target: accountClassId, selector: await selectorField(artifacts.account, "authorize_intents"), max_fee: MAX_FEE },
+      {
+        kind: KIND_BY_ADDRESS,
+        target: tokenField,
+        selector: await selectorField(artifacts.token, "transfer_private_to_private"),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_ADDRESS,
+        target: tokenField,
+        selector: await selectorField(artifacts.token, "publish_da"),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_ADDRESS,
+        target: tokenField,
+        selector: await selectorField(artifacts.token, "reset_randomness_index"),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: paylinkClassId,
+        selector: await selectorField(artifacts.paylinkDirect, "deposit"),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: paylinkClassId,
+        selector: await selectorField(artifacts.paylinkDirect, "claim"),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: accountClassId,
+        selector: await selectorField(artifacts.account, "entrypoint_setup_intents_only"),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: accountClassId,
+        selector: await selectorField(artifacts.account, "authorize_intents"),
+        max_fee: MAX_FEE,
+      },
     ],
   })
 }
@@ -227,7 +262,9 @@ export async function resolveDomainOwnerPubKey(opts: {
 
   const privateKey =
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY ??
-    (opts.envFile ? readEnvValue(opts.envFile, "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY") : undefined)
+    (opts.envFile
+      ? readEnvValue(opts.envFile, "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY")
+      : undefined)
   if (privateKey) return privateKeyToAccount(privateKey as Hex).publicKey
 
   if (opts.accountServiceUrl) {
@@ -250,7 +287,10 @@ function readEnvValue(file: string, key: string): string | undefined {
     const line = readFileSync(file, "utf8")
       .split("\n")
       .find((l) => l.startsWith(`${key}=`))
-    return line?.slice(key.length + 1).trim().replace(/^"|"$/g, "")
+    return line
+      ?.slice(key.length + 1)
+      .trim()
+      .replace(/^"|"$/g, "")
   } catch {
     return undefined
   }

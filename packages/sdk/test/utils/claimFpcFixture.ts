@@ -188,7 +188,7 @@ export type ClaimFpcSipaConfig = Pick<
 /** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
 export function makeTestClaimFpcConfig(
   entries: ClaimFpcConfig["entries"],
-  opts?: { defaultUses?: number; maxDailyTx?: number; sipa?: Partial<ClaimFpcSipaConfig> },
+  opts?: { maxDailyTx?: number; sipa?: Partial<ClaimFpcSipaConfig>; refillPeriodSeconds?: bigint },
 ): ClaimFpcConfig {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
@@ -204,7 +204,6 @@ export function makeTestClaimFpcConfig(
     registry_domain_separator_lo: lo,
     factory_address: new Fr(BigInt(FACTORY_ADDRESS)),
     implementation_address: new Fr(BigInt(IMPLEMENTATION_ADDRESS)),
-    default_uses: opts?.defaultUses ?? 3,
     max_daily_tx: opts?.maxDailyTx ?? 10,
     sipa_broadcaster: AztecAddress.ZERO,
     sipa_resolver_pub_key_x_lo: Fr.ZERO,
@@ -215,6 +214,7 @@ export function makeTestClaimFpcConfig(
     max_daily_broadcasts: 0,
     sipa_broadcast_max_fee: 0n,
     ...opts?.sipa,
+    refill_period: opts?.refillPeriodSeconds ?? 86400n,
     entries,
   })
 }
@@ -246,8 +246,8 @@ export async function setupClaimFPC(
   console.log("Deploying ClaimFPC...")
   const deployment = ClaimFPCContract.deploy(wallet, fpcArtifact, {
     ...config,
-    default_uses: config.default_uses,
     max_daily_tx: config.max_daily_tx,
+    refill_period: config.refill_period,
     entries: config.entries.map((e) => ({ ...e })),
   })
   const deployed = await deployment.send({

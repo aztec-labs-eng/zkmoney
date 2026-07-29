@@ -1,5 +1,5 @@
 import type { UseAuthenticator } from "@obsidion/front-core"
-import { loadConfig } from "../../config/env"
+import { getConfig } from "../../config/env"
 import { WebStorageAdapter } from "../storage/WebStorageAdapter"
 import { WebAlphaAuthService } from "./WebAlphaAuthService"
 
@@ -8,7 +8,7 @@ let singleton: WebAlphaAuthService | undefined
 /** Process-wide auth-service singleton (mirrors mobile's `MobileAlphaAuthService.get()`). */
 export function getAuthService(): WebAlphaAuthService {
   if (!singleton) {
-    const config = loadConfig()
+    const config = getConfig()
     singleton = new WebAlphaAuthService({
       storage: new WebStorageAdapter(),
       rpId: config.rpId,

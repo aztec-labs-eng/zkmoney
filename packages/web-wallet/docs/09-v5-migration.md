@@ -4,27 +4,28 @@ title: Derisking a fast migration to Aztec v5.0.0
 
 # Derisking a fast migration to Aztec v5.0.0
 
-**Goal:** v5.0.0 stable shipped 2026-07-14; the repo pins `v4.3.0-nightly`.
-**Decided 2026-07-15: development proceeds on v4.3.0 now; the public RELEASE ships on v5.** The
-flip is a **release gate**, landing when the rest of the stack (oxide deployments, mobile forks)
-rolls — development never waits for it. Because release is v5-only, no v4→v5 account upgrade path
-is carried, and the authwit-rework account-class event lands with the flip so released accounts
-are born on the final class (pre-flip v4 accounts are dev/test artifacts). This plan's job is to
-make the flip a short, boring PR: all new code is written v5-shaped (§3), and the standing spike
-branch (§4) keeps the drift measured instead of guessed.
+*Historical record: the migration this plan derisked is complete — the repo pins Aztec v5.0.1 throughout (package.json, Nargo.toml `tag = "v5.0.1"`, CI `AZTEC_VERSION: 5.0.1`).*
 
-**Our unfair advantage:** `~/Repos/aztec-kit` and `~/Repos/demo-wallet` are already on v5 nightlies
-(aztec-kit on `5.0.0-nightly.20260713`, one day before stable). Every pattern the web wallet needs
-already has a working v5 twin — write new code v5-shaped from day one and the migration surface
-shrinks to the existing packages.
+**Goal (as written, 2026-07):** v5.0.0 stable shipped 2026-07-14 while the repo pinned
+`v4.3.0-nightly`. Decided 2026-07-15: development proceeded on v4.3.0; the public RELEASE ships on
+v5. The flip was a **release gate**, landing when the rest of the stack (oxide deployments, mobile
+forks) rolled — development never waited for it. Because release is v5-only, no v4→v5 account
+upgrade path is carried, and the authwit-rework account-class event landed with the flip so
+released accounts are born on the final class (pre-flip v4 accounts were dev/test artifacts). This
+plan's job was to make the flip a short, boring PR: all new code was written v5-shaped (§3), and
+the standing spike branch (§4) kept the drift measured instead of guessed.
+
+**The unfair advantage:** aztec-kit and demo-wallet were already on v5 nightlies (aztec-kit on
+`5.0.0-nightly.20260713`, one day before stable). Every pattern the web wallet needed already had
+a working v5 twin.
 
 ## 1. Sequencing reality
 
 - The SDK/PXE version must match the node/rollup it talks to, so testnet/production integration is
   **gated on oxide rolling its deployments (and our vendored pin) to a v5-compatible cut** — now a
   launch-critical external dependency; confirm timing with oxide immediately.
-- **All development runs on the v4.3.0 sandbox** (full oxide stack available). Only the
-  `spike/aztec-v5` branch (§4) uses a v5 local network, for its own validation.
+- **All development ran on the v4.3.0 sandbox** (full oxide stack available). Only the
+  `spike/aztec-v5` branch (§4) used a v5 local network, for its own validation.
 - The **mobile forks are the long pole** (`bb-rn.js`, `foundation`, `acvm_rn_js`, `noirc_abi_rn`,
   simulator — all forked per upstream version). With v5-for-everything they are now **on the
   launch critical path for mobile parity** — that track needs an owner and a start date now, not
@@ -40,18 +41,18 @@ shrinks to the existing packages.
 Collected from the aztec-kit/demo-wallet comparison; treat as the checklist seed, extend on the
 spike branch.
 
-| Area | v4.3.0 (here) | v5 (aztec-kit / demo-wallet) |
+| Area | v4.3.0 (pre-flip) | v5 (aztec-kit / demo-wallet) |
 | --- | --- | --- |
 | **Note tag sender** | Noir oracle `set_sender_for_tags(user)` available (used by paylink contracts; `docs/fees/fpc.md` §4.4 prescribes it) | **Removed from Noir.** Set from TS: `send({ sendMessagesAs: user })` — the option already exists in v4.3, so the TS form works on both |
-| Wallet class | `ObsidionWallet` over `@aztec/pxe/client/lazy` `createPXELazy` | `@aztec/wallets` `EmbeddedWallet`; `createPXE` + explicit store (demo-wallet `wallet-service.ts:117-169`) |
-| KV store | default IndexedDB / injected store | `AztecSQLiteOPFSStore` (`@aztec/kv-store`), optional sqlite3mc encryption (aztec-kit `embedded-wallet.ts:80-211`) |
+| Wallet class | `ObsidionWallet` over `@aztec/pxe/client/lazy` `createPXELazy` | `@aztec/wallets` `EmbeddedWallet`; `createPXE` + explicit store (demo-wallet's `wallet-service.ts`) |
+| KV store | default IndexedDB / injected store | `AztecSQLiteOPFSStore` (`@aztec/kv-store`), optional sqlite3mc encryption (aztec-kit's `embedded-wallet.ts`) |
 | Noir message delivery | `MessageDelivery.ONCHAIN_UNCONSTRAINED` constant | builder `MessageDelivery::onchain_unconstrained().with_sender(x)` |
-| Authwit TS API | `account.createAuthWit(...)` shapes per our SDK | `wallet.createAuthWit(addr, {caller, call})` / `{consumer, innerHash}` (aztec-kit `subscription-fpc.ts:118-127`) |
-| Simulation result | v4 shapes | `publicInputs.numberOfPublicCallRequests()`, `gasUsed.totalGas` (`subscription-fpc.ts:155`) |
+| Authwit TS API | `account.createAuthWit(...)` shapes per our SDK | `wallet.createAuthWit(addr, {caller, call})` / `{consumer, innerHash}` (aztec-kit's `subscription-fpc.ts`) |
+| Simulation result | v4 shapes | `publicInputs.numberOfPublicCallRequests()`, `gasUsed.totalGas` (aztec-kit's `subscription-fpc.ts`) |
 | Args hashing | verify | `HashedValues.fromCalldata/fromArgs`, `computeCalldataHash` vs `computeVarArgsHash` phase split |
 | External fn macros | `#[external(...)]` | same — Noir port largely mechanical |
 | `NO_FROM` | exported from `@aztec/aztec.js/account` | same concept; confirm import path |
-| WASM ACVM init race | `WASMSimulator.init` re-runs `initAbi()/initACVM()` per call — patched via `patches/@aztec__simulator@4.3.0.patch`, a backport of aztec-packages#23681 ([11 §2](./11-sandbox-e2e.md#2-shared-code-modifications-the-ledger)) | Fix merged upstream 2026-05 — **drop the patch at flip**, nothing to re-implement |
+| WASM ACVM init race | `WASMSimulator.init` re-ran `initAbi()/initACVM()` per call — carried as a local simulator patch (a backport of aztec-packages#23681) | Fix shipped upstream (v5.0.1 memoizes the WASM init) — the patch was dropped at the flip |
 
 ## 3. Write v5-shaped code now
 

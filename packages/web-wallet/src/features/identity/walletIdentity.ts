@@ -1,4 +1,4 @@
-import { loadConfig } from "../../config/env"
+import { getConfig } from "../../config/env"
 import { hasMskRootBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
 
 export type WalletIdentity = {
@@ -44,6 +44,6 @@ export function clearWalletIdentity(): void {
  * assertion failure and belongs to the /enter recovery slice.
  */
 export function loadOnboardedIdentity(): WalletIdentity | null {
-  if (!hasMskRootBreadcrumb(loadConfig().rpId)) return null
+  if (!hasMskRootBreadcrumb(getConfig().rpId)) return null
   return loadWalletIdentity()
 }

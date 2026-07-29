@@ -135,6 +135,14 @@ const REQUIRED: RequiredSpec[] = [
   // nitroValidator makes MockNitroValidator-backed enclave registration fail confusingly instead
   // of failing fast here.
   { env: "OXIDE_SANDBOX_NITRO_VALIDATOR", field: "shared.nitroValidator", pattern: L1_ADDRESS },
+  // Required: the relayer's env-registry parse hard-requires current.operationExecutor, and its
+  // L1-operations submitter sends sweep/finalization txs TO it — a manifest without one kills the
+  // relayer at boot.
+  {
+    env: "OXIDE_SANDBOX_OPERATION_EXECUTOR",
+    field: "current.operationExecutor",
+    pattern: L1_ADDRESS,
+  },
 ]
 
 type OxideSandboxOutputs = {
@@ -294,6 +302,7 @@ function envOutputs(): OxideSandboxOutputs {
     subsidyManager: required(REQUIRED[9]),
     l2Token: required(REQUIRED[10]),
     l2SipaBroadcaster: required(REQUIRED[11]),
+    operationExecutor: required(REQUIRED[13]),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     nitroValidator: requiredNonZero(REQUIRED[12]),
@@ -711,7 +720,8 @@ async function deployLocalOxideSandbox(params: {
     portalContract.address,
     priceFeed,
   )
-  // The relayer's env registry hard-requires this (L1 operation execution).
+  // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
+  // manifest entry at boot.
   const operationExecutor = await deployOperationExecutor(extendedClient)
 
   console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
@@ -994,10 +1004,7 @@ deployment and only writes config from those supplied addresses.`)
         // Test mode shares one App-Attest keyId across every onboarding and the claims
         // ledger lives in Postgres, which outlives chain resets — the production
         // per-device default of 3 locks sandbox onboarding out after three signups.
-        OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE: env(
-          "OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE",
-          "1000",
-        ),
+        OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE: env("OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE", "1000"),
       }),
     )
     atomicWrite(
@@ -1037,7 +1044,9 @@ deployment and only writes config from those supplied addresses.`)
         // Deployment-scoped: the watcher persists an L1 scan cursor here, and a fresh chain's tip
         // sits behind the old deployment's cursor — the watcher then refuses to scan ("chain tip N
         // is over 64 blocks behind the scan cursor M"). Roll the dir with the deployment.
-        OXIDE_RESOLVER_DATA_DIR: `data/sandbox-resolver.${outputs.l2Token.slice(2, 10).toLowerCase()}`,
+        OXIDE_RESOLVER_DATA_DIR: `data/sandbox-resolver.${outputs.l2Token
+          .slice(2, 10)
+          .toLowerCase()}`,
         // Must be the same keypair registered as this resolver's stealthPublicKey (see
         // ensureSandboxResolver) — the gateway proves with this key, and Registry.resolveWithProof
         // binds the proof's resolver pubkey to the on-chain record.
