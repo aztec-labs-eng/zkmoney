@@ -186,6 +186,9 @@ export class FPCManager {
     } = options
 
     const isSandbox = network === Network.SANDBOX
+    // The L1 faucet mint exists on sandbox and testnet alike; only mainnet fee juice must be
+    // acquired out of band. Minting is attempted only when the L1 balance is short.
+    const mintOnDemand = network !== Network.MAINNET
     const adminAddress = this.adminAccount.getAddress()
 
     logger.info("📦 Deploying our own Sponsored FPC with funding...")
@@ -222,7 +225,7 @@ export class FPCManager {
       const bridgeResult = await this.bridgingService.bridge(
         feeJuiceAmount,
         ourFPC.address,
-        isSandbox,
+        mintOnDemand,
         bridgeTimeoutSeconds,
         isSandbox ? this.adminAccount : undefined,
       )
@@ -395,6 +398,9 @@ export class FPCManager {
     } = options
 
     const isSandbox = network === Network.SANDBOX
+    // The L1 faucet mint exists on sandbox and testnet alike; only mainnet fee juice must be
+    // acquired out of band. Minting is attempted only when the L1 balance is short.
+    const mintOnDemand = network !== Network.MAINNET
     const adminAddress = this.adminAccount.getAddress()
 
     logger.info("Deploying ObsidionFPC with funding...")
@@ -423,7 +429,7 @@ export class FPCManager {
       const bridgeResult = await this.bridgingService.bridge(
         feeJuiceAmount,
         fpc.address,
-        isSandbox,
+        mintOnDemand,
         bridgeTimeoutSeconds,
         isSandbox ? this.adminAccount : undefined,
       )
@@ -476,6 +482,9 @@ export class FPCManager {
     } = options
 
     const isSandbox = network === Network.SANDBOX
+    // The L1 faucet mint exists on sandbox and testnet alike; only mainnet fee juice must be
+    // acquired out of band. Minting is attempted only when the L1 balance is short.
+    const mintOnDemand = network !== Network.MAINNET
     const adminAddress = this.adminAccount.getAddress()
 
     logger.info("Deploying ClaimFPC with funding...")
@@ -509,7 +518,7 @@ export class FPCManager {
       const bridgeResult = await this.bridgingService.bridge(
         feeJuiceAmount,
         fpc.address,
-        isSandbox,
+        mintOnDemand,
         bridgeTimeoutSeconds,
         isSandbox ? this.adminAccount : undefined,
       )

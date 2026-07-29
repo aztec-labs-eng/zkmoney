@@ -274,10 +274,12 @@ async function main() {
     let currentL1 = await bridgeHandler.getL1Balance()
     console.log(`   L1 fee juice balance: ${currentL1}`)
     if (currentL1 < amount) {
-      if (!isSandbox) {
+      // The L1 faucet mint is available on sandbox and testnet; mainnet fee juice must be acquired
+      // out of band.
+      if (network === Network.MAINNET) {
         console.error(
           `❌ Insufficient L1 fee-juice balance: have ${currentL1}, need ${amount}. ` +
-            `The faucet mint only exists on sandbox — fund the L1 account and re-run.`,
+            `Mainnet fee juice is not mintable — fund the L1 account and re-run.`,
         )
         process.exit(1)
       }

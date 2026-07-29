@@ -1745,7 +1745,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             const bridgeResult = await bridgeHandler.bridge(
               resolveFeeJuiceAmount("PASSWORD_FPC_FEE_JUICE_AMOUNT"),
               fpcAddress,
-              network === Network.SANDBOX,
+              network !== Network.MAINNET,
               600,
               network === Network.SANDBOX ? adminAccount : undefined,
             )
@@ -1946,7 +1946,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           const bridgeResult = await bridgeHandler.bridge(
             topUpAmount,
             passwordFpcAddress,
-            network === Network.SANDBOX,
+            network !== Network.MAINNET,
             600,
             network === Network.SANDBOX ? adminAccount : undefined,
           )
