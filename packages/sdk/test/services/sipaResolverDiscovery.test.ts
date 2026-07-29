@@ -67,7 +67,7 @@ describe("fetchSipaResolverRecords", () => {
       depositPool: POOL_LIVE,
       depositFeeStore: FEE_STORE,
       // The self-resolve ECDH counterparty; the FPC pins these limbs in its config.
-      stealthPublicKey: { x: 1n, y: 2n },
+      resolverPublicKey: { x: 1n, y: 2n },
     })
     expect(records[1].owner).toBe(OWNER_STALE)
   })

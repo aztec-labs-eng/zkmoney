@@ -24,8 +24,9 @@ export interface SipaResolverRecord {
   url: string
   depositPool: Address
   depositFeeStore: Address
-  /** The stealth-derivation counterparty key — the ECDH other side a self-resolving recipient uses. */
-  stealthPublicKey: SipaK1Point
+  /** The resolver's stealth-derivation key — the ECDH counterparty a self-resolving
+   * recipient derives against, not the recipient's own key. */
+  resolverPublicKey: SipaK1Point
 }
 
 /** Read every registered resolver record off the Registry. */
@@ -40,12 +41,14 @@ export async function fetchSipaResolverRecords(
   } as any)) as Address[]
   return Promise.all(
     owners.map(async (owner) => {
-      const { l2Address, url, depositPool, depositFeeStore, stealthPublicKey } = await readResolver(
-        publicClient,
-        registry,
-        owner,
-      )
-      return { owner, l2Address, url, depositPool, depositFeeStore, stealthPublicKey }
+      const {
+        l2Address,
+        url,
+        depositPool,
+        depositFeeStore,
+        stealthPublicKey: resolverPublicKey,
+      } = await readResolver(publicClient, registry, owner)
+      return { owner, l2Address, url, depositPool, depositFeeStore, resolverPublicKey }
     }),
   )
 }
