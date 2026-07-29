@@ -257,9 +257,13 @@ export class ConfirmationTracker {
     }
   }
 
-  /** Tips answer for an entry whose anchor is both known and still trusted. */
+  /**
+   * Tips answer for an entry whose anchor is complete and still trusted. The hash is not optional:
+   * a reorg typically re-includes at the same height, so a height-only anchor cannot tell a
+   * re-inclusion from an untouched one and has to go read a receipt.
+   */
   private servedByTips(entry: WatchEntry): boolean {
-    return entry.blockNumber !== undefined && entry.anchorVerified
+    return entry.blockNumber !== undefined && entry.blockHash !== undefined && entry.anchorVerified
   }
 
   private async advanceByTips(entry: WatchEntry, tips: L2Tips): Promise<void> {

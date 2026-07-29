@@ -591,6 +591,28 @@ describe("ConfirmationTracker", () => {
     expect(chain.calls).toHaveLength(0)
   })
 
+  it("an anchor with no block hash takes the receipt path — same-height re-inclusion needs the hash", async () => {
+    const { tracker, chain } = setup()
+    const { watcher, emitTips } = makeWatcher()
+    tracker.connectWatcher(watcher)
+    await seedConfirmed(TX, 42, "0xblock42")
+    // the row is seeded, but the caller only knows the height — exactly what the e2e harness does
+    tracker.track(TX, { blockNumber: 42 })
+    chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xblock42" })
+
+    emitTips(makeTips({ proposed: 100, proven: 50 }))
+    await flush()
+
+    // one receipt read establishes the hash, and the row carries it
+    expect(chain.calls).toEqual([TX.toLowerCase()])
+    expect((await rowByHash(TX)).blockHash).toBe("0xblock42")
+
+    // with a full anchor it rides the tips from here
+    emitTips(makeTips({ proposed: 110, proven: 60 }))
+    await flush()
+    expect(chain.calls).toHaveLength(1)
+  })
+
   it("the proven tip passing an anchor advances the tier with no receipt read", async () => {
     const { tracker, chain } = setup()
     const { watcher, emitTips } = makeWatcher()
