@@ -1,5 +1,5 @@
 /**
- * ObsidionAccountAlpha class-id drift sentinel (ULT-189).
+ * ObsidionAccountAlpha class-id drift sentinel.
  *
  * The wallet derives a user's on-chain account address from the account
  * contract's class id. If a release changes the account bytecode, the class id
@@ -10,10 +10,10 @@
  *
  * Re-pin ONLY on a deliberate account-contract change, together with the
  * migration story: bump the account bytecode, run the class-id snapshot
- * refresh (`pnpm tsx packages/backend/scripts/deploy.ts … --recompilePaylinks`,
+ * refresh (`pnpm tsx packages/backend/scripts/deploy.ts ... --recompilePaylinks`,
  * which now also rewrites EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID), and only
  * then update this pin. A change here with no intended account redeploy means
- * unintended bytecode drift — investigate before advancing the pin.
+ * unintended bytecode drift - investigate before advancing the pin.
  */
 
 import { describe, expect, it } from "vitest"

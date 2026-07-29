@@ -1,5 +1,5 @@
 /**
- * Paylink class-id drift sentinel (ULT-197).
+ * Paylink class-id drift sentinel.
  *
  * A paylink escrow's on-chain address is derived from the paylink contract's
  * class id at deploy time. If a release changes paylink bytecode, the class id
@@ -10,7 +10,7 @@
  * ship without the deliberate re-pin (+ the URL-side originalClassId migration).
  *
  * Re-pin ONLY on a deliberate paylink-contract change: recompile, refresh the
- * snapshot (`… deploy.ts … --recompilePaylinks`, which rewrites
+ * snapshot (`... deploy.ts ... --recompilePaylinks`, which rewrites
  * EXPECTED_PAYLINK_CLASS_IDS), then this test tracks the new values.
  */
 
