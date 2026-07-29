@@ -15,20 +15,18 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { loadContractArtifact, FunctionSelector } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import {
-  computeSaltedInitializationHash,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { TxHash } from "@aztec/stdlib/tx"
-import { readFileSync } from "fs"
-import { resolve } from "path"
 import { keccak256, toBytes, type Hex } from "viem"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
+  type ClassWitnessInput,
   buildClaimSubscribePayload,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
@@ -47,6 +45,7 @@ import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import {
   type ClaimFPCFixture,
+  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   setupClaimFPC,
@@ -61,11 +60,11 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
   let fpc: ClaimFPCFixture
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
-  let accountArtifact: ReturnType<typeof loadContractArtifact>
+  let accountArtifact: ContractArtifact
   let accountContract: Contract
-  let paylinkArtifact: ReturnType<typeof loadContractArtifact>
+  let paylinkArtifact: ContractArtifact
   let paylinkClassId: Fr
-  let accountWitness: { classId: Fr; saltedInitializationHash: Fr; publicKeys: never }
+  let accountWitness: ClassWitnessInput
   let userSpendResolver: SpendMetadataResolver
 
   const PAYLINK_AMOUNT = 10n ** 18n
@@ -85,36 +84,11 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       recipient: user.getAddress(),
     })
 
-    accountArtifact = loadContractArtifact(
-      JSON.parse(
-        readFileSync(
-          resolve(
-            __dirname,
-            "../../../contracts/src/artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json",
-          ),
-          "utf-8",
-        ),
-      ) as NoirCompiledContract,
-    )
+    accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
-    const userInstance = (await wallet.pxe.getContractInstance(user.getAddress()))!
-    accountWitness = {
-      classId: userInstance.originalContractClassId,
-      saltedInitializationHash: await computeSaltedInitializationHash(userInstance),
-      publicKeys: userInstance.publicKeys.toNoirStruct() as never,
-    }
+    accountWitness = await classWitnessFor(await user.getContractInstance())
 
-    paylinkArtifact = loadContractArtifact(
-      JSON.parse(
-        readFileSync(
-          resolve(
-            __dirname,
-            "../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
-          ),
-          "utf-8",
-        ),
-      ) as NoirCompiledContract,
-    )
+    paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     paylinkClassId = (await getContractClassFromArtifact(paylinkArtifact)).id
 
     const tokenField = sandbox.tokenContract.address.toField()
@@ -125,10 +99,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       if (!abi) throw new Error(`token artifact has no ${name}`)
       return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
     }
-    const artifactSelector = async (
-      artifact: ReturnType<typeof loadContractArtifact>,
-      name: string,
-    ) => {
+    const artifactSelector = async (artifact: ContractArtifact, name: string) => {
       const abi = artifact.functions.find((f) => f.name === name)!
       return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
     }
@@ -172,7 +143,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           max_fee: MAX_FEE,
         },
       ],
-      { defaultUses: 5 },
+      { maxDailyTx: 5 },
     )
     fpc = await setupClaimFPC(
       wallet,
@@ -240,11 +211,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       // itself never sees them.
       await wallet.registerSender(instance.address)
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
-      const paylinkWitness = {
-        classId: paylinkClassId,
-        saltedInitializationHash: await computeSaltedInitializationHash(instance),
-        publicKeys: instance.publicKeys.toNoirStruct() as never,
-      }
+      const paylinkWitness = await classWitnessFor(instance)
 
       const pull = tokenContract.methods.transfer_private_to_private!(
         userAddr,
