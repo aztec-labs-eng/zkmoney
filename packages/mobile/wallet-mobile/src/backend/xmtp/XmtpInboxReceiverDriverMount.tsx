@@ -33,7 +33,9 @@ import {
   useAccountContext,
   useAssetContext,
   useAztecContext,
+  XmtpInboxReceiverDriver,
   type Contact,
+  type CurrentAccountInfo,
   type IStorageAdapter,
   type PendingHintNodeLike,
   type PendingHintTxReceiptLike,
@@ -55,7 +57,6 @@ import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
 import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
 import { XmtpIdentityService } from "./XmtpIdentityService"
-import { XmtpInboxReceiverDriver, type CurrentAccountInfo } from "./XmtpInboxReceiverDriver"
 import { logger } from "@/utils/logger"
 
 interface Props {
@@ -177,13 +178,13 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         },
         registerL2: async ({ tag, l2Address }: { tag: string; l2Address: string }) => {
           try {
-          await contactStorage.addEntry({
-            name: tag,
-            address: l2Address,
-            addressKind: "aztec-l2",
-            tag,
-            verified: true,
-          })
+            await contactStorage.addEntry({
+              name: tag,
+              address: l2Address,
+              addressKind: "aztec-l2",
+              tag,
+              verified: true,
+            })
           } catch {
             // duplicate etc, no op
           }
@@ -334,6 +335,10 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           currentAccount,
           asyncStorage,
           hintStore,
+          logger: {
+            log: (...args: unknown[]) => logger.log(...args),
+            warn: (...args: unknown[]) => logger.warn(...args),
+          },
           // Verbose per-cycle logs (cycle start / listConversations /
           // filterConsented) drown out tx logs during a send and aren't
           // needed once the receive flow is exercised. Flip back to `true`

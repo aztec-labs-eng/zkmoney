@@ -84,6 +84,85 @@ export interface BroadcastInput {
   txHash: string
 }
 
+// ── Inbox client port ───────────────────────────────────────────────────────
+//
+// Platform-neutral surface the inbox driver (`inboxDriver.ts`) consumes from an
+// XMTP client. Mobile's `XmtpClientManager` satisfies it structurally (RN SDK
+// `Conversation` / `DecodedMessage` match the DTO shapes below); web supplies a
+// browser-sdk adapter that normalizes at the boundary.
+
+/**
+ * Conversation handle as seen by the inbox driver. Opaque beyond these fields —
+ * the driver only reads them and passes the handle back into the client port.
+ */
+export interface InboxConversation {
+  id: string
+  /** Stream messages carry a topic; the driver maps topic -> id via this. */
+  topic?: string
+  /** "allowed" | "unknown" | "denied". Missing / throwing is treated as unknown. */
+  consentState?(): Promise<string>
+}
+
+/**
+ * Decoded message DTO. `sentNs` may be a number (RN SDK) or bigint (browser
+ * SDK, which exposes ns timestamps as bigint); the driver's cursor math is
+ * bigint-safe either way.
+ */
+export interface InboxMessage {
+  id: string
+  sentNs: number | bigint
+  contentTypeId: string
+  content(): unknown
+  topic?: string
+}
+
+/**
+ * Client surface the inbox driver depends on. Mirrors mobile's
+ * `XmtpClientManager` public methods.
+ */
+export interface XmtpClientManagerLike {
+  isReady(): boolean
+  readonly installationId: string | null
+  listConversations(): Promise<InboxConversation[]>
+  /** Network-sync the conversation, then return messages newer than `sentNs`. */
+  messagesAfter(
+    conversation: InboxConversation,
+    sentNs: number | bigint,
+    limit?: number,
+  ): Promise<InboxMessage[]>
+  /** Like `messagesAfter` but reads the local DB without a per-conversation sync. */
+  messagesAfterLocal(
+    conversation: InboxConversation,
+    sentNs: number | bigint,
+    limit?: number,
+  ): Promise<InboxMessage[]>
+  /** Network-sync only allowed+unknown conversations that have unread messages. */
+  syncAllConversations(): Promise<{ numEligible: number; numSynced: number }>
+  /** Resolve a conversation id (the cursor-map key) to a live handle, or undefined. */
+  findConversation(id: string): Promise<InboxConversation | undefined>
+  /** Subscribe to all incoming messages (allowed+unknown); returns a cancel handle. */
+  subscribeAllMessages(
+    onMessage: (message: InboxMessage) => void,
+    onClose?: () => void,
+  ): Promise<() => void>
+  /**
+   * Resolve the authenticated DM peer's XMTP (Ethereum-format) address. May
+   * return null when the peer isn't resolvable. Used by the connect-back
+   * dispatch branch to attribute the inbound handshake to a sender.
+   */
+  getDmPeerAddress(conversation: InboxConversation): Promise<string | null>
+}
+
+/**
+ * Construction inputs each platform's XMTP client factory takes. The signer is
+ * platform-specific; the 32-byte db key is derived on both platforms via the
+ * shared `deriveKeyFromSecret(secret, "xmtp-store")`.
+ */
+export interface XmtpClientConstructOptions<TSigner = unknown> {
+  signer: TSigner
+  dbEncryptionKey: Uint8Array
+}
+
 /** Why the broadcaster declined to call the adapter at all. */
 export type BroadcastSkipReason =
   /** Caller did not resolve an XMTP address for the recipient. */

@@ -372,7 +372,9 @@ as integer-keyed CBOR (`packages/front-core/src/core/paymentRequest/requestInlin
 fail-closed ≤512-byte posture as the paylink codec, with the amount as a 16-byte u128; expiry is
 checked **soft at the UI**, never in decode. The orchestration lives in front-core
 (`RequestBroadcaster.announce/signalFulfilled/signalDeclined`, `RequestReceiver` over an injected
-`RequestStoreWrites` port); the mobile `XmtpInboxReceiverDriver` dispatches inbound
+`RequestStoreWrites` port); the shared `XmtpInboxReceiverDriver`
+(`packages/front-core/src/xmtp/inboxDriver.ts`, consuming the platform XMTP client behind the
+`XmtpClientManagerLike` port in `xmtp/types.ts`) dispatches inbound
 `payment-request` messages to the receiver, and `RequestDelivery.announce` (a no-op stub in
 `requestStorage.ts`) is reassigned at bootstrap to the real `RequestBroadcaster` seam. The payer's
 accept surface is the **RequestPay review sheet** (`NativeRequestPayView` on
