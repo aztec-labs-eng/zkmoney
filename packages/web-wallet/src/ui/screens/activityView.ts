@@ -10,6 +10,7 @@ import {
   isZeroAddress,
   resolveContactByCounterparty,
   resolveContactForTx,
+  truncateMiddle,
   validateAddress,
   type ContactRow,
   type FaucetTransaction,
@@ -35,10 +36,6 @@ export interface ActivityRowView {
   statusLabel?: "Pending" | "Failed"
 }
 
-type ActivityDirectory = TxContactDirectory & {
-  lookupByAddress: (address: string) => ContactRow | undefined
-}
-
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",
@@ -55,20 +52,33 @@ function isVisibleActivityRow(
   return VISIBLE_ACTIONS.has(tx.action)
 }
 
-function truncateMiddle(str: string, maxLength = 15): string {
-  if (str.length <= maxLength) return str
-  const charsToShow = maxLength - 3
-  return `${str.slice(0, Math.ceil(charsToShow / 2))}...${str.slice(-Math.floor(charsToShow / 2))}`
-}
-
 function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${Math.abs(amount * price).toFixed(2)}`
+}
+
+function paylinkLabel(action: string): string {
+  if (action === PaylinkActionEnum.PAY) return "Sent via link"
+  if (action === PaylinkActionEnum.CLAIM) return "Received via link"
+  return "Refunded via link"
+}
+
+function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {
+  if (contact) return contact.name
+  if (!to) return "Unknown"
+  return validateAddress(to) ? truncateMiddle(to, 15) : to
+}
+
+function receiveLabel(from: string | undefined, contact: ContactRow | undefined): string {
+  if (contact) return contact.name
+  if (isZeroAddress(from)) return "Faucet"
+  if (!from || validateAddress(from)) return "Private Money"
+  return from
 }
 
 /** Projects TransactionStorage rows to enriched activity rows, newest first. */
 export function buildActivityRows(
   transactions: Transaction[],
-  directory: ActivityDirectory,
+  directory: TxContactDirectory,
 ): ActivityRowView[] {
   return transactions
     .filter(isVisibleActivityRow)
@@ -90,24 +100,16 @@ export function buildActivityRows(
       let contact: ContactRow | undefined
       let counterparty: string
       if (isPaylink) {
-        counterparty =
-          tx.action === PaylinkActionEnum.PAY
-            ? "Sent via link"
-            : tx.action === PaylinkActionEnum.CLAIM
-            ? "Received via link"
-            : "Refunded via link"
+        counterparty = paylinkLabel(tx.action)
       } else if (isFaucet) {
         counterparty = "Faucet drip"
       } else if (isSend) {
         contact = to ? resolveContactByCounterparty(to, directory) : undefined
-        counterparty =
-          contact?.name ?? (!to ? "Unknown" : validateAddress(to) ? truncateMiddle(to) : to)
+        counterparty = sendLabel(to, contact)
       } else {
         contact =
           from || senderL2 ? resolveContactForTx(from ?? "", senderL2, directory) : undefined
-        counterparty =
-          contact?.name ??
-          (isZeroAddress(from) ? "Faucet" : !from || validateAddress(from) ? "Private Money" : from)
+        counterparty = receiveLabel(from, contact)
       }
 
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY

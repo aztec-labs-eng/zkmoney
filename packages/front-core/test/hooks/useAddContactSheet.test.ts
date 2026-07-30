@@ -25,7 +25,7 @@ function setup(overrides: Partial<Parameters<typeof useAddContactSheet>[0]> = {}
   return { args, ...rendered }
 }
 
-const submit = (tag: string, name = "") => ({ nativeEvent: { tag, name } })
+const submit = (tag: string, name = "") => ({ tag, name })
 
 describe("useAddContactSheet", () => {
   it("resolves and saves a found tag: idle → resolving → success, sheet closes", async () => {

@@ -124,8 +124,14 @@ export function ActivityScreen() {
     return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
   }, [])
 
+  const rows = useMemo(
+    () => buildActivityRows(transactions, directory),
+    // directory is a fresh object each render; contacts is the state that actually feeds the rows.
+    [transactions, directory.contacts],
+  )
+
   const entries: { ts: number; node: ReactNode }[] = [
-    ...buildActivityRows(transactions, directory).map((row) => ({
+    ...rows.map((row) => ({
       ts: row.timestampMs,
       node: (
         <ActivityListRow
