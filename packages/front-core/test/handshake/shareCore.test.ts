@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
-import { decodeInline } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { mintQRHandshakeShare, type MintQRHandshakeShareDeps } from "../../src/hooks/useQRHandshakeShare.core"
-import { parseConnectLink } from "../../src/utils/qrPayload"
+import {
+  decodeInline,
+  mintQRHandshakeShare,
+  parseConnectLink,
+  type MintQRHandshakeShareDeps,
+} from "../../src/index.js"
 
 /**
  * Serverless generate-flow test. The pure `mintQRHandshakeShare` core builds

@@ -762,6 +762,19 @@ point, so the mobile scan hook and the `xmtp-bot` mirror share the same guarante
 golden vector (`packages/front-core/test/handshake/fixtures/inline-golden-vector.json`) is read by
 both the front-core codec test and the bot's mirror test to lock the wire format.
 
+**Shared cores.** The link builder/parser and the scan/share orchestration are front-core modules
+beside the codec (`core/handshake/` — `connectLink.ts`, `scanCore.ts`, `shareCore.ts`,
+platform-free with injected deps); the platform hooks (`useQRHandshakeScan`/`useQRHandshakeShare`)
+wrap them with React state, storage, XMTP, and navigation wiring. `scanCore` is split into
+`previewQRHandshake` (decode → version gate → self-scan → registry cross-check; the self-scan
+predicate is injected per platform) and `commitQRHandshake` (contact add + connect-back —
+fire-and-forget send when an XMTP sender is wired, straight to the retry queue otherwise): mobile's
+`runQRHandshakeScan` composes both in one shot, while the web's `previewConnect`/`confirmConnect`
+call the halves around the explicit user confirmation. `buildHandshakeLink(host, name,
+packet)` takes the base host explicitly (`HANDSHAKE_LINK_HOST = "zk.money"` for a scannable link);
+`parseConnectLink` accepts only `zk.money` — the host anchor is the handshake's anti-spoof input
+and is never loosened.
+
 **Flow.** (1) Alice mints: build packet → `encodeInline` → render QR, and record the `uuid` locally
 in `IssuedConnectStorage` (the per-uuid ledger, `{ createdAt }`, pruned after 7 days). (2) Bob scans
 → `decodeInline` (offline) → if the link carries a `name`, cross-check it against the registry

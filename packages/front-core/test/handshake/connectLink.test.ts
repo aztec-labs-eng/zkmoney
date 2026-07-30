@@ -1,32 +1,49 @@
 import { describe, expect, it } from "vitest"
 import {
+  HANDSHAKE_LINK_HOST,
   buildHandshakeLink,
   parseConnectLink,
   parseUserTagFromQRPayload,
-} from "../../src/utils/qrPayload"
+} from "../../src/index.js"
 
-// A base64url(CBOR) packet fragment as produced by the front-core codec: one
+// A base64url(CBOR) packet fragment as produced by the inline codec: one
 // dot-free, `#`-free token drawn from the base64url alphabet.
 const PACKET = "owEBAgEDAEQ1quYFT3vqdQ-Quux42AAA-_BBB"
 
 describe("buildHandshakeLink", () => {
   it("builds `{name}.zk.money/connect#<packet>` with the packet in the fragment", () => {
-    expect(buildHandshakeLink("alice", PACKET)).toBe(`alice.zk.money/connect#${PACKET}`)
+    expect(buildHandshakeLink(HANDSHAKE_LINK_HOST, "alice", PACKET)).toBe(
+      `alice.zk.money/connect#${PACKET}`,
+    )
   })
 
   it("collapses to a name-less host when no name is given (forward-compat)", () => {
-    expect(buildHandshakeLink(undefined, PACKET)).toBe(`zk.money/connect#${PACKET}`)
+    expect(buildHandshakeLink(HANDSHAKE_LINK_HOST, undefined, PACKET)).toBe(
+      `zk.money/connect#${PACKET}`,
+    )
+  })
+
+  it("uses the given host verbatim — but parseConnectLink keeps the zk.money anchor (never loosened)", () => {
+    const foreign = buildHandshakeLink("example.test", "alice", PACKET)
+    expect(foreign).toBe(`alice.example.test/connect#${PACKET}`)
+    expect(parseConnectLink(foreign)).toBeNull()
+  })
+
+  it("a zk.money link with a tag round-trips through parseConnectLink", () => {
+    const link = buildHandshakeLink("zk.money", "alice", PACKET)
+    expect(link).toBe(`alice.zk.money/connect#${PACKET}`)
+    expect(parseConnectLink(link)).toEqual({ name: "alice", packet: PACKET })
   })
 })
 
 describe("parseConnectLink", () => {
   it("round-trips packet + name through build → parse", () => {
-    const link = buildHandshakeLink("alice", PACKET)
+    const link = buildHandshakeLink(HANDSHAKE_LINK_HOST, "alice", PACKET)
     expect(parseConnectLink(link)).toEqual({ name: "alice", packet: PACKET })
   })
 
   it("round-trips the name-less form (no `name` key in the result)", () => {
-    const link = buildHandshakeLink(undefined, PACKET)
+    const link = buildHandshakeLink(HANDSHAKE_LINK_HOST, undefined, PACKET)
     expect(parseConnectLink(link)).toEqual({ packet: PACKET })
   })
 
@@ -41,7 +58,7 @@ describe("parseConnectLink", () => {
     // A fragment that happens to contain base64url chars previously split on
     // the first dot; there is no dot in base64url, but assert the whole token
     // survives regardless.
-    const link = buildHandshakeLink("bob", PACKET)
+    const link = buildHandshakeLink(HANDSHAKE_LINK_HOST, "bob", PACKET)
     expect(parseConnectLink(link)?.packet).toBe(PACKET)
   })
 
@@ -71,11 +88,15 @@ describe("parseConnectLink", () => {
     expect(parseConnectLink("alice.zk.money")).toBeNull()
     expect(parseConnectLink("https://alice.zk.money")).toBeNull()
   })
+
+  it("reads the subdomain label as the tag (the handshake's anti-spoof input)", () => {
+    expect(parseConnectLink(`Sharer_1.zk.money/connect#${PACKET}`)?.name).toBe("Sharer_1")
+  })
 })
 
 describe("dispatch ordering safety (connect vs. legacy bare-tag parser)", () => {
   it("a /connect#… link IS parsed by parseConnectLink and is NOT a bare tag for the caller", () => {
-    const link = buildHandshakeLink("alice", PACKET)
+    const link = buildHandshakeLink(HANDSHAKE_LINK_HOST, "alice", PACKET)
 
     // parseConnectLink wins, recovering the packet.
     expect(parseConnectLink(link)).toEqual({ name: "alice", packet: PACKET })
