@@ -27,6 +27,7 @@ import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
+import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
@@ -131,6 +132,8 @@ function WalletGate() {
   }
   return (
     <UnlockGate>
+      {/* Unlocked only: the KTD-3 lock/visibility-scoped XMTP client + stage-2 inbox. */}
+      <XmtpMount />
       <Outlet />
     </UnlockGate>
   )

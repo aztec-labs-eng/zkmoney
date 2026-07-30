@@ -108,6 +108,12 @@ export default defineConfig({
     sqliteRuntimeAssets,
     wasmContentType,
   ],
+  // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
+  // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
+  optimizeDeps: {
+    exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk"],
+    include: ["@xmtp/proto"],
+  },
   server: {
     headers: crossOriginIsolation,
     proxy: backendProxies,

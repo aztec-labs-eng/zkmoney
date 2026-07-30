@@ -18,6 +18,7 @@ import {
   Toast,
   avatarColors,
 } from "@obsidion/web-ds"
+import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import {
@@ -134,6 +135,8 @@ export function ContactsScreen() {
           </div>
         }
       />
+
+      <MessagingBanner />
 
       <div style={{ marginTop: 16 }}>
         <TextField
