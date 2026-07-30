@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   ContactStorage,
@@ -70,13 +70,20 @@ export function ContactsScreen() {
     ownTag,
   })
 
-  // Debounced type-ahead resolution, only when the query has no local match.
+  // Debounced type-ahead resolution, only when the query has no local match. The ref dedups
+  // re-fires caused by contacts-array refreshes so a registry lookup runs once per tag.
+  const lastResolveRequested = useRef<string | null>(null)
   useEffect(() => {
     if (!shouldResolveInline(contacts, query)) {
+      lastResolveRequested.current = null
       inline.resolveTag("")
       return
     }
-    const timer = setTimeout(() => void inline.resolveTag(query), 300)
+    if (lastResolveRequested.current === query) return
+    const timer = setTimeout(() => {
+      lastResolveRequested.current = query
+      void inline.resolveTag(query)
+    }, 300)
     return () => clearTimeout(timer)
   }, [query, contacts, inline.resolveTag])
 
@@ -98,7 +105,7 @@ export function ContactsScreen() {
   }
 
   const submitSheet = async () => {
-    await sheet.sheetProps.onSubmit({ nativeEvent: { tag: addTag, name: "" } })
+    await sheet.sheetProps.onSubmit({ tag: addTag, name: "" })
   }
   // The hook closes the sheet on success; mirror that into our open state.
   useEffect(() => {
