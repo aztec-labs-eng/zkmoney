@@ -167,13 +167,15 @@ describe("BundlerService journals work for the driver", () => {
     expect(await inflight.loadOpen()).toHaveLength(1)
   })
 
-  it("a different op on the same account nonce reports the open row (fanout guard), no second row", async () => {
+  it("a different op on the same account nonce is refused, not answered with the other op's row", async () => {
     const clients = fakeClients()
     await svc(clients).bundle(signupOp(), OP_HASH, { wait: false })
     // Same sender + same EntryPoint nonce, different hash: only one may ever drive that nonce.
-    const other = await svc(clients).bundle(signupOp(), OTHER_OP_HASH, { wait: false })
-
-    expect(other).toMatchObject({ pending: true })
+    // Reporting the incumbent's progress under this hash would tell the caller their own op was
+    // accepted when it was never submitted, so the fanout guard refuses instead.
+    await expect(svc(clients).bundle(signupOp(), OTHER_OP_HASH, { wait: false })).rejects.toMatchObject({
+      status: 409,
+    })
     expect(await inflight.loadOpen()).toHaveLength(1)
   })
 

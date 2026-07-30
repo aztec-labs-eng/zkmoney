@@ -327,6 +327,62 @@ describe("RegistrationDriver — boot reconciliation", () => {
     expect(BigInt(replacement.maxFeePerGas)).toBeGreaterThan(BigInt(before.maxFeePerGas))
     expect(broadcasts).toEqual([replacement.rawTx])
   })
+
+  it("closes a send that mined during the downtime instead of replacing its spent nonce", async () => {
+    const { l1, state, broadcasts } = fakeL1()
+    const { driver } = makeDriver(l1)
+    const id = idOf(await deployRow())
+    await driver.driveOnce()
+    const sent = (await store.get(id))!.sendRecords[0]
+    broadcasts.length = 0
+
+    // It mined just before the crash, and the floor rose while the process was down — so the
+    // fee comparison alone would price a replacement on a nonce that is already spent.
+    state.receipts.set(sent.txHash, { success: true })
+    state.code.set(ACCOUNT.toLowerCase(), "0xbeef")
+    state.floor = { maxFeePerGas: 9_000_000_000n, maxPriorityFeePerGas: 5_000_000_000n }
+
+    await driver.reconcile()
+
+    const row = await store.get(id)
+    expect(row?.status).toBe("mined")
+    expect(row?.sendRecords).toHaveLength(1) // no replacement signed
+    expect(broadcasts).toEqual([])
+  })
+
+  it("keeps sweeping after a row throws, so one unreconcilable row cannot disable the submitter", async () => {
+    const { l1, state, broadcasts } = fakeL1()
+    const first = idOf(await deployRow())
+    const { driver } = makeDriver(l1)
+    await driver.driveOnce()
+    const firstSend = (await store.get(first))!.sendRecords[0]
+    broadcasts.length = 0
+
+    // The first row's receipt read fails outright (an RPC that answers for nothing else).
+    const failing: DriverL1 = {
+      ...l1,
+      receipt: async (h) => {
+        if (h === firstSend.txHash) throw new Error("rpc down for this hash")
+        return state.receipts.get(h) ?? null
+      },
+    }
+    const second = idOf(
+      await store.insertDeploy({
+        account: ("0x" + "b2".repeat(20)) as Address,
+        bootstrap: BOOTSTRAP,
+        driveUntil: clock + 3600,
+      }),
+    )
+    const { driver: d2 } = makeDriver(failing)
+    await d2.driveOnce()
+    const secondSend = (await store.get(second))!.sendRecords[0]
+    broadcasts.length = 0
+
+    // Reconcile must not throw — the caller reads a throw as "this task cannot drive at all".
+    await expect(d2.reconcile()).resolves.toBeUndefined()
+    // The healthy row was still reconciled.
+    expect(broadcasts).toContain(secondSend.rawTx)
+  })
 })
 
 describe("RegistrationDriver — steady-state re-pricing (RBF)", () => {
