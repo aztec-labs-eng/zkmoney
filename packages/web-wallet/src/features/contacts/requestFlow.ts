@@ -17,8 +17,8 @@ export function newOutgoingRequest(
   if (!Number.isFinite(amount) || amount <= 0) return null
   let amountAtomic: string
   try {
-    // parseUnits over the round-tripped number keeps exact base units (no float error at 18 dp).
-    amountAtomic = parseUnits(String(amount), decimals).toString()
+    // parseUnits over the raw text keeps exact base units (no float round-trip, no 1e-7 notation).
+    amountAtomic = parseUnits(amountText.trim(), decimals).toString()
   } catch {
     return null
   }
