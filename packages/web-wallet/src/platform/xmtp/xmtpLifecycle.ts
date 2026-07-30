@@ -3,12 +3,17 @@
  * connection, so the client is constructed only while holding the `xmtp-client` Web Lock AND
  * visible. The leader closes the client and releases on hide; a visible non-leader keeps a pending
  * lock request and auto-promotes when the leader releases. A hidden non-leader withdraws its
- * request so a background tab can never be promoted.
+ * request so a background tab can never be promoted. A failed or timed-out client construction
+ * surfaces as "error" and retries on the next visibility transition; "unsupported" is reserved for
+ * the capability probe (browser genuinely can't run the client).
  */
 
-export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported"
+export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
 
 export const XMTP_LOCK_NAME = "xmtp-client"
+
+/** Bound on leader client construction; on expiry the tab lands on "error" and frees the lock. */
+export const XMTP_CREATE_CLIENT_TIMEOUT_MS = 60_000
 
 // ── Shared UI state (banner + screens read this; the lifecycle writes it) ────
 
@@ -70,9 +75,21 @@ export interface XmtpLifecycleDeps {
   log?(message: string, ...args: unknown[]): void
 }
 
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+  })
+  try {
+    return await Promise.race([promise, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export class XmtpLifecycle {
   private stopped = false
-  private unsupported = false
+  private errored = false
   private requesting = false
   private client: XmtpClientHandle | null = null
   private abort: AbortController | null = null
@@ -98,7 +115,9 @@ export class XmtpLifecycle {
   }
 
   private onVisibility(): void {
-    if (this.stopped || this.unsupported) return
+    if (this.stopped) return
+    // A construction failure is transient: any visibility transition retries.
+    this.errored = false
     if (this.deps.isVisible()) {
       void this.acquire()
     } else {
@@ -123,20 +142,31 @@ export class XmtpLifecycle {
     } finally {
       this.requesting = false
       if (this.abort === abort) this.abort = null
+      // Level-triggered: a hide→show flicker that landed while this request was settling must
+      // re-request, or a visible tab strands on "another-tab" with no pending request.
+      if (!this.stopped && !this.errored && this.deps.isVisible()) void this.acquire()
     }
   }
 
   /** Runs while holding the lock; returning releases it. */
   private async lead(): Promise<void> {
     if (this.stopped || !this.deps.isVisible()) return
+    let pending: Promise<XmtpClientHandle> | undefined
     try {
       const key = await this.deps.deriveDbKey()
       if (key.length !== 32) throw new Error(`xmtp db key must be 32 bytes, got ${key.length}`)
-      this.client = await this.deps.createClient(key)
+      pending = this.deps.createClient(key)
+      this.client = await withTimeout(
+        pending,
+        XMTP_CREATE_CLIENT_TIMEOUT_MS,
+        "xmtp client construction",
+      )
     } catch (err) {
       this.deps.log?.("[XmtpLifecycle] client construction failed", err)
-      this.unsupported = true
-      this.setState("unsupported")
+      // A timed-out construction may still settle; close it so the single OPFS connection is freed.
+      void pending?.then((c) => c.close()).catch(() => {})
+      this.errored = true
+      this.setState("error")
       return
     }
     if (this.stopped || !this.deps.isVisible()) {
@@ -149,7 +179,7 @@ export class XmtpLifecycle {
     })
     this.releaseHold = null
     await this.closeClient()
-    if (!this.stopped && !this.unsupported) this.setState("another-tab")
+    if (!this.stopped) this.setState("another-tab")
   }
 
   private async closeClient(): Promise<void> {
