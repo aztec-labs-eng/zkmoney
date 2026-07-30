@@ -108,6 +108,23 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   const { signer, portal, fixture, l2BridgeAddress } = params
   const pcr0 = fixture.summary.pcr0
 
+  // The fixture's certs and COSE timestamp are minted against the wall clock, but the cert
+  // manager and staleness checks read L1 block.timestamp — and an idle sandbox chain lags wall
+  // time (slot-aligned timestamps advance only when blocks are mined), so fresh certs revert
+  // "certificate not valid yet". One forward warp re-syncs; anvil continues from there. Forward
+  // only: a fresh sandbox can sit slightly ahead, and a backward timestamp wedges anvil.
+  if (params.network === Network.SANDBOX) {
+    const chainTs = Number((await params.l1Client.getBlock()).timestamp)
+    const nowTs = Math.ceil(Date.now() / 1000)
+    if (chainTs < nowTs) {
+      logger.info(`Warping sandbox L1 time forward ${nowTs - chainTs}s to wall clock`)
+      await params.l1Client.request({
+        method: "evm_setNextBlockTimestamp" as never,
+        params: [nowTs] as never,
+      })
+    }
+  }
+
   // Step 1: split COSE_Sign1 into (Sig_structure bytes, keccak, signature) in
   // pure TS — mirrors `NitroValidator.decodeAttestationTbs` byte-for-byte, so
   // the staging-map key the portal recomputes agrees. No L1 round trip.
