@@ -320,17 +320,18 @@ jobs:
           vercel pull --yes --environment=${{ needs.gate.outputs.slot }} --token=${{
           secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
 
-      # The wallet's network target lives here rather than in the Vercel dashboard: none of it is
-      # secret, and vite's loadEnv prioritizes prefixed process.env over the pulled `.env`, so these
-      # win over whatever the project happens to hold. Two invisible-config failures already cost a
-      # day (the project's Root Directory, the account-service edge header whitelist) — versioning
-      # the target in the repo is what makes it reviewable. Secrets, if any are ever needed, still
-      # belong in the dashboard.
+      # The wallet's network target, kept in the repo because none of it is secret.
       #
-      # `testnet` is the staging tier: `Network.TESTNET` bakes oxide's `staging.json`, so the oxide
-      # profile needs no override. The L1 RPC is keyless on purpose — it is baked into a public
-      # bundle, and the wallet issues no block subscriptions or archive queries, only `eth_call`s,
-      # receipt polling, and a five-chunk `eth_getLogs` withdrawal scan.
+      # It reaches the bundle as `packages/web-wallet/.env.production`, written below, not as step
+      # env. `vercel build` composes the build command's environment from the project's pulled env
+      # and forwards no ambient process env, so `VITE_*` set only as step env never arrives and each
+      # value falls back to its localhost default. `loadEnv` reads `.env.production` for
+      # mode=production, ranking it above `.env.local` and below a pulled `.env.production.local`,
+      # so a dashboard value still wins where one is set.
+      #
+      # `testnet` selects oxide's `staging.json` through `Network.TESTNET`, so the oxide profile
+      # needs no override. The L1 RPC is keyless because it ships in a public bundle, and the wallet
+      # issues only `eth_call`s, receipt polling, and a five-chunk `eth_getLogs` withdrawal scan.
       - name: Build and deploy
         id: deploy
         env:
@@ -347,13 +348,25 @@ jobs:
         # --archive=tgz: dist is ~80 MB across ~100 files (multi-MB wasm +
         # circuit chunks); one tarball upload instead of per-file.
         run: |
-          if [ "${{ needs.gate.outputs.slot }}" = "production" ]; then
-            vercel build --prod --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
-            DEPLOY_URL=$(vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }} --archive=tgz --yes --cwd packages/web-wallet)
-          else
-            vercel build --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
-            DEPLOY_URL=$(vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }} --archive=tgz --yes --cwd packages/web-wallet)
+          : > packages/web-wallet/.env.production
+          for key in VITE_NETWORK VITE_NODE_URL VITE_REGISTRY_URL \
+                     VITE_ACCOUNT_SERVICE_URL VITE_L1_RPC_URL VITE_PASSKEY_RP_ID; do
+            printf '%s=%s\n' "$key" "${!key}" >> packages/web-wallet/.env.production
+          done
+          echo "--- baked network target ---"; cat packages/web-wallet/.env.production
+
+          PROD=""
+          [ "${{ needs.gate.outputs.slot }}" = "production" ] && PROD="--prod"
+          vercel build $PROD --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
+
+          # Without the target the bundle still builds and deploys, and boots against localhost
+          # defaults. Fail the deploy instead.
+          if ! grep -rqF "$VITE_NODE_URL" packages/web-wallet/.vercel/output; then
+            echo "::error::network target missing from the built bundle — it would boot against localhost defaults"
+            exit 1
           fi
+
+          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ secrets.VERCEL_TOKEN }} --archive=tgz --yes --cwd packages/web-wallet)
           echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
 
       - name: Comment deployment URL on PR
