@@ -40,6 +40,7 @@ import {
   XmtpLifecycle,
   messagingCapability,
   setXmtpInboxState,
+  setXmtpSender,
   setXmtpUiState,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
@@ -135,8 +136,12 @@ async function createLeaderClient(
     { log: (message, ...args) => console.warn(message, ...args) },
   ).catch((err) => console.warn("[XmtpMount] connect-back flush failed", err))
 
+  // UI-initiated sends (U12 request announce / decline) route through the leader client.
+  setXmtpSender(client)
+
   return {
     close: () => {
+      setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
       client.close()

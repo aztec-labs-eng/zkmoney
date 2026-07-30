@@ -3,9 +3,14 @@ import {
   AztecSendTransferCodec,
   ConnectBackCodec,
   buildConnectBack,
+  buildPaymentRequest,
 } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { webConnectBackCodec, webXmtpCodecs } from "../src/platform/xmtp/codecs"
+import {
+  webConnectBackCodec,
+  webPaymentRequestCodec,
+  webXmtpCodecs,
+} from "../src/platform/xmtp/codecs"
 
 const typeString = (c: {
   authorityId: string
@@ -35,5 +40,17 @@ describe("web XMTP codec registration", () => {
     const sdk = new ConnectBackCodec().encode(content)
     expect(Buffer.from(web.content).toString("hex")).toBe(Buffer.from(sdk.content).toString("hex"))
     expect(webConnectBackCodec.decode(web)).toEqual(content)
+  })
+
+  it("round-trips a payment-request announce through the registered codec (U12)", () => {
+    const content = buildPaymentRequest({
+      requestId: "req-1",
+      requesterTag: "alice",
+      amountAtomic: "25000000000",
+      token: { address: "0x" + "1".repeat(64), symbol: "BOLD", decimals: 9 },
+      networkId: "testnet",
+      note: "lunch",
+    })
+    expect(webPaymentRequestCodec.decode(webPaymentRequestCodec.encode(content))).toEqual(content)
   })
 })

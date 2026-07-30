@@ -2,8 +2,11 @@ import { Fragment, useCallback, useEffect, useState, useSyncExternalStore } from
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
+  RequestBroadcaster,
   TransactionStorage,
   globalEventEmitter,
+  resolveAssetConstants,
+  useAssetContext,
   type ChatMessage,
   type Contact,
 } from "@obsidion/front-core"
@@ -16,18 +19,30 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
+  TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
-import { getXmtpInboxState, subscribeXmtpInboxState } from "../../platform/xmtp/xmtpLifecycle"
+import {
+  getXmtpInboxState,
+  getXmtpSender,
+  subscribeXmtpInboxState,
+} from "../../platform/xmtp/xmtpLifecycle"
 import { buildContactChat, bubbleViewOf, l2TxUrlFor } from "./contactChat"
-import { addressKindLabel, findContactEntry, removeIdentityOf } from "./contactsView"
+import { addressKindLabel, detailActions, findContactEntry, removeIdentityOf } from "./contactsView"
+import { verifyTag } from "./registryResolution"
+import { announceOutgoingRequest, declineIncomingRequest, newOutgoingRequest } from "./requestFlow"
 
-function ChatBubble({ message }: { message: ChatMessage }) {
+async function resolveXmtpAddress(tag: string): Promise<string | null> {
+  return (await verifyTag(tag))?.xmtpAddress ?? null
+}
+
+function ChatBubble({ message, onDecline }: { message: ChatMessage; onDecline?: () => void }) {
   const view = bubbleViewOf(message.role)
   const bubble = (
     <div
@@ -63,6 +78,24 @@ function ChatBubble({ message }: { message: ChatMessage }) {
       >
         {message.timeLabel}
       </div>
+      {onDecline && (
+        <button
+          onClick={onDecline}
+          style={{
+            marginTop: 4,
+            padding: "4px 12px",
+            borderRadius: 10,
+            border: "1px solid rgba(255, 255, 255, 0.25)",
+            background: "transparent",
+            color: "var(--accent-red, #ff6b6b)",
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          Decline
+        </button>
+      )}
     </div>
   )
   return (
@@ -88,14 +121,18 @@ function ChatBubble({ message }: { message: ChatMessage }) {
   )
 }
 
-/** Contact detail: identity header, delete, and the payments chat — the chronological R15 record
- *  kinds (transfers, requests, paylinks, SIPA deposits) between the user and this contact.
- *  Send/Request actions arrive with the payment-rails units (U11/U12). */
+/** Contact detail: identity header, delete, the payments chat — the chronological R15 record
+ *  kinds (transfers, requests, paylinks, SIPA deposits) between the user and this contact — and
+ *  the payment-request actions (compose + decline). Send arrives with the sponsored-send SDK
+ *  unit. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
   const { idOrTag } = useParams()
+  const { tokenService } = useAssetContext()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [requesting, setRequesting] = useState(false)
+  const [requestAmount, setRequestAmount] = useState("")
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
 
@@ -148,6 +185,41 @@ export function ContactDetailScreen() {
     navigate("/contacts", { replace: true })
   }
 
+  // Compose: persist the outgoing row (the chat subscription renders the "Requested" bubble
+  // immediately), then announce over XMTP in the background — delivery is best-effort, mirroring
+  // mobile's addOutgoing pipeline.
+  const submitRequest = async () => {
+    if (!entry?.tag) return
+    const config = getConfig()
+    const bold = resolveAssetConstants(config.network).BOLD
+    const row = newOutgoingRequest(entry.tag, requestAmount, bold.decimals)
+    if (!row) return
+    await getRequestStorage(new WebStorageAdapter()).add(row)
+    setRequesting(false)
+    setRequestAmount("")
+    const sender = getXmtpSender()
+    const requesterTag = loadWalletIdentity()?.handle
+    const tokenAddress = tokenService?.tokenAddress?.toString()
+    if (!sender || !requesterTag || !tokenAddress) return
+    void announceOutgoingRequest(row, {
+      broadcaster: new RequestBroadcaster(sender),
+      resolveXmtpAddress,
+      requesterTag,
+      networkId: config.network,
+      token: { address: tokenAddress, symbol: bold.symbol, decimals: bold.decimals },
+    })
+  }
+
+  const declineRequest = (id: string) => {
+    const sender = getXmtpSender()
+    void declineIncomingRequest(id, {
+      store: getRequestStorage(new WebStorageAdapter()),
+      broadcaster: sender ? new RequestBroadcaster(sender) : null,
+      resolveXmtpAddress,
+      networkId: getConfig().network,
+    }).catch(console.warn)
+  }
+
   if (entry === undefined) return null
   if (entry === null) {
     return (
@@ -163,6 +235,8 @@ export function ContactDetailScreen() {
   }
 
   const handle = entry.tag ?? entry.name
+  const parsedAmount = Number.parseFloat(requestAmount)
+  const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
       <ScreenNavBar
@@ -190,6 +264,16 @@ export function ContactDetailScreen() {
           {addressKindLabel(entry)}
         </div>
       </section>
+
+      {detailActions(entry).includes("request") && !requesting && (
+        <div style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>
+          <PrimaryGradientButton
+            title="Request"
+            onClick={() => setRequesting(true)}
+            style={{ width: 160 }}
+          />
+        </div>
+      )}
 
       {inboxState === "catching-up" && (
         <div
@@ -239,9 +323,63 @@ export function ContactDetailScreen() {
                   {m.dateLabel}
                 </div>
               )}
-              <ChatBubble message={m} />
+              <ChatBubble
+                message={m}
+                onDecline={m.role === "request-in" ? () => declineRequest(m.id) : undefined}
+              />
             </Fragment>
           ))}
+        </div>
+      )}
+
+      {requesting && (
+        <div
+          style={{
+            marginTop: "auto",
+            paddingTop: 16,
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+          }}
+        >
+          <TwoPartyAmountCard
+            role="youRequest"
+            person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
+            amount={
+              <input
+                autoFocus
+                inputMode="decimal"
+                placeholder="0.00"
+                value={requestAmount}
+                onChange={(e) => setRequestAmount(e.target.value)}
+                aria-label="Request amount"
+                style={{
+                  width: 96,
+                  background: "transparent",
+                  border: "none",
+                  outline: "none",
+                  color: "inherit",
+                  font: "inherit",
+                  fontSize: 20,
+                  fontWeight: 700,
+                  textAlign: "right",
+                }}
+              />
+            }
+          />
+          <PrimaryGradientButton
+            title="Request"
+            isDisabled={!validRequestAmount}
+            onClick={() => void submitRequest()}
+          />
+          <PrimaryGradientButton
+            title="Cancel"
+            buttonStyle="dark"
+            onClick={() => {
+              setRequesting(false)
+              setRequestAmount("")
+            }}
+          />
         </div>
       )}
 
