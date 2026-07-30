@@ -30,26 +30,34 @@ Every network-dependent value resolves once in `src/config/env.ts` (`loadConfig`
 the memoized `getConfig()`), so switching targets is env-only. `VITE_NETWORK` picks the L1 chain id
 and the oxide profile; everything else overrides a default.
 
-| Var | Default | Notes |
-| --- | --- | --- |
-| `VITE_NETWORK` | `sandbox` | `sandbox` \| `testnet` \| `mainnet`; unknown values throw |
-| `VITE_NODE_URL` | `http://localhost:8080` | Aztec node |
-| `VITE_L1_RPC_URL` | `http://localhost:8545` | Sepolia RPC for testnet |
-| `VITE_REGISTRY_URL` | `http://localhost:8082` | address-registry base (`/addresses/*`, `/oxide/sandbox.json`) |
-| `VITE_ADDRESS_REGISTRY_URL` | `<registry>/addresses/latest.json` | the pointer ContractService resolves |
-| `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | per-network profile | overrides the resolved oxide profile |
-| `VITE_ACCOUNT_SERVICE_URL` | `/svc/account` | vite proxy; 5060 is a browser-restricted port |
-| `VITE_ACCOUNT_SERVICE_TEST_MODE` | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet |
-| `VITE_ENCLAVE_URL` | `/svc/enclave` | empty dials the manifest's `enclaveUrl` directly |
-| `VITE_PROVER_ENABLED` | `true` | `false` only where the sequencer accepts unproven txs |
+| Var                                                          | Default                              | Notes                                                                                                                         |
+| ------------------------------------------------------------ | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_NETWORK`                                               | `sandbox`                            | `sandbox` \| `testnet` \| `mainnet`; unknown values throw                                                                     |
+| `VITE_NODE_URL`                                              | `http://localhost:8080`              | Aztec node                                                                                                                    |
+| `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                       |
+| `VITE_REGISTRY_URL`                                          | `http://localhost:8082`              | address-registry base (`/addresses/*`, `/oxide/sandbox.json`)                                                                 |
+| `VITE_ADDRESS_REGISTRY_URL`                                  | `<registry>/addresses/latest.json`   | the pointer ContractService resolves                                                                                          |
+| `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | per-network profile                  | overrides the resolved oxide profile                                                                                          |
+| `VITE_ACCOUNT_SERVICE_URL`                                   | `/svc/account`                       | vite proxy; 5060 is a browser-restricted port                                                                                 |
+| `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet |
+| `VITE_ENCLAVE_URL`                                           | `/svc/enclave`                       | empty dials the manifest's `enclaveUrl` directly                                                                              |
+| `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                         |
 
 ### X sign-in
 
 Without test mode, onboarding gates account-service on an X session instead of the App Attest a
 browser cannot produce. It needs an account-service that mints them — set
-`ENABLED_SERVICES=…,xauth`, `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS=app-attest,x-session` and the
-`OXIDE_ACCOUNT_X_{CLIENT_ID,CLIENT_SECRET,REDIRECT_URI}` trio there. The redirect URI must be this
-app's `/auth/x/callback`, registered byte-identically on the X app, or the code exchange is refused.
+`ENABLED_SERVICES=…,xauth`, `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS=app-attest,x-session`, the
+`OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET}` pair and `OXIDE_ACCOUNT_X_REDIRECT_URI` there.
+
+That redirect URI must be this app's `/auth/x/callback`, registered byte-identically on the X app,
+or the code exchange is refused. The service sends its own configured value, so it is single-valued
+in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
+app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
+`account_service_x_redirect_uri` tfvar (`iac/envs/staging/`) rather than an SSM secret — it is
+public by nature, and holding the setting that must match byte-for-byte where nobody could read it
+was its own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override),
+so the tfvar is authoritative.
 
 Sign-in happens once, in a popup, and the session is dropped when onboarding finishes — nothing is
 persisted, so the wallet never carries a live link to a social account. Allow popups on the origin.
@@ -69,14 +77,22 @@ The workflow chains off `CI — Sandbox Tests` (`workflow_run`), so only green c
 
 - push to `next` → the project's **production slot** (acts as staging; `main`/`alpha` don't deploy)
 - PRs → **preview slot**, only when the PR touches wallet-relevant paths (this package or its build
-  chain); the `deploy-preview` label forces a preview on any PR. The URL is upserted as a PR comment.
+  chain); the `deploy-preview` label forces a preview on any PR. The URL is upserted as a PR
+  comment.
 - `workflow_dispatch` → manual escape hatch (`production: false` for a preview from `next`)
 
 Build/output settings are pinned in [vercel.json](./vercel.json), not the dashboard: Vite framework,
 `pnpm build`, `dist/`, empty install command (CI installs at the repo root first). It also serves
-the two things the static host must add — COOP/COEP headers (`crossOriginIsolated` →
+the three things the static host must add — COOP/COEP headers (`crossOriginIsolated` →
 `SharedArrayBuffer` → multithreaded bb.js proving; dev/preview get the same pair from
-`vite.config.ts`) and the SPA fallback rewrite for client-side routes.
+`vite.config.ts`), the SPA fallback rewrite for client-side routes, and the `/svc/enclave` proxy.
+
+That proxy exists because the oxide manifest's `enclaveUrl` is a bare-IP **`http://`** origin, which
+an HTTPS page may not fetch: the rewrite makes it same-origin, and it must stay ordered ahead of the
+SPA catch-all or the fallback swallows it. The destination is a literal — Vercel rewrites cannot
+read env vars — so it needs a repo change whenever oxide rolls the TEE host. Everything else the
+wallet talks to is HTTPS and CORS-open (`addresses.*.zk.money` and the Aztec node send `*`,
+account-service reflects the origin), so those take absolute `VITE_*_URL`s and need no proxy.
 
 GitHub repo secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID` (zkpassport team id),
 `VERCEL_WEB_WALLET_PROJECT_ID` (plus the existing `OXIDE_SUBMODULE_PAT`).
@@ -87,16 +103,65 @@ One-time Vercel dashboard setup:
   directory set on the project would double the path. Build settings come from `vercel.json`.
 - **Disable Git-integration builds** (disconnect the repo, or set the Ignored Build Step to
   `exit 0`) — a Vercel-side build can only fail, see above.
-- **Per-slot env vars** (production/preview): the `VITE_*` table above, minus the dev-proxy
-  defaults. `vercel pull --environment=<slot>` fetches them and `vercel build` bakes them into the
-  bundle, so each slot carries its own network config without a repo change.
+- **Env vars are NOT set here.** The network target lives on the workflow's build step (below) —
+  none of it is secret, and vite prioritizes prefixed `process.env` over the pulled `.env`, so the
+  workflow wins over anything the project holds. Put a genuine secret in the dashboard if one ever
+  arises; a dashboard `VITE_*` that shadows the workflow is invisible drift.
 
-Not solved by the deploy pipeline: `/svc/account`, `/svc/enclave` and `/svc/resolver` are dev-proxy
-paths — the deployed host needs either absolute `VITE_*_URL`s (with CORS on those services) or
-`vercel.json` rewrites once the target hostnames are fixed (account-service's default port 5060 is
-browser-restricted, so this must land before onboarding works on a deployed host). Custom domains
-(`wallet.zk.money` DNS in `iac/dns/records.tf` + the auth-web related-origins/AASA ask, U9) attach
-to the project later; production-slot deploys auto-alias to whatever domains the project holds.
+Custom domains (`wallet.zk.money` DNS in `iac/dns/records.tf` + the auth-web related-origins/AASA
+ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the
+project holds.
+
+### Pointing the deployed slot at the staging tier
+
+The deploy targets the staging tier from the `VITE_*` block on `deploy-web-wallet.yml`'s build step:
+`testnet` (whose baked oxide profile is already oxide's `staging.json` on the v5 testnet rollup),
+the v5 testnet node, `addresses.staging.zk.money`, `account.staging.zk.money`, a keyless Sepolia
+RPC, and `zkmoney-web-wallet.vercel.app` as the passkey `rpId`.
+
+`VITE_ADDRESS_REGISTRY_URL`, `VITE_ENCLAVE_URL`, `VITE_OXIDE_*` and `VITE_ACCOUNT_SERVICE_TEST_MODE`
+are deliberately unset: the testnet oxide profile already points at `staging.json`, the enclave
+wants the `/svc/enclave` proxy, and test mode fails closed off sandbox.
+
+Only the **production** alias can onboard. `rpId` has to equal the origin's host, so a preview's
+per-deployment hostname fails WebAuthn — and account-service holds exactly ONE
+`OXIDE_ACCOUNT_X_REDIRECT_URI`, so whichever origin owns it is the only one where X sign-in
+completes. Pointing it at the deployed wallet takes local `:5173` out of service, and vice versa;
+`GET /xauth/info` reports which one currently holds it.
+
+The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
+all live on Sepolia, and nothing proxies them. A keyless public endpoint covers it, which also keeps
+the bundle free of a credential: the wallet issues no block subscriptions and no archive queries,
+only one-shot `eth_call`s during onboarding and deposits, receipt polling while a deposit tx
+confirms, and — the heaviest case — `L1WithdrawalFinalizationReader`'s backward scan for a
+withdrawal's release event, five `eth_getLogs` at the 10k-block default. Any replacement must accept
+that range (or pass a smaller `logRangeBlocks`) and send `ACAO: *`.
+
+Two things outside the wallet gate onboarding on this tier. The account-service's
+`OXIDE_ACCOUNT_X_REDIRECT_URI` must be the deployed origin's `/auth/x/callback` and byte-identical
+on the X app, or the code exchange is refused — `GET /xauth/info` reports the value the service will
+send. And `claimFpc` must appear in the address registry; the deployed document is `0.0.3`, which
+predates that slot.
+
+### Running locally against staging
+
+The same tier, no deploy: the dev/preview proxy stands in for the `vercel.json` rewrite, and
+`localhost` is both a secure context (passkeys work at the default `rpId`) and exempt from the
+mixed-content rule. `.env.local` carries the `VITE_*` values above; the two proxy targets come from
+the shell, because `vite.config.ts` reads them off `process.env`, which vite never fills from a
+`.env` file.
+
+```shell
+export ACCOUNT_SERVICE_TARGET=https://account.staging.zk.money
+export ENCLAVE_TARGET=http://100.58.229.205:8080
+pnpm build && pnpm preview --port 5173 --strictPort
+```
+
+Port 5173 is load-bearing, not a default: it's the origin already provisioned in the
+account-service's `OXIDE_ACCOUNT_X_REDIRECT_URI`, so X sign-in works untouched, and `vite preview`
+would otherwise pick 4173. Prefer `preview` over `pnpm dev` for anything that syncs or proves — the
+dep optimizer discovers the WASM worker packages mid-session and sweeps served chunk hashes out from
+under the PXE's dynamic imports.
 
 ## Product shape
 
