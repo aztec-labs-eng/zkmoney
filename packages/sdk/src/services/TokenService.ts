@@ -1,18 +1,31 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
-import { Account } from "@aztec/aztec.js/account"
-import { AuthWitness } from "@aztec/aztec.js/authorization"
+import { Account, NO_FROM } from "@aztec/aztec.js/account"
+import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
-import { DEFAULT_CONTRACTS, AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
+import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
+import {
+  buildAuthorizeIntentsCall,
+  chainInfoFields,
+  registerSponsorFpc,
+  type ClaimSponsorContext,
+} from "./claimSponsor.js"
+import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCall.js"
+import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
+import {
+  DEFAULT_CONTRACTS,
+  AssertedTokenContract,
+  type Transfer as TransferEvent,
+} from "@obsidion/contracts"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
-import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
+import type { ClaimantMetadataResolver, Operation, SpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 export type Token = {
@@ -221,14 +234,17 @@ export class TokenService extends ServiceContractBase {
     inboxIndex: bigint
     amount: bigint
     recipient: AztecAddress
-    messageSecret: Fr
+    sharedSecretSalt: Fr
   }): Promise<void> {
     const tokenContract = await this.requireBridgeContract()
     await tokenContract
       .withWallet(this.wallet)
-      .methods.store_unclaimed_deposit(new Fr(params.inboxIndex), params.amount, params.recipient, {
-        message_secret: params.messageSecret,
-      })
+      .methods.store_unclaimed_deposit(
+        new Fr(params.inboxIndex),
+        params.amount,
+        params.recipient,
+        params.sharedSecretSalt,
+      )
       .simulate({ from: params.recipient })
   }
 
@@ -252,11 +268,11 @@ export class TokenService extends ServiceContractBase {
   ): ContractFunctionInteraction {
     switch (op.kind) {
       case "transfer":
-        return tokenContract.methods.transfer_private_to_private!(
+        return tokenContract.methods.transfer!(
           op.from,
           op.to,
           op.amount,
-          0,
+          op.authwitNonce ?? 0,
         ).with({ capsules })
       case "withdraw":
         return tokenContract.methods.withdraw!(
@@ -265,12 +281,28 @@ export class TokenService extends ServiceContractBase {
           op.amount,
           op.processorTip,
           op.proverTip,
+          op.authwitNonce ?? 0,
         ).with({ capsules })
       case "outerCall":
         throw new Error(
           "TokenService.buildTokenOperationCall: outerCall operations are routed through PaylinkService's own builder, not the token-side builder",
         )
     }
+  }
+
+  /**
+   * Claimant metadata for lazy deposit claims the batch may consume: the
+   * caller's explicit resolver, else one derived from the user's
+   * ObsidionAccount. Undefined for fixture accounts — a batch that then
+   * consumes a claim fails with `buildTeeOperation`'s explicit error.
+   */
+  private async resolveClaimantMetadataFor(
+    userAccount: Account,
+    options?: { resolveClaimantMetadata?: ClaimantMetadataResolver },
+  ): Promise<ClaimantMetadataResolver | undefined> {
+    if (options?.resolveClaimantMetadata) return options.resolveClaimantMetadata
+    if (userAccount instanceof ObsidionAccount) return userAccount.makeClaimantMetadataResolver()
+    return undefined
   }
 
   // ============================================================
@@ -281,7 +313,7 @@ export class TokenService extends ServiceContractBase {
     try {
       const bridgeContract = await this.requireBridgeContract()
       const simulationResult = await bridgeContract.methods
-        .balance_of_private(userAccount.getAddress())
+        .balance_of(userAccount.getAddress())
         .simulate({
           from: userAccount.getAddress(),
         })
@@ -336,6 +368,8 @@ export class TokenService extends ServiceContractBase {
        * `transfer` always nullifies spending notes.
        */
       resolveSpendMetadata?: SpendMetadataResolver
+      /** Claimant metadata for lazy deposit claims; defaults from the ObsidionAccount. */
+      resolveClaimantMetadata?: ClaimantMetadataResolver
     }>,
   ) {
     this.assertPositiveAmount(amount, "Send")
@@ -369,6 +403,7 @@ export class TokenService extends ServiceContractBase {
       options ?? {},
       "TokenService.sendToken",
     )
+    const resolveClaimantMetadata = await this.resolveClaimantMetadataFor(userAccount, options)
 
     // Reuse the already-resolved fee payment method from `sendOptionsBase` —
     // `getSendOptions` returned either the caller's `sendOptions` or the wallet
@@ -382,7 +417,7 @@ export class TokenService extends ServiceContractBase {
     return this.sendAndWait(
       async () => {
         // The consolidated bridge owns balances directly, so private transfer
-        // routes through `transfer_private_to_private(from, to, amount)`. The
+        // routes through `transfer(from, to, amount, authwit_nonce)`. The
         // TEE-attested DA capsules built by `buildTeeOperation` accompany the
         // tx — without them, `validate_note` fails on PXE discovery and the
         // recipient's note is silently dropped.
@@ -412,6 +447,7 @@ export class TokenService extends ServiceContractBase {
             buildOperationCall: (op, capsules) =>
               this.buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
+            resolveClaimantMetadata,
             additionalScopes: undefined,
           },
         )
@@ -480,7 +516,7 @@ export class TokenService extends ServiceContractBase {
 
     try {
       const events = await this.wallet.getPrivateEvents<TransferEvent>(
-        AssertedTokenContract.events.TransferEvent,
+        AssertedTokenContract.events.Transfer,
         {
           contractAddress: this.requireTokenAddress(),
           txHash: claims.txHash,
@@ -547,6 +583,8 @@ export class TokenService extends ServiceContractBase {
        * `withdraw` always nullifies spending notes.
        */
       resolveSpendMetadata?: SpendMetadataResolver
+      /** Claimant metadata for lazy deposit claims; defaults from the ObsidionAccount. */
+      resolveClaimantMetadata?: ClaimantMetadataResolver
     }>,
   ) {
     await this.ensureContractsRegistered()
@@ -588,6 +626,7 @@ export class TokenService extends ServiceContractBase {
       options ?? {},
       "TokenService.exitToL1Private",
     )
+    const resolveClaimantMetadata = await this.resolveClaimantMetadataFor(userAccount, options)
 
     // See `sendToken` for the same rationale: reuse the already-resolved fee
     // payment method from `sendOptionsBase` to avoid a duplicate
@@ -626,6 +665,7 @@ export class TokenService extends ServiceContractBase {
             buildOperationCall: (op, capsules) =>
               this.buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
+            resolveClaimantMetadata,
             additionalScopes: undefined,
           },
         )
@@ -671,6 +711,127 @@ export class TokenService extends ServiceContractBase {
         silent: options?.silent,
       },
     )
+  }
+
+  /**
+   * ClaimFPC-sponsored, TEE-attested exit to L1 — the `NO_FROM`, gasless counterpart of
+   * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
+   * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
+   * an `authorize_intents` account call rides the batch:
+   * `[authorize_intents, withdraw, publish_da]` — inside the FPC's
+   * 4-call budget. Requires `withdraw` on the FPC's deploy-time whitelist.
+   *
+   * The published withdrawal log and downstream finalization (oxide relayer, the client's
+   * `WithdrawalTrackingService` watcher) are identical to the self-paid path.
+   */
+  public async exitToL1PrivateSponsored(
+    l1Recipient: EthAddress,
+    amount: string,
+    sponsor: ClaimSponsorContext,
+    options?: MethodOptions<{
+      userAccount?: ObsidionAccount
+      useRawAmount?: boolean
+      resolveSpendMetadata?: SpendMetadataResolver
+      resolveClaimantMetadata?: ClaimantMetadataResolver
+    }>,
+  ): Promise<{
+    txHash: string
+    blockNumber: number
+    amount: bigint
+    humanReadableAmount: string
+    l1Recipient: string
+  }> {
+    await this.ensureContractsRegistered()
+
+    const userAccount = options?.userAccount ?? this.account
+    if (!(userAccount instanceof ObsidionAccount)) {
+      throw new Error("exitToL1PrivateSponsored requires an ObsidionAccount user")
+    }
+    const user = userAccount.getAddress()
+    const useRawAmount = options?.useRawAmount ?? false
+    const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
+
+    this.emitInit()
+    const humanReadableAmount = await this.formatAmount(rawAmount)
+    assertNotCancelled(options)
+
+    const resolveSpendMetadata =
+      options?.resolveSpendMetadata ?? (await userAccount.makeSpendMetadataResolver())
+    const resolveClaimantMetadata = await this.resolveClaimantMetadataFor(userAccount, options)
+
+    const tokenContract = await this.getTokenContract()
+    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
+    const { chainId, version } = await chainInfoFields(this.wallet)
+
+    // The FPC dispatches `withdraw(from=user, ...)` directly, so the user authorizes
+    // {caller: FPC, action: withdraw} as an intent; the fresh nonce salts the authwit hash so
+    // repeat withdrawals with identical parameters never collide on the authwit nullifier.
+    const authwitNonce = Fr.random()
+    const withdrawOp: Operation = {
+      kind: "withdraw",
+      from: user,
+      l1Recipient,
+      amount: rawAmount,
+      // Compat-only: obsidion does not adopt atlatl tipping.
+      processorTip: 0n,
+      proverTip: 0n,
+      authwitNonce,
+    }
+    const withdrawInteraction = this.buildTokenOperationCall(tokenContract, withdrawOp, [])
+    const intentHash = await computeAuthWitMessageHash(
+      { caller: sponsor.fpcAddress, action: withdrawInteraction },
+      { chainId, version },
+    )
+    const combinedWitness = await userAccount
+      .getAuthProvider()
+      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
+    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
+      intentHash,
+    ])
+
+    const op = await buildSponsoredTeeOperation(
+      { wallet: this.wallet, node: this.wallet.node as never },
+      {
+        fpcAddress: sponsor.fpcAddress,
+        fpcArtifact,
+        user,
+        tokenContract,
+        signer: this.getTeeSigner(),
+        operations: [withdrawOp],
+        buildOperationCall: (op, capsules) =>
+          this.buildTokenOperationCall(tokenContract, op, capsules),
+        resolveSpendMetadata,
+        resolveClaimantMetadata,
+        // The withdraw call targets the token ByAddress — whitelist-matched without a witness.
+        operationClassWitnesses: [undefined],
+        accountCall,
+        intentHashes: [intentHash],
+        combinedAuthWitness: combinedWitness,
+      },
+    )
+
+    const sent = await this.wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+      operationId: options?.operationId,
+      kind: "withdraw",
+      isCancelled: options?.isCancelled,
+    })
+    const receipt = (
+      sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
+    ).receipt
+    const txHash = receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored exit returned no tx hash")
+
+    return {
+      txHash,
+      blockNumber: Number(receipt?.blockNumber ?? NaN),
+      amount: rawAmount,
+      humanReadableAmount,
+      l1Recipient: l1Recipient.toString(),
+    }
   }
 
   // ============================================================
@@ -845,12 +1006,7 @@ export class TokenService extends ServiceContractBase {
   ): Promise<AuthWitness> {
     const bridgeContract = await this.requireBridgeContract()
 
-    const transferCall = bridgeContract.methods.transfer_private_to_private(
-      sender,
-      contractAddress,
-      amount,
-      0,
-    )
+    const transferCall = bridgeContract.methods.transfer(sender, contractAddress, amount, 0)
 
     const authwit = await this.wallet.createAuthWit(sender, {
       caller: contractAddress,

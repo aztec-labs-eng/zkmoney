@@ -43,7 +43,7 @@ import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
-import { resolveWithdrawalWiring } from "../src/wallet/withdrawalWiring"
+import { resolveWithdrawalWiring } from "@obsidion/front-core"
 import {
   handleWithdrawRaceTerminal,
   replayTerminalRaceRecords,
@@ -392,7 +392,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             // useAssetContext / useAccountContext / useAztecContext for the
             // TokenService, obsidionAccount, and rollupAddress the driver's
             // currentAccount resolver needs.
-
           } catch (err) {
             logger.warn("[_layout.tsx] bridge resume failed:", err)
           }
@@ -787,7 +786,9 @@ function WithdrawalTrackingBoot() {
           // clients are runtime-identical; the cast bridges the two Chain/Client
           // type copies (same seam as the l1Chain cast below). Cast to the reader's
           // own expected param type so a real ctor-signature change still surfaces.
-          publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
+          publicClient as unknown as ConstructorParameters<
+            typeof L1WithdrawalFinalizationReader
+          >[0],
           { portal: wiring.portal, pool: wiring.pool },
         )
         const tracker = WithdrawalTrackingService.get({

@@ -36,6 +36,7 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { ClaimantMetadataResolver } from "../../../src/oxide/index.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -73,6 +74,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let fixture: ZkJwtFixture
   let oidcKeyRegistryService: OidcKeyRegistryService
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveClaimantMetadata: ClaimantMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
@@ -88,6 +90,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     contractService = sandbox.contractService
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveClaimantMetadata = sandbox.resolveClaimantMetadata
     teeSigner = sandbox.teeSigner
     node = sandbox.node
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
@@ -221,7 +224,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { resolveSpendMetadata },
+      { resolveSpendMetadata, resolveClaimantMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)

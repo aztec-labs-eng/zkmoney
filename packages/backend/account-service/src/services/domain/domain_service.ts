@@ -129,7 +129,7 @@ export class DomainService {
     // reservation.kind === "reserved": sign under the held reservation, then finalize.
     const typedData = buildNameClaimTypedData({
       chainId: this.config.chainId,
-      registry: this.config.registry,
+      accountRegistry: this.config.registry,
       nameHash: input.nameHash,
       userAddress: input.userAddress,
       nonce: reservation.nonce,

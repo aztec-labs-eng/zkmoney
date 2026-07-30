@@ -90,7 +90,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
         new Fr(BigInt(dep.leafIndex)),
         BigInt(dep.amount),
         AztecAddress.fromStringUnsafe(dep.recipient),
-        { message_secret: Fr.fromHexString(dep.messageSecret) },
+        Fr.fromHexString(dep.messageSecret),
       ).simulate({ from: user })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)

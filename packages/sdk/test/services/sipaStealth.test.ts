@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * SIPA stealth crypto — pinned to the `valid()` fixture in oxide's
  * `resolver_circuit/src/main.nr` (the same vector oxide's resolver-lib pins
@@ -35,7 +36,7 @@ const fixture = {
   } satisfies SipaK1Point,
   userL2Address: 0x0ead00000000000000000000000000000000000000000000000000000000bee0n,
   resolverPrivateKey: 0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn,
-  expectedRecipientHash: 0x00bad08cfd16a87a055afdad9a391e990146b5b50fd279d125bc113570d2c724n,
+  expectedRecipientCommitment: 0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171n,
   expectedRecoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
 }
 
@@ -45,18 +46,18 @@ function pointOf(scalar: bigint): SipaK1Point {
 }
 
 describe("circuit fixture", () => {
-  it("derives the recipient hash of the circuit fixture", () => {
+  it("derives the recipient commitment of the circuit fixture", async () => {
     const sharedSecret = deriveSharedSecret(
       fixture.userPublicKey,
       fixture.resolverPrivateKey,
       fixture.day,
       fixture.nonce,
     )
-    const recipientHash = computeStealthRecipientHash(
+    const recipientCommitment = await computeStealthRecipientHash(
       sharedSecret,
       AztecAddress.fromBigIntUnsafe(fixture.userL2Address),
     )
-    expect(recipientHash.toBigInt()).toBe(fixture.expectedRecipientHash)
+    expect(recipientCommitment.toBigInt()).toBe(fixture.expectedRecipientCommitment)
   })
 
   it("derives the recovery address of the circuit fixture", () => {

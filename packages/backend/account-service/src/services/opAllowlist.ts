@@ -41,7 +41,7 @@ import {
 import {
   OxideAccountAbi,
   OxideAccountFactoryAbi,
-  RegistryAbi,
+  AccountRegistryAbi,
   type PackedUserOperation,
 } from "@oxide/l1-contracts"
 import { XMTP_KV_KEY } from "@obsidion/core/oxide"
@@ -76,8 +76,8 @@ const EXECUTE_BATCH_MODE = pad("0x01", { size: 32, dir: "right" })
 const sel = (abi: readonly unknown[], name: string): Hex =>
   toFunctionSelector(getAbiItem({ abi, name } as any) as AbiFunction)
 
-const USER_SIGNUP_SELECTOR = sel(RegistryAbi, "userSignup")
-const UPDATE_L2_ADDRESS_SELECTOR = sel(RegistryAbi, "updateUserL2Address")
+const USER_SIGNUP_SELECTOR = sel(AccountRegistryAbi, "userSignup")
+const UPDATE_L2_ADDRESS_SELECTOR = sel(AccountRegistryAbi, "updateUserL2Address")
 const ADD_AUTH_KEY_SELECTOR = sel(OxideAccountAbi, "addAuthKey")
 const SET_DATA_SELECTOR = sel(OxideAccountAbi, "setData")
 
@@ -120,8 +120,10 @@ function checkInitCode(initCode: Hex, factory: Address): string | null {
 /** Validate a trailing `addAuthKey` on the sender with empty metadata. Returns a reject reason or null. */
 function checkAddAuthKey(call: InnerCall, sender: Address): string | null {
   if (call.value !== 0n) return "addAuthKey call must carry zero value"
-  if (getAddress(call.target) !== getAddress(sender)) return "addAuthKey target is not the sender account"
-  if (selectorOf(call.data) !== ADD_AUTH_KEY_SELECTOR) return "trailing addAuthKey selector mismatch"
+  if (getAddress(call.target) !== getAddress(sender))
+    return "addAuthKey target is not the sender account"
+  if (selectorOf(call.data) !== ADD_AUTH_KEY_SELECTOR)
+    return "trailing addAuthKey selector mismatch"
   try {
     const decoded = decodeFunctionData({ abi: OxideAccountAbi, data: call.data })
     if (decoded.functionName !== "addAuthKey") return "trailing call is not addAuthKey"
@@ -135,14 +137,16 @@ function checkAddAuthKey(call: InnerCall, sender: Address): string | null {
 /** Validate a trailing `setData` on the sender writing ONLY the pinned XMTP key, value ≤ cap. */
 function checkSetData(call: InnerCall, sender: Address): string | null {
   if (call.value !== 0n) return "setData call must carry zero value"
-  if (getAddress(call.target) !== getAddress(sender)) return "setData target is not the sender account"
+  if (getAddress(call.target) !== getAddress(sender))
+    return "setData target is not the sender account"
   if (selectorOf(call.data) !== SET_DATA_SELECTOR) return "trailing setData selector mismatch"
   try {
     const decoded = decodeFunctionData({ abi: OxideAccountAbi, data: call.data })
     if (decoded.functionName !== "setData") return "trailing call is not setData"
     const key = decoded.args[0] as Hex
     const value = decoded.args[1] as Hex
-    if (key.toLowerCase() !== XMTP_KV_KEY.toLowerCase()) return "setData key is not the pinned XMTP binding key"
+    if (key.toLowerCase() !== XMTP_KV_KEY.toLowerCase())
+      return "setData key is not the pinned XMTP binding key"
     if (size(value) > MAX_XMTP_BINDING_BYTES) return "setData value exceeds the XMTP binding cap"
   } catch {
     return "setData calldata is not decodable"
@@ -160,7 +164,8 @@ function checkSignupBatch(
   registry: Address,
   sender: Address,
 ): OpAllowlistResult {
-  if (calls.length > 3) return reject(`userSignup batch must hold one to three calls (got ${calls.length})`)
+  if (calls.length > 3)
+    return reject(`userSignup batch must hold one to three calls (got ${calls.length})`)
 
   const signupCall = calls[0]
   if (signupCall.value !== 0n) return reject("sponsored call must carry zero value")
@@ -170,7 +175,7 @@ function checkSignupBatch(
   let nameHash: Hex
   let domainDeadline: bigint
   try {
-    const inner = decodeFunctionData({ abi: RegistryAbi, data: signupCall.data })
+    const inner = decodeFunctionData({ abi: AccountRegistryAbi, data: signupCall.data })
     const user = inner.args[0] as { nameHash: Hex }
     const domainAuth = inner.args[1] as { deadline: bigint }
     nameHash = user.nameHash
@@ -212,9 +217,10 @@ function checkUpdateL2Address(calls: readonly InnerCall[], registry: Address): s
   if (calls.length !== 1) return "updateUserL2Address op must be a single call"
   const call = calls[0]
   if (call.value !== 0n) return "sponsored call must carry zero value"
-  if (getAddress(call.target) !== getAddress(registry)) return "updateUserL2Address target is not the Registry"
+  if (getAddress(call.target) !== getAddress(registry))
+    return "updateUserL2Address target is not the Registry"
   try {
-    const decoded = decodeFunctionData({ abi: RegistryAbi, data: call.data })
+    const decoded = decodeFunctionData({ abi: AccountRegistryAbi, data: call.data })
     if (decoded.functionName !== "updateUserL2Address") return "call is not updateUserL2Address"
   } catch {
     return "updateUserL2Address calldata is not decodable"
@@ -222,13 +228,17 @@ function checkUpdateL2Address(calls: readonly InnerCall[], registry: Address): s
   return null
 }
 
-export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConfig): OpAllowlistResult {
+export function opAllowlist(
+  userOp: PackedUserOperation,
+  config: OpAllowlistConfig,
+): OpAllowlistResult {
   // 1. The outer call must be execute(EXECUTE_BATCH_MODE, executionData).
   let mode: Hex
   let executionData: Hex
   try {
     const decoded = decodeFunctionData({ abi: OxideAccountAbi, data: userOp.callData })
-    if (decoded.functionName !== "execute") return reject(`callData is not execute (${decoded.functionName})`)
+    if (decoded.functionName !== "execute")
+      return reject(`callData is not execute (${decoded.functionName})`)
     ;[mode, executionData] = decoded.args as [Hex, Hex]
   } catch {
     return reject("callData is not a decodable execute(mode, executionData) call")
@@ -284,11 +294,14 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   const maxPriorityFeePerGas = BigInt(slice(userOp.gasFees, 0, 16))
   const maxFeePerGas = BigInt(slice(userOp.gasFees, 16, 32))
   const { gasCaps } = config
-  if (verificationGasLimit > gasCaps.maxVerificationGasLimit) return reject("verificationGasLimit over cap")
+  if (verificationGasLimit > gasCaps.maxVerificationGasLimit)
+    return reject("verificationGasLimit over cap")
   if (callGasLimit > gasCaps.maxCallGasLimit) return reject("callGasLimit over cap")
-  if (userOp.preVerificationGas > gasCaps.maxPreVerificationGas) return reject("preVerificationGas over cap")
+  if (userOp.preVerificationGas > gasCaps.maxPreVerificationGas)
+    return reject("preVerificationGas over cap")
   if (maxFeePerGas > gasCaps.maxFeePerGas) return reject("maxFeePerGas over cap")
-  if (maxPriorityFeePerGas > gasCaps.maxPriorityFeePerGas) return reject("maxPriorityFeePerGas over cap")
+  if (maxPriorityFeePerGas > gasCaps.maxPriorityFeePerGas)
+    return reject("maxPriorityFeePerGas over cap")
 
   // 4. The op is always sponsored by OUR paymaster — at sign the server stub sets it,
   //    at relay the full sponsored data carries it. Require the exact shape so a short
@@ -301,8 +314,10 @@ export function opAllowlist(userOp: PackedUserOperation, config: OpAllowlistConf
   }
   const pmVerificationGas = BigInt(slice(userOp.paymasterAndData, 20, 36))
   const pmPostOpGas = BigInt(slice(userOp.paymasterAndData, 36, 52))
-  if (pmVerificationGas > config.paymasterVerificationGasLimit) return reject("paymaster verificationGasLimit over cap")
-  if (pmPostOpGas > config.paymasterPostOpGasLimit) return reject("paymaster postOpGasLimit over cap")
+  if (pmVerificationGas > config.paymasterVerificationGasLimit)
+    return reject("paymaster verificationGasLimit over cap")
+  if (pmPostOpGas > config.paymasterPostOpGasLimit)
+    return reject("paymaster postOpGasLimit over cap")
 
   return { ok: true, nameHash, domainDeadline }
 }
