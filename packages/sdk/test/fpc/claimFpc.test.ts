@@ -78,7 +78,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   let whitelistEntries: Parameters<typeof makeTestClaimFpcConfig>[0]
 
   function transferInteraction(from: AztecAddress, nonce: number, amount = TRANSFER_AMOUNT) {
-    return token.methods.transfer_private_to_private(from, recipient, amount, nonce)
+    return token.methods.transfer(from, recipient, amount, nonce)
   }
 
   async function buildSponsoredTransfer(
@@ -448,7 +448,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       // The escrow pulls the funding from the user (deposit's explicit `sender`): the token sees
       // from=user, msg_sender=escrow, and consumes the user's collapsed authwit. Nonce 0 -- the
       // paylink lib hardcodes it.
-      const pullInteraction = token.methods.transfer_private_to_private(
+      const pullInteraction = token.methods.transfer(
         user.getAddress(),
         instance.address,
         PAYLINK_AMOUNT,
