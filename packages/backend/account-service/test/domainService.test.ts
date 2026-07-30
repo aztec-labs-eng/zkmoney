@@ -54,4 +54,15 @@ describe("DomainService — deadline clock", () => {
     expect(reserve.mock.calls[0][0].nowSeconds).toBe(chainNow)
     expect(out.deadline).toBe(String(chainNow + CONFIG.validityWindowSeconds))
   })
+
+  it("refuses with a retryable 503 when the chain clock is unreadable, rather than signing off wall time", async () => {
+    const { service, reserve } = makeService(async () => {
+      throw new Error("rpc down")
+    })
+    await expect(
+      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 503, options: { retryAfterSec: 15 } })
+    // No attempt consumed: the ledger is never reached, so a retry starts from a clean slate.
+    expect(reserve).not.toHaveBeenCalled()
+  })
 })

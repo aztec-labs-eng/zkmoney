@@ -12,7 +12,7 @@ import { Router, type RequestHandler } from "express"
 import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
-import { HttpError } from "../../httpError.js"
+import { respondHttpError } from "../../httpError.js"
 import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
 import { onboardingLimiter } from "../../gating/rateLimiting.js"
 import type { DomainService } from "./domain_service.js"
@@ -68,12 +68,7 @@ export function createDomainRouter(
         })
         res.json(out)
       } catch (err) {
-        if (err instanceof HttpError) {
-          res.status(err.status).json({ error: err.message })
-        } else {
-          console.error("[domain/sign] error:", err)
-          res.status(500).json({ error: "internal error" })
-        }
+        respondHttpError(res, err, "domain/sign")
       }
     },
   )

@@ -18,6 +18,9 @@ import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
 import type { DomainConfig } from "./config.js"
 
+// A chain-read blip clears in a block or two, so the client should come straight back.
+const RETRY_AFTER_CLOCK_SEC = 15
+
 export interface SignNameInput {
   keyId: string
   nameHash: Hex
@@ -38,8 +41,9 @@ export class DomainService {
    * of wall clock, and wall-clock deadlines there expire at birth. It also has to
    * agree with the paymaster, which caps each sponsorship grant against this
    * deadline in block time: a deadline signed off a lagging clock is too short to
-   * carry a grant, and the sponsor refuses it. Domain-only deployments (no L1 RPC)
-   * fall back to wall clock, which matches chain time on real networks.
+   * carry a grant, and the sponsor refuses it. Domain-only deployments pass no
+   * clock at all and sign against wall time, which matches chain time on real
+   * networks.
    */
   constructor(
     private readonly config: DomainConfig,
@@ -48,15 +52,21 @@ export class DomainService {
     private readonly chainNow?: () => Promise<number>,
   ) {}
 
+  /**
+   * Refusing beats falling back to wall time here. A claim signed off the wrong clock is not
+   * degraded, it is unusable: the sponsor clamps every grant against this deadline in block time,
+   * so a chain running ahead makes the fresh claim too short to sponsor, and the client re-claims
+   * against the same failure. A 503 stops that loop and consumes no attempt.
+   */
   private async nowSeconds(): Promise<number> {
-    if (this.chainNow) {
-      try {
-        return await this.chainNow()
-      } catch {
-        // transient RPC failure: wall clock keeps domain signing available
-      }
+    if (!this.chainNow) return Math.floor(Date.now() / 1000)
+    try {
+      return await this.chainNow()
+    } catch {
+      throw new HttpError(503, "L1 clock unreadable — cannot sign a NameClaim deadline", {
+        retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+      })
     }
-    return Math.floor(Date.now() / 1000)
   }
 
   get registry(): Address {
