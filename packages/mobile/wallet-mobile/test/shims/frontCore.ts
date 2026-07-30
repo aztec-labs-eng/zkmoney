@@ -146,6 +146,12 @@ export type { DepositAmounts } from "../../../../front-core/src/core/services/de
 export { truncateMiddle } from "../../../../front-core/src/utils/shortenAddr"
 export { l2ExplorerTxEffectsBase } from "../../../../front-core/src/utils/explorer"
 
+// Shared counterparty→contact resolution (pure, no runtime deps).
+export {
+  resolveContactByCounterparty,
+  resolveContactForTx,
+} from "../../../../front-core/src/core/txContactResolution"
+export type { TxContactDirectory } from "../../../../front-core/src/core/txContactResolution"
 
 // Shared contact-chat assembly (pure presenter, no runtime deps).
 export {
