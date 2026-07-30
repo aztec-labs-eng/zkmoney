@@ -10,9 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description:
-          "Registry slot, NOT a release number — must equal the clients' compiled-in
-          CONTRACT_SERVICE_VERSION or the deploy is invisible to them (0.0.3 for v5)"
+        description: "Registry slot, not a release number — the clients' CONTRACT_SERVICE_VERSION (0.0.3 on v5)"
         required: true
         type: string
       includes:

@@ -115,21 +115,12 @@ aws ecs wait services-stable --region eu-west-2 \
 
 Trigger from the GitHub Actions UI (`workflow_dispatch`):
 
-- `version`: **`0.0.3`** — not a free-form release number, see below
+- `version`: the registry slot, **`0.0.3`** on v5 — not a release number. It must
+  equal the clients' compiled-in `CONTRACT_SERVICE_VERSION`; any other value
+  deploys fine and is then invisible to them (DESIGN.md §3.1). Re-run the same
+  slot to add or replace a contract.
 - `includes`: empty (deploys all)
 - `dry_run`: false
-
-> **`version` is a slot selector, not a version you choose.** It picks the top-level
-> key inside the registry document, and every client resolves the slot named by its
-> own **compiled-in** `CONTRACT_SERVICE_VERSION` (DESIGN.md §3.1) — `0.0.2` for the
-> frozen v4 generation, **`0.0.3`** for the canonical v5 one. `latest.json` only
-> chooses which *document* to fetch; it cannot redirect which key a client reads.
->
-> So deploying into any other slot is **invisible to the wallet, which reports no
-> addresses rather than failing loudly**. A new slot needs a matching `GENERATIONS`
-> bump and an app release — that is a generation cutover, not a redeploy. For the
-> whole v5 cycle this stays `0.0.3`, and re-running it is the normal way to add a
-> contract (a changed artifact hash redeploys just that contract).
 
 The workflow installs Aztec + Foundry, compiles Noir, builds the SDK +
 vendored oxide L1 artifacts, runs `scripts/deploy.ts --network testnet --version
@@ -405,26 +396,6 @@ refuses to boot when the two disagree, which is exactly why it is derived.
 cd iac/envs/staging && terraform apply
 ```
 
-> **Read the plan before applying.** The staging state carried the retired
-> `ens-gateway` / `bridge-relayer` / `mailgun` stacks and seven KMS keys that had
-> been dropped from the config, so an apply proposed destroying 81 resources.
-> `removed.tf` now forgets all of them with `destroy = false` (nothing is
-> deleted), and the two retired `module.secrets` entries are retained in
-> `local.secrets` because a `removed` block cannot target one instance of a
-> `for_each` call that still exists. A clean plan is therefore **6 add, 19 change,
-> 3 destroy** — where all three destroys are the destroy half of a *replacement*.
-> Two are ECS task-definition revisions (routine); the third replaces the
-> **bastion EC2 instance** because its AMI data source resolved a newer image, so
-> do it when nobody needs the RDS port-forward, and expect a new instance id.
->
-> Teardown is only deferred, not done. Before anything actually deletes those
-> forgotten resources: the `bridge_relayer_l1_eoa` KMS key backs
-> `0x8426a33f40bd35aa16a63c59c22a616a58b249dc`, which holds Sepolia balance that a
-> KMS key cannot export — sweep it first. And confirm the OffchainResolver at
-> `0x3111ecdc…` is decommissioned before destroying `ens_gateway_signing_key`: a
-> CCIP-read signer never sends transactions, so its zero nonce does not prove it
-> is unused.
-
 Apply creates the three shells holding `REPLACE`, and
 `validate-staging-secrets.sh` gates **every** staging deploy on there being none
 — so seed them in the same window, exactly as in AS-3:
@@ -434,7 +405,7 @@ put() { aws ssm put-parameter --region eu-west-2 --name "/obsidion/staging/accou
   --type SecureString --value "$2" --overwrite >/dev/null && echo "ok $1"; }
 
 put OXIDE_ACCOUNT_X_CLIENT_ID    '<x app client id>'
-# zsh has no `read -p` (it means "read from coprocess"); this form works in zsh and bash.
+# zsh has no `read -p` (there it means "from coprocess"); this works in both shells.
 printf 'X client secret: ' >&2; read -rs V; echo
 put OXIDE_ACCOUNT_X_CLIENT_SECRET "$V"; unset V
 put OXIDE_ACCOUNT_X_REDIRECT_URI '<wallet origin>/auth/x/callback'
@@ -453,10 +424,9 @@ curl -fsS -o /dev/null -w '%{http_code}\n' \
 
 `/health` also echoes `enabledServices`, so it should now list `xauth`.
 
-To back it out, drop `xauth` from the tfvar and apply: the shells stop being
-declared and `ACCEPTED_CREDENTIALS` reverts to `app-attest` alone. Terraform
-leaves the orphaned SSM parameters behind — delete them, or the next
-`validate-staging-secrets.sh` run still sees them (harmless once seeded).
+To back it out, drop `xauth` from the tfvar and apply — the shells stop being
+declared and `ACCEPTED_CREDENTIALS` reverts to `app-attest`. Terraform leaves the
+SSM parameters behind; delete them by hand.
 
 ### Startup preflights (all three must pass for `/health`)
 
