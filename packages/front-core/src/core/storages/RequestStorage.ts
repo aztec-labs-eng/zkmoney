@@ -1,4 +1,4 @@
-import type { IStorageAdapter } from "./adapter.js"
+import type { IStorageAdapter, StorageLock } from "./adapter.js"
 import { REQUEST_STORAGE_KEY } from "./storage-constants.js"
 
 export type RequestDirection = "outgoing" | "incoming"
@@ -65,7 +65,19 @@ function canApply(current: RequestStatus, next: RequestStatus): boolean {
 export class RequestStorage {
   private listeners = new Set<() => void>()
 
-  constructor(private storage: IStorageAdapter) {}
+  constructor(
+    private storage: IStorageAdapter,
+    /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+    private lock?: StorageLock,
+  ) {}
+
+  /**
+   * Every read-modify-write runs through here. With a lock, the read inside `fn` happens in the
+   * critical section, so two contexts' cycles can't interleave and drop rows.
+   */
+  private mutate<T>(fn: () => Promise<T>): Promise<T> {
+    return this.lock ? this.lock(fn) : fn()
+  }
 
   private async read(): Promise<PaymentRequest[]> {
     const raw = await this.storage.getItem(REQUEST_STORAGE_KEY)
@@ -104,9 +116,11 @@ export class RequestStorage {
   }
 
   async add(request: PaymentRequest): Promise<void> {
-    const all = await this.read()
-    all.push(request)
-    await this.write(all)
+    await this.mutate(async () => {
+      const all = await this.read()
+      all.push(request)
+      await this.write(all)
+    })
   }
 
   /**
@@ -115,11 +129,13 @@ export class RequestStorage {
    * re-delivered incoming request is a no-op.
    */
   async addIfAbsent(request: PaymentRequest): Promise<{ inserted: boolean }> {
-    const all = await this.read()
-    if (all.some((r) => r.id === request.id)) return { inserted: false }
-    all.push(request)
-    await this.write(all)
-    return { inserted: true }
+    return this.mutate(async () => {
+      const all = await this.read()
+      if (all.some((r) => r.id === request.id)) return { inserted: false }
+      all.push(request)
+      await this.write(all)
+      return { inserted: true }
+    })
   }
 
   async findById(id: string): Promise<PaymentRequest | null> {
@@ -137,17 +153,21 @@ export class RequestStorage {
     status: RequestStatus,
     txHash?: string,
   ): Promise<{ applied: boolean }> {
-    const all = await this.read()
-    const idx = all.findIndex((r) => r.id === id)
-    if (idx < 0) return { applied: false }
-    if (!canApply(all[idx].status, status)) return { applied: false }
-    all[idx] = { ...all[idx], status, ...(txHash ? { fulfillmentTxHash: txHash } : {}) }
-    await this.write(all)
-    return { applied: true }
+    return this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      if (idx < 0) return { applied: false }
+      if (!canApply(all[idx].status, status)) return { applied: false }
+      all[idx] = { ...all[idx], status, ...(txHash ? { fulfillmentTxHash: txHash } : {}) }
+      await this.write(all)
+      return { applied: true }
+    })
   }
 
   async remove(id: string): Promise<void> {
-    const all = await this.read()
-    await this.write(all.filter((r) => r.id !== id))
+    await this.mutate(async () => {
+      const all = await this.read()
+      await this.write(all.filter((r) => r.id !== id))
+    })
   }
 }

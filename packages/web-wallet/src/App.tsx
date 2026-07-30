@@ -50,10 +50,11 @@ function createAppServices() {
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
-  // Per-device ledger of minted handshake codes (my-code); screens reuse via get().
-  IssuedConnectStorage.get(storageAdapter)
+  // Per-device ledger of minted handshake codes (my-code); screens reuse via get(). Shares the
+  // contacts-write lock (distinct storage keys, one mutex) so two tabs' writes serialize.
+  IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
-  PendingConnectBackStorage.get(storageAdapter)
+  PendingConnectBackStorage.get(storageAdapter, undefined, contactsWriteLock)
   return {
     config,
     storageAdapter,
