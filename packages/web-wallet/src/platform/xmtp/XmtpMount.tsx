@@ -3,8 +3,9 @@
  * KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as leader — the
  * stage-3 full inbox: verified transfer receive, payment-request receive, and connect-back receive
  * via the hoisted driver, plus the pending connect-back outbox flush. A catch-up drain runs on
- * every leader acquisition (unlock / tab promotion) before the inbox state reads "ready" (KTD-10).
- * Non-leader / unsupported tabs render nothing and only publish the shared UI state.
+ * every leader acquisition (unlock / tab promotion); the inbox reads "ready" when it completes or
+ * after a bounded wait (KTD-10). Non-leader / unsupported tabs render nothing and only publish the
+ * shared UI state.
  */
 
 import { useEffect, useRef } from "react"
@@ -44,6 +45,9 @@ import {
   setXmtpUiState,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
+
+/** Bound on the KTD-10 catch-up gate: after this the inbox reads "ready" with local content. */
+const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
 /** Construct the client and mount the full receive pipeline; runs only as the lock leader. */
 async function createLeaderClient(
@@ -121,13 +125,26 @@ async function createLeaderClient(
     // PendingReceiveHintPoller when receive-under-load matters.
   })
 
-  // KTD-10 catch-up: start the loop + stream, then await one guaranteed-fresh full drain before
-  // the inbox reads "ready". The UI stays interactive throughout — "catching-up" is display state.
+  // KTD-10 catch-up: start the loop + stream, then flip the inbox to "ready" once one full drain
+  // completes — or after XMTP_CATCH_UP_TIMEOUT_MS, whichever comes first, so a wedged drain can't
+  // pin "catching-up" forever (the drain keeps running in the background; local content shows
+  // meanwhile). Not awaited here: client construction is bounded by the lifecycle's own timeout.
+  let disposed = false
   setXmtpInboxState("catching-up")
   await driver.start()
   void driver.startStream()
-  await driver.pollNow()
-  setXmtpInboxState("ready")
+  const drain = driver
+    .pollNow()
+    .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
+  void (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      drain,
+      new Promise((r) => (timer = setTimeout(r, XMTP_CATCH_UP_TIMEOUT_MS))),
+    ])
+    clearTimeout(timer)
+    if (!disposed) setXmtpInboxState("ready")
+  })()
 
   // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
   void flushPendingConnectBacks(
@@ -141,6 +158,7 @@ async function createLeaderClient(
 
   return {
     close: () => {
+      disposed = true
       setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
