@@ -27,17 +27,18 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   deployDepositFeeStore,
-  deployRegistryAndSIPAFactory,
-  deploySubsidyManager,
+  deployAccountRegistryAndSIPAFactory,
+  deployDepositSubsidyManager,
   encodeDeploySIPAContract,
   encodeSweep,
   predictSIPA,
 } from "@oxide/l1-contracts"
 import { SIPABroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
+  SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,
   epochDay,
-  fetchSipaNoteSecrets,
+  fetchSipaNotes,
   getSipaBroadcasterArtifact,
   k1PointLimbs,
   readDepositFee,
@@ -90,7 +91,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
   let broadcaster: SIPABroadcasterContract
   let fpc: ClaimFPCFixture
   let resolver: SipaSelfResolver
-  let resolution: ReturnType<SipaSelfResolver["resolve"]>
+  let resolution: Awaited<ReturnType<SipaSelfResolver["resolve"]>>
   let proofBundle: SipaResolutionProof
   let registry: Address
   let pool: Address
@@ -149,13 +150,13 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     // never exercised here, so the Registry gets the zero address.
     const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
     const relayerAddress = relayerWallet.account!.address
-    const deployment = await deployRegistryAndSIPAFactory(
+    const deployment = await deployAccountRegistryAndSIPAFactory(
       relayerWallet,
       publicClient,
       ZERO_ADDRESS,
       relayerAddress,
     )
-    registry = deployment.registry
+    registry = deployment.accountRegistry
     const extendedClient = createExtendedL1Client(
       [L1_RPC_URL.LOCAL],
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
@@ -171,7 +172,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       ])
     ).address
     subsidyManager = (
-      await deploySubsidyManager(extendedClient, ownerEth, portalEth, priceFeed)
+      await deployDepositSubsidyManager(extendedClient, ownerEth, portalEth, priceFeed)
     ).toString() as Address
     // The portal harness already deployed the reward Pool and registered the portal on it.
     pool = l1Deployment.pool
@@ -182,7 +183,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     const userStealthPrivateKey = Fr.random().toBigInt()
     resolver = new SipaSelfResolver(userStealthPrivateKey, resolverPub)
     const day = epochDay(await getChainTimestamp(node))
-    resolution = resolver.resolve(user.getAddress(), day, NONCE)
+    resolution = await resolver.resolve(user.getAddress(), day, NONCE)
     proofBundle = await generateSipaResolutionProof({
       day,
       nonce: NONCE,
@@ -255,7 +256,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     async () => {
       await sendBroadcast(await broadcastPayload())
 
-      const secrets = await fetchSipaNoteSecrets(
+      const notes = await fetchSipaNotes(
         SIPABroadcasterContract.at(
           broadcaster.address,
           getSipaBroadcasterArtifact(),
@@ -263,7 +264,9 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
         ),
         user.getAddress(),
       )
-      expect(secrets.map((s) => s.toString())).toContain(resolution.messageSecret.toString())
+      expect(notes.map((n) => n.sharedSecretSalt.toString())).toContain(
+        resolution.messageSecret.toString(),
+      )
     },
     TIMEOUT,
   )
@@ -316,7 +319,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
         expect(String(e)).toMatch(/existing nullifier/i)
       }
 
-      const secrets = await fetchSipaNoteSecrets(
+      const notes = await fetchSipaNotes(
         SIPABroadcasterContract.at(
           broadcaster.address,
           getSipaBroadcasterArtifact(),
@@ -325,7 +328,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
         user.getAddress(),
       )
       expect(
-        secrets.filter((s) => s.toString() === resolution.messageSecret.toString()),
+        notes.filter((n) => n.sharedSecretSalt.toString() === resolution.messageSecret.toString()),
       ).toHaveLength(1)
     },
     TIMEOUT,
@@ -345,6 +348,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
         sandbox.rollupVersion,
         pool,
         feeStore,
+        SELF_BROADCAST_RESWEEPABLE,
       )
 
       // The "sender" funds the counterfactual address with the portal's underlying token.
@@ -362,11 +366,12 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
         chain: relayerWallet.chain,
         to: registry,
         data: encodeDeploySIPAContract({
-          recipientHash: resolution.recipientHash.toString() as Hex,
+          recipientCommitment: resolution.recipientHash.toString() as Hex,
           recoveryAddress: resolution.recoveryAddress.toString() as Address,
           rollupVersion: sandbox.rollupVersion,
           depositPool: pool,
           depositFeeStore: feeStore,
+          resweepable: SELF_BROADCAST_RESWEEPABLE,
         }),
       })
       await publicClient.waitForTransactionReceipt({ hash: deployHash })
@@ -407,7 +412,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
           new Fr(sweeps[0]!.index),
           sweeps[0]!.amount,
           user.getAddress(),
-          { message_secret: resolution.messageSecret },
+          resolution.messageSecret,
         )
         .simulate({ from: user.getAddress() })
       const balanceAfter = await sandbox.tokenService.getBalance(user)

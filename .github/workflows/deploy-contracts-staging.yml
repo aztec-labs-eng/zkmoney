@@ -4,7 +4,7 @@
 name: Deploy contracts (staging)
 
 env:
-  AZTEC_VERSION: 5.0.1
+  AZTEC_VERSION: 5.1.0
 
 on:
   workflow_dispatch:
@@ -136,6 +136,18 @@ jobs:
           # `emailRegistry` is in the deploy scope (default = all).
           fetch /obsidion/staging/deploy/         GOOGLE_CLIENT_ID
           fetch /obsidion/staging/email-registry/ EMAIL_REGISTRY_URL
+          # ClaimFPC bakes the domain-owner pubkey immutably; the deployed
+          # account-services don't expose it via /domain/info, so it must come
+          # from SSM. Warn-only: scoped deploys without claimFpc don't need it.
+          if v=$(aws ssm get-parameter \
+              --name /obsidion/staging/deploy/CLAIM_FPC_DOMAIN_OWNER_PUBKEY \
+              --with-decryption --query Parameter.Value --output text 2>/dev/null) \
+            && [ -n "$v" ]; then
+            echo "::add-mask::$v"
+            echo "CLAIM_FPC_DOMAIN_OWNER_PUBKEY=$v" >> "$GITHUB_ENV"
+          else
+            echo "::warning::CLAIM_FPC_DOMAIN_OWNER_PUBKEY not in SSM — a deploy scope that includes claimFpc will fail"
+          fi
 
       # Restore the prior attempt's S3 checkpoint for this version (if any) so
       # deploy.ts idempotency resumes where it left off. Pairs with the persist

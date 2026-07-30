@@ -152,6 +152,9 @@ upgrade_authority: {
     /** total_supply() */
     total_supply: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** transfer(from: struct, to: struct, amount: integer, _authwit_nonce: field) */
+    transfer: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), _authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** transfer_private_to_commitment(from: struct, commitment: field, amount: integer, _nonce: field) */
     transfer_private_to_commitment: ((from: AztecAddressLike, commitment: FieldLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

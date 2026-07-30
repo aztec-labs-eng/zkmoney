@@ -92,8 +92,20 @@ describe("extractOxideEnvTuple", () => {
   })
 
   it("rejects an unsupported schemaVersion", () => {
-    const bad = { ...clone(fixture), schemaVersion: "3" }
+    const bad = { ...clone(fixture), schemaVersion: "4" }
     expect(() => extractOxideEnvTuple(bad, "v4")).toThrow(OxideManifestValidationError)
+  })
+
+  it("accepts schema v3 and maps its renamed keys onto the tuple", () => {
+    const v3 = clone(fixture)
+    v3.schemaVersion = "3"
+    v3.shared.accountRegistry = v3.shared.registry
+    delete v3.shared.registry
+    v3.versions.v4.current.depositSubsidyManager = "0x00000000000000000000000000000000000000aa"
+    delete v3.versions.v4.current.subsidyManager
+    const { tuple } = extractOxideEnvTuple(v3, "v4")
+    expect(tuple.registry).toBe(fixture.shared.registry)
+    expect(tuple.subsidyManager).toBe("0x00000000000000000000000000000000000000aa")
   })
 
   it("rejects a missing pinned version key", () => {
@@ -367,11 +379,11 @@ describe("OxideEnvRegistryClient", () => {
     expect(client.getResolutionState()).toMatchObject({ source: null, failureMode: "fetch-failed" })
   })
 
-  it("manifest-incompatible (schema v3) keeps serving the cached tuple, fail-closed", async () => {
+  it("manifest-incompatible (unknown schema) keeps serving the cached tuple, fail-closed", async () => {
     const { tuple } = extractOxideEnvTuple(fixture, "v4")
     const cached: CachedOxideTuple = { tuple, manifestVersion: "v4", fetchedAt: 1 }
     const { storage, getCache } = makeCacheStorage(cached)
-    const bad = { ...clone(fixture), schemaVersion: "3" }
+    const bad = { ...clone(fixture), schemaVersion: "4" }
     const client = makeClient({ fetchFunction: fetchReturning(bad), storage })
     const seen: OxideEnvTuple[] = []
 

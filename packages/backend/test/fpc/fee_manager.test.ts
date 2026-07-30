@@ -1,4 +1,4 @@
-import { FPCManager } from "../src/FPCManager.js"
+import { FPCManager } from "../../src/fpc/FPCManager.js"
 import { it, describe, expect } from "vitest"
 import {
   ObsidionFeeJuicePaymentMethod,

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { resolveWithdrawalWiring } from "@/wallet/withdrawalWiring"
+import { resolveWithdrawalWiring } from "src/core/services/bridge/withdrawalWiring"
 
 // Distinct addresses so the l2Portal-vs-portal mapping is actually falsifiable:
 // if the resolver ever mapped l2Portal from tuple.portal, the assertions below

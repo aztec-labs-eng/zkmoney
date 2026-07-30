@@ -6,12 +6,16 @@ import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
+import {
+  buildAuthorizeIntentsCall,
+  chainInfoFields,
+  contractClassWitness,
+  registerSponsorFpc,
+  type ClaimSponsorContext,
+} from "./claimSponsor.js"
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
-import {
-  computeIntentsOnlySignatureHash,
-  padIntentHashes,
-} from "../feePaymentMethod/sponsoredCall.js"
+import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCall.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
@@ -21,10 +25,8 @@ import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/cont
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
-  computeSaltedInitializationHash,
   ContractInstance,
   ContractInstanceWithAddress,
-  ContractInstancePreimageWithAddress,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
@@ -51,6 +53,7 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { ClaimantMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   registerPaylinkContractWithKeys,
@@ -106,17 +109,8 @@ export type PaylinkParams = {
   taggingSecret?: Fr
 }
 
-/**
- * ClaimFPC sponsorship inputs for the `NO_FROM`, gasless paylink legs. The
- * account-entrypoint (self-paid) create/claim methods take none of this; the
- * sponsored methods wrap the SAME TEE-attested op in a ClaimFPC batch instead
- * of paying through the sender's account. Rate limiting is the FPC's own
- * SubscriptionNote (daily refill) — no client-managed state.
- */
-export interface PaylinkSponsorContext {
-  fpcAddress: AztecAddress
-  fpcArtifact: ContractArtifact
-}
+/** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
+export type PaylinkSponsorContext = ClaimSponsorContext
 
 export class PaylinkService extends ServiceBase {
   private sender: Account
@@ -360,7 +354,7 @@ export class PaylinkService extends ServiceBase {
    * Refund a paylink — pre-claim (during the grace period) or post-claim
    * (after the claim window closes). Both flavours mint a destination note
    * back to the depositor via the asserted-token
-   * `transfer_private_to_private(paylink, depositor, amount)` invoked inside
+   * `transfer(paylink, depositor, amount)` invoked inside
    * `execute_refund`.
    *
    * Dispatch shares the `outerCall` preparation pipeline with claim — the
@@ -430,7 +424,10 @@ export class PaylinkService extends ServiceBase {
   public async createPaylinkContract(
     args: PaylinkInitParams,
     paylinkType: ContractName,
-    options?: MethodOptions<{ resolveSpendMetadata?: SpendMetadataResolver }>,
+    options?: MethodOptions<{
+      resolveSpendMetadata?: SpendMetadataResolver
+      resolveClaimantMetadata?: ClaimantMetadataResolver
+    }>,
   ) {
     // All paylink contracts share the `#[initializer] fn deposit(...)` shape
     // — no separate constructor path. The contract name is the paylink type
@@ -464,7 +461,7 @@ export class PaylinkService extends ServiceBase {
     })
 
     // create the auth witness for the token transfer inside deposit. Paylink's
-    // `deposit` initializer calls `OxideToken::transfer_private_to_private(
+    // `deposit` initializer calls `OxideToken::transfer(
     // sender, paylink, amount)`. Inside the token, `_validate_from_private`
     // sees `from = sender ≠ msg_sender = paylink`, so it falls through to the
     // authwit branch — this witness is what satisfies it.
@@ -477,7 +474,7 @@ export class PaylinkService extends ServiceBase {
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
     // Paylink deposit nullifies sender notes via the inner
-    // `transfer_private_to_private(sender, paylink, amount)` call inside the
+    // `transfer(sender, paylink, amount)` call inside the
     // asserted token. `prepareDepositSubmit` wraps `buildTeeOperation` with a
     // `kind: 'outerCall'` op so the seed / TEE notes / TEE metadata /
     // strict-mode capsules are populated for the inner call — without this,
@@ -498,7 +495,16 @@ export class PaylinkService extends ServiceBase {
       // Pin `kind` so the benchmark TEE-leg flow tag matches the prove-leg
       // (the dispatch below hardcodes `kind: "paylink-create"`); otherwise a
       // TEE-only orphan sample would fall back to the "send" default.
-      options: { ...options, kind: "paylink-create" },
+      options: {
+        ...options,
+        kind: "paylink-create",
+        // The funding pull may lazily consume the sender's unclaimed deposits.
+        resolveClaimantMetadata:
+          options?.resolveClaimantMetadata ??
+          (this.sender instanceof ObsidionAccount
+            ? await this.sender.makeClaimantMetadataResolver()
+            : undefined),
+      },
     })
 
     // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
@@ -817,42 +823,6 @@ export class PaylinkService extends ServiceBase {
     return this.sender
   }
 
-  private async chainInfoFields(): Promise<{ chainId: Fr; version: Fr }> {
-    const info = await this.wallet.node.getNodeInfo()
-    return { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
-  }
-
-  /** UTC yyyymmdd of the chain head — the FPC nullifies sponsorship on (user, date, txIndex). */
-  private async registerSponsorFpc(sponsor: PaylinkSponsorContext): Promise<ContractArtifact> {
-    const instance = await this.wallet.node.getContract(sponsor.fpcAddress)
-    if (!instance) throw new Error(`ClaimFPC not found on-chain at ${sponsor.fpcAddress}`)
-    await this.wallet.registerContract(instance, sponsor.fpcArtifact)
-    return sponsor.fpcArtifact
-  }
-
-  private async classWitness(instance: ContractInstancePreimageWithAddress) {
-    return {
-      classId: instance.originalContractClassId,
-      saltedInitializationHash: await computeSaltedInitializationHash(instance),
-      publicKeys: instance.publicKeys.toNoirStruct() as never,
-    }
-  }
-
-  /** The `authorize_intents` account call + its class witness (for the sponsored batch). */
-  private async buildAuthorizeIntentsCall(user: AztecAddress, intentHashes: Fr[]) {
-    const accountArtifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.obsidionAccountAlpha,
-    )
-    const call = (
-      await Contract.at(user, accountArtifact, this.wallet).methods.authorize_intents!(
-        padIntentHashes(intentHashes),
-      ).request()
-    ).calls[0]!
-    const instance = await this.wallet.pxe.getContractInstance(user)
-    if (!instance) throw new Error("user account instance not registered in PXE")
-    return { call, classWitness: await this.classWitness(instance) }
-  }
-
   /**
    * ClaimFPC-sponsored, TEE-attested DIRECT paylink creation. Mirrors
    * `createPaylinkContract`'s key/instance setup, but instead of paying through
@@ -870,7 +840,7 @@ export class PaylinkService extends ServiceBase {
     )
     const account = this.asObsidionAccount()
     const user = account.getAddress()
-    const { chainId, version } = await this.chainInfoFields()
+    const { chainId, version } = await chainInfoFields(this.wallet)
 
     // Counterfactual escrow — fixed salt/deployer so the link fragment alone
     // reconstructs the address.
@@ -896,10 +866,10 @@ export class PaylinkService extends ServiceBase {
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
-    const fpcArtifact = await this.registerSponsorFpc(sponsor)
+    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
     // One passkey signature covers the funding-pull intent AND unlocks the session.
-    const pull = token.methods.transfer_private_to_private!(user, instance.address, args.amount, 0)
+    const pull = token.methods.transfer!(user, instance.address, args.amount, 0)
     const intentHash = await computeAuthWitMessageHash(
       { caller: instance.address, action: pull },
       { chainId, version },
@@ -908,7 +878,9 @@ export class PaylinkService extends ServiceBase {
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
 
-    const accountCall = await this.buildAuthorizeIntentsCall(user, [intentHash])
+    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
+      intentHash,
+    ])
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -926,7 +898,9 @@ export class PaylinkService extends ServiceBase {
         ],
         buildOperationCall,
         resolveSpendMetadata: await account.makeSpendMetadataResolver(),
-        operationClassWitnesses: [await this.classWitness(instance)],
+        // The funding pull may lazily consume the sender's unclaimed deposits.
+        resolveClaimantMetadata: await account.makeClaimantMetadataResolver(),
+        operationClassWitnesses: [await contractClassWitness(instance)],
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
@@ -966,7 +940,7 @@ export class PaylinkService extends ServiceBase {
   ): Promise<void> {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
-    const { chainId, version } = await this.chainInfoFields()
+    const { chainId, version } = await chainInfoFields(this.wallet)
 
     const publicKeys = await reconstructPaylinkPublicKeys(
       claimParams.secret,
@@ -984,7 +958,7 @@ export class PaylinkService extends ServiceBase {
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
-    const fpcArtifact = await this.registerSponsorFpc(sponsor)
+    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
     const claimInteraction = escrow.methods.claim!(user, Fr.random())
     const claimIntentHash = await computeAuthWitMessageHash(
@@ -995,7 +969,9 @@ export class PaylinkService extends ServiceBase {
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([claimIntentHash]))
 
-    const accountCall = await this.buildAuthorizeIntentsCall(user, [claimIntentHash])
+    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
+      claimIntentHash,
+    ])
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -1020,7 +996,7 @@ export class PaylinkService extends ServiceBase {
             publicKeys: instance.publicKeys,
           },
         ),
-        operationClassWitnesses: [await this.classWitness(instance)],
+        operationClassWitnesses: [await contractClassWitness(instance)],
         accountCall,
         intentHashes: [claimIntentHash],
         combinedAuthWitness: combinedWitness,

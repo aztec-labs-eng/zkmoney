@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { ClaimantMetadataResolver } from "../../src/oxide/index.js"
 
 import { TokenService } from "../../src/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
@@ -15,11 +16,13 @@ describe("TokenService — exitToL1Private", () => {
   let tokenService: TokenService
   let deployerAccount: BaseAccount
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveClaimantMetadata: ClaimantMetadataResolver
 
   beforeAll(async () => {
     const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveClaimantMetadata = sandbox.resolveClaimantMetadata
     deployerAccount = sandbox.accounts[0]!
   })
 
@@ -33,6 +36,7 @@ describe("TokenService — exitToL1Private", () => {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
+      resolveClaimantMetadata,
     })
     const settled = await result.txPromise
 
@@ -67,6 +71,7 @@ describe("TokenService — exitToL1Private", () => {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
+      resolveClaimantMetadata,
     })
     await result.txPromise
 
@@ -80,6 +85,7 @@ describe("TokenService — exitToL1Private", () => {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
+      resolveClaimantMetadata,
     })
     await expect(result.txPromise).rejects.toThrow()
   })
