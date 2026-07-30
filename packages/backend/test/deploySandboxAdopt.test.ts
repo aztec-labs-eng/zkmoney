@@ -32,6 +32,12 @@ describe("extractSharedAddresses", () => {
     expect(absent.token).toBe(SHARED.token)
   })
 
+  it("reads the registry from a v3 manifest's accountRegistry key", () => {
+    const { registry, ...rest } = SHARED
+    const out = extractSharedAddresses({ schemaVersion: "3", shared: { ...rest, accountRegistry: registry } })
+    expect(out.registry).toBe(registry)
+  })
+
   it("fails loudly on a missing shared field (never a silent fresh deploy)", () => {
     const { registry: _drop, ...missing } = SHARED
     expect(() => extractSharedAddresses(manifest(missing))).toThrow(/shared\.registry is missing/)

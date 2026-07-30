@@ -79,7 +79,10 @@ export interface ConnectBackReceiverLike {
  * receiver does too because the method signature matches.
  */
 export interface RequestReceiverLike {
-  process(input: { content: AztecPaymentRequestContent }): Promise<RequestReceiveStatus>
+  process(input: {
+    content: AztecPaymentRequestContent
+    senderXmtpAddress: string | null
+  }): Promise<RequestReceiveStatus>
 }
 
 const POLL_INTERVAL_MS = 5_000
@@ -1048,9 +1051,22 @@ export class XmtpInboxReceiverDriver {
 
         connectBackBudgetRemaining -= 1
 
+        // Authenticated sender for the receiver's binding check; null when unresolvable
+        // (the receiver then skips the message rather than trusting its content).
+        let requestSender: string | null
+        try {
+          requestSender = await this.opts.xmtp.getDmPeerAddress(conv)
+        } catch (err) {
+          this.warn("getDmPeerAddress threw for payment-request", { convId, msgId: msg.id, err })
+          requestSender = null
+        }
+
         let requestResult: RequestReceiveStatus
         try {
-          requestResult = await this.opts.requestReceiver.process({ content: requestContent })
+          requestResult = await this.opts.requestReceiver.process({
+            content: requestContent,
+            senderXmtpAddress: requestSender,
+          })
         } catch (err) {
           // The receiver never throws; a throw is treated as deferred — hold
           // the cursor and re-present next cycle.

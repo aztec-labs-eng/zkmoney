@@ -35,15 +35,15 @@ concurrency:
 # Pin must match pnpm-lock.yaml and iac/scripts/deploy-host.sh. Bumping
 # requires a coordinated change across all three.
 env:
-  AZTEC_VERSION: 5.0.1
+  AZTEC_VERSION: 5.1.0
   AWS_REGION: eu-west-2
   NAME_PREFIX: obsidion-staging
 
 jobs:
   # ── Stage 1: build service images, push to ECR ──────────────────────────────
-  # Three images, four services: email-registry-jwk-cron shares the
-  # email-registry image (different CMD in its task def); fees + account-service
-  # are one image each. The ens-gateway / bridge-relayer services have been
+  # Two images, three services: email-registry-jwk-cron shares the
+  # email-registry image (different CMD in its task def); account-service is
+  # its own image. The ens-gateway / bridge-relayer / fees services have been
   # decommissioned — removed from this tier's Terraform and gone from this branch.
   build-images:
     name: Build + push images
@@ -74,14 +74,13 @@ jobs:
         run: |
           set -euo pipefail
           declare -A SERVICE_TO_IMAGE=(
-            [fees]=fees
             [email-registry]=email-registry
             [email-registry-jwk-cron]=email-registry
             [account-service]=account-service
           )
           declare -A NEED=()
           if [ -z "${REQUESTED// /}" ]; then
-            NEED=([fees]=1 [email-registry]=1 [account-service]=1)
+            NEED=([email-registry]=1 [account-service]=1)
           else
             IFS=',' read -ra SVCS <<< "$REQUESTED"
             for raw in "${SVCS[@]}"; do
@@ -96,7 +95,6 @@ jobs:
             done
           fi
           {
-            echo "fees=${NEED[fees]:-0}"
             echo "email_registry=${NEED[email-registry]:-0}"
             echo "account_service=${NEED[account-service]:-0}"
             echo "built=${!NEED[*]}"
@@ -208,19 +206,6 @@ jobs:
       # Within-run builds reuse runner-local buildkit; cross-run cache export
       # disabled (deps stage too large to export). cache-from retained for
       # future use.
-      - name: Build + push (fees)
-        if: steps.images.outputs.fees == '1'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: iac/backend-compose/Dockerfile.service
-          build-args: |
-            SERVICE_DIR=packages/backend/fees
-            ENTRY=app.ts
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:fees-${{ steps.short.outputs.sha }}
-          push: true
-          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
-
       - name: Build + push (email-registry)
         if: steps.images.outputs.email_registry == '1'
         uses: docker/build-push-action@v6
@@ -257,7 +242,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ── Stage 2: compute the per-run matrix of services to roll ─────────────────
-  # `inputs.services` empty → roll all three. Filter happens here so
+  # `inputs.services` empty → roll everything. Filter happens here so
   # roll-services sees only what it needs to do (cleaner summary, fewer
   # noisy skipped jobs).
   plan-roll:
@@ -278,7 +263,6 @@ jobs:
           #               resolves the family to LATEST on each fire, so the
           #               next tick picks up the new image automatically
           ALL=$(jq -nc '[
-            {"name":"fees", "image":"fees", "kind":"service"},
             {"name":"email-registry", "image":"email-registry", "kind":"service"},
             {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
             {"name":"account-service", "image":"account-service", "kind":"service"}
@@ -292,7 +276,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: fees, email-registry, email-registry-jwk-cron, account-service"
+            echo "::error::No matching services in '$REQUESTED'. Valid: email-registry, email-registry-jwk-cron, account-service"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"

@@ -23,6 +23,7 @@ import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
+import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
@@ -165,6 +166,7 @@ export function App() {
                     <Route path="contacts" element={<ContactsScreen />} />
                     <Route path="contacts/my-code" element={<MyCodeScreen />} />
                     <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
+                    <Route path="withdraw" element={<WithdrawScreen />} />
                   </Route>
                   {/* Link view is identity-free but needs the asset layer to claim. */}
                   <Route path="link" element={<LinkViewScreen />} />

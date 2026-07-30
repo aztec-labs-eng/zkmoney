@@ -8,7 +8,6 @@ packages:
   - packages/backend/account-service
   - packages/backend/address-registry
   - packages/backend/email-registry
-  - packages/backend/fees
   - packages/cli/xmtp-bot
   - packages/web-bench
   - packages/web-faucet

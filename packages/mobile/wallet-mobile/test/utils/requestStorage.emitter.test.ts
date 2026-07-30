@@ -5,6 +5,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
     getItem: vi.fn(async (k: string) => store.get(k) ?? null),
     setItem: vi.fn(async (k: string, v: string) => void store.set(k, v)),
+    removeItem: vi.fn(async (k: string) => void store.delete(k)),
   },
 }))
 

@@ -23,7 +23,6 @@ service_domain_zone   = "staging.zk.money"
 # Bootstrap-only: with track_deployed_image=true the modules reuse the live
 # task-def image, so these pins are read once per fresh tier (or a tier
 # recreated with the flag false). Set to the 8-char SHA from the first deploy.
-fees_image_tag           = "latest"
 email_registry_image_tag = "latest"
 
 # account-service (a1 gasless onboarding operator). First bring-up: pin the

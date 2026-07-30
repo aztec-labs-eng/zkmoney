@@ -84,9 +84,9 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 }
 
 /**
- * The sponsorable call set: asserted-token spends the wallet needs to move value, the direct
+ * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
+ * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct
  * paylink create/claim pair, and the alpha account's setup + intent-authorization entrypoints.
- * Withdrawals are absent — blocked on oxide's exit-path authwit check.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
@@ -99,7 +99,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 
   const separator = toBytes(
     domainSeparator({
-      domain: { name: "Oxide Registry", version: "1", chainId, verifyingContract: registry },
+      domain: { name: "Oxide AccountRegistry", version: "1", chainId, verifyingContract: registry },
     }),
   )
   const ownerPub = toBytes(domainOwnerPubKey)
@@ -140,19 +140,19 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
       {
         kind: KIND_BY_ADDRESS,
         target: tokenField,
-        selector: await selectorField(artifacts.token, "transfer_private_to_private"),
+        selector: await selectorField(artifacts.token, "transfer"),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_ADDRESS,
+        target: tokenField,
+        selector: await selectorField(artifacts.token, "withdraw"),
         max_fee: MAX_FEE,
       },
       {
         kind: KIND_BY_ADDRESS,
         target: tokenField,
         selector: await selectorField(artifacts.token, "publish_da"),
-        max_fee: MAX_FEE,
-      },
-      {
-        kind: KIND_BY_ADDRESS,
-        target: tokenField,
-        selector: await selectorField(artifacts.token, "reset_randomness_index"),
         max_fee: MAX_FEE,
       },
       {
@@ -206,7 +206,7 @@ export async function resolveClaimFpcSipaPins(
   })
   return {
     broadcaster: AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster),
-    resolverStealthPublicKey: resolver.stealthPublicKey,
+    resolverStealthPublicKey: resolver.resolverPublicKey,
   }
 }
 

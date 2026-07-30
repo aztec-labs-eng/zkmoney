@@ -59,7 +59,7 @@ variable "azs" {
 # service_domain_zone.
 
 variable "service_domain_suffix" {
-  description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. fees.staging.zk.money."
+  description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. email-registry.staging.zk.money."
   type        = string
 }
 
@@ -84,12 +84,6 @@ variable "ens_anchor_owner_address" {
 # validation against service_domain_zone (same SAN as the ALB cert).
 
 # ─── Service image tags ──────────────────────────────────────────────────────
-
-variable "fees_image_tag" {
-  description = "Container tag for the fees service. CI sets this to the commit SHA."
-  type        = string
-  default     = "latest"
-}
 
 variable "email_registry_image_tag" {
   description = "Container tag for the email-registry image. Shared by the HTTP service and the JWK cron worker; both are different CMDs on the same image."
