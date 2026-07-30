@@ -856,9 +856,9 @@ decode as 6.
 - **Storage:** `IStorageAdapter` interface plus `AccountStorage`, `TransactionStorage`,
   `BalanceStorage`, `TokenStorage`, `TokenPriceStorage`, `ContactStorage`, `SIPADepositStore`,
   `WithdrawalStorage`, `TxRaceStorage`, `PendingTxStore`, `RequestStorage` (the
-  `IStorageAdapter`-backed payment-request store, consumed by web; mobile keeps its own AsyncStorage
-  store with the same row shape, storage key, and monotonic status guard, importing the
-  `PaymentRequest` type family from here). `EncryptedStorageAdapter` wraps any
+  `IStorageAdapter`-backed payment-request store, consumed by web and — via a thin wrapper in
+  `wallet-mobile/src/utils/requestStorage.ts` over the AsyncStorage adapter — by mobile, which also
+  imports the `PaymentRequest` type family from here). `EncryptedStorageAdapter` wraps any
   adapter with derived-key encryption. `IStorageAdapter` carries an optional `subscribe(key, cb)`
   seam for cross-context write notification, and `ContactStorage.get` accepts an optional injected
   `StorageLock`: with a lock, every read-modify-write runs inside it and re-reads the persisted
@@ -2447,8 +2447,8 @@ Activity each host their own `NativeRequestResultSheetView`) rather than as a si
 modal, keeping z-index/overlay stacking local to the screen that triggered it. Each `show()` bumps
 `nonce`, and both hosts key the view on it (`key={nonce}`) so React remounts the sheet on every call
 — back-to-back results each get a fresh one-shot auto-dismiss instead of reusing a stale native
-view. `RequestStorage` gained a module-level change emitter
-(`subscribeToRequestChanges`/`notifyChanged`, firing after every write); `usePaymentRequests`
+view. `RequestStorage` exposes a change emitter
+(`subscribeToRequestChanges`, firing after every write); `usePaymentRequests`
 subscribes so the Home card and both row feeds appear on an XMTP arrival and vanish on
 decline/fulfill/cancel without polling.
 

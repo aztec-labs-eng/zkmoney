@@ -169,7 +169,7 @@ export type {
   SelectedContact,
 } from "../../../../front-core/src/core/paymentsChat"
 
-// Payment-request type family + storage key (mobile keeps its AsyncStorage store).
+// Payment-request store + type family + storage key (mobile delegates to the class over AsyncStorage).
 export { REQUEST_STORAGE_KEY } from "../../../../front-core/src/core/storages/storage-constants"
 export { RequestStorage } from "../../../../front-core/src/core/storages/RequestStorage"
 export type {
