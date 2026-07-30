@@ -24,6 +24,7 @@
     "@aztec/stdlib": "v5.1.0",
     "@noble/hashes": "^1.7.2",
     "@obsidion/contracts": "workspace:*",
+    "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",

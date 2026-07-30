@@ -177,8 +177,9 @@ program
 program
   .command("register-sandbox")
   .description(
-    "SANDBOX ONLY: claim this bot's tag in the oxide Registry (anvil dev keys) so " +
-      "web's sender-tag resolution accepts the bot's transfers",
+    "SANDBOX ONLY: claim this bot's tag in the oxide Registry via a real OxideAccount " +
+      "(anvil dev keys) and publish its XMTP binding, so wallets can both verify the " +
+      "bot's transfers and address it for requests/broadcasts",
   )
   .action(async () => {
     const { tag, config } = await buildConfig(program, { needsRollupId: false })

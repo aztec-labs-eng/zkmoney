@@ -352,6 +352,9 @@ importers:
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../../contracts
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../../core
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../../front-core
