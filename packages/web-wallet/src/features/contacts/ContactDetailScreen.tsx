@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
@@ -19,6 +19,7 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
+  Toast,
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
@@ -54,17 +55,23 @@ export function ContactDetailScreen() {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [requesting, setRequesting] = useState(false)
   const [requestAmount, setRequestAmount] = useState("")
+  const [submitting, setSubmitting] = useState(false)
+  const [requestError, setRequestError] = useState("")
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
 
-  const load = useCallback(async () => {
-    const entries = await ContactStorage.get().getEntries()
-    setEntry(findContactEntry(entries, idOrTag ?? "") ?? null)
-  }, [idOrTag])
-
   useEffect(() => {
-    load().catch(console.warn)
-  }, [load])
+    let cancelled = false
+    ContactStorage.get()
+      .getEntries()
+      .then((entries) => {
+        if (!cancelled) setEntry(findContactEntry(entries, idOrTag ?? "") ?? null)
+      })
+      .catch(console.warn)
+    return () => {
+      cancelled = true
+    }
+  }, [idOrTag])
 
   // Assemble the chat from the live web sources; rebuild on any source change. No paylink store
   // exists on web — paylink rows persisted in TransactionStorage flow through `transactions`.
@@ -110,25 +117,34 @@ export function ContactDetailScreen() {
   // immediately), then announce over XMTP in the background — delivery is best-effort, mirroring
   // mobile's addOutgoing pipeline.
   const submitRequest = async () => {
-    if (!entry?.tag) return
-    const config = getConfig()
-    const bold = resolveAssetConstants(config.network).BOLD
-    const row = newOutgoingRequest(entry.tag, requestAmount, bold.decimals)
-    if (!row) return
-    await getRequestStorage(new WebStorageAdapter()).add(row)
-    setRequesting(false)
-    setRequestAmount("")
-    const sender = getXmtpSender()
-    const requesterTag = loadWalletIdentity()?.handle
-    const tokenAddress = tokenService?.tokenAddress?.toString()
-    if (!sender || !requesterTag || !tokenAddress) return
-    void announceOutgoingRequest(row, {
-      broadcaster: new RequestBroadcaster(sender),
-      resolveXmtpAddress,
-      requesterTag,
-      networkId: config.network,
-      token: { address: tokenAddress, symbol: bold.symbol, decimals: bold.decimals },
-    })
+    if (!entry?.tag || submitting) return
+    setSubmitting(true)
+    try {
+      const config = getConfig()
+      const bold = resolveAssetConstants(config.network).BOLD
+      const row = newOutgoingRequest(entry.tag, requestAmount, bold.decimals)
+      if (!row) {
+        setRequestError("Enter a valid amount")
+        return
+      }
+      setRequestError("")
+      await getRequestStorage(new WebStorageAdapter()).add(row)
+      setRequesting(false)
+      setRequestAmount("")
+      const sender = getXmtpSender()
+      const requesterTag = loadWalletIdentity()?.handle
+      const tokenAddress = tokenService?.tokenAddress?.toString()
+      if (!sender || !requesterTag || !tokenAddress) return
+      void announceOutgoingRequest(row, {
+        broadcaster: new RequestBroadcaster(sender),
+        resolveXmtpAddress,
+        requesterTag,
+        networkId: config.network,
+        token: { address: tokenAddress, symbol: bold.symbol, decimals: bold.decimals },
+      })
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const declineRequest = (id: string) => {
@@ -298,9 +314,10 @@ export function ContactDetailScreen() {
               />
             }
           />
+          {requestError && <Toast kind="error" message={requestError} />}
           <PrimaryGradientButton
-            title="Request"
-            isDisabled={!validRequestAmount}
+            title={submitting ? "Requesting…" : "Request"}
+            isDisabled={!validRequestAmount || submitting}
             onClick={() => void submitRequest()}
           />
           <PrimaryGradientButton
@@ -309,6 +326,7 @@ export function ContactDetailScreen() {
             onClick={() => {
               setRequesting(false)
               setRequestAmount("")
+              setRequestError("")
             }}
           />
         </div>
