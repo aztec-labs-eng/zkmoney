@@ -58,8 +58,7 @@ jobs:
     # Decide whether (and to which slot) to deploy from the CI run that just
     # finished, or a manual dispatch.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
@@ -242,9 +241,9 @@ jobs:
             'packages/contracts/circuits/**/src/**/*.nr',
             'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml',
-            'pnpm-workspace.yaml', 'vendor/oxide/noir-projects/**/src/**/*.nr',
-            'vendor/oxide/noir-projects/**/Nargo.toml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+            'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
+            }}
 
       - name: Download contract artifacts from CI run
         if: steps.cache-contracts.outputs.cache-hit != 'true' && github.event_name == 'workflow_run'
@@ -284,7 +283,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install Foundry (needed by Aztec installer)
-        if: steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+        if:
+          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@v1
         with:
           # Authenticated GitHub API rate limit — anonymous 60 req/h 403s on
@@ -292,7 +292,8 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Aztec
-        if: steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+        if:
+          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
         run:
           VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
           env.AZTEC_VERSION }})
@@ -305,7 +306,7 @@ jobs:
       # (only @obsidion/web-ds is aliased to source), so build the front-core
       # chain first — build:sdk pulls in contracts + the vendored @oxide/* via
       # build-oxide-tee. The wallet's own vite build runs under `vercel build`
-      # below so the Vercel-pulled env is what gets baked into the bundle.
+      # below, so the network target set on that step is what lands in the bundle.
       - name: Build @obsidion deps
         run: cd packages/front-core && pnpm build:sdk && pnpm build
 
@@ -319,10 +320,30 @@ jobs:
           vercel pull --yes --environment=${{ needs.gate.outputs.slot }} --token=${{
           secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
 
+      # The wallet's network target lives here rather than in the Vercel dashboard: none of it is
+      # secret, and vite's loadEnv prioritizes prefixed process.env over the pulled `.env`, so these
+      # win over whatever the project happens to hold. Two invisible-config failures already cost a
+      # day (the project's Root Directory, the account-service edge header whitelist) — versioning
+      # the target in the repo is what makes it reviewable. Secrets, if any are ever needed, still
+      # belong in the dashboard.
+      #
+      # `testnet` is the staging tier: `Network.TESTNET` bakes oxide's `staging.json`, so the oxide
+      # profile needs no override. The L1 RPC is keyless on purpose — it is baked into a public
+      # bundle, and the wallet issues no block subscriptions or archive queries, only `eth_call`s,
+      # receipt polling, and a five-chunk `eth_getLogs` withdrawal scan.
       - name: Build and deploy
         id: deploy
         env:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_WALLET_PROJECT_ID }}
+          VITE_NETWORK: testnet
+          VITE_NODE_URL: https://v5.testnet.rpc.aztec-labs.com
+          VITE_REGISTRY_URL: https://addresses.staging.zk.money
+          VITE_ACCOUNT_SERVICE_URL: https://account.staging.zk.money
+          VITE_L1_RPC_URL: https://sepolia.drpc.org
+          # WebAuthn requires the rpId to be the origin's host, so only the production alias can
+          # onboard: a preview lands on a per-deployment hostname this will not match. Previews
+          # cannot onboard anyway — account-service holds ONE X redirect URI.
+          VITE_PASSKEY_RP_ID: zkmoney-web-wallet.vercel.app
         # --archive=tgz: dist is ~80 MB across ~100 files (multi-MB wasm +
         # circuit chunks); one tarball upload instead of per-file.
         run: |

@@ -95,9 +95,10 @@ One-time Vercel dashboard setup:
   directory set on the project would double the path. Build settings come from `vercel.json`.
 - **Disable Git-integration builds** (disconnect the repo, or set the Ignored Build Step to
   `exit 0`) — a Vercel-side build can only fail, see above.
-- **Per-slot env vars** (production/preview): the `VITE_*` table above, minus the dev-proxy
-  defaults. `vercel pull --environment=<slot>` fetches them and `vercel build` bakes them into the
-  bundle, so each slot carries its own network config without a repo change.
+- **Env vars are NOT set here.** The network target lives on the workflow's build step (below) —
+  none of it is secret, and vite prioritizes prefixed `process.env` over the pulled `.env`, so the
+  workflow wins over anything the project holds. Put a genuine secret in the dashboard if one ever
+  arises; a dashboard `VITE_*` that shadows the workflow is invisible drift.
 
 Custom domains (`wallet.zk.money` DNS in `iac/dns/records.tf` + the auth-web related-origins/AASA
 ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the
@@ -105,21 +106,20 @@ project holds.
 
 ### Pointing the deployed slot at the staging tier
 
-The production slot's env vars, which target the same tier `Network.TESTNET` already bakes — oxide's
-`staging.json` manifest on the v5 testnet rollup:
-
-| Var                        | Value                                                                        |
-| -------------------------- | ---------------------------------------------------------------------------- |
-| `VITE_NETWORK`             | `testnet`                                                                    |
-| `VITE_NODE_URL`            | `https://v5.testnet.rpc.aztec-labs.com`                                      |
-| `VITE_REGISTRY_URL`        | `https://addresses.staging.zk.money`                                         |
-| `VITE_ACCOUNT_SERVICE_URL` | `https://account.staging.zk.money`                                           |
-| `VITE_L1_RPC_URL`          | `https://sepolia.drpc.org` — see below                                       |
-| `VITE_PASSKEY_RP_ID`       | the deployment's own hostname until `wallet.zk.money` + related-origins land |
+The deploy targets the staging tier from the `VITE_*` block on `deploy-web-wallet.yml`'s build step:
+`testnet` (whose baked oxide profile is already oxide's `staging.json` on the v5 testnet rollup),
+the v5 testnet node, `addresses.staging.zk.money`, `account.staging.zk.money`, a keyless Sepolia
+RPC, and `zkmoney-web-wallet.vercel.app` as the passkey `rpId`.
 
 `VITE_ADDRESS_REGISTRY_URL`, `VITE_ENCLAVE_URL`, `VITE_OXIDE_*` and `VITE_ACCOUNT_SERVICE_TEST_MODE`
-all want their defaults here: the oxide profile for testnet already points at `staging.json`, and
-test mode fails closed off sandbox.
+are deliberately unset: the testnet oxide profile already points at `staging.json`, the enclave
+wants the `/svc/enclave` proxy, and test mode fails closed off sandbox.
+
+Only the **production** alias can onboard. `rpId` has to equal the origin's host, so a preview's
+per-deployment hostname fails WebAuthn — and account-service holds exactly ONE
+`OXIDE_ACCOUNT_X_REDIRECT_URI`, so whichever origin owns it is the only one where X sign-in
+completes. Pointing it at the deployed wallet takes local `:5173` out of service, and vice versa;
+`GET /xauth/info` reports which one currently holds it.
 
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
 all live on Sepolia, and nothing proxies them. A keyless public endpoint covers it, which also keeps
