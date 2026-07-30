@@ -31,7 +31,11 @@ import {
   pubkeyToR1KeyArg,
   resolveTagViaRegistry,
   runOxideRegistration,
+  startOxideRegistrationSession,
+  isTerminalRegistrationPhase,
   type NameClaimResponse,
+  type PendingRegistrationRecord,
+  type PendingRegistrationStoreLike,
 } from "@obsidion/front-core"
 import type {
   ObsidionWallet,
@@ -281,6 +285,30 @@ export async function reusePasskeyAccount(wallet: ObsidionWallet): Promise<Onboa
   }
 }
 
+/**
+ * Non-durable stand-in for front-core's `PendingRegistrationStore`, which requires an
+ * `EncryptedStorageAdapter` this package does not have yet — the record holds a signed sponsored op,
+ * so persisting it in the clear is not an option. Held in module scope so the resume path within one
+ * page life sees the session's stamps; a reload drops it, at which point only the server's journal
+ * carries the registration (which is exactly what it is for).
+ */
+function inMemoryPendingStore(): PendingRegistrationStoreLike {
+  let record: PendingRegistrationRecord | null = null
+  return {
+    current: () => (record && !isTerminalRegistrationPhase(record.phase) ? record : null),
+    upsert: async (account, patch, fallback) => {
+      const base = record ?? (fallback ? { ...fallback, account } : null)
+      if (!base) throw new Error(`no pending registration for ${account} and no fallback supplied`)
+      record = { ...base, ...patch, account }
+      return record
+    },
+    close: async (account, phase) => {
+      record = { ...(record as PendingRegistrationRecord), account, phase }
+      return record
+    },
+  }
+}
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
@@ -296,7 +324,7 @@ export async function claimTag(
     l1ChainId: config.l1ChainId,
     accountFactory,
   })
-  const result = await runOxideRegistration({
+  const deps = {
     tag: handle,
     env,
     masterSecret: keys.secretKey,
@@ -310,7 +338,13 @@ export async function claimTag(
     attest: { ensureRegisteredKey: async () => credential?.subject ?? ensureKeyId() },
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
-  })
+  }
+  // Both flows hand back the NameClaim, because the L2 step still needs it: ClaimFPC verifies it
+  // in-circuit to sponsor the account setup. Under the async flow that L2 work now overlaps the L1
+  // op instead of queueing behind it.
+  const result = config.asyncOnboarding
+    ? await startOxideRegistrationSession({ ...deps, pendingStore: inMemoryPendingStore() })
+    : await runOxideRegistration(deps)
   if (result.status === "taken") throw new Error(`@${handle} is already taken`)
   if (!result.claim)
     throw new Error("registration resumed without claim artifacts — cannot subscribe")

@@ -341,9 +341,15 @@ export interface OxideAsyncRegistrationDeps extends Omit<OxideRegistrationDeps, 
   now?: () => number
 }
 
+/**
+ * `claim` is the NameClaim this session obtained. It is carried out because the claim has a second
+ * consumer beyond the L1 signup — ClaimFPC verifies it in-circuit to sponsor the L2 account setup —
+ * and under the async flow that L2 step runs while the L1 op is still finalizing. Absent on the
+ * already-registered short-circuit, which mints nothing.
+ */
 export type OxideSessionResult =
-  | { status: "registered"; name: string; oxideAccount: Address }
-  | { status: "submitted"; name: string; oxideAccount: Address }
+  | { status: "registered"; name: string; oxideAccount: Address; claim?: NameClaimResponse }
+  | { status: "submitted"; name: string; oxideAccount: Address; claim: NameClaimResponse }
   | { status: "taken" }
 
 export type OxideResumeOutcome = "idle" | "pending" | "confirmed" | "taken" | "failed"
@@ -389,7 +395,14 @@ async function claimSponsorSign(
     useR1: boolean
   },
 ): Promise<
-  | { kind: "signed"; signedOp: UserOpJson; userOpHash: Hex; validUntil: number; domainDeadline: number }
+  | {
+      kind: "signed"
+      signedOp: UserOpJson
+      userOpHash: Hex
+      validUntil: number
+      domainDeadline: number
+      claim: NameClaimResponse
+    }
   | { kind: "registered" }
   | { kind: "taken" }
 > {
@@ -501,6 +514,7 @@ async function claimSponsorSign(
     userOpHash: localHash,
     validUntil: Number(sponsored.validUntil),
     domainDeadline: Number(claim.deadline),
+    claim,
   }
 }
 
@@ -604,7 +618,7 @@ export async function startOxideRegistrationSession(
   })
   // Stamped only after the server accepted it, so the resume driver polls rather than re-POSTing.
   await pendingStore.upsert(oxideAccount, { bundleSubmittedAt: now() })
-  return { status: "submitted", name, oxideAccount }
+  return { status: "submitted", name, oxideAccount, claim: result.claim }
 }
 
 /**
