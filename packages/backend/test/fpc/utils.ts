@@ -30,8 +30,8 @@ import {
   L1_CHAIN_ID,
   L1_RPC_URL,
 } from "@obsidion/core/constants"
-import { FPCDeployer } from "../src/FPCDeployer.js"
-import { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
+import { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
+import { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 
 export interface FeesTestHarnessOptions {
   sponsoredFpcAddress?: string

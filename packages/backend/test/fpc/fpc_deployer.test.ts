@@ -3,7 +3,7 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { FPCPaymentType } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { FPCDeployer } from "../src/FPCDeployer.js"
+import type { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { setupFeesTestHarness, deployDepositContract } from "./utils.js"
 

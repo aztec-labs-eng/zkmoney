@@ -4,8 +4,8 @@
 (`core.tf` — zk.money zone + edge/ALB certs, VPC, ALB, RDS, ECS cluster, ECR,
 CloudFront WAF), the operator key material + SSM shells (`secrets.tf`), the
 bastion for DB bootstrap (in `core.tf`), the address registry (`address-registry.tf`),
-and the three ECS services: **fees** (`fees.tf`), **email-registry** + its JWK
-cron (`email-registry.tf`), and **account-service** (`account-service.tf`). The
+and the two ECS services: **email-registry** + its JWK
+cron (`email-registry.tf`) and **account-service** (`account-service.tf`). The
 zk.money zone lives in the prod account (managed by `iac/dns`), so DNS is
 in-account — no cross-account plays like the dev/staging delegated subzones.
 (Staging's serverless paylink stack is not mirrored here.) **Nothing is applied
@@ -21,22 +21,6 @@ the contract-deploy workflow uploading `addresses/*.json` (a prod deploy-contrac
 workflow is a separate future piece). Prod services read the raw CloudFront
 domain via the `address_registry_url` output, same as staging. Requires the
 zk.money zone to exist in the prod account (the `core.tf` data source resolves it).
-
-## fees (`fees.tf`)
-
-Fee-payment service — the first ECS service, so it rides on `core.tf`'s
-foundation (VPC/ALB/ECS cluster/ECR/WAF) and the shared edge cert. No DB, no
-service-specific secrets: it reads `/common/` (`L1_RPC_URL`, `FPC_PASSWORD`, …)
-plus a plain `ADDRESS_REGISTRY_URL` env var. Served at `fees.zk.money`.
-`NETWORK` is set to `mainnet` (the prod L2 network) — flip to `testnet` in
-`fees.tf` to bring prod up on testnet first.
-
-Bring-up (same chicken-and-egg as staging): build the image → push to the
-IMMUTABLE ECR as `fees-<sha>` → apply with `fees_image_tag` pinned to that SHA
-→ seed the `/common/` SSM shells → the service goes healthy once the address
-registry is published. Then flip to CI ownership via `track_deployed_image`. A
-`deploy-prod` build/push/roll workflow (the current one is a stub) is still to
-come.
 
 ## email-registry (`email-registry.tf`)
 

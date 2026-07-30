@@ -80,9 +80,9 @@ resource "aws_acm_certificate_validation" "alb" {
 }
 
 # ─── ECS foundation ──────────────────────────────────────────────────────────
-# Shared foundation for the backend services. account-service is the only one in
-# the initial launch; fees + email-registry are deferred (their *.tf files are
-# commented out — see the runbook's "Re-enabling deferred services" section).
+# Shared foundation for the backend services. account-service is the only one
+# wired up so far; email-registry is deferred (its *.tf file is commented out —
+# see the runbook's "Re-enabling deferred services" section).
 
 # ALB ingress lock: only accept traffic proxied through CloudFront edge nodes;
 # direct ALB-hostname hits get TCP RST.
@@ -108,7 +108,7 @@ module "core" {
   ecs_enable_fargate_spot = false # prod services pin on-demand FARGATE
 }
 
-# Shared image repo (IMMUTABLE). Per-service tags: fees-<sha>, etc.
+# Shared image repo (IMMUTABLE). Per-service tags: account-service-<sha>, etc.
 module "ecr" {
   source = "../../modules/ecr-repo"
   name   = local.name_prefix

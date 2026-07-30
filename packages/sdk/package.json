@@ -81,7 +81,6 @@
   "devDependencies": {
     "@aztec/bb.js": "v5.0.1",
     "@aztec/standard-contracts": "v5.0.1",
-    "@obsidion/fees-service": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",

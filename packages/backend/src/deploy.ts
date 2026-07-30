@@ -53,11 +53,11 @@ import {
   L1_CHAIN_ID,
   TESTNET_NODE_URL,
 } from "@obsidion/core/constants"
-import { FPCDeployer } from "../fees/src/FPCDeployer.js"
-import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
+import { FPCDeployer } from "./fpc/FPCDeployer.js"
+import { FeeJuiceBridgeHandler } from "./fpc/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { OidcKeyRegistryServer } from "../email-registry/src/services/OidcKeyRegistryServer.js"
-import { FPCManager } from "../fees/src/FPCManager.js"
+import { FPCManager } from "./fpc/FPCManager.js"
 import {
   buildClaimFpcConfig,
   loadOxideTupleForDeploy,
