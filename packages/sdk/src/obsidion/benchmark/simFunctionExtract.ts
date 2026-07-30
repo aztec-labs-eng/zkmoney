@@ -36,7 +36,7 @@ export const NON_ALLOWLISTED = "<non-allowlisted>"
  */
 export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
   // OxideToken (oxide_token_contract-OxideToken.json)
-  "OxideToken:reset_note_index",
+  "OxideToken:reset_randomness_index",
   "OxideToken:transfer_private_to_private",
   "OxideToken:withdraw",
   "OxideToken:publish_da",

@@ -32,18 +32,32 @@ export interface SignNameOutput {
 
 export class DomainService {
   /**
-   * `nowSeconds` sources the NameClaim deadline. On the a1 gasless path it MUST be L1 block time:
-   * the paymaster caps each sponsorship grant against this deadline using block time too, and a
-   * chain clock ahead of service wall time (local Aztec sandbox warps Anvil time forward) would
-   * otherwise make every wall-clock deadline too short for a grant — a permanent sponsor 409 /
-   * domain-refresh loop. The standalone a2 path has no L1 client and falls back to wall time.
+   * `chainNow` supplies the clock the deadline is signed against. The Registry
+   * enforces `block.timestamp`, so when an L1 client is available the chain's
+   * clock is the correct one — local aztec networks warp anvil time far ahead
+   * of wall clock, and wall-clock deadlines there expire at birth. It also has to
+   * agree with the paymaster, which caps each sponsorship grant against this
+   * deadline in block time: a deadline signed off a lagging clock is too short to
+   * carry a grant, and the sponsor refuses it. Domain-only deployments (no L1 RPC)
+   * fall back to wall clock, which matches chain time on real networks.
    */
   constructor(
     private readonly config: DomainConfig,
     private readonly signer: OperatorSigner,
     private readonly claims: PgClaimStore,
-    private readonly nowSeconds: () => Promise<number> = async () => Math.floor(Date.now() / 1000),
+    private readonly chainNow?: () => Promise<number>,
   ) {}
+
+  private async nowSeconds(): Promise<number> {
+    if (this.chainNow) {
+      try {
+        return await this.chainNow()
+      } catch {
+        // transient RPC failure: wall clock keeps domain signing available
+      }
+    }
+    return Math.floor(Date.now() / 1000)
+  }
 
   get registry(): Address {
     return this.config.registry
@@ -55,6 +69,11 @@ export class DomainService {
 
   get domainOwner(): Address {
     return this.signer.address
+  }
+
+  /** Uncompressed key behind `domainOwner` — ClaimFPC pins it to verify NameClaims in-circuit. */
+  get domainOwnerPubKey(): Hex {
+    return this.signer.publicKey
   }
 
   async signName(input: SignNameInput): Promise<SignNameOutput> {

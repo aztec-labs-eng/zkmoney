@@ -3,13 +3,10 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 
 import {
   AccountServiceAttestClient,
+  appAttestAssertionProvider,
   type AccountKeyStore,
 } from "../../../src/platform/accountService/AccountServiceAttestClient"
-import {
-  AccountServiceClient,
-  ATTEST_KEY_PREIMAGE,
-  type UserOpJson,
-} from "../../../src/platform/accountService/AccountServiceClient"
+import { AccountServiceClient, ATTEST_KEY_PREIMAGE, type UserOpJson } from "@obsidion/front-core"
 
 const mockAppAttest = vi.hoisted(() => ({
   isSupported: () => true,
@@ -132,7 +129,9 @@ describe("AccountServiceAttestClient", () => {
     )
     vi.stubGlobal("fetch", fetchMock)
     try {
-      const client = new AccountServiceClient("https://as.example.com")
+      const client = new AccountServiceClient("https://as.example.com", {
+        assertionProvider: appAttestAssertionProvider,
+      })
       await client.sponsor({ keyId, userOp: MIN_OP })
       const [, init] = fetchMock.mock.calls[0]
       expect(JSON.parse(init.body).keyId).toBe(keyId)

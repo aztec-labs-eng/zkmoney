@@ -14,7 +14,7 @@
  *
  * Only `registerContractWithName` / `registerContractWithAddress` touch PXE + node.
  * Those paths are already exercised end-to-end by every downstream integration test
- * that uses ContractService — emailRegistry, fpc_service, fee_juice_bridging,
+ * that uses ContractService — emailRegistry, fpc_deployer, fee_juice_bridging,
  * alpha_account, paylink/*. If `registerContractWithName` ever regresses the
  * breakage is loud and immediate in those suites. We don't duplicate that here.
  *
@@ -86,7 +86,7 @@ const DUMMY_URL = "https://registry.invalid/addresses"
 const EXPECTED_DEPLOYED: ContractName[] = [
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.obsidionFPC,
-  DEFAULT_CONTRACTS.emailRegistry,
+  DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.assertedToken,
 ]
 

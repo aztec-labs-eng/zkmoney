@@ -56,6 +56,7 @@ export const useRefundPaylink = () => {
           // field (TransactionStorage writes `emailPaymentAction: params.action`).
           if (p.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK) return false
           if (p.isRefunded) return false
+          if (p.isMigrated) return false
           return true
         }) as PaylinkTransaction | undefined
         if (!row) {

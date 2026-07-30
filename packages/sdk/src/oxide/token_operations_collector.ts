@@ -157,12 +157,17 @@ export function collectTokenEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
 ): CollectedTokenEffects {
+  const localEffects = offchainEffects.map((e) => ({
+    ...e,
+    data: e.data.map((f) => Fr.fromString(f.toString())),
+  }))
+
   // Offchain messages (notes delivered via `deliver_offchain_message`) and private events
   // (`self.emit(...).deliver_to(_, OFFCHAIN)`, e.g. TransferEvent receipts) go through the
   // same offchain-effects stream as the TEE accounting records. The TEE only signs the
   // accounting records defined in oxide_token_contract/src/effects.nr, so filter by both
   // discriminator and serialized length before parsing.
-  const tokenOffchainEffects = offchainEffects.filter(
+  const tokenOffchainEffects = localEffects.filter(
     (e) => e.contractAddress.equals(tokenAddress) && isTokenAccountingEffect(e.data),
   )
   if (tokenOffchainEffects.length === 0) {
@@ -251,9 +256,14 @@ export async function buildTokenOperation(
       // A block's own hash isn't in its own archive, so when the creation's anchor equals the
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
       // never consults the witness, so we stuff in a zero-filled placeholder in that case.
-      const anchorBlockHashMembershipWitness = creationMetadata.anchorBlockHash.equals(anchorBlockHash)
+      const anchorBlockHashMembershipWitness = creationMetadata.anchorBlockHash.equals(
+        anchorBlockHash,
+      )
         ? MembershipWitness.empty(ARCHIVE_HEIGHT)
-        : await node.getBlockHashMembershipWitness(anchorBlockHash, creationMetadata.anchorBlockHash)
+        : await node.getBlockHashMembershipWitness(
+            anchorBlockHash,
+            creationMetadata.anchorBlockHash,
+          )
       if (!anchorBlockHashMembershipWitness) {
         throw new Error(
           `Creation anchor block ${creationMetadata.anchorBlockHash} is not an ancestor of operation anchor block ${anchorBlockHash}`,
@@ -311,11 +321,13 @@ function isTokenAccountingEffect(data: Fr[]): boolean {
 
 function parseNullificationEffect(data: Fr[]): NullificationEffectData {
   if (data.length !== NULLIFICATION_EFFECT_LEN) {
-    throw new Error(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`)
+    throw new Error(
+      `Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`,
+    )
   }
   return {
     amount: data[1]!,
-    owner: AztecAddress.fromField(data[2]!),
+    owner: AztecAddress.fromFieldUnsafe(data[2]!),
     randomness: data[3]!,
     storageSlot: data[4]!,
     provenNoteHash: data[5]!,
@@ -333,11 +345,13 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
 
 function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   if (data.length !== INSERTION_EFFECT_LEN) {
-    throw new Error(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`)
+    throw new Error(
+      `Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`,
+    )
   }
   return {
     amount: data[1]!,
-    owner: AztecAddress.fromField(data[2]!),
+    owner: AztecAddress.fromFieldUnsafe(data[2]!),
     randomness: data[3]!,
     storageSlot: data[4]!,
   }
@@ -345,7 +359,9 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
 
 function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   if (data.length !== WITHDRAWAL_EFFECT_LEN) {
-    throw new Error(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`)
+    throw new Error(
+      `Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`,
+    )
   }
   return {
     l1Recipient: EthAddress.fromField(data[1]!),
@@ -361,7 +377,7 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
     throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`)
   }
   return {
-    recipient: AztecAddress.fromField(data[1]!),
+    recipient: AztecAddress.fromFieldUnsafe(data[1]!),
     amount: data[2]!.toBigInt(),
     messageSecret: data[3]!,
     inboxIndex: data[4]!.toBigInt(),
@@ -434,6 +450,14 @@ function squashTransientPairs(
   }
 }
 
-function noteKey({ owner, randomness, amount }: { owner: AztecAddress; randomness: Fr; amount: Fr }): string {
+function noteKey({
+  owner,
+  randomness,
+  amount,
+}: {
+  owner: AztecAddress
+  randomness: Fr
+  amount: Fr
+}): string {
   return `${owner.toString()}:${randomness.toString()}${amount}`
 }

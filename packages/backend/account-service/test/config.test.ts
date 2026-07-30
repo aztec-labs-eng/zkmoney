@@ -50,6 +50,54 @@ afterEach(() => {
   Object.assign(process.env, ORIGINAL_ENV)
 })
 
+describe("loadConfig — accepted credentials", () => {
+  it("accepts App Attest alone by default, so adding X never loosens an existing tier", () => {
+    setDevLiveKmsEnv()
+    expect(loadConfig().acceptedCredentials).toEqual(["app-attest"])
+    expect(loadConfig().xAuth).toBeUndefined()
+  })
+
+  it("loads the X config when the mint service and the accepting credential are both set", () => {
+    setDevLiveKmsEnv()
+    process.env.ENABLED_SERVICES = "domain,paymaster,bundler,xauth"
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
+    process.env.OXIDE_ACCOUNT_X_CLIENT_ID = "cid"
+    process.env.OXIDE_ACCOUNT_X_CLIENT_SECRET = "secret"
+    process.env.OXIDE_ACCOUNT_X_REDIRECT_URI = "https://wallet.example/auth/x/callback"
+
+    const config = loadConfig()
+    expect(config.acceptedCredentials).toEqual(["app-attest", "x-session"])
+    expect(config.xAuth?.clientId).toBe("cid")
+    // Sized to outlive one onboarding burst plus a retry, not to persist.
+    expect(config.xAuth?.sessionTtlSeconds).toBe(900)
+  })
+
+  it("refuses accepting x-session without the service that mints it (browsers would only see 401s)", () => {
+    setDevLiveKmsEnv()
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
+    expect(() => loadConfig()).toThrow(/must be set together/)
+  })
+
+  it("refuses minting sessions nothing accepts", () => {
+    setDevLiveKmsEnv()
+    process.env.ENABLED_SERVICES = "domain,xauth"
+    expect(() => loadConfig()).toThrow(/must be set together/)
+  })
+
+  it("refuses an unknown credential name", () => {
+    setDevLiveKmsEnv()
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,web-authn"
+    expect(() => loadConfig()).toThrow(/unknown credential/)
+  })
+
+  it("requires the X client credentials once x-session is accepted", () => {
+    setDevLiveKmsEnv()
+    process.env.ENABLED_SERVICES = "domain,xauth"
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
+    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_X_CLIENT_ID is required/)
+  })
+})
+
 describe("loadConfig — live-dev a1 stack", () => {
   it("loads the full paymaster+bundler config from a Sepolia KMS environment", () => {
     setDevLiveKmsEnv()

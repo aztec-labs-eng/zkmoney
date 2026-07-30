@@ -194,43 +194,22 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).resolves.toBeDefined()
   })
 
-  // ─── EXPO_PUBLIC_OXIDE_ENV selector ───────────────────────────────────────
-  // OXIDE_ENV_OVERRIDE is the single value both the guards (via the
-  // resolveOxideEnvProfile override arg) and app/_layout.tsx
-  // (contractServiceOptions.oxideEnvProfile) consume — asserting it here plus the
-  // guard cases below pins guard/runtime parity. OXIDE_DEV_ENV_PROFILE comes from
-  // the UNMOCKED @obsidion/core/constants, so these assert the real dev profile.
-
-  it("dev selector resolves the dev profile (dev.json + full expectedGitSha)", async () => {
-    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
-    setDev(true) // dev build: the dev.json guard is inert, so the export is inspectable
-    const config = await importConfig()
-    expect(config.OXIDE_ENV_OVERRIDE?.manifestUrl).toBe(
-      "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-    )
-    expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
-    expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(
-      "3e22bc848458039c94b406de93075581e00177e5",
-    )
-  })
-
   it("staging (unset) → the shipped per-network profile is materialized (no undefined)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     setDev(true)
     const config = await importConfig()
-    const { OXIDE_ENV_PROFILES } = await vi.importActual<typeof import("@obsidion/core/constants")>(
-      "@obsidion/core/constants",
-    )
-    expect(config.OXIDE_ENV_OVERRIDE).toEqual(
-      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
+    const { OXIDE_ENV_PROFILES, GENERATIONS } = await vi.importActual<
+      typeof import("@obsidion/core/constants")
+    >("@obsidion/core/constants")
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toBe(
+      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES]?.manifestUrl,
     )
     expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toContain("staging.json")
-    // The shipped staging profile now carries the pinned deploy sha for the
-    // boot-time drift WARN (staging is the channel that actually ships).
-    expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(
-      "3e22bc848458039c94b406de93075581e00177e5",
-    )
+    // Band + drift-WARN sha derive from the canonical GENERATIONS entry (same rule boot uses),
+    // so the manifest tuple always matches the booted rollup across cutover.
+    const canonical = GENERATIONS.find((g) => g.status === "canonical")!
+    expect(config.OXIDE_ENV_OVERRIDE.version).toBe(canonical.stack)
+    expect(config.OXIDE_ENV_OVERRIDE.expectedGitSha).toBe(canonical.expectedGitSha)
   })
 
   it("staging (explicit) → the same shipped per-network profile", async () => {
@@ -241,8 +220,8 @@ describe("config.ts release-mode assertion", () => {
     const { OXIDE_ENV_PROFILES } = await vi.importActual<typeof import("@obsidion/core/constants")>(
       "@obsidion/core/constants",
     )
-    expect(config.OXIDE_ENV_OVERRIDE).toEqual(
-      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES],
+    expect(config.OXIDE_ENV_OVERRIDE.manifestUrl).toBe(
+      OXIDE_ENV_PROFILES["testnet" as keyof typeof OXIDE_ENV_PROFILES]?.manifestUrl,
     )
   })
 
@@ -255,12 +234,13 @@ describe("config.ts release-mode assertion", () => {
     expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
   })
 
-  it("THROWS: dev + a non-allowlisted version (v5) fails fast at config load", async () => {
+  it("dev + EXPO_PUBLIC_OXIDE_VERSION=v5 (allowlisted) is accepted", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
     process.env.EXPO_PUBLIC_OXIDE_VERSION = "v5"
     setDev(true)
-    await expect(importConfig()).rejects.toThrow(/not a parity-verified oxide stream/)
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v5")
   })
 
   it("THROWS: dev + a personal stream (vtest) fails fast", async () => {
@@ -285,11 +265,26 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
     setDev(true)
     const config = await importConfig()
+    const { GENERATIONS } = await vi.importActual<typeof import("@obsidion/core/constants")>(
+      "@obsidion/core/constants",
+    )
+    // Version defaults to the GENERATIONS canonical stack, not a hardcoded band.
     expect(config.OXIDE_ENV_OVERRIDE).toEqual({
       manifestUrl: "http://localhost:8082/oxide/sandbox.json",
-      version: "v4",
+      version: GENERATIONS.find((g) => g.status === "canonical")?.stack,
       expectedGitSha: undefined,
     })
+  })
+
+  it("sandbox local + EXPO_PUBLIC_OXIDE_VERSION=v4 still allowed (pre-cutover band)", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    process.env.EXPO_PUBLIC_OXIDE_VERSION = "v4"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+    setDev(true)
+    const config = await importConfig()
+    expect(config.OXIDE_ENV_OVERRIDE.version).toBe("v4")
   })
 
   it("sandbox selector rewrites the local manifest URL for physical devices", async () => {
@@ -374,7 +369,9 @@ describe("config.ts release-mode assertion", () => {
     // EXPECTED_GIT_SHA_MAINNET intentionally unset → the manifest gate would
     // otherwise degrade to schema-only. Fires at the profile resolver in dev too.
     setDev(true)
-    await expect(importConfig()).rejects.toThrow(/requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET/)
+    await expect(importConfig()).rejects.toThrow(
+      /requires EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET/,
+    )
   })
 
   it("THROWS: release mainnet build with an empty NODE_URL pointer", async () => {
@@ -386,6 +383,8 @@ describe("config.ts release-mode assertion", () => {
     // gitSha set so the profile resolver passes and the empty NODE_URL is what trips.
     process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA
     setDev(false)
-    await expect(importConfig()).rejects.toThrow(/Mainnet release build is missing required pointer/)
+    await expect(importConfig()).rejects.toThrow(
+      /Mainnet release build is missing required pointer/,
+    )
   })
 })

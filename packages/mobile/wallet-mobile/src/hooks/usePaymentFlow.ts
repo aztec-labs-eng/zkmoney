@@ -1227,7 +1227,7 @@ export function usePaymentFlow({
       if (!signedHandoffRef.current) {
         logger.warn(
           "[usePaymentFlow] send aborted before signature (likely declined passkey):",
-          error instanceof Error ? error.message : error,
+          error instanceof Error ? (error.stack ?? error.message) : error,
         )
         bailToConfirmAsDeclined()
         return

@@ -41,6 +41,12 @@ public class NativeClaimPaylinkModule: Module {
                 }
             }
 
+            Prop("parsedEmail") { (view, email: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.parsedEmail = email ?? ""
+                }
+            }
+
             Prop("provingStage") { (view, stage: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.provingStage = stage ?? ""

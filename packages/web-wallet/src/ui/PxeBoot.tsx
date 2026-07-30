@@ -1,0 +1,100 @@
+import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core"
+import { Spinner } from "@obsidion/web-ds"
+import type { ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useState } from "react"
+import { getConfig } from "../config/env"
+import { createPxeStore } from "../platform/storage/createPxeStore"
+
+type BootStatus = "booting" | "ready" | "error"
+
+interface PxeBootState {
+  bootStatus: BootStatus
+  bootError?: string
+  /** Re-attempt a failed boot (e.g. the node was unreachable). */
+  retryBoot: () => void
+}
+
+const PxeBootContext = createContext<PxeBootState>({
+  bootStatus: "booting",
+  retryBoot: () => {},
+})
+
+export function usePxeBoot() {
+  return useContext(PxeBootContext)
+}
+
+/**
+ * The OPFS SAH pool takes an exclusive lock on its directory, so the store +
+ * PXE must be created exactly once per page load even under StrictMode's
+ * double-mounted effects — the in-flight promise is shared, and only a
+ * FAILED boot clears it so a retry can re-attempt.
+ */
+let bootPromise: Promise<void> | undefined
+
+function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
+  bootPromise ??= (async () => {
+    const config = getConfig()
+    const store = await createPxeStore(config.nodeUrl)
+    await initializePXE({ proverEnabled: config.proverEnabled, store })
+  })().catch((e: unknown) => {
+    bootPromise = undefined
+    throw e
+  })
+  return bootPromise
+}
+
+/**
+ * Kicks off PXE init. MUST sit inside ObsidionCoreProvider but OUTSIDE
+ * ObsidionAppProvider: the app provider renders null until the contract
+ * service exists, which needs the wallet `initializePXE` creates — mounting
+ * the initializer underneath it deadlocks into a black screen (mobile's
+ * PXEInitializer solves the same cycle, `app/_layout.tsx`).
+ */
+export function PxeBootProvider({ children }: { children: ReactNode }) {
+  const { currentNetwork, initializePXE } = useAztecContext()
+  const [state, setState] = useState<Omit<PxeBootState, "retryBoot">>({ bootStatus: "booting" })
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    // initializePXE silently no-ops until AztecProvider has loaded the network
+    // from storage — wait for it or the boot "succeeds" with no wallet.
+    if (!currentNetwork) return
+    let cancelled = false
+    setState({ bootStatus: "booting" })
+    bootOnce(initializePXE)
+      .then(() => !cancelled && setState({ bootStatus: "ready" }))
+      .catch(
+        (e: unknown) =>
+          !cancelled &&
+          setState({ bootStatus: "error", bootError: e instanceof Error ? e.message : String(e) }),
+      )
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- boot when the network is known; `attempt` re-runs a failed boot
+  }, [currentNetwork, attempt])
+
+  const retryBoot = useCallback(() => setAttempt((n) => n + 1), [])
+
+  return (
+    <PxeBootContext.Provider value={{ ...state, retryBoot }}>{children}</PxeBootContext.Provider>
+  )
+}
+
+export function BootSplash() {
+  return (
+    <div
+      style={{
+        flex: 1,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 16,
+      }}
+    >
+      <Spinner size={28} />
+      <span style={{ color: "var(--text-secondary)" }}>Starting private environment…</span>
+    </div>
+  )
+}

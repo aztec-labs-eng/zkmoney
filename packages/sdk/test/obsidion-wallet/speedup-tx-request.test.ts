@@ -24,6 +24,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubGasSettingsFallback, stubNodeInfo } from "../utils/obsidionWalletStubs.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
 import {
@@ -127,7 +128,7 @@ function buildStubWallet(opts: BuildOpts = {}): StubBuild {
     sendTx: vi.fn(async () => {}),
     getTxEffect: vi.fn(async () => undefined),
     getTxReceipt: vi.fn(opts.getTxReceipt ?? (async () => undefined)),
-    getNodeInfo: vi.fn(async () => ({ l1ChainId: 31337, rollupVersion: 1 })),
+    getNodeInfo: vi.fn(async () => stubNodeInfo()),
     getCurrentMinFees: vi.fn(async () => ({ mul: () => ({ mul: () => ({}) }) })),
     getBlockHeader: vi.fn(async () => ({})),
     getL1ContractAddresses: vi.fn(async () => ({ rollupAddress: "0x0" })),
@@ -173,7 +174,7 @@ function buildStubWallet(opts: BuildOpts = {}): StubBuild {
   }))
   // Stubs needed for the `wallet.sendTx` concurrency test only.
   ;(wallet as any).completeFeeOptions = vi.fn(async () => ({
-    gasSettings: GasSettings.fallback({ maxFeesPerGas: GasFees.empty() }),
+    gasSettings: stubGasSettingsFallback(),
     walletFeePaymentMethod: undefined,
     accountFeePaymentMethodOptions: 0,
   }))
@@ -200,12 +201,12 @@ async function seedRecord(
   const record: PendingTxRecord = {
     txHash,
     txNonce: overrides.txNonce ?? new Fr(0xdeadbeefn),
-    from: overrides.from ?? AztecAddress.fromBigInt(0x42n),
+    from: overrides.from ?? AztecAddress.fromBigIntUnsafe(0x42n),
     executionPayload: overrides.executionPayload ?? new ExecutionPayload([], [], [], []),
     feeOptions:
       overrides.feeOptions ??
       ({
-        gasSettings: GasSettings.fallback({
+        gasSettings: stubGasSettingsFallback({
           maxFeesPerGas: new GasFees(100n, 200n),
         }),
         walletFeePaymentMethod: undefined,
@@ -367,7 +368,7 @@ describe("ObsidionWallet.proveSpeedUp — fee bump", () => {
     // ceiling-rounding in `GasFees.mul(1.5)`.
     const record = await seedRecord(build.store, {
       feeOptions: {
-        gasSettings: GasSettings.fallback({
+        gasSettings: stubGasSettingsFallback({
           maxFeesPerGas: new GasFees(101n, 201n),
         }),
         walletFeePaymentMethod: undefined,
@@ -393,7 +394,7 @@ describe("ObsidionWallet.proveSpeedUp — fee bump", () => {
     const build = buildStubWallet({ getTxReceipt: async () => undefined })
     const record = await seedRecord(build.store, {
       feeOptions: {
-        gasSettings: GasSettings.fallback({
+        gasSettings: stubGasSettingsFallback({
           maxFeesPerGas: new GasFees(100n, 200n),
         }),
         walletFeePaymentMethod: undefined,

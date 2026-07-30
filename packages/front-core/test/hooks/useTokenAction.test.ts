@@ -287,7 +287,7 @@ describe("useTokenAction", () => {
       // resolver itself is opaque to the test (mocked above); we only
       // assert it's present and a function.
       expect(mockTokenService.sendToken).toHaveBeenCalledWith(
-        AztecAddress.fromString(VALID_ADDRESS),
+        AztecAddress.fromStringUnsafe(VALID_ADDRESS),
         amount,
         expect.objectContaining({ resolveSpendMetadata: expect.any(Function) }),
       )

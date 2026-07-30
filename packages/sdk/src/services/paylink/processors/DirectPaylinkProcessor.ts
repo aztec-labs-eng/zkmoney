@@ -21,11 +21,12 @@ export class DirectPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Matches PaylinkDirect.deposit(amount, from_claimable, until_claimable, token_address).
+   * Matches PaylinkDirect.deposit(amount, from_claimable, until_claimable, token_address, sender).
    * No hash parameter — the contract sets hash=0 internally.
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
-    return [args.amount, args.from_claimable, args.until_claimable, args.token]
+    if (!args.sender) throw new Error("direct paylink deposit requires the funding sender")
+    return [args.amount, args.from_claimable, args.until_claimable, args.token, args.sender]
   }
 
   /**

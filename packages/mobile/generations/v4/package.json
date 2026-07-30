@@ -1,0 +1,27 @@
+{
+  "name": "@obsidion/generation-v4-install",
+  "private": true,
+  "description": "The frozen v4 generation's isolated physical JS install (npm, not pnpm — outside the workspace globs; node_modules gitignored). file:-links the committed snapshot packages (cut by scripts/snapshot-v4.sh) + published v4 @aztec tarballs; a patch-package postinstall re-applies the syncContractNotes PXE patch.",
+  "scripts": {
+    "postinstall": "node scripts/apply-pxe-patch.mjs"
+  },
+  "dependencies": {
+    "@aztec/aztec.js": "4.3.0",
+    "@obsidion/sdk-impl-v4": "file:./sdk",
+    "@obsidion/contracts": "file:./contracts",
+    "@obsidion/core": "file:./core",
+    "@obsidion/proving-progress": "file:./proving-progress",
+    "@oxide/oxide-client": "file:./oxide/yarn-project/oxide-client",
+    "@oxide/oxide-lib": "file:./oxide/yarn-project/oxide-lib",
+    "@oxide/l1-contracts": "file:./oxide/yarn-project/l1-contracts",
+    "@oxide/noir-contracts.js": "file:./oxide/yarn-project/noir-contracts.js",
+    "@oxide/refund-proof": "file:./oxide/yarn-project/refund-proof",
+    "@oxide/tee-enclave": "file:./oxide/yarn-project/tee-enclave",
+    "@oxide/resolver-lib": "file:./oxide/yarn-project/resolver-lib"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.5",
+    "@types/node": "^20.10.0",
+    "viem": "npm:@aztec/viem@2.38.2"
+  }
+}

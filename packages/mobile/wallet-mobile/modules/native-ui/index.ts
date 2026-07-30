@@ -450,6 +450,11 @@ export interface NativeContactChatMessageDTO {
     | "request-out"
     | "request-in"
     | "request-declined"
+  /** Block-explorer URL for the message's tx hash (Aztec Scan for L2,
+   *  Etherscan for L1). Unset when `id` isn't an on-chain tx hash
+   *  (requests, paylinks, SIPA deposits keyed by address) — the detail
+   *  sheet's Transaction ID row is then not tappable. */
+  explorerUrl?: string
 }
 
 /** Identity shape for the contact rendered by ContactDetail / ContactAmountFlow. */
@@ -499,6 +504,9 @@ export interface NativeContactDetailViewProps extends ViewProps {
   /** Fires when the user taps "See all N transactions" on the received-transfer
    *  detail sheet. React navigates to the Activity tab. */
   onSeeAllTransactions?: () => void
+  /** Fires when the user taps the Transaction ID row on a bubble detail sheet.
+   *  Carries the message's `explorerUrl`; React opens it via `Linking`. */
+  onOpenExplorer?: (event: { nativeEvent: { url: string } }) => void
 }
 
 // ─── NativeContactAmountFlowView ────────────────────────────────────────────
@@ -834,7 +842,7 @@ export interface NativeSendFundsLinkSuccessDetail {
    * sheet. Derived from persisted fields + the local clock (independent of any
    * RPC), so it renders correctly offline.
    */
-  paylinkStatus?: "awaitingClaim" | "claimed" | "refunded" | "expired"
+  paylinkStatus?: "awaitingClaim" | "claimed" | "refunded" | "migrated" | "expired"
   /**
    * Creator-side refund eligibility, computed synchronously from cheap row
    * fields. When `true`, the detail sheet shows an enabled "Reclaim funds" CTA.
@@ -930,6 +938,8 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   step: "input" | "confirm" | "claiming" | "cleaning-up" | "success" | "error"
   parsedAmount: string
   parsedType: string
+  /** Plaintext claim email from email-flavor links; empty for other flavors. */
+  parsedEmail: string
   provingStage: string
   provingElapsed: number
   /**
@@ -1079,6 +1089,9 @@ export interface NativeTxDetailInfoRowDTO {
   label: string
   value: string
   opensExplorer?: boolean
+  /** Block-explorer URL for the row's value. When set, the row renders as a
+   *  tappable link firing `onOpenExplorer`. */
+  url?: string
 }
 
 export interface NativeTxDetailDTO {
@@ -1293,6 +1306,33 @@ export interface NativeTxDetailViewProps extends ViewProps {
    * runs the escrow refund. See `PaylinkRefundController`.
    */
   onCancelReclaim?: () => void
+}
+
+// ─── NativeMigrationPromptView — STAGED, UNVERIFIED (needs a device build) ──
+export interface NativeMigrationPromptViewProps extends ViewProps {
+  visible: boolean
+  /**
+   * Mirrors the MigrationFlowPhase union (+ "idle"), incl. the post-migration address-update.
+   * The Swift view model switches on these strings; a phase missing there falls through to the
+   * START prompt, so add new ones to both.
+   */
+  phase:
+    | "idle"
+    | "discovering"
+    | "exiting"
+    | "withdrawing"
+    | "awaitingExecution"
+    | "reclaiming"
+    | "done"
+    | "failed"
+    | "updatingAddress"
+    | "addressUpdatePending"
+  /** Migratable / migrated amount, display string. */
+  amount: string
+  errorMessage?: string
+  onStart?: () => void
+  onRetry?: () => void
+  onDismiss?: () => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
@@ -1647,6 +1687,9 @@ function resolveViews() {
       errorModal: requireNativeViewManager<NativeErrorModalViewProps>(
         "NativeErrorModal",
       ) as React.ComponentType<NativeErrorModalViewProps>,
+      migrationPrompt: requireNativeViewManager<NativeMigrationPromptViewProps>(
+        "NativeMigrationPrompt",
+      ) as React.ComponentType<NativeMigrationPromptViewProps>,
     }
   }
   return {
@@ -1685,6 +1728,7 @@ function resolveViews() {
     story: Fallback as React.ComponentType<NativeStoryViewProps>,
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
     errorModal: Fallback as React.ComponentType<NativeErrorModalViewProps>,
+    migrationPrompt: Fallback as React.ComponentType<NativeMigrationPromptViewProps>,
   }
 }
 
@@ -1725,3 +1769,4 @@ export const NativeQRScannerView = views.qrScanner
 export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail
 export const NativeErrorModalView = views.errorModal
+export const NativeMigrationPromptView = views.migrationPrompt

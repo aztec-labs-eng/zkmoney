@@ -22,8 +22,9 @@ vi.mock("expo-clipboard", () => ({
 vi.mock("@obsidion/front-core", async () => {
   // Pull the real (pure) derivation helper directly; the rest of the module is
   // stubbed to keep the app's load-time deps out of these pure-transform tests.
-  const { depositAmounts } =
-    await import("../../../../front-core/src/core/services/deposits/depositAmounts")
+  const { depositAmounts } = await import(
+    "../../../../front-core/src/core/services/deposits/depositAmounts"
+  )
   return {
     depositAmounts,
     ContactStorage: {
@@ -73,6 +74,25 @@ vi.mock("@obsidion/front-core", async () => {
     // past-threshold test assertion. Pin to a small positive value so
     // threshold-crossing scenarios are actually exercised.
     CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
+    // Reason-precedence stub of the real eligibility check — enough for the
+    // migrated-row projection test (buildPaylinkHistoryDetail calls it). Mirrors the real
+    // precedence in refundParamsFromRow.ts: the "Pay To Email" gate is FIRST, then
+    // refunded > claimed > migrated.
+    paylinkRefundEligibility: (row: {
+      emailPaymentAction?: string
+      isRefunded?: boolean
+      isClaimed?: boolean
+      isMigrated?: boolean
+    }) =>
+      row.emailPaymentAction !== "Pay To Email"
+        ? { eligible: false, reason: "unavailable" }
+        : row.isRefunded
+        ? { eligible: false, reason: "refunded" }
+        : row.isClaimed
+        ? { eligible: false, reason: "claimed" }
+        : row.isMigrated
+        ? { eligible: false, reason: "migrated" }
+        : { eligible: false, reason: "unavailable" },
     // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
     // time. None of them are invoked by the pure transform functions
     // under test; the stubs just prevent ReferenceError at module
@@ -105,7 +125,7 @@ vi.mock("../../modules/native-ui", () => ({
   NativeTxDetailView: "NativeTxDetailView",
 }))
 
-vi.mock("../../src/platform", () => ({
+vi.mock("../../src/platform/adapters", () => ({
   asyncStorageAdapter: {},
 }))
 
@@ -123,7 +143,7 @@ vi.mock("../../src/platform/bridge", () => ({
       finalizing_l1: "Finalizing on L1...",
       done: "Complete",
       failed: "Failed",
-    })[phase] ?? "Bridge in progress...",
+    }[phase] ?? "Bridge in progress..."),
   buildBridgeTxDetailDTO: vi.fn(),
 }))
 
@@ -173,7 +193,7 @@ vi.mock("../../src/hooks/useRequestRowActions", () => ({
 
 vi.mock("../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://l1.example/tx/${hash}`,
-  l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
+  l2ExplorerTxUrl: (hash: string) => `https://l2.example/tx/${hash}`,
 }))
 
 import {
@@ -353,6 +373,31 @@ const DEFAULT_OPTS = {
   pendingRecordsByHash: new Map(),
   now: NOW,
 }
+
+describe("transformTransactions — migrated paylink row (AE5)", () => {
+  it("a migrated paylink-create row shows the Migrated label with no Cancel/Share CTA", () => {
+    const [dto] = transformTransactions(
+      [
+        paylinkCreate({
+          status: "success",
+          isMigrated: true,
+          paylink: "https://x/#frag",
+          taggingSecret: "0xtag",
+          fromClaimable: 1000,
+          untilClaimable: 2000,
+        }),
+      ],
+      undefined,
+      DEFAULT_OPTS,
+    )
+    expect(dto).toBeDefined()
+    expect(dto!.paylink?.paylinkStatus).toBe("migrated")
+    expect(dto!.phaseLabel).toBe("Migrated")
+    // The string-matched row actions key off "Expired"/"Awaiting claim" — a migrated
+    // row deliberately gets neither Cancel nor Share.
+    expect(dto!.actions ?? []).toEqual([])
+  })
+})
 
 describe("transformTransactions — paylink-claim / paylink-refund admission and projection", () => {
   it("admits a paylink-claim (email flavor) and projects as received via link", () => {

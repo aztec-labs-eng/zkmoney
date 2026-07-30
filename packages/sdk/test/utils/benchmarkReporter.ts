@@ -90,6 +90,8 @@ function printSummaryTable(entries: BenchmarkEntry[]) {
     kernelInner: 14,
     largest: 36,
     largestGates: 13,
+    l2Gas: 12,
+    daGas: 12,
     fee: 15,
     nullifiers: 11,
     noteHashes: 11,
@@ -114,7 +116,7 @@ function printSummaryTable(entries: BenchmarkEntry[]) {
   console.log(
     `\u2502${pad("Flow", col.flow)}\u2502${pad("Function", col.fn)}` +
     `\u2502${pad("Total Gates", col.gates, true)}\u2502${pad("Kernel Inner #", col.kernelInner, true)}\u2502${pad("Largest Circuit", col.largest)}\u2502${pad("Circuit Gates", col.largestGates, true)}` +
-    `\u2502${pad("Tx Fee", col.fee, true)}\u2502${pad("Nullifiers", col.nullifiers, true)}\u2502${pad("NoteHashes", col.noteHashes, true)}\u2502${pad("PrivLogs", col.privLogs, true)}\u2502${pad("PubWrites", col.pubWrites, true)}\u2502`,
+    `\u2502${pad("L2 Gas", col.l2Gas, true)}\u2502${pad("DA Gas", col.daGas, true)}\u2502${pad("Tx Fee", col.fee, true)}\u2502${pad("Nullifiers", col.nullifiers, true)}\u2502${pad("NoteHashes", col.noteHashes, true)}\u2502${pad("PrivLogs", col.privLogs, true)}\u2502${pad("PubWrites", col.pubWrites, true)}\u2502`,
   )
   console.log(hr("\u251c", "\u253c", "\u2524"))
 
@@ -126,6 +128,8 @@ function printSummaryTable(entries: BenchmarkEntry[]) {
     const biggest = largestCircuit(steps)
     const largestName = biggest?.method ?? "-"
     const largestGates = biggest?.gateCount.toString() ?? "-"
+    const l2Gas = e.txInspection?.l2Gas?.toString() ?? "-"
+    const daGas = e.txInspection?.daGas?.toString() ?? "-"
     const fee = e.txInspection?.transactionFee.toString() ?? "-"
     const nullifiers = e.txInspection?.nullifierCount.toString() ?? "-"
     const noteHashes = e.txInspection?.noteHashCount.toString() ?? "-"
@@ -135,7 +139,7 @@ function printSummaryTable(entries: BenchmarkEntry[]) {
     console.log(
       `\u2502${pad(e.flowName, col.flow)}\u2502${pad(e.functionName, col.fn)}` +
       `\u2502${pad(gates, col.gates, true)}\u2502${pad(kernelCount, col.kernelInner, true)}\u2502${pad(largestName, col.largest)}\u2502${pad(largestGates, col.largestGates, true)}` +
-      `\u2502${pad(fee, col.fee, true)}\u2502${pad(nullifiers, col.nullifiers, true)}\u2502${pad(noteHashes, col.noteHashes, true)}\u2502${pad(privLogs, col.privLogs, true)}\u2502${pad(pubWrites, col.pubWrites, true)}\u2502`,
+      `\u2502${pad(l2Gas, col.l2Gas, true)}\u2502${pad(daGas, col.daGas, true)}\u2502${pad(fee, col.fee, true)}\u2502${pad(nullifiers, col.nullifiers, true)}\u2502${pad(noteHashes, col.noteHashes, true)}\u2502${pad(privLogs, col.privLogs, true)}\u2502${pad(pubWrites, col.pubWrites, true)}\u2502`,
     )
   }
 
@@ -152,8 +156,8 @@ function buildMarkdown(entries: BenchmarkEntry[]): string {
     ``,
     `## Summary`,
     ``,
-    `| Flow | Function | Total Gates | Kernel Inner # | Largest Circuit | Circuit Gates | Tx Fee | Nullifiers | Note Hashes | Private Logs | Public Writes |`,
-    `|------|----------|-------------|----------------|-----------------|---------------|--------|------------|-------------|--------------|---------------|`,
+    `| Flow | Function | Total Gates | Kernel Inner # | Largest Circuit | Circuit Gates | L2 Gas | DA Gas | Tx Fee | Nullifiers | Note Hashes | Private Logs | Public Writes |`,
+    `|------|----------|-------------|----------------|-----------------|---------------|--------|--------|--------|------------|-------------|--------------|---------------|`,
   ]
 
   for (const e of entries) {
@@ -164,6 +168,8 @@ function buildMarkdown(entries: BenchmarkEntry[]): string {
     const biggest = largestCircuit(steps)
     const largestName = biggest?.method ?? "-"
     const largestGates = biggest?.gateCount.toString() ?? "-"
+    const l2Gas = e.txInspection?.l2Gas?.toString() ?? "-"
+    const daGas = e.txInspection?.daGas?.toString() ?? "-"
     const fee = e.txInspection?.transactionFee.toString() ?? "-"
     const nullifiers = e.txInspection?.nullifierCount.toString() ?? "-"
     const noteHashes = e.txInspection?.noteHashCount.toString() ?? "-"
@@ -171,7 +177,7 @@ function buildMarkdown(entries: BenchmarkEntry[]): string {
     const pubWrites = e.txInspection?.publicDataWriteCount.toString() ?? "-"
 
     lines.push(
-      `| ${e.flowName} | ${e.functionName} | ${gates} | ${kernelCount} | ${largestName} | ${largestGates} | ${fee} | ${nullifiers} | ${noteHashes} | ${privLogs} | ${pubWrites} |`,
+      `| ${e.flowName} | ${e.functionName} | ${gates} | ${kernelCount} | ${largestName} | ${largestGates} | ${l2Gas} | ${daGas} | ${fee} | ${nullifiers} | ${noteHashes} | ${privLogs} | ${pubWrites} |`,
     )
   }
 

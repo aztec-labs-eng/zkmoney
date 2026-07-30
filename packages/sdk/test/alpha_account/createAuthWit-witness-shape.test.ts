@@ -45,7 +45,7 @@ function makeStubAuthProvider(): AlphaAuthProvider & { createAuthWit: ReturnType
 function makeAccount(authProvider: AlphaAuthProvider) {
   // We bypass `ObsidionAccountContractManager` because none of its methods are
   // exercised by `createAuthWit`. Construct a minimal stand-in.
-  const address = AztecAddress.fromBigInt(0x1234n)
+  const address = AztecAddress.fromBigIntUnsafe(0x1234n)
   const completeAddress = {
     address,
   } as any
@@ -58,8 +58,8 @@ function makeAccount(authProvider: AlphaAuthProvider) {
 }
 
 async function buildIntent(): Promise<{ caller: AztecAddress; call: FunctionCall }> {
-  const caller = AztecAddress.fromBigInt(0xbeefn)
-  const target = AztecAddress.fromBigInt(0xcafen)
+  const caller = AztecAddress.fromBigIntUnsafe(0xbeefn)
+  const target = AztecAddress.fromBigIntUnsafe(0xcafen)
   const selector = await FunctionSelector.fromSignature("transfer_private_to_private((Field),(Field),u128,Field)")
   const call = FunctionCall.from({
     name: "transfer_private_to_private",

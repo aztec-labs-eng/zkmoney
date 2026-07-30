@@ -1,0 +1,7 @@
+{
+  "name": "@aztec/foundation-v4-crypto",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "v4-pinned native crypto for @aztec/foundation: the bb-dependent crypto modules grafted from the v5 fork (async native bb) but importing v4 Fr/serialize via @aztec/foundation/* (routed to the 4.3.0 install). Non-crypto foundation (schemas/zod-v3, curves, serialize) stays on the v4 tree. Shadowed in by generationV4Resolver."
+}

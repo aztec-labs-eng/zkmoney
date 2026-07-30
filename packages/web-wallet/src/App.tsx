@@ -1,0 +1,164 @@
+import { useState } from "react"
+import {
+  AccountProvider,
+  AssetProvider,
+  ObsidionCoreProvider,
+  createOxideTeeSignerSource,
+  useContractServiceContext,
+} from "@obsidion/front-core"
+import { PrimaryGradientButton, Toast } from "@obsidion/web-ds"
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom"
+import { getConfig } from "./config/env"
+import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
+import { UnlockGate } from "./features/identity/UnlockGate"
+import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
+import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
+import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
+import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
+import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
+import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
+import { useAuthenticator } from "./platform/auth/useAuthenticator"
+import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
+import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
+import { AppShell, TabLayout } from "./ui/AppShell"
+import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
+import { ActivityScreen } from "./ui/screens/ActivityScreen"
+import { HomeScreen } from "./ui/screens/HomeScreen"
+
+/**
+ * Everything the provider tree needs, created on the App's first render (not
+ * at module import) so a config error renders through the error boundary in
+ * `main.tsx` instead of white-screening. References stay stable for the app's
+ * lifetime — `useAsset` reconnects if the TEE signer source identity changes.
+ */
+function createAppServices() {
+  const config = getConfig()
+  return {
+    config,
+    storageAdapter: new WebStorageAdapter(),
+    contractServiceStorage: new BrowserContractServiceStorage(config.network),
+    // TEE co-signer for asserted-token operations. Portal comes from the oxide
+    // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
+    // and `VITE_ENCLAVE_URL=""` dials the manifest's URL directly.
+    assetOptions: {
+      // Same seed as mobile: without it TokenStorage stays empty on web and
+      // every loadAssets short-circuits to an empty asset list — no balance.
+      initialTokensToLoad: ["BOLD"],
+      teeSignerSource: createOxideTeeSignerSource({
+        l1RpcUrl: config.l1RpcUrl,
+        l1Chain: config.l1Chain,
+        transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
+      }),
+    },
+  }
+}
+
+/**
+ * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
+ * contract service, then mounts AccountProvider so onboarding, paylink and
+ * wallet screens all drive the SAME front-core hooks as mobile (useAccount,
+ * usePaylink, PaylinkService). The asset layer is deliberately NOT here — see
+ * AssetGate.
+ */
+function AccountGate() {
+  const { bootStatus, bootError, retryBoot } = usePxeBoot()
+  const { contractService } = useContractServiceContext()
+
+  if (bootStatus === "error")
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "24px 0" }}>
+        <Toast kind="error" message={`PXE failed to start: ${bootError ?? "unknown error"}`} />
+        <PrimaryGradientButton title="Retry" onClick={retryBoot} />
+      </div>
+    )
+  if (bootStatus === "booting" || !contractService) return <BootSplash />
+  return (
+    <AccountProvider useAuthenticator={useAuthenticator}>
+      <Outlet />
+    </AccountProvider>
+  )
+}
+
+/**
+ * The asset layer (token service, balances, TEE-signer connect) — mounted only
+ * around the wallet + paylink surfaces that consume it. Onboarding stays out of
+ * it on purpose: running `useAsset`'s PXE work (token registration, balance
+ * sync, TEE connect) alongside the sponsored account-setup tx starves it on the
+ * single-threaded browser PXE, which hangs onboarding on slower machines.
+ */
+function AssetGate({
+  assetOptions,
+}: {
+  assetOptions: ReturnType<typeof createAppServices>["assetOptions"]
+}) {
+  return (
+    <AssetProvider assetOptions={assetOptions}>
+      <Outlet />
+    </AssetProvider>
+  )
+}
+
+/**
+ * Wallet routes require a claimed identity — visitors without one go to
+ * /claim — and an unlocked MSK: after a refresh the key is memory-lost, so
+ * UnlockGate holds the surface behind a passkey re-assert.
+ */
+function WalletGate() {
+  if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
+  return (
+    <UnlockGate>
+      <Outlet />
+    </UnlockGate>
+  )
+}
+
+export function App() {
+  const [services] = useState(createAppServices)
+  return (
+    <ObsidionCoreProvider
+      networkConfig={{ activeNetwork: services.config.network, nodeUrl: services.config.nodeUrl }}
+      storageAdapter={services.storageAdapter}
+      contractServiceStorage={services.contractServiceStorage}
+      contractServiceOptions={{
+        useHardcodedArtifact: true,
+        useLocalArtifactForToken: true,
+        addressRegistryURL: services.config.addressRegistryUrl,
+        oxideEnvProfile: services.config.oxideProfile,
+      }}
+    >
+      <PxeBootProvider>
+        <BrowserRouter>
+          <Routes>
+            {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
+                popup that only relays the code to its opener, so booting a PXE there would be a
+                multi-second stall for a window about to close. */}
+            <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
+            <Route element={<AppShell />}>
+              {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
+              <Route element={<AccountGate />}>
+                {/* Onboarding needs only useAccount — kept out of the asset layer. */}
+                <Route path="claim/:handle?" element={<OnboardingScreen />} />
+                <Route path="enter" element={<EnterAppScreen />} />
+                {/* Wallet + paylink surfaces additionally mount the asset layer. */}
+                <Route element={<AssetGate assetOptions={services.assetOptions} />}>
+                  {/* Wallet surface additionally requires a claimed identity + unlocked MSK. */}
+                  <Route element={<WalletGate />}>
+                    <Route element={<TabLayout />}>
+                      <Route index element={<HomeScreen />} />
+                      <Route path="activity" element={<ActivityScreen />} />
+                    </Route>
+                    <Route path="links/new" element={<NewLinkScreen />} />
+                    <Route path="receive" element={<ReceiveScreen />} />
+                  </Route>
+                  {/* Link view is identity-free but needs the asset layer to claim. */}
+                  <Route path="link" element={<LinkViewScreen />} />
+                </Route>
+              </Route>
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </PxeBootProvider>
+    </ObsidionCoreProvider>
+  )
+}

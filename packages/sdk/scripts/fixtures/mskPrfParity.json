@@ -1,0 +1,21 @@
+{
+  "saltLabel": "obsidion.wallet.msk.prf.salt.v1",
+  "saltHex": "a8e51261f6a147fd70b4506ac31275c61255aa4054b8fb72c169a180242fbbc6",
+  "contextualizedSaltHex": "f3b0ab00f476a660bca5ad4dcd937f5231a82ba7959cfc660c51e09fe5fb063a",
+  "slotByAaguid": {
+    "00000000-0000-0000-0000-000000000000": "first",
+    "fbfc3007-154e-4ecc-8c0b-6e020557d7bd": "first",
+    "bada5566-a7aa-401f-bd96-45619a55120d": "first",
+    "d7781e5d-e353-46aa-afe2-3ca49f13332a": "first",
+    "cb69481e-8ff7-4039-93ec-0a2729a154a8": "first",
+    "ee882879-721c-4913-9775-3dfcce97072a": "first",
+    "2fc0579f-8113-47ea-b116-bb5a8db9202a": "first",
+    "fa2b99dc-9e39-4257-8f92-4a30d23c4118": "first",
+    "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4": "second"
+  },
+  "failClosedAaguids": [
+    "dd4ec289-e01d-41c9-bb89-70fa845d4bf2",
+    "f8a011f3-8c0a-4d15-8006-17111f9edc7d",
+    "ffffffff-ffff-ffff-ffff-ffffffffffff"
+  ]
+}

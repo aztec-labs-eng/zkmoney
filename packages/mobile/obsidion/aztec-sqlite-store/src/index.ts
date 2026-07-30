@@ -34,6 +34,10 @@ export type {
   StoreSize,
 } from '@aztec/kv-store/interfaces';
 
+// op-sqlite allows only one connection per DB name. Cache so a retry / exit boot
+// / second caller reuses the live handle instead of throwing.
+const storesByName = new Map<string, Promise<OPSqliteKVStore>>();
+
 /**
  * Create a new SQLite store for React Native using OP-SQLite.
  * This is compatible with PXE's store interface.
@@ -50,18 +54,29 @@ export async function createStore(
 ): Promise<OPSqliteKVStore> {
   const dbName = config.dataDirectory ? `${config.dataDirectory}_${name}` : name;
 
+  const existing = storesByName.get(dbName);
+  if (existing) {
+    log.info(`Reusing open ${name} SQLite store at ${dbName}`);
+    return existing;
+  }
+
   log.info(
     config.dataDirectory ? `Creating ${name} SQLite store at ${dbName}` : `Creating ${name} ephemeral SQLite store`,
   );
 
-  const store = await OPSqliteKVStore.open({ name: dbName, performancePragmas: true });
+  const pending = (async () => {
+    const store = await OPSqliteKVStore.open({ name: dbName, performancePragmas: true });
+    if (config.l1Contracts?.rollupAddress) {
+      return initStoreForRollup(store, config.l1Contracts.rollupAddress, log);
+    }
+    return store;
+  })();
 
-  if (config.l1Contracts?.rollupAddress) {
-    const result = await initStoreForRollup(store, config.l1Contracts.rollupAddress, log);
-    return result;
-  }
-
-  return store;
+  storesByName.set(dbName, pending);
+  pending.catch(() => {
+    storesByName.delete(dbName);
+  });
+  return pending;
 }
 
 /**

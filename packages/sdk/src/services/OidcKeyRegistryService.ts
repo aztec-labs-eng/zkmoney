@@ -8,7 +8,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 
 /**
  * OidcKeyRegistry: on-chain attestation of the currently-trusted Apple/Google JWKS used to claim
- * email payment links (ULT-79). This keeps only the JWKS + aud allowlist checks needed to
+ * email payment links. This keeps only the JWKS + aud allowlist checks needed to
  * pre-validate cached zkJWT proofs before reuse; the old EmailRegistry's email<->address
  * association feature was removed.
  */
@@ -25,7 +25,7 @@ export class OidcKeyRegistryService extends ServiceContractBase {
    * Check whether a JWK (Poseidon2 hash of the RSA public key) is trusted for the given issuer at
    * the registry's CURRENT generation. Cached zkJWT proofs should be validated against this before
    * reuse to avoid on-chain reverts from `PaylinkEmail.claim`'s `assert_valid`. The issuer
-   * (`issHash`) is required because trusted keys are issuer-scoped (ULT-79).
+   * (`issHash`) is required because trusted keys are issuer-scoped.
    */
   public async isValidJwk(
     jwkId: string | bigint,

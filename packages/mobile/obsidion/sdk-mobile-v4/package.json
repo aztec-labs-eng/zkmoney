@@ -1,0 +1,17 @@
+{
+  "name": "@obsidion/sdk-mobile-v4",
+  "version": "0.1.0",
+  "main": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "license": "(MIT-0 OR Apache-2.0)",
+  "description": "Frozen-generation (v4) wrapper: re-exports the v4 @obsidion/sdk snapshot against v4 Aztec deps. NOT in pnpm.overrides — only the v4 generation adapter imports it.",
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@aztec/aztec.js": "link:../../generations/v4/node_modules/@aztec/aztec.js",
+    "@aztec/pxe": "link:../../generations/v4/node_modules/@aztec/pxe",
+    "@obsidion/sdk-impl-v4": "link:../../generations/v4/sdk"
+  }
+}

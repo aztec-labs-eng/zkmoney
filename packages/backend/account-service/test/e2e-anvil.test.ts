@@ -124,6 +124,7 @@ async function startApp(config: Partial<AccountServiceConfig>): Promise<RunningA
     asyncEnabled: false,
     perOpMaxCostWei: 430_000_000_000_000_000n,
     signupQuotaPerDevice: 3,
+    acceptedCredentials: ["app-attest"],
     funding: {
       enabled: false,
       pollIntervalMs: 60_000,

@@ -31,9 +31,7 @@ export {
   RequestDecodeError,
   RequestEncodeError,
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
-export type {
-  RequestInlinePacket,
-} from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
 // Serverless connect-back retry outbox (pure storage + flusher).
 export {
@@ -94,6 +92,47 @@ export function isZeroAddress(value: string | undefined | null): boolean {
 
 export { composeWireNameHash } from "../../../../front-core/src/core/services/wireDomain"
 
+// Generation store naming (pure — no node-client import).
+export {
+  generationStorePrefix,
+  legacyStoreBaseName,
+  prePrefixLineageVersion,
+} from "../../../../front-core/src/core/migration/storeNames"
+
+// Migration generation-stack seam (pure TS — type-only @aztec imports, no runtime).
+// v4GenerationStack + generationStackFactory + migrationFlow are dependency-free, so
+// the mobile escape-proof-creation tests exercise the real register/get/adapt path.
+export { makeV4GenerationStack } from "../../../../front-core/src/core/migration/v4GenerationStack"
+export type { V4StackDeps } from "../../../../front-core/src/core/migration/v4GenerationStack"
+export {
+  registerGenerationStack,
+  getGenerationStack,
+  clearGenerationStacks,
+  withFailClosedValidation,
+} from "../../../../front-core/src/core/migration/generationStackFactory"
+export {
+  advanceMigration,
+  newMigrationRecord,
+  retryMigrationRecord,
+  unitsAwaitingExecution,
+  withExitOperation,
+  MIGRATION_TERMINAL_PHASES,
+  MAX_DEPOSIT_ATTEMPTS,
+  MigrationStepError,
+} from "../../../../front-core/src/core/migration/migrationFlow"
+export type {
+  ExitOperationEntry,
+  ExitOperations,
+  ExitOperationState,
+  MigrationPhase,
+  MigrationRecord,
+  MigrationResidual,
+  MigrationSteps,
+  PersistMigration,
+  SubmitWithdrawalResult,
+} from "../../../../front-core/src/core/migration/migrationFlow"
+export { ExitBundleCodecError } from "../../../../front-core/src/core/migration/exitBundleCodec"
+
 export { SIPADepositStore } from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
 export type {
   SIPADepositPhase,
@@ -111,6 +150,55 @@ export type {
   RegistryTagResolution,
   RegistryTagResolverConfig,
 } from "../../../../front-core/src/core/services/RegistryTagResolver"
+
+// Oxide onboarding + SIPA + tag resolution, lifted into front-core/src/oxide.
+// Re-exported so mobile's platform shims, hooks, and their tests resolve the
+// single front-core source through this vitest alias.
+export {
+  AccountServiceClient,
+  AccountServiceError,
+  ATTEST_KEY_PREIMAGE,
+} from "../../../../front-core/src/oxide/accountServiceClient"
+export type { AssertionProvider } from "../../../../front-core/src/oxide/accountServiceClient"
+
+export {
+  deriveBootstrapKey,
+  deriveStealthKey,
+} from "../../../../front-core/src/oxide/oxideAccountKeys"
+
+export {
+  createOxideL1Reader,
+  fetchSignupResolver,
+  oxideEnvFromTuple,
+  resolveOxideAccountFactory,
+  resolveStoredR1Key,
+} from "../../../../front-core/src/oxide/oxideRegistrationDeps"
+
+export {
+  packedToJson,
+  runOxideRegistration,
+} from "../../../../front-core/src/oxide/oxideRegistration"
+export type {
+  OxideAccountServiceRoutes,
+  OxideL1Reader,
+  OxideRegistrationResult,
+} from "../../../../front-core/src/oxide/oxideRegistration"
+
+export {
+  pubkeyToR1KeyArg,
+  toWebAuthnAuthArg,
+} from "../../../../front-core/src/oxide/oxideWebAuthn"
+
+export { setupSipaDiscovery } from "../../../../front-core/src/oxide/sipaDiscovery"
+export { syncSipaDeposits } from "../../../../front-core/src/oxide/sipaClaims"
+export { runSipaRecovery } from "../../../../front-core/src/oxide/sipaRecovery"
+
+export { loadOxideManifestTuple } from "../../../../front-core/src/oxide/loadOxideManifestTuple"
+
+export {
+  isTagRegisteredOnRegistry,
+  resolveTagViaRegistry,
+} from "../../../../front-core/src/oxide/registryTagResolution"
 
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"

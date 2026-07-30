@@ -17,7 +17,7 @@ import { type Address, type Hex, encodeAbiParameters, keccak256, parseAbiParamet
 
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
-import { requireAppAttest, type AppAttestGateOptions } from "../../gating/appAttest.js"
+import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
 import { onboardingLimiter, statusLimiter } from "../../gating/rateLimiting.js"
 import { UserOpSchema, toPackedUserOp } from "../userOp.js"
 import { BundlerService } from "./bundler_service.js"
@@ -67,7 +67,7 @@ export function deployCanonicalHash(body: z.infer<typeof DeploySchema>): Hex {
 
 export function createBundlerRouter(
   service: BundlerService,
-  gateDeps: Omit<AppAttestGateOptions, "preimage">,
+  gateDeps: Omit<CredentialGateOptions, "preimage">,
   opts: { asyncEnabled: boolean } = { asyncEnabled: false },
 ): Router {
   const router = Router()
@@ -93,7 +93,7 @@ export function createBundlerRouter(
     })
   })
 
-  const deployGate: RequestHandler = requireAppAttest({
+  const deployGate: RequestHandler = requireCredential({
     ...gateDeps,
     preimage: (req) => BUNDLER_DEPLOY_PREIMAGE(deployCanonicalHash(req.body)),
   })
@@ -151,7 +151,7 @@ export function createBundlerRouter(
     }
   }
 
-  const bundleGate: RequestHandler = requireAppAttest({
+  const bundleGate: RequestHandler = requireCredential({
     ...gateDeps,
     preimage: (req) => BUNDLER_BUNDLE_PREIMAGE((req as { computedUserOpHash?: Hex }).computedUserOpHash ?? "0x"),
   })

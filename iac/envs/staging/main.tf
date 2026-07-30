@@ -21,11 +21,6 @@ locals {
       GOOGLE_CLIENT_ID     = "Google OAuth client ID — wired into the deployed email-registry contract"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
     }
-    fees = {
-      # Empty after alpha's FPC refactor (commit 0eb2285e2) consolidated
-      # ObsidionFPC + App Attest into the sponsor-zk on-chain flow.
-      # ADDRESS_REGISTRY_URL is set as a plain task env var, not here.
-    }
     email-registry = {
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
       # No admin key on email-registry HTTP — that lives in email-registry-jwk.
@@ -109,8 +104,8 @@ module "address_registry" {
 }
 
 # ─── Shared ECR repo (one per tier) ──────────────────────────────────────────
-# Per-service tags (`fees-<sha>`, `account-service-<sha>`, …) keep history separate
-# without paying the ceremony of one repo per service.
+# Per-service tags (`email-registry-<sha>`, `account-service-<sha>`, …) keep history
+# separate without paying the ceremony of one repo per service.
 
 module "ecr" {
   source = "../../modules/ecr-repo"
@@ -149,69 +144,6 @@ resource "aws_vpc_security_group_ingress_rule" "rds_ingress_from_bastion" {
 
 # ─── Services ────────────────────────────────────────────────────────────────
 
-module "fees" {
-  source = "../../modules/ecs-service"
-
-  name        = "fees"
-  name_prefix = local.name_prefix
-
-  # SDK-loading service: tsx + @obsidion/sdk + artifacts need ~2GiB at boot;
-  # the 256/512 module defaults OOM-kill esbuild. Don't shrink below 2048.
-  cpu    = 512
-  memory = 2048
-
-  image = "${module.ecr.url}:fees-${var.fees_image_tag}"
-
-  # track_deployed_image: CI roll jobs own the image; *_image_tag vars are
-  # bootstrap-only. Flip false only when recreating the tier from scratch.
-  track_deployed_image = true
-  container_port       = 5040
-
-  env = {
-    NETWORK                 = "testnet"
-    PORT                    = "5040"
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = local.env
-    AWS_REGION              = var.aws_region
-    # Plain env var (not a secret) — fees reads this to look up obsidionFPC
-    # via ContractService.fetchAddressesForRegistry().
-    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-  }
-
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["fees"].arn_pattern, module.secrets["fees"].path_arn]
-
-  listener_rule = {
-    host_headers = ["fees.${var.service_domain_suffix}"]
-    priority     = 100
-  }
-
-  vpc_id                      = module.core.vpc_id
-  subnet_ids                  = module.core.private_subnet_ids
-  ecs_cluster_arn             = module.core.ecs_cluster_arn
-  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
-  alb_https_listener_arn      = module.core.alb_https_listener_arn
-}
-
-module "fees_cloudfront" {
-  source = "../../modules/cloudfront-origin"
-
-  name               = "${local.name_prefix}-fees"
-  comment            = "fees edge (TTL=0, mutating)"
-  origin_domain_name = module.core.alb_dns_name
-
-  aliases             = ["fees.${var.service_domain_suffix}"]
-  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-  web_acl_arn         = module.waf_cloudfront.web_acl_arn
-
-  # Forward Host so the ALB listener rule matches on the public hostname.
-  forward_headers = ["Host", "Authorization", "Origin"]
-
-  cache_ttl       = { min = 0, default = 0, max = 0 }
-  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
-  cached_methods  = ["GET", "HEAD"]
-}
-
 module "email_registry_cloudfront" {
   source = "../../modules/cloudfront-origin"
 
@@ -242,7 +174,7 @@ module "waf_cloudfront" {
   }
 
   name        = "${local.name_prefix}-cloudfront"
-  description = "CloudFront WAF - covers every public service (fees, email-registry, paylink, account-service)"
+  description = "CloudFront WAF - covers every public service (email-registry, paylink, account-service)"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
@@ -272,7 +204,7 @@ module "email_registry" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
+    ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry"].arn_pattern, module.secrets["email-registry"].path_arn]
@@ -644,7 +576,7 @@ module "paylink_cloudfront" {
 # ─── Public DNS records ──────────────────────────────────────────────────────
 # Hosted zone is provisioned out-of-band (NS delegation from the parent
 # account); Terraform discovers its zone ID via data source. One ALIAS per
-# public hostname: CloudFront in front of the ALB for fees/email-registry/
+# public hostname: CloudFront in front of the ALB for email-registry/
 # paylink/account-service, plus the address-registry CloudFront.
 
 data "aws_route53_zone" "service" {
@@ -719,18 +651,6 @@ resource "aws_acm_certificate_validation" "edge" {
   provider                = aws.us_east_1
   certificate_arn         = aws_acm_certificate.edge.arn
   validation_record_fqdns = [for r in aws_route53_record.edge_validation : r.fqdn]
-}
-
-resource "aws_route53_record" "fees" {
-  zone_id = data.aws_route53_zone.service.zone_id
-  name    = "fees.${var.service_domain_suffix}"
-  type    = "A"
-
-  alias {
-    name                   = module.fees_cloudfront.distribution_domain
-    zone_id                = module.fees_cloudfront.hosted_zone_id
-    evaluate_target_health = false
-  }
 }
 
 resource "aws_route53_record" "email_registry" {
@@ -949,13 +869,8 @@ output "email_registry_jwk_cron_log_group" {
 }
 
 output "waf_cloudfront_acl_arn" {
-  description = "Single CloudFront-scoped WAF covers every public service. The regional waf_alb was retired when fees + email-registry moved behind CloudFront."
+  description = "Single CloudFront-scoped WAF covers every public service. The regional waf_alb was retired when the public services moved behind CloudFront."
   value       = module.waf_cloudfront.web_acl_arn
-}
-
-output "fees_cloudfront_domain" {
-  description = "Public CDN domain for fees. The fees.<service_domain_suffix> Route53 ALIAS points here automatically."
-  value       = module.fees_cloudfront.distribution_domain
 }
 
 output "email_registry_cloudfront_domain" {
@@ -966,7 +881,6 @@ output "email_registry_cloudfront_domain" {
 output "service_cloudfront_distribution_ids" {
   description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
   value = {
-    "fees"            = module.fees_cloudfront.distribution_id
     "email-registry"  = module.email_registry_cloudfront.distribution_id
     "paylink"         = module.paylink_cloudfront.distribution_id
     "addresses"       = module.address_registry.distribution_id

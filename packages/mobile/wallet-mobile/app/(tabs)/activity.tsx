@@ -43,9 +43,10 @@ import {
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
+import { l2ExplorerTxUrl } from "../../src/utils/explorer"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { recheckPaylinkClaim } from "@/backend/paylink/PaylinkClaimReconcilerMount"
-import { asyncStorageAdapter } from "../../src/platform"
+import { asyncStorageAdapter } from "../../src/platform/adapters"
 import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import {
   buildBridgeTxDetailDTO,
@@ -777,6 +778,10 @@ function buildTxDetailDTO(
           ? { kind: "replaced" }
           : { kind: "completed" },
     steps: [],
+    // Every row through this builder is an L2 tx (bridge rows route through
+    // `buildBridgeTxDetailDTO`), so the Transaction ID row links to Aztec Scan.
+    // Rows without a real hash (requests, pre-submit synths) get no link.
+    explorerUrl: tx.txHash ? l2ExplorerTxUrl(tx.txHash) : undefined,
     // C3 (cancel-tx review): preserve the row's per-tx visibility flag +
     // leg classification on the detail DTO so the SwiftUI sheet's Cancel
     // affordance renders. `remediation` mirrors the

@@ -73,11 +73,19 @@ export function resetApp(opts?: {
             } catch {}
           }
           // Wipe PXE SQLite databases by deleting files directly
-          // (opening a second connection while PXE is alive causes SIGABRT)
+          // (opening a second connection while PXE is alive causes SIGABRT).
+          // Covers every generation×network prefix plus the legacy unprefixed
+          // names from before generation keying.
           try {
             const RNFS = require("react-native-fs")
+            const { GENERATIONS } = require("@obsidion/core/constants")
             const dbDir = RNFS.LibraryDirectoryPath
-            for (const prefix of ["sandbox", "testnet", "mainnet"]) {
+            const networks = ["sandbox", "testnet", "mainnet"]
+            const prefixes = networks.flatMap((net) => [
+              net, // legacy unprefixed store
+              ...GENERATIONS.map((g: { version: number }) => `v${g.version}_${net}`),
+            ])
+            for (const prefix of prefixes) {
               const dbName = `${prefix}_pxe_data`
               for (const suffix of ["", "-wal", "-shm"]) {
                 const path = `${dbDir}/${dbName}${suffix}`

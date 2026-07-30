@@ -16,6 +16,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubNodeInfo } from "../utils/obsidionWalletStubs.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
@@ -58,7 +59,7 @@ function makeStubWallet(opts?: { proveTxThrows?: unknown }) {
   const stubNode: any = {
     sendTx: vi.fn(async () => {}),
     getTxEffect: vi.fn(async () => undefined),
-    getNodeInfo: vi.fn(async () => ({ l1ChainId: 31337, rollupVersion: 1 })),
+    getNodeInfo: vi.fn(async () => stubNodeInfo()),
     getCurrentMinFees: vi.fn(async () => ({ mul: () => ({ mul: () => ({}) }) })),
     getBlockHeader: vi.fn(async () => ({})),
     getL1ContractAddresses: vi.fn(async () => ({ rollupAddress: "0x0" })),

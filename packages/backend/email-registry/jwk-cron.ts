@@ -70,7 +70,7 @@ async function main() {
     PasswordFPCPaymentMethod,
   } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
-  const { GasSettings } = await import("@aztec/stdlib/gas")
+  const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
   const node = createAztecNodeClient(AZTEC_NODE_URL)
@@ -84,7 +84,7 @@ async function main() {
     async () => {
       const w = await ObsidionWalletBackend.create(node, { proverEnabled })
       const acc = await w.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
-      const blockHash = await (await w.node.getBlock(BlockNumber(1)))?.hash()
+      const blockHash = (await w.node.getBlock(BlockNumber(1)))?.hash
       const id = blockHash ? BigInt(blockHash.toString()).toString() : ""
       return { wallet: w, adminAccount: acc, networkId: id }
     },
@@ -142,6 +142,7 @@ async function main() {
   const sync = async () => {
     const gasSettings = GasSettings.fallback({
       maxFeesPerGas: await wallet.node.getCurrentMinFees(),
+      gasLimits: Gas.from((await wallet.node.getNodeInfo()).txsLimits.gas),
     })
     const sendOptions = {
       from: adminAccount.getAddress(),

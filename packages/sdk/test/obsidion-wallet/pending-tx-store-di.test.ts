@@ -8,6 +8,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubNodeInfo } from "../utils/obsidionWalletStubs.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
 import {
@@ -31,6 +32,9 @@ class RecordingPendingTxStore implements IPendingTxStore {
     this.createCalls.push({ record, at: Date.now() })
     return this.inner.create(record)
   }
+  load() {
+    return this.inner.load()
+  }
   get(txHash: string) {
     return this.inner.get(txHash)
   }
@@ -49,8 +53,14 @@ class RecordingPendingTxStore implements IPendingTxStore {
   removeExpired(txHash: string) {
     return this.inner.removeExpired(txHash)
   }
+  clearAll() {
+    return this.inner.clearAll()
+  }
   onUpdated(listener: (h: string) => void) {
     return this.inner.onUpdated(listener)
+  }
+  onListChanged(listener: (records: readonly PendingTxRecord[]) => void) {
+    return this.inner.onListChanged(listener)
   }
 }
 
@@ -94,7 +104,7 @@ function makeStubWallet(opts?: {
       if (opts?.sendTxThrows) throw opts.sendTxThrows
     }),
     getTxEffect: vi.fn(async () => undefined),
-    getNodeInfo: vi.fn(async () => ({ l1ChainId: 31337, rollupVersion: 1 })),
+    getNodeInfo: vi.fn(async () => stubNodeInfo()),
     getCurrentMinFees: vi.fn(async () => ({ mul: () => ({ mul: () => ({}) }) })),
     getBlockHeader: vi.fn(async () => ({})),
     getL1ContractAddresses: vi.fn(async () => ({ rollupAddress: "0x0" })),

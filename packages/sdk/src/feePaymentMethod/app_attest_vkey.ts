@@ -1,8 +1,26 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
-import { APP_ATTEST_VK_BASE64 } from "@obsidion/core/constants"
+import { APP_ATTEST_VK_BASE64, PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@obsidion/core/constants"
 
-const VKEY_FIELD_COUNT = 115
+/** On-chain recursive proof size for app_attest_chain (ObsidionFPC, identity registry, paylink). */
+export const CERT_CHAIN_PROOF_FIELD_COUNT = PROOF_FIELD_COUNT
+
+/** UltraHonk vk field count for app_attest_chain. */
+export const CERT_CHAIN_VKEY_FIELD_COUNT = VKEY_FIELD_COUNT
+
+/** Matches ObsidionFPC.fee_entrypoint_sponsor_zk — used for selector + approval-hash domain. */
+export const SPONSOR_ZK_ENTRYPOINT_SIGNATURE =
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[Field;4],u64,u16)"
+
+/** bb.js may emit ~500 fields; on-chain `verify_proof_with_type` expects the first 458. */
+export function toOnChainCertChainProof(proof: Fr[]): Fr[] {
+  if (proof.length < CERT_CHAIN_PROOF_FIELD_COUNT) {
+    throw new Error(
+      `cert-chain proof too short: need at least ${CERT_CHAIN_PROOF_FIELD_COUNT}, got ${proof.length}`,
+    )
+  }
+  return proof.slice(0, CERT_CHAIN_PROOF_FIELD_COUNT)
+}
 const ROOT_KEY_COORDINATE_BYTE_LENGTH = 48
 
 /**
@@ -50,7 +68,7 @@ export function getAppAttestCertChainVkey(): Fr[] {
   if (_cachedVkeyFields) return _cachedVkeyFields
   const vkBuf = Buffer.from(APP_ATTEST_VK_BASE64, "base64")
   const fields: Fr[] = []
-  for (let i = 0; i < VKEY_FIELD_COUNT; i++) {
+  for (let i = 0; i < CERT_CHAIN_VKEY_FIELD_COUNT; i++) {
     fields.push(Fr.fromBuffer(Buffer.from(vkBuf.subarray(i * 32, (i + 1) * 32))))
   }
   _cachedVkeyFields = fields

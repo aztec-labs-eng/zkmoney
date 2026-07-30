@@ -74,6 +74,47 @@ describe("PasskeyIdentityMapStore", () => {
     expect(entry).toMatchObject({ usertag: "alice", l2Address: "0xabc" })
   })
 
+  it("rebinds the tagged entry to a migrated account's new L2 address (constant tag)", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+    // Same passkey, tag bound to the v4 address; the v5 account is a new address.
+    await store.upsert("cred-1", { usertag: "alice", l2Address: "0xV4" })
+    expect(await store.findByL2Address("0xV5")).toBeNull()
+
+    expect(await store.rebindUsertagToAddress("0xV5", "cred-1")).toBe("alice")
+
+    // The new address now resolves, tag unchanged.
+    expect(await store.findByL2Address("0xV5")).toMatchObject({
+      usertag: "alice",
+      l2Address: "0xv5",
+    })
+  })
+
+  it("rebind returns null when the credential's entry has no usertag", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+    await store.upsert("cred-1", { l2Address: "0xV4", isMskRoot: true }) // slot entry, no usertag
+    expect(await store.rebindUsertagToAddress("0xV5", "cred-1")).toBeNull()
+  })
+
+  it("rebind only ever touches the caller's own entry", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+    await store.upsert("cred-alice", { usertag: "alice", l2Address: "0xA4" })
+    await store.upsert("cred-bob", { usertag: "bob", l2Address: "0xB4" }) // newest
+
+    expect(await store.rebindUsertagToAddress("0xA5", "cred-alice")).toBe("alice")
+
+    // Alice's entry moved; Bob's is untouched.
+    expect((await store.lookup("cred-alice"))?.l2Address).toBe("0xa5")
+    expect((await store.lookup("cred-bob"))?.l2Address).toBe("0xb4")
+
+    // Never adopts another entry's tag: no credentialId, or a tag-less own entry, both miss.
+    expect(await store.rebindUsertagToAddress("0xC5")).toBeNull()
+    await store.upsert("cred-carol", { l2Address: "0xC4" })
+    expect(await store.rebindUsertagToAddress("0xC5", "cred-carol")).toBeNull()
+  })
+
   it("preserves prfSlot/prfAaguid/isMskRoot when a later breadcrumb upsert omits them (R11)", async () => {
     // This is the load-bearing case: the slot is written at account creation,
     // and a later tag-claim breadcrumb (usertag/l2Address/pubkey, NO slot) must

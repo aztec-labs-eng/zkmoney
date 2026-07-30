@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v4 → v5 Migration — On-Device Walkthrough</title>
+</head>
+<body>
+<style>
+  :root {
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+    --bg: #0a0e15;
+    --panel: #121824;
+    --panel-2: #0e131d;
+    --line: #232c3a;
+    --line-soft: #1a2230;
+    --ink: #ccd6e4;
+    --ink-strong: #eef3f9;
+    --muted: #7c8aa0;
+
+    --frozen: #63b8dd;          /* v4 — frozen / cold */
+    --frozen-dim: rgba(99, 184, 221, 0.13);
+    --live: #e8a24a;            /* v5 — canonical / live */
+    --live-dim: rgba(232, 162, 74, 0.13);
+    --l1: #a58cf0;             /* L1 leg */
+    --l1-dim: rgba(165, 140, 240, 0.13);
+
+    --ok: #6fcf97;
+    --warn: #e8a24a;
+    --shadow: 0 1px 0 rgba(255,255,255,0.02), 0 18px 40px -24px rgba(0,0,0,0.7);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f5f7fa;
+      --panel: #ffffff;
+      --panel-2: #eef2f7;
+      --line: #dce3ec;
+      --line-soft: #e7ecf3;
+      --ink: #26303d;
+      --ink-strong: #0e151f;
+      --muted: #5a6778;
+      --frozen: #1f7fa8;
+      --frozen-dim: rgba(31, 127, 168, 0.10);
+      --live: #b06a10;
+      --live-dim: rgba(176, 106, 16, 0.10);
+      --l1: #5b41c4;
+      --l1-dim: rgba(91, 65, 196, 0.10);
+      --ok: #1f8a4c;
+      --shadow: 0 1px 0 rgba(0,0,0,0.02), 0 18px 40px -28px rgba(20,30,50,0.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0a0e15; --panel: #121824; --panel-2: #0e131d; --line: #232c3a;
+    --line-soft: #1a2230; --ink: #ccd6e4; --ink-strong: #eef3f9; --muted: #7c8aa0;
+    --frozen: #63b8dd; --frozen-dim: rgba(99,184,221,0.13);
+    --live: #e8a24a; --live-dim: rgba(232,162,74,0.13);
+    --l1: #a58cf0; --l1-dim: rgba(165,140,240,0.13);
+    --ok: #6fcf97; --warn: #e8a24a;
+  }
+  :root[data-theme="light"] {
+    --bg: #f5f7fa; --panel: #ffffff; --panel-2: #eef2f7; --line: #dce3ec;
+    --line-soft: #e7ecf3; --ink: #26303d; --ink-strong: #0e151f; --muted: #5a6778;
+    --frozen: #1f7fa8; --frozen-dim: rgba(31,127,168,0.10);
+    --live: #b06a10; --live-dim: rgba(176,106,16,0.10);
+    --l1: #5b41c4; --l1-dim: rgba(91,65,196,0.10);
+    --ok: #1f8a4c; --warn: #b06a10;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 0 24px; }
+  .col { max-width: 660px; }
+
+  a { color: var(--frozen); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  code, .mono { font-family: var(--mono); }
+  code {
+    font-size: 0.86em;
+    background: var(--panel-2);
+    border: 1px solid var(--line-soft);
+    border-radius: 5px;
+    padding: 0.08em 0.36em;
+    color: var(--ink-strong);
+    word-break: break-word;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* ---------- hero ---------- */
+  header.hero {
+    border-bottom: 1px solid var(--line);
+    background:
+      radial-gradient(120% 90% at 8% -10%, var(--frozen-dim), transparent 55%),
+      radial-gradient(120% 90% at 96% 0%, var(--live-dim), transparent 55%);
+  }
+  .hero-inner { padding: 78px 0 64px; }
+  .hero h1 {
+    font-size: clamp(2.1rem, 5.4vw, 3.35rem);
+    line-height: 1.04;
+    letter-spacing: -0.02em;
+    margin: 18px 0 0;
+    color: var(--ink-strong);
+    text-wrap: balance;
+    font-weight: 700;
+  }
+  .hero h1 .cold { color: var(--frozen); }
+  .hero h1 .warm { color: var(--live); }
+  .hero .lede {
+    margin: 22px 0 0;
+    font-size: 1.16rem;
+    color: var(--ink);
+    max-width: 62ch;
+  }
+  .hero .meta {
+    margin-top: 30px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .chip {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    background: var(--panel);
+    white-space: nowrap;
+  }
+  .chip b { color: var(--ink-strong); font-weight: 600; }
+  .chip.green { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); color: var(--ok); }
+
+  /* ---------- section scaffolding ---------- */
+  section { padding: 56px 0; border-bottom: 1px solid var(--line-soft); }
+  section.plain { border-bottom: none; }
+  h2 {
+    font-size: 1.62rem;
+    letter-spacing: -0.01em;
+    color: var(--ink-strong);
+    margin: 10px 0 0;
+    text-wrap: balance;
+  }
+  h2 + .sub { margin-top: 8px; color: var(--muted); }
+  p { margin: 16px 0; }
+  .col p { max-width: 66ch; }
+  strong { color: var(--ink-strong); font-weight: 650; }
+
+  /* ---------- two-fact model ---------- */
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 26px; }
+  .fact {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px 20px 22px;
+    box-shadow: var(--shadow);
+  }
+  .fact .n {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+  }
+  .fact h3 { margin: 8px 0 6px; font-size: 1.04rem; color: var(--ink-strong); }
+  .fact p { margin: 0; font-size: 0.96rem; color: var(--ink); }
+
+  /* ---------- interactive walkthrough ---------- */
+  .machine { margin-top: 30px; }
+  .track {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    counter-reset: phase;
+  }
+  .step {
+    position: relative;
+    text-align: left;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 14px 15px;
+    cursor: pointer;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 1rem;
+    transition: border-color .18s, transform .18s, background .18s;
+  }
+  .step:hover { transform: translateY(-2px); border-color: var(--muted); }
+  .step:focus-visible { outline: 2px solid var(--frozen); outline-offset: 3px; }
+  .step .ph {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .step .name { display: block; margin-top: 7px; font-weight: 650; color: var(--ink-strong); font-size: 1.05rem; }
+  .step .tag {
+    display: inline-block;
+    margin-top: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.03em;
+  }
+  .tag.v5 { color: var(--live); background: var(--live-dim); }
+  .tag.v4 { color: var(--frozen); background: var(--frozen-dim); }
+  .tag.l1 { color: var(--l1); background: var(--l1-dim); }
+
+  .step[data-runtime="v5"].active { border-color: var(--live); box-shadow: 0 0 0 1px var(--live), var(--shadow); }
+  .step[data-runtime="v4"].active { border-color: var(--frozen); box-shadow: 0 0 0 1px var(--frozen), var(--shadow); }
+  .step[data-runtime="l1"].active { border-color: var(--l1); box-shadow: 0 0 0 1px var(--l1), var(--shadow); }
+  .step .dot {
+    position: absolute; top: 13px; right: 13px;
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--line); transition: background .18s;
+  }
+  .step.active .dot { animation: pulse 1.8s ease-in-out infinite; }
+  .step[data-runtime="v5"].active .dot { background: var(--live); }
+  .step[data-runtime="v4"].active .dot { background: var(--frozen); }
+  .step[data-runtime="l1"].active .dot { background: var(--l1); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+  .detail {
+    margin-top: 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-left-width: 3px;
+    border-radius: 12px;
+    padding: 22px 24px 24px;
+    box-shadow: var(--shadow);
+  }
+  .detail[data-runtime="v5"] { border-left-color: var(--live); }
+  .detail[data-runtime="v4"] { border-left-color: var(--frozen); }
+  .detail[data-runtime="l1"] { border-left-color: var(--l1); }
+  .detail .head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .detail .head .ph { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: 0.12em; }
+  .detail .head h3 { margin: 0; font-size: 1.28rem; color: var(--ink-strong); }
+  .detail .runtime {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .runtime.v5 { color: var(--live); background: var(--live-dim); }
+  .runtime.v4 { color: var(--frozen); background: var(--frozen-dim); }
+  .runtime.l1 { color: var(--l1); background: var(--l1-dim); }
+  .detail .body { margin-top: 14px; }
+  .detail .body p { margin: 0 0 12px; max-width: 64ch; }
+  .detail .body p:last-child { margin-bottom: 0; }
+  .detail .calls {
+    margin-top: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .detail .calls .lbl { font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); width: 100%; margin-bottom: 2px; }
+  .callchip {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--line-soft);
+    color: var(--ink-strong);
+  }
+  .ready {
+    margin-top: 16px;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ready .pip { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .ready.now { color: var(--ok); }
+  .ready.now .pip { background: var(--ok); }
+  .ready.open { color: var(--warn); }
+  .ready.open .pip { background: var(--warn); }
+
+  .hint { margin-top: 14px; font-size: 0.9rem; color: var(--muted); font-family: var(--mono); }
+  .hint kbd {
+    font-family: var(--mono); font-size: 11px;
+    border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 4px; padding: 1px 5px; color: var(--ink);
+  }
+
+  /* ---------- split diagram ---------- */
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 26px;
+    position: relative;
+  }
+  .bundle {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px 20px 22px;
+    background: var(--panel);
+    transition: border-color .2s, box-shadow .2s, opacity .2s;
+  }
+  .bundle .top { display: flex; align-items: center; justify-content: space-between; }
+  .bundle .gen { font-family: var(--mono); font-weight: 600; letter-spacing: 0.02em; }
+  .bundle .state {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 9px; border-radius: 999px;
+  }
+  .bundle.v4 .gen { color: var(--frozen); }
+  .bundle.v4 .state { color: var(--frozen); background: var(--frozen-dim); }
+  .bundle.v5 .gen { color: var(--live); }
+  .bundle.v5 .state { color: var(--live); background: var(--live-dim); }
+  .bundle .layer {
+    margin-top: 10px;
+    background: var(--panel-2);
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.9rem;
+  }
+  .bundle .layer .k { font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+  .bundle .layer .v { color: var(--ink-strong); margin-top: 2px; }
+  .bundle.lit.v4 { border-color: var(--frozen); box-shadow: 0 0 0 1px var(--frozen), var(--shadow); }
+  .bundle.lit.v5 { border-color: var(--live); box-shadow: 0 0 0 1px var(--live), var(--shadow); }
+  .bundle.dim { opacity: 0.5; }
+  .seam {
+    grid-column: 1 / -1;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    padding: 6px 0 2px;
+  }
+  .seam b { color: var(--ink-strong); }
+  .seam .arrow { color: var(--l1); }
+
+  /* ---------- the hard part ---------- */
+  .runners { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 22px; }
+  .runner {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 20px; box-shadow: var(--shadow);
+  }
+  .runner h3 { margin: 0 0 6px; font-size: 1.05rem; color: var(--ink-strong); }
+  .runner p { margin: 0; font-size: 0.94rem; color: var(--ink); max-width: none; }
+  .runner .tradeoff { margin-top: 12px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: 0.02em; }
+
+  .contract { margin-top: 22px; display: grid; gap: 10px; }
+  .guard {
+    display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start;
+    background: var(--panel-2); border: 1px solid var(--line-soft);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .guard .icon {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em;
+    color: var(--l1); background: var(--l1-dim); padding: 3px 8px; border-radius: 6px; white-space: nowrap; margin-top: 2px;
+  }
+  .guard p { margin: 0; font-size: 0.95rem; }
+  .guard b { color: var(--ink-strong); }
+
+  /* ---------- status ledger ---------- */
+  .ledger { margin-top: 24px; display: grid; gap: 12px; }
+  .lgroup { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .lgroup .lhead {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 16px; background: var(--panel);
+    font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
+  }
+  .lgroup .lhead .pip { width: 9px; height: 9px; border-radius: 50%; }
+  .lgroup.now .lhead { color: var(--ok); } .lgroup.now .pip { background: var(--ok); }
+  .lgroup.open .lhead { color: var(--warn); } .lgroup.open .pip { background: var(--warn); }
+  .lgroup ul { list-style: none; margin: 0; padding: 4px 16px 14px; }
+  .lgroup li { padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 0.96rem; }
+  .lgroup li:first-child { border-top: none; }
+  .lgroup li code { font-size: 0.82em; }
+
+  footer { padding: 40px 0 64px; color: var(--muted); font-size: 0.9rem; }
+  footer .src { font-family: var(--mono); font-size: 12px; margin-top: 10px; line-height: 1.9; }
+  footer .src span { color: var(--ink); }
+
+  @media (max-width: 720px) {
+    body { font-size: 16px; }
+    .facts, .runners { grid-template-columns: 1fr; }
+    .track { grid-template-columns: 1fr 1fr; }
+    .split { grid-template-columns: 1fr; }
+    .guard { grid-template-columns: 1fr; gap: 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<header class="hero">
+  <div class="wrap hero-inner">
+    <div class="eyebrow">Obsidion Wallet · state migration</div>
+    <h1>Walking funds off a <span class="cold">frozen</span> rollup, back onto the <span class="warm">live</span> one — from one tap.</h1>
+    <p class="lede">When the network cuts over to a new rollup generation, the old chain freezes and your private notes are locked in its L1 portal. This is how the mobile wallet exits them and re-establishes the balance on the new rollup — as a single guided action, with the exit proof generated on your own device.</p>
+    <div class="meta">
+      <span class="chip green">PoC green end-to-end · <b>2026-07-07</b></span>
+      <span class="chip">harness: <b>run-migration-tests.sh</b></span>
+      <span class="chip">manifest: <b>GENERATIONS</b> in @obsidion/core</span>
+      <span class="chip">seam: <b>MigrationService</b></span>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <div class="col">
+      <div class="eyebrow">The versioning model</div>
+      <h2>Two facts shape everything</h2>
+      <p class="sub">Both push toward the same architecture: a manifest that names the current protocol version and each frozen generation, plus a single service that is the <em>only</em> code allowed to touch an old one.</p>
+    </div>
+    <div class="facts">
+      <div class="fact">
+        <div class="n">FACT 01</div>
+        <h3>The exit proof is pinned to the old generation, forever</h3>
+        <p>A portal's proof verifier is baked in at deployment and never changes. Exiting a v4 portal <strong>requires the v4 proving toolchain</strong> — there is no re-signing it under v5.</p>
+      </div>
+      <div class="fact">
+        <div class="n">FACT 02</div>
+        <h3>Two Aztec versions can't share one install</h3>
+        <p>The old generation's PXE and proving can't load into the same runtime as the current one. So the old generation runs in an <strong>isolated, version-pinned runner</strong> the service talks to across a boundary.</p>
+      </div>
+    </div>
+    <div class="col">
+      <p>The boundary between them is a <strong>versioned envelope</strong> — <code>ExitBundleRequest</code> in, <code>ExitBundleResult</code> out, tagged with <code>EXIT_BUNDLE_PROTOCOL_VERSION</code> and validated fail-closed. Nothing else in the app is generation-aware.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="col">
+      <div class="eyebrow">The process · interactive</div>
+      <h2>Four phases, two stacks</h2>
+      <p class="sub">The migration runs in four phases. Two use the v5 stack the app already has; one runs on plain L1; one needs the <em>old</em> generation's stack — and that split is the whole story. Select a phase to see how it runs and which runtime executes it.</p>
+    </div>
+
+    <div class="machine">
+      <div class="track" role="tablist" aria-label="Migration phases">
+        <button class="step active" data-phase="0" data-runtime="v5" role="tab" aria-selected="true">
+          <span class="dot"></span>
+          <span class="ph">Phase 1</span>
+          <span class="name">Discover</span>
+          <span class="tag v5">v5 · have it</span>
+        </button>
+        <button class="step" data-phase="1" data-runtime="v4" role="tab" aria-selected="false">
+          <span class="dot"></span>
+          <span class="ph">Phase 2</span>
+          <span class="name">Exit</span>
+          <span class="tag v4">v4 · frozen</span>
+        </button>
+        <button class="step" data-phase="2" data-runtime="l1" role="tab" aria-selected="false">
+          <span class="dot"></span>
+          <span class="ph">Phase 3</span>
+          <span class="name">Withdraw</span>
+          <span class="tag l1">L1 · viem</span>
+        </button>
+        <button class="step" data-phase="3" data-runtime="v5" role="tab" aria-selected="false">
+          <span class="dot"></span>
+          <span class="ph">Phase 4</span>
+          <span class="name">Reclaim</span>
+          <span class="tag v5">v5 · have it</span>
+        </button>
+      </div>
+
+      <div class="detail" id="detail" data-runtime="v5" role="tabpanel" aria-live="polite"></div>
+      <div class="hint">← → to step through phases · click a phase to jump</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="col">
+      <div class="eyebrow">Why the split exists</div>
+      <h2>One binary, two generations</h2>
+      <p class="sub">The pre-cutover release carries both stacks at once. Each generation bundles its own JS Aztec stack, its own symbol-namespaced native toolchain, and its own PXE store — coupled only through the DTO envelope. The bundle whose runtime runs the selected phase lights up.</p>
+    </div>
+    <div class="split" id="split">
+      <div class="bundle v4" data-gen="v4">
+        <div class="top"><span class="gen">generation-v4</span><span class="state">frozen</span></div>
+        <div class="layer"><div class="k">JS stack</div><div class="v">aztec.js / sdk v4 · <code>sdk-mobile-v4</code></div></div>
+        <div class="layer"><div class="k">Native toolchain</div><div class="v">bb-rn v4 XCFramework, symbol-namespaced</div></div>
+        <div class="layer"><div class="k">PXE store</div><div class="v"><code>v4_${network}_pxe_data</code></div></div>
+      </div>
+      <div class="bundle v5" data-gen="v5">
+        <div class="top"><span class="gen">generation-v5</span><span class="state">canonical</span></div>
+        <div class="layer"><div class="k">JS stack</div><div class="v">aztec.js / sdk v5 · <code>sdk-mobile</code></div></div>
+        <div class="layer"><div class="k">Native toolchain</div><div class="v">bb-rn v5 XCFramework (the live one)</div></div>
+        <div class="layer"><div class="k">PXE store</div><div class="v"><code>v5_${network}_pxe_data</code></div></div>
+      </div>
+      <div class="seam">
+        <b>GenerationStack</b> DTO interface <span class="arrow">— exit-bundle envelope, hex only, no @aztec/* types cross —</span> <b>getGenerationStack(version)</b>
+      </div>
+    </div>
+    <div class="col">
+      <p>Canonicity is <strong>derived from the chain</strong>, not the manifest. Pre-cutover the node reports v4, so the app transacts live on v4 and v5 sits dormant. At cutover the node reports v5, the same binary's canonical pointer flips, and v4 becomes the frozen migratable generation — with no app update.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="col">
+      <div class="eyebrow">The crux</div>
+      <h2>Running a v4 exit on a v5 phone</h2>
+      <p class="sub">Phase 2 is the one hard part. The escape-door proof must satisfy the L1 verifier baked into the v4 portal when it was deployed — so it must be produced with the v4 toolchain, and a phone can't casually host two Barretenberg builds. Phase 2 runs in a version-pinned native runner isolated from the rest of the app. The U1 spike settled how that runner coexists on-device:</p>
+    </div>
+    <div class="runners">
+      <div class="runner">
+        <h3>Per-generation dynamic frameworks — shipped</h3>
+        <p>Each generation's native toolchain (<code>bb</code>, <code>acvm</code>) is wrapped as its own versioned dynamic framework — <code>BBRNv4.framework</code>, <code>BBRNv5.framework</code>. dyld's two-level namespace lets both export the same C ABI with no collision, and the frozen one pages in lazily only when a migration runs.</p>
+        <div class="tradeoff">+ native proving speed · + lazy load, no baseline cost · proven end-to-end in the U1 spike</div>
+      </div>
+      <div class="runner">
+        <h3>Static symbol-namespacing — rejected</h3>
+        <p>The first candidate: one binary, both <code>bb</code> builds statically linked with hidden-visibility internals + a per-version C ABI prefix. The current Xcode toolchain mangles the LTO-mixed archive and ships no first-party tool to rename 32k symbols.</p>
+        <div class="tradeoff">− no-go with today's toolchain · object-level surgery too fragile to own</div>
+      </div>
+    </div>
+    <div class="col">
+      <p style="margin-top:26px">The contract is shaped so the runner stays <strong>isolated</strong> — the app treats it as an opaque proof source. Three guards make the frozen runner untrusted, provable input:</p>
+    </div>
+    <div class="contract">
+      <div class="guard">
+        <span class="icon">ENVELOPE</span>
+        <p><b>One wire shape.</b> The host↔runner boundary is a single versioned JSON envelope — <code>ExitBundleRequest</code> → <code>ExitBundleResult</code> from <code>@obsidion/core</code> — so the runner's internals never leak into the app.</p>
+      </div>
+      <div class="guard">
+        <span class="icon">FAIL-CLOSED</span>
+        <p><b>Every message validated.</b> <code>parseExitBundleMessage</code> in front-core rejects anything malformed. The runner is old, frozen code, treated as untrusted input.</p>
+      </div>
+      <div class="guard">
+        <span class="icon">SPLIT</span>
+        <p><b>Prove, don't move.</b> The runner only calls <code>buildExitProof</code>. The app calls <code>submitExitToL1</code> itself, taking recipient and portal from <b>its own state</b> — never the runner's output. The runner can prove but cannot move funds.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="plain">
+  <div class="wrap">
+    <div class="col">
+      <div class="eyebrow">Build order</div>
+      <h2>What's ready, what's open</h2>
+      <p class="sub">The migration mechanics are proven and the host side is mobile-ready. The one open question is the transport/prover for the v4 exit proof on-device — and the contract is built so answering it doesn't disturb anything above it.</p>
+    </div>
+    <div class="ledger">
+      <div class="lgroup now">
+        <div class="lhead"><span class="pip"></span>Wire now — no v4 runner needed</div>
+        <ul>
+          <li><b>Discover</b> — the <code>GENERATIONS</code> manifest + L1-registry cross-check (<code>detectGenerations</code>).</li>
+          <li><b>Reclaim</b> — <code>reclaimDeposit</code> on the v5 stack the app already runs. Building this first de-risks the progress UI and the resumable state machine against a real rollup.</li>
+          <li><b>Withdraw</b> — <code>submitExitToL1</code> via viem, a plain L1 transaction.</li>
+        </ul>
+      </div>
+      <div class="lgroup open">
+        <div class="lhead"><span class="pip"></span>Sequenced after the reclaim-first work</div>
+        <ul>
+          <li>Wire the v4 native-JSI runner behind the envelope — per-version Nitro/ObjC/podspec renames, Podfile framework embedding, and the v5 native pin flip (the U1 spike proved the coexistence).</li>
+          <li>Feed its <code>ExitBundleResult</code> into the same <code>submitExitToL1</code> → <code>reclaimDeposit</code> tail the reclaim-first work already built.</li>
+          <li>Populate the testnet <code>GENERATIONS</code> values — the PoC wires sandbox/harness only.</li>
+          <li>Decide the multi-generation UX for users more than one generation behind.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap col">
+    Key continuity, not address continuity — the v5 account derives a different address from the same secret, so there's nothing to back up or re-import. The flow is resumable, not atomic: the L1 legs take minutes, so it's a state machine that survives the app being backgrounded or killed.
+    <div class="src">
+      <span>docs/state-migration/mobile-migration-integration.md</span><br>
+      <span>docs/plans/2026-07-07-001-feat-mobile-generation-versioning-plan.md</span><br>
+      <span>packages/core/src/types/generationStack.ts</span> · <span>front-core/…/generationRegistry.ts</span> · <span>generationStackFactory.ts</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  const phases = [
+    {
+      runtime: "v5", rt: "v5 stack · on-device",
+      ph: "Phase 1", name: "Discover",
+      lit: ["v5"],
+      body: [
+        "Read the <code>GENERATIONS</code> manifest and cross-check it against the L1 registry, then find which frozen rollups the account still holds funds on by probing each generation's local store.",
+        "Canonicity comes from the node's reported <code>rollupVersion</code>, not the manifest's static <code>status</code> — a probe error means \"unknown\", never a migration prompt."
+      ],
+      calls: ["detectGenerations", "hasLocalState", "GENERATIONS"],
+      ready: ["now", "Drop-in today — manifest + registry reads"]
+    },
+    {
+      runtime: "v4", rt: "v4 stack · frozen runner",
+      ph: "Phase 2", name: "Exit",
+      lit: ["v4"],
+      body: [
+        "Freeze the old portal, sync the v4 PXE to its freeze block, enumerate the locked notes, then build the escape-door proof plus TEE co-signature — all under the <strong>v4 toolchain</strong>, because the portal's verifier only accepts v4 proofs.",
+        "Runs in the isolated version-pinned runner. Read-only against L1 — it returns calldata material, never a submitted transaction."
+      ],
+      calls: ["syncToFreeze", "enumerateFrozenNotes", "buildExitProof"],
+      ready: ["open", "The one hard part — needs the v4 runner"]
+    },
+    {
+      runtime: "l1", rt: "L1 · viem",
+      ph: "Phase 3", name: "Withdraw",
+      lit: [],
+      body: [
+        "Submit the L1 withdrawal built from the proof; the portal verifies it and releases the ERC-20. The app supplies the recipient and portal from its <strong>own held state</strong> — never from the runner's output.",
+        "A plain L1 transaction: no Aztec runtime involved, so it's drop-in on the stack the app already has."
+      ],
+      calls: ["submitExitToL1"],
+      ready: ["now", "Drop-in today — a plain L1 transaction"]
+    },
+    {
+      runtime: "v5", rt: "v5 stack · on-device",
+      ph: "Phase 4", name: "Reclaim",
+      lit: ["v5"],
+      body: [
+        "Deposit the released ERC-20 into the v5 portal and materialise the private balance on the new rollup. If the user skipped a generation, every exit lands as the same L1 asset and funnels into <strong>one reclaim</strong>.",
+        "Runs against the v5 rollup the app already speaks. The same balance is now spendable — the migration is done."
+      ],
+      calls: ["reclaimDeposit"],
+      ready: ["now", "Drop-in today — runs on the live v5 stack"]
+    }
+  ];
+
+  const steps = Array.from(document.querySelectorAll(".step"));
+  const detail = document.getElementById("detail");
+  const bundles = Array.from(document.querySelectorAll("#split .bundle"));
+  let current = 0;
+
+  function render(i) {
+    current = i;
+    const p = phases[i];
+    steps.forEach((s, k) => {
+      s.classList.toggle("active", k === i);
+      s.setAttribute("aria-selected", k === i ? "true" : "false");
+    });
+    detail.setAttribute("data-runtime", p.runtime);
+    detail.innerHTML = `
+      <div class="head">
+        <span class="ph">${p.ph}</span>
+        <h3>${p.name}</h3>
+        <span class="runtime ${p.runtime}">${p.rt}</span>
+      </div>
+      <div class="body">
+        ${p.body.map(t => `<p>${t}</p>`).join("")}
+        <div class="calls">
+          <span class="lbl">MigrationService · GenerationStack</span>
+          ${p.calls.map(c => `<span class="callchip">${c}()</span>`).join("")}
+        </div>
+        <div class="ready ${p.ready[0]}"><span class="pip"></span>${p.ready[1]}</div>
+      </div>`;
+    bundles.forEach(b => {
+      const gen = b.getAttribute("data-gen");
+      const lit = p.lit.includes(gen);
+      b.classList.toggle("lit", lit);
+      b.classList.toggle("dim", p.lit.length > 0 && !lit);
+    });
+  }
+
+  steps.forEach(s => s.addEventListener("click", () => render(+s.dataset.phase)));
+  document.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") { render((current + 1) % phases.length); }
+    else if (e.key === "ArrowLeft") { render((current - 1 + phases.length) % phases.length); }
+  });
+
+  render(0);
+</script>
+</body>
+</html>

@@ -5,6 +5,16 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // pnpm.overrides map @aztec/bb.js and friends to the RN JSI forks, whose
+    // entries import bare `react-native` (Flow source — unparseable by Node).
+    // Externalized modules load natively and skip the resolve.alias shims
+    // below, so force every @aztec package (and the forks they pull) through
+    // the transform pipeline where the aliases apply.
+    server: {
+      deps: {
+        inline: [/@aztec\//, /noirc_abi_rn/, /acvm_rn_js/, /bb-rn\.js/],
+      },
+    },
     environmentMatchGlobs: [
       ["test/bridge/**", "jsdom"],
       ["test/contexts/**", "jsdom"],
@@ -39,6 +49,20 @@ export default defineConfig({
         __dirname,
         "../../proving-progress/src/index.ts",
       ),
+      // Same missing-dist story: these ship only ./dest entries, which the
+      // mobile CI runner never builds. Resolve to source TS.
+      "@obsidion/aztec-react-native-prover": path.resolve(
+        __dirname,
+        "../obsidion/aztec-react-native-prover/src/index.ts",
+      ),
+      "@obsidion/aztec-sqlite-store": path.resolve(
+        __dirname,
+        "../obsidion/aztec-sqlite-store/src/index.ts",
+      ),
+      "@obsidion/aztec-react-native-simulator": path.resolve(
+        __dirname,
+        "../obsidion/aztec-react-native-simulator/src/index.ts",
+      ),
       "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/contracts": path.resolve(__dirname, "./test/shims/contracts.ts"),
@@ -57,18 +81,29 @@ export default defineConfig({
         __dirname,
         "../../../vendor/oxide/yarn-project/l1-contracts/dest/index.js",
       ),
+      // Same exact-ID rule as above: the broadcast-tier encoder is a subpath of @oxide/oxide-lib,
+      // which Metro maps declaratively but Vitest will not without its own entry.
+      "@oxide/oxide-lib/l1_operation_calldata.js": path.resolve(
+        __dirname,
+        "../../../vendor/oxide/yarn-project/oxide-lib/dest/l1_operation_calldata.js",
+      ),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
-      // CI runs wallet-mobile tests without building the mobile foundation fork.
-      // This test path only needs the pure-JS SHA256 module, so load source.
-      "@aztec/foundation/crypto/sha256": path.resolve(
-        __dirname,
-        "../aztec/foundation/src/crypto/sha256/index.ts",
-      ),
+      // CI runs wallet-mobile tests without building the mobile foundation fork
+      // (`dest/`). Package exports point at dest, so map every subpath to source.
+      // Trailing `/` = Vite path-prefix match (`@aztec/foundation/log` → `src/log`).
+      // Modules that touch Barretenberg at load time hit the `@aztec/bb.js` shim
+      // below; tests that need real crypto behavior `vi.mock` the subpath.
+      "@aztec/foundation/": path.resolve(__dirname, "../aztec/foundation/src") + "/",
       // The mobile foundation fork imports `@aztec/bb.js` at module load even
       // for pure-JS paths. Keep unit tests independent from bb-rn's generated
       // `dest/` and native Nitro bridge.
       "@aztec/bb.js": path.resolve(__dirname, "./test/shims/aztecBbJs.ts"),
+      // Same missing-`dest/` story as bb.js: the acvm/noirc RN forks ship only
+      // a `./dest` entry the mobile CI runner never builds. Shim so the resolver
+      // is satisfied; tests needing real behavior `vi.mock` the package.
+      "@aztec/noir-acvm_js": path.resolve(__dirname, "./test/shims/aztecNoirAcvm.ts"),
+      "@aztec/noir-noirc_abi": path.resolve(__dirname, "./test/shims/aztecNoirNoircAbi.ts"),
       "@obsidion/react-native-keys": path.resolve(
         __dirname,
         "./test/shims/reactNativeKeys.ts",

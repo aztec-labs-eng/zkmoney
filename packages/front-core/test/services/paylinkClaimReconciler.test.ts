@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import {
   PaylinkClaimReconciler,
+  markPaylinkMigrated,
   type ReconcilerStorage,
 } from "../../src/core/services/paylink/PaylinkClaimReconciler"
 import { markRefundInFlight, clearRefundInFlight } from "../../src/core/services/paylink/refundInFlight"
@@ -160,5 +161,45 @@ describe("PaylinkClaimReconciler", () => {
     expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBe(true)
     expect((storage.rows[1] as PaylinkTransaction).isClaimed).toBeUndefined()
     expect(claimed).toEqual(["0xa"])
+  })
+
+  // AE5: a migrated row is never a claim candidate and never flips, even with a spent nullifier.
+  it("a migrated row is not a candidate and never flips to claimed", async () => {
+    const storage = makeStorage([row({ isMigrated: true })])
+    const checkSpent = spentCheck(["0xrow"])
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect(checkSpent).not.toHaveBeenCalled()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+
+  it("the claim write-predicate aborts on a row migrated mid-sweep", async () => {
+    const storage = makeStorage([row()])
+    const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
+      // Migration flips the row between the candidate read and the write loop.
+      ;(storage.rows[0] as PaylinkTransaction).isMigrated = true
+      return new Map(rows.map((r) => [r.txHash, true]))
+    })
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile()
+    expect((storage.rows[0] as PaylinkTransaction).isClaimed).toBeUndefined()
+    expect(claimed).toEqual([])
+  })
+})
+
+describe("markPaylinkMigrated", () => {
+  it("flips exactly once and emits no paylinkClaimed", async () => {
+    const storage = makeStorage([row()])
+    expect(await markPaylinkMigrated("0xrow", storage)).toBe(true)
+    expect((storage.rows[0] as PaylinkTransaction).isMigrated).toBe(true)
+    expect(await markPaylinkMigrated("0xrow", storage)).toBe(false)
+    expect(claimed).toEqual([])
+  })
+
+  it("refuses to flip a row already claimed or refunded", async () => {
+    const storage = makeStorage([row({ txHash: "0xa", isClaimed: true }), row({ txHash: "0xb", isRefunded: true })])
+    expect(await markPaylinkMigrated("0xa", storage)).toBe(false)
+    expect(await markPaylinkMigrated("0xb", storage)).toBe(false)
+    expect((storage.rows[0] as PaylinkTransaction).isMigrated).toBeUndefined()
+    expect((storage.rows[1] as PaylinkTransaction).isMigrated).toBeUndefined()
   })
 })

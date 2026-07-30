@@ -1,6 +1,5 @@
 /**
- * account-service — L1 ERC-4337 onboarding operator (plan
- * docs/plans/2026-06-26-002-design-account-service-productionization-plan.md).
+ * account-service — L1 ERC-4337 onboarding operator (DESIGN.md §3.5).
  *
  * Factory + guarded-main shape (mirrors ens-gateway): createApp(config) returns
  * the app + services + shutdown and never calls listen; main() listens only when
@@ -23,6 +22,13 @@ import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { createPool } from "./src/db/pool.js"
 import { createDriverLease, withAccountLock } from "./src/db/advisoryLock.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
+import { PgXSessionStore } from "./src/stores/PgXSessionStore.js"
+import type { CredentialVerifier } from "./src/gating/credential.js"
+import { AppAttestCredential } from "./src/gating/appAttestCredential.js"
+import { XSessionCredential } from "./src/gating/xSessionCredential.js"
+import { XAuthService } from "./src/services/xauth/x_auth_service.js"
+import { HttpXApi } from "./src/services/xauth/x_api.js"
+import { createXAuthRouter } from "./src/services/xauth/router.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
 import { PgInflightStore } from "./src/stores/PgInflightStore.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
@@ -216,10 +222,27 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // from ens-gateway. Under IS_TEST_MODE the gate is a pass-through; outside test
   // mode every mutating endpoint enforces a real App-Attest assertion.
   const verifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore)
-  const gateDeps = { testMode: config.IS_TEST_MODE, verifier, counterStore: appAttestStore }
+
+  // The credentials this tier accepts, in match order. iOS carries App Attest; browsers cannot, so
+  // a web-serving tier also accepts an X session. Both resolve their own subject, so running both
+  // never lets one weaken the other.
+  const xSessionStore = new PgXSessionStore(pool)
+  const credentialVerifiers: CredentialVerifier[] = config.acceptedCredentials.map((kind) =>
+    kind === "app-attest"
+      ? new AppAttestCredential(verifier, appAttestStore)
+      : new XSessionCredential(xSessionStore),
+  )
+  const gateDeps = { testMode: config.IS_TEST_MODE, verifiers: credentialVerifiers }
 
   // Device-key registration: verifies an Apple attestation, then stores the key.
   app.use("/attest", createAttestRouter(verifier, appAttestStore, config))
+
+  // X sign-in: how a browser acquires a credential, the counterpart to /attest for a device.
+  if (config.enabledServices.includes("xauth")) {
+    if (!config.xAuth) throw new Error("xauth enabled without X config")
+    const xAuthService = new XAuthService(new HttpXApi(config.xAuth), xSessionStore, config.xAuth)
+    app.use("/xauth", createXAuthRouter(xAuthService, config.IS_TEST_MODE))
+  }
 
   // a1 (paymaster/bundler) need an L1 public client; a2 (domain-only) does not.
   const needsL1 = config.enabledServices.some((s) => s === "paymaster" || s === "bundler")
@@ -243,13 +266,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       privateKey: config.domainOwnerPrivateKey,
       kmsKeyArn: config.domainOwnerKmsKeyArn,
     })
-    // On the a1 gasless path the NameClaim deadline must be sourced from L1 block time so it
-    // agrees with the paymaster's block-time grant cap; the standalone a2 path has no L1 client
-    // and keeps DomainService's wall-clock default.
-    const domainNowSeconds = publicClient
-      ? () => l1BlockTimestampSeconds(publicClient)
-      : undefined
-    domainService = new DomainService(domainConfigFrom(config), signer, claimStore, domainNowSeconds)
+    // Sign deadlines against chain time when an L1 client exists (see DomainService.chainNow).
+    const chainNow = publicClient ? () => l1BlockTimestampSeconds(publicClient) : undefined
+    domainService = new DomainService(domainConfigFrom(config), signer, claimStore, chainNow)
     app.use("/domain", createDomainRouter(domainService, gateDeps))
   }
 

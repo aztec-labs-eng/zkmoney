@@ -13,7 +13,7 @@ import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { HttpError } from "../../httpError.js"
-import { requireAppAttest, type AppAttestGateOptions } from "../../gating/appAttest.js"
+import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
 import { onboardingLimiter } from "../../gating/rateLimiting.js"
 import type { DomainService } from "./domain_service.js"
 
@@ -35,7 +35,7 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
 
 export function createDomainRouter(
   service: DomainService,
-  gateDeps: Omit<AppAttestGateOptions, "preimage">,
+  gateDeps: Omit<CredentialGateOptions, "preimage">,
 ): Router {
   const router = Router()
 
@@ -45,10 +45,11 @@ export function createDomainRouter(
       registry: service.registry,
       chainId: service.chainId.toString(),
       domainOwner: service.domainOwner,
+      domainOwnerPubKey: service.domainOwnerPubKey,
     })
   })
 
-  const gate: RequestHandler = requireAppAttest({
+  const gate: RequestHandler = requireCredential({
     ...gateDeps,
     preimage: (req) => DOMAIN_SIGN_PREIMAGE(req.body.nameHash, req.body.userAddress),
   })

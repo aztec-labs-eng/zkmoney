@@ -1,0 +1,59 @@
+// makeHasLocalState — prefixed-first probe with a legacy fallback for the
+// pre-prefix lineage generation. File-presence only (no sqlite open): op-sqlite
+// allows one connection per DB and the exit runtime holds that handle.
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { GENERATIONS } from "@obsidion/core/constants"
+import type { GenerationManifestEntry } from "@obsidion/core/types"
+
+const { LIB_DIR, files } = vi.hoisted(() => ({
+  LIB_DIR: "/lib",
+  files: new Set<string>(),
+}))
+
+vi.mock("react-native-fs", () => ({
+  default: {
+    LibraryDirectoryPath: LIB_DIR,
+    exists: vi.fn(async (path: string) => files.has(path.replace(`${LIB_DIR}/`, ""))),
+  },
+}))
+
+vi.mock("./migrationCompleted", () => ({
+  isMigrationCompleted: vi.fn(async () => false),
+}))
+
+import { makeHasLocalState } from "../../src/migration/hasLocalState"
+
+// The pre-prefix lineage is GENERATIONS' first entry (the frozen v4 one).
+const lineage = GENERATIONS[0] as GenerationManifestEntry
+const nonLineageFrozen: GenerationManifestEntry = { version: 999, status: "frozen" }
+const NET = "sandbox"
+const prefixedName = `v${lineage.version}_${NET}_pxe_data`
+const legacyName = `${NET}_pxe_data`
+
+beforeEach(() => {
+  files.clear()
+})
+
+describe("makeHasLocalState", () => {
+  const hasLocalState = makeHasLocalState(NET)
+
+  it("prefixed store exists → true, legacy fallback not required", async () => {
+    files.add(prefixedName)
+    files.add(legacyName)
+    await expect(hasLocalState(lineage)).resolves.toBe(true)
+  })
+
+  it("prefixed missing, legacy exists → true (fallback hit)", async () => {
+    files.add(legacyName)
+    await expect(hasLocalState(lineage)).resolves.toBe(true)
+  })
+
+  it("both missing → false", async () => {
+    await expect(hasLocalState(lineage)).resolves.toBe(false)
+  })
+
+  it("non-lineage frozen generation → no legacy fallback attempted", async () => {
+    files.add(legacyName)
+    await expect(hasLocalState(nonLineageFrozen)).resolves.toBe(false)
+  })
+})

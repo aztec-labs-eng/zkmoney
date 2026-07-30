@@ -14,16 +14,53 @@ import ObsidionAccountAlphaSimulatedArtifactJson from "../artifacts/target/alpha
 import PaylinkDirectContractArtifactJson from "../artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json" with { type: "json" }
 import PaylinkEmailContractArtifactJson from "../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json" with { type: "json" }
 import PasswordFPCContractArtifactJson from "../artifacts/target/password_fpc/password_fpc-PasswordFPC.json" with { type: "json" }
+import ClaimFPCContractArtifactJson from "../artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json" with { type: "json" }
 import SIPABroadcasterContractArtifactJson from "../artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json" with { type: "json" }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
 }
 
+/**
+ * Register a contract class + instance in PXE across both PXE generations:
+ * the v5 PXE takes the bare instance after a separate registerContractClass,
+ * the v4 PXE takes one { instance, artifact } call. Duck-typed (retry, then
+ * rethrow the original error) rather than generation-flagged so it keeps
+ * working across a runtime cutover flip.
+ */
+export const registerContractInPXE = async (
+  // Loose shape: the two PXE generations disagree on registerContract's arg.
+  pxe: {
+    registerContractClass(artifact: ContractArtifact): Promise<unknown>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    registerContract(contract: any): Promise<unknown>
+  },
+  instance: unknown,
+  artifact: ContractArtifact,
+): Promise<void> => {
+  await pxe.registerContractClass(artifact)
+  try {
+    await pxe.registerContract(instance)
+  } catch (err) {
+    try {
+      await pxe.registerContract({ instance, artifact })
+    } catch {
+      throw err
+    }
+  }
+}
+
 export const getHardcodedArtifact = async (
   contract: ContractName,
-  _options?: ContractServiceOptions,
+  options?: ContractServiceOptions,
 ) => {
+  // Generation seam: the static table below is this branch's compilation; a
+  // dual-stack app injects the canonical generation's artifact instead.
+  const override = options?.resolveGenerationArtifact?.(contract)
+  if (override) {
+    return loadContractArtifact(override as NoirCompiledContract)
+  }
+
   let artifactJson = null
 
   if (contract === DEFAULT_CONTRACTS.oidcKeyRegistry) {
@@ -52,6 +89,9 @@ export const getHardcodedArtifact = async (
   }
   if (contract === DEFAULT_CONTRACTS.passwordFPC) {
     artifactJson = PasswordFPCContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.claimFpc) {
+    artifactJson = ClaimFPCContractArtifactJson
   }
   if (!artifactJson) {
     // Without this, loadContractArtifact(null) dies far away with an opaque

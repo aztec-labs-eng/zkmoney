@@ -45,6 +45,16 @@ describe("paylinkStatusFor", () => {
   it("legacy row missing untilClaimable is never expired", () => {
     expect(paylinkStatusFor(row({ untilClaimable: undefined }), 9_999_999)).toBe("awaitingClaim")
   })
+
+  // AE5 (UI): a migrated row reads "Migrated" — and never claimed/expired.
+  it("migrated wins over expiry", () => {
+    expect(paylinkStatusFor(row({ isMigrated: true }), 3000)).toBe("migrated")
+  })
+
+  it("refunded and claimed win over migrated (truthful labels survive)", () => {
+    expect(paylinkStatusFor(row({ isRefunded: true, isMigrated: true }), 3000)).toBe("refunded")
+    expect(paylinkStatusFor(row({ isClaimed: true, isMigrated: true }), 3000)).toBe("claimed")
+  })
 })
 
 describe("buildPaylinkHistoryDetail", () => {
@@ -64,5 +74,15 @@ describe("buildPaylinkHistoryDetail", () => {
     const expired = buildPaylinkHistoryDetail(row(), "$1", "alice", undefined, 3000)
     expect(expired?.paylinkStatus).toBe("expired")
     expect(expired?.expirationStatus).toBe("Expired")
+  })
+
+  // AE5 (UI): a migrated row shows the migrated pill and a disabled refund CTA with its reason.
+  it("migrated row: status pill, disabled refund CTA, migrated reason", () => {
+    const migrated = buildPaylinkHistoryDetail(row({ isMigrated: true }), "$1", "alice", undefined, 3000)
+    expect(migrated?.paylinkStatus).toBe("migrated")
+    expect(migrated?.expirationStatus).toBe("Migrated")
+    expect(migrated?.refundEligible).toBe(false)
+    expect(migrated?.refundLabel).toBeUndefined()
+    expect(migrated?.refundDisabledReason).toBe("Migrated to the new network")
   })
 })

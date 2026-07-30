@@ -21,6 +21,9 @@ pnpm run:deploy -n sandbox --version 0.0.2 --includes oidcKeyRegistry
 
 # Recompile paylink contracts after switching networks (no on-chain txs)
 pnpm run:deploy -n testnet --version 0.0.2 --recompilePaylinks
+
+# One-off: publish Aztec PublicChecks (needed for paylink claim) if deploy skipped it
+pnpm publish:public-checks -n testnet --version 0.0.3
 ```
 
 ## Network Defaults
@@ -49,6 +52,7 @@ deployed.
 | A    | Initialization | Connect to Aztec node, create ContractService, load registry                               |
 | C    | Admin Account  | Create or load admin Schnorr account                                                       |
 | D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                   |
+| D.5  | PublicChecks   | Publish Aztec's canonical PublicChecks class+instance if missing (needed for paylink claim)|
 | D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                            |
 | E    | Contracts      | Deploy oidcKeyRegistry, obsidionAccount, etc.                                                |
 | G    | Paylinks       | Patch Noir sources with assertedToken address, compile, register classes                   |
@@ -193,6 +197,10 @@ The script resolves fee payment in this order:
 
 Once our SponsorFPC is deployed (Step D), all subsequent operations use it automatically via
 `wallet.getDefaultSendOptions()`.
+
+Fee-juice bridging waits differently by network: sandbox passes a block-advancer account (drives
+empty blocks); testnet/mainnet omit it and poll wall-clock readiness. A deploy that succeeds but
+fails mid-fund still writes `sponsorFPC` to the registry; the next run funds-if-empty before Step E.
 
 ### Registry File
 

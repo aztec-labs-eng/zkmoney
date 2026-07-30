@@ -1405,6 +1405,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         onBridgeTxTap={handleBridgeTxTap}
         onDeleteContact={handleDeleteContact}
         onSeeAllTransactions={() => router.navigate("/activity")}
+        onOpenExplorer={handleOpenExplorer}
       />
 
       <NativeContactAmountFlowView

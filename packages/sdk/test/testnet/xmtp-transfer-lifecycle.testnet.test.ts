@@ -781,8 +781,8 @@ class TestnetTokenServiceVerifier {
     let sdkClaims: any
     try {
       sdkClaims = {
-        sender: this.runtime.AztecAddress.fromString(claims.sender),
-        recipient: this.runtime.AztecAddress.fromString(claims.recipient),
+        sender: this.runtime.AztecAddress.fromStringUnsafe(claims.sender),
+        recipient: this.runtime.AztecAddress.fromStringUnsafe(claims.recipient),
         amount: BigInt(claims.amount),
         blockNumber: claims.blockNumber,
         txHash: this.runtime.TxHash.fromString(claims.txHash),

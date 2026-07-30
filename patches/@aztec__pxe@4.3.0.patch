@@ -28,10 +28,18 @@ index da049dd..25d5d35 100644
          env: 'PXE_SYNC_CHAIN_TIP',
          description: 'Which chain tip to sync to (proposed, checkpointed, proven, finalized)',
 diff --git a/dest/pxe.d.ts b/dest/pxe.d.ts
-index d188239..ca32143 100644
+index d188239..7762601 100644
 --- a/dest/pxe.d.ts
 +++ b/dest/pxe.d.ts
-@@ -101,6 +101,7 @@ export declare class PXE {
+@@ -9,6 +9,7 @@ import type { AuthWitness } from '@aztec/stdlib/auth-witness';
+ import type { AztecAddress } from '@aztec/stdlib/aztec-address';
+ import { CompleteAddress, type ContractInstanceWithAddress, type PartialAddress } from '@aztec/stdlib/contract';
+ import type { AztecNode, PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
++import type { NoteDao, NoteStatus } from '@aztec/stdlib/note';
+ import { BlockHeader, type InTx, SimulationOverrides, TxExecutionRequest, TxProfileResult, TxProvingResult, TxSimulationResult, UtilityExecutionResult } from '@aztec/stdlib/tx';
+ import type { PXEConfig } from './config/index.js';
+ import { PXEDebugUtils } from './debug/pxe_debug_utils.js';
+@@ -101,6 +102,7 @@ export declare class PXE {
      private l2TipsStore;
      private simulator;
      private proverEnabled;
@@ -39,7 +47,7 @@ index d188239..ca32143 100644
      private proofCreator;
      private protocolContractsProvider;
      private log;
-@@ -117,6 +118,12 @@ export declare class PXE {
+@@ -117,6 +119,24 @@ export declare class PXE {
       * @returns A promise that resolves PXE is ready to be used.
       */
      static create({ node, store, proofCreator, simulator, protocolContractsProvider, config, loggerOrSuffix, hooks }: PXECreateArgs): Promise<PXE>;
@@ -49,11 +57,23 @@ index d188239..ca32143 100644
 +     * the sync cadence.
 +     */
 +    sync(): Promise<void>;
++    /**
++     * Syncs a single contract's private state on demand and returns the discovered decrypted notes.
++     * Uses the sanctioned `ensureContractSynced` pipeline (null selector — never calls `sync_state`),
++     * reading `noteStore` in the same job. Cache-gated per `contract:scope` at the current anchor
++     * block; `scopes` must include the note owner and the contract must be registered (instance +
++     * keys) beforehand, else it returns zero notes with no error.
++     */
++    syncContractNotes(contractAddress: AztecAddress, scopes: AztecAddress[], filter?: {
++        owner?: AztecAddress;
++        storageSlot?: Fr;
++        status?: NoteStatus;
++    }): Promise<NoteDao[]>;
      /**
       * Returns the block header up to which the PXE has synced.
       * @returns The synced block header
 diff --git a/dest/pxe.js b/dest/pxe.js
-index 54669f9..fe5f92b 100644
+index 54669f9..e8cbd78 100644
 --- a/dest/pxe.js
 +++ b/dest/pxe.js
 @@ -44,6 +44,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
@@ -90,7 +110,7 @@ index 54669f9..fe5f92b 100644
          debugUtils.setPXEHelpers(pxe.#putInJobQueue.bind(pxe), pxe.#getSimulatorForTx.bind(pxe), pxe.#executeUtility.bind(pxe));
          pxe.jobQueue.start();
          await pxe.#registerProtocolContracts();
-@@ -146,6 +148,23 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -146,6 +148,48 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
          return err;
      }
      /**
@@ -111,10 +131,35 @@ index 54669f9..fe5f92b 100644
 +        return this.#putInJobQueue(()=>this.blockStateSynchronizer.sync());
 +    }
 +    /**
++   * Syncs a single contract's private state on demand and returns the discovered (decrypted) notes.
++   * Drives the sanctioned `ensureContractSynced` pipeline with a `null` selector (never calls the
++   * guarded `sync_state`), then reads `noteStore` in the SAME job so it sees the just-staged notes.
++   * Cache-gated per `contract:scope` at the current anchor block: a repeat call at the same anchor
++   * re-discovers nothing. The escrow note is owned by the contract address, so `scopes` must include
++   * it, and the contract instance + keys must be registered first (an unregistered owner returns
++   * zero notes with no error).
++   */ async syncContractNotes(contractAddress, scopes, filter) {
++        let notes = [];
++        await this.#putInJobQueue(async (jobId)=>{
++            await this.#maybeSync();
++            const anchorBlockHeader = await this.anchorBlockStore.getBlockHeader();
++            const contractFunctionSimulator = this.#getSimulatorForTx();
++            await this.contractSyncService.ensureContractSynced(contractAddress, null, async (privateSyncCall, execScopes)=>await this.#executeUtility(contractFunctionSimulator, privateSyncCall, [], execScopes, jobId), anchorBlockHeader, jobId, scopes);
++            notes = await this.noteStore.getNotes({
++                contractAddress,
++                scopes,
++                owner: filter?.owner,
++                storageSlot: filter?.storageSlot,
++                status: filter?.status
++            }, jobId);
++        });
++        return notes;
++    }
++    /**
     * Enqueues a job for execution once no other jobs are running. Returns a promise that will resolve once the job is
     * complete.
     *
-@@ -429,6 +448,11 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -429,6 +473,11 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
                  throw new Error(`Instance not found when updating a contract. Contract address: ${contractAddress}.`);
              }
              const contractClass = await getContractClassFromArtifact(artifact);
@@ -126,7 +171,7 @@ index 54669f9..fe5f92b 100644
              await this.blockStateSynchronizer.sync();
              const header = await this.anchorBlockStore.getBlockHeader();
              const currentClassId = await readCurrentClassId(contractAddress, currentInstance, this.node, header);
-@@ -470,7 +494,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -470,7 +519,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
              const totalTimer = new Timer();
              try {
                  const syncTimer = new Timer();
@@ -135,7 +180,7 @@ index 54669f9..fe5f92b 100644
                  const anchorBlockHeader = await this.anchorBlockStore.getBlockHeader();
                  const syncTime = syncTimer.ms();
                  const contractFunctionSimulator = this.#getSimulatorForTx();
-@@ -540,7 +564,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -540,7 +589,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
                  };
                  this.log.info(`Profiling transaction execution request to ${txRequest.functionSelector} at ${txRequest.origin}`, txInfo);
                  const syncTimer = new Timer();
@@ -144,7 +189,7 @@ index 54669f9..fe5f92b 100644
                  const anchorBlockHeader = await this.anchorBlockStore.getBlockHeader();
                  const syncTime = syncTimer.ms();
                  const contractFunctionSimulator = this.#getSimulatorForTx();
-@@ -619,7 +643,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -619,7 +668,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
                  };
                  this.log.info(`Simulating transaction execution request to ${txRequest.functionSelector} at ${txRequest.origin}`, txInfo);
                  const syncTimer = new Timer();
@@ -153,7 +198,7 @@ index 54669f9..fe5f92b 100644
                  const anchorBlockHeader = await this.anchorBlockStore.getBlockHeader();
                  const syncTime = syncTimer.ms();
                  const overriddenContracts = overrides?.contracts ? new Set(Object.keys(overrides.contracts)) : undefined;
-@@ -726,7 +750,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -726,7 +775,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
              try {
                  const totalTimer = new Timer();
                  const syncTimer = new Timer();
@@ -162,7 +207,7 @@ index 54669f9..fe5f92b 100644
                  const syncTime = syncTimer.ms();
                  const functionTimer = new Timer();
                  const contractFunctionSimulator = this.#getSimulatorForTx();
-@@ -779,7 +803,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -779,7 +828,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
     */ async getPrivateEvents(eventSelector, filter) {
          let anchorBlockNumber;
          await this.#putInJobQueue(async (jobId)=>{

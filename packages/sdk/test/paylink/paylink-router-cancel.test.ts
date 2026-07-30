@@ -2,8 +2,8 @@
  * Unit tests for the PaylinkService cancel-orchestrator gates.
  *
  * - `claimPaylink` router: `isCancelled` returning `true` AFTER
- *   `reconstructPaylinkContract` and BEFORE leaf dispatch
- *   throws the MARKED `makePaylinkPreDispatchAbortError`, and the
+ *   `reconstructPaylinkPublicKeys` + `reconstructPaylinkContract` and BEFORE
+ *   leaf dispatch throws the MARKED `makePaylinkPreDispatchAbortError`, and the
  *   per-flavor leaf's `claimPayment` is NOT invoked.
  *
  * - `refundPaylink`: same gate AFTER reconstruct and BEFORE sendAndWait,
@@ -45,6 +45,23 @@ vi.mock("../../src/services/paylink/paylinkClaimSubmit.js", async (importOrigina
   }
 })
 
+// Stub paylink key derivation — cancel-gate tests only care that
+// `reconstructPaylinkContract` runs before `assertNotCancelled`, not real crypto.
+vi.mock("../../src/services/paylink/paylinkKeys.js", async (importOriginal) => {
+  const { Fr } = await import("@aztec/aztec.js/fields")
+  const actual = await importOriginal<typeof import("../../src/services/paylink/paylinkKeys.js")>()
+  return {
+    ...actual,
+    derivePaylinkKeys: vi.fn(async () => ({
+      publicKeys: {} as any,
+      secretKey: Fr.fromString("0x1"),
+      taggingSecret: Fr.fromString("0x4"),
+      taggingPublicKey: {} as any,
+    })),
+    reconstructPaylinkPublicKeys: vi.fn(async () => ({} as any)),
+  }
+})
+
 function makeStubWallet(): any {
   return {
     getDefaultSendOptions: vi.fn(async () => ({})),
@@ -52,7 +69,7 @@ function makeStubWallet(): any {
 }
 
 function makeStubSender(): any {
-  const addr = AztecAddress.fromBigInt(11n)
+  const addr = AztecAddress.fromBigIntUnsafe(11n)
   return {
     getAddress: () => addr,
   }
@@ -60,7 +77,7 @@ function makeStubSender(): any {
 
 function makeStubContractInstance(): any {
   return {
-    address: AztecAddress.fromBigInt(33n),
+    address: AztecAddress.fromBigIntUnsafe(33n),
     methods: {
       claim: () => ({}),
       refund_pre_claim: () => ({}),
@@ -124,6 +141,7 @@ const sampleClaimParams = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   amount: 1000n,
   ciphertext: [Fr.fromString("0xaa")],
+  taggingPublicKey: {} as any,
 }
 
 describe("PaylinkService.claimPaylink — isCancelled gate", () => {
@@ -138,7 +156,7 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
     getClaimServiceSpy = { claimPayment: leafClaimPayment }
   })
 
-  it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER consumeNote", async () => {
+  it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER reconstruct", async () => {
     const { service, reconstructSpy } = makeService()
     ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
 
@@ -154,7 +172,7 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
     expect(err).toBeInstanceOf(Error)
     expect((err as Error).name).toBe("AbortError")
     expect(isPaylinkPreDispatchAbortError(err)).toBe(true)
-    // Gate runs AFTER consumeNote; the reconstruct call should still have happened.
+    // Gate runs AFTER reconstruct; the reconstruct call should still have happened.
     expect(reconstructSpy).toHaveBeenCalledTimes(1)
     // Leaf is NOT invoked.
     expect(leafClaimPayment).not.toHaveBeenCalled()
@@ -221,7 +239,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       true, // gracePeriod
     ] as const
 
-  it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER consumeNote", async () => {
+  it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER reconstruct", async () => {
     const { service, reconstructSpy } = makeService()
     const sendCalls = spySendAndWait(service)
 
@@ -344,14 +362,14 @@ describe("prepareDepositSubmit — gate #1 (pre-buildTeeOperation)", () => {
     return {
       wallet,
       node: {} as any,
-      sender: AztecAddress.fromBigInt(11n),
+      sender: AztecAddress.fromBigIntUnsafe(11n),
       teeSigner: {} as any,
       tokenContract: {
-        address: AztecAddress.fromBigInt(22n),
-        methods: { reset_note_index: tripwire("tokenContract.methods.reset_note_index") },
+        address: AztecAddress.fromBigIntUnsafe(22n),
+        methods: { reset_randomness_index: tripwire("tokenContract.methods.reset_randomness_index") },
       } as any,
       depositInteraction: {} as any,
-      paylinkInstance: { address: AztecAddress.fromBigInt(33n) } as any,
+      paylinkInstance: { address: AztecAddress.fromBigIntUnsafe(33n) } as any,
       authwit: {} as any,
       options: { ...(options ?? {}), resolveSpendMetadata: async () => ({} as any) },
       _wallet: wallet,

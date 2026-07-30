@@ -199,6 +199,7 @@ describe("freeze kill-switch", () => {
       asyncEnabled: false,
       perOpMaxCostWei: 430000000000000000n,
       signupQuotaPerDevice: 3,
+      acceptedCredentials: ["app-attest"],
       funding: {
         enabled: false,
         pollIntervalMs: 60000,

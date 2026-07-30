@@ -1,37 +1,36 @@
 {
-    "name": "@obsidion/aztec-react-native-simulator",
-    "version": "0.1.0",
-    "type": "module",
-    "main": "./dest/index.js",
-    "exports": {
-      ".": "./dest/index.js"
-    },
-    "scripts": {
-      "build": "pnpm run clean && tsc -b",
-      "build:dev": "tsc -b --watch",
-      "clean": "rm -rf ./dest tsconfig.tsbuildinfo"
-    },
-    "dependencies": {
-      "@aztec/foundation": "workspace:*",
-      "@aztec/noir-acvm_js": "workspace:*",
-      "@aztec/noir-noirc_abi": "workspace:*",
-      "@aztec/simulator": "v4.3.0",
-      "@aztec/stdlib": "v4.3.0",
-      "@obsidion/proving-progress": "link:../../../proving-progress",
-      "tslib": "^2.4.0"
-    },
-    "devDependencies": {
-      "@types/node": "^22.15.17",
-      "typescript": "^5.3.3"
-    },
-    "files": [
-      "dest",
-      "src",
-      "!*.test.*"
-    ],
-    "types": "./dest/index.d.ts",
-    "engines": {
-      "node": ">=20.10"
-    }
+  "name": "@obsidion/aztec-react-native-simulator",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dest/index.js",
+  "exports": {
+    ".": "./dest/index.js"
+  },
+  "scripts": {
+    "build": "pnpm run clean && tsc -b",
+    "build:dev": "tsc -b --watch",
+    "clean": "rm -rf ./dest tsconfig.tsbuildinfo"
+  },
+  "dependencies": {
+    "@aztec/foundation": "workspace:*",
+    "@aztec/noir-acvm_js": "workspace:*",
+    "@aztec/noir-noirc_abi": "workspace:*",
+    "@aztec/simulator": "v5.0.1",
+    "@aztec/stdlib": "v5.0.1",
+    "@obsidion/proving-progress": "link:../../../proving-progress",
+    "tslib": "^2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  },
+  "files": [
+    "dest",
+    "src",
+    "!*.test.*"
+  ],
+  "types": "./dest/index.d.ts",
+  "engines": {
+    "node": ">=20.10"
   }
-  
+}

@@ -1,0 +1,164 @@
+/**
+ * Wiring helpers that assemble the real collaborators `runOxideRegistration`
+ * consumes: the a1 environment from the resolved OxideEnvTuple, and the L1 reads
+ * backed by a viem PublicClient + @oxide/l1-contracts.
+ */
+
+import type { Address, PublicClient } from "viem"
+import {
+  type R1PublicKeyArg,
+  getAccountNonce,
+  getAuthKeys,
+  getUser,
+  getUserOpHash,
+  predictAccountAddress,
+  readUserAddress,
+} from "@oxide/l1-contracts"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { requireNonZeroL1Address } from "@obsidion/core/oxide"
+import {
+  Network,
+  fetchSipaResolverRecords,
+  resolverSelectionPolicy,
+  selectManifestSipaResolver,
+} from "@obsidion/sdk"
+import { logger } from "src/utils/logger"
+
+import { AccountStorage } from "../core/storages/AccountStorage"
+import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
+import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
+
+/**
+ * The resolver owner to record into `User.resolver` at signup, read from the live
+ * Registry: `getResolvers()` → the record matching the manifest's pool + fee store
+ * (+ gateway URL), preferring the known operator EOA among matches. Same selection
+ * the SIPA discovery path uses, so signup and discovery always agree on the
+ * resolver.
+ */
+export async function fetchSignupResolver(
+  publicClient: PublicClient,
+  tuple: OxideEnvTuple,
+  network: Network,
+): Promise<Address> {
+  const { registry, pool, depositFeeStore } = tuple
+  logger.log("[OxideRegistration] fetchSignupResolver", {
+    registry,
+    pool,
+    depositFeeStore,
+    resolverGatewayUrl: tuple.resolverGatewayUrl,
+  })
+  if (!registry || !pool || !depositFeeStore) {
+    throw new Error(
+      "oxide manifest lacks the resolver-selection surface (registry / pool / depositFeeStore) — " +
+        "signup needs it to record a live resolver",
+    )
+  }
+  const records = await fetchSipaResolverRecords(
+    publicClient as Parameters<typeof fetchSipaResolverRecords>[0],
+    registry as Parameters<typeof fetchSipaResolverRecords>[1],
+  )
+  logger.log("[OxideRegistration] resolver records", {
+    count: records.length,
+    records: records.map((record) => ({
+      owner: record.owner,
+      l2Address: record.l2Address,
+      url: record.url,
+      depositPool: record.depositPool,
+      depositFeeStore: record.depositFeeStore,
+    })),
+  })
+  const record = selectManifestSipaResolver(records, {
+    pool,
+    depositFeeStore,
+    resolverGatewayUrl: tuple.resolverGatewayUrl,
+    ...resolverSelectionPolicy(network),
+  })
+  logger.log("[OxideRegistration] selected resolver", {
+    owner: record.owner,
+    l2Address: record.l2Address,
+    url: record.url,
+  })
+  return record.owner as Address
+}
+
+/**
+ * The a1 account factory to predict against. On mainnet oxide ships no factory
+ * (prod.json's `accountFactory` is zero), so we deploy our own OxideAccountFactory
+ * and read it from the published address registry — L1-format + non-zero validated,
+ * failing closed rather than predicting a garbage account from a stale/empty slot.
+ * On testnet/sandbox the factory is oxide's, carried in the manifest tuple, returned
+ * unchanged (validation stays mainnet-only so testnet behavior is byte-for-byte).
+ */
+export async function resolveOxideAccountFactory(deps: {
+  network: Network
+  tuple: OxideEnvTuple
+  getRegistryL1Addresses: () => Promise<{ factory: string }>
+}): Promise<Address> {
+  if (deps.network !== Network.MAINNET) {
+    return deps.tuple.accountFactory as Address
+  }
+  const { factory } = await deps.getRegistryL1Addresses()
+  return requireNonZeroL1Address(factory, "l1Addresses.mainnet.factory") as Address
+}
+
+/**
+ * Map a resolved OxideEnvTuple into the a1 registration env. The a1 inputs
+ * (registry / entryPoint / ensDomain, plus the resolved factory) are required —
+ * a missing field means this deployment isn't a1-capable. The factory is supplied
+ * (from `resolveOxideAccountFactory`) rather than read off the tuple, since on
+ * mainnet it comes from the registry, not the manifest.
+ */
+export function oxideEnvFromTuple(
+  tuple: OxideEnvTuple,
+  opts: { resolver: Address; l1ChainId: number; accountFactory: Address },
+): OxideRegistrationEnv {
+  const { registry, entryPoint, ensDomain } = tuple
+  if (!registry || !opts.accountFactory || !entryPoint || !ensDomain) {
+    throw new Error(
+      "oxide manifest lacks the a1 shared block (registry / accountFactory / entryPoint / ensDomain) — " +
+        "a1 onboarding requires a dev.json-shaped deployment",
+    )
+  }
+  // rollupVersion binds the name to a specific rollup (it feeds SP-B's SIPA derivation), so a
+  // missing/blank value must fail hard rather than coerce to BigInt("") === 0n and record a 0.
+  if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
+    throw new Error(
+      `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
+        "a1 onboarding needs it to bind the name to the rollup",
+    )
+  }
+  return {
+    registry: registry as Address,
+    factory: opts.accountFactory,
+    entryPoint: entryPoint as Address,
+    ensDomain,
+    resolver: opts.resolver,
+    rollupVersion: BigInt(tuple.rollupVersion),
+    l1ChainId: opts.l1ChainId,
+  }
+}
+
+/** Wrap a viem L1 PublicClient in the reads the registration flow needs. */
+export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
+  const client = publicClient as Parameters<typeof predictAccountAddress>[0]
+  return {
+    predictAccountAddress: (factory, bootstrap) =>
+      predictAccountAddress(client, factory, bootstrap),
+    getAccountNonce: (entryPoint, account) => getAccountNonce(client, entryPoint, account),
+    readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
+    getUser: (registry, account) => getUser(client, registry, account),
+    getUserOpHash: (entryPoint, op) =>
+      getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
+    getAuthKeys: (account) => getAuthKeys(client, account),
+  }
+}
+
+/**
+ * The current account's passkey public key as an oxide r1 key, or undefined if none is
+ * stored yet. Reads the STORED key only — no passkey ceremony — so registration installs
+ * the first r1 key popup-free in the sponsored batch.
+ */
+export async function resolveStoredR1Key(): Promise<R1PublicKeyArg | undefined> {
+  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
+  return data ? pubkeyToR1KeyArg(data.pubkey) : undefined
+}
