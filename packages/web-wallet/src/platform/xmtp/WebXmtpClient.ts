@@ -26,6 +26,7 @@ import {
 import { hexToBytes } from "viem"
 import type {
   IStorageAdapter,
+  IXmtpSender,
   InboxConversation,
   InboxMessage,
   XmtpClientManagerLike,
@@ -34,9 +35,11 @@ import {
   buildConnectBack,
   deriveXmtpSigner,
   signEip191,
+  type AztecPaymentRequestContent,
+  type AztecSendTransferContent,
   type XmtpSignerMaterial,
 } from "@obsidion/sdk"
-import { webConnectBackCodec, webXmtpCodecs } from "./codecs"
+import { webConnectBackCodec, webRequestCodec, webTransferCodec, webXmtpCodecs } from "./codecs"
 
 /** Same key mobile persists under AsyncStorage; the web adapter prefixes it `obsidion.`. */
 export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
@@ -80,7 +83,7 @@ export function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
   return { signer, material, identifier }
 }
 
-export class WebXmtpClient implements XmtpClientManagerLike {
+export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   private constructor(
     private readonly client: NativeClient,
     /** This identity's XMTP (Ethereum-format) address. */
@@ -213,10 +216,30 @@ export class WebXmtpClient implements XmtpClientManagerLike {
     return { ok: true }
   }
 
-  /** Revoke this installation on the network (wallet reset). */
-  async revokeInstallation(): Promise<void> {
-    const bytes = this.client.installationIdBytes
-    if (bytes) await this.client.revokeInstallations([bytes])
+  // ── IXmtpSender (transfer + request broadcasts) ───────────────────────────
+
+  async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
+    const map = await this.client.canMessage(
+      addresses.map((identifier) => ({ identifier, identifierKind: IdentifierKind.Ethereum })),
+    )
+    return Object.fromEntries(map)
+  }
+
+  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
+    return this.sendEncoded(peerAddress, webTransferCodec.encode(content), webTransferCodec.shouldPush(content))
+  }
+
+  async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
+    return this.sendEncoded(peerAddress, webRequestCodec.encode(content), webRequestCodec.shouldPush(content))
+  }
+
+  private async sendEncoded(peerAddress: string, encoded: unknown, shouldPush: boolean): Promise<string> {
+    const dm = await this.client.conversations.createDmWithIdentifier({
+      identifier: peerAddress,
+      identifierKind: IdentifierKind.Ethereum,
+    })
+    // Same pre-encoded-content path as sendConnectBack: the shared codec produces the wire bytes.
+    return dm.send(encoded as Parameters<typeof dm.send>[0], { shouldPush })
   }
 
   /** Best-effort first-installation history sync (KTD-10). */
@@ -291,7 +314,12 @@ export async function wipeXmtpLocalState(
 ): Promise<void> {
   if (liveClient) {
     try {
-      await liveClient.revokeInstallation()
+      const bytes = (liveClient as unknown as { client: NativeClient }).client.installationIdBytes
+      if (bytes) {
+        await (liveClient as unknown as { client: NativeClient }).client.revokeInstallations([
+          bytes,
+        ])
+      }
     } catch {
       // Best-effort — a failed revoke never blocks the local wipe.
     }

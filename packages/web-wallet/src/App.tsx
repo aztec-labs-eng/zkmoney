@@ -23,6 +23,7 @@ import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
+import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
@@ -184,6 +185,11 @@ export function App() {
                     <Route path="contacts/my-code" element={<MyCodeScreen />} />
                     <Route path="connect" element={<ConnectReceiveScreen />} />
                     <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
+                    <Route path="contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
+                    <Route
+                      path="contacts/:idOrTag/request"
+                      element={<ContactPayScreen mode="request" />}
+                    />
                     <Route path="withdraw" element={<WithdrawScreen />} />
                   </Route>
                   {/* Link view is identity-free but needs the asset layer to claim. */}

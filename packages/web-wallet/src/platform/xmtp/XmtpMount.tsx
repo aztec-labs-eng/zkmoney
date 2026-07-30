@@ -1,6 +1,7 @@
 /**
  * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Runs the
- * Capability gate, visibility-scoped `xmtp-client` Web Lock, and — as leader — the
+ * resilient KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as
+ * leader — the
  * stage-3 full inbox: verified transfer receive, payment-request receive, and connect-back receive
  * via the hoisted driver, plus the pending connect-back outbox flush. A catch-up drain runs on
  * every leader acquisition (unlock / tab promotion); the inbox reads "ready" when it completes or
@@ -41,6 +42,7 @@ import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
   messagingCapability,
+  setLiveXmtpClient,
   setXmtpInboxState,
   setXmtpUiState,
   type XmtpClientHandle,
@@ -64,8 +66,27 @@ async function createLeaderClient(
     env: config.xmtpEnv,
     storage,
   })
+  // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
+  // below, which can run for a long time on a fresh installation.
+  setLiveXmtpClient(client)
 
-  // A fresh installation pulls history from the account's other installations.
+  try {
+    return await mountReceivePipeline(client, storage, services, config)
+  } catch (err) {
+    setLiveXmtpClient(null)
+    client.close()
+    throw err
+  }
+}
+
+/** The stage-3 receive pipeline over an already-constructed leader client. */
+async function mountReceivePipeline(
+  client: WebXmtpClient,
+  storage: WebStorageAdapter,
+  services: () => TransferVerifierServices,
+  config: ReturnType<typeof getConfig>,
+): Promise<XmtpClientHandle> {
+  // KTD-10: a fresh installation pulls history from the account's other installations.
   if (client.isFirstInstallation) {
     try {
       await client.requestHistorySync()
@@ -103,9 +124,6 @@ async function createLeaderClient(
     receiverLogger,
   )
 
-  // Binding-gated: a payment-request message only lands when the DM peer owns the Registry's
-  // published XMTP binding for the tag it claims (fresh manifest, same authority as the transfer
-  // lane's sender resolution).
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(getRequestStorage(storage)),
     receiverLogger,
@@ -144,7 +162,7 @@ async function createLeaderClient(
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       drain,
-      new Promise((r) => (timer = setTimeout(r, XMTP_CATCH_UP_TIMEOUT_MS))),
+      new Promise((resolve) => (timer = setTimeout(resolve, XMTP_CATCH_UP_TIMEOUT_MS))),
     ])
     clearTimeout(timer)
     if (!disposed) setXmtpInboxState("ready")
@@ -160,6 +178,7 @@ async function createLeaderClient(
   return {
     close: () => {
       disposed = true
+      setLiveXmtpClient(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
       client.close()
