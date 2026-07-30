@@ -1554,7 +1554,11 @@ the search query has no exact local-contact match they debounce a `resolveTagVia
 (`useInlineAddContact`, `onResolveTagRequest`) and render an inline panel that steps "Looking up
 @tag…" → "Add @tag as a new contact" (on a hit; tap saves the cached address and opens the new
 contact's chat) → "No user found for @tag" (on a miss). The two surfaces run independent
-`useInlineAddContact` instances since both native views are mounted at once. Both amount screens
+`useInlineAddContact` instances since both native views are mounted at once.
+`useContactsDirectory`, `useAddContactSheet`, and `useInlineAddContact` are front-core shared hooks
+(Registry tag resolution injected per platform; the add pipeline rejects duplicates and the user's
+own tag); the mobile wrappers add tab-focus refresh, the SwiftUI `contactsJson` derivation, and the
+app's Registry binding. Both amount screens
 (`NativeContactAmountFlowView`) are now the same single glass card — a pill over a signless amount
 ("$0" muted → typed value white) under the stacked contact header: `FlowMode='request'` shows a
 mirrored "Request" pill, and `'send'` shows a non-mirrored "Send ↗" pill with a `Balance: $X` /
