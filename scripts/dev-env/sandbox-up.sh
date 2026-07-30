@@ -14,7 +14,7 @@
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/backend/.env) and
 #      sponsorFPC fee-juice funding (a fresh sponsorFPC starts at zero balance).
 #   5. The backend service launcher (start-servers-sandbox.sh) — deploys the
-#      oxide sandbox stack on first run, then address-registry/email/fees/
+#      oxide sandbox stack on first run, then address-registry/email/
 #      account/resolver/relayer. Pass --with-enclave for withdrawals.
 #   5b. (default) The L2 block ticker, so out-of-band L1→L2 messages ripen.
 #       Skip it with --no-ticker: tests that don't sweep/finalize (onboarding,
@@ -197,13 +197,14 @@ say "deploying ClaimFPC"
 say "ClaimFPC OK"
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
-if wait_http http://localhost:8082/health 1 && wait_http http://localhost:5040/health 1; then
+if wait_http http://localhost:8082/health 1 && wait_http http://localhost:5010/health 2 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
 else
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   wait_http http://localhost:8082/health 60 || { echo "address-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_http http://localhost:5040/health 30 || { echo "fees service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_http http://localhost:5010/health 30 || { echo "email-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  wait_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
 # ── 5b. L2 block ticker (default; --no-ticker skips it) ──────────────────────
@@ -227,7 +228,7 @@ fi
 
 echo ""
 say "endpoint summary"
-for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5010/health" "5040/health" "5060/health" "5070/health"; do
+for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5010/health" "5060/health" "5070/health"; do
   printf "  %-30s %s\n" "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p")"
 done
 echo ""
