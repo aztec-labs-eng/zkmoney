@@ -14,6 +14,7 @@ import {
   isWithdrawalDelayed,
   useContactsDirectory,
   type ActivityItem,
+  type BridgeActivityItem,
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalRecord,
@@ -91,7 +92,7 @@ function DepositRow({ record }: { record: SIPADepositRecord }) {
   )
 }
 
-function bridgeItemTime(item: ActivityItem): number {
+function bridgeItemTime(item: BridgeActivityItem): number {
   return item.record.endTime ?? item.record.startTime
 }
 
