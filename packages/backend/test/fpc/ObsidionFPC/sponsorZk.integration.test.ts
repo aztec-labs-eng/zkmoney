@@ -39,7 +39,7 @@ import {
   toOnChainCertChainProof,
 } from "../../../../sdk/src/feePaymentMethod/app_attest_vkey.js"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { FeeJuiceBridgeHandler } from "../../src/FeeJuiceBridgeHandler.js"
+import { FeeJuiceBridgeHandler } from "../../../src/fpc/FeeJuiceBridgeHandler.js"
 import {
   getChainDateInt,
   profileInteraction,

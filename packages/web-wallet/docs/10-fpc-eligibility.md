@@ -68,7 +68,7 @@ keeping the FPC-as-tx-entrypoint model (callstack control is the griefing defens
 negotiable). Why separate: `ObsidionFPC`'s deployed App-Attest surface stays untouched (mobile's
 artifact pristine; the spike's `subscribe`/`sponsor` code moves out); the new contract's
 fee-juice balance **is** the campaign budget — capped by funding, pausable/drainable via its own
-admin; it rides the class-migration event alone; one-flow audit surface. The fees service's
+admin; it rides the class-migration event alone; one-flow audit surface. The deploy pipeline's
 `FPCManager` already operates a fleet of FPCs.
 
 ### Whitelist: typed entries, because the sponsored flows demand both kinds

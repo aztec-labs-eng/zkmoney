@@ -14,10 +14,10 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 > runs its OIDC session in `us-east-1` (see the gotcha in Step 6). KMS signing
 > keys, RDS, ECS, SSM all live in `eu-west-2`.
 
-> **Decommissioned services.** `ens-gateway` and `bridge-relayer` have been
-> removed from the staging tier (Terraform, images, DNS, KMS keys, and their
-> databases), and their bring-up steps have been pruned from this runbook — Step
-> 8 (ENS resolver) is now a decommission stub. The live tier is `fees`,
+> **Decommissioned services.** `ens-gateway`, `bridge-relayer`, and `fees` have
+> been removed from the staging tier (Terraform, images, DNS, KMS keys, and
+> their databases), and their bring-up steps have been pruned from this runbook
+> — Step 8 (ENS resolver) is now a decommission stub. The live tier is
 > `email-registry` (+ its JWK cron), `paylink`, `address-registry`, and
 > `account-service` (see "Adding account-service" below).
 
@@ -29,7 +29,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | 1 | OIDC role + SSM secret shells (`/obsidion/staging/*` = `REPLACE`). `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. | `terraform apply -target=module.oidc -target=module.secrets` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, dev-copied shared values, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH) and `DEPLOYER_PRIVATE_KEY` (≥0.05). | `iac/scripts/seed-staging-secrets.sh` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed `fees` + `email-registry` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `email-registry` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
@@ -51,14 +51,14 @@ RDS is bootstrapped.
 
 `main.tf` composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
 so the tfvars value is the **bare SHA**, not `<service>-<sha>`. The
-`terraform.tfvars.example` default of `"latest"` resolves to `:fees-latest` etc.
-— a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
+`terraform.tfvars.example` default of `"latest"` resolves to `:email-registry-latest`
+etc. — a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
 
 ```sh
 cd iac/envs/staging
-# in terraform.tfvars, set both to the Step-4 short SHA (no service prefix):
-#   fees_image_tag           = "<sha>"
-#   email_registry_image_tag = "<sha>"
+# in terraform.tfvars, set to the Step-4 short SHA (no service prefix):
+#   email_registry_image_tag   = "<sha>"
+#   account_service_image_tag  = "<sha>"   # first bring-up also needs track=false — see "Adding account-service"
 terraform apply
 ```
 
@@ -109,9 +109,6 @@ aws ecs wait services-stable --region eu-west-2 \
   --cluster "$CLUSTER" --services obsidion-staging-email-registry
 ```
 
-`fees` doesn't need a DB and will go healthy on its own once the registry is
-published (Step 6). Don't chase its stability before then.
-
 ---
 
 ## Step 6 — Deploy contracts (`deploy-contracts-staging`)
@@ -148,12 +145,12 @@ curl -fsS https://addresses.$ZONE/addresses/latest.json          # {"version":"0
 curl -fsS https://addresses.$ZONE/addresses/0.9.0.json | jq 'keys'
 ```
 
-Once the registry is live, the `fees` service (and any other registry reader)
-goes healthy. Re-roll if it's still crashlooping from Step 5a:
+Once the registry is live, any registry-reading service goes healthy. Re-roll
+one that is still crashlooping from Step 5a:
 
 ```sh
 aws ecs update-service --region eu-west-2 \
-  --cluster obsidion-staging-cluster --service obsidion-staging-fees \
+  --cluster obsidion-staging-cluster --service obsidion-staging-email-registry \
   --force-new-deployment >/dev/null
 ```
 
@@ -197,7 +194,7 @@ on-chain directly (see DESIGN.md).
 
 ```sh
 ZONE=staging.zk.money
-for sub in fees email-registry account-service; do
+for sub in email-registry account-service; do
   printf '%-26s' "$sub.$ZONE: "
   curl -fsS -o /dev/null -w '%{http_code}\n' "https://$sub.$ZONE/health" \
     || echo "(no /health — check the ECS service + CloudWatch)"
@@ -428,7 +425,7 @@ Every ECS service ships stdout/stderr to CloudWatch under `/ecs/obsidion-staging
 aws logs tail /ecs/obsidion-staging-account-service --follow --region eu-west-2
 
 # last 1h of errors across services
-for svc in fees email-registry account-service; do
+for svc in email-registry account-service; do
   aws logs tail "/ecs/obsidion-staging-$svc" --since 1h --region eu-west-2 \
     --format short 2>/dev/null | grep -iE "error|fatal" | sed "s/^/[$svc] /"
 done
@@ -457,7 +454,7 @@ aws cloudfront create-invalidation \
   --paths "/addresses/latest.json"
 ```
 
-Then re-roll readers (`fees`, and any service that caches the registry) with
+Then re-roll any service that caches the registry with
 `--force-new-deployment`.
 
 ### A service deploy went bad
