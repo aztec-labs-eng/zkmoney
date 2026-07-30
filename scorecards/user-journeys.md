@@ -20,7 +20,7 @@ cover every group in its row. See [`glossary.md`](glossary.md) for any unfamilia
 | 6   | Request a payment                | the payer has paid and the requester sees it                       | client, domains (`/request` universal link), wallet contracts                                     |
 | 7   | Withdraw to L1                   | ETH/tokens land in the L1 account                                  | client, oxide portal + relayer + TEE, wallet contracts                                            |
 | 8   | Add a contact by QR / link       | both sides can pay each other                                      | client only — the `{name}.zk.money/connect` payload is decoded on-device; no DNS, no backend       |
-| 9   | Pay a fee with no fee juice      | the tx is included                                                 | client, wallet contracts (ObsidionFPC / ClaimFPC), backend (fees, App-Attest approval)            |
+| 9   | Pay a fee with no fee juice      | the tx is included                                                 | client, wallet contracts (ClaimFPC)                                                               |
 | 10  | Migrate to a new generation      | the balance is spendable on the new stack and deposits route there  | client, wallet contracts, account service (`updateUserL2Address`), backend (address registry)      |
 | 11  | Recover onto a new device        | the same balance and history are visible again                     | client, domains (passkey RP), local-state backup — **no shipped path on web; iCloud POC on iOS**   |
 

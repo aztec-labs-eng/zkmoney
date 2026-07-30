@@ -207,6 +207,11 @@ cannot move funds.
 
 The L1 contract that holds deposited funds and pays out withdrawals.
 
+### Fee juice
+
+Aztec's native fee asset. Every L2 transaction pays its fee in it. It is bridged from L1, so
+funding a fee-payment contract is an operator transaction, not a balance transfer on L2.
+
 ## Wallet keys and client storage
 
 ### MSK (master secret key)

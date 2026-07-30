@@ -10,6 +10,10 @@ One `<component>-scorecard.md` per component group, built from
 [`glossary.md`](glossary.md) defines every term the cards use that goes beyond basic Ethereum and
 Aztec knowledge. A card that uses an unexplained term is defective; add the term to the glossary.
 
+[`launch-gate.md`](launch-gate.md) defines what must hold before the web launch: three outcomes —
+no lost funds, survives 1k users/day, quick detection and smooth recovery — plus the ability to
+ship fixes fast. The gate, not green cards, is the readiness bar.
+
 ## Motivation
 
 Maintain a complete view of the state of the whole system. Use it to see the weakest link and the
@@ -36,22 +40,38 @@ again.
   the App Store release path
 - Wallet contracts ([scorecard](wallet-contracts-scorecard.md)) — zk.money's own L2 Noir set plus
   the L1 contracts we deploy ourselves
-- Backend services ([scorecard](backend-services-scorecard.md)) — fees, email-registry,
-  address-registry, the paylink store, config-service
+- Backend services ([scorecard](backend-services-scorecard.md)) — email-registry (with the
+  [JWK](glossary.md#jwk-and-jwks) cron), address-registry, and config-service, its planned
+  replacement
 
 Each card defines its own scope under **Component Description** and **Interfaces**.
+
+The shared TS packages have no card of their own. `@obsidion/sdk` (with the `core` and `contracts`
+layers under it) is scored on the wallet-contracts card, as the contracts' client-side calling
+surface. `@obsidion/front-core` is scored on each client card, as part of that client's shipped
+bundle.
 
 **Docs / Recovery Kit** has no card yet. Several Tier-0 justifications on other cards depend on the
 recovery kit as the last recovery path. This makes it the most important gap in this set.
 
 ## Filling out a card
 
-- Five pillars: CI/CD, Security, Observability, Scalability, Resilience. No more than 3 checks per
-  pillar.
+- Five pillars: CI/CD, Security, Observability, Scalability, Resilience. Up to 3 checks per pillar.
+- A check that genuinely does not apply to a component gets `N/A — <one clause why>` as its value
+  and counts GREEN. Do not force three checks per pillar. N/A is a judgment with a reason; an
+  unknown is not N/A.
 - Every check gets a value, a status of GREEN, YELLOW or RED, and a one-line justification.
 - Unknown is RED, never blank.
 - Group status is the worst check, not the average.
-- Review again on an agreed schedule and update **Last reviewed**.
+- Green is not the goal; [the launch gate](launch-gate.md) is. A red check outside the gate is
+  worked at Medium/Low priority or consciously accepted with a named owner — never silently
+  dropped.
+- When a red check has work in flight, end the justification with a link to the tracking issue
+  (`tracked: ULT-123`). When the work lands, replace the link with the new value and status. The
+  card records status; the issue records the work. Never both.
+- Re-review a card when its facts change, and update **Last reviewed**. Cards on the launch path
+  get attention; parked cards (mobile) are not re-reviewed until they un-park.
+  `ci-scorecards-freshness.yml` checks daily that no card links a closed Linear issue.
 
 ## Reading the first pass (2026-07-27)
 
@@ -75,14 +95,19 @@ Four themes cut across every card:
    versioning. Because the mechanisms exist, these checks are cheap to turn green and expensive to
    leave red.
 
-3. **Prod does not exist yet.** `iac/envs/prod` is written but not applied. The initial mainnet
-   launch contains account-service only: `fees` and `email-registry` (with its
-   [JWK](glossary.md#jwk-and-jwks) cron) are deferred and commented out of the workflow and the prod
-   root. Several cards therefore score CI/CD against a pipeline that has run zero times.
+3. **Prod does not exist yet.** `iac/envs/prod` is written but not applied. The launch (decision
+   2026-07-28) contains account-service and `email-registry` with its
+   [JWK](glossary.md#jwk-and-jwks) cron; the `fees` service and the paylink store are removed from
+   the product entirely. The `email-registry` prod path is still
+   commented out of the workflow and the prod root, so the decided topology has no pipeline yet.
+   Several cards therefore score CI/CD against a pipeline that has run zero times.
 
-4. **The deferrals cause user-visible gaps.** Without the key-publishing cron, nothing republishes
-   Apple's and Google's login-token signing keys on-chain. The stored set goes stale, and email
-   paylinks stop being claimable (DESIGN.md §2.6). Without `sponsorFPC` on mainnet,
+4. **The launch decisions have user-visible consequences.** Email paylinks are in the launch, so
+   the key-publishing cron must run from day one: without it, nothing republishes Apple's and
+   Google's login-token signing keys on-chain, the stored set goes stale, and email paylinks stop
+   being claimable (DESIGN.md §2.6). Its transactions pay through `PasswordFPC`, deployed and
+   funded with bridged [fee juice](glossary.md#fee-juice) at launch. `sponsorFPC` stays off mainnet
+   — its unconditional sponsorship makes it drainable, and its reserve would be real money — so
    `recoverSigningKey` is disabled, because its recovery transaction pays its fee through that
    contract. Neither is a bug. Both are decisions whose downstream cost is easier to see on a card
    than in a runbook.

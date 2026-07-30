@@ -12,23 +12,26 @@ title: Backend services scorecard
 2. **Owner:** Porco
 3. **Backup owner:** none
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
 The remaining Express services and stores.
 
-- **`fees`** (port 5040) — deploys the fee-payment contracts, bridges the asset that pays Aztec fees
-  into them, and issues the App-Attest approvals that let them sponsor a user.
 - **`email-registry`** (port 5010) and its hourly cron — republishes Apple's and Google's
   login-token signing keys into `OidcKeyRegistry`, so the contract can still verify a login token
-  after a provider rotates its keys.
+  after a provider rotates its keys. The cron's transactions pay through `PasswordFPC`, deployed
+  and funded with bridged [fee juice](glossary.md#fee-juice) at launch.
 - **`address-registry`** (port 8082 locally; [S3 and CloudFront](glossary.md#s3-and-cloudfront) at
   `addresses.zk.money` in the cloud tiers) — the versioned contract-address document that every
   client and service resolves from. This is the Tier-0 component of the group.
-- **The paylink store** — serverless: DynamoDB, two Lambdas, and an API Gateway. Staging only.
-- **`config-service`** (port 8083) — publishes the config registry that will replace the
-  address-registry pattern. It is built, but nothing consumes it yet.
+- **`config-service`** (port 8083 locally) — the planned replacement for `address-registry`: the
+  same pattern — no server in the cloud tiers, a versioned static JSON document — with richer
+  per-version info. Built, but nothing consumes it yet and the cutover work has not started; until
+  it lands, `address-registry` is what ships. Once live, it inherits the Tier-0 role.
+
+**Removed (decision 2026-07-28):** the `fees` service and the serverless paylink store are cut
+from the product. Their code is still in the tree pending deletion; nothing below scores them.
 
 **Out of scope:** account-service, which has [its own card](account-service-scorecard.md), and the
 sandbox-only oxide runners (`oxide-relayer`, `resolver-service`, `mock-oxide-tee`). Those runners
@@ -42,22 +45,18 @@ Anything a user or developer can interact with, directly or indirectly.
 
    - `addresses/latest.json` → `addresses/<version>.json` behind CloudFront, read by every client
      and service at boot
-   - `fees` HTTP endpoints — fee-payment contract deployment, the fee-asset bridge, and App-Attest
-     approval issuance
    - `email-registry` HTTP endpoints, and the hourly key-publishing cron task
-   - The paylink store's API endpoints; `config-service`'s `publish:entry` and `serve`
+   - `config-service`'s `publish:entry` and `serve` — the future registry's tooling; nothing
+     consumes it yet
 
 2. **Indirect:**
    - Contract resolution for the whole system; the address document is the single deploy handoff
-   - App-Attest approvals that let `ObsidionFPC` sponsor a fee, capped on-chain at 20 per day
    - `set_issuer_jwks` transactions, which keep email paylink claims verifiable
-   - The fee asset bridged into the fee-payment contracts, which is what lets them pay
 
 ## Relevant User Journeys
 
 See [user-journeys.md](user-journeys.md).
 
-- Pay a fee with no fee juice
 - Claim an email paylink
 - Receive from an Ethereum address (address resolution)
 - Migrate to a new generation (version-keyed address resolution)
@@ -73,12 +72,14 @@ See [user-journeys.md](user-journeys.md).
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); prod: `fees`
-      and `email-registry` deferred and commented out — not deployed at all
+   1. **Value:** staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); prod: nothing
+      from this group is wired — `email-registry` is commented out of the workflow and the prod root
    2. **Status:** RED
-   3. **Justification:** The initial mainnet launch ships account-service only. On launch day there
-      is no fees service and no key-publishing cron. A contract deploy publishes `address-registry`
-      outside this pipeline, and no prod contracts workflow exists to do that.
+   3. **Justification:** The launch ships `email-registry` and its key-publishing cron (decision
+      2026-07-28), but the prod path for it is still commented out, so the decided topology has no
+      pipeline yet. A contract deploy publishes `address-registry` outside this pipeline, and no
+      prod contracts workflow exists to do that.
+      tracked: [ULT-508](https://linear.app/aztec-labs/issue/ULT-508)
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
@@ -88,9 +89,8 @@ See [user-journeys.md](user-journeys.md).
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** staging: occasional; prod: no data
    2. **Status:** RED
-   3. **Justification:** Per-PR CI coverage is uneven. `email-registry` runs in `ci-postgres.yml`
-      and `fees` in `ci-sandbox.yml`. The `ci-backend.yml` matrix contains `address-registry` only;
-      the rest is commented out.
+   3. **Justification:** Per-PR CI coverage is uneven. `email-registry` runs in `ci-postgres.yml`.
+      The `ci-backend.yml` matrix contains `address-registry` only; the rest is commented out.
 
 ## Security
 
@@ -100,12 +100,14 @@ See [user-journeys.md](user-journeys.md).
    3. **Justification:** `ADMIN_SECRET_KEY` (held by the cron, intentionally separated from the HTTP
       task so a web compromise does not reach it) and `FPC_PASSWORD` are in the shared `/common/`
       parameter bundle, with no rotation. The address registry holds no secrets.
+      tracked: [ULT-514](https://linear.app/aztec-labs/issue/ULT-514)
 2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** the `production` required reviewers for rolls, plus 4 prod-account admins; the
       address-registry bucket is writable by whoever runs a contract deploy
    2. **Status:** RED
    3. **Justification:** Access is broad and unaudited for the Tier-0 piece. Nothing gates a write
       to the document that every client trusts.
+      tracked: [ULT-512](https://linear.app/aztec-labs/issue/ULT-512)
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** never
    2. **Status:** RED
@@ -119,17 +121,20 @@ See [user-journeys.md](user-journeys.md).
    [SLO](glossary.md#slo-service-level-objective)-backed alert?
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** No alert exists for a stopped key-publishing cron, an empty fee-payment
-      contract, or a stale address-registry document.
+   3. **Justification:** No alert exists for a stopped key-publishing cron, an empty `PasswordFPC`
+      (which pays for the cron's transactions), or a stale address-registry document.
+      tracked: [ULT-517](https://linear.app/aztec-labs/issue/ULT-517)
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** no alerts
+   3. **Justification:** no alerts.
+      tracked: [ULT-517](https://linear.app/aztec-labs/issue/ULT-517)
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** There are [CloudWatch](glossary.md#cloudwatch) logs per task, but no
       tracing. Users would find a stale registry document or a dead cron before we do.
+      tracked: [ULT-517](https://linear.app/aztec-labs/issue/ULT-517)
 
 ## Scalability
 
@@ -139,14 +144,14 @@ expected peak.
 1. Safety factor (headroom) measured
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** No load test exists for approval issuance or for the registry read path
-      against the expected peak.
+   3. **Justification:** No load test exists for the registry read path against the expected peak.
+      tracked: [ULT-522](https://linear.app/aztec-labs/issue/ULT-522)
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
-   3. **Justification:** `fees` runs a full PXE and proves App-Attest approvals, so it is the
-      compute-heavy service. The address registry is a static CDN object with no realistic
-      bottleneck.
+   3. **Justification:** The hourly cron proves and submits `set_issuer_jwks` transactions — the
+      only compute-heavy work in the group, and background. The user-facing path is the address
+      registry, a static CDN object with no realistic bottleneck.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** minutes (ECS task count) / self-scaling (CDN)
    2. **Status:** YELLOW
@@ -166,16 +171,16 @@ expected peak.
       cron)
    2. **Status:** RED
    3. **Justification:** If the address registry is lost, clients have no source for contract
-      addresses. If `fees` is lost, sponsored fee payment stops. The key-publishing cron is the most
-      dangerous failure because nothing breaks immediately: the on-chain key set becomes stale, and
-      then email paylink claims stop, with no signal. The initial mainnet launch ships in exactly
-      that state.
+      addresses. The key-publishing cron is the most dangerous failure because nothing breaks
+      immediately: the on-chain key set becomes stale, and then email paylink claims stop, with no
+      signal. Email paylinks are in the launch, so the cron must run — and be alerted on — from day
+      one.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
    3. **Justification:** The registry document can be regenerated from the deploy output, and its
       bucket is versioned. The `email-registry` database is single-AZ with 7-day backups. No restore
-      has been run.
+      has been run. tracked: [ULT-524](https://linear.app/aztec-labs/issue/ULT-524)
    4. **Objectives**
       - **Recovery time objective**: minutes: restore an object version or re-publish; roll a task
       - **Recovery point objective**: all recoverable: the registry can be regenerated, and the
@@ -191,15 +196,16 @@ expected peak.
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. AWS (S3, CloudFront, ECS, [RDS](glossary.md#rds), EventBridge, DynamoDB, Lambda, API Gateway) -
-   external - when it fails: cached registry copies keep working; everything else stops
-2. Aztec node RPC + the rollup - external - `fees` proves and submits transactions; the cron submits
-   `set_issuer_jwks`
+1. AWS (S3, CloudFront, ECS, [RDS](glossary.md#rds), EventBridge) - external - when it fails:
+   cached registry copies keep working; everything else stops
+2. Aztec node RPC + the rollup - external - the cron proves and submits `set_issuer_jwks`
+   transactions
 3. Google + Apple key endpoints - external - when they rotate keys unexpectedly: the cron publishes
    late, and email claims fail inside that window
 4. Wallet contracts (`OidcKeyRegistry`, the fee-payment contracts, and `PasswordFPC` which pays for
-   the cron's transactions) - internal - `passwordFPC` is skipped at the initial mainnet launch, so
-   the cron would have nothing to pay its fees there
+   the cron's transactions) - internal - `PasswordFPC` is deployed and funded with bridged fee juice
+   at launch (decision 2026-07-28); when its reserve empties, the cron stops and email paylink
+   claims decay silently
 5. Deployments - internal - the contract-deploy workflow writes the address registry; no prod
    workflow exists yet
 6. Account service - internal - reads the registry at boot for the `Registry` / factory / paymaster

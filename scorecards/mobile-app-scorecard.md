@@ -12,7 +12,7 @@ title: Mobile app scorecard
 2. **Owner:** Niall
 3. **Backup owner:** Porco
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -20,6 +20,9 @@ The iOS app (`packages/mobile/wallet-mobile`) and the nested workspace it requir
 PXE on the device with native proving, holds the master key in the
 [Secure Enclave](glossary.md#secure-enclave) and keychain, and is the primary product. It is also
 the only shipped client today.
+
+**Parked (2026-07-29):** the launch is web-first. No work is planned from this card, and it is not
+re-reviewed until mobile work resumes.
 
 In scope:
 
@@ -31,9 +34,13 @@ In scope:
 - **The `@obsidion/*-mobile` wrappers**, which re-export the shared packages against the mobile
   dependencies.
 
-**Out of scope:** the shared TS layers the app uses (`core`, `contracts`, `sdk`, `front-core`),
-except where a mobile fork diverges from them, and the App Store legal review items tracked outside
-this repo.
+`@obsidion/front-core` is **in scope as bundled**: the shipped app includes it, so its findings are
+scored here, at the point of shipment.
+
+**Out of scope:** `@obsidion/sdk` and the layers under it (`core`, `contracts`) — scored on the
+[wallet contracts card](wallet-contracts-scorecard.md#component-description) as the contracts'
+client-side calling surface — except where a mobile fork diverges from them, and the App Store
+legal review items tracked outside this repo.
 
 ## Interfaces
 
@@ -204,8 +211,8 @@ Every component or component group this one depends on. Both external and intern
    app only logs a warning and continues
 4. Account service - internal - when it fails: no onboarding, and no `updateUserL2Address` repoint
    after a migration
-5. Backend services (fees, email-registry, address-registry) - internal - when they fail: sponsored
-   fees, email paylink claims, and contract resolution respectively
+5. Backend services (email-registry, address-registry) - internal - when they fail: email paylink
+   claims and contract resolution respectively
 6. Wallet contracts - internal - when a contract's [class id](glossary.md#class-id) or
    [verification key](glossary.md#vk-verification-key) changes, the artifacts baked into the app
    bundle no longer match the deployed contract

@@ -12,7 +12,7 @@ title: Wallet contracts scorecard
 2. **Owner:** Porco
 3. **Backup owner:** Niall
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-28
 
 ## Component Description
 
@@ -34,6 +34,11 @@ zk.money's own contract set, as distinct from oxide's.
 **On L1:** only the contracts we deploy ourselves on mainnet, where oxide ships none —
 `OxideAccountFactory` and `OxidePaymaster`.
 
+**The TS calling surface** (`@obsidion/sdk`, with the `core` and `contracts` layers under it) — the
+service classes both clients drive these contracts through. Scored here rather than on the client
+cards because it is the contracts' client-side interface; the clients score `@obsidion/front-core`
+as part of their shipped bundles.
+
 **Out of scope:** oxide's portal, token, pool, account, registry, and resolver contracts. This repo
 vendors and pins them, but oxide's cards score them.
 
@@ -43,7 +48,8 @@ Anything a user or developer can interact with, directly or indirectly.
 
 1. **Direct:**
 
-   - Account entrypoints (`entrypoint_with_intent`, auth-key management) called by both clients
+   - Account entrypoints (`entrypoint_with_intent`, auth-key management) called by both clients,
+     through the `@obsidion/sdk` service classes
    - [Paylink](glossary.md#paylink) deposit / claim / refund entrypoints, per flavour
    - FPC fee entrypoints (`fee_entrypoint_private`, `fee_entrypoint_sponsor_zk`, `sponsor_call_zk`)
      and the App-Attest approval path
@@ -55,7 +61,7 @@ Anything a user or developer can interact with, directly or indirectly.
      notes
    - The `artifactHash` check the deployer enforces against the address registry, which refuses an
      artifact that does not match the recorded hash
-   - The on-chain cap of 20 approvals per day, which limits the damage if the fees backend is
+   - The on-chain cap of 20 approvals per day, which limits the damage if an approval issuer is
      compromised and forges them
    - The zkJWT verification-key hash bound into each paylink deposit
 
@@ -87,13 +93,14 @@ See [user-journeys.md](user-journeys.md).
    2. **Status:** RED
    3. **Justification:** `deploy-contracts-{dev,staging}.yml` are dispatch-only. No prod contracts
       workflow exists; a mainnet contract deployment is a script run by hand.
+      tracked: [ULT-508](https://linear.app/aztec-labs/issue/ULT-508)
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
    3. **Justification:** Contracts are immutable. A bad deploy needs a new version key in the
       address registry, plus a migration of state onto that new version, not a rollback. The
       `artifactHash` check refuses an artifact whose hash differs from the recorded value. That is
-      prevention, not recovery.
+      prevention, not recovery. tracked: [ULT-525](https://linear.app/aztec-labs/issue/ULT-525)
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** occasional
    2. **Status:** YELLOW
@@ -108,7 +115,7 @@ See [user-journeys.md](user-journeys.md).
    2. **Status:** YELLOW
    3. **Justification:** `ADMIN_SECRET_KEY` and `FPC_PASSWORD` are in the tier's shared `/common/`
       SSM bundle, with no rotation. The admin key both deploys the contracts and pays for the
-      deploys.
+      deploys. tracked: [ULT-514](https://linear.app/aztec-labs/issue/ULT-514)
 2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
    1. **Value:** unknown — whoever holds the admin key
    2. **Status:** RED
@@ -118,11 +125,13 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** no audit recorded
    2. **Status:** RED
    3. **Justification:** No zk.money-scoped external audit exists in the repo for the account,
-      paylink, or FPC circuits — the highest-value soundness surface in the product.
+      paylink, or FPC circuits — the highest-value soundness surface in the product — nor for the
+      `@obsidion/sdk` layer that drives them.
       [Codex PR review](glossary.md#codex-pr-review) is advisory and opt-in. An external reviewer
       has started on the issue backlog. Note: `docs/reviews` is a tracked symlink to
       `../../docs/reviews`, outside the repo and broken on this checkout. Any review record it
       points at is not verifiable here; resolve the link or move the reports into the repo.
+      tracked: [ULT-513](https://linear.app/aztec-labs/issue/ULT-513)
 
 ## Observability
 
@@ -132,11 +141,12 @@ See [user-journeys.md](user-journeys.md).
    2. **Status:** RED
    3. **Justification:** Nothing monitors the fee-payment contracts' balances or sponsorship rate,
       how close the App-Attest daily cap is to saturation, or paylink escrows near their refund
-      window.
+      window. tracked: [ULT-518](https://linear.app/aztec-labs/issue/ULT-518)
 2. Alerts are actionable (minimal or filter-able spam)
    1. **Value:** no
    2. **Status:** RED
-   3. **Justification:** no alerts
+   3. **Justification:** no alerts.
+      tracked: [ULT-518](https://linear.app/aztec-labs/issue/ULT-518)
 3. Time to root cause tooling: alert → offending request/trace/log in one tool?
    1. **Value:** partial
    2. **Status:** YELLOW
@@ -154,15 +164,20 @@ expected peak.
    3. **Justification:** Nobody has measured client-side proving cost for the App-Attest verifier or
       the paylink circuits against the expected peak. Nobody has tested what happens when a
       fee-payment contract's reserve runs out.
+      tracked: [ULT-521](https://linear.app/aztec-labs/issue/ULT-521)
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED
-   3. **Justification:** At mainnet launch, `obsidionFPC` is the only runtime fee payer. Its reserve
-      is the throughput limit for the whole product, and nothing monitors it.
+   3. **Justification:** At mainnet launch (decision 2026-07-28) the runtime fee payers are
+      `ClaimFPC` (paylink claims) and `PasswordFPC` (the [JWK](glossary.md#jwk-and-jwks) cron). Each
+      reserve is the throughput limit for its journey, and nothing monitors either. General
+      sponsored fees are out: the fees service that issued `ObsidionFPC`'s App-Attest approvals is
+      removed. tracked: [ULT-518](https://linear.app/aztec-labs/issue/ULT-518)
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** hours
    2. **Status:** YELLOW
    3. **Justification:** Adding funds to a fee-payment contract is a manual operator transaction.
+      tracked: [ULT-521](https://linear.app/aztec-labs/issue/ULT-521)
 
 ## Resilience
 
@@ -175,16 +190,18 @@ expected peak.
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
    1. **Value:** fee payment stops, so sends and onboarding stop
    2. **Status:** RED
-   3. **Justification:** The mainnet launch intentionally ships without `sponsorFPC`. The
-      user-visible consequence: `recoverSigningKey` is disabled at launch, because its recovery
-      transaction pays through `sponsorFPC`'s private fee entrypoint. The initial mainnet product
-      has no signing-key recovery.
+   3. **Justification:** The mainnet launch intentionally ships without `sponsorFPC` — its
+      sponsorship is unconditional, so anyone can drain it, and on mainnet its reserve is real
+      money. The user-visible consequence: `recoverSigningKey` is disabled at launch, because its
+      recovery transaction pays through `sponsorFPC`'s private fee entrypoint. The initial mainnet
+      product has no signing-key recovery.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
    3. **Justification:** All state is on-chain, so no state can be lost. But no drill exists for the
       redeploy-and-repoint path that a stuck or compromised contract would need. Also, the paylink
       artifacts contain a baked token address that a cutover recompile must change.
+      tracked: [ULT-525](https://linear.app/aztec-labs/issue/ULT-525)
    4. **Objectives**
       - **Recovery time objective**: hours (deploy a new version key, repoint the registry,
         recompile the paylink family if its baked inputs moved)
@@ -192,9 +209,9 @@ expected peak.
 3. SPOF count
    1. **Value:** 3
    2. **Status:** RED
-   3. **Justification:** The admin account key; `obsidionFPC` as the only mainnet fee payer; and the
-      paylink class ids, which are baked into the compiled artifacts and only change with a
-      recompile and redeploy of the family.
+   3. **Justification:** The admin account key; the `ClaimFPC` and `PasswordFPC` reserves, each the
+      sole fee payer for its journey at launch; and the paylink class ids, which are baked into the
+      compiled artifacts and only change with a recompile and redeploy of the family.
 
 ## Dependencies
 
@@ -207,13 +224,11 @@ Every component or component group this one depends on. Both external and intern
    clients resolve the wrong contracts
 4. Backend services (email-registry [JWK](glossary.md#jwk-and-jwks) cron) - internal - when it
    stops: `OidcKeyRegistry` becomes stale, and email paylink claims stop with no signal
-5. Backend services (fees) - internal - when it stops: no App-Attest approvals, so `ObsidionFPC`
-   cannot sponsor
-6. Google / Apple [OIDC](glossary.md#oidc-openid-connect) issuers - external - when they rotate keys
+5. Google / Apple [OIDC](glossary.md#oidc-openid-connect) issuers - external - when they rotate keys
    unexpectedly: email paylink claims fail until the registry catches up
-7. oxide vendored contracts + the `vendor/oxide` pin - internal/external - when the pinned source
+6. oxide vendored contracts + the `vendor/oxide` pin - internal/external - when the pinned source
    drifts from the deployed bytecode: class ids and verification keys stop matching, with no signal
-8. Apple [App Attest](glossary.md#app-attest) root - external - when Apple's root certificate or the
+7. Apple [App Attest](glossary.md#app-attest) root - external - when Apple's root certificate or the
    circuit's verification key needs rotation: the fee-payment contract operator must rotate it
    on-chain
 

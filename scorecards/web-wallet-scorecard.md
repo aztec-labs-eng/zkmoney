@@ -12,14 +12,16 @@ title: Web wallet scorecard
 2. **Owner:** Grego
 3. **Backup owner:** none
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-27
+5. **Last reviewed:** 2026-07-29
 
 ## Component Description
 
 The browser wallet: `packages/web-wallet`, a Vite/React app that runs a full PXE in the browser tab.
 
-**Status: not shipped.** It lives on the stacked `gj/pr7`–`gj/pr11` branches. It is not merged to
-`next`, it has no CI job, and it has no deploy target. Every CI/CD check below scores that state.
+**Status: merged, not yet deployed.** The `gj/pr7`–`gj/pr11` stack landed on `next` (2026-07-28).
+`ci-sandbox.yml` now typechecks and Vitest-tests the package and runs the Playwright e2e job on
+PRs. The `zkmoney-web-wallet` Vercel project exists as the deploy target, but its first
+deployments fail while configuration lands. Every CI/CD check below scores that state.
 
 In scope:
 
@@ -34,8 +36,13 @@ In scope:
 - **Payments** — paylink create and claim, [SIPA](glossary.md#sipa) deposits through oxide's
   [CCIP-Read](glossary.md#ccip-read-eip-3668) gateway, and fees sponsored by ClaimFPC.
 
-**Out of scope:** the shared logic it uses from `@obsidion/front-core` and `@obsidion/sdk`, and the
-DNS of its future origin — see the [domains scorecard](domains-scorecard.md).
+`@obsidion/front-core` is **in scope as bundled**: the served bundle ships it, so its findings are
+scored here, at the point of shipment.
+
+**Out of scope:** `@obsidion/sdk` and the layers under it — scored on the
+[wallet contracts card](wallet-contracts-scorecard.md#component-description) as the contracts'
+client-side calling surface — and the DNS of its future origin — see the
+[domains scorecard](domains-scorecard.md).
 
 ## Interfaces
 
@@ -77,21 +84,22 @@ See [user-journeys.md](user-journeys.md).
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** not applicable — unmerged and undeployed
+   1. **Value:** merged and CI-gated; no working deploy yet
    2. **Status:** RED
-   3. **Justification:** `.github/workflows` has no `web-wallet` job, and no deploy target exists.
-      The branch stack's CI is red, possibly on a stale environment token. That failure blocks the
-      merge.
+   3. **Justification:** `ci-sandbox.yml` gates PRs (typecheck, Vitest, Playwright e2e). The Vercel
+      deploy target exists but every deployment fails while its configuration lands, so nothing
+      serves users yet.
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** Nothing is deployed, so there is nothing to roll back. No hosting target is
-      chosen, so the rollback mechanism is undecided.
+   3. **Justification:** Nothing is deployed, so there is nothing to roll back. Hosting is Vercel
+      (decision 2026-07-28), so the mechanism is known — redeploying a prior immutable deployment —
+      but it has never been exercised.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** no data
    2. **Status:** RED
    3. **Justification:** Zero deploys. Playwright covers three flows end to end, more than mobile
-      has. It has never gated a release.
+      has, and now gates PRs in `ci-sandbox.yml`; it has never gated a deploy.
 
 ## Security
 
@@ -106,11 +114,12 @@ See [user-journeys.md](user-journeys.md).
       under `getDerivedKey("pending-store")`. The "always encrypted at rest, weak key management"
       description applies only to the record store.
 2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?
-   1. **Value:** unknown — no hosting target chosen
+   1. **Value:** the `zkmoney-web-wallet` Vercel project's members — uninventoried
    2. **Status:** RED
-   3. **Justification:** The future holder of the Vercel or
-      [CloudFront](glossary.md#s3-and-cloudfront) project can serve arbitrary JavaScript to every
-      user. That holder is not decided yet.
+   3. **Justification:** Whoever can deploy that Vercel project can serve arbitrary JavaScript to
+      every user. Membership and its [SSO](glossary.md#sso-and-mfa)+MFA posture are not recorded —
+      the same gap the [domains card](domains-scorecard.md#security) flags for the other two Vercel
+      projects.
 3. Date of last open HIGH/CRITICAL finding (audits / reviews)
    1. **Value:** open, undocumented
    2. **Status:** RED
@@ -134,10 +143,10 @@ See [user-journeys.md](user-journeys.md).
    1. **Value:** no
    2. **Status:** RED
    3. **Justification:** No error reporting exists in the code: no Sentry integration is anywhere on
-      the branch stack. The 2026-07-27 notes call Sentry "in place but extremely bare-bones";
-      resolve that discrepancy. Either way, Sentry is judged a poor fit: invasive for a privacy
-      product, dropped by ad blockers, and explicit consent is the requirement. No replacement is
-      chosen, so a browser-side failure is only ever a user report.
+      the branch stack. Decision 2026-07-28: adopt Sentry in a minimal, privacy-preserving
+      configuration — PII-minimal, no default PII, allowlisted event fields, amounts and addresses
+      redacted. Until it lands, a browser-side failure is only ever a user report.
+      tracked: [ULT-504](https://linear.app/aztec-labs/issue/ULT-504)
 
 ## Scalability
 
@@ -177,7 +186,8 @@ expected peak.
       creator who loses local state cannot reconstruct or refund an unclaimed paylink. The shared
       link stays claimable, because its payload is inline. The agreed fix derives the secret from
       the master secret key by index, with the index scoped per product or issued by a server-side
-      counter, so web and mobile never derive the same index. The notes also describe sequential,
+      counter, so web and mobile never derive the same index (tracked:
+      [ULT-489](https://linear.app/aztec-labs/issue/ULT-489)). The notes also describe sequential,
       browser-local FPC transaction nonces that would desync across browsers. That code is not found
       on the branch; verify with the owner.
 2. Last tested RTO / RPO
@@ -211,8 +221,9 @@ Every component or component group this one depends on. Both external and intern
    cannot produce. The web path needs its own proof of ownership before it can onboard anyone
 5. oxide resolver + CCIP gateway + relayer + [TEE](glossary.md#tee-trusted-execution-environment) -
    external - when they fail: deposits do not resolve, arrive, or become spendable
-6. Backend services (fees / ClaimFPC eligibility, email-registry) - internal - when they fail:
-   sponsored fees and email paylink claims stop
+6. Backend services (email-registry) - internal - when it fails: email paylink claims stop. Claim
+   fees pay through the `ClaimFPC` contract directly; the fees service is removed (decision
+   2026-07-28)
 7. Wallet contracts - internal - shared with mobile; a class-id or artifact drift breaks this client
    in the same way
 8. Playwright + CI - internal - when flaky: false failures weaken the only automated gate this
