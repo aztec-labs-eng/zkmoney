@@ -26,6 +26,7 @@ import {
 import { hexToBytes } from "viem"
 import type {
   IStorageAdapter,
+  IXmtpSender,
   InboxConversation,
   InboxMessage,
   XmtpClientManagerLike,
@@ -34,9 +35,11 @@ import {
   buildConnectBack,
   deriveXmtpSigner,
   signEip191,
+  type AztecPaymentRequestContent,
+  type AztecSendTransferContent,
   type XmtpSignerMaterial,
 } from "@obsidion/sdk"
-import { webConnectBackCodec, webXmtpCodecs } from "./codecs"
+import { webConnectBackCodec, webRequestCodec, webTransferCodec, webXmtpCodecs } from "./codecs"
 
 /** Same key mobile persists under AsyncStorage; the web adapter prefixes it `obsidion.`. */
 export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
@@ -80,7 +83,7 @@ export function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
   return { signer, material, identifier }
 }
 
-export class WebXmtpClient implements XmtpClientManagerLike {
+export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   private constructor(
     private readonly client: NativeClient,
     /** This identity's XMTP (Ethereum-format) address. */
@@ -211,6 +214,32 @@ export class WebXmtpClient implements XmtpClientManagerLike {
       shouldPush: webConnectBackCodec.shouldPush(payload),
     })
     return { ok: true }
+  }
+
+  // ── IXmtpSender (transfer + request broadcasts) ───────────────────────────
+
+  async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
+    const map = await this.client.canMessage(
+      addresses.map((identifier) => ({ identifier, identifierKind: IdentifierKind.Ethereum })),
+    )
+    return Object.fromEntries(map)
+  }
+
+  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
+    return this.sendEncoded(peerAddress, webTransferCodec.encode(content), webTransferCodec.shouldPush(content))
+  }
+
+  async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
+    return this.sendEncoded(peerAddress, webRequestCodec.encode(content), webRequestCodec.shouldPush(content))
+  }
+
+  private async sendEncoded(peerAddress: string, encoded: unknown, shouldPush: boolean): Promise<string> {
+    const dm = await this.client.conversations.createDmWithIdentifier({
+      identifier: peerAddress,
+      identifierKind: IdentifierKind.Ethereum,
+    })
+    // Same pre-encoded-content path as sendConnectBack: the shared codec produces the wire bytes.
+    return dm.send(encoded as Parameters<typeof dm.send>[0], { shouldPush })
   }
 
   /** Best-effort first-installation history sync (KTD-10). */

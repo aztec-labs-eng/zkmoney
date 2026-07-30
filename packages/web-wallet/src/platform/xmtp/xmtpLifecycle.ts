@@ -55,6 +55,21 @@ export function subscribeXmtpInboxState(listener: () => void): () => void {
   return () => inboxListeners.delete(listener)
 }
 
+// ── Leader client handle ─────────────────────────────────────────────────────
+//
+// Send paths (transfer/request broadcasts) reach the leader tab's live client through this;
+// null while this tab isn't leader.
+
+let liveClient: import("./WebXmtpClient").WebXmtpClient | null = null
+
+export function setLiveXmtpClient(client: typeof liveClient): void {
+  liveClient = client
+}
+
+export function getLiveXmtpClient(): typeof liveClient {
+  return liveClient
+}
+
 // ── Capability probe ─────────────────────────────────────────────────────────
 
 /** Can this browser run the client at all (Worker + WASM + OPFS + Web Locks)? Fails closed. */

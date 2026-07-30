@@ -24,7 +24,7 @@ import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { getXmtpInboxState, subscribeXmtpInboxState } from "../../platform/xmtp/xmtpLifecycle"
-import { buildContactChat, bubbleViewOf, l2TxUrlFor } from "./contactChat"
+import { buildContactChat, bubbleViewOf, l2TxUrlFor, selectedContactOf } from "./contactChat"
 import { addressKindLabel, findContactEntry, removeIdentityOf } from "./contactsView"
 
 function ChatBubble({ message }: { message: ChatMessage }) {
@@ -88,9 +88,9 @@ function ChatBubble({ message }: { message: ChatMessage }) {
   )
 }
 
-/** Contact detail: identity header, delete, and the payments chat — the chronological R15 record
- *  kinds (transfers, requests, paylinks, SIPA deposits) between the user and this contact.
- *  Send/Request actions arrive with the payment-rails units (U11/U12). */
+/** Contact detail: identity header, delete, Send/Request actions, and the payments chat — the
+ *  chronological R15 record kinds (transfers, requests, paylinks, SIPA deposits) between the user
+ *  and this contact. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
   const { idOrTag } = useParams()
@@ -163,6 +163,10 @@ export function ContactDetailScreen() {
   }
 
   const handle = entry.tag ?? entry.name
+  // Payment rails need a completed handshake (payable L2 address) and a registered tag to
+  // resolve against; pending-handshake and L1 contacts get the chat only.
+  const selected = selectedContactOf(entry)
+  const payable = selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
       <ScreenNavBar
@@ -242,6 +246,22 @@ export function ContactDetailScreen() {
               <ChatBubble message={m} />
             </Fragment>
           ))}
+        </div>
+      )}
+
+      {payable && !confirmingDelete && (
+        <div style={{ marginTop: "auto", padding: "16px 0", display: "flex", gap: 12 }}>
+          <PrimaryGradientButton
+            title="Request"
+            buttonStyle="dark"
+            style={{ flex: 1 }}
+            onClick={() => navigate(`/contacts/${idOrTag}/request`)}
+          />
+          <PrimaryGradientButton
+            title="Send"
+            style={{ flex: 1 }}
+            onClick={() => navigate(`/contacts/${idOrTag}/send`)}
+          />
         </div>
       )}
 

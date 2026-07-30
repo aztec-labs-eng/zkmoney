@@ -110,8 +110,12 @@ export default defineConfig({
   ],
   // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
   // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
+  // content-type-primitives is deliberately unbundled: two versions coexist (sdk pins 2.x,
+  // browser-sdk 3.x — 3.x dropped the ContentTypeId class for plain objects + helpers), and a
+  // single pre-bundled entry would collapse browser-sdk's 3.x import onto the 2.x copy
+  // ("does not provide an export named 'contentTypeToString'").
   optimizeDeps: {
-    exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk"],
+    exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
     include: ["@xmtp/proto"],
   },
   server: {

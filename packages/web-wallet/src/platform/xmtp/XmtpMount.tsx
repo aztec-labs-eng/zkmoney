@@ -39,6 +39,7 @@ import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
   messagingCapability,
+  setLiveXmtpClient,
   setXmtpInboxState,
   setXmtpUiState,
   type XmtpClientHandle,
@@ -59,7 +60,26 @@ async function createLeaderClient(
     env: config.xmtpEnv,
     storage,
   })
+  // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
+  // below, which can run for a long time on a fresh installation.
+  setLiveXmtpClient(client)
 
+  try {
+    return await mountReceivePipeline(client, storage, services, config)
+  } catch (err) {
+    setLiveXmtpClient(null)
+    client.close()
+    throw err
+  }
+}
+
+/** The stage-3 receive pipeline over an already-constructed leader client. */
+async function mountReceivePipeline(
+  client: WebXmtpClient,
+  storage: WebStorageAdapter,
+  services: () => TransferVerifierServices,
+  config: ReturnType<typeof getConfig>,
+): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations.
   if (client.isFirstInstallation) {
     try {
@@ -137,6 +157,7 @@ async function createLeaderClient(
 
   return {
     close: () => {
+      setLiveXmtpClient(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
       client.close()
