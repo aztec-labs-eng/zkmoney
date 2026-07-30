@@ -142,6 +142,11 @@ export type {
 export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 
+// Shared string/url helpers (pure).
+export { truncateMiddle } from "../../../../front-core/src/utils/shortenAddr"
+export { l2ExplorerTxEffectsBase } from "../../../../front-core/src/utils/explorer"
+
+
 // Shared contact-chat assembly (pure presenter, no runtime deps).
 export {
   buildChatMessages,

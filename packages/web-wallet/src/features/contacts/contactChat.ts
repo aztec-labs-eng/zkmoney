@@ -8,6 +8,7 @@ import {
   buildChatMessages,
   contactRowFromEntry,
   isPaymentContactEntry,
+  l2ExplorerTxEffectsBase,
   type ChatMessage,
   type ChatMessageRole,
   type Contact,
@@ -36,14 +37,9 @@ export function selectedContactOf(entry: Contact): SelectedContact {
   return { id: tag, name: entry.name, tag, addressKind: "aztec-l2" }
 }
 
-/** L2 explorer tx-effects link builder; same network mapping as mobile's explorer helper. */
+/** L2 explorer tx-effects link builder over the shared network mapping. */
 export function l2TxUrlFor(network: Network, nodeUrl: string): (txHash: string) => string {
-  const base =
-    network === Network.MAINNET
-      ? "https://aztecscan.xyz/tx-effects/"
-      : network === Network.SANDBOX
-      ? `${nodeUrl}/tx-effects/`
-      : "https://testnet.aztecscan.xyz/tx-effects/"
+  const base = l2ExplorerTxEffectsBase(network, nodeUrl)
   return (txHash) => `${base}${txHash}`
 }
 
