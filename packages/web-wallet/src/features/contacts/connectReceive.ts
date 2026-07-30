@@ -8,16 +8,15 @@
  */
 import {
   ERR_INVALID,
-  ERR_TAG_MISMATCH,
   HANDSHAKE_LINK_HOST,
   buildHandshakeLink,
-  buildScannedContact,
-  isSupportedConnectVersion,
-  matchesRegistry,
+  commitQRHandshake,
   navigateIdFor,
   parseConnectLink,
+  previewQRHandshake,
   type Contact,
   type HandshakeInlinePacket,
+  type QRHandshakePreview,
 } from "@obsidion/front-core"
 
 export const CONNECT_STASH_KEY = "obsidion.pending-connect"
@@ -98,12 +97,7 @@ export function stashInboundConnect(): void {
 
 /* ------------------------------ preview phase ------------------------------ */
 
-export interface ConnectPreview {
-  contact: Contact
-  packet: HandshakeInlinePacket
-  verified: boolean
-  pending: boolean
-}
+export type ConnectPreview = QRHandshakePreview
 
 export type ConnectPreviewResult =
   | { kind: "confirm"; preview: ConnectPreview }
@@ -120,68 +114,30 @@ export interface ConnectPreviewDeps {
 }
 
 /**
- * Decode + verify only — the read-side half of front-core's `runQRHandshakeScan`, split out because
- * the web flow inserts a user confirmation between verify and write. Same checks, same error copy.
+ * Decode + verify only — front-core's `previewQRHandshake` with the web self-scan predicate (own
+ * tag / L2 address; the web has no XMTP handle at preview time) and `not-a-connect` collapsed to
+ * an invalid-link error (the web has no bare-tag scan path to fall back to).
  */
 export async function previewConnect(
   payload: string,
   deps: ConnectPreviewDeps,
 ): Promise<ConnectPreviewResult> {
-  const log = deps.log ?? (() => {})
-
-  const connect = parseConnectLink(payload)
-  if (!connect) return { kind: "error", message: ERR_INVALID }
-
-  let resolved: HandshakeInlinePacket
-  try {
-    resolved = deps.decodeInline(connect.packet)
-  } catch (err) {
-    log("[connectReceive] inline decode failed", err)
-    return { kind: "error", message: ERR_INVALID }
-  }
-
-  if (resolved.kind !== "handshake" || !isSupportedConnectVersion(resolved.version)) {
-    return { kind: "error", message: ERR_INVALID }
-  }
-
-  const ownL2 = deps.ownL2Address?.toLowerCase()
-  const ownTag = deps.ownTag?.toLowerCase()
-  if (
-    (ownL2 && resolved.l2Address?.toLowerCase() === ownL2) ||
-    (ownTag && connect.name?.toLowerCase() === ownTag)
-  ) {
-    return { kind: "self-scan" }
-  }
-
-  // Registry cross-check: a discoverable tag whose claimed addresses contradict the registry is a
-  // spoof → reject. Unregistered tag or a transient registry failure → proceed unverified.
-  let verified = false
-  let resolvedL2Address = resolved.l2Address
-  if (connect.name && deps.verifyTag) {
-    let record: { l2Address?: string; xmtpAddress?: string } | null = null
-    try {
-      record = await deps.verifyTag(connect.name)
-    } catch (err) {
-      log("[connectReceive] tag verify unavailable — proceeding unverified", err)
-    }
-    if (record) {
-      const match = matchesRegistry(resolved, record)
-      if (match === "mismatch") return { kind: "error", message: ERR_TAG_MISMATCH }
-      verified = match === "match"
-      resolvedL2Address ??= record.l2Address
-    }
-  }
-
-  const contact = buildScannedContact(resolved, connect.name, verified, resolvedL2Address)
-  return {
-    kind: "confirm",
-    preview: {
-      contact,
-      packet: resolved,
-      verified,
-      pending: contact.addressKind === "pending-handshake",
+  const result = await previewQRHandshake(payload, {
+    decodeInline: deps.decodeInline,
+    verifyTag: deps.verifyTag,
+    log: deps.log,
+    isSelfScan: (packet, linkName) => {
+      const ownL2 = deps.ownL2Address?.toLowerCase()
+      const ownTag = deps.ownTag?.toLowerCase()
+      return Boolean(
+        (ownL2 && packet.l2Address?.toLowerCase() === ownL2) ||
+          (ownTag && linkName?.toLowerCase() === ownTag),
+      )
     },
-  }
+  })
+  if (result.kind === "not-a-connect") return { kind: "error", message: ERR_INVALID }
+  if (result.kind === "preview") return { kind: "confirm", preview: result.preview }
+  return result
 }
 
 /* ------------------------------ confirm phase ------------------------------ */
@@ -207,31 +163,19 @@ export async function confirmConnect(
   preview: ConnectPreview,
   deps: ConnectConfirmDeps,
 ): Promise<ConnectConfirmResult> {
-  const log = deps.log ?? (() => {})
-
-  let contact: Contact
-  try {
-    contact = await deps.addOrMergeContact(preview.contact)
-  } catch (err) {
-    log("[connectReceive] addOrMergeContact failed", err)
-    return { kind: "error", message: ERR_INVALID }
-  }
-
-  const uuid = preview.packet.uuid
-  try {
-    await deps.queueConnectBack({
-      uuid,
-      peerXmtp: preview.packet.xmtpHandle,
-      content: { version: deps.connectBackVersion, uuid },
-    })
-  } catch (err) {
-    log("[connectReceive] connect-back queue failed (dropped)", err)
-  }
-
+  // No `sendConnectBack` → front-core's commit enqueues every connect-back for the U9 flusher.
+  const result = await commitQRHandshake(preview, {
+    addOrMergeContact: deps.addOrMergeContact,
+    connectBackVersion: deps.connectBackVersion,
+    enqueueFailedConnectBack: (entry) =>
+      deps.queueConnectBack({ uuid: entry.content.uuid, ...entry }),
+    log: deps.log,
+  })
+  if (result.kind === "error") return result
   return {
     kind: "added",
-    contact,
-    navigateId: navigateIdFor(contact),
-    pending: contact.addressKind === "pending-handshake",
+    contact: result.contact,
+    navigateId: navigateIdFor(result.contact),
+    pending: result.kind === "handshake-pending",
   }
 }
