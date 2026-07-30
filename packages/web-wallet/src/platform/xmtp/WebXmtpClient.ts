@@ -246,6 +246,12 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     })
   }
 
+  /** Revoke this installation on the network (wallet reset). */
+  async revokeInstallation(): Promise<void> {
+    const bytes = this.client.installationIdBytes
+    if (bytes) await this.client.revokeInstallations([bytes])
+  }
+
   /** Best-effort first-installation history sync (KTD-10). */
   async requestHistorySync(): Promise<void> {
     await this.client.sendSyncRequest()
@@ -318,12 +324,7 @@ export async function wipeXmtpLocalState(
 ): Promise<void> {
   if (liveClient) {
     try {
-      const bytes = (liveClient as unknown as { client: NativeClient }).client.installationIdBytes
-      if (bytes) {
-        await (liveClient as unknown as { client: NativeClient }).client.revokeInstallations([
-          bytes,
-        ])
-      }
+      await liveClient.revokeInstallation()
     } catch {
       // Best-effort — a failed revoke never blocks the local wipe.
     }
