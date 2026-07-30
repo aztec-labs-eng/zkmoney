@@ -24,15 +24,20 @@ import {
   type Signer,
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
-import type {
-  IStorageAdapter,
-  IXmtpSender,
-  InboxConversation,
-  InboxMessage,
-  XmtpClientManagerLike,
+import {
+  normalizeCanMessage,
+  sendConnectBackCore,
+  startXmtpClient,
+  XMTP_INBOX_ID_STORAGE_KEY,
+  XMTP_RECEIVE_CONSENT_STATES,
+  type IStorageAdapter,
+  type IXmtpSender,
+  type InboxConversation,
+  type InboxMessage,
+  type SendConnectBackResult,
+  type XmtpClientManagerLike,
 } from "@obsidion/front-core"
 import {
-  buildConnectBack,
   deriveXmtpSigner,
   signEip191,
   type AztecPaymentRequestContent,
@@ -47,12 +52,19 @@ import {
 } from "./codecs"
 
 /** Same key mobile persists under AsyncStorage; the web adapter prefixes it `obsidion.`. */
-export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
+export { XMTP_INBOX_ID_STORAGE_KEY }
 
 export type WebXmtpEnv = "local" | "dev" | "production"
 
-// Driver's receive set: allowed + unknown, denied excluded (mirrors mobile's manager).
-const RECEIVE_CONSENT_STATES = [ConsentState.Allowed, ConsentState.Unknown]
+// front-core's shared allowed+unknown receive set, mapped to browser-sdk's numeric enum.
+const CONSENT_STATE_BY_NAME = {
+  allowed: ConsentState.Allowed,
+  unknown: ConsentState.Unknown,
+  denied: ConsentState.Denied,
+} as const
+const RECEIVE_CONSENT_STATES = XMTP_RECEIVE_CONSENT_STATES.map(
+  (name) => CONSENT_STATE_BY_NAME[name],
+)
 
 type NativeConversation = Conversation<unknown>
 type NativeClient = Client<unknown>
@@ -107,12 +119,11 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       dbEncryptionKey: options.dbEncryptionKey,
       codecs: webXmtpCodecs,
     } as unknown as ClientOptions
-    const cachedInboxId = await options.storage.getItem(XMTP_INBOX_ID_STORAGE_KEY)
-    const client = cachedInboxId
-      ? await Client.build(identifier, clientOptions)
-      : await Client.create(signer, clientOptions)
-    if (client.inboxId) await options.storage.setItem(XMTP_INBOX_ID_STORAGE_KEY, client.inboxId)
-    return new WebXmtpClient(client as NativeClient, material.address, !cachedInboxId)
+    const { client, isFirstInstallation } = await startXmtpClient(options.storage, {
+      cold: () => Client.create(signer, clientOptions),
+      warm: () => Client.build(identifier, clientOptions),
+    })
+    return new WebXmtpClient(client as NativeClient, material.address, isFirstInstallation)
   }
 
   close(): void {
@@ -202,7 +213,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       identifier: address,
       identifierKind: IdentifierKind.Ethereum,
     }))
-    return Object.fromEntries(await this.client.canMessage(identifiers))
+    return normalizeCanMessage(await this.client.canMessage(identifiers))
   }
 
   async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
@@ -216,17 +227,15 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   async sendConnectBack(
     peerXmtp: string,
     content: { version: number; uuid: string },
-  ): Promise<{ ok: boolean; reason?: "recipient-not-reachable" }> {
-    const reachability = await this.canMessage([peerXmtp])
-    if (!(reachability[peerXmtp.toLowerCase()] === true || reachability[peerXmtp] === true)) {
-      return { ok: false, reason: "recipient-not-reachable" }
-    }
-    await this.sendEncoded(
+  ): Promise<SendConnectBackResult> {
+    return sendConnectBackCore(
+      {
+        canMessage: (addresses) => this.canMessage(addresses),
+        send: (peer, payload) => this.sendEncoded(peer, webConnectBackCodec, payload),
+      },
       peerXmtp,
-      webConnectBackCodec,
-      buildConnectBack({ version: content.version, uuid: content.uuid }),
+      content,
     )
-    return { ok: true }
   }
 
   /** Open (or find) the DM and send codec-encoded content; resolves to the XMTP message id.

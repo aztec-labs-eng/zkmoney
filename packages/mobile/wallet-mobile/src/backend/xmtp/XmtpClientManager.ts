@@ -43,11 +43,18 @@ import {
   AztecSendTransferContentTypeId,
   type AztecSendTransferContent,
   ConnectBackContentTypeId,
-  buildConnectBack,
   AztecPaymentRequestContentTypeId,
   type AztecPaymentRequestContent,
 } from "@obsidion/sdk"
-import { deriveKeyFromSecret, type KnownDerivedKeyDomain } from "@obsidion/front-core"
+import {
+  deriveKeyFromSecret,
+  normalizeCanMessage,
+  sendConnectBackCore,
+  startXmtpClient,
+  XMTP_RECEIVE_CONSENT_STATES as RECEIVE_CONSENT_STATE_NAMES,
+  type KnownDerivedKeyDomain,
+  type SendConnectBackResult,
+} from "@obsidion/front-core"
 
 import { xmtpCodecs } from "./codecs"
 import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
@@ -57,22 +64,14 @@ import { logger } from "@/utils/logger"
 // Storage
 // ────────────────────────────────────────────────────────────────────────────
 
-// Bumped v1 → v2 alongside the switch to a deterministic, master-secret-derived
-// dbEncryptionKey: a device that cached a v1 inboxId also has a local DB
-// encrypted under the OLD random key, which the new derived key can't open. The
-// v2 key makes such a device ignore the stale inboxId and cold-start cleanly
-// (Client.create rebuilds the DB) instead of failing warm-start (Client.build).
-const STORAGE_KEY_INBOX_ID = "xmtp.v2.inboxId"
-
 // Derived-key domain for the XMTP local-store encryption key. Typed against
 // KnownDerivedKeyDomain so renaming/removing the domain is a compile error.
 const XMTP_STORE_KEY_DOMAIN: KnownDerivedKeyDomain = "xmtp-store"
 
-// Consent states the receive path streams/syncs over — the inbox poll's
-// allowed + unknown set (denied conversations excluded). streamAllMessages also
-// defaults to [allowed, unknown]; we pass it explicitly so the choice lives in
-// one place.
-const XMTP_RECEIVE_CONSENT_STATES: ConsentState[] = ["allowed", "unknown"]
+// front-core's shared allowed+unknown set, typed to the RN SDK's ConsentState.
+// streamAllMessages also defaults to [allowed, unknown]; we pass it explicitly
+// so the choice lives in one place.
+const XMTP_RECEIVE_CONSENT_STATES: ConsentState[] = [...RECEIVE_CONSENT_STATE_NAMES]
 
 type XmtpEnv = "dev" | "production" | "local"
 
@@ -97,14 +96,7 @@ export interface ManagerState {
 
 type Listener = (state: ManagerState) => void
 
-/**
- * Result of `sendConnectBack`. Discriminated so the caller can tell a
- * delivered connect-back (`ok: true`) apart from a peer that has no XMTP
- * inbox (`ok: false`, `recipient-not-reachable`) without a try/catch.
- */
-export type SendConnectBackResult =
-  | { ok: true; messageId: string }
-  | { ok: false; reason: "recipient-not-reachable" }
+export type { SendConnectBackResult }
 
 // ────────────────────────────────────────────────────────────────────────────
 // Manager
@@ -246,7 +238,7 @@ export class XmtpClientManager {
   async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
     const client = this.requireClient()
     const identities = addresses.map((a) => new PublicIdentity(a, "ETHEREUM"))
-    return client.canMessage(identities)
+    return normalizeCanMessage(await client.canMessage(identities))
   }
 
   /**
@@ -294,34 +286,29 @@ export class XmtpClientManager {
 
   /**
    * Send a handshake connect-back to `peerXmtp` as a DM, carrying the redeemed
-   * UUID back to the sharer.
-   *
-   * Unlike `sendTransfer`, this checks `canMessage` first and returns a
-   * discriminated result rather than throwing when the peer is unreachable —
-   * the scanner-side flow (Unit 8) treats an unreachable sharer as a benign,
-   * fire-and-forget miss, not an error to surface. A successful send returns
-   * `{ ok: true, messageId }`; an unreachable peer returns
-   * `{ ok: false, reason: "recipient-not-reachable" }`. Errors from a ready
-   * client mid-send (network etc.) still throw.
+   * UUID back to the sharer. Reachability gating + result semantics live in
+   * front-core's `sendConnectBackCore`; this supplies the RN SDK send.
    */
   async sendConnectBack(
     peerXmtp: string,
     content: { version: number; uuid: string },
   ): Promise<SendConnectBackResult> {
-    const reachability = await this.canMessage([peerXmtp])
-    if (!isReachable(reachability, peerXmtp)) {
-      return { ok: false, reason: "recipient-not-reachable" }
-    }
-
-    const payload = buildConnectBack({ version: content.version, uuid: content.uuid })
-    const dm = await this.findOrCreateDm(peerXmtp)
-    logger.log("[XmtpClientManager] sendConnectBack", {
+    return sendConnectBackCore(
+      {
+        canMessage: (addresses) => this.canMessage(addresses),
+        send: async (peer, payload) => {
+          const dm = await this.findOrCreateDm(peer)
+          logger.log("[XmtpClientManager] sendConnectBack", {
+            peerXmtp: peer,
+            dmId: (dm as any).id,
+            clientInboxId: this.state.inboxId,
+          })
+          return dm.send(payload, { contentType: ConnectBackContentTypeId })
+        },
+      },
       peerXmtp,
-      dmId: (dm as any).id,
-      clientInboxId: this.state.inboxId,
-    })
-    const messageId = await dm.send(payload, { contentType: ConnectBackContentTypeId })
-    return { ok: true, messageId }
+      content,
+    )
   }
 
   // ── Inbox / consent ─────────────────────────────────────────────────────
@@ -448,15 +435,11 @@ export class XmtpClientManager {
       this.signerBundle = signerBundle
 
       const dbEncryptionKey = await deriveKeyFromSecret(secret, XMTP_STORE_KEY_DOMAIN)
-      const cachedInboxId = await AsyncStorage.getItem(STORAGE_KEY_INBOX_ID)
-
-      const client = cachedInboxId
-        ? await this.warmStart(signerBundle, dbEncryptionKey, cachedInboxId as InboxId)
-        : await this.coldStart(signerBundle, dbEncryptionKey)
-
-      // Persist for next launch regardless of path (cold writes a fresh id;
-      // warm writes the same id — cheap and idempotent).
-      await AsyncStorage.setItem(STORAGE_KEY_INBOX_ID, client.inboxId)
+      const { client } = await startXmtpClient(AsyncStorage, {
+        cold: () => this.coldStart(signerBundle, dbEncryptionKey),
+        warm: (cachedInboxId) =>
+          this.warmStart(signerBundle, dbEncryptionKey, cachedInboxId as InboxId),
+      })
 
       this.client = client
       this.setState({
@@ -514,16 +497,6 @@ export class XmtpClientManager {
     this.state = { ...this.state, ...next }
     for (const l of this.listeners) l(this.state)
   }
-}
-
-/**
- * Look up reachability for an address in a `canMessage` result map. The XMTP
- * RN SDK keys the map by lowercased address; we also check the exact key the
- * caller passed so a non-lowercased handle still resolves. Mirrors
- * `TransferBroadcaster.isReachable` in front-core.
- */
-function isReachable(map: Record<string, boolean>, address: string): boolean {
-  return map[address.toLowerCase()] === true || map[address] === true
 }
 
 // ────────────────────────────────────────────────────────────────────────────

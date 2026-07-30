@@ -75,6 +75,20 @@ export type {
 
 export { TransferReceiver } from "../../../../front-core/src/xmtp/TransferReceiver"
 
+// SDK-neutral XMTP client core (start decision, consent set, connect-back send).
+export {
+  isXmtpReachable,
+  normalizeCanMessage,
+  sendConnectBackCore,
+  startXmtpClient,
+  XMTP_INBOX_ID_STORAGE_KEY,
+  XMTP_RECEIVE_CONSENT_STATES,
+} from "../../../../front-core/src/xmtp/clientCore"
+export type { SendConnectBackResult } from "../../../../front-core/src/xmtp/clientCore"
+
+export { deriveKeyFromSecret } from "../../../../front-core/src/core/storages/deriveKeyFromSecret"
+export type { KnownDerivedKeyDomain } from "../../../../front-core/src/core/storages/derived-key-domains"
+
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
 // Pure escrow-amount parse (comma-normalize → parseUnits); no runtime deps.

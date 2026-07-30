@@ -19,6 +19,7 @@ import {
   buildPaymentRequestFulfilled,
 } from "@obsidion/sdk"
 
+import { isXmtpReachable } from "./clientCore.js"
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
 /** Inputs to `announce` — mirrors the shape needed to build a `request`. */
@@ -117,7 +118,7 @@ export class RequestBroadcaster {
       return failedFrom(cause)
     }
 
-    if (!isReachable(reachability, recipient)) {
+    if (!isXmtpReachable(reachability, recipient)) {
       return { status: "skipped", reason: "recipient-not-reachable" }
     }
 
@@ -135,10 +136,6 @@ export class RequestBroadcaster {
       return failedFrom(cause)
     }
   }
-}
-
-function isReachable(map: Record<string, boolean>, address: string): boolean {
-  return map[address.toLowerCase()] === true || map[address] === true
 }
 
 function failedFrom(cause: unknown): BroadcastStatus {

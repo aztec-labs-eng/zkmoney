@@ -17,6 +17,7 @@
 
 import { buildAztecSendTransfer } from "@obsidion/sdk"
 
+import { isXmtpReachable } from "./clientCore.js"
 import type {
   BroadcastInput,
   BroadcastStatus,
@@ -43,7 +44,7 @@ export class TransferBroadcaster {
       return failedFrom(cause)
     }
 
-    if (!isReachable(reachability, recipient)) {
+    if (!isXmtpReachable(reachability, recipient)) {
       return { status: "skipped", reason: "recipient-not-reachable" }
     }
 
@@ -79,10 +80,6 @@ export class TransferBroadcaster {
  * checking the exact key the caller used so adapters that don't
  * lower-case still work.
  */
-function isReachable(map: Record<string, boolean>, address: string): boolean {
-  return map[address.toLowerCase()] === true || map[address] === true
-}
-
 function failedFrom(cause: unknown): BroadcastStatus {
   const reason = cause instanceof Error ? cause.message : String(cause)
   return { status: "failed", reason, cause }

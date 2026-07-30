@@ -887,6 +887,7 @@ decode as 6.
   `ContactRow`. The address scan covers L1 AND L2 contacts (the directory's `lookupByAddress`
   deliberately skips L1). Mobile's bridge `txDetailContact.ts` re-exports it and layers the SwiftUI
   DTO enrichment on top; the web activity list consumes it directly.
+- **XMTP client core:** `xmtp/clientCore.ts` — the SDK-neutral half both platform XMTP clients share (mobile `XmtpClientManager` over `@xmtp/react-native-sdk`, web `WebXmtpClient` over `@xmtp/browser-sdk`), consumed behind injected raw-SDK closures: `startXmtpClient` (the `xmtp.v2.inboxId` cached-id warm/cold start decision + persistence), the shared allowed+unknown `XMTP_RECEIVE_CONSENT_STATES`, `normalizeCanMessage` (browser Map vs RN Record) + `isXmtpReachable` (lowercased/exact two-key lookup, also used by both broadcasters), and `sendConnectBackCore` (reachability gate → `buildConnectBack` → platform codec send → discriminated result). The platform classes keep only what is SDK-bound: client construction, signer plumbing, DB/OPFS handling, and raw conversation ops.
 - **Forward tag resolution** runs entirely in front-core: `composeWireNameHash` (relocated here from
   the mobile workspace to keep the resolver layer-legal — it raw-`namehash`es
   `<bareTag>.<ensDomain>` off the wire domain `tuple.ensDomain`: `oxidestaging.eth` on testnet,
