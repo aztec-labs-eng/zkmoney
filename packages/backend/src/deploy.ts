@@ -2200,6 +2200,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const fpc = await fpcManager.deployAndFundClaimFPC(config, {
         network,
         existingSponsoredPaymentMethod: feePaymentMethod,
+        // Every other funding path overrides the 120s default; without this one
+        // claimFpc alone gets 120s for an L1→L2 message, which testnet does not
+        // reliably make, so its funding times out while D/D2/D3 succeed.
+        bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
       })
       return { address: fpc.address }
     },
