@@ -42,8 +42,8 @@ import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
   messagingCapability,
-  setLiveXmtpClient,
   setXmtpInboxState,
+  setXmtpSender,
   setXmtpUiState,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
@@ -68,12 +68,12 @@ async function createLeaderClient(
   })
   // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
   // below, which can run for a long time on a fresh installation.
-  setLiveXmtpClient(client)
+  setXmtpSender(client)
 
   try {
     return await mountReceivePipeline(client, storage, services, config)
   } catch (err) {
-    setLiveXmtpClient(null)
+    setXmtpSender(null)
     client.close()
     throw err
   }
@@ -178,7 +178,7 @@ async function mountReceivePipeline(
   return {
     close: () => {
       disposed = true
-      setLiveXmtpClient(null)
+      setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
       client.close()

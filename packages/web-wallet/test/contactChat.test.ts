@@ -152,6 +152,24 @@ describe("buildContactChat", () => {
     expect(messages.map((m) => m.role)).toEqual(["request-out", "sent-confirmed", "sent-confirmed"])
   })
 
+  it("renders an incoming pending request as a request-in chat row, and hides it once declined", () => {
+    const pending = buildContactChat(
+      l2Entry,
+      { requests: [request({ direction: "incoming" })] },
+      txUrl,
+    )
+    expect(pending.map((m) => ({ id: m.id, role: m.role }))).toEqual([
+      { id: "req-1", role: "request-in" },
+    ])
+
+    const declined = buildContactChat(
+      l2Entry,
+      { requests: [request({ direction: "incoming", status: "declined" })] },
+      txUrl,
+    )
+    expect(declined).toHaveLength(0)
+  })
+
   it("renders SIPA deposits for an L1 contact, with no withdrawal rows possible", () => {
     const messages = buildContactChat(l1Entry, { sipaDeposits: [sipaDeposit({})] }, txUrl)
     expect(messages).toHaveLength(1)

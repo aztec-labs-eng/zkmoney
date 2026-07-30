@@ -25,7 +25,7 @@ import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { getLiveXmtpClient, getXmtpUiState } from "../../platform/xmtp/xmtpLifecycle"
+import { getXmtpSender, getXmtpUiState } from "../../platform/xmtp/xmtpLifecycle"
 import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
@@ -99,7 +99,7 @@ export async function sendToContact(
 
   // Best-effort broadcast, fired while the mine is awaited. Requires this tab to be the XMTP
   // leader; the on-chain TransferEvent remains the recipient's source of truth either way.
-  const xmtp = getLiveXmtpClient()
+  const xmtp = getXmtpSender()
   if (xmtp) {
     const sentTx = (await result.sentTx) as { amount?: bigint }
     void new TransferBroadcaster(xmtp)
@@ -143,7 +143,7 @@ export async function requestFromContact(
   deps: Pick<ContactPayDeps, "tokenService">,
   args: { tag: string; requesterTag: string; amountDisplay: string },
 ): Promise<void> {
-  const xmtp = getLiveXmtpClient()
+  const xmtp = getXmtpSender()
   if (!xmtp) {
     const state = getXmtpUiState()
     throw new Error(
