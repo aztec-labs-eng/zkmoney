@@ -153,16 +153,6 @@ export interface XmtpClientManagerLike {
   getDmPeerAddress(conversation: InboxConversation): Promise<string | null>
 }
 
-/**
- * Construction inputs each platform's XMTP client factory takes. The signer is
- * platform-specific; the 32-byte db key is derived on both platforms via the
- * shared `deriveKeyFromSecret(secret, "xmtp-store")`.
- */
-export interface XmtpClientConstructOptions<TSigner = unknown> {
-  signer: TSigner
-  dbEncryptionKey: Uint8Array
-}
-
 /** Why the broadcaster declined to call the adapter at all. */
 export type BroadcastSkipReason =
   /** Caller did not resolve an XMTP address for the recipient. */

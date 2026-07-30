@@ -62,6 +62,12 @@ describe("newOutgoingRequest", () => {
     expect(newOutgoingRequest("alice", "nope", 9)).toBeNull()
     expect(newOutgoingRequest("alice", "", 9)).toBeNull()
   })
+
+  it("keeps exact base units for tiny amounts that stringify to scientific notation", () => {
+    const row = newOutgoingRequest("alice", "0.0000001", 18)
+    expect(row).not.toBeNull()
+    expect(row!.amountAtomic).toBe("100000000000")
+  })
 })
 
 describe("announceOutgoingRequest", () => {
