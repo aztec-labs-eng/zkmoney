@@ -18,12 +18,17 @@ locals {
   # create_parameters mode, so each declared key becomes a shell holding
   # "REPLACE" — and validate-staging-secrets.sh is a pre-roll gate in
   # deploy-backend-staging.yml that fails any deploy still seeing one. Declaring
-  # the trio before the X app exists would therefore block every staging deploy.
-  # Flip the tfvar and seed all three in the same window.
+  # these before the X app exists would therefore block every staging deploy.
+  # Flip the tfvar and seed both in the same window.
+  #
+  # The redirect URI is NOT here: it is a public value (it rides in the authorize
+  # URL and `GET /xauth/info` serves it unauthenticated), so it lives in the plain
+  # environment below where a review can see it. Holding it as a secret only made
+  # the one setting that must match the X app registration byte-for-byte the one
+  # setting nobody could read.
   account_service_xauth_secrets = local.account_service_xauth ? {
     OXIDE_ACCOUNT_X_CLIENT_ID     = "X OAuth 2.0 client id (confidential client)"
     OXIDE_ACCOUNT_X_CLIENT_SECRET = "X OAuth 2.0 client secret — the PKCE verifier is held server-side, so this never reaches the browser"
-    OXIDE_ACCOUNT_X_REDIRECT_URI  = "The wallet origin's /auth/x/callback. Must match the X app registration byte-for-byte or the code exchange is refused"
   } : {}
 
   # Naming, per packages/backend/src/secrets/README.md:
@@ -350,6 +355,13 @@ module "account_service" {
     # Derived from ENABLED_SERVICES, never set independently — the two must agree
     # or config.ts refuses to boot. Adding "xauth" to the tfvar is the only switch.
     OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = local.account_service_accepted_credentials
+    # Where X returns the user. The service sends its own configured value, so this
+    # single URL decides which origin can complete sign-in — and it must match the X
+    # app registration byte-for-byte or the code exchange is refused. It is the
+    # web wallet's production Vercel alias; pointing it at a preview or at
+    # localhost:5173 for local testing takes the deployed wallet out of service, since
+    # there is only one. `GET /xauth/info` reports whichever origin currently holds it.
+    OXIDE_ACCOUNT_X_REDIRECT_URI = var.account_service_x_redirect_uri
     # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
     OXIDE_ACCOUNT_CHAIN_ID = "11155111"
     # Operator signing keys are supplied as raw secp256k1 private keys via SSM

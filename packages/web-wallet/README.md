@@ -47,9 +47,17 @@ and the oxide profile; everything else overrides a default.
 
 Without test mode, onboarding gates account-service on an X session instead of the App Attest a
 browser cannot produce. It needs an account-service that mints them — set
-`ENABLED_SERVICES=…,xauth`, `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS=app-attest,x-session` and the
-`OXIDE_ACCOUNT_X_{CLIENT_ID,CLIENT_SECRET,REDIRECT_URI}` trio there. The redirect URI must be this
-app's `/auth/x/callback`, registered byte-identically on the X app, or the code exchange is refused.
+`ENABLED_SERVICES=…,xauth`, `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS=app-attest,x-session`, the
+`OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET}` pair and `OXIDE_ACCOUNT_X_REDIRECT_URI` there.
+
+That redirect URI must be this app's `/auth/x/callback`, registered byte-identically on the X app,
+or the code exchange is refused. The service sends its own configured value, so it is single-valued
+in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
+app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
+`account_service_x_redirect_uri` tfvar (`iac/envs/staging/`) rather than an SSM secret — it is
+public by nature, and holding the setting that must match byte-for-byte where nobody could read it
+was its own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override),
+so the tfvar is authoritative.
 
 Sign-in happens once, in a popup, and the session is dropped when onboarding finishes — nothing is
 persisted, so the wallet never carries a live link to a social account. Allow popups on the origin.
