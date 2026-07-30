@@ -1090,7 +1090,13 @@ decode as 6.
   decommission; `WithdrawalStorage` is back — rebuilt on the shared `RecordStorage` kernel — with L1
   withdrawal finalization, §2.4.2.)
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC.
-  That is node RPC, not contract interaction, so it stays here.
+  That is node RPC, not contract interaction, so it stays here. Its `activeNetwork` config is the
+  sole writer of the per-entry `current` flag — there is no runtime network switcher — so
+  `syncStoredConfigsWithRuntime` re-points `current` on every load, alongside the active entry's
+  `nodeUrl`/`l1RpcUrl`. Without that a persisted map outlives the build that wrote it and pins
+  `getNetwork()` to the wrong network: two builds sharing an origin (a web-wallet sandbox run, then
+  a testnet one, both on `localhost:5173`) leave the testnet build dialling the sandbox row's
+  localhost node and L1 RPC. Deployed origins never showed it — each gets its own storage.
 - **Services:** `BridgeActivityFeed`, `TxLifecycleService`, `WithdrawalTrackingService`,
   `RegistryTagResolver`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`. (The legacy
   `DepositTrackingService` poller died with its backend; `WithdrawalTrackingService` is back but
