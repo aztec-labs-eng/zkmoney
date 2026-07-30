@@ -2812,7 +2812,7 @@ Registry's `predictSIPA` on anvil and the deployed `Registry.predictSIPA` on Sep
 The claim path composes those pieces in `syncSipaDeposits` (`@obsidion/front-core`, `src/oxide/`):
 page the discovered `SIPANote`s (`shared_secret_salt` + `resweepable`) off the Publisher
 (`fetchSipaNotes`, sdk), derive each note's SIPA address offline, read the SIPA's L1 `Sweep` events
-(`readSweepEvents`, sdk — the only source of the claim's inbox index + net amount), extract the
+(`readSweepEvents`, sdk — the only source of the claim's inbox index + net amount; a bounded backward scan in 10k-block `getLogs` chunks, since an `earliest → latest` range is refused outright by rate-limited RPCs, so a sweep older than the look-back needs an explicit `fromBlock`), extract the
 deposit's L1→L2 message key from the sweep transaction's portal `Deposit` event
 (`readDepositMessageKey` matches on the leaf index — one relayer batch can carry several sweeps),
 wait for settlement (`isL1ToL2MessageReady`; the claim asserts the settled root, so claiming earlier
