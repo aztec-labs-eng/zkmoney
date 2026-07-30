@@ -61,8 +61,10 @@ Anything a user or developer can interact with, directly or indirectly.
      notes
    - The `artifactHash` check the deployer enforces against the address registry, which refuses an
      artifact that does not match the recorded hash
-   - The on-chain cap of 20 approvals per day, which limits the damage if an approval issuer is
-     compromised and forges them
+   - The on-chain cap of 100 App-Attest approvals per day, which limits the damage if an approval
+     issuer is compromised and forges them
+   - `ClaimFPC`'s separate cap of 20 sponsored transactions per user per refill window (24h), which
+     limits what one eligible account can spend of the sponsorship reserve
    - The zkJWT verification-key hash bound into each paylink deposit
 
 ## Relevant User Journeys
