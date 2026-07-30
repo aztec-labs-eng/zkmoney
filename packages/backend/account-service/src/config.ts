@@ -9,11 +9,18 @@
  * standalone a2 path, "domain,paymaster,bundler" for the full gasless a1 path.
  */
 
-import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { L1_CHAIN_ID, SERVICE_PORTS } from "@obsidion/core/constants"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { Address, Hex } from "viem"
 
 export type SubService = "domain" | "paymaster" | "bundler" | "xauth"
+
+/**
+ * 10 gwei — about $19 of L1 gas per onboarding at ~825k gas and ETH ≈ $1900, which is the point
+ * where sponsoring a signup stops being worth it. Size it against multi-day base-fee percentiles at
+ * cutover: too low and onboarding is paused most of the day, too high and it never binds.
+ */
+const MAINNET_MAX_BASE_FEE_WEI = "10000000000"
 
 /**
  * Which credentials the gate accepts. iOS carries App Attest; a browser cannot, so a web-serving
@@ -47,6 +54,17 @@ export interface FeeFloors {
   /** Minimum userOp.gasFees the sponsor accepts (advertised on /bundler/info). */
   userOpTipFloorWei: bigint
   userOpMaxFeeFloorWei: bigint
+}
+
+/**
+ * Per-deployment cost ceiling on sponsored onboarding. Above `maxBaseFeeWei` the service takes on no
+ * new sponsorship spend and the driver holds; zero disables the gate. Defaults to a real value on
+ * mainnet only — the ceiling exists to bound real money, and a spam-driven testnet base fee says
+ * nothing about that.
+ */
+export interface GasGateConfig {
+  maxBaseFeeWei: bigint
+  retryAfterSec: number
 }
 
 /**
@@ -150,6 +168,7 @@ export interface AccountServiceConfig {
 
   /** Tier-A per-op gas ceilings (measured on anvil at U5/U8, tightened from these). */
   gasCaps: GasCaps
+  gasGate: GasGateConfig
   /** Competitive-fee floors for bundler txs and sponsored userOps. */
   feeFloors: FeeFloors
   /** Conservative per-op max paymaster cost, basis of the U7 funding thresholds. */
@@ -386,6 +405,29 @@ export function loadConfig(): AccountServiceConfig {
     throw new Error("OXIDE_ACCOUNT_USEROP_TIP_FLOOR_WEI exceeds OXIDE_ACCOUNT_USEROP_MAXFEE_FLOOR_WEI")
   }
 
+  // Real money only: a spam-driven testnet base fee is unrelated to what an onboarding costs.
+  // An EMPTY override is treated as absent, not as zero — `BigInt("")` is 0n, so a blank secret
+  // would otherwise disable the ceiling on mainnet silently, which is the one place it must hold.
+  const ceilingOverride = process.env.OXIDE_ACCOUNT_SPONSOR_MAX_BASE_FEE_WEI?.trim()
+  const gasGate: GasGateConfig = {
+    maxBaseFeeWei: BigInt(
+      ceilingOverride || (chainId === BigInt(L1_CHAIN_ID.MAINNET) ? MAINNET_MAX_BASE_FEE_WEI : "0"),
+    ),
+    retryAfterSec: parseInt(process.env.OXIDE_ACCOUNT_GAS_GATE_RETRY_AFTER_SEC?.trim() || "300", 10),
+  }
+  // A transaction admitted at the ceiling still has to be priceable: the driver bids
+  // `baseFee × multiplier + tip`, so if that exceeds the cap at the ceiling the gate would pass ops
+  // the driver cannot price competitively, and they would sit unmined until their deadline.
+  const maxBidAtCeiling =
+    (gasGate.maxBaseFeeWei * feeFloors.baseFeeMultiplierPct) / 100n + feeFloors.tipFloorWei
+  if (gasGate.maxBaseFeeWei > 0n && maxBidAtCeiling > gasCaps.maxFeePerGas) {
+    throw new Error(
+      `OXIDE_ACCOUNT_SPONSOR_MAX_BASE_FEE_WEI leaves no fee headroom: at the ceiling the driver would ` +
+        `bid ${maxBidAtCeiling} wei, above OXIDE_ACCOUNT_MAX_FEE_PER_GAS (${gasCaps.maxFeePerGas}). ` +
+        `Lower the ceiling, lower OXIDE_ACCOUNT_BASE_FEE_MULT_PCT, or raise the cap.`,
+    )
+  }
+
   return {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.accountService,
     enabledServices,
@@ -408,6 +450,7 @@ export function loadConfig(): AccountServiceConfig {
     paymasterSignerKmsKeyArn,
     paymasterValidityWindowSeconds,
     feeFloors,
+    gasGate,
     paymasterVerificationGasLimit: BigInt(
       process.env.OXIDE_ACCOUNT_PAYMASTER_VERIFICATION_GAS_LIMIT ?? "100000",
     ),

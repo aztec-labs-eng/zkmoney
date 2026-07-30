@@ -66,13 +66,18 @@ function fakeL1() {
   return { l1, state, broadcasts, signed }
 }
 
-function makeDriver(l1: DriverL1, lease = { lost: false, acquire: async () => {}, release: async () => {} }) {
+function makeDriver(
+  l1: DriverL1,
+  lease = { lost: false, acquire: async () => {}, release: async () => {} },
+  gasGate: { isUnderCeiling: () => Promise<boolean> } | null = null,
+) {
   const driver = new RegistrationDriver(
     store,
     lease,
     l1,
     { bumpPct: 25, feeCaps: FEE_CAPS, replaceAfterSec: REPLACE_AFTER_SEC },
     () => clock,
+    gasGate,
   )
   return { driver, lease }
 }
@@ -483,5 +488,59 @@ describe("RegistrationDriver — nonce discipline", () => {
 
     expect((await store.get(a))?.l1Nonce).toBe(7n)
     expect((await store.get(b))?.l1Nonce).toBe(8n)
+  })
+})
+
+describe("RegistrationDriver — gas ceiling hold", () => {
+  const gate = (under: boolean) => ({ isUnderCeiling: async () => under })
+
+  it("holds a new send while over the ceiling, then submits once it clears", async () => {
+    const { l1, broadcasts } = fakeL1()
+    let under = false
+    const { driver } = makeDriver(l1, undefined, { isUnderCeiling: async () => under })
+    const id = idOf(await deployRow())
+
+    await driver.driveOnce()
+    // Held, not failed: the row stays open and unspent so it resumes when the spike passes.
+    expect((await store.get(id))?.status).toBe("accepted")
+    expect((await store.get(id))?.sendRecords).toHaveLength(0)
+    expect(broadcasts).toHaveLength(0)
+
+    under = true
+    await driver.driveOnce()
+    expect((await store.get(id))?.status).toBe("submitted")
+    expect(broadcasts).toHaveLength(1)
+  })
+
+  it("does not bump a stalled work send while over the ceiling", async () => {
+    const { l1, broadcasts } = fakeL1()
+    let under = true
+    const { driver } = makeDriver(l1, undefined, { isUnderCeiling: async () => under })
+    const id = idOf(await deployRow())
+    await driver.driveOnce()
+    expect((await store.get(id))?.sendRecords).toHaveLength(1)
+    broadcasts.length = 0
+
+    // Stalled past the replace window, but bumping bids MORE for the same op.
+    under = false
+    clock += REPLACE_AFTER_SEC + 1
+    await driver.driveOnce()
+    expect((await store.get(id))?.sendRecords).toHaveLength(1)
+    expect(broadcasts).toHaveLength(0)
+  })
+
+  it("still cancels a stuck nonce while over the ceiling — a held cancel wedges the whole stream", async () => {
+    const { l1, broadcasts } = fakeL1()
+    const { driver } = makeDriver(l1, undefined, gate(false))
+    const id = idOf(
+      await store.insertNonceCancel({ account: ACCOUNT, l1Nonce: 3n, driveUntil: clock + 3600 }),
+    )
+
+    await driver.driveOnce()
+
+    const row = await store.get(id)
+    expect(row?.status).toBe("cancelling")
+    expect(row?.sendRecords).toHaveLength(1)
+    expect(broadcasts).toHaveLength(1)
   })
 })

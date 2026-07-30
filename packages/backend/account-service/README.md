@@ -198,7 +198,9 @@ Operator keys are root keys (§4.7): a raw `*_PRIVATE_KEY` is refused outside `I
 | `OXIDE_ACCOUNT_USEROP_MAXFEE_FLOOR_WEI` | 2 gwei | Minimum `userOp.gasFees` maxFee. Defaults equal the fielded client's build defaults; raise per deployment only once clients read the advertised floor. |
 | `OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS` | 14400 | Sponsorship grant window (hours-scale so a spike never forces a re-sign). |
 | `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS` | 21600 | NameClaim window; boot fails closed unless it exceeds the paymaster window by 30 min — the Registry checks the deadline at execution, where a revert still burns paymaster deposit. |
-| `OXIDE_ACCOUNT_ASYNC_ENABLED` | false | Honor `wait:false` on `/bundler/deploy` + `/bundler/bundle` (return at submission; 202 for bundle). Off = every request is legacy sync with a bounded (~20s) receipt wait. Keep off in production until a server-side driving loop exists. |
+| `OXIDE_ACCOUNT_ASYNC_ENABLED` | false | Honor `wait:false` on `/bundler/deploy` + `/bundler/bundle` (return at submission; 202 for bundle). Off = every request is legacy sync with a bounded (~20s) receipt wait. |
+| `OXIDE_ACCOUNT_SPONSOR_MAX_BASE_FEE_WEI` | 10 gwei on mainnet, else 0 (off) | Above this L1 base fee the service takes on no new sponsorship spend and the driver holds — the cost ceiling per onboarding. 10 gwei ≈ $19 of L1 gas at ~825k gas and ETH ≈ $1900. Size it from multi-day base-fee percentiles at cutover. Boot rejects a value with no fee headroom under `OXIDE_ACCOUNT_MAX_FEE_PER_GAS`. |
+| `OXIDE_ACCOUNT_GAS_GATE_RETRY_AFTER_SEC` | 300 | `Retry-After` on a `gas_too_high` refusal. Multi-minute on purpose: a 30s hint on an hours-long condition invites retry-hammering. |
 
 `GET /bundler/status?account=&nameHash=` (open, own per-IP limiter + short-TTL cache) returns chain-derived `{deployed, registered}` — the client resume poll target.
 

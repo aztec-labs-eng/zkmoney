@@ -13,6 +13,7 @@ import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
+import { requireGasUnderCeiling, type GasGate } from "../../gasGate.js"
 import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
 import { onboardingLimiter } from "../../gating/rateLimiting.js"
 import type { DomainService } from "./domain_service.js"
@@ -36,6 +37,7 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
+  gasGate: GasGate | null = null,
 ): Router {
   const router = Router()
 
@@ -59,6 +61,8 @@ export function createDomainRouter(
     onboardingLimiter(gateDeps.testMode),
     validateRequest(SignSchema),
     gate,
+    // A claim signed now commits the sponsor to paying for the signup it authorizes.
+    requireGasUnderCeiling(gasGate, "domain/sign"),
     async (req, res) => {
       try {
         const out = await service.signName({

@@ -17,6 +17,7 @@ import { type Address, type Hex, encodeAbiParameters, keccak256, parseAbiParamet
 
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
+import { requireGasUnderCeiling, type GasGate } from "../../gasGate.js"
 import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
 import { onboardingLimiter, statusLimiter } from "../../gating/rateLimiting.js"
 import { UserOpSchema, toPackedUserOp } from "../userOp.js"
@@ -69,6 +70,7 @@ export function createBundlerRouter(
   service: BundlerService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   opts: { asyncEnabled: boolean } = { asyncEnabled: false },
+  gasGate: GasGate | null = null,
 ): Router {
   const router = Router()
   // With async disabled (production until the driving server ships), wait:false degrades to
@@ -103,6 +105,7 @@ export function createBundlerRouter(
     onboardingLimiter(gateDeps.testMode),
     validateRequest(DeploySchema),
     deployGate,
+    requireGasUnderCeiling(gasGate, "bundler/deploy"),
     async (req, res) => {
       try {
         const out = await service.deploy(req.body.bootstrap, { wait: effectiveWait(req.body.wait) })
@@ -162,6 +165,8 @@ export function createBundlerRouter(
     validateRequest(BundleSchema),
     computeUserOpHash,
     bundleGate,
+    // Journaling an op commits the driver to spending on it.
+    requireGasUnderCeiling(gasGate, "bundler/bundle"),
     async (req, res) => {
       try {
         const userOpHash = (req as { computedUserOpHash?: Hex }).computedUserOpHash as Hex

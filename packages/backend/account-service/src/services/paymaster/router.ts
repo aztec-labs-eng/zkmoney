@@ -15,6 +15,7 @@ import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
+import { requireGasUnderCeiling, type GasGate } from "../../gasGate.js"
 import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
 import { onboardingLimiter } from "../../gating/rateLimiting.js"
 import { UserOpSchema, serializeUserOp, toPackedUserOp } from "../userOp.js"
@@ -35,6 +36,7 @@ export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string) =>
 export function createPaymasterRouter(
   service: PaymasterService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
+  gasGate: GasGate | null = null,
 ): Router {
   const router = Router()
 
@@ -52,6 +54,8 @@ export function createPaymasterRouter(
     onboardingLimiter(gateDeps.testMode),
     validateRequest(SponsorSchema),
     gate,
+    // The grant this mints is the spend commitment itself.
+    requireGasUnderCeiling(gasGate, "paymaster/sponsor"),
     async (req, res) => {
       try {
         const out = await service.sponsor({ keyId: req.body.keyId, userOp: toPackedUserOp(req.body.userOp) })

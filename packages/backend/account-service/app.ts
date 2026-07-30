@@ -58,6 +58,7 @@ import {
   paymasterSignerMatches,
   readPaymasterSigner,
 } from "./src/preflight.js"
+import { createGasGate, type GasGate } from "./src/gasGate.js"
 import { freezeGate } from "./src/gating/freeze.js"
 import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
 import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
@@ -127,6 +128,7 @@ async function startRegistrationDriver(deps: {
   walletClient: WalletClient
   account: LocalAccount
   bundlerEOA: Address
+  gasGate: GasGate | null
 }): Promise<DriverRuntime> {
   const leaseClient = new pg.Client({ connectionString: process.env.DATABASE_URL })
   await leaseClient.connect()
@@ -154,6 +156,8 @@ async function startRegistrationDriver(deps: {
       },
       replaceAfterSec: DRIVER_REPLACE_AFTER_SEC,
     },
+    undefined,
+    deps.gasGate,
   )
 
   let timer: ReturnType<typeof setInterval> | null = null
@@ -262,6 +266,16 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     )
   }
 
+  // One gate for the whole service, so the routes and the driver hold on the same reading of the
+  // same block. A domain-only tier has no L1 client — and nothing to sponsor — so it has no gate.
+  const gasGate = publicClient
+    ? createGasGate({
+        publicClient,
+        ceilingWei: config.gasGate.maxBaseFeeWei,
+        retryAfterSec: config.gasGate.retryAfterSec,
+      })
+    : null
+
   let domainService: DomainService | null = null
   if (config.enabledServices.includes("domain")) {
     const signer = await OperatorSigner.fromKeyMaterial({
@@ -272,7 +286,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     // Sign deadlines against chain time when an L1 client exists (see DomainService.chainNow).
     const chainNow = publicClient ? () => l1BlockTimestampSeconds(publicClient) : undefined
     domainService = new DomainService(domainConfigFrom(config), signer, claimStore, chainNow)
-    app.use("/domain", createDomainRouter(domainService, gateDeps))
+    app.use("/domain", createDomainRouter(domainService, gateDeps, gasGate))
   }
 
   let paymasterService: PaymasterService | null = null
@@ -300,7 +314,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     }
 
     paymasterService = new PaymasterService(paymasterConfigFrom(config), signer, claimStore, publicClient)
-    app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps))
+    app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps, gasGate))
   }
 
   let bundlerService: BundlerService | null = null
@@ -346,7 +360,10 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       withAccountLock(pool),
       inflight,
     )
-    app.use("/bundler", createBundlerRouter(bundlerService, gateDeps, { asyncEnabled: config.asyncEnabled }))
+    app.use(
+      "/bundler",
+      createBundlerRouter(bundlerService, gateDeps, { asyncEnabled: config.asyncEnabled }, gasGate),
+    )
 
     // The single submitter. HTTP only ever JOURNALS work; this driver — behind a process-lifetime
     // lease, on its own connection — is the one thing that signs and broadcasts from the bundler
@@ -358,6 +375,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       walletClient,
       account: bundlerSigner.localAccount,
       bundlerEOA: bundlerSigner.address,
+      gasGate,
     })
   }
 

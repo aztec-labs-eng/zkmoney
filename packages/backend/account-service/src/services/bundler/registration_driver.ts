@@ -65,6 +65,15 @@ export class OpRejectedError extends Error {
   }
 }
 
+/**
+ * The cost ceiling, as the driver sees it. While it reads false the driver neither opens a new send
+ * nor bumps an existing one — an already-mempooled tx simply waits out the spike. `drive_until` still
+ * bounds every row, so a war that outlasts a grant ends in the ordinary expiry path.
+ */
+export interface DriverGasGate {
+  isUnderCeiling(): Promise<boolean>
+}
+
 export interface DriverConfig {
   /** RBF / replacement bump on BOTH fee fields, percent (RBF minimum is +10). */
   bumpPct: number
@@ -105,7 +114,13 @@ export class RegistrationDriver {
     private readonly l1: DriverL1,
     private readonly config: DriverConfig,
     private readonly now: () => number = () => Math.floor(Date.now() / 1000),
+    private readonly gasGate: DriverGasGate | null = null,
   ) {}
+
+  /** False while the base fee is over the ceiling: hold, don't spend. */
+  private async gasPermits(): Promise<boolean> {
+    return this.gasGate ? this.gasGate.isUnderCeiling() : true
+  }
 
   /**
    * Boot reconciliation: rebroadcast every open submitted row's latest send (idempotent, same
@@ -231,6 +246,8 @@ export class RegistrationDriver {
 
   private async submitFirst(row: InflightRow, kind: "deploy" | "bundle"): Promise<void> {
     if (this.lease.lost) return
+    // Opening a send is new spend: hold the row until the base fee comes back under the ceiling.
+    if (!(await this.gasPermits())) return
     const fees = await this.l1.currentFloor()
     const nonce = this.nextNonce++
     let signed: SignedTx
@@ -280,6 +297,10 @@ export class RegistrationDriver {
   /** Same-nonce re-sign at `fees` (already bumped by the caller): boot reconcile's floor-replace and the steady-state RBF share it. */
   private async resend(row: InflightRow, fees: Fees, reason: "replacement" | "cancel"): Promise<void> {
     if (this.lease.lost) return
+    // Bumping a work tx bids MORE for the same op, so it holds with the ceiling. A cancel never
+    // does: it is a 21k self-transfer whose whole job is to free the shared nonce, and holding it
+    // would leave the stream wedged for every later op until the spike passed.
+    if (reason === "replacement" && !(await this.gasPermits())) return
     const nonce = Number(row.l1Nonce)
     const signed =
       reason === "cancel"
