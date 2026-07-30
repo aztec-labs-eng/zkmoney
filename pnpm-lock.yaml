@@ -1033,6 +1033,9 @@ importers:
       '@obsidion/web-ds':
         specifier: workspace:*
         version: link:../design-system
+      '@xmtp/browser-sdk':
+        specifier: 7.0.0
+        version: 7.0.0(@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3))
       react:
         specifier: 19.2.0
         version: 19.2.0
@@ -4497,11 +4500,23 @@ packages:
   '@webcontainer/env@1.1.1':
     resolution: {integrity: sha512-6aN99yL695Hi9SuIk1oC88l9o0gmxL1nGWWQ/kNy81HigJ0FoaoTXpytCj6ItzgyCEwA9kF1wixsTuv5cjsgng==}
 
+  '@xmtp/browser-sdk@7.0.0':
+    resolution: {integrity: sha512-Xee5V/JSe3e7RcL6Zd6WbB3tC+ThdjRcXNo+Fgi0wB5x1yLLZCyFvkCnH2VV6R/K+gkywH4px7Mq8tMujdlIuA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      viem: '>=2'
+    peerDependenciesMeta:
+      viem:
+        optional: true
+
   '@xmtp/content-type-group-updated@2.0.3':
     resolution: {integrity: sha512-X4h8KBZftFUGA0Zr/im22E52oDdI/krO8Ulh+PcZVvSBhr7Unj4zaDKWkNKQKylwiIcuCi6/tqf3iqfuptw9nw==}
 
   '@xmtp/content-type-primitives@2.0.3':
     resolution: {integrity: sha512-JOTaNHhcqNO1uAZV9wE8TLEtEgMApuzuoAKMuMRXsKXfAb86G7Pe84moVsr20r7VaIqDjhDlzPw1GYYs7DMODw==}
+
+  '@xmtp/content-type-primitives@3.0.0':
+    resolution: {integrity: sha512-gxK6+k0ywOz39LFJjrUF3fOXWXR3aAmIkF7e0rFz7c27izDimZC5E2oja9iz/CYyzDS6lf9Pm31qRcGTMSYaHg==}
 
   '@xmtp/content-type-text@2.0.2':
     resolution: {integrity: sha512-nlRufOYPrG5sNbruNPCsb6Qk9/jmJ5lMooPsZEo4Dbwda/2S4bSvrrIncT6if7M2SCha3hxtlgJlFGeTtHy4gQ==}
@@ -4510,12 +4525,20 @@ packages:
     resolution: {integrity: sha512-2yZvemWzzkG3Z5rDZSXDhoIhqOaMR7fdNiWyVxXdAfmTL73lyWQMl+J/kJfvXMmLnWcp9get9zqZZnVj1lnQCg==}
     engines: {node: '>=22'}
 
+  '@xmtp/node-bindings@1.8.0':
+    resolution: {integrity: sha512-dyppg1pQNsEdGH13RfsbkbXdnUdjufak6ea1YahjCROgmaJClDpMHcMcSfMzoJzASanU58MwEdCgYUF638NKgw==}
+    engines: {node: '>=22'}
+
   '@xmtp/node-sdk@4.6.0':
     resolution: {integrity: sha512-Be3CWSGu8wFk0vbjVVQStFKQhSGzmwdMJbvWqDtfn1A5BlBJ+i2RIuE1joyUiVqzna46FdKOxCzd7ReMtymw1Q==}
     engines: {node: '>=22'}
 
   '@xmtp/proto@3.78.0':
     resolution: {integrity: sha512-JHkkvbdyqpWo1YOg88uOrc2GAsPnfXhIWaUKyIjXQdt4LltR4iAMgXcr1CFN+xjUmOBkAwwJ2JywUYv/uA4yZA==}
+
+  '@xmtp/wasm-bindings@1.10.0':
+    resolution: {integrity: sha512-RRZnD7XPsn9KiyLCJSSzRWJe7krO24NTQQpdS7KIoUTLY/8I2LqE07YwOMenXuUxtFqKnhBmy+3Y5NzQS6+ZLQ==}
+    engines: {node: '>=22'}
 
   '@zkpassport/poseidon2@0.6.2':
     resolution: {integrity: sha512-6sFHX9kAcrmDmBEEndvjZ8DA9FomunirQ5oCV6oD7bqr/lP0n0OBSRn86SZgQBXwRR+vq7sk16y31OgRBIOJ5Q==}
@@ -14416,6 +14439,13 @@ snapshots:
 
   '@webcontainer/env@1.1.1': {}
 
+  '@xmtp/browser-sdk@7.0.0(@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3))':
+    dependencies:
+      '@xmtp/content-type-primitives': 3.0.0
+      '@xmtp/wasm-bindings': 1.10.0
+    optionalDependencies:
+      viem: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3)'
+
   '@xmtp/content-type-group-updated@2.0.3':
     dependencies:
       '@xmtp/content-type-primitives': 2.0.3
@@ -14425,11 +14455,17 @@ snapshots:
     dependencies:
       '@xmtp/proto': 3.78.0
 
+  '@xmtp/content-type-primitives@3.0.0':
+    dependencies:
+      '@xmtp/node-bindings': 1.8.0
+
   '@xmtp/content-type-text@2.0.2':
     dependencies:
       '@xmtp/content-type-primitives': 2.0.3
 
   '@xmtp/node-bindings@1.6.8': {}
+
+  '@xmtp/node-bindings@1.8.0': {}
 
   '@xmtp/node-sdk@4.6.0':
     dependencies:
@@ -14444,6 +14480,8 @@ snapshots:
       protobufjs: 7.6.2
       rxjs: 7.8.2
       undici: 5.29.0
+
+  '@xmtp/wasm-bindings@1.10.0': {}
 
   '@zkpassport/poseidon2@0.6.2': {}
 
