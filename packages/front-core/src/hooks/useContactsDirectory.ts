@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { ContactStorage } from "../core"
 import type { Contact } from "../core"
-import { isZeroAddress } from "../utils"
+import { isZeroAddress, shortenAddressSm } from "../utils"
 
 export interface ContactRow {
   id: string
@@ -35,7 +35,7 @@ export function contactRowFromEntry(entry: Contact): ContactRow {
   // filtered out upstream, so a non-L1 entry here is always a routable L2
   // contact — collapse the kind accordingly.
   const addressKind: "aztec-l2" | "ethereum-l1" = isL1 ? "ethereum-l1" : "aztec-l2"
-  const tag = isL1 ? truncateAddress(entry.address) : entry.tag!
+  const tag = isL1 ? shortenAddressSm(entry.address) : entry.tag!
   const provider = entry.l1Wallet?.provider ?? "unknown"
 
   return {
@@ -47,11 +47,6 @@ export function contactRowFromEntry(entry: Contact): ContactRow {
     provider: entry.l1Wallet?.provider,
     provenance: entry.l1Wallet?.provenance,
   }
-}
-
-function truncateAddress(address: string): string {
-  if (address.length <= 12) return address
-  return `${address.slice(0, 6)}...${address.slice(-4)}`
 }
 
 /**
