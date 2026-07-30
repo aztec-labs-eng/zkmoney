@@ -86,9 +86,13 @@ impl ClassWitness {
 pub fn assert_call_whitelisted(
     target_address: AztecAddress,
     selector: Field,
+    is_public: bool,
     witness: ClassWitness,
     config: Config,
 ) -> u128 {
+    // A public call runs the function in its args_hash, not function_selector, so the
+    // whitelist can't bind what it does. Every whitelisted function is private; reject public.
+    assert(!is_public, "sponsored calls must be private");
     let mut matched = false;
     let mut matched_max_fee: u128 = 0;
     for i in 0..MAX_WHITELIST_ENTRIES {
@@ -114,4 +118,56 @@ pub fn assert_call_whitelisted(
     }
     assert(matched, "call not whitelisted");
     matched_max_fee
+}
+
+// -- tests: sponsored calls are private-only ---------------------------------
+
+#[test]
+fn whitelist_matches_a_private_call() {
+    let target = AztecAddress::from_field(0x1234);
+    let entry = WhitelistEntry { kind: KIND_BY_ADDRESS, target: 0x1234, selector: 0xabcd, max_fee: 7 };
+    let fee =
+        assert_call_whitelisted(target, 0xabcd, false, test_witness(), test_config(entry));
+    assert(fee == 7);
+}
+
+#[test(should_fail_with = "sponsored calls must be private")]
+fn whitelist_rejects_a_public_call() {
+    // Whitelisted (target, selector) but public: rejected, because a public call's
+    // function comes from args_hash, so the selector match wouldn't bind it.
+    let target = AztecAddress::from_field(0x1234);
+    let entry = WhitelistEntry { kind: KIND_BY_ADDRESS, target: 0x1234, selector: 0xabcd, max_fee: 7 };
+    let _ = assert_call_whitelisted(target, 0xabcd, true, test_witness(), test_config(entry));
+}
+
+fn test_witness() -> ClassWitness {
+    ClassWitness { class_id: 0, salted_initialization_hash: 0, public_keys: PublicKeys::default() }
+}
+
+fn test_config(entry: WhitelistEntry) -> Config {
+    let mut entries = [
+        WhitelistEntry { kind: KIND_EMPTY, target: 0, selector: 0, max_fee: 0 };
+             MAX_WHITELIST_ENTRIES
+    ];
+    entries[0] = entry;
+    Config {
+        domain_owner_pub_key_x_hi: 0,
+        domain_owner_pub_key_x_lo: 0,
+        domain_owner_pub_key_y_hi: 0,
+        domain_owner_pub_key_y_lo: 0,
+        registry_domain_separator_hi: 0,
+        registry_domain_separator_lo: 0,
+        factory_address: 0,
+        implementation_address: 0,
+        max_daily_tx: 0,
+        sipa_broadcaster: AztecAddress::from_field(0),
+        sipa_resolver_pub_key_x_lo: 0,
+        sipa_resolver_pub_key_x_hi: 0,
+        sipa_resolver_pub_key_y_lo: 0,
+        sipa_resolver_pub_key_y_hi: 0,
+        sipa_vkey_hash: 0,
+        sipa_broadcast_max_fee: 0,
+        refill_period: 0,
+        entries,
+    }
 }

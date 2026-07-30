@@ -2,6 +2,30 @@ locals {
   env         = "staging"
   name_prefix = "obsidion-${local.env}"
 
+  # X sign-in (browser onboarding). Everything below derives from the single
+  # `account_service_enabled_services` tfvar so the three coupled settings cannot
+  # drift: config.ts throws when ENABLED_SERVICES "xauth" and
+  # OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS "x-session" disagree, and requireEnv throws
+  # when the OXIDE_ACCOUNT_X_* trio is missing once xauth is on.
+  account_service_sub_services = [for s in split(",", var.account_service_enabled_services) : trimspace(s)]
+  account_service_xauth        = contains(local.account_service_sub_services, "xauth")
+
+  # Browsers cannot do App Attest; x-session is their credential. Paired with
+  # app-attest so iOS keeps working on the same instance.
+  account_service_accepted_credentials = local.account_service_xauth ? "app-attest,x-session" : "app-attest"
+
+  # Declared ONLY while xauth is on. This tier runs the service-secret module in
+  # create_parameters mode, so each declared key becomes a shell holding
+  # "REPLACE" — and validate-staging-secrets.sh is a pre-roll gate in
+  # deploy-backend-staging.yml that fails any deploy still seeing one. Declaring
+  # the trio before the X app exists would therefore block every staging deploy.
+  # Flip the tfvar and seed all three in the same window.
+  account_service_xauth_secrets = local.account_service_xauth ? {
+    OXIDE_ACCOUNT_X_CLIENT_ID     = "X OAuth 2.0 client id (confidential client)"
+    OXIDE_ACCOUNT_X_CLIENT_SECRET = "X OAuth 2.0 client secret — the PKCE verifier is held server-side, so this never reaches the browser"
+    OXIDE_ACCOUNT_X_REDIRECT_URI  = "The wallet origin's /auth/x/callback. Must match the X app registration byte-for-byte or the code exchange is refused"
+  } : {}
+
   # Naming, per packages/backend/src/secrets/README.md:
   #   /obsidion/<env>/common/<KEY>     (shared across services, write once)
   #   /obsidion/<env>/<service>/<KEY>  (service-specific)
@@ -19,6 +43,12 @@ locals {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
       DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key"
       GOOGLE_CLIENT_ID     = "Google OAuth client ID — wired into the deployed email-registry contract"
+      # ClaimFPC bakes the domain-owner pubkey immutably at deploy time. The live
+      # account-services expose only `domainOwner` (an L1 address) via /domain/info,
+      # so deploy.ts's resolveDomainOwnerPubKey fallback cannot supply it — a deploy
+      # scope including claimFpc fails without this. Uncompressed secp256k1
+      # (0x04 || x || y) for the oxide manifest's own domainOwner.
+      CLAIM_FPC_DOMAIN_OWNER_PUBKEY = "Uncompressed secp256k1 domain-owner pubkey (0x04||x||y) ClaimFPC binds — must match the oxide manifest's domainOwner"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
     }
     email-registry = {
@@ -38,7 +68,7 @@ locals {
       MAILGUN_DOMAIN  = "Mailgun sending domain"
       MAILGUN_FROM    = "Mailgun From: header"
     }
-    account-service = {
+    account-service = merge({
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap
       # (not declared here — the task role reads it via the path wildcard).
       #
@@ -56,7 +86,8 @@ locals {
       OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY     = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
       OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = "paymaster signer secp256k1 private key — must equal OxidePaymaster.signer"
       OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY          = "bundler L1 EOA secp256k1 private key — pays handleOps gas; must be allowlisted"
-    }
+    }, local.account_service_xauth_secrets)
+
   }
 }
 
@@ -172,8 +203,10 @@ module "waf_cloudfront" {
     aws = aws.us_east_1
   }
 
-  name        = "${local.name_prefix}-cloudfront"
-  description = "CloudFront WAF - covers every public service (email-registry, paylink, account-service)"
+  name = "${local.name_prefix}-cloudfront"
+  # No parentheses: WAFv2 validates `description` against
+  # ^[\w+=:#@/\-,\.][\w+=:#@/\-,\.\s]+[\w+=:#@/\-,\.]$ on update, which excludes them.
+  description = "CloudFront WAF - covers every public service: email-registry, paylink, account-service"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
@@ -314,6 +347,9 @@ module "account_service" {
     # Which sub-services mount. A phased first deploy can set "domain" to prove
     # App-Attest with zero funds at risk, then flip the tfvar to add paymaster,bundler.
     ENABLED_SERVICES = var.account_service_enabled_services
+    # Derived from ENABLED_SERVICES, never set independently — the two must agree
+    # or config.ts refuses to boot. Adding "xauth" to the tfvar is the only switch.
+    OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = local.account_service_accepted_credentials
     # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
     OXIDE_ACCOUNT_CHAIN_ID = "11155111"
     # Operator signing keys are supplied as raw secp256k1 private keys via SSM
