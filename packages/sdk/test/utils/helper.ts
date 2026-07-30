@@ -162,6 +162,9 @@ export const setupTest = async (): Promise<TestSetupResult> => {
     await deployMethod.send(deploySendOptions)
   }
 
+  // Paylink deposit/claim call the canonical PublicChecks contract; a fresh sandbox doesn't have it.
+  await ensurePublicChecksPublished(wallet, accounts[0]!.getAddress())
+
   return {
     node,
     pxe: wallet.pxe,

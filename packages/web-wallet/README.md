@@ -42,7 +42,6 @@ L1 chain id and the oxide profile; everything else overrides a default.
 | `VITE_ACCOUNT_SERVICE_TEST_MODE` | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet |
 | `VITE_ENCLAVE_URL` | `/svc/enclave` | empty dials the manifest's `enclaveUrl` directly |
 | `VITE_PROVER_ENABLED` | `true` | `false` only where the sequencer accepts unproven txs |
-| `VITE_SIPA_RESOLVER_ORIGIN` | `http://localhost:5070` (sandbox only) | the CCIP resolver origin rewritten to the `/svc/resolver` proxy |
 
 ### X sign-in
 
