@@ -142,6 +142,13 @@ export type {
 export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 
+// Shared counterparty→contact resolution (pure, no runtime deps).
+export {
+  resolveContactByCounterparty,
+  resolveContactForTx,
+} from "../../../../front-core/src/core/txContactResolution"
+export type { TxContactDirectory } from "../../../../front-core/src/core/txContactResolution"
+
 // Shared contact-chat assembly (pure presenter, no runtime deps).
 export {
   buildChatMessages,
