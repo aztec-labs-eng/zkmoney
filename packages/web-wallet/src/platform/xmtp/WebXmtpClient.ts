@@ -39,7 +39,12 @@ import {
   type AztecSendTransferContent,
   type XmtpSignerMaterial,
 } from "@obsidion/sdk"
-import { webConnectBackCodec, webRequestCodec, webTransferCodec, webXmtpCodecs } from "./codecs"
+import {
+  webConnectBackCodec,
+  webPaymentRequestCodec,
+  webSendTransferCodec,
+  webXmtpCodecs,
+} from "./codecs"
 
 /** Same key mobile persists under AsyncStorage; the web adapter prefixes it `obsidion.`. */
 export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
@@ -190,56 +195,55 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     }
   }
 
-  // ── Connect-back send (the outbox flusher's `ConnectBackSender` port) ─────
+  // ── Sender surface (front-core's `IXmtpSender` + the connect-back outbox port) ─
+
+  async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
+    const identifiers: Identifier[] = addresses.map((address) => ({
+      identifier: address,
+      identifierKind: IdentifierKind.Ethereum,
+    }))
+    return Object.fromEntries(await this.client.canMessage(identifiers))
+  }
+
+  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
+    return this.sendEncoded(peerAddress, webSendTransferCodec, content)
+  }
+
+  async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
+    return this.sendEncoded(peerAddress, webPaymentRequestCodec, content)
+  }
 
   async sendConnectBack(
     peerXmtp: string,
     content: { version: number; uuid: string },
   ): Promise<{ ok: boolean; reason?: "recipient-not-reachable" }> {
-    const identifier: Identifier = {
-      identifier: peerXmtp,
-      identifierKind: IdentifierKind.Ethereum,
-    }
-    const reachability = await this.client.canMessage([identifier])
-    if (
-      !(reachability.get(peerXmtp.toLowerCase()) === true || reachability.get(peerXmtp) === true)
-    ) {
+    const reachability = await this.canMessage([peerXmtp])
+    if (!(reachability[peerXmtp.toLowerCase()] === true || reachability[peerXmtp] === true)) {
       return { ok: false, reason: "recipient-not-reachable" }
     }
-    const payload = buildConnectBack({ version: content.version, uuid: content.uuid })
-    const dm = await this.client.conversations.createDmWithIdentifier(identifier)
-    // browser-sdk v7 sends pre-encoded content; the shared codec produces the wire bytes.
-    const encoded = webConnectBackCodec.encode(payload)
-    await dm.send(encoded as unknown as Parameters<typeof dm.send>[0], {
-      shouldPush: webConnectBackCodec.shouldPush(payload),
-    })
+    await this.sendEncoded(
+      peerXmtp,
+      webConnectBackCodec,
+      buildConnectBack({ version: content.version, uuid: content.uuid }),
+    )
     return { ok: true }
   }
 
-  // ── IXmtpSender (transfer + request broadcasts) ───────────────────────────
-
-  async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
-    const map = await this.client.canMessage(
-      addresses.map((identifier) => ({ identifier, identifierKind: IdentifierKind.Ethereum })),
-    )
-    return Object.fromEntries(map)
-  }
-
-  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
-    return this.sendEncoded(peerAddress, webTransferCodec.encode(content), webTransferCodec.shouldPush(content))
-  }
-
-  async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
-    return this.sendEncoded(peerAddress, webRequestCodec.encode(content), webRequestCodec.shouldPush(content))
-  }
-
-  private async sendEncoded(peerAddress: string, encoded: unknown, shouldPush: boolean): Promise<string> {
+  /** Open (or find) the DM and send codec-encoded content; resolves to the XMTP message id.
+   *  browser-sdk v7 sends pre-encoded content — the shared codec produces the wire bytes. */
+  private async sendEncoded<T>(
+    peerAddress: string,
+    codec: { encode(content: T): unknown; shouldPush(content: T): boolean },
+    content: T,
+  ): Promise<string> {
     const dm = await this.client.conversations.createDmWithIdentifier({
       identifier: peerAddress,
       identifierKind: IdentifierKind.Ethereum,
     })
-    // Same pre-encoded-content path as sendConnectBack: the shared codec produces the wire bytes.
-    return dm.send(encoded as Parameters<typeof dm.send>[0], { shouldPush })
+    const encoded = codec.encode(content)
+    return dm.send(encoded as Parameters<typeof dm.send>[0], {
+      shouldPush: codec.shouldPush(content),
+    })
   }
 
   /** Best-effort first-installation history sync (KTD-10). */

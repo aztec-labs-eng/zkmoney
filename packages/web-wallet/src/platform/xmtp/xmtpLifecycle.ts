@@ -6,6 +6,8 @@
  * request so a background tab can never be promoted.
  */
 
+import type { IXmtpSender } from "@obsidion/front-core"
+
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported"
 
 export const XMTP_LOCK_NAME = "xmtp-client"
@@ -55,19 +57,20 @@ export function subscribeXmtpInboxState(listener: () => void): () => void {
   return () => inboxListeners.delete(listener)
 }
 
-// ── Leader client handle ─────────────────────────────────────────────────────
+// ── Live leader sender ───────────────────────────────────────────────────────
 //
-// Send paths (transfer/request broadcasts) reach the leader tab's live client through this;
-// null while this tab isn't leader.
+// UI-initiated sends (request announce / decline signal) go through the leader tab's client. Null
+// while this tab is not the leader — callers treat that as "delivery unavailable" and keep their
+// local write (delivery is best-effort, mirroring mobile).
 
-let liveClient: import("./WebXmtpClient").WebXmtpClient | null = null
+let xmtpSender: IXmtpSender | null = null
 
-export function setLiveXmtpClient(client: typeof liveClient): void {
-  liveClient = client
+export function setXmtpSender(next: IXmtpSender | null): void {
+  xmtpSender = next
 }
 
-export function getLiveXmtpClient(): typeof liveClient {
-  return liveClient
+export function getXmtpSender(): IXmtpSender | null {
+  return xmtpSender
 }
 
 // ── Capability probe ─────────────────────────────────────────────────────────
