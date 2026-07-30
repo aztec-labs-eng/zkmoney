@@ -1,33 +1,54 @@
 /**
  * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Runs the
  * KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as leader — the
- * stage-2 inbox: connect-back receive via the hoisted driver plus the pending connect-back outbox
- * flush. Non-leader / unsupported tabs render nothing and only publish the shared UI state.
+ * stage-3 full inbox: verified transfer receive, payment-request receive, and connect-back receive
+ * via the hoisted driver, plus the pending connect-back outbox flush. A catch-up drain runs on
+ * every leader acquisition (unlock / tab promotion) before the inbox state reads "ready" (KTD-10).
+ * Non-leader / unsupported tabs render nothing and only publish the shared UI state.
  */
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import {
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
   PendingConnectBackStorage,
+  RequestReceiver,
+  TransactionStorage,
+  TransferReceiver,
   XmtpInboxReceiverDriver,
   flushPendingConnectBacks,
+  useAssetContext,
+  useAztecContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
 import { WebStorageAdapter } from "../storage/WebStorageAdapter"
+import {
+  createContactsByL2,
+  createNodeAdapter,
+  createRequestStoreWrites,
+  createTagForwardResolver,
+  createTransactionStoreWrites,
+  createTransferVerifier,
+  getRequestStorage,
+  type TransferVerifierServices,
+} from "./adapters"
 import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
   messagingCapability,
+  setXmtpInboxState,
   setXmtpUiState,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
 
-/** Construct the client and mount the stage-2 receive pipeline; runs only as the lock leader. */
-async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClientHandle> {
+/** Construct the client and mount the full receive pipeline; runs only as the lock leader. */
+async function createLeaderClient(
+  dbEncryptionKey: Uint8Array,
+  services: () => TransferVerifierServices,
+): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
@@ -48,6 +69,13 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
     }
   }
 
+  const receiverLogger = {
+    warn: (message: string, context?: Record<string, unknown>) => {
+      if (context) console.warn(message, context)
+      else console.warn(message)
+    },
+  }
+
   const contactStorage = ContactStorage.get()
   const connectBackReceiver = new ConnectBackReceiver(
     IssuedConnectStorage.get(storage),
@@ -55,14 +83,31 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
     // connect-back senders are added handle-only as pending-handshake rows.
     { resolveByXmtp: async () => null },
     { addOrMergeContact: (entry) => contactStorage.addOrMergeContact(entry) },
-    { warn: (message, context) => console.warn(message, context) },
+    receiverLogger,
+  )
+
+  // Verified transfer receive over the web ports. No `registerL2` (security review): a first-time
+  // sender is never auto-added — attribution falls back to the raw L2 address. No consent writes
+  // either, mirroring mobile: the driver only processes allowed/unknown conversations.
+  const receiver = new TransferReceiver(
+    createTransferVerifier(services),
+    createTagForwardResolver(),
+    createContactsByL2(contactStorage),
+    createTransactionStoreWrites(TransactionStorage.get(storage)),
+    createNodeAdapter(() => services().wallet),
+    receiverLogger,
+  )
+
+  const requestReceiver = new RequestReceiver(
+    createRequestStoreWrites(getRequestStorage(storage)),
+    receiverLogger,
   )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
-    // Stage-2 scope: transfers defer, holding the cursor so U10's full receiver ingests them.
-    receiver: { processMessage: async () => ({ status: "deferred", reason: "no-account" }) },
+    receiver,
     connectBackReceiver,
+    requestReceiver,
     ownXmtpAddress: client.xmtpAddress,
     currentAccount: async () => {
       const identity = loadWalletIdentity()
@@ -70,9 +115,18 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
       return { tag: identity.handle, l2Address: identity.address, rollupId: config.network }
     },
     asyncStorage: storage,
+    // ponytail: no hintStore/poller on web — a block-not-yet-available transfer holds its
+    // conversation cursor and re-verifies each cycle until the receipt carries a block; wire the
+    // PendingReceiveHintPoller when receive-under-load matters.
   })
+
+  // KTD-10 catch-up: start the loop + stream, then await one guaranteed-fresh full drain before
+  // the inbox reads "ready". The UI stays interactive throughout — "catching-up" is display state.
+  setXmtpInboxState("catching-up")
   await driver.start()
   void driver.startStream()
+  await driver.pollNow()
+  setXmtpInboxState("ready")
 
   // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
   void flushPendingConnectBacks(
@@ -83,6 +137,7 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
 
   return {
     close: () => {
+      setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
       client.close()
     },
@@ -90,6 +145,16 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
 }
 
 export function XmtpMount(): null {
+  // The lifecycle outlives renders; receivers read the live asset-layer services through this ref
+  // (the leader client may be constructed before the token service finishes connecting — the
+  // verifier defers until it appears).
+  const { tokenService } = useAssetContext()
+  const { obsidionWallet } = useAztecContext()
+  const servicesRef = useRef<TransferVerifierServices>({ tokenService, wallet: obsidionWallet })
+  useEffect(() => {
+    servicesRef.current = { tokenService, wallet: obsidionWallet }
+  }, [tokenService, obsidionWallet])
+
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")
@@ -103,7 +168,7 @@ export function XmtpMount(): null {
         return () => document.removeEventListener("visibilitychange", listener)
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
-      createClient: createLeaderClient,
+      createClient: (key) => createLeaderClient(key, () => servicesRef.current),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
