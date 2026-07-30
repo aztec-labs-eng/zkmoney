@@ -220,26 +220,51 @@ function isUndeliverable(res: unknown): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Orchestration                                                             */
+/*  Preview half (decode + verify, no writes)                                 */
 /* -------------------------------------------------------------------------- */
 
+/** Everything the commit half needs, produced by a successful preview. */
+export interface QRHandshakePreview {
+  contact: Contact
+  packet: HandshakeInlinePacket
+  verified: boolean
+  pending: boolean
+}
+
+export type QRHandshakePreviewResult =
+  | { kind: "not-a-connect"; bareTag: string | null }
+  | { kind: "self-scan" }
+  | { kind: "preview"; preview: QRHandshakePreview }
+  | { kind: "error"; message: string }
+
+export interface QRHandshakePreviewDeps {
+  decodeInline: QRHandshakeScanDeps["decodeInline"]
+  verifyTag?: QRHandshakeScanDeps["verifyTag"]
+  /**
+   * Platform self-scan predicate (mobile compares own XMTP handle / L2 address
+   * against the packet; web compares own tag against the link name). Absent →
+   * no self-scan detection.
+   */
+  isSelfScan?: (packet: HandshakeInlinePacket, linkName: string | undefined) => boolean
+  log?: QRHandshakeScanDeps["log"]
+}
+
 /**
- * Drive one scanned payload to a terminal result. Pure orchestration over the
- * injected collaborators — no React, no singletons, never throws (errors are
- * mapped to a `{ kind: "error" }` result).
+ * The read-only half of a scan: parse → decode → kind/version check →
+ * self-scan → registry cross-check → build the contact. No storage write, no
+ * connect-back — web inserts a user confirmation between this and
+ * `commitQRHandshake`; mobile composes both in `runQRHandshakeScan`.
  *
  * Ordering is load-bearing:
  *   1. `parseConnectLink` FIRST — a non-connect payload returns `not-a-connect` and the
  *      caller falls back to the bare-tag path. A `/connect#…` link never reaches
  *      the bare-tag parser, so the two paths can't both fire for one scan.
- *   2. decode → kind-check → version-check → self-scan → add (ALL must complete
- *      before the caller navigates; the contact isn't added otherwise).
- *   3. connect-back is kicked off fire-and-forget and does NOT gate the result.
+ *   2. decode → kind-check → version-check → self-scan → registry cross-check.
  */
-export async function runQRHandshakeScan(
+export async function previewQRHandshake(
   payload: string,
-  deps: QRHandshakeScanDeps,
-): Promise<QRHandshakeScanResult> {
+  deps: QRHandshakePreviewDeps,
+): Promise<QRHandshakePreviewResult> {
   const log = deps.log ?? (() => {})
 
   const connect = parseConnectLink(payload)
@@ -275,7 +300,7 @@ export async function runQRHandshakeScan(
   }
 
   // Self-scan: scanning your own code adds nothing and connects back to nobody.
-  if (isSelfScan(resolved, deps)) {
+  if (deps.isSelfScan?.(resolved, connect.name)) {
     log("[useQRHandshakeScan] ignoring self-scan")
     return { kind: "self-scan" }
   }
@@ -311,13 +336,59 @@ export async function runQRHandshakeScan(
     }
   }
 
+  const contact = buildScannedContact(resolved, connect.name, verified, resolvedL2Address)
+  return {
+    kind: "preview",
+    preview: {
+      contact,
+      packet: resolved,
+      verified,
+      pending: (contact.addressKind as string) === "pending-handshake",
+    },
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Commit half (add + connect-back)                                          */
+/* -------------------------------------------------------------------------- */
+
+export type QRHandshakeCommitResult = Extract<
+  QRHandshakeScanResult,
+  { kind: "handshake" | "handshake-pending" | "error" }
+>
+
+export interface QRHandshakeCommitDeps {
+  addOrMergeContact: QRHandshakeScanDeps["addOrMergeContact"]
+  connectBackVersion: number
+  /**
+   * Optional live send (mobile). When absent (web has no XMTP client at
+   * confirm time), EVERY commit goes straight to `enqueueFailedConnectBack`
+   * for a later flush.
+   */
+  sendConnectBack?: QRHandshakeScanDeps["sendConnectBack"]
+  enqueueFailedConnectBack?: QRHandshakeScanDeps["enqueueFailedConnectBack"]
+  log?: QRHandshakeScanDeps["log"]
+}
+
+/**
+ * The write half: add the sharer, then connect back. With `sendConnectBack`
+ * the send is fire-and-forget (it never gates the result; a failed send is
+ * enqueued for retry). Without it the connect-back is enqueued directly; an
+ * enqueue failure never blocks the add.
+ */
+export async function commitQRHandshake(
+  preview: QRHandshakePreview,
+  deps: QRHandshakeCommitDeps,
+): Promise<QRHandshakeCommitResult> {
+  const log = deps.log ?? (() => {})
+  const resolved = preview.packet
+
   // Add the sharer. If no L2 address is known yet, this creates a pending row:
   // the address is an XMTP transport handle and must not be treated as payment
   // routing state.
-  const contactToAdd = buildScannedContact(resolved, connect.name, verified, resolvedL2Address)
   let contact: Contact
   try {
-    contact = await deps.addOrMergeContact(contactToAdd)
+    contact = await deps.addOrMergeContact(preview.contact)
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
     // it as a generic error so no half-state navigation happens.
@@ -336,35 +407,67 @@ export async function runQRHandshakeScan(
     uuid: resolved.uuid,
   })
 
-  // Connect-back is fire-and-forget — a `recipient-not-reachable` (or any
-  // rejection) must NOT error the flow or block navigation. But a FAILED send
-  // (peer offline at scan, or a throw) is enqueued to the retry outbox so the
-  // mutual-add isn't silently dropped; a later flush resends it. The recipient
-  // simply being offline is already handled by XMTP mailbox delivery (a
-  // successful send), so only a non-`ok` / throwing send enqueues.
   const content = { version: deps.connectBackVersion, uuid: resolved.uuid }
   const peerXmtp = resolved.xmtpHandle
-  void deps
-    .sendConnectBack(peerXmtp, content)
-    .then(async (res) => {
-      if (isUndeliverable(res)) {
-        log("[useQRHandshakeScan] connect-back undeliverable — enqueuing for retry", res)
-        await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
-      }
-    })
-    .catch(async (err) => {
-      log("[useQRHandshakeScan] sendConnectBack threw — enqueuing for retry", err)
-      try {
-        await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
-      } catch (enqErr) {
-        log("[useQRHandshakeScan] enqueue failed (dropped)", enqErr)
-      }
-    })
+  if (deps.sendConnectBack) {
+    // Connect-back is fire-and-forget — a `recipient-not-reachable` (or any
+    // rejection) must NOT error the flow or block navigation. But a FAILED send
+    // (peer offline at scan, or a throw) is enqueued to the retry outbox so the
+    // mutual-add isn't silently dropped; a later flush resends it. The recipient
+    // simply being offline is already handled by XMTP mailbox delivery (a
+    // successful send), so only a non-`ok` / throwing send enqueues.
+    void deps
+      .sendConnectBack(peerXmtp, content)
+      .then(async (res) => {
+        if (isUndeliverable(res)) {
+          log("[useQRHandshakeScan] connect-back undeliverable — enqueuing for retry", res)
+          await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
+        }
+      })
+      .catch(async (err) => {
+        log("[useQRHandshakeScan] sendConnectBack threw — enqueuing for retry", err)
+        try {
+          await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
+        } catch (enqErr) {
+          log("[useQRHandshakeScan] enqueue failed (dropped)", enqErr)
+        }
+      })
+  } else {
+    try {
+      await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
+    } catch (err) {
+      log("[useQRHandshakeScan] connect-back queue failed (dropped)", err)
+    }
+  }
 
   if ((contact.addressKind as string | undefined) === "pending-handshake") {
     return { kind: "handshake-pending", contact }
   }
   return { kind: "handshake", contact, navigateId: navigateIdFor(contact) }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Orchestration                                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Drive one scanned payload to a terminal result: preview + commit in one shot
+ * (mobile's single-confirmation flow). Never throws — errors map to a
+ * `{ kind: "error" }` result. The contact is added before the caller
+ * navigates; connect-back never gates the result.
+ */
+export async function runQRHandshakeScan(
+  payload: string,
+  deps: QRHandshakeScanDeps,
+): Promise<QRHandshakeScanResult> {
+  const previewed = await previewQRHandshake(payload, {
+    decodeInline: deps.decodeInline,
+    verifyTag: deps.verifyTag,
+    isSelfScan: (packet) => isSelfScan(packet, deps),
+    log: deps.log,
+  })
+  if (previewed.kind !== "preview") return previewed
+  return commitQRHandshake(previewed.preview, deps)
 }
 
 /* -------------------------------------------------------------------------- */
