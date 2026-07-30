@@ -187,7 +187,7 @@ Alice or Bob can also perform these actions themselves (e.g. via Recovery Paths,
 
 A user submits an L2 withdrawal transaction specifying the destination address, amount, and two user-funded tips, taken from the amount at settlement:
 
-- a **processor tip** (fixed, [$0.15]): pays whoever submits the L1 transaction that finalizes the withdrawal (typically a Relayer).
+- a **processor tip:** pays whoever submits the L1 transaction that finalizes the withdrawal (typically a Relayer). A subsidy manager tops this up to cover the relayer's gas plus a fixed profit ($0.10), but only for withdrawals whose tip is at least that fixed profit. Below the threshold the withdrawal draws no subsidy and relies on a relayer willing to run it at a loss, or on the user self-finalizing.
 - an optional **prover tip:** pays an Aztec Network prover to submit a partial epoch proof early, cutting the wait for the withdrawal to become consumable from ~50 minutes to ~3 minutes.
 
 The transaction emits an event any Relayer can observe. This is a public broadcast: the user does not pick a specific relayer.
