@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState } from "react"
+import { Fragment, useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { ContactStorage, type Contact } from "@obsidion/front-core"
+import {
+  ContactStorage,
+  TransactionStorage,
+  globalEventEmitter,
+  type ChatMessage,
+  type Contact,
+} from "@obsidion/front-core"
 import {
   Card,
   DestructiveActionButton,
@@ -9,18 +15,29 @@ import {
   Icon,
   PrimaryGradientButton,
   ScreenNavBar,
+  Spinner,
   avatarColors,
 } from "@obsidion/web-ds"
+import { getConfig } from "../../config/env"
+import { getSipaDepositGateway } from "../deposit/sipaGateway"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
+import { getXmtpInboxState, subscribeXmtpInboxState } from "../../platform/xmtp/xmtpLifecycle"
+import { ChatBubble } from "./ChatBubble"
+import { buildContactChat, l2TxUrlFor } from "./contactChat"
 import { addressKindLabel, findContactEntry, removeIdentityOf } from "./contactsView"
 
-/** Minimal read-only contact detail: identity header, address kind, delete. No Send/Request until
- * the payment-rails stage lands; the chat body arrives with */
+/** Contact detail: identity header, delete, and the payments chat — the chronological R15 record
+ *  kinds (transfers, requests, paylinks, SIPA deposits) between the user and this contact.
+ *  Send/Request actions arrive with the payment-rails units (U11/U12). */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
   const { idOrTag } = useParams()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
 
   const load = useCallback(async () => {
     const entries = await ContactStorage.get().getEntries()
@@ -30,6 +47,40 @@ export function ContactDetailScreen() {
   useEffect(() => {
     load().catch(console.warn)
   }, [load])
+
+  // Assemble the chat from the live web sources; rebuild on any source change. No paylink store
+  // exists on web — paylink rows persisted in TransactionStorage flow through `transactions`.
+  useEffect(() => {
+    if (!entry) return
+    let cancelled = false
+    const storage = new WebStorageAdapter()
+    const config = getConfig()
+    const txUrl = l2TxUrlFor(config.network, config.nodeUrl)
+    const rebuild = async () => {
+      const [transactions, requests] = await Promise.all([
+        TransactionStorage.get(storage)
+          .getTransactions()
+          .catch(() => []),
+        getRequestStorage(storage)
+          .list()
+          .catch(() => []),
+      ])
+      const sipaDeposits = getSipaDepositGateway().records()
+      if (cancelled) return
+      setMessages(buildContactChat(entry, { transactions, requests, sipaDeposits }, txUrl))
+    }
+    void rebuild()
+    const onUpdate = () => void rebuild()
+    globalEventEmitter.onTransactionsUpdated(onUpdate)
+    const unsubRequests = getRequestStorage(storage).subscribe(onUpdate)
+    const unsubSipa = getSipaDepositGateway().subscribe(onUpdate)
+    return () => {
+      cancelled = true
+      globalEventEmitter.offTransactionsUpdated(onUpdate)
+      unsubRequests()
+      unsubSipa()
+    }
+  }, [entry])
 
   const remove = async () => {
     if (!entry) return
@@ -80,11 +131,59 @@ export function ContactDetailScreen() {
         </div>
       </section>
 
-      <Card style={{ marginTop: 20 }}>
-        <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-          No activity yet.
+      {inboxState === "catching-up" && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            color: "var(--text-secondary)",
+            fontSize: 13,
+            marginTop: 8,
+          }}
+        >
+          <Spinner size={14} />
+          Catching up on messages…
         </div>
-      </Card>
+      )}
+
+      {messages.length === 0 ? (
+        <Card style={{ marginTop: 20 }}>
+          <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
+            No activity yet.
+          </div>
+        </Card>
+      ) : (
+        <div
+          style={{
+            marginTop: 20,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            overflowY: "auto",
+            paddingBottom: 16,
+          }}
+        >
+          {messages.map((m, i) => (
+            <Fragment key={`${m.id}-${i}`}>
+              {(i === 0 || messages[i - 1].dateLabel !== m.dateLabel) && (
+                <div
+                  style={{
+                    textAlign: "center",
+                    color: "var(--text-secondary)",
+                    fontSize: 12,
+                    margin: "8px 0 2px",
+                  }}
+                >
+                  {m.dateLabel}
+                </div>
+              )}
+              <ChatBubble message={m} />
+            </Fragment>
+          ))}
+        </div>
+      )}
 
       {confirmingDelete && (
         <Card radius={16} padding={16} style={{ marginTop: "auto" }}>
