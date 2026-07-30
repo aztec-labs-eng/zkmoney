@@ -381,10 +381,15 @@ module "account_service" {
 }
 
 # account-service edge. ALB SG only accepts CloudFront-origin ingress, so the
-# service needs its own distribution. TTL=0 (mutating). forward_headers MUST
-# include x-app-attest-assertion — the App-Attest gate reads that header and the
-# origin-request policy is a whitelist; omit it and the edge strips it, 401ing
-# every real device request permanently.
+# service needs its own distribution. TTL=0 (mutating). The origin-request policy
+# is a WHITELIST, so every header a credential gate reads MUST be listed in
+# forward_headers: x-app-attest-assertion for devices, the x-obsidion-session
+# trio for browser X-sessions (id, signature and counter are all inputs to the
+# same verification). Omit one and the edge strips it, so the origin sees no
+# credential at all and answers 401 "missing credentials" on every real request,
+# permanently. The open /xauth/* routes carry no credential, so sign-in still
+# succeeds and only the first gated call fails — which is what makes this look
+# like a client bug.
 module "account_service_cloudfront" {
   source = "../../modules/cloudfront-origin"
 
@@ -396,7 +401,15 @@ module "account_service_cloudfront" {
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
-  forward_headers = ["Host", "Authorization", "Origin", "x-app-attest-assertion"]
+  forward_headers = [
+    "Host",
+    "Authorization",
+    "Origin",
+    "x-app-attest-assertion",
+    "x-obsidion-session",
+    "x-obsidion-session-signature",
+    "x-obsidion-session-counter",
+  ]
 
   cache_ttl       = { min = 0, default = 0, max = 0 }
   allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
