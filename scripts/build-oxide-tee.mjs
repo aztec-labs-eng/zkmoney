@@ -120,11 +120,28 @@ function run(cmd, args, cwd) {
 // otherwise leave stale L1 artifacts (and gen_abis crashing on interfaces the
 // stale `out/` lacks). Stamp the submodule SHA; on mismatch, invalidate the
 // forge outputs + generated ABIs so they rebuild against the new pin.
+// A container build has no repo to ask — `.dockerignore` excludes `.git` — and no
+// stale artifacts either, since the stage starts clean. So a missing SHA means
+// "nothing to invalidate", not a build failure. `OXIDE_VENDOR_SHA` supplies it
+// where git is unavailable but the stamp is still wanted.
 const VENDOR_SHA_STAMP = resolve(L1_CONTRACTS, "out/.vendor-sha")
-const vendorSha = execFileSync("git", ["-C", VENDOR_ROOT, "rev-parse", "HEAD"], {
-  encoding: "utf8",
-}).trim()
-if (!existsSync(VENDOR_SHA_STAMP) || readFileSync(VENDOR_SHA_STAMP, "utf8").trim() !== vendorSha) {
+const vendorSha =
+  process.env.OXIDE_VENDOR_SHA?.trim() ||
+  (() => {
+    try {
+      return execFileSync("git", ["-C", VENDOR_ROOT, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim()
+    } catch {
+      console.error("vendor/oxide is not a git checkout — skipping the pin-bump invalidation")
+      return ""
+    }
+  })()
+if (
+  vendorSha &&
+  (!existsSync(VENDOR_SHA_STAMP) || readFileSync(VENDOR_SHA_STAMP, "utf8").trim() !== vendorSha)
+) {
   console.error(`vendor/oxide pin moved (or first build) — clearing forge outputs + ABIs`)
   rmSync(resolve(L1_CONTRACTS, "out"), { recursive: true, force: true })
   rmSync(resolve(NITRO, "out"), { recursive: true, force: true })
@@ -153,8 +170,9 @@ if (!allAbisExist) {
 }
 
 // Everything pin-derived is now in place — stamp the pin so the next run
-// short-circuits (and a future pin bump invalidates again).
-writeFileSync(VENDOR_SHA_STAMP, `${vendorSha}\n`)
+// short-circuits (and a future pin bump invalidates again). With no SHA there is
+// nothing to compare against later, so writing a stamp would only be misleading.
+if (vendorSha) writeFileSync(VENDOR_SHA_STAMP, `${vendorSha}\n`)
 
 // Stub the three refund-circuit artifacts that @oxide/refund-proof
 // JSON-imports (frozen_notes_refund, frozen_deposit_refund,
