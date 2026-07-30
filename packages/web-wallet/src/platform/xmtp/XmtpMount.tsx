@@ -29,6 +29,7 @@ import { WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createContactsByL2,
   createNodeAdapter,
+  createRequestBindingResolver,
   createRequestStoreWrites,
   createTagForwardResolver,
   createTransactionStoreWrites,
@@ -122,9 +123,13 @@ async function mountReceivePipeline(
     receiverLogger,
   )
 
+  // Binding-gated: a payment-request message only lands when the DM peer owns the Registry's
+  // published XMTP binding for the tag it claims (fresh manifest, same authority as the transfer
+  // lane's sender resolution).
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(getRequestStorage(storage)),
     receiverLogger,
+    createRequestBindingResolver(),
   )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({

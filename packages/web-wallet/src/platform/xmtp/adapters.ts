@@ -5,12 +5,12 @@
  * the web singletons (TransactionStorage, RequestStorage, ContactStorage).
  */
 
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
-import type { ObsidionWallet, TokenService, TokenTransferEventClaims } from "@obsidion/sdk"
+import type { ObsidionWallet, TokenService } from "@obsidion/sdk"
 import {
   RequestStorage,
   TagValidationError,
+  createTokenTransferVerifier,
   type Contact,
   type ContactsByL2,
   type IStorageAdapter,
@@ -22,13 +22,14 @@ import {
   type PendingHintTxReceiptLike,
   type RegistryTagResolution,
   type RequestStoreWrites,
+  type RequestTagBindingResolver,
   type RequestTerminalStatus,
   type TransactionStorage,
   type TransactionStoreWrites,
   type TransferEventClaimsEnvelope,
   type VerifiedTransferEvent,
 } from "@obsidion/front-core"
-import { resolveTagForCommit } from "../../features/contacts/registryResolution"
+import { resolveTagForCommit, verifyTag } from "../../features/contacts/registryResolution"
 import { requestsWriteLock } from "../storage/contactsLock"
 
 /** Live asset-layer services, read at verify time — the client can outlive a tokenService swap. */
@@ -38,11 +39,9 @@ export interface TransferVerifierServices {
 }
 
 /**
- * `ITokenTransferVerifier` over `TokenService.verifyTransferClaims` against the browser PXE.
- * Mirrors mobile's adapter: claims parse into sdk runtime types, the sender is registered with PXE
- * first (else the on-chain TransferEvent never decrypts into the recipient's scope), and the
- * returned event carries the decoded on-chain values, never the wire claims. While the asset layer
- * is not connected yet, every verify returns the transient `threw` outcome so the driver retries.
+ * `ITokenTransferVerifier` over the shared `createTokenTransferVerifier` factory, reading the live
+ * asset-layer services per verify. While the asset layer is not connected yet, every verify returns
+ * the transient `threw` outcome so the driver retries.
  */
 export function createTransferVerifier(
   services: () => TransferVerifierServices,
@@ -58,64 +57,15 @@ export function createTransferVerifier(
       if (!tokenService || !wallet) {
         return { ok: false, reason: "threw", cause: new Error("asset layer not ready") }
       }
-
-      let sdkClaims: TokenTransferEventClaims
-      try {
-        sdkClaims = {
-          sender: AztecAddress.fromStringUnsafe(claims.sender),
-          recipient: AztecAddress.fromStringUnsafe(claims.recipient),
-          amount: BigInt(claims.amount),
-          blockNumber: claims.blockNumber,
-          txHash: TxHash.fromString(claims.txHash),
-          useRawAmount: true,
-        }
-      } catch (cause) {
-        // Parse failure on attacker-controlled claim fields: persistent, so the
-        // wiring's retry budget burns out quickly.
-        return { ok: false, reason: "threw", cause }
-      }
-
-      try {
-        try {
-          const pxe = wallet.pxe as {
-            registerTaggingSecretSource?: (args: unknown) => Promise<unknown>
-            registerSender?: (sender: unknown) => Promise<unknown>
-          }
-          if (typeof pxe.registerTaggingSecretSource === "function") {
-            await pxe.registerTaggingSecretSource({
-              kind: "address-derived",
-              sender: sdkClaims.sender,
-            })
-          } else {
-            await pxe.registerSender?.(sdkClaims.sender)
-          }
-        } catch (err) {
+      return createTokenTransferVerifier({
+        tokenService,
+        wallet,
+        onRegistrationWarn: (err) =>
           console.warn(
             "[webTransferVerifier] sender registration failed; verify may not surface the event",
             err,
-          )
-        }
-
-        const result = await tokenService.verifyTransferClaims(sdkClaims)
-        if (!result.ok) {
-          // `mismatch` is the cryptographic rejection; `not-yet-available` / `threw`
-          // are transient and map onto the receiver's `verifier-threw` defer.
-          if (result.reason === "mismatch") return { ok: false, reason: "rejected" }
-          return { ok: false, reason: "threw", cause: result.cause }
-        }
-        return {
-          ok: true,
-          event: {
-            from: result.event.from.toString(),
-            to: result.event.to.toString(),
-            amount: result.event.amount.toString(),
-            txHash: claims.txHash,
-            blockNumber: result.event.blockNumber,
-          },
-        }
-      } catch (cause) {
-        return { ok: false, reason: "threw", cause }
-      }
+          ),
+      }).verify(claims)
     },
   }
 }
@@ -177,9 +127,29 @@ export function createTransactionStoreWrites(
   }
 }
 
+/**
+ * Sender-binding lookup for the request receiver: the Registry's published XMTP binding for a tag,
+ * always over a fresh manifest. Tag not resolvable / no binding → null (skip); transport throw
+ * propagates so the receiver defers.
+ */
+export function createRequestBindingResolver(
+  verify: (tag: string) => Promise<{ xmtpAddress?: string } | null> = verifyTag,
+): RequestTagBindingResolver {
+  return {
+    async resolveXmtpBinding(tag: string): Promise<string | null> {
+      const record = await verify(tag)
+      return record?.xmtpAddress ?? null
+    },
+  }
+}
+
 /** Receiver writes over the front-core `RequestStorage`; same row mapping as mobile's adapter. */
 export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
   return {
+    async findById(requestId: string): Promise<{ contactTag: string } | null> {
+      const row = await store.findById(requestId)
+      return row ? { contactTag: row.contactTag } : null
+    },
     async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
       const amount = Number(input.amountAtomic) / 10 ** input.decimals
       const request: PaymentRequest = {
