@@ -115,9 +115,21 @@ aws ecs wait services-stable --region eu-west-2 \
 
 Trigger from the GitHub Actions UI (`workflow_dispatch`):
 
-- `version`: e.g. `0.9.0`
+- `version`: **`0.0.3`** — not a free-form release number, see below
 - `includes`: empty (deploys all)
 - `dry_run`: false
+
+> **`version` is a slot selector, not a version you choose.** It picks the top-level
+> key inside the registry document, and every client resolves the slot named by its
+> own **compiled-in** `CONTRACT_SERVICE_VERSION` (DESIGN.md §3.1) — `0.0.2` for the
+> frozen v4 generation, **`0.0.3`** for the canonical v5 one. `latest.json` only
+> chooses which *document* to fetch; it cannot redirect which key a client reads.
+>
+> So deploying into any other slot is **invisible to the wallet, which reports no
+> addresses rather than failing loudly**. A new slot needs a matching `GENERATIONS`
+> bump and an app release — that is a generation cutover, not a redeploy. For the
+> whole v5 cycle this stays `0.0.3`, and re-running it is the normal way to add a
+> contract (a changed artifact hash redeploys just that contract).
 
 The workflow installs Aztec + Foundry, compiles Noir, builds the SDK +
 vendored oxide L1 artifacts, runs `scripts/deploy.ts --network testnet --version
@@ -132,17 +144,16 @@ the registry S3 bucket. The deployer pays L1 gas from
 > the `Fetch deploy parameters` step fails with an empty-parameter error. (If
 > you hit this, it's a workflow-region mismatch, not a missing secret.)
 
-> **Pin watching.** `AZTEC_VERSION` in the workflow YAML
-> (`4.3.0-nightly.20260513`) must match the `@aztec/*` deps in `pnpm-lock.yaml`
-> and `iac/scripts/deploy-host.sh`. Bumping requires a coordinated change across
-> all three.
+> **Pin watching.** `AZTEC_VERSION` in the workflow YAML (`5.1.0`) must match the
+> `@aztec/*` deps in `pnpm-lock.yaml` and `iac/scripts/deploy-host.sh`. Bumping
+> requires a coordinated change across all three.
 
 Smoke-verify the registry published:
 
 ```sh
 ZONE=staging.zk.money
-curl -fsS https://addresses.$ZONE/addresses/latest.json          # {"version":"0.9.0"}
-curl -fsS https://addresses.$ZONE/addresses/0.9.0.json | jq 'keys'
+curl -fsS https://addresses.$ZONE/addresses/latest.json          # {"version":"0.0.3"}
+curl -fsS https://addresses.$ZONE/addresses/0.0.3.json | jq 'keys'
 ```
 
 Once the registry is live, any registry-reading service goes healthy. Re-roll
@@ -159,7 +170,7 @@ aws ecs update-service --region eu-west-2 \
 If `deploy.ts` crashes after some contracts deployed but before
 `process.exit(0)`, the registry is never published and a naive re-run redeploys
 everything. Reconstruct `deployed-contracts.json` from the prior run's
-`✅ … deployed at: 0x…` log lines, upload as `addresses/0.9.0.json` +
+`✅ … deployed at: 0x…` log lines, upload as `addresses/0.0.3.json` +
 `addresses/latest.json`, then re-run — the script's idempotency picks up
 existing contracts via the registry. (The admin account is detected
 independently, via init-nullifier.)
