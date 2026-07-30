@@ -2,9 +2,9 @@
  * SIPABroadcaster class-id drift sentinel.
  *
  * Pinned to the LOCAL-build class id of `vendor/oxide`'s
- * sipa_broadcaster_contract at the pinned commit (`34db3667`, oxide `v5.0.1`
- * cut), compiled with the same `--inliner-aggressiveness 0` flag oxide's
- * deploy pipeline uses. `TESTNET_SIPA_BROADCASTER_ADDRESS` is the staging
+ * sipa_broadcaster_contract at the pinned commit (`aff68f33`, oxide `v5.1.0`
+ * staging deploy cut), compiled with the same `--inliner-aggressiveness 0`
+ * flag oxide's deploy pipeline uses. `TESTNET_SIPA_BROADCASTER_ADDRESS` is the staging
  * `v5.current.l2SipaBroadcaster` (deployed from the same commit), so
  * `VERIFY_ONCHAIN_CLASS_ID=1` checks local-build == on-chain.
  *
@@ -23,11 +23,11 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 
-const EXPECTED_CLASS_ID = "0x12004ef08111ab2af4d168b638d8341789a4f050166e9b39dcd36e825d2204fc"
+const EXPECTED_CLASS_ID = "0x19e7d16032acffd98f8158529b9a1362f8447ee17f6e516ce8456b4b8638e274"
 
 const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 const TESTNET_SIPA_BROADCASTER_ADDRESS =
-  "0x2329e77910b9f23e0b5ebd8270dfe70d8be6b264e521707a90cb6ef15459aa11"
+  "0x0d7ac62c213874643718ef7ccf02311397432ac5e9ee6efb99406296710f68b6"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

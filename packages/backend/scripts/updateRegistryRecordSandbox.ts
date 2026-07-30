@@ -116,7 +116,7 @@ async function main(): Promise<void> {
 
   const manifest = await loadManifest(manifestUrl, manifestPath)
   const { tuple } = extractOxideEnvTuple(manifest, version)
-  if (!tuple.registry) throw new Error("manifest is missing shared.registry")
+  if (!tuple.registry) throw new Error("manifest is missing shared.accountRegistry")
   const registry = tuple.registry as Address
   const rollupVersion = BigInt(values.rollupVersion ?? tuple.rollupVersion)
 

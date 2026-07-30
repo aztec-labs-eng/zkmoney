@@ -40,7 +40,7 @@ pub contract ClaimFPC {
         state_vars::{Owned, PrivateSet, PublicImmutable, StateVariable},
     };
     use fpc_lib::{assert_fresh_epoch_day, MAX_AUTHORIZATION_TTL_SECONDS};
-    use oxide_lib::recipient_hash::compute_recipient_hash;
+    use oxide_lib::recipient_commitment::compute_recipient_commitment;
     use sipa_broadcaster_contract::SIPABroadcaster;
     use std::verify_proof_with_type;
 
@@ -222,7 +222,7 @@ pub contract ClaimFPC {
         let config = self.storage.config.read();
 
         // Binds the sponsored note content to the proof: publics[0] is this hash.
-        let recipient_hash = compute_recipient_hash(message_secret, user);
+        let recipient_hash = compute_recipient_commitment(message_secret, user);
 
         verify_proof_with_type(
             vkey,
@@ -264,8 +264,19 @@ pub contract ClaimFPC {
         self.context.set_as_fee_payer();
         self.context.end_setup();
 
+        // Resweepable, as oxide's own CCIP resolutions are: a self-broadcast address that receives
+        // a second deposit stays sweepable instead of needing the recovery flow. The flag is part
+        // of the SIPA's CREATE2 commitment, so clients must predict the address with it set
+        // (`SELF_BROADCAST_RESWEEPABLE`).
         SIPABroadcaster::at(config.sipa_broadcaster)
-            .broadcast_sipa(user, message_secret, recovery_address, deposit_pool, deposit_fee_store)
+            .broadcast_sipa(
+                user,
+                message_secret,
+                recovery_address,
+                deposit_pool,
+                deposit_fee_store,
+                true,
+            )
             .call(self.context);
     }
 

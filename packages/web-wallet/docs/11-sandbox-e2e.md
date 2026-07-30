@@ -99,8 +99,8 @@ typed handle and `signInWithX` adopts it (the real `/xauth` OAuth layer,
 - ~~Web paylinks on the sandbox e2e token~~ **Web paylinks run on the REAL (oxide/asserted) token,
   green in the browser e2e**: both legs go through the shared `PaylinkService` (sdk), which builds
   them with `buildSponsoredTeeOperation` (staged single-sim finalizer over ClaimFPC NO_FROM
-  payloads — batch `[authorize_intents, reset_randomness_index, op, publish_da]`, exactly
-  `MAX_SPONSORED_CALLS`); the web glue is `features/paylink/sponsoredPaylink.ts`. The TEE
+  payloads — batch `[authorize_intents, op, publish_da]` within the FPC's
+  `MAX_SPONSORED_CALLS` budget); the web glue is `features/paylink/sponsoredPaylink.ts`. The TEE
   co-signer is the sandbox mock enclave via `loadTeeSigner` on the same-origin `/svc/enclave`
   proxy (the tee-proxy's RPC lives at `POST /rpc`; `sandbox-up.sh` launches with `--with-enclave`
   by default), and funding rides the bridge's stored-unclaimed-deposit rail:

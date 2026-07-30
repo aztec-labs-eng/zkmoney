@@ -860,7 +860,7 @@ export class ObsidionWallet extends BaseWallet {
       ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
       : executionPayload
 
-    const scopes = this.scopesFrom(from, additionalScopes)
+    const scopes = this.scopesFrom(from, additionalScopes ?? [], sendMessagesAs)
     const overrides = await this.buildAccountOverrides(scopes)
 
     // Drive `isSetup` from the real account's initialization status so an
@@ -1445,7 +1445,7 @@ export class ObsidionWallet extends BaseWallet {
             this.pxe,
             txRequest,
             {
-              scopes: this.scopesFrom(opts.from, opts.additionalScopes),
+              scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
               senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
             },
             { perfLog: proveTxPerfLogs, logger: this.log },
@@ -1925,7 +1925,7 @@ export class ObsidionWallet extends BaseWallet {
         this.pxe,
         txRequest,
         {
-          scopes: this.scopesFrom(record.from),
+          scopes: this.scopesFrom(record.from, [], undefined),
           // Cancel emits no balance note, so no sendMessagesAs override (unlike
           // the paylink self-tag on create) — it would be a no-op here.
           senderForTags: this.senderForTagsFrom(record.from),
@@ -2055,7 +2055,7 @@ export class ObsidionWallet extends BaseWallet {
         this.pxe,
         txRequest,
         {
-          scopes: this.scopesFrom(record.from),
+          scopes: this.scopesFrom(record.from, [], undefined),
           // TODO(paylink self-tag): a paylink-create speed-up re-tags
           // (creator → paylink) — record carries no sendMessagesAs and no
           // paylink scope. Harmless today (speed-up UI-unreachable). Fix needs

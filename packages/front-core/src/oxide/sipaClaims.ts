@@ -2,10 +2,11 @@
  * SIPA deposit sync — discovery → claim → spendable, the recipient-side
  * composition over the sdk primitives and the front-core crypto/store:
  *
- *   1. page the discovered SIPANote `message_secret`s off the registered
- *      Publisher (requires `setupSipaDiscovery` to have run in this PXE),
- *   2. per secret, derive recipientHash + recoveryAddress and compute the
- *      SIPA address offline — that address locates the L1 `Sweep` log that
+ *   1. page the discovered SIPANotes (`shared_secret_salt` + `resweepable`)
+ *      off the registered Publisher (requires `setupSipaDiscovery` to have
+ *      run in this PXE),
+ *   2. per note, derive the recipient commitment + recoveryAddress and compute
+ *      the SIPA address offline — that address locates the L1 `Sweep` log that
  *      supplies the claim inputs,
  *   3. for each unclaimed `Sweep`, extract the L1→L2 message key from the
  *      sweep tx and wait for settlement (`store_unclaimed_deposit` asserts
@@ -32,10 +33,11 @@ import { canonicalGenerationStack } from "src/core"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  fetchSipaNoteSecrets,
+  fetchSipaNotes,
   readDepositMessageKey,
   readSipaFundingStatus,
   readSweepEvents,
+  type SipaNote,
   type SIPABroadcasterContract,
   type TokenService,
 } from "@obsidion/sdk"
@@ -179,15 +181,15 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     await readSipaImplementation(deps.publicClient, tuple.registry as Address),
   )
 
-  const secrets = await fetchSipaNoteSecrets(deps.broadcaster, deps.recipient)
+  const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
   const seen = new Set<string>()
 
-  for (const secret of secrets) {
-    const secretHex = secret.toString()
+  for (const note of notes) {
+    const secretHex = note.sharedSecretSalt.toString()
     if (seen.has(secretHex)) continue
     seen.add(secretHex)
     try {
-      await syncOneNote(deps, secret, sipaImplementation, result)
+      await syncOneNote(deps, note, sipaImplementation, result)
     } catch (err) {
       result.failed += 1
       logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
@@ -198,29 +200,31 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
 
 async function syncOneNote(
   deps: SipaDepositSyncDeps,
-  messageSecret: Fr,
+  note: SipaNote,
   sipaImplementation: EthAddress,
   result: SipaDepositSyncResult,
 ): Promise<void> {
   const { tuple } = deps
-  const recipientHash = computeStealthRecipientHash(messageSecret, deps.recipient)
-  const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, messageSecret)
+  const sharedSecretSalt = note.sharedSecretSalt
+  const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
+  const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
   const sipa = computeSIPAAddress({
     registry: EthAddress.fromString(tuple.registry!),
     sipaImplementation,
-    recipientHash,
+    recipientCommitment,
     recoveryAddress,
     rollupVersion: BigInt(tuple.rollupVersion),
     depositPool: EthAddress.fromString(tuple.pool!),
     depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
+    resweepable: note.resweepable,
   })
   const sipaAddress = sipa.toString() as Address
   result.discovered += 1
 
   const fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase"> = {
     recipientL2Address: deps.recipient.toString(),
-    messageSecret: messageSecret.toString(),
-    recipientHash: recipientHash.toString(),
+    messageSecret: sharedSecretSalt.toString(),
+    recipientHash: recipientCommitment.toString(),
     recoveryAddress: recoveryAddress.toString(),
     l1ChainId: deps.l1ChainId,
     amount: "0",
@@ -334,7 +338,7 @@ async function syncOneNote(
         inboxIndex: sweep.index,
         amount: sweep.amount,
         recipient: deps.recipient,
-        messageSecret,
+        sharedSecretSalt,
       })
       await markClaimed()
       result.claimed += 1
