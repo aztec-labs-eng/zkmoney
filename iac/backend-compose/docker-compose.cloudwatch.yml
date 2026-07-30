@@ -48,11 +48,3 @@ services:
         awslogs-region: ${AWS_REGION:-eu-west-2}
         awslogs-group: /obsidion/dev/email-registry-jwk-cron
         awslogs-create-group: "false"
-
-  fees:
-    logging:
-      driver: awslogs
-      options:
-        awslogs-region: ${AWS_REGION:-eu-west-2}
-        awslogs-group: /obsidion/dev/fees
-        awslogs-create-group: "false"
