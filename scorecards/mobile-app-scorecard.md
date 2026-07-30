@@ -17,9 +17,8 @@ title: Mobile app scorecard
 ## Component Description
 
 The iOS app (`packages/mobile/wallet-mobile`) and the nested workspace it requires. It runs a full
-PXE on the device with native proving, holds the master key in the
-[Secure Enclave](glossary.md#secure-enclave) and keychain, and is the primary product. It is also
-the only shipped client today.
+PXE on the device with native proving, holds the master key in the iOS keychain behind a biometric
+gate, and is the primary product. It is also the only shipped client today.
 
 **Parked (2026-07-29):** the launch is web-first. No work is planned from this card, and it is not
 re-reviewed until mobile work resumes.
@@ -61,7 +60,7 @@ Anything a user or developer can interact with, directly or indirectly.
 
 2. **Indirect:**
    - The on-device PXE store (notes, deposits, paylinks, transaction history) and the master key
-     held in the Secure Enclave, the separate security chip that never releases a key
+     cached in the iOS keychain, released to the app only after a biometric or passcode check
    - Client-side proofs from the native Barretenberg build, and the trusted-setup data
      ([CRS](glossary.md#crs-common-reference-string)) bundled with the app to make them possible
    - The V4→V5 migration path and the state it must carry across generations
@@ -106,9 +105,13 @@ All eleven journeys run through this client. It is the only shipped surface toda
 1. Secrets securely and consistently handled?
    1. **Value:** yes
    2. **Status:** GREEN
-   3. **Justification:** There are no server-side secrets. The master key lives in the Secure
-      Enclave and keychain through `react-native-keys`, and it derives from the passkey itself
-      through the WebAuthn [PRF](glossary.md#prf-extension) extension rather than from stored data.
+   3. **Justification:** There are no server-side secrets. The master key is derived from the
+      passkey at onboarding through the WebAuthn [PRF](glossary.md#prf-extension) extension, so the
+      passkey is its source of truth rather than anything stored. `react-native-keys` then caches it
+      in the iOS keychain as a generic-password item behind a biometric gate, so a routine unlock is
+      a Face ID prompt instead of a passkey ceremony. That cache is readable by the app once the
+      gate passes, so the floor here is device unlock plus biometry, not hardware
+      non-extractability — and the passkey remains the recovery path if the item is lost.
       The Release build fails closed on dangerous configurations: it crashes at config load if
       `IS_TEST_ACCOUNT=true`; it refuses a build whose oxide manifest resolves to `dev`/`sandbox`
       unless an explicit override is set; and it asserts that every non-enclave URL is HTTPS.
@@ -200,10 +203,10 @@ expected peak.
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. Apple - external - App Store review gates every fix; App Attest gates fee sponsorship; iCloud is
-   the intended backup; the [AASA](glossary.md#aasa-apple-app-site-association) CDN gates universal
-   links and passkeys; the Secure Enclave holds the key. That is five independent dependencies on
-   one vendor
+1. Apple - external - App Store review gates every fix; App Attest gates fee sponsorship, with its
+   device key in the [Secure Enclave](glossary.md#secure-enclave); iCloud is the intended backup;
+   the [AASA](glossary.md#aasa-apple-app-site-association) CDN gates universal links and passkeys;
+   the keychain and Face ID gate the master key. That is five independent dependencies on one vendor
 2. Aztec node RPC - external - when it fails: no sync, no sends
 3. oxide manifest / env-registry, resolver, relayer,
    [TEE](glossary.md#tee-trusted-execution-environment) enclave - external - when they fail:
