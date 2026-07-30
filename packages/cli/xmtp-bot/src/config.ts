@@ -11,6 +11,12 @@ export interface ResolvedConfig {
   ensGatewayUrl: string
   addressRegistryUrl: string
   aztecNodeUrl: string
+  /** L1 RPC for Registry tag resolution (forward-resolves sender tags). */
+  l1RpcUrl: string
+  l1ChainId: number
+  /** Oxide manifest the Registry resolver reads (registry address, ensDomain, rollupVersion). */
+  oxideManifestUrl: string
+  oxideManifestVersion: string
   xmtpEnv: XmtpEnv
   rollupId: string
   network: string
@@ -21,6 +27,7 @@ export interface ConfigOverrides {
   ensGatewayUrl?: string
   addressRegistryUrl?: string
   aztecNodeUrl?: string
+  l1RpcUrl?: string
   xmtpEnv?: string
   rollupId?: string
   network?: string
@@ -35,7 +42,10 @@ function firstEnv(...keys: string[]): string | undefined {
   return undefined
 }
 
-const DEFAULTS: ResolvedConfig = {
+const DEFAULTS: Omit<
+  ResolvedConfig,
+  "l1RpcUrl" | "l1ChainId" | "oxideManifestUrl" | "oxideManifestVersion"
+> = {
   // No local gateway exists post-decommission; resolution needs an explicit
   // DEPLOYED legacy gateway URL (registration is retired entirely).
   ensGatewayUrl: "",
@@ -112,19 +122,32 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
     )
   }
 
+  const addressRegistryUrl =
+    overrides.addressRegistryUrl ??
+    firstEnv(
+      "ADDRESS_REGISTRY_URL",
+      "EXPO_PUBLIC_ADDRESS_REGISTRY_URL",
+      "VITE_ADDRESS_REGISTRY_URL",
+    ) ??
+    DEFAULTS.addressRegistryUrl
+
   return {
     ensGatewayUrl:
       overrides.ensGatewayUrl ??
       firstEnv("ENS_GATEWAY_URL", "EXPO_PUBLIC_ENS_GATEWAY_URL", "VITE_ENS_GATEWAY_URL") ??
       DEFAULTS.ensGatewayUrl,
-    addressRegistryUrl:
-      overrides.addressRegistryUrl ??
-      firstEnv(
-        "ADDRESS_REGISTRY_URL",
-        "EXPO_PUBLIC_ADDRESS_REGISTRY_URL",
-        "VITE_ADDRESS_REGISTRY_URL",
-      ) ??
-      DEFAULTS.addressRegistryUrl,
+    addressRegistryUrl,
+    l1RpcUrl:
+      overrides.l1RpcUrl ??
+      firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ??
+      (parsedNetwork.data === Network.SANDBOX
+        ? "http://localhost:8545"
+        : "https://ethereum-sepolia-rpc.publicnode.com"),
+    l1ChainId: parsedNetwork.data === Network.SANDBOX ? 31337 : 11155111,
+    oxideManifestUrl:
+      firstEnv("OXIDE_MANIFEST_URL") ??
+      `${addressRegistryUrl}/oxide/${parsedNetwork.data === Network.SANDBOX ? "sandbox" : "testnet"}.json`,
+    oxideManifestVersion: firstEnv("OXIDE_MANIFEST_VERSION") ?? "v4",
     aztecNodeUrl:
       overrides.aztecNodeUrl ??
       firstEnv("AZTEC_NODE_URL", "EXPO_PUBLIC_AZTEC_NODE_URL", "VITE_AZTEC_NODE_URL") ??
