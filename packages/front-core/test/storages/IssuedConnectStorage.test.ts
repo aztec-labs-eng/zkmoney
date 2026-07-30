@@ -148,3 +148,89 @@ describe("IssuedConnectStorage", () => {
     expect(await storage.lookup(UUID_A)).toBeNull()
   })
 })
+
+class SubscribableStorage extends InMemoryStorage {
+  private subs = new Map<string, Set<() => void>>()
+  subscribe(key: string, cb: () => void): () => void {
+    const set = this.subs.get(key) ?? new Set()
+    set.add(cb)
+    this.subs.set(key, set)
+    return () => set.delete(cb)
+  }
+  notify(key: string): void {
+    for (const cb of this.subs.get(key) ?? []) cb()
+  }
+}
+
+describe("multi-context write safety (web lock + subscribe seam)", () => {
+  /** Shared FIFO mutex standing in for the web navigator.locks lock. */
+  const createSharedMutex = () => {
+    let tail: Promise<unknown> = Promise.resolve()
+    return <T>(fn: () => Promise<T>): Promise<T> => {
+      const run = tail.then(() => fn())
+      tail = run.catch(() => undefined)
+      return run
+    }
+  }
+
+  const twoContexts = (
+    adapter: IStorageAdapter,
+    lock?: <T>(fn: () => Promise<T>) => Promise<T>,
+  ) => {
+    IssuedConnectStorage.resetForTests()
+    const a = IssuedConnectStorage.get(adapter, undefined, lock)
+    IssuedConnectStorage.resetForTests()
+    const b = IssuedConnectStorage.get(adapter, undefined, lock)
+    return { a, b }
+  }
+
+  it("records from two stale contexts both survive under the injected lock", async () => {
+    const adapter = new InMemoryStorage()
+    const { a, b } = twoContexts(adapter, createSharedMutex())
+    // Both contexts load the empty map first.
+    await a.initialize()
+    await b.initialize()
+
+    const now = Date.now()
+    await a.recordHandshake(UUID_A, now)
+    // B's cached view predates A's write; the locked re-read must pick it up.
+    await b.recordHandshake(UUID_B, now)
+
+    expect(await b.lookup(UUID_A)).toEqual({ createdAt: now })
+    expect(JSON.parse(adapter.raw(ISSUED_CONNECT_STORAGE_KEY)!)).toEqual({
+      [UUID_A]: { createdAt: now },
+      [UUID_B]: { createdAt: now },
+    })
+  })
+
+  it("remove from a stale context does not resurrect another context's record", async () => {
+    const adapter = new InMemoryStorage()
+    const { a, b } = twoContexts(adapter, createSharedMutex())
+    const now = Date.now()
+    await a.recordHandshake(UUID_A, now)
+    await b.initialize()
+
+    await a.recordHandshake(UUID_B, now)
+    await b.remove(UUID_A)
+
+    expect(JSON.parse(adapter.raw(ISSUED_CONNECT_STORAGE_KEY)!)).toEqual({
+      [UUID_B]: { createdAt: now },
+    })
+  })
+
+  it("subscribe-driven invalidation reflects another context's write", async () => {
+    const adapter = new SubscribableStorage()
+    IssuedConnectStorage.resetForTests()
+    const storage = IssuedConnectStorage.get(adapter)
+    expect(await storage.lookup(UUID_A)).toBeNull()
+
+    const now = Date.now()
+    await adapter.setItem(
+      ISSUED_CONNECT_STORAGE_KEY,
+      JSON.stringify({ [UUID_A]: { createdAt: now } }),
+    )
+    adapter.notify(ISSUED_CONNECT_STORAGE_KEY)
+
+    expect(await storage.lookup(UUID_A)).toEqual({ createdAt: now })
+  })
+})

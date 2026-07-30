@@ -1758,3 +1758,44 @@ describe("stream fast-path (Unit 4)", () => {
     driver.stopStream()
   })
 })
+
+describe("payment-request dispatch", () => {
+  const PAYMENT_REQUEST_TYPE = "obsidion.xyz/payment-request:1.0"
+
+  it("passes the authenticated DM peer address to the request receiver", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        {
+          id: "convA",
+          peerAddress: "0xAuthedPeer",
+          messages: [
+            {
+              id: "r1",
+              sentNs: 100,
+              contentTypeId: PAYMENT_REQUEST_TYPE,
+              contentValue: { kind: "request", requestId: "req-1", requesterTag: "alice" },
+            },
+          ],
+        },
+      ],
+    })
+    const calls: Array<{ senderXmtpAddress: string | null }> = []
+    const driver = new XmtpInboxReceiverDriver({
+      xmtp,
+      receiver: { processMessage: async () => ({ status: "duplicate", txHash: "0x" }) },
+      requestReceiver: {
+        process: async (input) => {
+          calls.push({ senderXmtpAddress: input.senderXmtpAddress })
+          return { status: "accepted", kind: "request" }
+        },
+      },
+      currentAccount: async () => SAMPLE_ACCOUNT,
+      asyncStorage: new InMemoryStorage(),
+      logger: { log: () => {}, warn: () => {} },
+    })
+
+    await driver.pollOnce()
+
+    expect(calls).toEqual([{ senderXmtpAddress: "0xAuthedPeer" }])
+  })
+})
