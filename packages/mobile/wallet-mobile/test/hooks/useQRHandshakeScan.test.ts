@@ -7,6 +7,7 @@ import {
   navigateIdFor,
   isSupportedConnectVersion,
   matchesRegistry,
+  recordFromResolvedTag,
   ERR_INVALID,
   ERR_TAG_MISMATCH,
   ERR_SCAN_IN_FLIGHT,
@@ -520,5 +521,32 @@ describe("buildScannedContact / navigateIdFor", () => {
     expect(c.address).toBe(SHARER_L2)
     expect(c.provenance).toBe("qr-scan")
     expect(navigateIdFor(c)).toBe("alice")
+  })
+})
+
+describe("recordFromResolvedTag (verified XMTP binding is forwarded, not dropped)", () => {
+  it("forwards the registry's verified xmtpAddress so a spoofed handle is caught", () => {
+    const record = recordFromResolvedTag({
+      status: "resolved",
+      l2Address: SHARER_L2,
+      xmtpAddress: SHARER_XMTP,
+    })
+    expect(record).toEqual({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP })
+
+    // Real tag + L2 but the attacker's XMTP handle: the forwarded binding catches it.
+    const spoof = packet({ xmtpHandle: "0xEVE00000000000000000000000000000000attacker" })
+    expect(matchesRegistry(spoof, record!)).toBe("mismatch")
+    expect(matchesRegistry(packet(), record!)).toBe("match")
+  })
+
+  it("non-resolved status is non-discoverable → null (scan proceeds unverified)", () => {
+    expect(recordFromResolvedTag({ status: "notFound" })).toBeNull()
+    expect(recordFromResolvedTag({ status: "staleRollup" })).toBeNull()
+  })
+
+  it("no published XMTP binding (null) skips the clause, so legit flows still match", () => {
+    const record = recordFromResolvedTag({ status: "resolved", l2Address: SHARER_L2, xmtpAddress: null })
+    expect(record).toEqual({ l2Address: SHARER_L2, xmtpAddress: undefined })
+    expect(matchesRegistry(packet(), record!)).toBe("match")
   })
 })

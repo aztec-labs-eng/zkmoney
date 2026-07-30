@@ -205,6 +205,22 @@ export function matchesRegistry(
 }
 
 /**
+ * Map a registry tag resolution to the record matchesRegistry compares against.
+ * A non-resolved status returns null (non-discoverable; the scan proceeds
+ * unverified). Forward the registry's verified xmtpAddress: dropping it disables
+ * matchesRegistry's messaging-address anti-spoof clause. An absent binding
+ * (null) skips that clause, so accounts with no published binding are unaffected.
+ */
+export function recordFromResolvedTag(r: {
+  status: string
+  l2Address?: string
+  xmtpAddress?: string | null
+}): { l2Address?: string; xmtpAddress?: string } | null {
+  if (r.status !== "resolved") return null
+  return { l2Address: r.l2Address, xmtpAddress: r.xmtpAddress ?? undefined }
+}
+
+/**
  * The id the payments tab navigates by (`openContactId`). For an L2 contact
  * the directory keys rows by `tag` when present, else by address — mirror that
  * here so a freshly-added sharer resolves on navigation.

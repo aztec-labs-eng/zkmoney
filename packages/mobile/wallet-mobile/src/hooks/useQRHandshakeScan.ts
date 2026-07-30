@@ -12,6 +12,7 @@ import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
 import {
   ERR_SCAN_IN_FLIGHT,
+  recordFromResolvedTag,
   runQRHandshakeScan,
   withReentrancyGuard,
   type QRHandshakeScanResult,
@@ -125,12 +126,10 @@ export function useQRHandshakeScan({
             // can't "confirm" itself.
             verifyTag: async (tag) => {
               try {
-                const r = await resolveTagViaRegistry(tag)
-                // notFound + staleRollup → non-discoverable; the core proceeds
-                // unverified (mirrors the legacy 404 → null). `xmtpAddress` has
-                // no on-chain source now, so it degrades to undefined.
-                if (r.status !== "resolved") return null
-                return { l2Address: r.l2Address, xmtpAddress: undefined }
+                // Forward both verified fields; recordFromResolvedTag maps a
+                // non-resolved tag to null (proceed unverified) and forwards the
+                // verified xmtpAddress so a spoofed messaging handle is rejected.
+                return recordFromResolvedTag(await resolveTagViaRegistry(tag))
               } catch (e) {
                 // An invalid claimed tag is non-discoverable, not transient.
                 if (e instanceof TagValidationError) return null
