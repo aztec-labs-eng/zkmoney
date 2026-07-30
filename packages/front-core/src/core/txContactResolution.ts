@@ -24,27 +24,17 @@ export interface TxContactDirectory {
 }
 
 /**
- * Resolves an activity-row counterparty value (an L1/L2 address, a bare tag like `"alice"`, or a
- * decorated tag like `"@alice.zk.money"`) to a saved contact row, so a list-row name/avatar matches
- * the tx-detail / contact-profile hero.
- *
- * Strategy: address-keyed scan first (catches L1 + L2 saved contacts), then `lookup(bareTag)` after
- * stripping `@` and `.zk.money` decoration, then the raw value as a final fallback. Returns
- * `undefined` when no saved contact matches.
+ * Resolves a single counterparty value (an L1/L2 address, a bare tag like `"alice"`, or a decorated
+ * tag like `"@alice.zk.money"`) to a saved contact row — `resolveContactForTx` with the value
+ * serving as both display string and address candidate.
  */
 export function resolveContactByCounterparty(
   value: string,
-  directory: TxContactDirectory & {
-    lookupByAddress: (address: string) => ContactRow | undefined
-  },
+  directory: TxContactDirectory,
 ): ContactRow | undefined {
   const trimmed = value.trim()
   if (!trimmed) return undefined
-  const needle = trimmed.toLowerCase()
-  const byAddr = directory.contacts.find((c) => c.address.toLowerCase() === needle)
-  if (byAddr) return byAddr
-  const bare = bareTagFromCounterparty(trimmed)
-  return directory.lookup(bare) ?? directory.lookup(trimmed)
+  return resolveContactForTx(trimmed, trimmed, directory)
 }
 
 /**
