@@ -26,6 +26,7 @@ import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
@@ -182,6 +183,7 @@ export function App() {
                     <Route path="contacts/my-code" element={<MyCodeScreen />} />
                     <Route path="connect" element={<ConnectReceiveScreen />} />
                     <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
+                    <Route path="withdraw" element={<WithdrawScreen />} />
                   </Route>
                   {/* Link view is identity-free but needs the asset layer to claim. */}
                   <Route path="link" element={<LinkViewScreen />} />

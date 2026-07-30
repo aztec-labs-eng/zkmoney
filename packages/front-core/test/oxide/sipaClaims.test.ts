@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const mocks = vi.hoisted(() => ({
-  fetchSipaNoteSecrets: vi.fn(),
+  fetchSipaNotes: vi.fn(),
   readSweepEvents: vi.fn(),
   readDepositMessageKey: vi.fn(),
   readSipaFundingStatus: vi.fn(),
@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 // (sdk reads, front-core crypto); here they are mocked so the test pins the
 // ORCHESTRATION: sequencing, store patches, dedup, and failure isolation.
 vi.mock("@obsidion/sdk", () => ({
-  fetchSipaNoteSecrets: mocks.fetchSipaNoteSecrets,
+  fetchSipaNotes: mocks.fetchSipaNotes,
   readSweepEvents: mocks.readSweepEvents,
   readDepositMessageKey: mocks.readDepositMessageKey,
   readSipaFundingStatus: mocks.readSipaFundingStatus,
@@ -109,6 +109,11 @@ function makeDeps(store = makeStore()) {
 const SECRET_A = fr(`0x${"11".repeat(32)}`)
 const SECRET_B = fr(`0x${"22".repeat(32)}`)
 
+/** SIPANote-shaped fake for the fetchSipaNotes mock. */
+function note(secret: ReturnType<typeof fr>) {
+  return { sharedSecretSalt: secret, resweepable: false }
+}
+
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset()
   mocks.computeStealthRecipientHash.mockImplementation((secret: { toString(): string }) =>
@@ -125,7 +130,7 @@ beforeEach(() => {
 describe("syncSipaDeposits", () => {
   it("discovers a note, reads its settled Sweep, claims, and lands the record on claimed", async () => {
     const { deps, store, tokenService } = makeDeps()
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([
       { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
     ])
@@ -137,7 +142,7 @@ describe("syncSipaDeposits", () => {
       inboxIndex: 7n,
       amount: 990_000n,
       recipient: deps.recipient,
-      messageSecret: SECRET_A,
+      sharedSecretSalt: SECRET_A,
     })
     const record = store.records.get(SIPA_A)
     expect(record).toMatchObject({
@@ -154,7 +159,7 @@ describe("syncSipaDeposits", () => {
 
   it("marks an unsettled sweep pendingClaim and does not claim yet", async () => {
     const { deps, store, tokenService } = makeDeps()
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([
       { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
     ])
@@ -176,7 +181,7 @@ describe("syncSipaDeposits", () => {
         getL1ToL2MessageCheckpoint: vi.fn(async () => 5),
         getBlock: vi.fn(async () => ({ checkpointNumber: 6 })),
       }
-      mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+      mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
       mocks.readSweepEvents.mockResolvedValue([
         { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
       ])
@@ -199,7 +204,7 @@ describe("syncSipaDeposits", () => {
       messageSecret: SECRET_A.toString(),
     })
     const { deps, tokenService } = makeDeps(store)
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([
       { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
       { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },
@@ -217,7 +222,7 @@ describe("syncSipaDeposits", () => {
 
   it("flips an unsweepable funding (balance ≤ fee) to recoverable; sweepable-but-unswept stays sweeping", async () => {
     const { deps, store } = makeDeps()
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A, SECRET_B])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A), note(SECRET_B)])
     mocks.computeSIPAAddress
       .mockImplementationOnce(() => ({ toString: () => SIPA_A }))
       .mockImplementationOnce(() => ({ toString: () => SIPA_B }))
@@ -235,10 +240,10 @@ describe("syncSipaDeposits", () => {
 
   it("processes duplicate secrets once and isolates per-note failures", async () => {
     const { deps, store, tokenService } = makeDeps()
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A, SECRET_A, SECRET_B])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A), note(SECRET_A), note(SECRET_B)])
     mocks.computeSIPAAddress.mockImplementation(
-      (inputs: { recipientHash: { toString(): string } }) =>
-        inputs.recipientHash.toString().includes("1111")
+      (inputs: { recipientCommitment: { toString(): string } }) =>
+        inputs.recipientCommitment.toString().includes("1111")
           ? { toString: () => SIPA_A }
           : { toString: () => SIPA_B },
     )
@@ -265,7 +270,7 @@ describe("syncSipaDeposits", () => {
       amount: "1.0",
     })
     const { deps } = makeDeps(store)
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
 
@@ -289,7 +294,7 @@ describe("syncSipaDeposits", () => {
       recoveryAddress: "0xexistingrecovery",
     })
     const { deps } = makeDeps(store)
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
 
@@ -311,7 +316,7 @@ describe("syncSipaDeposits", () => {
       recoveryAddress: "0xoldrecovery",
     })
     const { deps } = makeDeps(store)
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
 
@@ -337,7 +342,7 @@ describe("syncSipaDeposits", () => {
 
   it("reconciles a deposit the PXE already holds instead of wedging the SIPA's later sweeps", async () => {
     const { deps, store, tokenService } = makeDeps()
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([
       { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
       { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },
@@ -359,7 +364,7 @@ describe("syncSipaDeposits", () => {
 
   it("isolates a failing sweep so the SIPA's other sweeps still claim", async () => {
     const { deps, store, tokenService } = makeDeps()
-    mocks.fetchSipaNoteSecrets.mockResolvedValue([SECRET_A])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([
       { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
       { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },

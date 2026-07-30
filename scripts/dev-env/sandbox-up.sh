@@ -104,7 +104,7 @@ fi
 # Probe the manifest's Registry for code; no code → wipe so the launcher redeploys.
 MANIFEST="$BACKEND_DIR/address-registry/sandbox.json"
 if [ -f "$MANIFEST" ]; then
-  registry_addr=$(node -e "console.log(require('$MANIFEST').shared?.registry ?? '')")
+  registry_addr=$(node -e "const s = require('$MANIFEST').shared; console.log(s?.accountRegistry ?? s?.registry ?? '')")
   code=$(cast code "$registry_addr" --rpc-url http://127.0.0.1:8545 2>/dev/null || echo "")
   if [ -z "$code" ] || [ "$code" = "0x" ]; then
     say "sandbox.json points at a dead chain (no code at Registry $registry_addr) — removing for redeploy"
@@ -116,7 +116,12 @@ fi
 say "building vendored @oxide/* (idempotent)"
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
-if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ]; then
+# Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/SIPABroadcaster THROUGH this
+# package, so a dest left over from an older pin silently deploys the old contract classes
+# even after a full sandbox wipe.
+NC_STAMP="$VENDOR_YP/noir-contracts.js/dest/.vendor-sha"
+VENDOR_SHA=$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD)
+if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
   (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
     PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract sipa_broadcaster_contract) \
@@ -130,6 +135,7 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ]; then
   ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec/builder"
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
     > "$LOG_DIR/noir-contracts-codegen.log" 2>&1
+  echo "$VENDOR_SHA" > "$NC_STAMP"
 fi
 say "@oxide/noir-contracts.js OK"
 

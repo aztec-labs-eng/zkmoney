@@ -1,12 +1,13 @@
 /**
  * SIPA claim-input reads + sweep-call builder — the contract-touching
- * primitives of the deposit claim path. The broadcast note carries only
- * `message_secret`; the claim inputs (inbox leaf index + net amount) exist
- * solely in the SIPA's L1 `Sweep` event, and the L1→L2 message key needed
- * for the settlement check lives in the portal's `Deposit` event inside the
- * same sweep transaction. Everything here is a read or a calldata builder;
- * the one L2 write-shaped call (`store_unclaimed_deposit`) is a
- * TokenService method because the token contract lives there.
+ * primitives of the deposit claim path. The broadcast note carries the
+ * `shared_secret_salt` + `resweepable` flag; the claim inputs (inbox leaf
+ * index + net amount) exist solely in the SIPA's L1 `Sweep` event, and the
+ * L1→L2 message key needed for the settlement check lives in the portal's
+ * `Deposit` event inside the same sweep transaction. Everything here is a
+ * read or a calldata builder; the one L2 write-shaped call
+ * (`store_unclaimed_deposit`) is a TokenService method because the token
+ * contract lives there.
  */
 
 import type { Address, Hex, PublicClient } from "viem"
@@ -30,30 +31,40 @@ const MAX_NOTES_PER_PAGE = 10
 /** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
 
+/** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */
+export interface SipaNote {
+  sharedSecretSalt: Fr
+  resweepable: boolean
+}
+
 /**
- * Page `recipient`'s SIPA notes off the registered Publisher, returning each
- * note's `message_secret` (all a SIPANote carries). Requires U2's discovery
- * setup (sender + contract registered) to have run in this PXE.
+ * Page `recipient`'s SIPA notes off the registered Publisher. Requires U2's
+ * discovery setup (sender + contract registered) to have run in this PXE.
  */
-export async function fetchSipaNoteSecrets(
+export async function fetchSipaNotes(
   broadcaster: SIPABroadcasterContract,
   recipient: AztecAddress,
-): Promise<Fr[]> {
-  const secrets: Fr[] = []
+): Promise<SipaNote[]> {
+  const notes: SipaNote[] = []
   for (let offset = 0; ; offset += MAX_NOTES_PER_PAGE) {
     const { result } = await broadcaster.methods
       .get_sipa_notes(recipient, offset)
       .simulate({ from: recipient })
     const len = Number(result.len)
     for (let i = 0; i < len; i++) {
-      const secret = result.storage[i].message_secret
-      secrets.push(secret instanceof Fr ? secret : new Fr(BigInt(secret)))
+      const note = result.storage[i]
+      const secret = note.shared_secret_salt
+      const resweepable = note.resweepable
+      notes.push({
+        sharedSecretSalt: secret instanceof Fr ? secret : new Fr(BigInt(secret)),
+        resweepable: resweepable instanceof Fr ? !resweepable.isZero() : Boolean(resweepable),
+      })
     }
     if (len < MAX_NOTES_PER_PAGE) {
       break
     }
   }
-  return secrets
+  return notes
 }
 
 /** A SIPA `Sweep(index, amount)` event plus the tx that emitted it. */

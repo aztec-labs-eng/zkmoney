@@ -28,6 +28,8 @@ export interface ActivityRowView {
   /** Chain-link glyph for paylink rows. */
   avatarIcon?: string
   timestamp: string
+  /** Epoch ms — sort key for interleaving with the bridge feed. */
+  timestampMs: number
   /** Signed fiat, e.g. "+$25.00" / "-$25.00". */
   amount: string
   statusLabel?: "Pending" | "Failed"
@@ -115,6 +117,7 @@ export function buildActivityRows(
         contact,
         avatarIcon: isPaylink ? "link" : undefined,
         timestamp: `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
+        timestampMs: tx.timestamp,
         // Receive rows don't always carry a price; the wallet's assets are USD-pegged, so 1:1.
         amount: outgoing
           ? formatFiat(tx.token?.amount ?? 0, tx.token?.price ?? 0, "-")
