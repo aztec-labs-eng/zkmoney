@@ -326,11 +326,10 @@ export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
 // Default ports for backend services. Each service composes
 // `process.env.PORT || SERVICE_PORTS.<service>` at use site; the env
 // override stays authoritative. `as const` gives consumers literal
-// types (e.g. `5040` not `number`).
+// types (e.g. `5060` not `number`).
 
 export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
-  fees: 5040,
   senderDiscovery: 5050,
   accountService: 5060,
   addressRegistry: 8082,
@@ -451,7 +450,6 @@ export const GENERATIONS = [
     services: {
       addressRegistry: "https://addresses.staging.zk.money",
       emailRegistry: "http://localhost:5110",
-      fees: "http://localhost:5140",
       accountService: "https://account.staging.zk.money",
       resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json", // we need to manually point this to the new rollup
     },
@@ -460,7 +458,7 @@ export const GENERATIONS = [
 
 // ── Test fixtures ────────────────────────────────────────────────────
 // Industry-standard Anvil/Hardhat dev seed. Used by both backend
-// (fees, deploy) and wallet (front-core, sdk fixtures) streams as the
+// (deploy) and wallet (front-core, sdk fixtures) streams as the
 // canonical test mnemonic. Centralizing eliminates 9 duplicate copies.
 
 export const ANVIL_TEST_MNEMONIC = "test test test test test test test test test test test junk"

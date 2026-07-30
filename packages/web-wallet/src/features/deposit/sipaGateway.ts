@@ -374,7 +374,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await this.ensureDiscovery(wallet, tuple)
     const resolver = await this.getResolverRecord(tuple)
     const stealth = deriveStealthKey(keys.msk)
-    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.stealthPublicKey)
+    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
     const user = keys.account.getAddress()
     const resolution = selfResolver.resolve(user, day, nonce)
     const address = await predictSIPA(
@@ -470,7 +470,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       nonce: resolution.nonce,
       userPrivateKey: stealth.scalar,
       userPublicKey: selfResolver.userPublicKey,
-      resolverPublicKey: resolver.stealthPublicKey,
+      resolverPublicKey: resolver.resolverPublicKey,
       userL2Address: user,
     })
 

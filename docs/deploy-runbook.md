@@ -102,7 +102,7 @@ doesn't touch them (their registry slots are filled by `sync-from-oxide`).
   its bridged fee juice (`initFPC` tolerates the missing `sponsorFPC` on mainnet).
 - **No `passwordFPC`** — it only funds the email-registry JWK-sync cron, which is not run at launch
   (provider keys don't rotate within the window), so `FPC_PASSWORD` is not required.
-- **`fees` and `email-registry` services are not deployed/run** — the app calls neither at runtime.
+- **The `email-registry` service is not deployed/run** — the app does not call it at runtime.
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`); re-enabling
   it means deploying `sponsorFPC` or repointing recovery to `obsidionFPC`.
 

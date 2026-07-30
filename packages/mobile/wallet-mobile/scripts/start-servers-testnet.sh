@@ -65,12 +65,11 @@ echo ""
 echo "Starting services..."
 echo "  Address Registry    → localhost:8082"
 echo "  Email Registry     → localhost:5010 (with JWK sync)"
-echo "  Fees Service       → localhost:5040"
 echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5040 5060 8082; do
+for port in 5010 5060 8082; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -113,20 +112,13 @@ fi
   npx tsx app.ts) &
 PID_EMAIL=$!
 
-(cd "$BACKEND_DIR/fees" && \
-  PORT=5040 NETWORK=$NETWORK \
-  ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
-  npx tsx app.ts) &
-PID_FEES=$!
-
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Address Registry PID: $PID_ADDR"
 echo "  Email Registry   PID: $PID_EMAIL"
-echo "  Fees Service     PID: $PID_FEES"
 [ -n "$PID_ACCOUNT" ] && echo "  Account Service  PID: $PID_ACCOUNT"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
 wait
