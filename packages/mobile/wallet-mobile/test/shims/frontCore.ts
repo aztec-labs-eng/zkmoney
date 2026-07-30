@@ -142,6 +142,32 @@ export type {
 export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 
+// Shared contact-chat assembly (pure presenter, no runtime deps).
+export {
+  buildChatMessages,
+  buildContactPayload,
+  formatDateLabel,
+  formatTimeLabel,
+} from "../../../../front-core/src/core/paymentsChat"
+export type {
+  BuildChatMessageSources,
+  ChatMessage,
+  ChatMessageRole,
+  ContactChatPayload,
+  PaylinkChatItem,
+  SelectedContact,
+} from "../../../../front-core/src/core/paymentsChat"
+
+// Payment-request store + type family + storage key (mobile delegates to the class over AsyncStorage).
+export { REQUEST_STORAGE_KEY } from "../../../../front-core/src/core/storages/storage-constants"
+export { RequestStorage } from "../../../../front-core/src/core/storages/RequestStorage"
+export type {
+  PaymentRequest,
+  RequestDirection,
+  RequestKind,
+  RequestStatus,
+} from "../../../../front-core/src/core/storages/RequestStorage"
+
 export {
   RegistryTagResolver,
   TagValidationError,
@@ -184,10 +210,7 @@ export type {
   OxideRegistrationResult,
 } from "../../../../front-core/src/oxide/oxideRegistration"
 
-export {
-  pubkeyToR1KeyArg,
-  toWebAuthnAuthArg,
-} from "../../../../front-core/src/oxide/oxideWebAuthn"
+export { pubkeyToR1KeyArg, toWebAuthnAuthArg } from "../../../../front-core/src/oxide/oxideWebAuthn"
 
 export { setupSipaDiscovery } from "../../../../front-core/src/oxide/sipaDiscovery"
 export { syncSipaDeposits } from "../../../../front-core/src/oxide/sipaClaims"
