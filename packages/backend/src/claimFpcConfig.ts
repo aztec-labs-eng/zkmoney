@@ -19,7 +19,12 @@ import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
   bytes32ToFieldPair,
+  computeSipaResolutionVkeyHash,
+  fetchSipaResolverRecords,
+  k1PointLimbs,
   makeClaimFpcConfig,
+  resolverSelectionPolicy,
+  selectManifestSipaResolver,
 } from "@obsidion/sdk"
 import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
@@ -59,6 +64,17 @@ export interface ClaimFpcConfigInputs {
     paylinkDirect: ContractArtifact
     account: ContractArtifact
   }
+  /**
+   * Proof-gated SIPA self-broadcast. Omit to deploy with the entrypoint disabled (zero config —
+   * no vkey can hash to zero, so every proof is rejected); a deployment that wants self-generated
+   * deposit addresses must pin the broadcaster and the resolver whose key its users derive against.
+   */
+  sipa?: {
+    /** L2 SIPABroadcaster the sponsored call dispatches into. */
+    broadcaster: AztecAddress
+    /** The resolver's registry stealth key — the ECDH counterparty every client resolves against. */
+    resolverStealthPublicKey: { x: bigint; y: bigint }
+  }
 }
 
 async function selectorField(artifact: ContractArtifact, name: string): Promise<Fr> {
@@ -73,7 +89,7 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
  * Withdrawals are absent — blocked on oxide's exit-path authwit check.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
-  const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts } = inputs
+  const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
 
   const implementation = (await l1.readContract({
     address: factory,
@@ -100,6 +116,8 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const paylinkClassId = (await getContractClassFromArtifact(artifacts.paylinkDirect)).id
   const tokenField = token.toField()
 
+  const resolverKey = sipa ? k1PointLimbs(sipa.resolverStealthPublicKey) : null
+
   return makeClaimFpcConfig({
     domain_owner_pub_key_x_hi: xHi,
     domain_owner_pub_key_x_lo: xLo,
@@ -110,6 +128,13 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     factory_address: new Fr(BigInt(factory)),
     implementation_address: new Fr(BigInt(implementation)),
     max_daily_tx: MAX_DAILY_TX,
+    sipa_broadcaster: sipa?.broadcaster ?? AztecAddress.ZERO,
+    sipa_resolver_pub_key_x_lo: resolverKey?.xLo ?? Fr.ZERO,
+    sipa_resolver_pub_key_x_hi: resolverKey?.xHi ?? Fr.ZERO,
+    sipa_resolver_pub_key_y_lo: resolverKey?.yLo ?? Fr.ZERO,
+    sipa_resolver_pub_key_y_hi: resolverKey?.yHi ?? Fr.ZERO,
+    sipa_vkey_hash: sipa ? await computeSipaResolutionVkeyHash() : Fr.ZERO,
+    sipa_broadcast_max_fee: sipa ? MAX_FEE : 0n,
     refill_period: REFILL_PERIOD_SECONDS,
     entries: [
       {
@@ -156,6 +181,33 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
       },
     ],
   })
+}
+
+/**
+ * The SIPA self-broadcast pins for a deploy target, or undefined when the manifest has no SIPA
+ * surface (the entrypoint then deploys disabled). The resolver is chosen with the SAME policy the
+ * wallet's discovery and signup paths use — pinning one resolver's key while clients derive
+ * against another rejects every proof, and the config is immutable, so a mismatch means a redeploy.
+ */
+export async function resolveClaimFpcSipaPins(
+  l1: PublicClient,
+  tuple: OxideEnvTuple,
+  network: Network,
+): Promise<ClaimFpcConfigInputs["sipa"]> {
+  if (!tuple.registry || !tuple.l2SipaBroadcaster || !tuple.pool || !tuple.depositFeeStore) {
+    return undefined
+  }
+  const records = await fetchSipaResolverRecords(l1, tuple.registry as Hex)
+  const resolver = selectManifestSipaResolver(records, {
+    pool: tuple.pool,
+    depositFeeStore: tuple.depositFeeStore,
+    resolverGatewayUrl: tuple.resolverGatewayUrl,
+    ...resolverSelectionPolicy(network),
+  })
+  return {
+    broadcaster: AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster),
+    resolverStealthPublicKey: resolver.stealthPublicKey,
+  }
 }
 
 /**

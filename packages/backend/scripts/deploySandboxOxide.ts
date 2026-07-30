@@ -1004,10 +1004,7 @@ deployment and only writes config from those supplied addresses.`)
         // Test mode shares one App-Attest keyId across every onboarding and the claims
         // ledger lives in Postgres, which outlives chain resets — the production
         // per-device default of 3 locks sandbox onboarding out after three signups.
-        OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE: env(
-          "OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE",
-          "1000",
-        ),
+        OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE: env("OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE", "1000"),
       }),
     )
     atomicWrite(
@@ -1047,7 +1044,9 @@ deployment and only writes config from those supplied addresses.`)
         // Deployment-scoped: the watcher persists an L1 scan cursor here, and a fresh chain's tip
         // sits behind the old deployment's cursor — the watcher then refuses to scan ("chain tip N
         // is over 64 blocks behind the scan cursor M"). Roll the dir with the deployment.
-        OXIDE_RESOLVER_DATA_DIR: `data/sandbox-resolver.${outputs.l2Token.slice(2, 10).toLowerCase()}`,
+        OXIDE_RESOLVER_DATA_DIR: `data/sandbox-resolver.${outputs.l2Token
+          .slice(2, 10)
+          .toLowerCase()}`,
         // Must be the same keypair registered as this resolver's stealthPublicKey (see
         // ensureSandboxResolver) — the gateway proves with this key, and Registry.resolveWithProof
         // binds the proof's resolver pubkey to the on-chain record.
