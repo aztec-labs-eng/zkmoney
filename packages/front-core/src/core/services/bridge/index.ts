@@ -41,3 +41,6 @@ export type {
 
 export { groupBridgeHistory, bridgeGroupKey } from "./groupBridgeHistory"
 export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"
+
+export { resolveWithdrawalWiring } from "./withdrawalWiring"
+export type { WithdrawalWiring } from "./withdrawalWiring"

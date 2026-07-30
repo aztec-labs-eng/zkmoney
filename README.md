@@ -13,7 +13,7 @@ packages/
   sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
   front-core/        — Shared React hooks & services (@obsidion/front-core)
   backend/           — Express API services
-                       (address-registry, account-service, fees,
+                       (address-registry, account-service,
                         email-registry)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
@@ -131,7 +131,6 @@ Recovery proves master secret key knowledge via `ovsk`/`tsk` derivation — no s
 ```shell
 cd packages/backend/address-registry && pnpm start   # Address registry (localhost:8082)
 cd packages/backend/email-registry && pnpm start     # Email registry (localhost:5010)
-cd packages/backend/fees && pnpm start               # Fee payment service (localhost:5040)
 ```
 
 For local testnet wiring of all services together, see

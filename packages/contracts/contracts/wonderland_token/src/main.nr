@@ -173,6 +173,17 @@ pub contract Token {
         self.internal._increase_private_balance(to, amount);
     }
 
+    /// OxideToken-interface-compatible private transfer -- paylink_note::transfer targets this
+    /// selector, so the test token must expose it to serve as a paylink asset.
+    #[external("private")]
+    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, _authwit_nonce: Field) {
+        _validate_from_private::<4>(self.context, from);
+
+        self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
+
+        self.internal._increase_private_balance(to, amount);
+    }
+
     /// @notice Transfer tokens from a private balance to the recipient commitment, which must be already initialized.
     /// @dev Spends notes, emits a new note (UintNote) with any remaining change, and enqueues a public call.
     ///      The `msg_sender` must be the completer of the partial note.

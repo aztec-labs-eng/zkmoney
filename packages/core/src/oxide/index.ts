@@ -1,5 +1,5 @@
 // Pure validation + extraction for oxide's hosted env-registry manifest
-// (schema v2). Lives in the leaf package so every consumer shares ONE
+// (schema v2 or v3). Lives in the leaf package so every consumer shares ONE
 // canonical validator with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
 //   - the address-registry `sync-from-oxide` patcher
@@ -173,7 +173,7 @@ export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnv
 }
 
 /**
- * Validate an env-registry manifest (schema v2) and extract the pinned
+ * Validate an env-registry manifest (schema v2 or v3) and extract the pinned
  * version's `current` tuple plus its parsed timestamp. Throws
  * `OxideManifestValidationError` on any structural/format problem so callers
  * can classify it as `manifest-incompatible` and fail closed.
@@ -191,11 +191,14 @@ export function extractOxideEnvTuple(
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
   }
-  if (manifest.schemaVersion !== "2") {
+  // v3 renamed `registry` → `accountRegistry` and `subsidyManager` →
+  // `depositSubsidyManager`; both spellings are read below so a v2 manifest
+  // (oxide envs that haven't rolled to a v3-publishing cut) keeps resolving.
+  if (manifest.schemaVersion !== "2" && manifest.schemaVersion !== "3") {
     throw new OxideManifestValidationError(
       `oxide env registry: unsupported schemaVersion ${JSON.stringify(
         manifest.schemaVersion,
-      )} (expected "2")`,
+      )} (expected "2" or "3")`,
     )
   }
   if (!isRecord(manifest.versions)) {
@@ -241,7 +244,9 @@ export function extractOxideEnvTuple(
     rollupVersion: optionalString(current.rollupVersion) ?? "",
     certManager: optionalString(shared.certManager ?? current.certManager),
     nitroValidator: optionalString(shared.nitroValidator ?? current.nitroValidator),
-    registry: optionalString(shared.registry ?? current.registry),
+    registry: optionalString(
+      shared.accountRegistry ?? current.accountRegistry ?? shared.registry ?? current.registry,
+    ),
     accountFactory: optionalString(shared.accountFactory ?? current.accountFactory),
     paymaster: optionalString(shared.paymaster ?? current.paymaster),
     entryPoint: optionalString(shared.entryPoint ?? current.entryPoint),
@@ -253,7 +258,7 @@ export function extractOxideEnvTuple(
     ),
     resolverGatewayUrl: optionalString(shared.resolverGatewayUrl ?? current.resolverGatewayUrl),
     pool: optionalString(current.pool),
-    subsidyManager: optionalString(current.subsidyManager),
+    subsidyManager: optionalString(current.depositSubsidyManager ?? current.subsidyManager),
     l2SipaBroadcaster: optionalString(current.l2SipaBroadcaster),
     frozenNotesRefundVerifier: optionalString(current.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(current.frozenDepositRefundVerifier),

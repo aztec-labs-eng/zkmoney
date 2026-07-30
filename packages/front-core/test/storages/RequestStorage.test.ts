@@ -118,6 +118,63 @@ describe("RequestStorage", () => {
     expect(await new RequestStorage(adapter).list()).toEqual([])
   })
 
+  describe("multi-context write safety (web lock seam)", () => {
+    /** Shared FIFO mutex standing in for the web `requests-write` navigator.locks lock. */
+    const createSharedMutex = () => {
+      let tail: Promise<unknown> = Promise.resolve()
+      return <T>(fn: () => Promise<T>): Promise<T> => {
+        const run = tail.then(() => fn())
+        tail = run.catch(() => undefined)
+        return run
+      }
+    }
+
+    it("overlapping adds from two contexts both survive under the injected lock", async () => {
+      const adapter = new InMemoryStorageAdapter()
+      const mutex = createSharedMutex()
+      const a = new RequestStorage(adapter, mutex)
+      const b = new RequestStorage(adapter, mutex)
+
+      // Both adds in flight at once; unlocked, each would read [] and the last write would win.
+      await Promise.all([a.add(request({ id: "req-a" })), b.add(request({ id: "req-b" }))])
+
+      const ids = (await new RequestStorage(adapter).list()).map((r) => r.id).sort()
+      expect(ids).toEqual(["req-a", "req-b"])
+    })
+
+    it("overlapping applyStatus and add both land under the injected lock", async () => {
+      const adapter = new InMemoryStorageAdapter()
+      const mutex = createSharedMutex()
+      const a = new RequestStorage(adapter, mutex)
+      await a.add(request({ id: "req-1" }))
+      const b = new RequestStorage(adapter, mutex)
+
+      await Promise.all([
+        a.applyStatus("req-1", "fulfilled", "0xpay"),
+        b.add(request({ id: "req-2" })),
+      ])
+
+      const rows = await new RequestStorage(adapter).list()
+      expect(rows.map((r) => r.id).sort()).toEqual(["req-1", "req-2"])
+      expect(rows.find((r) => r.id === "req-1")).toMatchObject({
+        status: "fulfilled",
+        fulfillmentTxHash: "0xpay",
+      })
+    })
+
+    it("overlapping remove and addIfAbsent both land under the injected lock", async () => {
+      const adapter = new InMemoryStorageAdapter()
+      const mutex = createSharedMutex()
+      const a = new RequestStorage(adapter, mutex)
+      await a.add(request({ id: "req-old" }))
+      const b = new RequestStorage(adapter, mutex)
+
+      await Promise.all([a.remove("req-old"), b.addIfAbsent(request({ id: "req-new" }))])
+
+      expect((await new RequestStorage(adapter).list()).map((r) => r.id)).toEqual(["req-new"])
+    })
+  })
+
   it("notifies subscribers on writes, not reads, and not on rejected transitions", async () => {
     const store = new RequestStorage(new InMemoryStorageAdapter())
     const listener = vi.fn()

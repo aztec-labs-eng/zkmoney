@@ -59,11 +59,11 @@ export function useAddContactSheet({
   }, [])
 
   const onSubmit = useCallback(
-    async (event: { nativeEvent: { tag: string; name: string } }) => {
-      const tag = normalizeTag(event.nativeEvent.tag)
+    async (form: { tag: string; name: string }) => {
+      const tag = normalizeTag(form.tag)
       if (!tag) return
 
-      const contactName = event.nativeEvent.name?.trim() || tag
+      const contactName = form.name?.trim() || tag
 
       setState("resolving")
       setError("")

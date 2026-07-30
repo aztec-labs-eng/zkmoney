@@ -105,6 +105,11 @@ describe("extractOxideAddresses", () => {
     expect(() => extractOxideAddresses(manifest({ schemaVersion: 2 }), "v4")).toThrow(/schemaVersion/)
   })
 
+  it("accepts schema v3", () => {
+    const out = extractOxideAddresses(manifest({ schemaVersion: "3" }), "v4")
+    expect(out).toEqual({ token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN })
+  })
+
   it("rejects a missing version entry (never auto-follows to another version)", () => {
     expect(() => extractOxideAddresses(manifest(), "v5")).toThrow(/no entry for version/)
   })
