@@ -37,7 +37,7 @@ async function discoveredEventCount(): Promise<number> {
   const incoming = await findIncomingTransfers(
     spike.walletB,
     spike.node,
-    AssertedTokenContract.events.TransferEvent,
+    AssertedTokenContract.events.Transfer,
     spike.recipientTokenService.tokenAddress!,
     spike.recipient.getAddress(),
     sendRaw,

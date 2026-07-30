@@ -67,7 +67,9 @@ export function computeWithdrawalId(
   withdrawal: OutboxWithdrawal,
 ): { messageHash: Fr; withdrawalId: Buffer32 } {
   const messageHash = computeWithdrawMessageHash(toOxidePortalContext(ctx), withdrawal)
-  const withdrawalId = new Buffer32(sha256(Buffer.concat([txHash.toBuffer(), messageHash.toBuffer()])))
+  const withdrawalId = new Buffer32(
+    sha256(Buffer.concat([txHash.toBuffer(), messageHash.toBuffer()])),
+  )
   return { messageHash, withdrawalId }
 }
 
@@ -91,11 +93,17 @@ export async function fetchWithdrawalsWithIds(
   txHash: TxHash,
   ctx: WithdrawalPortalContext,
 ): Promise<{ withdrawals: DerivedWithdrawal[]; anchorBlockHash: BlockHash }> {
-  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(node, txHash)
   const oxideCtx = toOxidePortalContext(ctx)
+  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(
+    node,
+    txHash,
+    oxideCtx.l2Portal,
+  )
   const derived = withdrawals.map((withdrawal) => {
     const messageHash = computeWithdrawMessageHash(oxideCtx, withdrawal)
-    const withdrawalId = new Buffer32(sha256(Buffer.concat([txHash.toBuffer(), messageHash.toBuffer()])))
+    const withdrawalId = new Buffer32(
+      sha256(Buffer.concat([txHash.toBuffer(), messageHash.toBuffer()])),
+    )
     return { ...withdrawal, messageHash, withdrawalId }
   })
   return { withdrawals: derived, anchorBlockHash }
