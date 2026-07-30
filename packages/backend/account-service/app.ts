@@ -174,7 +174,13 @@ async function startRegistrationDriver(deps: {
     // Only the LEASE gates driving: a task that holds it but never polls submits nothing, so a
     // failed sweep is logged and the loop starts anyway — it re-drives every open row regardless.
     await driver.reconcile().catch((err) => console.error("[driver] boot reconcile failed", err))
-    timer = setInterval(() => void driver.driveOnce(), DRIVER_POLL_MS)
+    // driveOnce swallows its own failures; this is the backstop. An interval callback that lets a
+    // rejection escape is an unhandled rejection, which ends the PROCESS — a transient RPC timeout
+    // must never be able to take the whole service down.
+    timer = setInterval(
+      () => void driver.driveOnce().catch((err) => console.error("[driver] tick rejected", err)),
+      DRIVER_POLL_MS,
+    )
   })()
 
   return {

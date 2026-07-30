@@ -544,3 +544,45 @@ describe("RegistrationDriver — gas ceiling hold", () => {
     expect(broadcasts).toHaveLength(1)
   })
 })
+
+describe("RegistrationDriver — a tick never rejects", () => {
+  // driveOnce runs on an interval. A rejection escaping it is an unhandled rejection, which ends
+  // the process — so a transient RPC failure must degrade to a skipped tick, not an outage.
+  it("survives a failing nonce read and drives normally on the next tick", async () => {
+    const { l1, broadcasts } = fakeL1()
+    let rpcUp = false
+    const flaky: DriverL1 = {
+      ...l1,
+      pendingNonce: async () => {
+        if (!rpcUp) throw new Error("The request took too long to respond.")
+        return 0
+      },
+    }
+    const { driver } = makeDriver(flaky)
+    const id = idOf(await deployRow())
+
+    await expect(driver.driveOnce()).resolves.toBeUndefined()
+    expect((await store.get(id))?.status).toBe("accepted") // nothing submitted, nothing lost
+
+    rpcUp = true
+    await driver.driveOnce()
+    expect((await store.get(id))?.status).toBe("submitted")
+    expect(broadcasts).toHaveLength(1)
+  })
+
+  it("survives a failing journal read", async () => {
+    const { l1 } = fakeL1()
+    const { driver } = makeDriver(l1)
+    const broken = { ...store, loadOpen: async () => { throw new Error("pg connection lost") } }
+    const d = new RegistrationDriver(
+      broken as unknown as PgInflightStore,
+      { lost: false, acquire: async () => {}, release: async () => {} },
+      l1,
+      { bumpPct: 25, feeCaps: FEE_CAPS, replaceAfterSec: REPLACE_AFTER_SEC },
+      () => clock,
+    )
+    await expect(d.driveOnce()).resolves.toBeUndefined()
+    // The re-entry guard released, so the next tick can still run.
+    await expect(d.driveOnce()).resolves.toBeUndefined()
+  })
+})

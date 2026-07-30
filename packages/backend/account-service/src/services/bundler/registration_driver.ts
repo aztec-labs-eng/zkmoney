@@ -169,7 +169,13 @@ export class RegistrationDriver {
     }
   }
 
-  /** One pass over every open row. Guarded against re-entry — one leased submitter, one tick at a time. */
+  /**
+   * One pass over every open row. Guarded against re-entry — one leased submitter, one tick at a
+   * time — and it NEVER rejects: this runs on an interval, where an escaping rejection is unhandled
+   * and takes the process down. The per-row work is already isolated, but the journal read and the
+   * nonce read that precede it are just as capable of failing on a transient RPC timeout, and a
+   * dropped tick costs nothing because the next one re-drives every open row.
+   */
   async driveOnce(): Promise<void> {
     if (this.running || this.lease.lost) return
     this.running = true
@@ -181,6 +187,8 @@ export class RegistrationDriver {
         // A row that throws (transient RPC) retries next tick; it must not stall the others.
         await this.driveRow(row).catch(() => undefined)
       }
+    } catch (err) {
+      console.error("[driver] tick failed; retrying next interval", err)
     } finally {
       this.running = false
     }
