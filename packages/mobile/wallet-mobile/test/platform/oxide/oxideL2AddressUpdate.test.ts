@@ -6,7 +6,7 @@ import {
   decodeFunctionData,
   parseAbiParameters,
 } from "viem"
-import { OxideAccountAbi, RegistryAbi } from "@oxide/l1-contracts"
+import { OxideAccountAbi, AccountRegistryAbi } from "@oxide/l1-contracts"
 import {
   runOxideL2AddressUpdate,
   type OxideL2AddressUpdateDeps,
@@ -67,7 +67,7 @@ describe("runOxideL2AddressUpdate", () => {
     expect(calls).toHaveLength(1)
     expect(calls[0].target.toLowerCase()).toBe(REGISTRY.toLowerCase())
     expect(calls[0].value).toBe(0n)
-    const fn = decodeFunctionData({ abi: RegistryAbi, data: calls[0].data })
+    const fn = decodeFunctionData({ abi: AccountRegistryAbi, data: calls[0].data })
     expect(fn.functionName).toBe("updateUserL2Address")
     expect(fn.args).toEqual([L2_ADDRESS, ROLLUP_VERSION])
   })

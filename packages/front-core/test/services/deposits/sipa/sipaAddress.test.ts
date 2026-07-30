@@ -28,11 +28,12 @@ import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 const INPUTS = {
   registry: EthAddress.fromString("0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"),
   sipaImplementation: EthAddress.fromString("0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4"),
-  recipientHash: new Fr(0x00bad08cfd16a87a055afdad9a391e990146b5b50fd279d125bc113570d2c724n),
+  recipientCommitment: new Fr(0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171n),
   recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
   rollupVersion: 4127419662n,
   depositPool: EthAddress.fromString("0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"),
   depositFeeStore: EthAddress.fromString("0x6f94c6c6014199ae899e086ec75b6a2245371ce3"),
+  resweepable: false,
 }
 
 /** Independent viem reconstruction of the OZ `Clones._cloneCodeWithImmutableArgs` init code. */
@@ -52,13 +53,17 @@ function cloneInitCode(sipaImplementation: EthAddress, args: Hex): Hex {
 }
 
 function abiEncodedArgs(inputs: typeof INPUTS): Hex {
-  return encodeAbiParameters(parseAbiParameters("bytes32, address, uint256, address, address"), [
-    `0x${inputs.recipientHash.toBuffer().toString("hex")}`,
-    inputs.recoveryAddress.toString() as `0x${string}`,
-    inputs.rollupVersion,
-    inputs.depositPool.toString() as `0x${string}`,
-    inputs.depositFeeStore.toString() as `0x${string}`,
-  ])
+  return encodeAbiParameters(
+    parseAbiParameters("bytes32, address, uint256, address, address, bool"),
+    [
+      `0x${inputs.recipientCommitment.toBuffer().toString("hex")}`,
+      inputs.recoveryAddress.toString() as `0x${string}`,
+      inputs.rollupVersion,
+      inputs.depositPool.toString() as `0x${string}`,
+      inputs.depositFeeStore.toString() as `0x${string}`,
+      inputs.resweepable,
+    ],
+  )
 }
 
 describe("computeSIPAAddress (ERC-1167 clone)", () => {
@@ -80,7 +85,10 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
         sipaImplementation: EthAddress.fromString("0x239474855dff1eb58dca3ee877d599e3c6bd0bd2"),
       }).toString(),
     ).not.toBe(base)
-    expect(computeSIPAAddress({ ...INPUTS, recipientHash: new Fr(1n) }).toString()).not.toBe(base)
+    expect(computeSIPAAddress({ ...INPUTS, recipientCommitment: new Fr(1n) }).toString()).not.toBe(
+      base,
+    )
+    expect(computeSIPAAddress({ ...INPUTS, resweepable: true }).toString()).not.toBe(base)
     expect(
       computeSIPAAddress({ ...INPUTS, rollupVersion: INPUTS.rollupVersion + 1n }).toString(),
     ).not.toBe(base)
@@ -130,11 +138,12 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
     const onChain = await predictSIPA(
       client as never,
       tuple.registry as never,
-      `0x${inputs.recipientHash.toBuffer().toString("hex")}` as never,
+      `0x${inputs.recipientCommitment.toBuffer().toString("hex")}` as never,
       inputs.recoveryAddress.toString() as never,
       inputs.rollupVersion,
       tuple.pool as never,
       tuple.depositFeeStore as never,
+      inputs.resweepable,
     )
     expect(computeSIPAAddress(inputs).toString()).toBe(onChain.toLowerCase())
   }, 60_000)

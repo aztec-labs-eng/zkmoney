@@ -304,7 +304,7 @@ jq -n \
   --arg bc "$BC" \
   --arg sm "$EXIT_SUBSIDY_MANAGER" \
   --arg rv "$(jq -r '.v5RollupVersion' "$BROADCAST_STACK")" \
-  '{schemaVersion:"2",shared:{registry:$reg},versions:{v5:{current:{portal:$portal,pool:$pool,subsidyManager:$sm,l2Token:"0x0101010101010101010101010101010101010101010101010101010101010101",l2SipaBroadcaster:$bc,operationExecutor:$exec,enclaveUrl:"http://localhost:5071/rpc",rollupVersion:$rv}}}}' \
+  '{schemaVersion:"3",shared:{accountRegistry:$reg},versions:{v5:{current:{portal:$portal,pool:$pool,depositSubsidyManager:$sm,l2Token:"0x0101010101010101010101010101010101010101010101010101010101010101",l2SipaBroadcaster:$bc,operationExecutor:$exec,enclaveUrl:"http://localhost:5071/rpc",rollupVersion:$rv}}}}' \
   >"$MANIFEST"
 
 log "phase-2b: start relayer (l1-operations)"

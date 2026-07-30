@@ -44,6 +44,7 @@ import {
   readDepositFee,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
+  SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,
   SIPABroadcasterContract,
   type ContractService,
@@ -376,7 +377,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const stealth = deriveStealthKey(keys.msk)
     const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
     const user = keys.account.getAddress()
-    const resolution = selfResolver.resolve(user, day, nonce)
+    const resolution = await selfResolver.resolve(user, day, nonce)
     const address = await predictSIPA(
       this.publicClient as never,
       requireTupleField(tuple, "registry") as Address,
@@ -385,6 +386,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       BigInt(requireTupleField(tuple, "rollupVersion")),
       resolver.depositPool,
       resolver.depositFeeStore,
+      SELF_BROADCAST_RESWEEPABLE,
     )
     return { address, nonce: resolution.nonce, resolution, resolver, selfResolver, stealth, user }
   }

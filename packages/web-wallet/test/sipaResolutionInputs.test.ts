@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The browser prover hand-builds the circuit's ABI InputMap (limb names, hex widths, struct
  * shapes), and a wrong one is invisible until a real proof is attempted. Executing the actual
@@ -35,7 +36,7 @@ describe("sipa_user_resolution input encoding", () => {
   it("executes the circuit and reproduces SipaSelfResolver's derivation", async () => {
     const resolverPub = resolverPublicKey()
     const selfResolver = new SipaSelfResolver(USER_PRIVATE_KEY, resolverPub)
-    const expected = selfResolver.resolve(USER_L2, DAY, NONCE)
+    const expected = await selfResolver.resolve(USER_L2, DAY, NONCE)
 
     const inputs = {
       day: DAY,
