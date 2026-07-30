@@ -429,7 +429,7 @@ sponsor_call_zk(call, user, ..., allowed_call_proof)
 
 The operator builds the tree off-chain from the set of approved
 `(contract, selector)` pairs, publishes the root on-chain, and distributes
-the sibling paths to clients (e.g., via the backend fees service or bundled
+the sibling paths to clients (e.g., via a static config or bundled
 in the app). Adding or removing an allowed call requires recomputing the
 tree and updating the root.
 
@@ -453,7 +453,7 @@ plus an in-circuit path verification is cheaper and scales to hundreds of
 allowed calls without additional storage slots.
 
 **SDK impact**: `sendObsidionSponsoredCallZk` would need the sibling path
-as an additional parameter. The backend fees service (or a static config)
+as an additional parameter. A static config (or a small backend endpoint)
 would serve the current tree and paths for each supported call.
 
 **Best suited for**: Contracts with known, stable addresses (e.g., the
@@ -713,8 +713,7 @@ must update before the new vkey activates.
 | `packages/mobile/wallet-mobile/src/platform/appAttest/AppAttestService.ts`   | Device enrollment, Schnorr signing, proof validation                           |
 | `packages/mobile/wallet-mobile/src/platform/appAttest/appAttestConstants.ts` | Apple root CA keys, client_data layout, selector signature                     |
 | `packages/contracts/circuits/app_attest_chain/`                              | Noir cert chain circuit                                                        |
-| `packages/backend/fees/test/ObsidionFPC/sponsorZk.integration.test.ts`       | Integration tests for `fee_entrypoint_sponsor_zk`                              |
-| `packages/backend/fees/test/ObsidionFPC/sponsorCallZk.integration.test.ts`   | Integration tests for `sponsor_call_zk`                                        |
+| `packages/backend/test/fpc/ObsidionFPC/sponsorZk.integration.test.ts`        | Integration tests for `fee_entrypoint_sponsor_zk`                              |
 | `packages/sdk/test/fpc/fpcOverhead.test.ts`                                  | Gas overhead measurement tests                                                 |
 
 

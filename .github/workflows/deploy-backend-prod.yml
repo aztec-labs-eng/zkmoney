@@ -35,9 +35,9 @@ env:
   NAME_PREFIX: obsidion-prod
 
 jobs:
-  # DEFERRED (2026-07-14): fees + email-registry (and its jwk-cron) are not in the
-  # initial prod launch — only account-service ships. Their build/roll entries are
-  # commented out below; see the runbook's "Re-enabling deferred services" section.
+  # DEFERRED (2026-07-14): email-registry (and its jwk-cron) is not yet wired into the
+  # prod pipeline — only account-service ships. Its build/roll entries are commented
+  # out below; see the runbook's "Re-enabling deferred services" section.
   build-images:
     name: Build + push images
     runs-on: ubuntu-latest
@@ -67,14 +67,13 @@ jobs:
           set -euo pipefail
           declare -A SERVICE_TO_IMAGE=(
             # DEFERRED (2026-07-14): re-add to re-enable — see runbook.
-            # [fees]=fees
             # [email-registry]=email-registry
             # [email-registry-jwk-cron]=email-registry
             [account-service]=account-service
           )
           declare -A NEED=()
           if [ -z "${REQUESTED// /}" ]; then
-            NEED=([account-service]=1) # DEFERRED: fees + email-registry not in initial launch
+            NEED=([account-service]=1) # DEFERRED: email-registry not yet in the prod pipeline
           else
             IFS=',' read -ra SVCS <<< "$REQUESTED"
             for raw in "${SVCS[@]}"; do
@@ -89,7 +88,7 @@ jobs:
             done
           fi
           {
-            # DEFERRED (2026-07-14): fees + email_registry outputs omitted — services not built.
+            # DEFERRED (2026-07-14): email_registry output omitted — service not built.
             echo "account_service=${NEED[account-service]:-0}"
             echo "built=${!NEED[*]}"
           } >> "$GITHUB_OUTPUT"
@@ -189,22 +188,10 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      # DEFERRED (2026-07-14): fees + email-registry are not in the initial prod
-      # launch — see the runbook's "Re-enabling deferred services" section.
-      # Uncomment both steps (and their SERVICE_TO_IMAGE / NEED / plan-roll matrix
+      # DEFERRED (2026-07-14): email-registry is not yet wired into the prod
+      # pipeline — see the runbook's "Re-enabling deferred services" section.
+      # Uncomment the step (and its SERVICE_TO_IMAGE / NEED / plan-roll matrix
       # entries) to re-enable.
-      # - name: Build + push (fees)
-      #   if: steps.images.outputs.fees == '1'
-      #   uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-      #   with:
-      #     context: .
-      #     file: iac/backend-compose/Dockerfile.service
-      #     build-args: |
-      #       SERVICE_DIR=packages/backend/fees
-      #       ENTRY=app.ts
-      #     tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:fees-${{ steps.short.outputs.sha }}
-      #     push: true
-      #
       # - name: Build + push (email-registry)
       #   if: steps.images.outputs.email_registry == '1'
       #   uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -254,10 +241,9 @@ jobs:
           set -euo pipefail
           # kind: service = register + update-service + wait; scheduled = register
           # only (the EventBridge Scheduler resolves the family to LATEST each fire).
-          # DEFERRED (2026-07-14): fees + email-registry (+ jwk-cron) not in the
-          # initial launch — see the runbook. jq ignores the #-commented lines.
+          # DEFERRED (2026-07-14): email-registry (+ jwk-cron) not yet in the
+          # prod pipeline — see the runbook. jq ignores the #-commented lines.
           ALL=$(jq -nc '[
-            # {"name":"fees", "image":"fees", "kind":"service"},
             # {"name":"email-registry", "image":"email-registry", "kind":"service"},
             # {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
             {"name":"account-service", "image":"account-service", "kind":"service"}
@@ -271,7 +257,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (fees + email-registry deferred — see runbook)"
+            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (email-registry deferred — see runbook)"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"

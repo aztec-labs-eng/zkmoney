@@ -26,7 +26,6 @@ values when both define the same key.
 | --------------------------------------- | ------------------------- | ------------------------------------------------------------------ |
 | `/obsidion/<env>/common/`               | every loader-aware service | `L1_RPC_URL`, `ADMIN_SECRET_KEY`                                  |
 | `/obsidion/<env>/deploy/`               | `scripts/deploy.ts` (CI)  | `L1_PRIVATE_KEY`, `DEPLOYER_PRIVATE_KEY` *(reads ADMIN + L1_RPC from common)* |
-| `/obsidion/<env>/fees/`                 | `fees/app.ts`             | *(empty after FPC refactor 0eb2285e2 — sponsor-zk is on-chain)*    |
 | `/obsidion/<env>/email-registry-jwk/`   | `email-registry-jwk-cron` | *(none; reads ADMIN_SECRET_KEY from common)*                       |
 | `/obsidion/<env>/account-service/`      | `account-service/app.ts`  | `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_REGISTRY`, `OXIDE_ACCOUNT_FACTORY`, `OXIDE_ACCOUNT_PAYMASTER`, `OXIDE_ACCOUNT_L1_RPC_URL`, `OXIDE_ACCOUNT_CHAIN_ID`, `DATABASE_URL` (rds-bootstrap) *(operator keys are KMS arns in staging/prod — §4.7 custody; raw `*_PRIVATE_KEY` is dev/IS_TEST_MODE only)* |
 | `/obsidion/<env>/email-registry/`       | `email-registry/app.ts`   | `DATABASE_URL` (rds-bootstrap)                                     |
