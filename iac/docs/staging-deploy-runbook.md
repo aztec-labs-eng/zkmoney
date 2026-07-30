@@ -373,6 +373,80 @@ briefly runs two tasks, and two bundler `NonceLock`s can collide on the shared
 EOA (usually a retryable `nonce too low`, but `bundle()` can leave the paymaster
 charged on an execution failure).
 
+### AS-9 — Enable X sign-in (browser onboarding)
+
+Only needed to serve the **web wallet**: browsers cannot do App Attest, so their
+credential is an X-bound session instead. iOS keeps working on the same instance —
+`app-attest` stays accepted alongside `x-session`.
+
+Prerequisite: an X OAuth 2.0 app whose redirect URI is the wallet origin's
+`/auth/x/callback` (`http://localhost:5173/auth/x/callback` for local dev). It
+must match **byte-for-byte** or X refuses the code exchange.
+
+Adding `xauth` to the tfvar is the whole switch — it also flips
+`OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS` to `app-attest,x-session` and declares the
+three `OXIDE_ACCOUNT_X_*` shells. Never set that env var by hand: `config.ts`
+refuses to boot when the two disagree, which is exactly why it is derived.
+
+```sh
+# in terraform.tfvars:
+#   account_service_enabled_services = "domain,paymaster,bundler,xauth"
+cd iac/envs/staging && terraform apply
+```
+
+> **Read the plan before applying.** The staging state carried the retired
+> `ens-gateway` / `bridge-relayer` / `mailgun` stacks and seven KMS keys that had
+> been dropped from the config, so an apply proposed destroying 81 resources.
+> `removed.tf` now forgets all of them with `destroy = false` (nothing is
+> deleted), and the two retired `module.secrets` entries are retained in
+> `local.secrets` because a `removed` block cannot target one instance of a
+> `for_each` call that still exists. A clean plan is therefore **6 add, 19 change,
+> 3 destroy** — where all three destroys are the destroy half of a *replacement*.
+> Two are ECS task-definition revisions (routine); the third replaces the
+> **bastion EC2 instance** because its AMI data source resolved a newer image, so
+> do it when nobody needs the RDS port-forward, and expect a new instance id.
+>
+> Teardown is only deferred, not done. Before anything actually deletes those
+> forgotten resources: the `bridge_relayer_l1_eoa` KMS key backs
+> `0x8426a33f40bd35aa16a63c59c22a616a58b249dc`, which holds Sepolia balance that a
+> KMS key cannot export — sweep it first. And confirm the OffchainResolver at
+> `0x3111ecdc…` is decommissioned before destroying `ens_gateway_signing_key`: a
+> CCIP-read signer never sends transactions, so its zero nonce does not prove it
+> is unused.
+
+Apply creates the three shells holding `REPLACE`, and
+`validate-staging-secrets.sh` gates **every** staging deploy on there being none
+— so seed them in the same window, exactly as in AS-3:
+
+```sh
+put() { aws ssm put-parameter --region eu-west-2 --name "/obsidion/staging/account-service/$1" \
+  --type SecureString --value "$2" --overwrite >/dev/null && echo "ok $1"; }
+
+put OXIDE_ACCOUNT_X_CLIENT_ID    '<x app client id>'
+# zsh has no `read -p` (it means "read from coprocess"); this form works in zsh and bash.
+printf 'X client secret: ' >&2; read -rs V; echo
+put OXIDE_ACCOUNT_X_CLIENT_SECRET "$V"; unset V
+put OXIDE_ACCOUNT_X_REDIRECT_URI '<wallet origin>/auth/x/callback'
+
+iac/scripts/validate-staging-secrets.sh   # must print ✓ before re-rolling
+```
+
+Then re-roll per AS-8 and smoke the endpoint the wallet actually calls — it 404s
+until `xauth` is mounted:
+
+```sh
+curl -fsS -o /dev/null -w '%{http_code}\n' \
+  -X POST https://account.staging.zk.money/xauth/start \
+  -H 'content-type: application/json' -d '{}'
+```
+
+`/health` also echoes `enabledServices`, so it should now list `xauth`.
+
+To back it out, drop `xauth` from the tfvar and apply: the shells stop being
+declared and `ACCEPTED_CREDENTIALS` reverts to `app-attest` alone. Terraform
+leaves the orphaned SSM parameters behind — delete them, or the next
+`validate-staging-secrets.sh` run still sees them (harmless once seeded).
+
 ### Startup preflights (all three must pass for `/health`)
 
 The task fails closed on boot unless:

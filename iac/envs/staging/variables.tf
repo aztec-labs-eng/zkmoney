@@ -104,7 +104,7 @@ variable "account_service_track_deployed_image" {
 }
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES value. Full a1 gasless path is \"domain,paymaster,bundler\"; set \"domain\" for a phased first deploy that proves App-Attest with zero funds at risk, then flip back."
+  description = "account-service ENABLED_SERVICES value. Full a1 gasless path is \"domain,paymaster,bundler\"; set \"domain\" for a phased first deploy that proves App-Attest with zero funds at risk, then flip back. Adding \"xauth\" enables browser (web-wallet) onboarding: it also flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and declares the three OXIDE_ACCOUNT_X_* secret shells, which must be seeded in the same window or validate-staging-secrets.sh blocks every deploy."
   type        = string
   default     = "domain,paymaster,bundler"
 }
