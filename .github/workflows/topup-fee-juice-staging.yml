@@ -1,0 +1,207 @@
+# STATUS: UNVERIFIED. This workflow has never been executed — no step below has
+# run against a real tier. Do not treat a green edit as a working refill.
+#
+# Refill one FPC's fee-juice reserve on the staging tier. Gated by the `staging`
+# GH environment (required reviewers). Same shape as topup-fee-juice-dev.yml.
+
+name: Top up fee juice (staging)
+
+env:
+  AZTEC_VERSION: 5.0.1
+
+on:
+  workflow_dispatch:
+    inputs:
+      fpc:
+        description: "Which reserve to refill"
+        required: true
+        type: choice
+        options: [passwordFPC, obsidionFPC, claimFpc, sponsorFPC]
+      amount:
+        description: "Fee juice to bridge, in whole fee juice (e.g. 1000)"
+        required: true
+        type: string
+      dry_run:
+        description: "Resolve the address and print balances only; no L1/L2 txs"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+# A refill racing another refill double-bridges. It must also not race
+# deploy-contracts-staging, which funds the same reserves — that one is a
+# separate group, so keep them apart by hand.
+concurrency:
+  group: topup-fee-juice-staging
+  cancel-in-progress: false
+
+jobs:
+  topup:
+    name: Top up staging
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 60
+    steps:
+      - name: Validate amount
+        env:
+          AMOUNT: ${{ inputs.amount }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$AMOUNT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::amount must be a positive integer in whole fee juice (got '$AMOUNT')"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # @obsidion/contracts top-level imports gitignored Noir JSON artifacts.
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh
+
+      - name: Build workspace packages
+        run: pnpm --filter @obsidion/sdk build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: us-east-1
+
+      - name: Fetch parameters
+        run: |
+          set -euo pipefail
+          fetch() {
+            local path="$1"; local key="$2"
+            # --region eu-west-2: SSM params + KMS keys live in eu-west-2, not
+            # the workflow's us-east-1 OIDC region.
+            v=$(aws ssm get-parameter \
+              --region eu-west-2 \
+              --name "${path}${key}" \
+              --with-decryption \
+              --query Parameter.Value --output text)
+            if [ -z "$v" ]; then
+              echo "::error::Parameter ${path}${key} is empty"; exit 1
+            fi
+            echo "::add-mask::$v"
+            echo "$key=$v" >> "$GITHUB_ENV"
+          }
+          fetch /obsidion/staging/common/ ADMIN_SECRET_KEY
+          # passwordFpc claim-payer mode fails closed without it.
+          fetch /obsidion/staging/common/ FPC_PASSWORD
+          fetch /obsidion/staging/common/ L1_RPC_URL
+          fetch /obsidion/staging/deploy/ L1_PRIVATE_KEY
+
+      - name: Resolve addresses from the registry
+        id: fpc
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+          FPC: ${{ inputs.fpc }}
+          L2_NETWORK: testnet
+          AMOUNT: ${{ inputs.amount }}
+        run: |
+          set -euo pipefail
+          aws s3 cp "s3://${S3_BUCKET}/addresses/latest.json" /tmp/latest.json
+          version=$(jq -r .version /tmp/latest.json)
+          if [ -z "$version" ] || [ "$version" = "null" ]; then
+            echo "::error::addresses/latest.json has no .version field"; exit 1
+          fi
+          aws s3 cp "s3://${S3_BUCKET}/addresses/${version}.json" /tmp/registry.json
+
+          resolve() {
+            jq -r --arg v "$version" --arg c "$1" --arg n "$L2_NETWORK" \
+              '.[$v][$c].address[$n] // ""' /tmp/registry.json
+          }
+          require() {
+            case "$2" in
+              0x*) ;;
+              *) echo "::error::$1 has no ${L2_NETWORK} address in registry version ${version} — deploy it first"; exit 1 ;;
+            esac
+          }
+
+          address=$(resolve "$FPC")
+          require "$FPC" "$address"
+          password_fpc=$(resolve passwordFPC)
+          require passwordFPC "$password_fpc"
+
+          echo "address=$address" >> "$GITHUB_OUTPUT"
+          echo "password_fpc=$password_fpc" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Top up ${FPC} (staging)"
+            echo ""
+            echo "- registry version: \`${version}\`"
+            echo "- recipient: \`${address}\`"
+            echo "- claim paid by PasswordFPC: \`${password_fpc}\`"
+            echo "- amount: ${AMOUNT} fee juice"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Top up
+        if: ${{ inputs.dry_run != true }}
+        working-directory: packages/backend
+        env:
+          NETWORK: testnet
+          USE_HARDCODED_ARTIFACT: "true"
+          AMOUNT: ${{ inputs.amount }}
+          RECIPIENT: ${{ steps.fpc.outputs.address }}
+          PASSWORD_FPC: ${{ steps.fpc.outputs.password_fpc }}
+        run: |
+          set -euo pipefail
+          pnpm exec tsx scripts/bridgeFeeJuice.ts \
+            --network testnet \
+            --recipient "$RECIPIENT" \
+            --amount "$AMOUNT" \
+            --claimPayer passwordFpc \
+            --passwordFpcAddress "$PASSWORD_FPC"
