@@ -29,6 +29,7 @@ import {
   type VerifiedTransferEvent,
 } from "@obsidion/front-core"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
+import { requestsWriteLock } from "../storage/contactsLock"
 
 /** Live asset-layer services, read at verify time — the client can outlive a tokenService swap. */
 export interface TransferVerifierServices {
@@ -226,5 +227,5 @@ export function createNodeAdapter(
 let requestStorage: RequestStorage | null = null
 
 export function getRequestStorage(storage: IStorageAdapter): RequestStorage {
-  return (requestStorage ??= new RequestStorage(storage))
+  return (requestStorage ??= new RequestStorage(storage, requestsWriteLock))
 }
