@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  XMTP_CREATE_CLIENT_TIMEOUT_MS,
   XmtpLifecycle,
   messagingCapability,
   type XmtpClientHandle,
@@ -151,6 +152,39 @@ describe("XmtpLifecycle", () => {
     expect(b.states.at(-1)).toBe("leader")
   })
 
+  it("a leader's hide→show flicker re-acquires — a visible tab never strands on 'another-tab'", async () => {
+    const locks = new FakeLocks()
+    const tab = makeTab(locks)
+    tab.lifecycle.start()
+    await flush()
+    expect(tab.states.at(-1)).toBe("leader")
+
+    // No flush between: show lands while the released lock-hold is still settling.
+    tab.setVisible(false)
+    tab.setVisible(true)
+    await flush()
+    expect(tab.states.at(-1)).toBe("leader")
+    expect(tab.createClient).toHaveBeenCalledTimes(2)
+  })
+
+  it("a waiter's hide→show flicker re-requests, so it still auto-promotes", async () => {
+    const locks = new FakeLocks()
+    const a = makeTab(locks)
+    const b = makeTab(locks)
+    a.lifecycle.start()
+    await flush()
+    b.lifecycle.start()
+    await flush()
+
+    // No flush between: the withdrawn request's rejection settles after the show event.
+    b.setVisible(false)
+    b.setVisible(true)
+    await flush()
+    a.setVisible(false)
+    await flush()
+    expect(b.states.at(-1)).toBe("leader")
+  })
+
   it("stop() closes the client, releases the lock, and lands on 'off'", async () => {
     const locks = new FakeLocks()
     const a = makeTab(locks)
@@ -167,7 +201,7 @@ describe("XmtpLifecycle", () => {
     expect(b.states.at(-1)).toBe("leader")
   })
 
-  it("construction failure lands on 'unsupported' and frees the lock for other tabs", async () => {
+  it("construction failure lands on 'error' and frees the lock for other tabs", async () => {
     const locks = new FakeLocks()
     const a = makeTab(locks, {
       createClient: async () => {
@@ -177,11 +211,58 @@ describe("XmtpLifecycle", () => {
     const b = makeTab(locks)
     a.lifecycle.start()
     await flush()
-    expect(a.states.at(-1)).toBe("unsupported")
+    expect(a.states.at(-1)).toBe("error")
 
     b.lifecycle.start()
     await flush()
     expect(b.states.at(-1)).toBe("leader")
+  })
+
+  it("a transient construction failure retries on the next visibility transition", async () => {
+    const locks = new FakeLocks()
+    let fail = true
+    const tab = makeTab(locks, {
+      createClient: async () => {
+        if (fail) throw new Error("network down")
+        return { close: vi.fn() }
+      },
+    })
+    tab.lifecycle.start()
+    await flush()
+    expect(tab.states.at(-1)).toBe("error")
+    // No self-retry loop while the tab stays visible.
+    await flush()
+    expect(tab.createClient).toHaveBeenCalledTimes(1)
+
+    fail = false
+    tab.setVisible(false)
+    await flush()
+    tab.setVisible(true)
+    await flush()
+    expect(tab.states.at(-1)).toBe("leader")
+    expect(tab.createClient).toHaveBeenCalledTimes(2)
+  })
+
+  it("a hung createClient times out into 'error' and frees the lock", async () => {
+    vi.useFakeTimers()
+    try {
+      const locks = new FakeLocks()
+      const a = makeTab(locks, { createClient: () => new Promise(() => {}) })
+      const b = makeTab(locks)
+      a.lifecycle.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(a.createClient).toHaveBeenCalledTimes(1)
+      expect(a.states.at(-1)).toBe("another-tab")
+
+      await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
+      expect(a.states.at(-1)).toBe("error")
+
+      b.lifecycle.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(b.states.at(-1)).toBe("leader")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("never constructs a client without a 32-byte derived db key", async () => {
@@ -190,7 +271,7 @@ describe("XmtpLifecycle", () => {
     tab.lifecycle.start()
     await flush()
     expect(tab.createClient).not.toHaveBeenCalled()
-    expect(tab.states.at(-1)).toBe("unsupported")
+    expect(tab.states.at(-1)).toBe("error")
 
     const good = makeTab(locks)
     good.lifecycle.start()
