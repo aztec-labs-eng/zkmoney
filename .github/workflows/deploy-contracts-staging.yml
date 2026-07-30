@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Contract version (e.g. 0.9.0)"
+        description: "Registry slot, not a release number — the clients' CONTRACT_SERVICE_VERSION (0.0.3 on v5)"
         required: true
         type: string
       includes:
