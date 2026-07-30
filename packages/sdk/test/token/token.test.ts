@@ -11,6 +11,7 @@ import { TxHash } from "@aztec/stdlib/tx"
 import type { TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
 import type { Capsule } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { ClaimantMetadataResolver } from "../../src/oxide/index.js"
 import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
   AssertedTokenContract,
@@ -37,6 +38,7 @@ describe("TokenService (AssertedToken)", () => {
   let contractService: ContractService
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveClaimantMetadata: ClaimantMetadataResolver
 
   let userAccount: BaseAccount
   let deployerAccount: BaseAccount
@@ -63,6 +65,7 @@ describe("TokenService (AssertedToken)", () => {
       tokenContract,
       teeSigner,
       resolveSpendMetadata,
+      resolveClaimantMetadata,
       tokenDecimals,
       fundPrivateBalance,
     } = sandbox)
@@ -117,6 +120,7 @@ describe("TokenService (AssertedToken)", () => {
         userAccount: fromWallet,
         profile: showProfile ? profile : undefined,
         resolveSpendMetadata,
+        resolveClaimantMetadata,
       })
 
       const { txHash } = await result.txPromise
@@ -171,6 +175,7 @@ describe("TokenService (AssertedToken)", () => {
       const result = await tokenService.sendToken(recipientAccount.getAddress(), excessiveAmount, {
         userAccount: deployerAccount,
         resolveSpendMetadata,
+        resolveClaimantMetadata,
       })
       await expect(result.txPromise).rejects.toBeDefined()
     })
@@ -203,7 +208,7 @@ describe("TokenService (AssertedToken)", () => {
       const result = await tokenService.sendToken(
         recipientAccount.getAddress(),
         rawAmount.toString(),
-        { userAccount: deployerAccount, useRawAmount: true, resolveSpendMetadata },
+        { userAccount: deployerAccount, useRawAmount: true, resolveSpendMetadata, resolveClaimantMetadata },
       )
       await result.txPromise
 
@@ -249,7 +254,7 @@ describe("TokenService (AssertedToken)", () => {
       ): ContractFunctionInteraction => {
         switch (op.kind) {
           case "transfer":
-            return tokenC.methods.transfer_private_to_private!(op.from, op.to, op.amount, 0).with({
+            return tokenC.methods.transfer!(op.from, op.to, op.amount, 0).with({
               capsules,
             })
           case "withdraw":
@@ -259,6 +264,7 @@ describe("TokenService (AssertedToken)", () => {
               op.amount,
               op.processorTip,
               op.proverTip,
+              0,
             ).with({ capsules })
           default:
             throw new Error(`unsupported op kind in staged gas test: ${op.kind}`)
@@ -273,6 +279,7 @@ describe("TokenService (AssertedToken)", () => {
           operations,
           buildOperationCall,
           resolveSpendMetadata,
+          resolveClaimantMetadata,
         },
       )
     }
@@ -424,7 +431,7 @@ describe("TokenService (AssertedToken)", () => {
     })
 
     describe("lazy-claim consume on first spend", () => {
-      // balance_of_private counts an UNclaimed deposit, so a balance delta alone
+      // balance_of counts an UNclaimed deposit, so a balance delta alone
       // can't prove the deposit was consumed. The contract claims deposits only to
       // cover what existing notes don't (next_claimable_deposits stops once the spend
       // amount is met), so each test drains the spender to zero notes, funds exactly
@@ -441,6 +448,7 @@ describe("TokenService (AssertedToken)", () => {
             userAccount: account,
             useRawAmount: true,
             resolveSpendMetadata,
+            resolveClaimantMetadata,
           },
         )
         await result.txPromise
@@ -465,7 +473,7 @@ describe("TokenService (AssertedToken)", () => {
           deployerAccount,
         )
 
-        const collected = collectTokenEffects(tokenContract.address, capture.sim.offchainEffects)
+        const collected = await collectTokenEffects(tokenContract.address, capture.sim.offchainEffects)
         expect(collected.claims).toHaveLength(1)
         expect(collected.claims[0]!.amount).toBe(depositAmount)
         expect(await tokenService.getBalance(recipientAccount)).toBe(toBefore + spend)
@@ -492,7 +500,7 @@ describe("TokenService (AssertedToken)", () => {
           deployerAccount,
         )
 
-        const collected = collectTokenEffects(tokenContract.address, capture.sim.offchainEffects)
+        const collected = await collectTokenEffects(tokenContract.address, capture.sim.offchainEffects)
         expect(collected.claims).toHaveLength(1)
         expect(collected.claims[0]!.amount).toBe(depositAmount)
         expect(await tokenService.getBalance(deployerAccount)).toBe(depositAmount - spend)

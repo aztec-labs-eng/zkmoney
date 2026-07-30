@@ -26,6 +26,7 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { ClaimantMetadataResolver } from "../../../src/oxide/index.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -87,6 +88,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveClaimantMetadata: ClaimantMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   // ObsidionFPC fixture (populated in beforeAll)
@@ -116,6 +118,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     contractService = sandbox.contractService
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveClaimantMetadata = sandbox.resolveClaimantMetadata
     teeSigner = sandbox.teeSigner
     node = sandbox.node
     sponsoredFeePaymentMethod = sandbox.sponsoredFeePaymentMethod
@@ -264,6 +267,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         },
         profile,
         resolveSpendMetadata,
+        resolveClaimantMetadata,
       }
 
       const commitment = await paylinkService.computeCommitmentHash(
@@ -370,6 +374,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         },
         profile,
         resolveSpendMetadata,
+        resolveClaimantMetadata,
       }
 
       const commitment = await paylinkService.computeCommitmentHash(

@@ -29,7 +29,15 @@ test("onboarding: passkey → L1 claim → ClaimFPC sponsored setup", async ({ c
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
   await page.goto("/enter")
-  await page.getByRole("button", { name: "Continue with passkey" }).click()
+  // The pre-wipe PXE's OPFS access handles can outlive the reload; boot fails
+  // until Chromium releases them. Drive the app's own Retry through the race.
+  const passkey = page.getByRole("button", { name: "Continue with passkey" })
+  const retry = page.getByRole("button", { name: "Retry" })
+  for (let i = 0; i < 5 && !(await passkey.isVisible()); i++) {
+    await expect(passkey.or(retry)).toBeVisible({ timeout: 120_000 })
+    if (await retry.isVisible()) await retry.click({ timeout: 5_000 }).catch(() => {})
+  }
+  await passkey.click()
   await expect(page.getByRole("heading", { name: "Account found" })).toBeVisible({
     timeout: 600_000,
   })
