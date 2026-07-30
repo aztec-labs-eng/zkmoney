@@ -206,7 +206,7 @@ export async function resolveClaimFpcSipaPins(
   })
   return {
     broadcaster: AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster),
-    resolverStealthPublicKey: resolver.stealthPublicKey,
+    resolverStealthPublicKey: resolver.resolverPublicKey,
   }
 }
 
