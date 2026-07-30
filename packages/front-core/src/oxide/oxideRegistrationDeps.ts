@@ -144,6 +144,10 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
   return {
     predictAccountAddress: (factory, bootstrap) =>
       predictAccountAddress(client, factory, bootstrap),
+    accountHasCode: async (account) => {
+      const code = await publicClient.getCode({ address: account })
+      return !!code && code !== "0x"
+    },
     getAccountNonce: (entryPoint, account) => getAccountNonce(client, entryPoint, account),
     readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
     getUser: (registry, account) => getUser(client, registry, account),

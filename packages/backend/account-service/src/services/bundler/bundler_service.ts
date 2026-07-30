@@ -255,11 +255,13 @@ export class BundlerService {
       : await this.inflight.insertUpdateBundle(params)
 
     if (insert.kind === "conflict") {
-      // Either the same hash raced us, or a different op already drives this EntryPoint nonce —
-      // the fanout guard. Report that row's progress; never submit a second variant on one nonce.
+      // Only THIS op's row may answer for it. A re-POST of the same signed op maps onto its own
+      // row by hash — that is the idempotency anchor.
       const anchored = await this.inflight.getByUserOpHash(userOpHash)
-      const onNonce = anchored ?? (await this.inflight.getOpenBundle(userOp.sender, userOp.nonce))
-      if (onNonce) return this.fromRow(onNonce, userOpHash, wait)
+      if (anchored) return this.fromRow(anchored, userOpHash, wait)
+      // Otherwise a different op already drives this EntryPoint nonce (the fanout guard). Its
+      // progress says nothing about this one, and reporting it would hand the caller a success
+      // for an op that was never submitted — so refuse and let them re-read state and re-sign.
       throw new HttpError(409, "a different op already occupies this account nonce; re-sign")
     }
 
@@ -297,8 +299,12 @@ export class BundlerService {
   private terminalResult(row: InflightRow, userOpHash: Hex): BundleResult {
     const txHash = this.lastHash(row)
     // An expired row never executed; the client must re-sign rather than read it as a failure.
+    // The reason is what makes that actionable: expiry is decided here in block time, and a client
+    // comparing its own clock against the grant cannot tell this apart from a transient refusal.
     if (row.status === "expired") {
-      throw new HttpError(409, "the sponsorship window lapsed before the op mined; re-sign")
+      throw new HttpError(409, "the sponsorship window lapsed before the op mined; re-sign", {
+        details: { reason: "grant_expired" },
+      })
     }
     if (row.status !== "mined") {
       // Sponsored but the op did not succeed on-chain — the paymaster was charged. The router

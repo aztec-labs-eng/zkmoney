@@ -161,13 +161,16 @@ async function startRegistrationDriver(deps: {
   void (async () => {
     try {
       await lease.acquire()
-      // Whatever was in flight when the previous holder died gets rebroadcast or replaced first.
-      await driver.reconcile()
-      timer = setInterval(() => void driver.driveOnce(), DRIVER_POLL_MS)
     } catch (err) {
       acquireFailed = true
       console.error("[driver] lease acquisition failed; this task will not submit", err)
+      return
     }
+    // Whatever was in flight when the previous holder died gets rebroadcast or replaced first.
+    // Only the LEASE gates driving: a task that holds it but never polls submits nothing, so a
+    // failed sweep is logged and the loop starts anyway — it re-drives every open row regardless.
+    await driver.reconcile().catch((err) => console.error("[driver] boot reconcile failed", err))
+    timer = setInterval(() => void driver.driveOnce(), DRIVER_POLL_MS)
   })()
 
   return {

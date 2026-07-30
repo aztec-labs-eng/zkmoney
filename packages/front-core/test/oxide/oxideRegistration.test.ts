@@ -83,6 +83,8 @@ function makeDeps() {
   }
   const l1 = {
     predictAccountAddress: vi.fn(async () => OXIDE_ACCOUNT),
+    // Undeployed by default, so the batched op carries its own account creation.
+    accountHasCode: vi.fn(async () => false),
     getAccountNonce: vi.fn(async () => 0n),
     readUserAddress,
     // The local re-derivation equals the sponsor's hash → the client signs.
@@ -491,7 +493,7 @@ function submittedRecord(nowMs: number, over: Partial<PendingRegistrationRecord>
 }
 
 describe("startOxideRegistrationSession", () => {
-  it("submits without any bundle POST and persists the signed record", async () => {
+  it("hands the signed op to the server before reporting submitted, and persists the record", async () => {
     const { deps, accountService, pendingStore, l1 } = makeAsyncDeps()
     l1.readUserAddress.mockReset()
     l1.readUserAddress.mockResolvedValue(zeroAddress)
@@ -502,9 +504,14 @@ describe("startOxideRegistrationSession", () => {
       name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
     })
-    // The session signs and persists only — nothing is POSTed to the chain-mutating routes.
+    // Submit-only: the server journals the op and drives it, so success does not rest on this
+    // device's record surviving. No separate deploy — the op carries its own creation.
     expect(accountService.deploy).not.toHaveBeenCalled()
-    expect(accountService.bundle).not.toHaveBeenCalled()
+    expect(accountService.bundle).toHaveBeenCalledTimes(1)
+    expect(accountService.bundle.mock.calls[0][0]).toMatchObject({
+      userOpHash: USER_OP_HASH,
+      wait: false,
+    })
 
     const record = pendingStore.current()
     expect(record).toMatchObject({
@@ -512,11 +519,24 @@ describe("startOxideRegistrationSession", () => {
       userOpHash: USER_OP_HASH,
       r1KeyUsed: true,
     })
-    // The persisted op carries its own creation, so resume can re-POST it verbatim with no deploy.
+    // Stamped after the hand-off, so the first resume tick polls instead of re-POSTing.
+    expect(record?.bundleSubmittedAt).toBeGreaterThan(0)
     expect(record?.signedOp?.initCode).toBe(expectedInitCode())
     expect(record?.signedOp?.signature).toBe(await expectedK1Signature(USER_OP_HASH))
     expect(record?.validUntil).toBeGreaterThan(0)
     expect(record?.domainDeadline).toBe(999)
+  })
+
+  it("omits account creation once the account exists, so a retry after a reverted signup is accepted", async () => {
+    const { deps, accountService, l1 } = makeAsyncDeps()
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    // The account survived a signup that reverted in execution (or a lost name race).
+    l1.accountHasCode.mockResolvedValue(true)
+
+    await startOxideRegistrationSession(deps)
+    const sponsored = accountService.sponsor.mock.calls[0][0].userOp as { initCode: string }
+    expect(sponsored.initCode).toBe("0x")
   })
 
   it("builds the op at the deterministic defaults (no /bundler/info pre-fetch)", async () => {
@@ -737,6 +757,34 @@ describe("resumeOxideRegistration", () => {
     expect(accountService.sponsor).toHaveBeenCalledTimes(1)
     // The re-sign didn't double-count (the op was already cleared).
     expect(pendingStore.current()?.consecutiveExpiries).toBe(1)
+  })
+
+  it("re-signs on a grant_expired 409 even while its own clock still thinks the grant is live", async () => {
+    const now = 1_000_000_000_000
+    const { deps, accountService, pendingStore, l1 } = makeAsyncDeps(now)
+    l1.readUserAddress.mockReset()
+    l1.readUserAddress.mockResolvedValue(zeroAddress)
+    accountService.bundle.mockRejectedValueOnce(
+      new AccountServiceError(409, "the sponsorship window lapsed before the op mined; re-sign", {
+        reason: "grant_expired",
+      }),
+    )
+    // validUntil far in the future by THIS device's clock — only the server knows it lapsed,
+    // because it decides expiry in L1 block time.
+    await pendingStore.upsert(
+      OXIDE_ACCOUNT,
+      {},
+      submittedRecord(now, { validUntil: Math.floor(now / 1000) + 86_400 }),
+    )
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    const afterFirst = pendingStore.current()
+    // The dead op is dropped rather than re-POSTed until the device clock catches up.
+    expect(afterFirst?.signedOp).toBeUndefined()
+    expect(afterFirst?.consecutiveExpiries).toBe(1)
+
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(accountService.sponsor).toHaveBeenCalledTimes(1)
   })
 
   it("honors the nextAttemptAt backoff gate unless forced", async () => {

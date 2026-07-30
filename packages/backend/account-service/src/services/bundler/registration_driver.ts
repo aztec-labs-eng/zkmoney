@@ -112,31 +112,45 @@ export class RegistrationDriver {
    * hash), or — if its journaled fees fell below the current floor while the process was down —
    * sign a same-nonce replacement. A blind rebroadcast of a stale underpriced tx would
    * head-of-line-block the nonce stream. Run once behind the lease before steady driving.
+   *
+   * Every row is swept independently. A row that throws must not abort the sweep: the caller
+   * cannot distinguish "one row is unreconcilable" from "this task cannot drive", and a row that
+   * reproduces its own failure would otherwise disable the submitter on every restart.
    */
   async reconcile(): Promise<void> {
     if (this.lease.lost) return
     const floor = await this.l1.currentFloor()
     for (const row of await this.store.loadOpen()) {
       if (this.lease.lost) return
-      if (row.status !== "submitted" && row.status !== "cancelling") continue
-      const last = row.sendRecords.at(-1)
-      if (!last || last.rawTx === null) continue
-      const priorFees: Fees = { maxFeePerGas: BigInt(last.maxFeePerGas), maxPriorityFeePerGas: BigInt(last.maxPriorityFeePerGas) }
-      const atOrAboveFloor =
-        priorFees.maxFeePerGas >= floor.maxFeePerGas && priorFees.maxPriorityFeePerGas >= floor.maxPriorityFeePerGas
-      // At/above the floor a plain rebroadcast suffices. Below it, replace — unless the bump is
-      // pinned at the gas cap and can't clear the node's ≥10% bar, in which case the existing (still
-      // best-available) tx just rides.
-      if (atOrAboveFloor) {
-        await this.l1.broadcast(last.rawTx).catch(() => undefined)
-        continue
-      }
-      const bumped = await this.bumpFees(priorFees)
-      if (isValidReplacement(bumped, priorFees)) {
-        await this.resend(row, bumped, row.status === "cancelling" ? "cancel" : "replacement")
-      } else {
-        await this.l1.broadcast(last.rawTx).catch(() => undefined)
-      }
+      await this.reconcileRow(row, floor).catch((err) =>
+        console.error(`[driver] reconcile skipped row ${row.id}:`, err),
+      )
+    }
+  }
+
+  private async reconcileRow(row: InflightRow, floor: Fees): Promise<void> {
+    if (row.status !== "submitted" && row.status !== "cancelling") return
+    const last = row.sendRecords.at(-1)
+    if (!last || last.rawTx === null) return
+    // Chain before fees. A send that mined while the process was down makes this row terminal, and
+    // its nonce is spent: estimating a replacement would revert and broadcasting one would be
+    // rejected outright. driveRow owns the per-kind terminal classification.
+    if ((await this.minedReason(row)) !== null) return this.driveRow(row)
+    const priorFees: Fees = { maxFeePerGas: BigInt(last.maxFeePerGas), maxPriorityFeePerGas: BigInt(last.maxPriorityFeePerGas) }
+    const atOrAboveFloor =
+      priorFees.maxFeePerGas >= floor.maxFeePerGas && priorFees.maxPriorityFeePerGas >= floor.maxPriorityFeePerGas
+    // At/above the floor a plain rebroadcast suffices. Below it, replace — unless the bump is
+    // pinned at the gas cap and can't clear the node's ≥10% bar, in which case the existing (still
+    // best-available) tx just rides.
+    if (atOrAboveFloor) {
+      await this.l1.broadcast(last.rawTx).catch(() => undefined)
+      return
+    }
+    const bumped = await this.bumpFees(priorFees)
+    if (isValidReplacement(bumped, priorFees)) {
+      await this.resend(row, bumped, row.status === "cancelling" ? "cancel" : "replacement")
+    } else {
+      await this.l1.broadcast(last.rawTx).catch(() => undefined)
     }
   }
 

@@ -51,6 +51,12 @@ export interface RegistryUser {
 /** L1 reads the flow needs; the real impl wraps @oxide/l1-contracts + a viem PublicClient. */
 export interface OxideL1Reader {
   predictAccountAddress(factory: Address, bootstrap: Address): Promise<Address>
+  /**
+   * Whether the account is already deployed. Decides the op's `initCode`: the EntryPoint rejects
+   * any op carrying one for an address that already has code, and an account survives a signup
+   * that reverted in execution — so every retry after that has to build without it.
+   */
+  accountHasCode(account: Address): Promise<boolean>
   getAccountNonce(entryPoint: Address, account: Address): Promise<bigint>
   readUserAddress(registry: Address, nameHash: Hex): Promise<Address>
   /** The `users[account]` record — reverse lookup for passkey-first recovery. */
@@ -232,8 +238,12 @@ export async function runOxideRegistration(deps: OxideRegistrationDeps): Promise
   if (existing !== zeroAddress) return { status: "taken" }
 
   // Account creation rides along in the op's initCode, so there is no deploy to order ahead of
-  // the signup and no window where the account exists but the name was never claimed.
-  const initCode = signupInitCode(env.factory, bootstrap.address as Address)
+  // the signup and no window where the account exists but the name was never claimed. It is
+  // omitted once the account exists — a signup that reverted in execution leaves it behind, and
+  // the EntryPoint rejects an op that asks to create an address that already has code.
+  const initCode = (await l1.accountHasCode(oxideAccount))
+    ? "0x"
+    : signupInitCode(env.factory, bootstrap.address as Address)
 
   // Name claim → build the k1-signed batch → sponsor → adopt paymasterAndData → bundle.
   const claim = await accountService.signDomain({ keyId, nameHash, userAddress: oxideAccount })
@@ -348,7 +358,12 @@ const RESUME_POLL_AFTER_BUNDLE_MS = 15_000
 // that a genuinely dropped tx is re-submitted for liveness.
 const BUNDLE_RESUBMIT_AFTER_MS = 90_000
 
-/** validUntil is the binding bound (the U10 cap keeps it under the domain deadline). */
+/**
+ * Local, advisory read of whether the grant has lapsed — `validUntil` is the binding bound (the
+ * sponsor's cap keeps it under the domain deadline), but it is stamped in L1 block time while this
+ * compares against the device clock. Skew in either direction is normal, so this only decides
+ * whether to bother re-POSTing; the server's `grant_expired` refusal is what settles it.
+ */
 function grantExpired(record: PendingRegistrationRecord, nowSec: number): boolean {
   return record.validUntil !== undefined && nowSec > record.validUntil
 }
@@ -392,6 +407,13 @@ async function claimSponsorSign(
   }
 
   const nonce = await l1.getAccountNonce(env.entryPoint, ctx.oxideAccount)
+  // Carry account creation ONLY while the account is absent. A signup that reverted in execution
+  // leaves the account behind (the EntryPoint keeps a creation whose op then failed), and so does a
+  // lost name race — after either, an op still asking to create it is rejected outright, so every
+  // retry and every fresh-tag reclaim would bounce identically and never self-heal.
+  const initCode = (await l1.accountHasCode(ctx.oxideAccount))
+    ? "0x"
+    : signupInitCode(env.factory, ctx.bootstrap.address as Address)
   const build = (fees?: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }) =>
     buildSignupUserOp({
       env,
@@ -401,7 +423,7 @@ async function claimSponsorSign(
       nameHash: ctx.nameHash,
       stealth: ctx.stealth,
       r1Key: ctx.useR1 ? deps.r1Key : undefined,
-      initCode: signupInitCode(env.factory, ctx.bootstrap.address as Address),
+      initCode,
       domainAuth,
       nonce,
       gasFees: fees,
@@ -483,9 +505,13 @@ async function claimSponsorSign(
 }
 
 /**
- * The one-shot foreground session: deploy (submit-only) → claim → sponsor → sign → persist the
- * pending record. Returns `submitted` without ever waiting on a receipt; the resume driver (and,
- * once it ships, the server) carries the registration to confirmation.
+ * The one-shot foreground session: claim → sponsor → sign → persist the pending record → hand the
+ * op to the server. Returns `submitted` without ever waiting on a receipt — the server's driver
+ * carries it to completion from there, and the resume driver only has to re-sign after an expiry
+ * or surface the outcome.
+ *
+ * The hand-off is inside the session on purpose: a `submitted` reported before anything durable
+ * holds the op is a claim about work that may exist nowhere.
  */
 export async function startOxideRegistrationSession(
   deps: OxideAsyncRegistrationDeps,
@@ -564,6 +590,20 @@ export async function startOxideRegistrationSession(
     validUntil: result.validUntil,
     domainDeadline: result.domainDeadline,
   })
+
+  // Hand the signed op to the server BEFORE reporting success. The server journals it durably and
+  // its driver carries it to completion without this device, so the registration survives a phone
+  // that never writes its record to disk (the persistence layer reports success on a failed write)
+  // or is killed the moment this returns. Reporting `submitted` off the local record alone would
+  // claim work that, in either case, nothing anywhere is holding.
+  await accountService.bundle({
+    keyId,
+    userOp: result.signedOp,
+    userOpHash: result.userOpHash,
+    wait: false,
+  })
+  // Stamped only after the server accepted it, so the resume driver polls rather than re-POSTing.
+  await pendingStore.upsert(oxideAccount, { bundleSubmittedAt: now() })
   return { status: "submitted", name, oxideAccount }
 }
 
@@ -684,12 +724,17 @@ async function resumeTick(deps: OxideAsyncRegistrationDeps, opts: ResumeOptions)
             await pendingStore.close(account, "failed_taken")
             return "taken"
           }
+          // The server decides expiry in block time; this client's clock may disagree in either
+          // direction, so its own grantExpired() check cannot be trusted to notice. Drop the dead
+          // op on the server's say-so — otherwise the next tick still believes the grant is live
+          // and re-POSTs the same lapsed op until the device clock happens to catch up.
+          const serverSaysExpired = reason === "grant_expired"
           // A success:false 502 means the op MINED but reverted in execution (OOG / deadline) —
           // its nonce is consumed, so re-POSTing it can only AA25-revert. Drop the dead op and
           // count the failed cycle; the next tick re-signs and the server's consumed-nonce
           // reissue accepts a fresh grant at the next nonce.
           const minedButReverted = (err.body as { success?: boolean } | undefined)?.success === false
-          if (minedButReverted) {
+          if (minedButReverted || serverSaysExpired) {
             await pendingStore.upsert(account, {
               signedOp: undefined,
               userOpHash: undefined,
