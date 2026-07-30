@@ -61,6 +61,7 @@ import { FPCManager } from "../fees/src/FPCManager.js"
 import {
   buildClaimFpcConfig,
   loadOxideTupleForDeploy,
+  resolveClaimFpcSipaPins,
   resolveDomainOwnerPubKey,
 } from "./claimFpcConfig.js"
 import {
@@ -2137,6 +2138,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       ])
 
       const config = await buildClaimFpcConfig({
+        sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
         l1: l1Client as never,
         registry: tuple.registry as Hex,
         factory: tuple.accountFactory as Hex,

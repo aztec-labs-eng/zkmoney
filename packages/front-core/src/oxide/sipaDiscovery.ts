@@ -26,13 +26,12 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   Network,
   fetchSipaResolverRecords,
+  resolverSelectionPolicy,
   selectManifestSipaResolver,
   type SipaResolverRecord,
 } from "@obsidion/sdk"
 import { getGenerationSipaBroadcasterArtifact } from "./generationSipaBroadcasterArtifact"
 import { canonicalGenerationStack } from "src/core"
-
-import { resolverSelectionPolicy } from "./oxideRegistrationDeps"
 
 /** The narrow PXE surface the setup drives. Registration shape is per-generation:
  * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
