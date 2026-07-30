@@ -6,9 +6,12 @@ type SQLiteDB = ReturnType<typeof open>
 /**
  * Generic sqlite-backed KV adapter, one row per key. Uses its own DB file,
  * separate from the PXE's aztec_kv.sqlite, so PXE wipes and re-syncs never
- * clear app settings. Not config-specific: other front-core storages can
- * migrate onto it without new plumbing. No `watch`: the app is a single JS
- * runtime with no external writer.
+ * clear app settings. Complements AsyncStorageAdapter (which keeps its
+ * existing consumers) rather than replacing it: no silent in-memory fallback
+ * (a failed write throws), and a dedicated file keeps settings out of the
+ * blast radius of `AsyncStorage.clear()`. Not config-specific: other
+ * front-core storages can migrate onto it without new plumbing. No `watch`:
+ * the app is a single JS runtime with no external writer.
  */
 export class SqliteStorageAdapter implements IStorageAdapter {
   private dbPromise?: Promise<SQLiteDB>
