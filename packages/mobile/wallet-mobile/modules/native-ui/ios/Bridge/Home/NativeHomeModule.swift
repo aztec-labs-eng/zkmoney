@@ -21,7 +21,8 @@ public class NativeHomeModule: Module {
                 "onTransactionAction",
                 "onSeeAllTap",
                 "onRefresh",
-                "onRequestCardAction"
+                "onRequestCardAction",
+                "onRegistrationBadgeTap"
             )
 
             Prop("userName") { (view, value: String?) in
@@ -46,6 +47,10 @@ public class NativeHomeModule: Module {
 
             Prop("hasUnreadNotifications") { (view, value: Bool?) in
                 DispatchQueue.main.async { view.viewModel.hasUnreadNotifications = value ?? false }
+            }
+
+            Prop("registrationState") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.registrationState = value ?? "none" }
             }
 
             Prop("showInviteCard") { (view, value: Bool?) in

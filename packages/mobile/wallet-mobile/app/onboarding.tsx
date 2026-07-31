@@ -18,7 +18,11 @@ import { generate } from "random-words"
 import { useOxideAccountRegistration } from "../src/hooks/useOxideAccountRegistration"
 import { isTagRegisteredOnRegistry } from "../src/platform/oxide/registryTagResolution"
 import { useShakeOverride } from "../src/hooks/useShakeToReset"
-import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
+import {
+  claimRandomTag,
+  resolveAvailableTag,
+  toOnboardingTagResult,
+} from "../src/onboarding/claimRandomTag"
 import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
 import { resolveOxideRegistrationError } from "../src/onboarding/resolveOxideRegistrationError"
 import { logger } from "@/utils/logger"
@@ -173,29 +177,29 @@ export default function OnboardingScreen() {
         await recordPasskeyIdentityMapping({ l2Address: account.getAddress().toString() })
       }
 
-      // Blocking registration on oxide's Registry — onboarding does not complete
-      // without a claimed tag. Fresh random tags on a genuine "taken" (a
-      // different claimant raced us between the availability probe and here;
-      // rare, and the passkey label goes momentarily stale — harmless). The
-      // account is passed explicitly: this closure predates the context update
-      // that makes `obsidionAccount` visible to the registration hook.
-      // `runOxideRegistration` re-derives the same account from the wallet
-      // secret, so an interrupted attempt resumes here via accountRef (no second
-      // passkey) and its own 409 / readUserAddress pre-checks (no duplicate claim).
+      // Registration on oxide's Registry — onboarding does not complete without a claimed tag.
+      // Under the optimistic path the claim is complete once the server takes custody of the op
+      // (`submitted`); the resume driver carries it to confirmation in the background. Fresh
+      // random tags on a genuine "taken" (a different claimant raced us between the availability
+      // probe and here; rare, and the passkey label goes momentarily stale — harmless). The
+      // account is passed explicitly: this closure predates the context update that makes
+      // `obsidionAccount` visible to the registration hook. Either path re-derives the same
+      // account from the wallet secret, so an interrupted attempt resumes here via accountRef (no
+      // second passkey) and its own 409 / readUserAddress pre-checks (no duplicate claim).
       const freshAccount = account
       const l2Address = freshAccount.getAddress().toString()
       setPhase("registeringTag")
       try {
         const result = await claimRandomTag({
           preferredTag: tagToClaim,
-          register: async (tag) => {
-            const outcome = await registerOxideAccount(tag, freshAccount)
-            return outcome.status === "registered"
-              ? { status: "registered" as const, tag }
-              : { status: "taken" as const }
-          },
+          register: async (tag) => toOnboardingTagResult(await registerOxideAccount(tag, freshAccount), tag),
           generateTag: generateRandomTag,
         })
+        if (result.status === "already_registered") {
+          setErrorMessage("This wallet already holds a tag — recover it from your profile")
+          setPhase("idle")
+          return
+        }
         if (result.status === "exhausted") {
           setErrorMessage("Could not find an available tag")
           setPhase("idle")

@@ -207,13 +207,22 @@ export {
 export {
   adoptSponsorship,
   packedToJson,
+  resumeOxideRegistration,
   runOxideRegistration,
+  startOxideRegistrationSession,
   waitForUserOpReceipt,
 } from "../../../../front-core/src/oxide/oxideRegistration"
 export type {
   OxideAccountServiceRoutes,
   OxideL1Reader,
+  OxideOptimisticSessionDeps,
+  OxideRegistrationEnv,
   OxideRegistrationResult,
+  OxideResumeDeps,
+  OxideResumeOutcome,
+  OxideSessionResult,
+  OxideSignDeps,
+  ResumeOptions,
 } from "../../../../front-core/src/oxide/oxideRegistration"
 
 export { pubkeyToR1KeyArg, toWebAuthnAuthArg } from "../../../../front-core/src/oxide/oxideWebAuthn"
@@ -228,6 +237,22 @@ export {
   isTagRegisteredOnRegistry,
   resolveTagViaRegistry,
 } from "../../../../front-core/src/oxide/registryTagResolution"
+
+// Optimistic-onboarding pending record: the badge hooks, pending copy, and resume mount all
+// drive the real store over an in-memory adapter.
+export {
+  ESCALATION_MAX_AGE_MS,
+  ESCALATION_MAX_RETRIES,
+  PendingRegistrationStore,
+  isRegistrationEscalated,
+  isTerminalRegistrationPhase,
+  registrationUiState,
+} from "../../../../front-core/src/core/services/registration"
+export type {
+  PendingRegistrationPhase,
+  PendingRegistrationRecord,
+  RegistrationUiState,
+} from "../../../../front-core/src/core/services/registration"
 
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"
