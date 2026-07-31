@@ -72,13 +72,20 @@ vi.mock("../../src/core/migration/generationRegistry", async () => {
   return { ...actual, canonicalContractServiceVersion: () => CANONICAL }
 })
 
-vi.mock("../../src/contexts/useAztecContext", () => ({
-  useAztecContext: () => ({ obsidionWallet: { _id: "wallet" }, currentNetwork: "testnet" }),
-}))
+// Return STABLE references. The provider's effects depend on `obsidionWallet` and
+// `storageAdapter`; a fresh object each render makes those effects re-run every render,
+// and the version-bump effect's setResetConfirmation({...}) then re-renders forever
+// (render loop -> OOM). Production hooks return stable context values — mirror that by
+// hoisting the objects out of the factory.
+vi.mock("../../src/contexts/useAztecContext", () => {
+  const value = { obsidionWallet: { _id: "wallet" }, currentNetwork: "testnet" }
+  return { useAztecContext: () => value }
+})
 
-vi.mock("../../src/contexts/useStorageContext", () => ({
-  useStorageContext: () => ({ storageAdapter: { clear: vi.fn(async () => {}) } }),
-}))
+vi.mock("../../src/contexts/useStorageContext", () => {
+  const value = { storageAdapter: { clear: vi.fn(async () => {}) } }
+  return { useStorageContext: () => value }
+})
 
 import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME } from "@obsidion/sdk"
 import {
