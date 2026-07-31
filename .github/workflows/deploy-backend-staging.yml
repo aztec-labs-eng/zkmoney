@@ -265,35 +265,14 @@ jobs:
           before=$(avail /)
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
                       /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
-          echo "::notice title=Root filesystem reclaimed::${before} GiB -> $(avail /) GiB free on /"
-
-      # Buildkit's cache lives under the docker data-root. Must precede
-      # setup-buildx: the buildkit container inherits the data-root in force
-      # when it is created. Both asserts fail the job cleanly rather than
-      # letting it run on into an unexplainable ENOSPC.
-      - name: Move docker storage to /mnt
-        run: |
-          set -euo pipefail
-          if [ "$(df -P /mnt | awk 'NR==2 {print $1}')" = "$(df -P / | awk 'NR==2 {print $1}')" ]; then
-            echo "::error title=/mnt is not a separate filesystem::relocating the data-root would free nothing"
+          after=$(avail /)
+          echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
+          # A build that starts under this has historically killed the runner agent
+          # outright, which uploads no log. Fail readably instead.
+          if [ "${after%.*}" -lt 20 ]; then
+            echo "::error title=Not enough disk to build::${after} GiB free on /"
             exit 1
           fi
-          sudo systemctl stop docker.socket docker
-          sudo mkdir -p /mnt/docker
-          if [ -f /etc/docker/daemon.json ]; then
-            sudo jq '.["data-root"] = "/mnt/docker"' /etc/docker/daemon.json \
-              | sudo tee /etc/docker/daemon.json.new >/dev/null
-            sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
-          else
-            printf '{"data-root":"/mnt/docker"}\n' | sudo tee /etc/docker/daemon.json >/dev/null
-          fi
-          sudo systemctl start docker
-          root=$(docker info -f '{{.DockerRootDir}}')
-          if [ "$root" != "/mnt/docker" ]; then
-            echo "::error title=Docker data-root did not move::docker reports ${root}"
-            exit 1
-          fi
-          echo "::notice title=Disk before build::data-root=${root}; $(df -h -P / /mnt | awk 'NR>1 {printf "%s %s free of %s; ", $6, $4, $2}')"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -334,7 +313,7 @@ jobs:
       - name: Disk after build
         if: always()
         run: |
-          echo "::notice title=Disk after build::$(df -h -P / /mnt | awk 'NR>1 {printf "%s %s free of %s; ", $6, $4, $2}')"
+          echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
 
       - name: Summary
         run: |
