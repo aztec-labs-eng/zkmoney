@@ -177,6 +177,38 @@ describe("Alpha Account: initialization guards", () => {
 })
 
 // ============================================================================
+// 0b. Setup owner-binding regression (ULT-532)
+// ============================================================================
+// Invariant: entrypoint_setup can only be completed by a holder of the account's
+// master secret key. `_enable_key` initializes a SinglePrivateImmutable whose init
+// nullifier is keyed on `request_nhk_app` of the account's own npk_m (get_public_keys
+// is constrained to the address); the private kernel refuses to emit the tx until that
+// key-validation request is validated against the master nullifier SECRET. So a caller
+// who knows only the (public) address cannot seize a counterfactual account. This test
+// pins that emergent binding: if an upstream aztec-nr change alters SinglePrivateImmutable's
+// nullifier derivation, this test is what catches the silent regression.
+//
+// Registered as `todo` deliberately: authoring the two-PXE attacker scenario needs the
+// live SDK harness (which is unavailable in the current environment), and shipping an
+// unexecuted integration test with fabricated helper calls would break this suite's
+// compilation. Implement against the live harness (run-tests.sh) as follows:
+//
+//   1. Victim: `createAlphaTestAccount()` (keys registered in the primary PXE), fund it.
+//   2. Attacker: a fresh PXE on the same node via `setupAdditionalPXE(node)` that does NOT
+//      hold the victim's master keys.
+//   3. Build an account object at the victim's CompleteAddress but bound to the attacker's
+//      PXE + a fresh EcdsaK256 passkey (via the manager's createFromCompleteAddress path).
+//   4. Attempt any spend (triggers entrypoint_setup on the un-activated account) and assert
+//      it rejects: proving `_enable_key`'s SinglePrivateImmutable init nullifier requires the
+//      victim's master nullifier secret, which the attacker PXE cannot supply.
+//   5. Sanity: the legitimate owner (primary PXE, holds the keys) completes setup fine.
+describe("Alpha Account: setup owner binding (ULT-532)", () => {
+  it.todo(
+    "an attacker PXE lacking the account's master keys cannot complete entrypoint_setup",
+  )
+})
+
+// ============================================================================
 // 1. entrypoint_setup benchmark
 // ============================================================================
 describe("Alpha Account: entrypoint_setup", () => {

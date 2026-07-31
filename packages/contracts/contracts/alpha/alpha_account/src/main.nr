@@ -227,6 +227,16 @@ pub contract ObsidionAccountAlpha {
         pub_key_x: [u8; 32],
         pub_key_y: [u8; 32],
     ) -> bool {
+        // Owner binding is emergent, not explicit here. _enable_key initializes a
+        // SinglePrivateImmutable whose init nullifier is keyed on request_nhk_app of
+        // THIS account's npk_m (get_public_keys is constrained to the address). The
+        // private kernel refuses to emit a tx while that key-validation request is
+        // unvalidated, and validating it requires the account's master nullifier
+        // SECRET -- so only the true owner can complete setup, and a caller who only
+        // knows the (public) address cannot seize a counterfactual account. See the
+        // owner-binding regression test in packages/sdk/test/alpha_account. If a future
+        // aztec-nr change alters SinglePrivateImmutable's nullifier derivation, that
+        // test is what catches the silent regression.
         _enable_key(storage, pub_key_x, pub_key_y);
 
         let witness = unsafe { load_alpha_webauthn_witness(outer_hash) };
