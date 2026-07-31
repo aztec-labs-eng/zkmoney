@@ -27,7 +27,21 @@ Design: DESIGN.md §3.5 (backend services).
   account deploys via `initCode` in its first sponsored op — the deploy, the name claim, and the
   first r1-key install land atomically in one k1-signed batch.
   Bundling is async: `POST /bundler/bundle` returns a `userOpHash` and the client polls
-  `POST /bundler/receipt`.
+  `POST /bundler/receipt`. A duplicate submission of an op the bundler already carries is a typed
+  409 with `reason: duplicate` — deterministic in self mode (the `submitted` set), a deliberately
+  narrow string match on the Pimlico path (nonce errors, replacement-underpriced, and policy
+  refusals keep the generic mapping: a false duplicate would report custody the bundler never
+  took). `/bundler/receipt` has its own per-IP limiter (`receiptLimiter`) budgeted above the
+  sync client's 2s/180s poll cadence times several users behind one NAT, so the default flow can
+  never rate-limit itself.
+
+- ✅ **chain-derived status (optimistic-client half)** — open `GET /bundler/status?account=&nameHash=`
+  serves `{deployed, registered}` from `getCode` + a Registry read behind a per-IP `statusLimiter`
+  and a short-TTL size-capped cache. Advisory by design: a negative can be stale within the TTL,
+  so clients make terminal decisions on direct registry reads. Mounted as a standalone handler in
+  `app.ts` (`src/services/bundler/status.ts`); `createBundlerRouter`'s signature is untouched.
+  CORS exposes `Retry-After` so browsers can read the backoff the limiters and the domain signer's
+  clock refusal emit.
 
 - ✅ **production App-Attest verifier** — cert-chain/OID/assertion verification
   (`src/gating/AppAttestVerifier.ts`). Under `IS_TEST_MODE` the gate is a pass-through, which is the
@@ -117,6 +131,15 @@ Load-bearing details:
 - **The domain ledger is the scarce resource**: one live NameClaim per device and name, replayed
   free while in its validity window, and a hard cap of `ACCOUNT_MAX_CLAIM_ATTEMPTS` fresh claims
   (increment-only). The Registry enforces one name per account and first-writer-wins on names.
+  The exhausted refusal is a 429 carrying `reason: claim_attempts_exhausted` — machine-readably
+  distinct from the route limiter's 429, because only the exhausted class may terminal-fail a
+  client-side registration; a shared-IP rate limit must only back off.
+- **The deadline clock refuses rather than degrades.** The NameClaim deadline is signed against
+  chain time whenever `OXIDE_ACCOUNT_L1_RPC_URL` is configured — including a domain-only tier,
+  whose clock client skips the P-256 preflight (that check belongs to the paymaster/bundler
+  services). A configured-but-unreadable clock is a 503 with `Retry-After`, thrown before the
+  ledger is touched so no attempt is consumed, bridged through RPC blips by a ~60s last-good
+  staleness cache. Wall clock only when no L1 RPC is configured at all.
 
 ### Sponsored L2-address refresh (updateUserL2Address)
 
