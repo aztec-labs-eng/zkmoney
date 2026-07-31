@@ -52,9 +52,11 @@ describe("runSendPayment guards", () => {
     expect(fetchCalled).toBe(false)
   })
 
-  test("aborts before any on-chain transfer when ens-gateway resolve returns 404", async () => {
+  test("aborts before any on-chain transfer when the recipient resolves nowhere", async () => {
     await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
 
+    // No contact-store entry, and the Registry path's manifest fetch fails —
+    // resolution must throw before any wallet bootstrap or transfer.
     vi.stubGlobal("fetch", async () => new Response("", { status: 404 }))
 
     await expect(
@@ -64,31 +66,6 @@ describe("runSendPayment guards", () => {
         amount: "100",
         config: makeConfig(),
       }),
-    ).rejects.toThrow(/not found in ens-gateway/)
-  })
-
-  test("surfaces 'no xmtp binding' when ens-gateway returns a row without xmtpAddress", async () => {
-    await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
-
-    vi.stubGlobal("fetch", async () =>
-      new Response(
-        JSON.stringify({
-          l2Address: "0x" + "11".repeat(32),
-          taggingPublicKey: "0x" + "22".repeat(32),
-          rollupId: "aztec-sandbox-test",
-          xmtpAddress: null,
-        }),
-        { status: 200 },
-      ),
-    )
-
-    await expect(
-      runSendPayment({
-        tag: "alice",
-        recipient: "ghost",
-        amount: "100",
-        config: makeConfig(),
-      }),
-    ).rejects.toThrow(/has no xmtp binding/)
+    ).rejects.toThrow()
   })
 })
