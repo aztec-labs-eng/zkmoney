@@ -3300,9 +3300,12 @@ on its own runner having downloaded it, so no image job installs Aztec, Foundry,
 fan-out is a disk requirement before it is a speed one — a service image is three copies of the workspace
 `node_modules`, and stacking every image's buildkit cache on one `ubuntu-latest` root filesystem exhausts it, at
 which point the runner agent dies mid-write and uploads no log, leaving only annotations. Each image job therefore
-reclaims the preinstalled toolchains, relocates the Docker data-root to `/mnt` (asserting both that `/mnt` is a
-distinct filesystem and that `docker info` agrees afterwards), and reports free space through `::notice::`
-annotations, which survive when logs do not. Staging reads *and writes* the `obsidion-staging-buildcache` registry
+reclaims the preinstalled Android/dotnet/GHC/Swift/CodeQL trees, which is what actually buys the headroom: a runner
+starts with only ~14 GiB free on a 72 GB root volume and the reclaim returns ~38 GiB. **There is no separate `/mnt`
+volume to move Docker's data-root onto — `df` reports `/mnt` and `/` as the same device**, so relocating it frees
+nothing even though `docker info` will report the new path. Free space is reported through `::notice::` annotations
+and the job refuses to start a build under 20 GiB, because an ENOSPC mid-build kills the runner agent and uploads
+no log at all, leaving annotations as the only evidence. Staging reads *and writes* the `obsidion-staging-buildcache` registry
 cache, one tag per image: parallel jobs no longer share a buildkit instance, so the cross-run cache is what stops
 each of them rebuilding the identical `deps` and `build` stages from scratch. Prod keeps no build cache, so its
 images stay from-scratch and deterministic.
