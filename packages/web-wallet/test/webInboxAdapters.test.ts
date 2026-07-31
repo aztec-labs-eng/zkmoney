@@ -175,8 +175,9 @@ describe("web inbox — AE7 cursor catch-up", () => {
     const row = await txStorage.findByTxHash(TX_HASH)
     expect(row).not.toBeNull()
     expect(row!.to).toBe("bob")
-    // No registerL2 on web: unknown sender attributes by raw L2 address, no contact write.
-    expect(row!.from).toBe(SENDER_L2)
+    // No registerL2 on web: unknown sender attributes by the verified senderTag, no contact write.
+    expect(row!.from).toBe("alice")
+    expect(row!.senderL2Address).toBe(SENDER_L2)
     expect(contacts.writes).toHaveLength(0)
   })
 

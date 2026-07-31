@@ -211,7 +211,7 @@ describe("TransferReceiver", () => {
       expect(store.addCalls).toHaveLength(1)
     })
 
-    it("falls back to the raw L2 address when no contact is known and auto-add is disabled", async () => {
+    it("falls back to the verified senderTag when no contact is known and auto-add is disabled", async () => {
       const contacts = new FakeContacts()
       delete contacts.registerL2
       const { receiver } = buildReceiver({ contacts })
@@ -219,7 +219,8 @@ describe("TransferReceiver", () => {
 
       expect(result.status).toBe("accepted")
       if (result.status !== "accepted") throw new Error("unreachable")
-      expect(result.transaction.from).toBe(SENDER_L2)
+      expect(result.transaction.from).toBe("alice")
+      expect(result.transaction.senderL2Address).toBe(SENDER_L2)
     })
 
     it("auto-adds a verified transfer sender when no contact is known", async () => {
@@ -235,7 +236,7 @@ describe("TransferReceiver", () => {
       expect(result.transaction.from).toBe("alice")
     })
 
-    it("falls back to the raw L2 address when auto-add fails", async () => {
+    it("still attributes to the senderTag when auto-add fails", async () => {
       const contacts = new FakeContacts()
       contacts.impl = async () => null
       contacts.registerImpl = async () => {
@@ -248,7 +249,7 @@ describe("TransferReceiver", () => {
       expect(result.status).toBe("accepted")
       if (result.status !== "accepted") throw new Error("unreachable")
       expect(contacts.registerCalls).toEqual([{ tag: "alice", l2Address: SENDER_L2 }])
-      expect(result.transaction.from).toBe(SENDER_L2)
+      expect(result.transaction.from).toBe("alice")
     })
 
     it("short-circuits to duplicate when txHash is already in the store", async () => {
@@ -568,10 +569,10 @@ describe("TransferReceiver", () => {
 
       const result = await receiver.processMessage(sampleInput())
 
-      // Contact lookup failure is non-fatal; we fall back to raw L2 address.
+      // Contact lookup failure is non-fatal; attribution stays on the verified senderTag.
       expect(result.status).toBe("accepted")
       if (result.status !== "accepted") throw new Error("unreachable")
-      expect(result.transaction.from).toBe(SENDER_L2)
+      expect(result.transaction.from).toBe("alice")
       expect(store.addCalls).toHaveLength(1)
     })
   })

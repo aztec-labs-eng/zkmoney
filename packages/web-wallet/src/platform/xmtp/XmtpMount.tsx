@@ -113,8 +113,8 @@ async function mountReceivePipeline(
   )
 
   // Verified transfer receive over the web ports. No `registerL2` (security review): a first-time
-  // sender is never auto-added — attribution falls back to the raw L2 address. No consent writes
-  // either, mirroring mobile: the driver only processes allowed/unknown conversations.
+  // sender is never auto-added — attribution uses the registry-verified senderTag. No consent
+  // writes either, mirroring mobile: the driver only processes allowed/unknown conversations.
   const receiver = new TransferReceiver(
     createTransferVerifier(services),
     createTagForwardResolver(),
