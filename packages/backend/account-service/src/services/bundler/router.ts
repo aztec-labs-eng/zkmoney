@@ -15,9 +15,9 @@ import { z } from "zod"
 import type { Hex } from "viem"
 
 import { validateRequest } from "../../middleware/validation.js"
-import { HttpError } from "../../httpError.js"
+import { HttpError, respondHttpError } from "../../httpError.js"
 import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
-import { onboardingLimiter } from "../../gating/rateLimiting.js"
+import { onboardingLimiter, receiptLimiter } from "../../gating/rateLimiting.js"
 import { UserOpSchema, toPackedUserOp } from "../userOp.js"
 import { opAllowlist, type OpAllowlistConfig } from "../opAllowlist.js"
 import type { BundlerService } from "./bundler_service.js"
@@ -88,28 +88,23 @@ export function createBundlerRouter(
           res.status(502).json({ error: "bundling failed (op validation rejected)" })
           return
         }
-        respondError(res, err, "bundler/bundle")
+        respondHttpError(res, err, "bundler/bundle")
       }
     },
   )
 
-  router.post("/receipt", validateRequest(ReceiptSchema), async (req, res) => {
-    try {
-      res.json({ receipt: await service.getReceipt(req.body.userOpHash as Hex) })
-    } catch (err) {
-      respondError(res, err, "bundler/receipt")
-    }
-  })
+  router.post(
+    "/receipt",
+    receiptLimiter(gateDeps.testMode),
+    validateRequest(ReceiptSchema),
+    async (req, res) => {
+      try {
+        res.json({ receipt: await service.getReceipt(req.body.userOpHash as Hex) })
+      } catch (err) {
+        respondHttpError(res, err, "bundler/receipt")
+      }
+    },
+  )
 
   return router
-}
-
-function respondError(res: import("express").Response, err: unknown, label: string): void {
-  if (err instanceof HttpError) {
-    console.warn(`[${label}] refused:`, err.status, err.message)
-    res.status(err.status).json({ error: err.message })
-  } else {
-    console.error(`[${label}] error:`, err)
-    res.status(500).json({ error: "internal error" })
-  }
 }

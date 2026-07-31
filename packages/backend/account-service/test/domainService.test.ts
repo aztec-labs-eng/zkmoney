@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import express from "express"
+import type { AddressInfo } from "node:net"
 import type { Address, Hex } from "viem"
 
 import { DomainService } from "../src/services/domain/domain_service.js"
@@ -121,6 +123,45 @@ describe("DomainService — attempts exhaustion", () => {
       status: 429,
       options: { details: { reason: "claim_attempts_exhausted" } },
     })
+  })
+})
+
+describe("/domain/sign — the two 429 classes are distinguishable on the wire", () => {
+  it("the route limiter's 429 carries NO reason, so it can never terminal-fail a registration", async () => {
+    // The client closes a record failed_terminal only on reason: claim_attempts_exhausted. If the
+    // limiter's body ever grew a reason field, a shared-IP user could be permanently failed.
+    const service = {
+      registry: `0x${"11".repeat(20)}`,
+      chainId: 31337n,
+      domainOwner: `0x${"22".repeat(20)}`,
+      domainOwnerPubKey: `0x${"33".repeat(64)}`,
+      signName: vi.fn(async () => ({ signature: SIG, nonce: "1", deadline: "2" })),
+    } as unknown as import("../src/services/domain/domain_service.js").DomainService
+    const { createDomainRouter } = await import("../src/services/domain/router.js")
+
+    const app = express()
+    app.use(express.json())
+    app.use("/domain", createDomainRouter(service, { testMode: false, verifiers: [] }))
+
+    const server = app.listen(0)
+    await new Promise((r) => server.once("listening", r))
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    try {
+      const body = JSON.stringify({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+      let limited: Response | undefined
+      for (let i = 0; i < 12 && !limited; i++) {
+        const res = await fetch(`${base}/domain/sign`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body,
+        })
+        if (res.status === 429) limited = res
+      }
+      expect(limited).toBeDefined()
+      expect(await limited!.json()).not.toHaveProperty("reason")
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 })
 

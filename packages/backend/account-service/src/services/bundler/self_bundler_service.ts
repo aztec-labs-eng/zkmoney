@@ -15,6 +15,7 @@ import {
 } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT, createBundlerWalletClient } from "../../clients.js"
+import { HttpError } from "../../httpError.js"
 import type { BundlerService, UserOpReceipt } from "./bundler_service.js"
 
 export interface SelfBundlerConfig {
@@ -47,6 +48,11 @@ export class SelfBundlerService implements BundlerService {
 
   async bundle(op: PackedUserOperation): Promise<{ userOpHash: Hex }> {
     const userOpHash = await this.userOpHash(op)
+    // Deterministic duplicate oracle: a re-POST of an op this instance already carried is a
+    // typed duplicate — custody exists, and resubmitting would only AA25-revert a fresh tx.
+    if (this.submitted.has(userOpHash)) {
+      throw new HttpError(409, "op already submitted", { details: { reason: "duplicate" } })
+    }
     const { txHash } = await handleOps(
       this.walletClient,
       this.publicClient,
