@@ -11,6 +11,7 @@ import {
   ScreenNavBar,
   avatarColors,
 } from "@obsidion/web-ds"
+import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { addressKindLabel, findContactEntry, removeIdentityOf } from "./contactsView"
 
 /** Minimal read-only contact detail: identity header, address kind, delete. No Send/Request until
@@ -62,6 +63,8 @@ export function ContactDetailScreen() {
           </GlassCircleButton>
         }
       />
+
+      <MessagingBanner />
 
       <section style={{ textAlign: "center", padding: "24px 0 8px" }}>
         <GradientInitialAvatar
