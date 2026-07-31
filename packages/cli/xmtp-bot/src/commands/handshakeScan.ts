@@ -1,9 +1,12 @@
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
+import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadExistingIdentity } from "../identity.ts"
 import { createXmtpClient, sendConnectBack } from "../xmtp.ts"
+import { persistScannedContact } from "../contacts.ts"
+import { botStorage } from "../pipeline/fileStorage.ts"
 import {
   decodeInline,
   isSupportedConnectVersion,
@@ -74,6 +77,11 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
     })
     return
   }
+
+  // Persist the peer before the connect-back: the packet (and the link host's
+  // name) is the only channel that ever hands the bot the sharer's L2 address.
+  const storage = botStorage(opts.config, opts.tag)
+  await persistScannedContact(ContactStorage.get(storage), storage, payload, connect.name ?? null)
 
   log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })

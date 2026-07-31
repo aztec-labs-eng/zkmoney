@@ -40,4 +40,17 @@ export class WebStorageAdapter implements IStorageAdapter {
     window.addEventListener("storage", listener)
     return () => window.removeEventListener("storage", listener)
   }
+
+  /**
+   * Fires `cb` when another tab writes this key (the `storage` event only fires cross-document).
+   * A null event key is a full localStorage clear — that touches every key, so notify too.
+   */
+  subscribe(key: string, cb: () => void): () => void {
+    const prefixed = WEB_STORAGE_PREFIX + key
+    const handler = (event: StorageEvent) => {
+      if (event.key === null || event.key === prefixed) cb()
+    }
+    window.addEventListener("storage", handler)
+    return () => window.removeEventListener("storage", handler)
+  }
 }

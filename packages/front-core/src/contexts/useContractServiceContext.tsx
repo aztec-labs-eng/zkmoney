@@ -23,7 +23,7 @@ type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefine
 
 interface ResetConfirmationState {
   isOpen: boolean
-  type: "minor" | "patch" | null
+  type: "minor" | "patch" | "major" | null
   contractService?: ContractService
   contractsChanged?: ContractName[]
 }
@@ -241,15 +241,28 @@ export const ContractServiceProvider = ({
     if (!storageAdapter) return
 
     const performVersionBump = async () => {
-      if (versionToBump === "downgrade" || versionToBump === "major" || versionToBump === "none") {
+      if (versionToBump === "none") return
+      if (versionToBump === "downgrade") {
+        // A downgrade ships older contracts than the saved addresses were cached
+        // against, so those addresses may not exist anymore. Refuse to boot rather
+        // than call contracts that may be gone.
+        setFatalError(
+          new Error("Wallet downgrade detected. Reinstall the matching wallet version."),
+        )
         return
       }
       if (versionToBump === "minor") {
         await showMinorVersionBumpConfirmation()
+        return
       }
-
+      if (!contractService) return
+      // A major bump changes contracts by design, so refresh all of them; a patch
+      // refreshes only the ones whose address actually changed.
+      if (versionToBump === "major") {
+        await showMajorVersionBumpConfirmation(contractService)
+        return
+      }
       if (versionToBump === "patch") {
-        if (!contractService) return
         await showPatchVersionBumpConfirmation(contractService)
       }
     }
@@ -318,9 +331,23 @@ export const ContractServiceProvider = ({
     })
   }
 
+  // A major bump means every contract may have changed, so drop the whole catalog
+  // rather than checking entries one by one.
+  const showMajorVersionBumpConfirmation = async (contractService: ContractService) => {
+    setResetConfirmation({
+      isOpen: true,
+      type: "major",
+      contractService,
+      contractsChanged: [...DEFAULT_CONTRACTS_NAME],
+    })
+  }
+
   const handleResetConfirm = async () => {
-    if (resetConfirmation.type === "patch" && resetConfirmation.contractService) {
-      await performPatchVersionBump(
+    if (
+      (resetConfirmation.type === "patch" || resetConfirmation.type === "major") &&
+      resetConfirmation.contractService
+    ) {
+      await performContractRefresh(
         resetConfirmation.contractService,
         resetConfirmation.contractsChanged || [],
       )
@@ -350,20 +377,25 @@ export const ContractServiceProvider = ({
     setResetConfirmation({ isOpen: false, type: null })
   }
 
-  const performPatchVersionBump = async (
+  // Tokens whose cached balances and lists must be cleared when their address changes.
+  const TOKEN_CONTRACTS: readonly ContractName[] = [DEFAULT_CONTRACTS.assertedToken]
+
+  // Drop every changed contract from the cache, then save the new version. Dropping all
+  // of them (not a fixed few) keeps this in sync with what was detected. Only record the
+  // version once every contract is dropped: if a removeContract fails we bail before
+  // recording it, so the next launch re-detects and retries instead of marking the bump
+  // done with stale addresses still cached.
+  const performContractRefresh = async (
     contractService: ContractService,
     contractsChanged: ContractName[],
   ) => {
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.oidcKeyRegistry)) {
-      await contractService.removeContract(DEFAULT_CONTRACTS.oidcKeyRegistry)
-    }
-
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.assertedToken)) {
+    if (contractsChanged.some((contract) => TOKEN_CONTRACTS.includes(contract))) {
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
-      await contractService.removeContract(DEFAULT_CONTRACTS.assertedToken)
     }
-
+    for (const contract of contractsChanged) {
+      await contractService.removeContract(contract)
+    }
     await contractService.setVersion(canonicalContractServiceVersion())
   }
 

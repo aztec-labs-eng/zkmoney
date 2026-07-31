@@ -16,6 +16,9 @@ import { runRegister } from "./commands/register.ts"
 import { runSendPayment } from "./commands/sendPayment.ts"
 import { runSendBadMetadata } from "./commands/sendBadMetadata.ts"
 import { runListen } from "./commands/listen.ts"
+import { runSendRequest } from "./commands/sendRequest.ts"
+import { runRegisterSandbox } from "./commands/registerSandbox.ts"
+import { runClaimDeposit } from "./commands/claimDeposit.ts"
 import { runBalance } from "./commands/balance.ts"
 import { runHandshakeGenerate } from "./commands/handshakeGenerate.ts"
 import { runHandshakeScan } from "./commands/handshakeScan.ts"
@@ -131,10 +134,56 @@ program
 
 program
   .command("listen")
-  .description("Subscribe to the XMTP inbox and print incoming messages")
-  .action(async () => {
+  .description(
+    "Run the full counterparty: receive pipeline (verified transfers, contacts, requests) " +
+      "with auto-pay of capped requests",
+  )
+  .option(
+    "--auto-pay-max <atomic>",
+    "max atomic units auto-paid per incoming request (0 disables; default 1000 whole tokens)",
+  )
+  .action(async (cmdOpts: { autoPayMax?: string }) => {
+    if (cmdOpts.autoPayMax !== undefined && !/^\d+$/.test(cmdOpts.autoPayMax)) {
+      throw new Error(`--auto-pay-max must be a non-negative integer, got "${cmdOpts.autoPayMax}"`)
+    }
     const { tag, config } = await buildConfig(program)
-    await runListen({ tag, config })
+    await runListen({
+      tag,
+      config,
+      autoPayMax: cmdOpts.autoPayMax === undefined ? undefined : BigInt(cmdOpts.autoPayMax),
+    })
+  })
+
+program
+  .command("send-request <recipient> <amount>")
+  .description("Request <amount> BOLD (human-readable) from <recipient> over XMTP")
+  .option("--note <text>", "optional note shown with the request")
+  .action(async (recipient: string, amount: string, cmdOpts: { note?: string }) => {
+    const { tag, config } = await buildConfig(program)
+    await runSendRequest({ tag, recipient, amount, note: cmdOpts.note, config })
+  })
+
+program
+  .command("claim-deposit <leafIndex> <amount> <messageSecret>")
+  .description(
+    "Record a portal deposit into the bot's PXE (pairs with backend's " +
+      "`pnpm sandbox:fund-asserted <botL2> <amountWei>` — paste its DEPOSIT_PARAMS)",
+  )
+  .action(async (leafIndex: string, amount: string, messageSecret: string) => {
+    const { tag, config } = await buildConfig(program)
+    await runClaimDeposit({ tag, leafIndex, amount, messageSecret, config })
+  })
+
+program
+  .command("register-sandbox")
+  .description(
+    "SANDBOX ONLY: claim this bot's tag in the oxide Registry via a real OxideAccount " +
+      "(anvil dev keys) and publish its XMTP binding, so wallets can both verify the " +
+      "bot's transfers and address it for requests/broadcasts",
+  )
+  .action(async () => {
+    const { tag, config } = await buildConfig(program, { needsRollupId: false })
+    await runRegisterSandbox({ tag, config })
   })
 
 program

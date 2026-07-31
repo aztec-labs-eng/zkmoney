@@ -1,0 +1,221 @@
+import { describe, expect, it } from "vitest"
+import { Network } from "@obsidion/sdk"
+import type {
+  Contact,
+  PaylinkChatItem,
+  PaymentRequest,
+  SIPADepositRecord,
+  Transaction,
+} from "@obsidion/front-core"
+import {
+  bubbleViewOf,
+  buildContactChat,
+  l2TxUrlFor,
+  selectedContactOf,
+} from "../src/features/contacts/contactChat"
+
+const L2_ADDR = "0x" + "a".repeat(64)
+const ETH_ADDR = "0x" + "1".repeat(40)
+
+const l2Entry: Contact = { name: "Maria", tag: "maria", address: L2_ADDR, verified: true }
+
+const l1Entry: Contact = {
+  name: "Rainbow Wallet",
+  address: ETH_ADDR,
+  addressKind: "ethereum-l1",
+  l1Wallet: { provider: "rainbow", provenance: "deposit-attested" },
+} as Contact
+
+const pendingEntry: Contact = {
+  name: "theo",
+  tag: "theo",
+  address: "xmtp:0xdeadbeef",
+  addressKind: "pending-handshake",
+} as Contact
+
+function tokenTx(overrides: {
+  action: "send" | "receive"
+  status?: "pending" | "success" | "failed"
+  to?: string
+  from?: string
+  amount?: number
+  timestamp?: number
+  txHash?: string
+}): Transaction {
+  return {
+    timestamp: overrides.timestamp ?? 1_700_000_000_000,
+    status: overrides.status ?? "success",
+    txHash: overrides.txHash ?? "0xtxhash",
+    action: overrides.action,
+    token: { amount: overrides.amount ?? 5 } as any,
+    to: overrides.to,
+    from: overrides.from,
+  } as unknown as Transaction
+}
+
+function request(overrides: Partial<PaymentRequest>): PaymentRequest {
+  return {
+    id: "req-1",
+    contactTag: "maria",
+    amount: 10,
+    asset: "BOLD",
+    direction: "outgoing",
+    status: "pending",
+    createdAt: 1_700_000_000_000,
+    ...overrides,
+  }
+}
+
+function sipaDeposit(overrides: Partial<SIPADepositRecord>): SIPADepositRecord {
+  return {
+    sipaAddress: "0x00000000000000000000000000000000000000aa",
+    recipientL2Address: L2_ADDR,
+    messageSecret: "0x01",
+    recipientHash: "0x02",
+    recoveryAddress: "0x0000000000000000000000000000000000000003",
+    l1ChainId: 1,
+    amount: "10",
+    tokenSymbol: "BOLD",
+    walletAddress: ETH_ADDR,
+    phase: "claimed",
+    startTime: 1_700_000_000_000,
+    ...overrides,
+  } as SIPADepositRecord
+}
+
+describe("selectedContactOf", () => {
+  it("maps a tagged L2 entry with the directory row identity", () => {
+    expect(selectedContactOf(l2Entry)).toMatchObject({
+      id: "maria",
+      name: "Maria",
+      tag: "maria",
+      address: L2_ADDR,
+      addressKind: "aztec-l2",
+    })
+  })
+
+  it("maps an L1 wallet entry with the l1:<provider>:<address> id", () => {
+    const selected = selectedContactOf(l1Entry)
+    expect(selected.id).toBe(`l1:rainbow:${ETH_ADDR.toLowerCase()}`)
+    expect(selected.addressKind).toBe("ethereum-l1")
+    expect(selected.address).toBe(ETH_ADDR)
+  })
+
+  it("maps a pending-handshake entry tag-only, with no payable address", () => {
+    const selected = selectedContactOf(pendingEntry)
+    expect(selected.tag).toBe("theo")
+    expect(selected.address).toBeUndefined()
+    expect(selected.addressKind).toBe("aztec-l2")
+  })
+})
+
+describe("l2TxUrlFor", () => {
+  it("uses the public explorers for mainnet and testnet", () => {
+    expect(l2TxUrlFor(Network.MAINNET, "http://localhost:8080")("0xabc")).toBe(
+      "https://aztecscan.xyz/tx-effects/0xabc",
+    )
+    expect(l2TxUrlFor(Network.TESTNET, "http://localhost:8080")("0xabc")).toBe(
+      "https://testnet.aztecscan.xyz/tx-effects/0xabc",
+    )
+  })
+
+  it("routes sandbox at the local node", () => {
+    expect(l2TxUrlFor(Network.SANDBOX, "http://localhost:8080")("0xabc")).toBe(
+      "http://localhost:8080/tx-effects/0xabc",
+    )
+  })
+})
+
+describe("buildContactChat", () => {
+  const txUrl = (hash: string) => `https://l2.example/tx/${hash}`
+
+  it("merges transactions, requests, and paylinks for an L2 contact in timestamp order", () => {
+    const t0 = 1_700_000_000_000
+    const paylink: PaylinkChatItem = {
+      id: "link-1",
+      contactTag: "maria",
+      amount: 7,
+      direction: "outgoing",
+      status: "confirmed",
+      createdAt: t0 + 1_000,
+    }
+    const messages = buildContactChat(
+      l2Entry,
+      {
+        transactions: [tokenTx({ action: "send", to: L2_ADDR, timestamp: t0 + 2_000 })],
+        requests: [request({ createdAt: t0 })],
+        paylinks: [paylink],
+      },
+      txUrl,
+    )
+    expect(messages.map((m) => m.id)).toEqual(["req-1", "link-1", "0xtxhash"])
+    expect(messages.map((m) => m.role)).toEqual(["request-out", "sent-confirmed", "sent-confirmed"])
+  })
+
+  it("renders an incoming pending request as a request-in chat row, and hides it once declined", () => {
+    const pending = buildContactChat(
+      l2Entry,
+      { requests: [request({ direction: "incoming" })] },
+      txUrl,
+    )
+    expect(pending.map((m) => ({ id: m.id, role: m.role }))).toEqual([
+      { id: "req-1", role: "request-in" },
+    ])
+
+    const declined = buildContactChat(
+      l2Entry,
+      { requests: [request({ direction: "incoming", status: "declined" })] },
+      txUrl,
+    )
+    expect(declined).toHaveLength(0)
+  })
+
+  it("renders SIPA deposits for an L1 contact, with no withdrawal rows possible", () => {
+    const messages = buildContactChat(l1Entry, { sipaDeposits: [sipaDeposit({})] }, txUrl)
+    expect(messages).toHaveLength(1)
+    expect(messages[0].role).toBe("received-confirmed")
+    expect(messages[0].amount.startsWith("+$")).toBe(true)
+  })
+
+  it("threads the explorer URL onto on-chain tx rows", () => {
+    const messages = buildContactChat(
+      l2Entry,
+      { transactions: [tokenTx({ action: "send", to: L2_ADDR, txHash: "0xfeed" })] },
+      txUrl,
+    )
+    expect(messages[0].explorerUrl).toBe("https://l2.example/tx/0xfeed")
+  })
+
+  it("shows a pending-handshake contact's chat as empty for tx sources", () => {
+    const messages = buildContactChat(pendingEntry, {
+      transactions: [tokenTx({ action: "send", to: "xmtp:0xdeadbeef" })],
+    })
+    expect(messages).toEqual([])
+  })
+})
+
+describe("bubbleViewOf", () => {
+  it("aligns received and incoming-request bubbles left, sent and outgoing-request right", () => {
+    expect(bubbleViewOf("received-confirmed").side).toBe("left")
+    expect(bubbleViewOf("request-in").side).toBe("left")
+    expect(bubbleViewOf("request-declined").side).toBe("left")
+    expect(bubbleViewOf("sent-pending").side).toBe("right")
+    expect(bubbleViewOf("request-out").side).toBe("right")
+  })
+
+  it("labels each role like mobile's bubbles", () => {
+    expect(bubbleViewOf("received-confirmed").label).toBe("Received")
+    expect(bubbleViewOf("sent-confirmed").label).toBe("Sent")
+    expect(bubbleViewOf("request-out").label).toBe("Requested")
+    expect(bubbleViewOf("request-in").label).toBe("Is requesting")
+    expect(bubbleViewOf("request-declined").label).toBe("Rejected")
+  })
+
+  it("marks outgoing bubbles gradient and declined requests struck through", () => {
+    expect(bubbleViewOf("sent-confirmed").gradient).toBe(true)
+    expect(bubbleViewOf("request-out").gradient).toBe(true)
+    expect(bubbleViewOf("received-confirmed").gradient).toBe(false)
+    expect(bubbleViewOf("request-declined").struck).toBe(true)
+    expect(bubbleViewOf("sent-confirmed").struck).toBe(false)
+  })
+})
