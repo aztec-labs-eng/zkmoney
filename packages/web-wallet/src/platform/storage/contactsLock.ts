@@ -1,6 +1,6 @@
 /**
  * Cross-tab mutexes for storage read-modify-write cycles, backed by the Web Locks API so two tabs'
- * cycles serialize (KTD-3). Injected into the front-core stores at app construction.
+ * cycles serialize. Injected into the front-core stores at app construction.
  */
 import type { StorageLock } from "@obsidion/front-core"
 

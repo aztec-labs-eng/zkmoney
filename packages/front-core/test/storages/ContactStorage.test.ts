@@ -863,7 +863,7 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(entries[0]?.l1Wallet?.lastUsedAt).toBe(5_000)
     })
 
-    it("upsertL1WalletContact does NOT run cross-kind name validation (R4a)", async () => {
+    it("upsertL1WalletContact does NOT run cross-kind name validation", async () => {
       const { contactStorage } = setup()
       await contactStorage.addEntry({ name: "Rainbow", address: ADDR_A })
       // L2 contact named "Rainbow" exists. upsert with same auto-derived name must succeed —
@@ -879,7 +879,7 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(await contactStorage.getEntries()).toHaveLength(2)
     })
 
-    it("addEntry DOES run cross-kind name validation (R4a)", async () => {
+    it("addEntry DOES run cross-kind name validation", async () => {
       const { contactStorage } = setup()
       await contactStorage.addEntry({ name: "Rainbow", address: ADDR_A })
       await expect(

@@ -21,7 +21,10 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { connect as netConnect } from "node:net"
 import { InboxContract } from "@aztec/ethereum/contracts"
-import { buildInboxSiblingPath, buildInboxSiblingPathHex } from "./_vendored/migration/inboxSiblingPath.js"
+import {
+  buildInboxSiblingPath,
+  buildInboxSiblingPathHex,
+} from "./_vendored/migration/inboxSiblingPath.js"
 import { enumerateRefundableDeposits } from "./_vendored/migration/refundableDeposits.js"
 import {
   createDepositExitL1Reads,
@@ -239,12 +242,10 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       let totalExited = amount
       const paylinks: any[] = handoff.paylinks ?? []
       if (paylinks.length > 0) {
-        const { derivePaylinkKeys, registerPaylinkContractWithKeys } = (await import(
-          "../sdk/dist/services/paylink/paylinkKeys.js"
-        )) as any
-        const { makePaylinkSpendMetadataResolver } = (await import(
-          "../sdk/dist/services/paylink/paylinkSpendMetadata.js"
-        )) as any
+        const { derivePaylinkKeys, registerPaylinkContractWithKeys } =
+          (await import("../sdk/dist/services/paylink/paylinkKeys.js")) as any
+        const { makePaylinkSpendMetadataResolver } =
+          (await import("../sdk/dist/services/paylink/paylinkSpendMetadata.js")) as any
 
         const tokenService = await TokenService.create(wallet, account, undefined, teeSigner)
         const paylinkService: any = new PaylinkService(
@@ -408,7 +409,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       // history the freeze erased. Enumerated through the PRODUCTION front-core surface —
       // `createDepositExitL1Reads` (sdk `readSweepEvents`/`readDepositMessageKey` over the REAL
       // SIPA `Sweep` log the seed emitted) feeding `enumerateDepositExitCandidates` in migration
-      // mode (AE2) — then refunded via the frozen-deposit flavor under his own identity, co-signed
+      // mode — then refunded via the frozen-deposit flavor under his own identity, co-signed
       // by the mock enclave over `RemoteTeeSigner`'s wire protocol. His FULL escrow comes back
       // (the erased consuming transfer nets nothing out).
       expect(handoff.daveDeposit).toBeDefined()
@@ -446,7 +447,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           claimedInboxIndexes: [String(dave.leafIndex)],
         } as any
 
-        // AE2: invisible under default dedup, surfaced by the migration-mode enumeration.
+        // invisible under default dedup, surfaced by the migration-mode enumeration.
         const withoutMode = await enumerateRefundableDeposits({
           records: [daveRecord],
           l1Reads,
@@ -560,7 +561,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         totalExited += daveExit.amount
       }
 
-      // ── Unprocessed absorption ("erin") + AE4 + AE5. The alpha account is her recipient.
+      // ── Unprocessed absorption ("erin"). The alpha account is her recipient.
       {
         const erin = handoff.erinDeposit
         const dep = handoff.unclaimedDeposit
@@ -569,7 +570,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           Fr.fromString(handoff.secretKey),
         )
 
-        // AE4: carol's proven-absorbed deposit is rejected by the unprocessed flavor's cheap
+        // carol's proven-absorbed deposit is rejected by the unprocessed flavor's cheap
         // guard before any proving (the sibling path is irrelevant — the guard fires first).
         // The SDK avenue classifies the guard failure as a typed transient (never a drop).
         const absorbedErr = await migration
@@ -593,7 +594,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         expect((absorbedErr as DepositExitError).reason).toBe("transient")
         expect(String((absorbedErr as DepositExitError).cause)).toMatch(/proven-absorbed/)
 
-        // AE3 + AE5: the fallback attempts the frozen flavor first, hits the strict
+        // the fallback attempts the frozen flavor first, hits the strict
         // membership-witness failure (erin is absent from frozen history), and recovers via the
         // unprocessed flavor with the REAL inbox sibling path. The exact balance delta proves
         // the failed attempt submitted nothing.
