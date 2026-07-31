@@ -1,16 +1,28 @@
-import { useEffect, useMemo, useState } from "react"
-import { ActivityListRow, Card, TopNavBar } from "@obsidion/web-ds"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
+import {
+  ActivityListRow,
+  Card,
+  GradientInitialAvatar,
+  TopNavBar,
+  avatarColors,
+} from "@obsidion/web-ds"
 import {
   ActivityFeed,
-  isWithdrawalDelayed,
   SIPADepositStore,
+  TransactionStorage,
+  globalEventEmitter,
+  isWithdrawalDelayed,
+  useContactsDirectory,
   type ActivityItem,
+  type BridgeActivityItem,
   type SIPADepositRecord,
+  type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { buildActivityRows } from "./activityView"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -80,23 +92,96 @@ function DepositRow({ record }: { record: SIPADepositRecord }) {
   )
 }
 
+function bridgeItemTime(item: BridgeActivityItem): number {
+  return item.record.endTime ?? item.record.startTime
+}
+
 /**
- * Activity tab — the bridge feed (SIPA deposits + L2→L1 withdrawals), newest
- * first. Mounting also arms the withdrawal chain watcher via useWithdrawals,
- * so in-flight records left by a closed tab resume advancing here.
+ * Activity tab — L2 transactions (contact-enriched) interleaved with the
+ * bridge feed (SIPA deposits + L2→L1 withdrawals), newest first. Mounting
+ * also arms the withdrawal chain watcher via useWithdrawals, so in-flight
+ * records left by a closed tab resume advancing here.
  */
 export function ActivityScreen() {
+  const directory = useContactsDirectory()
   const { checkAgain } = useWithdrawals()
   const feed = useMemo(getActivityFeed, [])
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
+  const [transactions, setTransactions] = useState<Transaction[]>([])
 
   useEffect(() => feed.onChanged(setItems), [feed])
+
+  useEffect(() => {
+    const storage = new WebStorageAdapter()
+    const load = () =>
+      TransactionStorage.get(storage)
+        .getTransactions()
+        .then(setTransactions)
+        .catch(() => setTransactions([]))
+    void load()
+    const onUpdate = () => void load()
+    globalEventEmitter.onTransactionsUpdated(onUpdate)
+    return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
+  }, [])
+
+  const rows = useMemo(
+    () => buildActivityRows(transactions, directory),
+    // directory is a fresh object each render; contacts is the state that actually feeds the rows.
+    [transactions, directory.contacts],
+  )
+
+  const entries: { ts: number; node: ReactNode }[] = [
+    ...rows.map((row) => ({
+      ts: row.timestampMs,
+      node: (
+        <ActivityListRow
+          key={row.id}
+          counterparty={row.counterparty}
+          timestamp={row.timestamp}
+          amount={row.amount}
+          statusLabel={row.statusLabel}
+          avatarIcon={row.avatarIcon}
+          avatar={
+            row.contact ? (
+              <GradientInitialAvatar
+                name={row.contact.name}
+                colors={avatarColors(row.contact.id)}
+                size={44}
+              />
+            ) : undefined
+          }
+        />
+      ),
+    })),
+    ...items.flatMap((item) => {
+      if (item.kind === "bridge.withdrawal") {
+        return {
+          ts: bridgeItemTime(item),
+          node: (
+            <WithdrawalRow
+              key={item.record.localId}
+              record={item.record}
+              onCheckAgain={(hash) => void checkAgain(hash)}
+            />
+          ),
+        }
+      }
+      if (item.kind === "bridge.sipaDeposit") {
+        return {
+          ts: bridgeItemTime(item),
+          node: <DepositRow key={item.record.sipaAddress} record={item.record} />,
+        }
+      }
+      return []
+    }),
+  ].sort((a, b) => b.ts - a.ts)
 
   return (
     <>
       <TopNavBar title="Activity" />
       <section style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 10 }}>
-        {items.length === 0 && (
+        {entries.map((entry) => entry.node)}
+        {entries.length === 0 && (
           <Card>
             <div
               style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}
@@ -105,21 +190,6 @@ export function ActivityScreen() {
             </div>
           </Card>
         )}
-        {items.map((item) => {
-          if (item.kind === "bridge.withdrawal") {
-            return (
-              <WithdrawalRow
-                key={item.record.localId}
-                record={item.record}
-                onCheckAgain={(hash) => void checkAgain(hash)}
-              />
-            )
-          }
-          if (item.kind === "bridge.sipaDeposit") {
-            return <DepositRow key={item.record.sipaAddress} record={item.record} />
-          }
-          return null
-        })}
       </section>
     </>
   )

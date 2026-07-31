@@ -864,8 +864,9 @@ when only XMTP is known → fire a connect-back over XMTP carrying the `uuid`. (
 display — **inert since the ens-gateway cutover**: the client always resolves null (the tag↔XMTP
 mapping lived in the gateway and has no on-chain source; the seam waits for the future
 Aztec-address→inbox mapping) — so Bob lands as a `pending-handshake` row, and removes the `uuid`
-(single-use). A later real-L2 add under the same tag/name upgrades the pending row. There is **no
-blob to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the
+(single-use). A later real-L2 add under the same tag/name upgrades the pending row. There is \*\*no
+
+blob to revoke\*\*. Both platforms run this sharer-side receive path: mobile's driver mount and the
 web wallet's leader-tab XMTP mount (§3.8) wire the same `ConnectBackReceiver` and flush the same
 `PendingConnectBackStorage` outbox. ======= blob to revoke\*\*. Both platforms run this sharer-side
 receive path: mobile's driver mount and the web wallet's leader-tab XMTP mount (§3.8) wire the same
