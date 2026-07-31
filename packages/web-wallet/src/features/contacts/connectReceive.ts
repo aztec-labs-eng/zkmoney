@@ -1,10 +1,10 @@
 /**
- * /connect receive orchestration (KTD-6): the inbound `{tag}.zk.money/connect#<packet>` link is
+ * /connect receive orchestration: the inbound `{tag}.zk.money/connect#<packet>` link is
  * stashed to sessionStorage at the app shell BEFORE any gate redirect can drop the fragment, then
  * replayed post-unlock as a two-phase flow — `previewConnect` decodes and verifies only; the
  * contact write and the connect-back queue happen in `confirmConnect`, after the user's explicit
  * confirmation (AE10). The pre-redirect source tag rides in the stash (`?tag=` from the gateway
- * forward, or the original `{tag}.zk.money` href) — never the wallet's own origin (KTD-11).
+ * forward, or the original `{tag}.zk.money` href) — never the wallet's own origin.
  */
 import {
   ERR_INVALID,

@@ -1,6 +1,6 @@
 /**
  * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Runs the
- * KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as leader — the
+ * lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as leader — the
  * stage-2 inbox: connect-back receive via the hoisted driver plus the pending connect-back outbox
  * flush. Non-leader / unsupported tabs render nothing and only publish the shared UI state.
  */
@@ -39,7 +39,7 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
     storage,
   })
 
-  // KTD-10: a fresh installation pulls history from the account's other installations.
+  // A fresh installation pulls history from the account's other installations.
   if (client.isFirstInstallation) {
     try {
       await client.requestHistorySync()

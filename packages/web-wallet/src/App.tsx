@@ -127,14 +127,14 @@ function AssetGate({
 function WalletGate() {
   const location = useLocation()
   if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
-  // A stashed inbound connect (KTD-6) replays once the gates pass — e.g. after onboarding routed
+  // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {
     return <Navigate to="/connect" replace />
   }
   return (
     <UnlockGate>
-      {/* Unlocked only: the KTD-3 lock/visibility-scoped XMTP client + stage-2 inbox. */}
+      {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. */}
       <XmtpMount />
       <Outlet />
     </UnlockGate>
@@ -143,7 +143,7 @@ function WalletGate() {
 
 export function App() {
   const [services] = useState(createAppServices)
-  // Stash an inbound /connect packet before any gate redirect can drop the fragment (KTD-6).
+  // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
   return (
     <ObsidionCoreProvider

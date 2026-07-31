@@ -1,5 +1,5 @@
 /**
- * KTD-3: one visible tab owns the XMTP client. The browser-sdk's OPFS VFS supports a single
+ * One visible tab owns the XMTP client. The browser-sdk's OPFS VFS supports a single
  * connection, so the client is constructed only while holding the `xmtp-client` Web Lock AND
  * visible. The leader closes the client and releases on hide; a visible non-leader keeps a pending
  * lock request and auto-promotes when the leader releases. A hidden non-leader withdraws its
