@@ -9,7 +9,9 @@ import {
   zeroAddress,
 } from "viem"
 import {
+  DUMMY_K1_SIGNATURE,
   OxideAccountAbi,
+  encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeSetData,
@@ -19,8 +21,16 @@ import {
   type UserArg,
 } from "@oxide/l1-contracts"
 
-import { runOxideRegistration, type OxideRegistrationDeps } from "../../src/oxide/oxideRegistration"
-import { AccountServiceError, type UserOpJson } from "../../src/oxide/accountServiceClient"
+import {
+  runOxideRegistration,
+  waitForUserOpReceipt,
+  type OxideRegistrationDeps,
+} from "../../src/oxide/oxideRegistration"
+import {
+  AccountServiceError,
+  type SponsorResponse,
+  type UserOpJson,
+} from "../../src/oxide/accountServiceClient"
 import { deriveBootstrapKey, deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 import { composeWireNameHash } from "../../src/core/services/wireDomain"
 import { buildXmtpBinding, deriveXmtpSigner, verifyXmtpBinding } from "@obsidion/sdk"
@@ -36,47 +46,41 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 
 const R1KEY = { qx: `0x${"33".repeat(32)}` as Hex, qy: `0x${"44".repeat(32)}` as Hex }
-// The value the sponsor returns AND the local reader re-derives — equal, so signing proceeds.
-// A real 32-byte hash: the k1 signer actually hashes it (unlike the old WebAuthn mock).
+// The value the local reader derives for the final (sponsored, unsigned) op — the flow signs it.
+// A real 32-byte hash: the k1 signer actually hashes it.
 const USER_OP_HASH = `0x${"ab".repeat(32)}` as Hex
 // A valid 65-byte hex domain signature. Must be real hex (not a DOMAIN_SIG placeholder) because the
 // XMTP-publish tests decode the batch callData, which requires every embedded field to be hex.
 const DOMAIN_SIG = `0x${"ce".repeat(65)}` as Hex
 const AUTH_KEY_ENTRY = { key: R1KEY, metadata: "0x" as Hex }
-const CANONICAL_OP: UserOpJson = {
-  sender: OXIDE_ACCOUNT,
-  nonce: "0",
-  // Deliberately NOT our local callData: the client must adopt only paymasterAndData.
-  callData: "0xf00d",
-  initCode: "0x",
-  accountGasLimits: `0x${"00".repeat(32)}`,
-  preVerificationGas: "0",
-  gasFees: `0x${"00".repeat(32)}`,
+// The sponsored fields the server fixes — all four are adopted into the local op verbatim.
+const SPONSORED: SponsorResponse = {
+  accountGasLimits: `0x${"06".repeat(32)}`,
+  preVerificationGas: "50000",
+  gasFees: `0x${"07".repeat(32)}`,
   paymasterAndData: "0xbeef",
-  signature: "0x",
+  validUntil: "0",
+  validAfter: "0",
 }
+const RECEIPT = { txHash: `0x${"dd".repeat(32)}` as Hex, success: true }
 
 function makeDeps() {
   const readUserAddress = vi.fn<[Address, Hex], Promise<Address>>()
   readUserAddress.mockResolvedValueOnce(zeroAddress).mockResolvedValue(OXIDE_ACCOUNT)
   const accountService = {
-    deploy: vi.fn(async () => ({ account: OXIDE_ACCOUNT, deployed: true })),
     signDomain: vi.fn(async () => ({ signature: DOMAIN_SIG as Hex, nonce: "1", deadline: "999" })),
-    sponsor: vi.fn(async () => ({
-      userOp: CANONICAL_OP,
-      userOpHash: USER_OP_HASH,
-      validUntil: "1",
-      validAfter: "0",
-    })),
-    bundle: vi.fn(async () => ({ success: true })),
+    sponsor: vi.fn(async () => SPONSORED),
+    bundle: vi.fn(async () => ({ userOpHash: USER_OP_HASH })),
+    receipt: vi.fn(async () => ({ receipt: RECEIPT })),
   }
   const l1 = {
     predictAccountAddress: vi.fn(async () => OXIDE_ACCOUNT),
     getAccountNonce: vi.fn(async () => 0n),
     readUserAddress,
-    // The local re-derivation equals the sponsor's hash → the client signs.
     getUserOpHash: vi.fn(async () => USER_OP_HASH),
     getAuthKeys: vi.fn(async () => [AUTH_KEY_ENTRY]),
+    // Fresh account by default → the op carries initCode.
+    getCode: vi.fn(async () => undefined),
   }
   const attest = { ensureRegisteredKey: vi.fn(async () => "k1") }
   const deps = {
@@ -130,7 +134,7 @@ function extractSetData(callData: Hex): { key: Hex; value: Hex } {
 }
 
 describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", () => {
-  it("drives attest → deploy → domain/sign → sponsor → k1-sign → bundle and registers", async () => {
+  it("drives attest → domain/sign → sponsor → k1-sign → bundle → receipt and registers", async () => {
     const { deps, accountService } = makeDeps()
     const result = await runOxideRegistration(deps)
 
@@ -141,13 +145,7 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
       claim: { signature: DOMAIN_SIG, nonce: "1", deadline: "999" },
     })
 
-    // Phase 1: idempotent deploy carries only the bootstrap address (no r1 key, no upgrade sig).
-    expect(accountService.deploy).toHaveBeenCalledWith({
-      keyId: "k1",
-      bootstrap: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
-    })
-
-    // The bundled op is signed with a 65-byte k1 signature over the locally-recomputed hash —
+    // The bundled op is signed with a 65-byte k1 signature over the locally-derived hash —
     // no WebAuthn ceremony anywhere in the flow.
     expect(accountService.bundle).toHaveBeenCalledWith({
       keyId: "k1",
@@ -157,6 +155,28 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
         signature: await expectedK1Signature(USER_OP_HASH),
       }),
     })
+    // Inclusion is confirmed by polling the receipt for the bundled hash.
+    expect(accountService.receipt).toHaveBeenCalledWith({ userOpHash: USER_OP_HASH })
+  })
+
+  it("deploys via initCode: a fresh account's op carries factory initCode + the dummy k1 sig", async () => {
+    const { deps, accountService } = makeDeps()
+    await runOxideRegistration(deps)
+
+    const requested = (accountService.sponsor.mock.calls[0][0] as { userOp: UserOpJson }).userOp
+    const bootstrap = deriveBootstrapKey(SECRET)
+    expect(requested.initCode).toBe(encodeAccountInitCode(FACTORY, bootstrap.address as Address))
+    // The sponsor estimates by simulating the signature verbatim, so the request carries a
+    // dummy shaped like the real k1 sig.
+    expect(requested.signature).toBe(DUMMY_K1_SIGNATURE)
+  })
+
+  it("skips initCode when the account is already deployed (resumed run)", async () => {
+    const { deps, accountService, l1 } = makeDeps()
+    l1.getCode.mockReset().mockResolvedValue("0x6001")
+    await runOxideRegistration(deps)
+    const requested = (accountService.sponsor.mock.calls[0][0] as { userOp: UserOpJson }).userOp
+    expect(requested.initCode).toBe("0x")
   })
 
   it("composes a three-call batch (userSignup + addAuthKey + setData) and post-checks the key", async () => {
@@ -211,13 +231,16 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
     expect(callGasLimit).toBe(500_000n)
   })
 
-  it("adopts ONLY the server paymasterAndData — bundles our op fields, not the server's", async () => {
+  it("adopts ONLY the sponsored fields — bundles our op fields under the server's gas + paymaster", async () => {
     const { deps, accountService } = makeDeps()
     await runOxideRegistration(deps)
     const bundled = accountService.bundle.mock.calls[0][0] as { userOp: UserOpJson }
-    // Our local callData is the real batch, never the server's "0xf00d".
-    expect(bundled.userOp.callData).not.toBe("0xf00d")
-    expect(bundled.userOp.paymasterAndData).toBe("0xbeef")
+    // Our local callData/sender/nonce/initCode survive; the four sponsored fields are the server's.
+    expect(bundled.userOp.sender).toBe(OXIDE_ACCOUNT)
+    expect(bundled.userOp.accountGasLimits).toBe(SPONSORED.accountGasLimits)
+    expect(bundled.userOp.preVerificationGas).toBe(SPONSORED.preVerificationGas)
+    expect(bundled.userOp.gasFees).toBe(SPONSORED.gasFees)
+    expect(bundled.userOp.paymasterAndData).toBe(SPONSORED.paymasterAndData)
   })
 
   it("persists the stealth scalar before the gas-burning bundle", async () => {
@@ -261,30 +284,23 @@ describe("runOxideRegistration — no r1 key (k1-only, 2-call batch: userSignup 
   })
 })
 
-describe("runOxideRegistration — sponsor-response integrity", () => {
-  it("aborts before signing when the local userOpHash differs from the server's (tampered op)", async () => {
-    const { deps, accountService, l1 } = makeDeps()
-    l1.getUserOpHash.mockReset().mockResolvedValue(`0x${"cc".repeat(32)}` as Hex)
-    await expect(runOxideRegistration(deps)).rejects.toThrow(/userOpHash does not match/i)
-    expect(accountService.bundle).not.toHaveBeenCalled()
-  })
-})
-
-describe("runOxideRegistration — factory reconciliation", () => {
-  it("throws before signing when the deployed account differs from the predicted account", async () => {
-    const { deps, accountService } = makeDeps()
-    accountService.deploy.mockReset().mockResolvedValue({ account: OTHER_ACCOUNT, deployed: true })
-    await expect(runOxideRegistration(deps)).rejects.toThrow(/factory is stale or wrong/i)
-    expect(accountService.signDomain).not.toHaveBeenCalled()
-    expect(accountService.sponsor).not.toHaveBeenCalled()
-    expect(accountService.bundle).not.toHaveBeenCalled()
+describe("waitForUserOpReceipt", () => {
+  it("polls until the receipt appears", async () => {
+    const receipt = vi
+      .fn()
+      .mockResolvedValueOnce({ receipt: null })
+      .mockResolvedValueOnce({ receipt: null })
+      .mockResolvedValue({ receipt: RECEIPT })
+    const out = await waitForUserOpReceipt({ receipt }, USER_OP_HASH, async () => {})
+    expect(out).toEqual(RECEIPT)
+    expect(receipt).toHaveBeenCalledTimes(3)
   })
 
-  it("proceeds when the deployed account matches the predicted account", async () => {
-    const { deps, accountService } = makeDeps()
-    const result = await runOxideRegistration(deps)
-    expect(result.status).toBe("registered")
-    expect(accountService.signDomain).toHaveBeenCalled()
+  it("throws once the timeout elapses with no receipt", async () => {
+    const receipt = vi.fn().mockResolvedValue({ receipt: null })
+    await expect(
+      waitForUserOpReceipt({ receipt }, USER_OP_HASH, async () => {}, 0),
+    ).rejects.toThrow(/not included within/)
   })
 })
 
@@ -298,7 +314,7 @@ describe("runOxideRegistration — resume + contention", () => {
       name: "alice.oxidestaging.eth",
       oxideAccount: OXIDE_ACCOUNT,
     })
-    expect(accountService.deploy).not.toHaveBeenCalled()
+    expect(accountService.signDomain).not.toHaveBeenCalled()
     expect(accountService.sponsor).not.toHaveBeenCalled()
   })
 
@@ -307,7 +323,7 @@ describe("runOxideRegistration — resume + contention", () => {
     l1.readUserAddress.mockReset().mockResolvedValue(OTHER_ACCOUNT)
     const result = await runOxideRegistration(deps)
     expect(result).toEqual({ status: "taken" })
-    expect(accountService.deploy).not.toHaveBeenCalled()
+    expect(accountService.signDomain).not.toHaveBeenCalled()
   })
 })
 
@@ -345,7 +361,7 @@ describe("runOxideRegistration — failure mapping", () => {
     const { deps, accountService, l1 } = makeDeps()
     l1.readUserAddress.mockReset().mockResolvedValue(zeroAddress)
     accountService.sponsor.mockRejectedValueOnce(
-      new AccountServiceError(409, "a sponsorship for this device/name is in flight"),
+      new AccountServiceError(409, "sponsorship refused"),
     )
     await expect(runOxideRegistration(deps)).rejects.toBeInstanceOf(AccountServiceError)
     expect(accountService.bundle).not.toHaveBeenCalled()
@@ -354,9 +370,15 @@ describe("runOxideRegistration — failure mapping", () => {
   it("propagates a bundle failure (onboarding not marked complete)", async () => {
     const { deps, accountService } = makeDeps()
     accountService.bundle.mockRejectedValueOnce(
-      new AccountServiceError(502, "sponsored op reverted"),
+      new AccountServiceError(502, "bundling failed (op validation rejected)"),
     )
     await expect(runOxideRegistration(deps)).rejects.toBeInstanceOf(AccountServiceError)
+  })
+
+  it("throws when the receipt reports the op reverted on-chain", async () => {
+    const { deps, accountService } = makeDeps()
+    accountService.receipt.mockResolvedValue({ receipt: { ...RECEIPT, success: false } })
+    await expect(runOxideRegistration(deps)).rejects.toThrow(/reverted on-chain/)
   })
 
   it("throws if the Registry does not resolve to our account after bundling", async () => {

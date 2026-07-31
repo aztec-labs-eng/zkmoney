@@ -12,6 +12,7 @@
  */
 
 import {
+  EntryPointAbi,
   deployEntryPoint,
   deployOxideAccountFactory,
   deployOxidePaymaster,
@@ -82,7 +83,8 @@ export async function createHarnessClients(): Promise<HarnessClients> {
     await publicClient.getChainId()
   } catch (err) {
     throw new Error(
-      `[harness] no anvil reachable at ${ANVIL_RPC_URL} — start one with \`anvil --odyssey\` before ` +
+      `[harness] no anvil reachable at ${ANVIL_RPC_URL} — start one with \`anvil --odyssey\` ` +
+        `(foundry ≤1.3; on newer foundry: \`anvil --hardfork osaka\`) before ` +
         `\`pnpm --filter @obsidion/account-service test:e2e\` (${
           err instanceof Error ? err.message : String(err)
         })`,
@@ -104,12 +106,17 @@ async function assertP256Precompile(publicClient: PublicClient): Promise<void> {
     throw new Error(
       `[harness] anvil at ${ANVIL_RPC_URL} has no P-256 precompile at 0x100 — every onboarding ` +
         `would revert with \`AA23 reverted\` (out-of-gas in WebAuthn validation). Restart anvil ` +
-        `with \`anvil --odyssey\`.`,
+        `with \`anvil --odyssey\` (foundry ≤1.3) or \`anvil --hardfork osaka\` (newer).`,
     )
   }
 }
 
-/** Deploys the EntryPoint and relocates its runtime to the canonical address. */
+/**
+ * Deploys the EntryPoint and relocates its runtime to the canonical address the account expects.
+ * The EntryPoint's SenderCreator (which runs `initCode`) only accepts calls from the EntryPoint
+ * address baked into it at construction, so that immutable is patched to the canonical address too
+ * (mirrors oxide's end-to-end harness).
+ */
 export async function deployCanonicalEntryPoint(
   deployerWallet: WalletClient,
   publicClient: PublicClient,
@@ -119,6 +126,20 @@ export async function deployCanonicalEntryPoint(
   await publicClient.request({
     method: "anvil_setCode" as any,
     params: [CANONICAL_ENTRY_POINT, runtime] as any,
+  })
+
+  const senderCreator = (await publicClient.readContract({
+    address: deployed,
+    abi: EntryPointAbi,
+    functionName: "senderCreator",
+  } as any)) as Address
+  const scRuntime = (await publicClient.getCode({ address: senderCreator }))!
+  const patched = scRuntime
+    .split(deployed.slice(2).toLowerCase())
+    .join(CANONICAL_ENTRY_POINT.slice(2).toLowerCase())
+  await publicClient.request({
+    method: "anvil_setCode" as any,
+    params: [senderCreator, patched] as any,
   })
   return CANONICAL_ENTRY_POINT
 }
@@ -164,24 +185,4 @@ export async function deployRegistrationSet(params: {
   )
 
   return { entryPoint, factory, paymaster, registry }
-}
-
-/** Deploy + fund a standalone OxidePaymaster allowlisting `bundler` — for the #184 allowlist tests. */
-export async function deployFundedPaymaster(
-  deployerWallet: WalletClient,
-  publicClient: PublicClient,
-  entryPoint: Address,
-  sponsor: Address,
-  bundler: Address,
-  funding: bigint = parseEther("1"),
-): Promise<Address> {
-  const paymaster = await deployOxidePaymaster(
-    deployerWallet,
-    publicClient,
-    entryPoint,
-    sponsor,
-    bundler,
-  )
-  await fundPaymaster(deployerWallet, publicClient, paymaster, funding)
-  return paymaster
 }

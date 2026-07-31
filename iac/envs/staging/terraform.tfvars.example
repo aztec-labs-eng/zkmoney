@@ -32,10 +32,6 @@ account_service_image_tag            = "latest"
 account_service_track_deployed_image = false
 # Full a1 path; set "domain" for a phased first deploy (zero funds at risk).
 account_service_enabled_services = "domain,paymaster,bundler"
-# Real per-op cost (wei) for the funding-monitor thresholds. "0" keeps the
-# monitor inert — set to the actual staging Sepolia per-op cost to arm it.
-account_service_per_op_max_cost_wei = "0"
-
 # Lambda zip paths. CI builds each from packages/backend/<service>/src/lambda/
 # and writes to a known location. For first-bring-up point at the stub:
 paylink_get_lambda_zip_path   = "../../scripts/lambda-stub.zip"

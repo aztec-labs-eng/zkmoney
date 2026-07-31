@@ -115,12 +115,6 @@ variable "account_service_x_redirect_uri" {
   default     = "https://zkmoney-web-wallet.vercel.app/auth/x/callback"
 }
 
-variable "account_service_per_op_max_cost_wei" {
-  description = "Staging-realistic per-op max cost (wei) anchoring the funding-monitor warn/page/critical thresholds. The code default (0.43 ETH) is mainnet-scale and would alarm permanently on a Sepolia-sized deposit; the \"0\" default keeps the monitor inert. Set this to the real per-op cost for the monitor to be meaningful."
-  type        = string
-  default     = "0"
-}
-
 # ─── Lambda packaging ────────────────────────────────────────────────────────
 
 variable "paylink_get_lambda_zip_path" {

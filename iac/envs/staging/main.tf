@@ -81,16 +81,18 @@ locals {
       # apply. All "REPLACE" until seeded; validate-staging-secrets.sh blocks every
       # staging deploy until they're set, so seed in the same window.
       OXIDE_ACCOUNT_REGISTRY   = "Deployed Registry address (EIP-712 verifyingContract for NameClaim), 0x-prefixed"
-      OXIDE_ACCOUNT_FACTORY    = "Deployed OxideAccountFactory address, 0x-prefixed"
-      OXIDE_ACCOUNT_PAYMASTER  = "Deployed OxidePaymaster (stock) address, 0x-prefixed"
+      OXIDE_ACCOUNT_FACTORY    = "Deployed OxideAccountFactory address (every deploying op's initCode target), 0x-prefixed"
       OXIDE_ACCOUNT_L1_RPC_URL = "Paid Sepolia RPC endpoint — config.ts reads this OXIDE_ACCOUNT_-prefixed key, not /common/L1_RPC_URL"
-      # Raw secp256k1 operator keys (0x-prefixed, 32-byte) — reuses the existing
-      # staging keys already wired into the deployed contracts. ALLOW_RAW_KEYS=true
-      # (service env) permits them outside IS_TEST_MODE. domainOwner is
-      # non-rotatable if leaked — treat it as a root key.
-      OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY     = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
-      OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = "paymaster signer secp256k1 private key — must equal OxidePaymaster.signer"
-      OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY          = "bundler L1 EOA secp256k1 private key — pays handleOps gas; must be allowlisted"
+      # Pimlico serves the paymaster + bundler. The API key's presence is ALSO the
+      # boot-time mode switch — unset, the service demands the self-mode dev keys
+      # and refuses to boot on a deployed tier, so seed it before rolling.
+      OXIDE_ACCOUNT_PIMLICO_API_KEY = "Pimlico API key (pim_…) — sponsors + bundles every onboarding op; spend capped by the sponsorship policy"
+      OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = "Pimlico sponsorship policy id (sp_…) — the dashboard-configured spend cap"
+      # Raw secp256k1 domainOwner key (0x-prefixed, 32-byte) — reuses the existing
+      # staging key already wired into the deployed Registry. ALLOW_RAW_KEYS=true
+      # (service env) permits it outside IS_TEST_MODE. Non-rotatable if leaked —
+      # treat it as a root key.
+      OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
     }, local.account_service_xauth_secrets)
 
   }
@@ -304,13 +306,11 @@ module "email_registry_jwk_cron" {
 
 
 # ── account-service (a1 gasless onboarding operator) ─────────────────────────
-# ERC-4337 onboarding: domain NameClaim signer + funded OxidePaymaster sponsor +
-# single-EOA bundler. The three secp256k1 operator keys are supplied as raw
-# private keys via SSM (the OXIDE_ACCOUNT_*_PRIVATE_KEY secrets + ALLOW_RAW_KEYS
-# below): staging reuses the keys already wired into the deployed contracts, so
-# no KMS keys are minted and no on-chain re-authorization is needed. SINGLETON —
-# the bundler serializes its shared L1 EOA nonce in-process only (BundlerService
-# NonceLock), so it pins min == max == 1 and never scales horizontally.
+# ERC-4337 onboarding: domain NameClaim signer + Pimlico-hosted paymaster and
+# bundler (OXIDE_ACCOUNT_PIMLICO_API_KEY in SSM is both the credential and the
+# boot-time mode switch; spend is capped by the Pimlico sponsorship policy). The
+# one signing key (domainOwner) is a raw secp256k1 private key via SSM
+# (+ ALLOW_RAW_KEYS below), matching the address the deployed Registry trusts.
 
 module "account_service" {
   source = "../../modules/ecs-service"
@@ -331,10 +331,8 @@ module "account_service" {
   track_deployed_image = var.account_service_track_deployed_image
   container_port       = 5060
 
-  # SINGLETON — the bundler's shared L1 EOA nonce is serialized in-process only
-  # (BundlerService NonceLock); two tasks race the same pending nonce. min == max
-  # == 1 disables autoscaling. Never raise without a cross-process nonce
-  # allocator.
+  # min == max == 1 disables autoscaling. The service is per-request stateless
+  # (bundling is Pimlico-hosted); raise when load warrants it.
   desired_count = 1
   autoscale = {
     min        = 1
@@ -364,17 +362,11 @@ module "account_service" {
     OXIDE_ACCOUNT_X_REDIRECT_URI = var.account_service_x_redirect_uri
     # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
     OXIDE_ACCOUNT_CHAIN_ID = "11155111"
-    # Operator signing keys are supplied as raw secp256k1 private keys via SSM
-    # (the three OXIDE_ACCOUNT_*_PRIVATE_KEY secrets in local.secrets); this flag
-    # lets config.ts accept them outside IS_TEST_MODE. Reuses the existing staging
-    # keys, so the on-chain signer/authorization/allowlist state already matches.
+    # The domainOwner signing key is supplied as a raw secp256k1 private key via
+    # SSM (OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY in local.secrets); this flag
+    # lets config.ts accept it outside IS_TEST_MODE. Reuses the existing staging
+    # key, so the on-chain Registry authorization already matches.
     ALLOW_RAW_KEYS = "true"
-    # Funding monitor on (config default is off) → alarm-only; autoTopUp stays off.
-    OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED = "true"
-    # Staging-realistic per-op cost anchoring the funding-monitor thresholds. The
-    # 0.43 ETH code default is mainnet-scale and would alarm permanently on Sepolia;
-    # "0" (the tfvar default) keeps the monitor inert until a real value is set.
-    OXIDE_ACCOUNT_PER_OP_MAX_COST_WEI = var.account_service_per_op_max_cost_wei
   }
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["account-service"].arn_pattern, module.secrets["account-service"].path_arn]
