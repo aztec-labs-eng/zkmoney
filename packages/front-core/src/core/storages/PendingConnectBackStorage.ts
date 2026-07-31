@@ -1,5 +1,5 @@
 import { DEFAULT_MAX_AGE_MS, PENDING_CONNECT_BACK_STORAGE_KEY } from "./storage-constants.js"
-import type { IStorageAdapter } from "./adapter.js"
+import type { IStorageAdapter, StorageLock } from "./adapter.js"
 
 /**
  * PendingConnectBackStorage — the scanner-side outbox of connect-backs whose
@@ -43,21 +43,29 @@ export class PendingConnectBackStorage {
   private maxAgeMs: number
   private entries: PendingMap = {}
   private loadPromise: Promise<void> | null = null
+  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+  private lock?: StorageLock
 
-  private constructor(storage: IStorageAdapter, maxAgeMs: number) {
+  private constructor(storage: IStorageAdapter, maxAgeMs: number, lock?: StorageLock) {
     this.storage = storage
     this.maxAgeMs = maxAgeMs
+    this.lock = lock
+    // Another context wrote the outbox — drop the cache so the next read reloads.
+    storage.subscribe?.(PENDING_CONNECT_BACK_STORAGE_KEY, () => {
+      this.loadPromise = null
+    })
   }
 
   static get(
     storage?: IStorageAdapter,
     maxAgeMs: number = DEFAULT_MAX_AGE_MS,
+    lock?: StorageLock,
   ): PendingConnectBackStorage {
     if (!PendingConnectBackStorage.instance) {
       if (!storage) {
         throw new Error("First call to get requires a storage adapter")
       }
-      PendingConnectBackStorage.instance = new PendingConnectBackStorage(storage, maxAgeMs)
+      PendingConnectBackStorage.instance = new PendingConnectBackStorage(storage, maxAgeMs, lock)
     }
     return PendingConnectBackStorage.instance
   }
@@ -144,6 +152,25 @@ export class PendingConnectBackStorage {
   }
 
   /**
+   * Every read-modify-write runs through here. With a lock, the persisted outbox is re-read inside
+   * the critical section (refreshing the cache) so this write layers on top of any other
+   * context's. Without a lock the write runs directly on the cached outbox.
+   */
+  private mutate<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this.lock) {
+      return (async () => {
+        await this.ensureLoaded()
+        return fn()
+      })()
+    }
+    return this.lock(async () => {
+      this.loadPromise = null
+      await this.ensureLoaded()
+      return fn()
+    })
+  }
+
+  /**
    * Enqueue (or replace) a failed connect-back, keyed by its uuid. A re-scan of
    * the same code overwrites the existing entry and resets `attempts` —
    * intentional, since the user clearly wants it delivered. `createdAt`
@@ -153,15 +180,16 @@ export class PendingConnectBackStorage {
     entry: Pick<PendingConnectBack, "uuid" | "peerXmtp" | "content">,
     createdAt: number = Date.now(),
   ): Promise<void> {
-    await this.ensureLoaded()
-    this.entries[entry.uuid] = {
-      uuid: entry.uuid,
-      peerXmtp: entry.peerXmtp,
-      content: entry.content,
-      attempts: 0,
-      createdAt,
-    }
-    await this.saveToStorage()
+    await this.mutate(async () => {
+      this.entries[entry.uuid] = {
+        uuid: entry.uuid,
+        peerXmtp: entry.peerXmtp,
+        content: entry.content,
+        attempts: 0,
+        createdAt,
+      }
+      await this.saveToStorage()
+    })
   }
 
   /** All currently-pending connect-backs. */
@@ -172,11 +200,12 @@ export class PendingConnectBackStorage {
 
   /** Remove an entry (called on a successful resend or on giving up). No-op if absent. */
   public async remove(uuid: string): Promise<void> {
-    await this.ensureLoaded()
-    if (uuid in this.entries) {
-      delete this.entries[uuid]
-      await this.saveToStorage()
-    }
+    await this.mutate(async () => {
+      if (uuid in this.entries) {
+        delete this.entries[uuid]
+        await this.saveToStorage()
+      }
+    })
   }
 
   /**
@@ -184,12 +213,13 @@ export class PendingConnectBackStorage {
    * compares it to the max-attempts cap to decide whether to give up.
    */
   public async recordAttempt(uuid: string): Promise<number> {
-    await this.ensureLoaded()
-    const entry = this.entries[uuid]
-    if (!entry) return 0
-    entry.attempts += 1
-    await this.saveToStorage()
-    return entry.attempts
+    return this.mutate(async () => {
+      const entry = this.entries[uuid]
+      if (!entry) return 0
+      entry.attempts += 1
+      await this.saveToStorage()
+      return entry.attempts
+    })
   }
 }
 

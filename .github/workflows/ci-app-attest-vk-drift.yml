@@ -31,7 +31,7 @@ on:
       - ".github/workflows/ci-app-attest-vk-drift.yml"
 
 env:
-  AZTEC_VERSION: 5.0.1
+  AZTEC_VERSION: 5.1.0
 
 jobs:
   vk-drift:

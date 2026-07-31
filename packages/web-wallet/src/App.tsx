@@ -20,6 +20,7 @@ import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
+import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
@@ -162,6 +163,7 @@ export function App() {
                       </Route>
                       <Route path="links/new" element={<NewLinkScreen />} />
                       <Route path="receive" element={<ReceiveScreen />} />
+                      <Route path="withdraw" element={<WithdrawScreen />} />
                     </Route>
                     {/* Link view is identity-free but needs the asset layer to claim. */}
                     <Route path="link" element={<LinkViewScreen />} />

@@ -14,6 +14,7 @@ import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { computeSaltedInitializationHash, type ContractInstance } from "@aztec/stdlib/contract"
 import { createLogger } from "@aztec/foundation/log"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
@@ -33,6 +34,7 @@ import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import {
   type ClaimFpcConfig,
+  type ClassWitnessInput,
   type NameClaimWitness,
   bytes32ToFieldPair,
   makeClaimFpcConfig,
@@ -48,6 +50,15 @@ const IMPLEMENTATION_ADDRESS = "0x00000000000000000000000000000000000eeee3" as H
 const L1_CHAIN = 31337
 
 const DOMAIN_OWNER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
+
+/** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
+export async function classWitnessFor(instance: ContractInstance): Promise<ClassWitnessInput> {
+  return {
+    classId: instance.originalContractClassId,
+    saltedInitializationHash: await computeSaltedInitializationHash(instance),
+    publicKeys: instance.publicKeys.toNoirStruct(),
+  }
+}
 
 export interface SyntheticOxideIdentity {
   bootstrapPk: Hex
@@ -70,7 +81,7 @@ export function registryDomainSeparator(): Uint8Array {
   return toBytes(
     domainSeparator({
       domain: {
-        name: "Oxide Registry",
+        name: "Oxide AccountRegistry",
         version: "1",
         chainId: L1_CHAIN,
         verifyingContract: REGISTRY_ADDRESS,
@@ -117,7 +128,7 @@ export async function makeNameClaimWitness(
 
   const claimSig = await domainOwner.signTypedData({
     domain: {
-      name: "Oxide Registry",
+      name: "Oxide AccountRegistry",
       version: "1",
       chainId: L1_CHAIN,
       verifyingContract: REGISTRY_ADDRESS,
@@ -172,10 +183,22 @@ export async function makeNameClaimWitness(
   }
 }
 
+/** SIPA self-broadcast config knobs; zeroed (entrypoint unusable) unless a test opts in. */
+export type ClaimFpcSipaConfig = Pick<
+  ClaimFpcConfig,
+  | "sipa_broadcaster"
+  | "sipa_resolver_pub_key_x_lo"
+  | "sipa_resolver_pub_key_x_hi"
+  | "sipa_resolver_pub_key_y_lo"
+  | "sipa_resolver_pub_key_y_hi"
+  | "sipa_vkey_hash"
+  | "sipa_broadcast_max_fee"
+>
+
 /** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
 export function makeTestClaimFpcConfig(
   entries: ClaimFpcConfig["entries"],
-  opts?: { maxDailyTx?: number; refillPeriodSeconds?: bigint },
+  opts?: { maxDailyTx?: number; sipa?: Partial<ClaimFpcSipaConfig>; refillPeriodSeconds?: bigint },
 ): ClaimFpcConfig {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
@@ -192,6 +215,14 @@ export function makeTestClaimFpcConfig(
     factory_address: new Fr(BigInt(FACTORY_ADDRESS)),
     implementation_address: new Fr(BigInt(IMPLEMENTATION_ADDRESS)),
     max_daily_tx: opts?.maxDailyTx ?? 10,
+    sipa_broadcaster: AztecAddress.ZERO,
+    sipa_resolver_pub_key_x_lo: Fr.ZERO,
+    sipa_resolver_pub_key_x_hi: Fr.ZERO,
+    sipa_resolver_pub_key_y_lo: Fr.ZERO,
+    sipa_resolver_pub_key_y_hi: Fr.ZERO,
+    sipa_vkey_hash: Fr.ZERO,
+    sipa_broadcast_max_fee: 0n,
+    ...opts?.sipa,
     refill_period: opts?.refillPeriodSeconds ?? 86400n,
     entries,
   })

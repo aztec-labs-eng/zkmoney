@@ -30,14 +30,6 @@ const backendProxies = {
     // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
     rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
   },
-  // The SIPA CCIP resolver gateway (deposit-address resolution). Its URL is
-  // baked on-chain as localhost:5070; the browser reaches it same-origin here
-  // (the gateway sends no CORS headers). sipaGateway rewrites the host to this.
-  "/svc/resolver": {
-    target: process.env.RESOLVER_TARGET ?? "http://localhost:5070",
-    changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/resolver/, "") || "/",
-  },
 }
 
 // vite-plugin-node-polyfills#81 (still open at 0.28.0): the plugin rewrites node

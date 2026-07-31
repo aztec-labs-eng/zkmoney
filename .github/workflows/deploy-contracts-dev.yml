@@ -5,7 +5,7 @@ name: Deploy contracts (dev)
 
 # Must match the @aztec/* version in pnpm-lock.yaml + cloud-init.yml.
 env:
-  AZTEC_VERSION: 5.0.1
+  AZTEC_VERSION: 5.1.0
 
 on:
   workflow_dispatch:
@@ -157,6 +157,18 @@ jobs:
           fetch /obsidion/dev/deploy/ DEPLOYER_PRIVATE_KEY
           fetch /obsidion/dev/deploy/ GOOGLE_CLIENT_ID
           fetch /obsidion/dev/compose/ EMAIL_REGISTRY_URL
+          # ClaimFPC bakes the domain-owner pubkey immutably; the deployed
+          # account-services don't expose it via /domain/info, so it must come
+          # from SSM. Warn-only: scoped deploys without claimFpc don't need it.
+          if v=$(aws ssm get-parameter \
+              --name /obsidion/dev/deploy/CLAIM_FPC_DOMAIN_OWNER_PUBKEY \
+              --with-decryption --query Parameter.Value --output text 2>/dev/null) \
+            && [ -n "$v" ]; then
+            echo "::add-mask::$v"
+            echo "CLAIM_FPC_DOMAIN_OWNER_PUBKEY=$v" >> "$GITHUB_ENV"
+          else
+            echo "::warning::CLAIM_FPC_DOMAIN_OWNER_PUBKEY not in SSM — a deploy scope that includes claimFpc will fail"
+          fi
 
       # S3-hosted registry is the idempotency source of truth; the committed
       # deployed-contracts.json may be stale.

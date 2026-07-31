@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZTEC_VERSION: 5.0.1
+  AZTEC_VERSION: 5.1.0
   USE_LOCAL_ARTIFACT: "true"
 
 jobs:
@@ -204,6 +204,8 @@ jobs:
           # group duration, so wall time ≈ the slowest group instead of the
           # sum of all seven. Each `groups` token gates its step below via
           # contains(); tokens are chosen to be collision-free substrings.
+          # The ClaimFPC suites run in the `fpc-helpers` job — its runner has
+          # the same sandbox + sdk build and only one suite of its own.
           - { name: "alpha-account + xmtp", groups: "alpha-account xmtp" }
           - { name: "oidc + token", groups: "oidc token" }
           - { name: "paylink-email", groups: "paylink-email" }
@@ -342,9 +344,6 @@ jobs:
         if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
 
-      - name: Run Claim FPC Tests
-        run: cd packages/sdk && pnpm test -- fpc/
-
       # Real XMTP `dev` env + real PXE. Gated behind RUN_INTEGRATION so it
       # only runs where the env var is set (here); local full-suite runs skip
       # it. Uses fresh random EOAs + an sentAtNs lower bound to tolerate the
@@ -362,8 +361,8 @@ jobs:
           pkill -f "npm start" || true
           jobs -p | xargs -r kill || true
 
-  fees:
-    name: Fees Service
+  fpc-helpers:
+    name: FPC Deploy Helpers + Claim FPC
     needs: [build-contracts]
     runs-on: ubuntu-latest
 
@@ -450,10 +449,19 @@ jobs:
             sleep 1
           done
 
-      - name: Run fees tests
+      - name: Run FPC helper tests
         env:
           CI: true
-        run: cd packages/backend/fees && pnpm test
+        run: cd packages/backend && pnpm test:fpc
+
+      # The sdk ClaimFPC suites (NameClaim sponsorship, AssertedToken TEE
+      # paylink, SIPA self-broadcast — the latter compiles the
+      # sipa_user_resolution circuit with aztec-nargo in-runner and proves via
+      # bb.js). They live here rather than in the sdk-tests matrix: same
+      # sandbox + sdk build, no Postgres/email-registry needed, and this
+      # runner otherwise runs a single suite.
+      - name: Run Claim FPC Tests
+        run: cd packages/sdk && pnpm test -- fpc/
 
       - name: Stop background processes
         if: always()

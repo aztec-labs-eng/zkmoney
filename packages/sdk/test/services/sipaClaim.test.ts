@@ -31,7 +31,7 @@ import {
   MULTICALL3_ADDRESS,
   buildSipaSweepCall,
   encodeRecoverErc20Call,
-  fetchSipaNoteSecrets,
+  fetchSipaNotes,
   readDepositFee,
   readDepositMessageKey,
   readSipaFundingStatus,
@@ -47,8 +47,8 @@ function depositLog(portal: Address, key: Hex, index: bigint) {
   const topics = encodeEventTopics({
     abi: OxidePortalEventsAbi,
     eventName: "Deposit",
-    args: { recipientHash: `0x${"11".repeat(32)}` },
-  } as never)
+    args: { recipientCommitment: `0x${"11".repeat(32)}` as Hex },
+  })
   const data = encodeAbiParameters(parseAbiParameters("uint256, bytes32, uint256"), [
     1000n,
     key,
@@ -58,22 +58,60 @@ function depositLog(portal: Address, key: Hex, index: bigint) {
 }
 
 describe("readSweepEvents", () => {
+  /** A client whose head is `head` and which yields `logs` from the first chunk only. */
+  const clientAt = (head: bigint, logs: unknown[] = []) =>
+    ({
+      getBlockNumber: vi.fn(async () => head),
+      getContractEvents: vi.fn(async () => logs.splice(0, logs.length)),
+    } as unknown as PublicClient)
+
+  const ranges = (client: PublicClient) =>
+    (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls.map(([c]) => [
+      c.fromBlock,
+      c.toBlock,
+    ])
+
   it("maps Sweep logs to claim inputs including the emitting tx", async () => {
-    const client = {
-      getContractEvents: vi.fn(async () => [
-        {
-          args: { index: 7n, amount: 990n },
-          blockNumber: 100n,
-          transactionHash: TX_HASH,
-        },
-      ]),
-    } as unknown as PublicClient
+    const client = clientAt(100n, [
+      { args: { index: 7n, amount: 990n }, blockNumber: 100n, transactionHash: TX_HASH },
+    ])
     const sweeps = await readSweepEvents(client, SIPA)
     expect(sweeps).toEqual([{ index: 7n, amount: 990n, blockNumber: 100n, txHash: TX_HASH }])
     const call = (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(call.address).toBe(SIPA)
     expect(call.eventName).toBe("Sweep")
-    expect(call.fromBlock).toBe("earliest")
+  })
+
+  // An `earliest → latest` range is refused outright by rate-limited RPCs, so the scan is
+  // bounded and chunked — never one unbounded call.
+  it("never asks for a range wider than the 10k chunk", async () => {
+    const client = clientAt(11_383_721n)
+    await readSweepEvents(client, SIPA)
+    for (const [from, to] of ranges(client)) {
+      expect(typeof from).toBe("bigint")
+      expect((to as bigint) - (from as bigint)).toBeLessThan(10_000n)
+    }
+  })
+
+  it("scans the look-back window up to the head, and no further", async () => {
+    const head = 11_383_721n
+    const client = clientAt(head)
+    await readSweepEvents(client, SIPA)
+    const r = ranges(client)
+    expect(r[0][0]).toBe(head - 50_000n)
+    expect(r[r.length - 1][1]).toBe(head)
+  })
+
+  it("honours an explicit fromBlock for a deposit older than the look-back", async () => {
+    const client = clientAt(25_000n)
+    await readSweepEvents(client, SIPA, 1_000n)
+    expect(ranges(client)[0][0]).toBe(1_000n)
+  })
+
+  it("clamps to genesis on a chain shorter than the look-back", async () => {
+    const client = clientAt(120n)
+    await readSweepEvents(client, SIPA)
+    expect(ranges(client)).toEqual([[0n, 120n]])
   })
 })
 
@@ -171,17 +209,18 @@ describe("readDepositFee", () => {
 
 describe("buildSipaSweepCall", () => {
   const deployArgs: SipaDeployArgs = {
-    recipientHash: `0x${"11".repeat(32)}`,
+    recipientCommitment: `0x${"11".repeat(32)}`,
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     rollupVersion: 4127419662n,
     depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
     depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
-  } as never
+    resweepable: false,
+  }
   const sweepArgs: SweepArgs = {
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
     relayer: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
     subsidyManager: "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
-  } as never
+  }
 
   it("sweeps a deployed SIPA directly (a second deploy would revert on the CREATE2 collision)", () => {
     const call = buildSipaSweepCall({
@@ -218,13 +257,13 @@ describe("buildSipaSweepCall", () => {
   })
 })
 
-describe("fetchSipaNoteSecrets", () => {
-  it("pages through get_sipa_notes and coerces every message_secret to Fr", async () => {
+describe("fetchSipaNotes", () => {
+  it("pages through get_sipa_notes and coerces every shared_secret_salt to Fr", async () => {
     const recipient = AztecAddress.fromBigIntUnsafe(0xbee0n)
     const page = (secrets: (Fr | bigint)[]) => ({
       result: {
         len: BigInt(secrets.length),
-        storage: secrets.map((message_secret) => ({ message_secret })),
+        storage: secrets.map((shared_secret_salt) => ({ shared_secret_salt, resweepable: false })),
       },
     })
     const pages = [
@@ -241,10 +280,11 @@ describe("fetchSipaNoteSecrets", () => {
       },
     } as unknown as SIPABroadcasterContract
 
-    const secrets = await fetchSipaNoteSecrets(broadcaster, recipient)
-    expect(secrets).toHaveLength(12)
-    expect(secrets.every((secret) => secret instanceof Fr)).toBe(true)
-    expect(secrets[11].toBigInt()).toBe(12n)
+    const notes = await fetchSipaNotes(broadcaster, recipient)
+    expect(notes).toHaveLength(12)
+    expect(notes.every((note) => note.sharedSecretSalt instanceof Fr)).toBe(true)
+    expect(notes[11].sharedSecretSalt.toBigInt()).toBe(12n)
+    expect(notes.every((note) => note.resweepable === false)).toBe(true)
     // page offsets follow aztec.nr's view_notes cap
     expect(calls.map((args) => args[1])).toEqual([0, 10])
   })

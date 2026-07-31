@@ -43,7 +43,7 @@ import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
-import { resolveWithdrawalWiring } from "../src/wallet/withdrawalWiring"
+import { resolveWithdrawalWiring } from "@obsidion/front-core"
 import {
   handleWithdrawRaceTerminal,
   replayTerminalRaceRecords,
