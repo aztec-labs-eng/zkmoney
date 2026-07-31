@@ -119,9 +119,13 @@ jobs:
             done
             return 1
           }
-          # v4 first, v5 last so ~/.aztec/current (the ambient tools) is v5's.
+          # Top up both version directories, then explicitly select v5. A partial cache hit
+          # can already contain v5, so installing the missing v4 moves `current` to v4 and
+          # makes the final install a no-op.
           install_aztec "$AZTEC_VERSION_V4"
           install_aztec "$AZTEC_VERSION"
+          "$HOME/.aztec/bin/aztec-up" use "$AZTEC_VERSION"
+          test "$(readlink -f "$HOME/.aztec/current")" = "$HOME/.aztec/versions/$AZTEC_VERSION"
 
       - name: Add Aztec binaries to PATH
         run: |
