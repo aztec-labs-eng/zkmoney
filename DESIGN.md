@@ -3364,10 +3364,19 @@ value ever enters prod tfstate (the services read them at runtime by path, so ac
 either way). A shared per-tier ECR repo completes the tier. Each service is built into a
 `<service>-<sha>` image from `iac/backend-compose/Dockerfile.service` and rolled by
 `.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable). Both deploy
-workflows relocate the Docker data-root to `/mnt` before creating the buildx builder: a service image carries three
-copies of the workspace `node_modules`, and buildkit's cache under `/var/lib/docker` overruns the runner's ~14 GB
-root filesystem partway through the second image. Staging additionally prunes the build cache between the two images,
-which buys headroom at the cost of the `deps`/`build` layer reuse account-service would otherwise inherit.
+workflows fan out as **preflight → contracts → build-images (matrix) → plan-roll → roll-services**: `contracts`
+compiles Noir once and publishes `packages/contracts/src/artifacts` as a run-scoped artifact, and each image builds on
+its own runner having downloaded it, so no image job installs Aztec, Foundry, or `node_modules`. The fan-out is a disk
+requirement before it is a speed one — a service image is three copies of the workspace `node_modules`, and stacking
+every image's buildkit cache on one runner exhausts the root filesystem, at which point the runner agent dies
+mid-write and uploads no log, leaving annotations as the only evidence. A runner starts with ~14 GiB free on a 72 GB
+root volume, so each image job deletes the preinstalled Android, dotnet and CodeQL trees (concurrently — serially this
+cost 3 minutes) to reach ~25-38 GiB, reports the result through `::notice::`, and refuses to build under 20 GiB.
+**There is no separate `/mnt` volume to move Docker's data-root onto — `df` reports `/mnt` and `/` as the same
+device**, so relocating it frees nothing even though `docker info` will report the new path. Neither tier uses a
+registry build cache: exporting one with `mode=max` measured 375s on account-service and restored nothing expensive,
+because `Dockerfile.service`'s manifest-extraction step bind-mounts the whole context and so keys the `deps` stage on
+every source change rather than on the manifests.
 Live services: `email-registry` (+ a JWK-cron worker), `paylink` (DynamoDB + two Lambdas + API
 Gateway), `address-registry` (S3 + CloudFront), and `account-service` (§3.5). `ens-gateway`,
 `bridge-relayer`, and `fees` have been decommissioned (packages and staging deployment both

@@ -252,8 +252,13 @@ jobs:
           set -euo pipefail
           avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
           before=$(avail /)
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          # Serial rm -rf over these trees cost 3m00s on run 30637991936; they are
+          # independent inode trees, so delete them concurrently and only take the
+          # three that carry real weight.
+          for d in /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL; do
+            sudo rm -rf "$d" 2>/dev/null &
+          done
+          wait
           after=$(avail /)
           echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
           # A build that starts under this has historically killed the runner agent

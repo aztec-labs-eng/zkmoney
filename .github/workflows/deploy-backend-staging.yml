@@ -263,8 +263,13 @@ jobs:
           set -euo pipefail
           avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
           before=$(avail /)
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          # Serial rm -rf over these trees cost 3m00s on run 30637991936; they are
+          # independent inode trees, so delete them concurrently and only take the
+          # three that carry real weight.
+          for d in /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL; do
+            sudo rm -rf "$d" 2>/dev/null &
+          done
+          wait
           after=$(avail /)
           echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
           # A build that starts under this has historically killed the runner agent
@@ -292,9 +297,12 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # ECR rejects buildkit's default cache manifest, hence image-manifest +
-      # oci-mediatypes. One tag per image, so parallel jobs never race on it;
-      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging).
+      # No registry cache. Measured on run 30637991936: `cache-to mode=max` cost
+      # 375s (account-service) / 169s (email-registry) to export, and restored
+      # nothing expensive on the next run — `pnpm install` and the SDK build both
+      # re-ran, because the deps stage keys on the whole build context (the bind
+      # mount in Dockerfile.service's manifest-extraction step), not on the
+      # manifests. Fix that first, then a cache is worth having.
       - name: Build + push
         uses: docker/build-push-action@v6
         with:
@@ -305,8 +313,6 @@ jobs:
             ENTRY=${{ matrix.image.entry }}
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}
           push: true
-          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }}
-          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }},mode=max,image-manifest=true,oci-mediatypes=true
 
       # Absence of this annotation on a failed run means the runner died during
       # the build itself.
