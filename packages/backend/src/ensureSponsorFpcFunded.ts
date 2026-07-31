@@ -3,7 +3,7 @@ import type { Account } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ANVIL_TEST_MNEMONIC, L1_CHAIN_ID } from "@obsidion/core/constants"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
+import { FeeJuiceBridgeHandler } from "./fpc/FeeJuiceBridgeHandler.js"
 
 const SPONSOR_FPC_FEE_JUICE_AMOUNT = process.env.FPC_FEE_JUICE_AMOUNT
   ? BigInt(process.env.FPC_FEE_JUICE_AMOUNT)

@@ -56,9 +56,14 @@ export function OnboardingScreen() {
   // never persisted: it dies with the tab, so the wallet carries no live link to a social account.
   const credentialRef = useRef<XSessionCredential | undefined>(undefined)
 
+  // Lets the user abandon an X sign-in: COOP hides the popup once it navigates to x.com, so an
+  // abandoned consent page is otherwise only caught by the 5-minute timeout.
+  const signInAbort = useRef<AbortController | undefined>(undefined)
+
   const signIn = (chosenHandle: string) =>
     run(async () => {
-      const session = await signInWithX(chosenHandle, config)
+      signInAbort.current = new AbortController()
+      const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
       credentialRef.current = session.credential
       setHandle(session.handle)
       const status = await getClaimStatus(session.handle, config)
@@ -117,6 +122,7 @@ export function OnboardingScreen() {
           busy={busy}
           onSignIn={signIn}
           onEnter={() => navigate("/enter")}
+          onCancel={() => signInAbort.current?.abort()}
         />
       )}
       {step === "passkey" && (

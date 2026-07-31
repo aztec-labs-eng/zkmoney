@@ -170,8 +170,8 @@ export async function findIncomingTransfers(
 
 /**
  * Profiles a TEE AssertedToken transfer without sending it. Reproduces the simulation-shape
- * batch `TokenService.sendToken` builds via `buildTeeOperation` ([reset_randomness_index,
- * transfer_private_to_private] with the seed capsule baked into the call — the exact shape the
+ * batch `TokenService.sendToken` builds via `buildTeeOperation` ([transfer]
+ * with the seed capsule baked into the call — the exact shape the
  * wallet proves) and hands its payload to `wallet.profileTx`. Needed because ServiceBase's
  * `profile: true` branch silently skips `BatchCall` interactions.
  */
@@ -195,7 +195,7 @@ export async function profileTeeTransfer(
       // Mirror of TokenService.buildTokenOperationCall's "transfer" case (private there).
       buildOperationCall: (op: any, capsules: any) =>
         tokenContract.methods
-          .transfer_private_to_private!(op.from, op.to, op.amount, 0)
+          .transfer!(op.from, op.to, op.amount, 0)
           .with({ capsules }),
       resolveSpendMetadata: resolveSpendMetadata as any,
       additionalScopes: undefined,

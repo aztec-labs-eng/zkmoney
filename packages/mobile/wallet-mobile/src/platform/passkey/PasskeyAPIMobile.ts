@@ -59,7 +59,9 @@ export type GetDispatchMode = "combined" | "platform" | "security-key"
 // sheet. Platform PRF is upstream in 3.4.0; the security-key PRF wiring + the
 // `obsidionAuthenticatorClass` report are the patch (packages/mobile/patches/).
 function dispatchCreate(request: PasskeyCreateRequest, type: PasskeyAuthenticatorType) {
-  return type === "security-key" ? Passkey.createSecurityKey(request) : Passkey.createPlatformKey(request)
+  return type === "security-key"
+    ? Passkey.createSecurityKey(request)
+    : Passkey.createPlatformKey(request)
 }
 function dispatchGet(request: PasskeyGetRequest, mode: GetDispatchMode) {
   // "combined" only presents both authenticators on iOS 26.4+; below that it
@@ -296,7 +298,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     try {
       // The wallet learns which authenticator was used by reading the class the
       // delegate matched — NOT the input mode, NOT the client `authenticatorAttachment`.
-      // Fail closed on an absent/unknown class (R8). NOTE: this is STRICT for EVERY
+      // Fail closed on an absent/unknown class. NOTE: this is STRICT for EVERY
       // create (platform included), so it hard-depends on the rebuilt native patch
       // emitting `obsidionAuthenticatorClass`. If the react-native-passkey patch is
       // not re-resolved + rebuilt (the documented `pod install` step after the patch
@@ -309,7 +311,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
 
       // Decide the PRF slot from the DETECTED class, with a fail-closed class/AAGUID
-      // contradiction matrix (R8). A SECURITY KEY's slot is fixed by the TYPE —
+      // contradiction matrix. A SECURITY KEY's slot is fixed by the TYPE —
       // Apple's security-key path contextualizes K internally → "first" — NOT by the
       // AAGUID, which `attestation:"none"` may zero (so a ZERO AAGUID is allowed).
       // The AAGUID, when surfaced, is a device-acceptance gate. A PLATFORM passkey's

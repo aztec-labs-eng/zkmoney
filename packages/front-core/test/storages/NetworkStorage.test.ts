@@ -158,8 +158,51 @@ describe("NetworkStorage — active-network selection", () => {
     expect(configs[Network.TESTNET].nodeUrl).toBe("http://fresh-testnet-node")
     // node URL change clears the cached chain id
     expect(configs[Network.TESTNET].id).toBe("")
-    // the non-active entry is untouched
+    // the non-active entry keeps its own URLs
     expect(configs[Network.SANDBOX].nodeUrl).toBe("http://localhost:8080")
+  })
+
+  it("re-points `current` when a map persisted by another build names a different network", async () => {
+    const adapter = new InMemoryStorage()
+    // What a sandbox run leaves behind on an origin a testnet build later reuses.
+    adapter.seed(
+      NETWORK_STORAGE_KEY,
+      JSON.stringify({
+        [Network.TESTNET]: {
+          name: Network.TESTNET,
+          displayName: Network.TESTNET,
+          description: "Official Aztec Testnet",
+          id: "",
+          type: Network.TESTNET,
+          nodeUrl: "https://testnet-node.test",
+          l1RpcUrl: "https://sepolia.test",
+          current: false,
+        },
+        [Network.SANDBOX]: {
+          name: Network.SANDBOX,
+          displayName: Network.SANDBOX,
+          description: "Localhost Sandbox. PXE is in browser by default.",
+          id: "0x4ed7c70f",
+          type: Network.SANDBOX,
+          nodeUrl: "http://localhost:8080",
+          l1RpcUrl: "http://localhost:8545",
+          current: true,
+        },
+      }),
+    )
+    const storage = NetworkStorage.get(adapter, {
+      activeNetwork: Network.TESTNET,
+      nodeUrl: "https://testnet-node.test",
+    })
+
+    const network = await storage.getNetwork()
+    expect(network.type).toBe(Network.TESTNET)
+    expect(network.nodeUrl).toBe("https://testnet-node.test")
+
+    const configs = await storage.getAllNetworkConfigs()
+    expect(configs[Network.SANDBOX].current).toBe(false)
+    // and the flip is persisted, not just returned
+    expect(JSON.parse(adapter.raw(NETWORK_STORAGE_KEY)!)[Network.SANDBOX].current).toBe(false)
   })
 })
 

@@ -19,10 +19,17 @@ import {
   type SipaK1Point,
 } from "./sipaStealth.js"
 
+/**
+ * The `resweepable` flag ClaimFPC's `broadcast_sipa_with_proof` hardcodes. Part of the SIPA's
+ * CREATE2 commitment, so an address predicted with a different value is not the address the
+ * broadcast publishes.
+ */
+export const SELF_BROADCAST_RESWEEPABLE = true
+
 export interface SipaSelfResolution {
   day: number
   nonce: number
-  /** The ECDH shared secret — the broadcast SIPANote's `message_secret`. */
+  /** The ECDH shared secret — the broadcast SIPANote's `shared_secret_salt`. */
   messageSecret: Fr
   recipientHash: Fr
   recoveryAddress: EthAddress
@@ -60,7 +67,11 @@ export class SipaSelfResolver {
   }
 
   /** Derive the SIPA parameters for `(day, nonce)` with `user` as the L2 recipient. */
-  resolve(user: AztecAddress, day: number, nonce: number = randomSipaNonce()): SipaSelfResolution {
+  async resolve(
+    user: AztecAddress,
+    day: number,
+    nonce: number = randomSipaNonce(),
+  ): Promise<SipaSelfResolution> {
     const messageSecret = deriveSharedSecret(
       this.resolverPublicKey,
       this.userPrivateKey,
@@ -71,7 +82,7 @@ export class SipaSelfResolver {
       day,
       nonce,
       messageSecret,
-      recipientHash: computeStealthRecipientHash(messageSecret, user),
+      recipientHash: await computeStealthRecipientHash(messageSecret, user),
       recoveryAddress: deriveRecoveryAddress(this.userPublicKey, messageSecret),
     }
   }

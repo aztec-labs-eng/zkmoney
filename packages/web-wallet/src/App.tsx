@@ -2,6 +2,8 @@ import { useState } from "react"
 import {
   AccountProvider,
   AssetProvider,
+  ContactStorage,
+  IssuedConnectStorage,
   ObsidionCoreProvider,
   createOxideTeeSignerSource,
   useContractServiceContext,
@@ -18,8 +20,13 @@ import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
+import { ContactsScreen } from "./features/contacts/ContactsScreen"
+import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
+import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
+import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
+import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
 import { AppShell, TabLayout } from "./ui/AppShell"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
@@ -34,9 +41,15 @@ import { HomeScreen } from "./ui/screens/HomeScreen"
  */
 function createAppServices() {
   const config = getConfig()
+  const storageAdapter = new WebStorageAdapter()
+  // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
+  // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
+  ContactStorage.get(storageAdapter, contactsWriteLock)
+  // Per-device ledger of minted handshake codes (my-code); screens reuse via get().
+  IssuedConnectStorage.get(storageAdapter)
   return {
     config,
-    storageAdapter: new WebStorageAdapter(),
+    storageAdapter,
     contractServiceStorage: new BrowserContractServiceStorage(config.network),
     // TEE co-signer for asserted-token operations. Portal comes from the oxide
     // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
@@ -150,6 +163,10 @@ export function App() {
                     </Route>
                     <Route path="links/new" element={<NewLinkScreen />} />
                     <Route path="receive" element={<ReceiveScreen />} />
+                    <Route path="contacts" element={<ContactsScreen />} />
+                    <Route path="contacts/my-code" element={<MyCodeScreen />} />
+                    <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
+                    <Route path="withdraw" element={<WithdrawScreen />} />
                   </Route>
                   {/* Link view is identity-free but needs the asset layer to claim. */}
                   <Route path="link" element={<LinkViewScreen />} />

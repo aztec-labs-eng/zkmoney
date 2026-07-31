@@ -1,5 +1,5 @@
 import { CONTACT_STORAGE_KEY } from "./storage-constants.js"
-import type { IStorageAdapter } from "./adapter.js"
+import type { IStorageAdapter, StorageLock } from "./adapter.js"
 import { logger } from "src/utils/logger"
 
 /**
@@ -324,18 +324,25 @@ export class ContactStorage {
   private storage: IStorageAdapter
   private entries: Contact[] = []
   private loadPromise: Promise<void> | null = null
+  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+  private lock?: StorageLock
 
-  private constructor(storage: IStorageAdapter) {
+  private constructor(storage: IStorageAdapter, lock?: StorageLock) {
     this.storage = storage
+    this.lock = lock
+    // Another context wrote the book — drop the cache so the next read reloads.
+    storage.subscribe?.(CONTACT_STORAGE_KEY, () => {
+      this.loadPromise = null
+    })
   }
 
-  static get(storage?: IStorageAdapter): ContactStorage {
+  static get(storage?: IStorageAdapter, lock?: StorageLock): ContactStorage {
     if (!ContactStorage.instance) {
       if (!storage) {
         throw new Error("First call to getInstance requires parameter")
       }
 
-      ContactStorage.instance = new ContactStorage(storage)
+      ContactStorage.instance = new ContactStorage(storage, lock)
     }
     return ContactStorage.instance
   }
@@ -493,6 +500,25 @@ export class ContactStorage {
     await this.storage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(this.entries))
   }
 
+  /**
+   * Every read-modify-write runs through here. With a lock, the persisted book is re-read inside
+   * the critical section so this write layers on top of any other context's — two tabs' adds can
+   * never clobber each other. Without a lock the write runs directly on the cached book.
+   */
+  private mutate<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this.lock) {
+      return (async () => {
+        await this.ensureLoaded()
+        return fn()
+      })()
+    }
+    return this.lock(async () => {
+      this.loadPromise = null
+      await this.ensureLoaded()
+      return fn()
+    })
+  }
+
   public async getEntries(): Promise<Contact[]> {
     await this.ensureLoaded()
     return this.entries
@@ -504,31 +530,36 @@ export class ContactStorage {
   }
 
   public async addEntry(entry: Contact): Promise<void> {
-    await this.ensureLoaded()
-    this.validateDuplicateEntry(entry)
-    this.entries.push(entry)
-    await this.saveToStorage()
+    await this.mutate(async () => {
+      this.validateDuplicateEntry(entry)
+      this.entries.push(entry)
+      await this.saveToStorage()
+    })
   }
 
   public async addEntries(entries: Contact[]): Promise<void> {
-    await this.ensureLoaded()
-    for (const entry of entries) {
-      this.validateDuplicateEntry(entry)
-    }
-    this.entries.push(...entries)
-    await this.saveToStorage()
+    await this.mutate(async () => {
+      for (const entry of entries) {
+        this.validateDuplicateEntry(entry)
+      }
+      this.entries.push(...entries)
+      await this.saveToStorage()
+    })
   }
 
   /**
    * Auto-attestation upsert. Identity-merges by `(provider, addressLower)`
-   * (`sameL1WalletIdentity`). Per R4a, this path **does not** run cross-kind
+   * (`sameL1WalletIdentity`). This path **does not** run cross-kind
    * name uniqueness — blocking a deposit-attest because the user happens to
    * have an L2 contact with the same name would silently break the
    * deposit→withdraw recall product principle. User-initiated paths
    * (`addEntry`, `modifyEntry`) still validate names.
    */
-  public async upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact> {
-    await this.ensureLoaded()
+  public upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact> {
+    return this.mutate(() => this.doUpsertL1WalletContact(input))
+  }
+
+  private async doUpsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact> {
     const now = Date.now()
     const incomingWallet: ContactL1Wallet = {
       provider: input.provider,
@@ -578,13 +609,15 @@ export class ContactStorage {
    * changed, the prior address is recorded in `replacedAddresses` so
    * deposit-history echoes of it stop surfacing. A row backed only by deposit
    * history (no contact) is created as a fresh `saved-recipient` entry. Like
-   * `upsertL1WalletContact` (R4a), this path skips name uniqueness — L1 rows
+   * `upsertL1WalletContact`, this path skips name uniqueness — L1 rows
    * key on `(provider, address)` only. Throws when the new address collides
    * with a different existing L1 row.
    */
-  public async updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact> {
-    await this.ensureLoaded()
+  public updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact> {
+    return this.mutate(() => this.doUpdateL1WalletContact(input))
+  }
 
+  private async doUpdateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact> {
     const trimmedName = input.name.trim()
     const name = isUserLabel(trimmedName) ? trimmedName : L1_PLACEHOLDER_NAME
     const userLabeled = isUserLabel(trimmedName) ? true : undefined
@@ -686,32 +719,33 @@ export class ContactStorage {
    * gets them back.
    */
   public async deleteL1WalletContact(input: DeleteL1WalletContactInput): Promise<void> {
-    await this.ensureLoaded()
-    const identity: ContactIdentity = {
-      address: input.address,
-      addressKind: "ethereum-l1",
-      provider: input.provider,
-    }
-    const index = this.entries.findIndex((entry) => matchesIdentity(entry, identity))
-    if (index === -1) {
-      this.entries.push({
-        name: L1_PLACEHOLDER_NAME,
+    await this.mutate(async () => {
+      const identity: ContactIdentity = {
         address: input.address,
         addressKind: "ethereum-l1",
-        l1Wallet: {
-          provider: input.provider,
-          provenance: "saved-recipient",
-          deletedAt: Date.now(),
-        },
-      })
-    } else {
-      const entry = this.entries[index]
-      this.entries[index] = {
-        ...entry,
-        l1Wallet: { ...(entry.l1Wallet as ContactL1Wallet), deletedAt: Date.now() },
+        provider: input.provider,
       }
-    }
-    await this.saveToStorage()
+      const index = this.entries.findIndex((entry) => matchesIdentity(entry, identity))
+      if (index === -1) {
+        this.entries.push({
+          name: L1_PLACEHOLDER_NAME,
+          address: input.address,
+          addressKind: "ethereum-l1",
+          l1Wallet: {
+            provider: input.provider,
+            provenance: "saved-recipient",
+            deletedAt: Date.now(),
+          },
+        })
+      } else {
+        const entry = this.entries[index]
+        this.entries[index] = {
+          ...entry,
+          l1Wallet: { ...(entry.l1Wallet as ContactL1Wallet), deletedAt: Date.now() },
+        }
+      }
+      await this.saveToStorage()
+    })
   }
 
   /**
@@ -738,49 +772,57 @@ export class ContactStorage {
    * connect-back brings the missing address. The throwing `addEntry` path is
    * unchanged for its other (user-initiated) callers.
    */
-  public async addOrMergeContact(entry: Contact): Promise<Contact> {
-    await this.ensureLoaded()
-
-    const existingIndex = this.entries.findIndex((e) => collidesIdentity(e, entry))
-    const existing = existingIndex === -1 ? undefined : this.entries[existingIndex]
-    if (existing) {
-      if (addressKindOf(existing) === "pending-handshake" && addressKindOf(entry) === "aztec-l2") {
-        this.entries[existingIndex] = entry
-        await this.saveToStorage()
-        return entry
+  public addOrMergeContact(entry: Contact): Promise<Contact> {
+    return this.mutate(async () => {
+      const existingIndex = this.entries.findIndex((e) => collidesIdentity(e, entry))
+      const existing = existingIndex === -1 ? undefined : this.entries[existingIndex]
+      if (existing) {
+        if (
+          addressKindOf(existing) === "pending-handshake" &&
+          addressKindOf(entry) === "aztec-l2"
+        ) {
+          this.entries[existingIndex] = entry
+          await this.saveToStorage()
+          return entry
+        }
+        return existing
       }
-      return existing
-    }
 
-    this.entries.push(entry)
-    await this.saveToStorage()
-    return entry
+      this.entries.push(entry)
+      await this.saveToStorage()
+      return entry
+    })
   }
 
   public async modifyEntry(entry: Contact, original: ContactIdentity): Promise<void> {
-    await this.ensureLoaded()
+    await this.mutate(async () => {
+      const originalEntry = this.entries.find((e) => matchesIdentity(e, original))
+      if (!originalEntry) {
+        throw new Error("Original entry not found")
+      }
 
-    const originalEntry = this.entries.find((e) => matchesIdentity(e, original))
-    if (!originalEntry) {
-      throw new Error("Original entry not found")
-    }
+      if (!sameAddressIdentity(originalEntry, entry)) {
+        this.validateDuplicateEntryExcluding(entry, originalEntry)
+      } else {
+        this.validateDuplicateNameExcluding(entry.name, originalEntry)
+      }
 
-    if (!sameAddressIdentity(originalEntry, entry)) {
-      this.validateDuplicateEntryExcluding(entry, originalEntry)
-    } else {
-      this.validateDuplicateNameExcluding(entry.name, originalEntry)
-    }
-
-    const index = this.entries.indexOf(originalEntry)
-    if (index !== -1) {
-      this.entries[index] = entry
-      await this.saveToStorage()
-    }
+      const index = this.entries.indexOf(originalEntry)
+      if (index !== -1) {
+        this.entries[index] = entry
+        await this.saveToStorage()
+      }
+    })
   }
 
   public async modifyEntryFromRegistry(entry: Contact, original: ContactIdentity): Promise<void> {
-    await this.ensureLoaded()
+    await this.mutate(() => this.doModifyEntryFromRegistry(entry, original))
+  }
 
+  private async doModifyEntryFromRegistry(
+    entry: Contact,
+    original: ContactIdentity,
+  ): Promise<void> {
     const entryIndex = this.entries.findIndex((e) => matchesIdentity(e, original))
     if (entryIndex === -1) {
       const targetIndex = this.entries.findIndex((e) => sameAddressIdentity(e, entry))
@@ -861,23 +903,26 @@ export class ContactStorage {
   }
 
   public async removeEntry(target: ContactIdentity): Promise<void> {
-    await this.ensureLoaded()
-    this.entries = this.entries.filter((entry) => !matchesIdentity(entry, target))
-    await this.saveToStorage()
+    await this.mutate(async () => {
+      this.entries = this.entries.filter((entry) => !matchesIdentity(entry, target))
+      await this.saveToStorage()
+    })
   }
 
   public async removeAllEntries(): Promise<void> {
-    await this.ensureLoaded()
-    this.entries = []
-    await this.saveToStorage()
+    await this.mutate(async () => {
+      this.entries = []
+      await this.saveToStorage()
+    })
   }
 
   public async clear(): Promise<void> {
-    // Drain any in-flight load before tearing down state, otherwise a pending
+    // mutate drains any in-flight load before tearing down state, otherwise a pending
     // doLoad could resume after the clear and re-persist stale data.
-    await this.ensureLoaded()
-    await this.storage.removeItem(CONTACT_STORAGE_KEY)
-    this.entries = []
-    this.loadPromise = null
+    await this.mutate(async () => {
+      await this.storage.removeItem(CONTACT_STORAGE_KEY)
+      this.entries = []
+      this.loadPromise = null
+    })
   }
 }

@@ -19,9 +19,9 @@ It verifies a recursive UltraHonk proof of an Apple App Attest cert chain bindin
 `tpk_m`, date freshness (anchor-day ±1h), a per-day Schnorr approval (`tx_index <
 MAX_DAILY_TX = 100` — note `docs/fees/fpc.md` says 1000; the code says 100), pushes a replay
 nullifier, then `set_as_fee_payer()` + `end_setup()`. App Attest happens once at device
-enrollment, fully client-side; the `fees` backend only deploys/funds FPCs
-(`packages/backend/fees/src/FPCManager.ts` — it operates a fleet: SponsoredFPC, PasswordFPC,
-ObsidionFPC, ClaimFPC).
+enrollment, fully client-side; FPC deployment/funding is a deploy-script concern
+(`packages/backend/src/fpc/FPCManager.ts`, driven by `pnpm run:deploy` — it operates a fleet:
+SponsoredFPC, PasswordFPC, ObsidionFPC, ClaimFPC).
 
 Why the web wallet can't use it: no App Attest in browsers, and the entrypoint reads
 `get_public_keys(msg_sender())` — it structurally requires the account-as-entrypoint topology.

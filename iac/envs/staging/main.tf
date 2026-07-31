@@ -2,6 +2,35 @@ locals {
   env         = "staging"
   name_prefix = "obsidion-${local.env}"
 
+  # X sign-in (browser onboarding). Everything below derives from the single
+  # `account_service_enabled_services` tfvar so the three coupled settings cannot
+  # drift: config.ts throws when ENABLED_SERVICES "xauth" and
+  # OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS "x-session" disagree, and requireEnv throws
+  # when the OXIDE_ACCOUNT_X_* trio is missing once xauth is on.
+  account_service_sub_services = [for s in split(",", var.account_service_enabled_services) : trimspace(s)]
+  account_service_xauth        = contains(local.account_service_sub_services, "xauth")
+
+  # Browsers cannot do App Attest; x-session is their credential. Paired with
+  # app-attest so iOS keeps working on the same instance.
+  account_service_accepted_credentials = local.account_service_xauth ? "app-attest,x-session" : "app-attest"
+
+  # Declared ONLY while xauth is on. This tier runs the service-secret module in
+  # create_parameters mode, so each declared key becomes a shell holding
+  # "REPLACE" — and validate-staging-secrets.sh is a pre-roll gate in
+  # deploy-backend-staging.yml that fails any deploy still seeing one. Declaring
+  # these before the X app exists would therefore block every staging deploy.
+  # Flip the tfvar and seed both in the same window.
+  #
+  # The redirect URI is NOT here: it is a public value (it rides in the authorize
+  # URL and `GET /xauth/info` serves it unauthenticated), so it lives in the plain
+  # environment below where a review can see it. Holding it as a secret only made
+  # the one setting that must match the X app registration byte-for-byte the one
+  # setting nobody could read.
+  account_service_xauth_secrets = local.account_service_xauth ? {
+    OXIDE_ACCOUNT_X_CLIENT_ID     = "X OAuth 2.0 client id (confidential client)"
+    OXIDE_ACCOUNT_X_CLIENT_SECRET = "X OAuth 2.0 client secret — the PKCE verifier is held server-side, so this never reaches the browser"
+  } : {}
+
   # Naming, per packages/backend/src/secrets/README.md:
   #   /obsidion/<env>/common/<KEY>     (shared across services, write once)
   #   /obsidion/<env>/<service>/<KEY>  (service-specific)
@@ -19,12 +48,13 @@ locals {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
       DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key"
       GOOGLE_CLIENT_ID     = "Google OAuth client ID — wired into the deployed email-registry contract"
+      # ClaimFPC bakes the domain-owner pubkey immutably at deploy time. The live
+      # account-services expose only `domainOwner` (an L1 address) via /domain/info,
+      # so deploy.ts's resolveDomainOwnerPubKey fallback cannot supply it — a deploy
+      # scope including claimFpc fails without this. Uncompressed secp256k1
+      # (0x04 || x || y) for the oxide manifest's own domainOwner.
+      CLAIM_FPC_DOMAIN_OWNER_PUBKEY = "Uncompressed secp256k1 domain-owner pubkey (0x04||x||y) ClaimFPC binds — must match the oxide manifest's domainOwner"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
-    }
-    fees = {
-      # Empty after alpha's FPC refactor (commit 0eb2285e2) consolidated
-      # ObsidionFPC + App Attest into the sponsor-zk on-chain flow.
-      # ADDRESS_REGISTRY_URL is set as a plain task env var, not here.
     }
     email-registry = {
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
@@ -43,7 +73,7 @@ locals {
       MAILGUN_DOMAIN  = "Mailgun sending domain"
       MAILGUN_FROM    = "Mailgun From: header"
     }
-    account-service = {
+    account-service = merge({
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap
       # (not declared here — the task role reads it via the path wildcard).
       #
@@ -61,7 +91,8 @@ locals {
       OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY     = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
       OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = "paymaster signer secp256k1 private key — must equal OxidePaymaster.signer"
       OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY          = "bundler L1 EOA secp256k1 private key — pays handleOps gas; must be allowlisted"
-    }
+    }, local.account_service_xauth_secrets)
+
   }
 }
 
@@ -108,8 +139,8 @@ module "address_registry" {
 }
 
 # ─── Shared ECR repo (one per tier) ──────────────────────────────────────────
-# Per-service tags (`fees-<sha>`, `account-service-<sha>`, …) keep history separate
-# without paying the ceremony of one repo per service.
+# Per-service tags (`email-registry-<sha>`, `account-service-<sha>`, …) keep history
+# separate without paying the ceremony of one repo per service.
 
 module "ecr" {
   source = "../../modules/ecr-repo"
@@ -148,69 +179,6 @@ resource "aws_vpc_security_group_ingress_rule" "rds_ingress_from_bastion" {
 
 # ─── Services ────────────────────────────────────────────────────────────────
 
-module "fees" {
-  source = "../../modules/ecs-service"
-
-  name        = "fees"
-  name_prefix = local.name_prefix
-
-  # SDK-loading service: tsx + @obsidion/sdk + artifacts need ~2GiB at boot;
-  # the 256/512 module defaults OOM-kill esbuild. Don't shrink below 2048.
-  cpu    = 512
-  memory = 2048
-
-  image = "${module.ecr.url}:fees-${var.fees_image_tag}"
-
-  # track_deployed_image: CI roll jobs own the image; *_image_tag vars are
-  # bootstrap-only. Flip false only when recreating the tier from scratch.
-  track_deployed_image = true
-  container_port       = 5040
-
-  env = {
-    NETWORK                 = "testnet"
-    PORT                    = "5040"
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = local.env
-    AWS_REGION              = var.aws_region
-    # Plain env var (not a secret) — fees reads this to look up obsidionFPC
-    # via ContractService.fetchAddressesForRegistry().
-    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-  }
-
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["fees"].arn_pattern, module.secrets["fees"].path_arn]
-
-  listener_rule = {
-    host_headers = ["fees.${var.service_domain_suffix}"]
-    priority     = 100
-  }
-
-  vpc_id                      = module.core.vpc_id
-  subnet_ids                  = module.core.private_subnet_ids
-  ecs_cluster_arn             = module.core.ecs_cluster_arn
-  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
-  alb_https_listener_arn      = module.core.alb_https_listener_arn
-}
-
-module "fees_cloudfront" {
-  source = "../../modules/cloudfront-origin"
-
-  name               = "${local.name_prefix}-fees"
-  comment            = "fees edge (TTL=0, mutating)"
-  origin_domain_name = module.core.alb_dns_name
-
-  aliases             = ["fees.${var.service_domain_suffix}"]
-  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-  web_acl_arn         = module.waf_cloudfront.web_acl_arn
-
-  # Forward Host so the ALB listener rule matches on the public hostname.
-  forward_headers = ["Host", "Authorization", "Origin"]
-
-  cache_ttl       = { min = 0, default = 0, max = 0 }
-  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
-  cached_methods  = ["GET", "HEAD"]
-}
-
 module "email_registry_cloudfront" {
   source = "../../modules/cloudfront-origin"
 
@@ -240,8 +208,10 @@ module "waf_cloudfront" {
     aws = aws.us_east_1
   }
 
-  name        = "${local.name_prefix}-cloudfront"
-  description = "CloudFront WAF - covers every public service (fees, email-registry, paylink, account-service)"
+  name = "${local.name_prefix}-cloudfront"
+  # No parentheses: WAFv2 validates `description` against
+  # ^[\w+=:#@/\-,\.][\w+=:#@/\-,\.\s]+[\w+=:#@/\-,\.]$ on update, which excludes them.
+  description = "CloudFront WAF - covers every public service: email-registry, paylink, account-service"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
@@ -271,7 +241,7 @@ module "email_registry" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
+    ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry"].arn_pattern, module.secrets["email-registry"].path_arn]
@@ -382,6 +352,16 @@ module "account_service" {
     # Which sub-services mount. A phased first deploy can set "domain" to prove
     # App-Attest with zero funds at risk, then flip the tfvar to add paymaster,bundler.
     ENABLED_SERVICES = var.account_service_enabled_services
+    # Derived from ENABLED_SERVICES, never set independently — the two must agree
+    # or config.ts refuses to boot. Adding "xauth" to the tfvar is the only switch.
+    OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = local.account_service_accepted_credentials
+    # Where X returns the user. The service sends its own configured value, so this
+    # single URL decides which origin can complete sign-in — and it must match the X
+    # app registration byte-for-byte or the code exchange is refused. It is the
+    # web wallet's production Vercel alias; pointing it at a preview or at
+    # localhost:5173 for local testing takes the deployed wallet out of service, since
+    # there is only one. `GET /xauth/info` reports whichever origin currently holds it.
+    OXIDE_ACCOUNT_X_REDIRECT_URI = var.account_service_x_redirect_uri
     # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
     OXIDE_ACCOUNT_CHAIN_ID = "11155111"
     # Operator signing keys are supplied as raw secp256k1 private keys via SSM
@@ -413,10 +393,15 @@ module "account_service" {
 }
 
 # account-service edge. ALB SG only accepts CloudFront-origin ingress, so the
-# service needs its own distribution. TTL=0 (mutating). forward_headers MUST
-# include x-app-attest-assertion — the App-Attest gate reads that header and the
-# origin-request policy is a whitelist; omit it and the edge strips it, 401ing
-# every real device request permanently.
+# service needs its own distribution. TTL=0 (mutating). The origin-request policy
+# is a WHITELIST, so every header a credential gate reads MUST be listed in
+# forward_headers: x-app-attest-assertion for devices, the x-obsidion-session
+# trio for browser X-sessions (id, signature and counter are all inputs to the
+# same verification). Omit one and the edge strips it, so the origin sees no
+# credential at all and answers 401 "missing credentials" on every real request,
+# permanently. The open /xauth/* routes carry no credential, so sign-in still
+# succeeds and only the first gated call fails — which is what makes this look
+# like a client bug.
 module "account_service_cloudfront" {
   source = "../../modules/cloudfront-origin"
 
@@ -428,7 +413,15 @@ module "account_service_cloudfront" {
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
-  forward_headers = ["Host", "Authorization", "Origin", "x-app-attest-assertion"]
+  forward_headers = [
+    "Host",
+    "Authorization",
+    "Origin",
+    "x-app-attest-assertion",
+    "x-obsidion-session",
+    "x-obsidion-session-signature",
+    "x-obsidion-session-counter",
+  ]
 
   cache_ttl       = { min = 0, default = 0, max = 0 }
   allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
@@ -638,7 +631,7 @@ module "paylink_cloudfront" {
 # ─── Public DNS records ──────────────────────────────────────────────────────
 # Hosted zone is provisioned out-of-band (NS delegation from the parent
 # account); Terraform discovers its zone ID via data source. One ALIAS per
-# public hostname: CloudFront in front of the ALB for fees/email-registry/
+# public hostname: CloudFront in front of the ALB for email-registry/
 # paylink/account-service, plus the address-registry CloudFront.
 
 data "aws_route53_zone" "service" {
@@ -713,18 +706,6 @@ resource "aws_acm_certificate_validation" "edge" {
   provider                = aws.us_east_1
   certificate_arn         = aws_acm_certificate.edge.arn
   validation_record_fqdns = [for r in aws_route53_record.edge_validation : r.fqdn]
-}
-
-resource "aws_route53_record" "fees" {
-  zone_id = data.aws_route53_zone.service.zone_id
-  name    = "fees.${var.service_domain_suffix}"
-  type    = "A"
-
-  alias {
-    name                   = module.fees_cloudfront.distribution_domain
-    zone_id                = module.fees_cloudfront.hosted_zone_id
-    evaluate_target_health = false
-  }
 }
 
 resource "aws_route53_record" "email_registry" {
@@ -943,13 +924,8 @@ output "email_registry_jwk_cron_log_group" {
 }
 
 output "waf_cloudfront_acl_arn" {
-  description = "Single CloudFront-scoped WAF covers every public service. The regional waf_alb was retired when fees + email-registry moved behind CloudFront."
+  description = "Single CloudFront-scoped WAF covers every public service. The regional waf_alb was retired when the public services moved behind CloudFront."
   value       = module.waf_cloudfront.web_acl_arn
-}
-
-output "fees_cloudfront_domain" {
-  description = "Public CDN domain for fees. The fees.<service_domain_suffix> Route53 ALIAS points here automatically."
-  value       = module.fees_cloudfront.distribution_domain
 }
 
 output "email_registry_cloudfront_domain" {
@@ -960,7 +936,6 @@ output "email_registry_cloudfront_domain" {
 output "service_cloudfront_distribution_ids" {
   description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
   value = {
-    "fees"            = module.fees_cloudfront.distribution_id
     "email-registry"  = module.email_registry_cloudfront.distribution_id
     "paylink"         = module.paylink_cloudfront.distribution_id
     "addresses"       = module.address_registry.distribution_id

@@ -109,13 +109,12 @@ same-sha cut (enforced fatally by the manifest gitSha gate), and decimals are fl
 
 ### 2b. Backend runtime env — set + restart, no rebuild
 
-Per-service templates: `packages/backend/{fees,address-registry,account-service,email-registry}/`
+Per-service templates: `packages/backend/{address-registry,account-service,email-registry}/`
 `.env.mainnet.example`.
 
 - Common: `NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`
 - account-service: `OXIDE_ACCOUNT_{CHAIN_ID,L1_RPC_URL,FACTORY,PAYMASTER,REGISTRY}` + operator-key
   KMS ARNs
-- fees: mainnet FPC addresses/keys + real signer
 - email-registry: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
   localhost
 - **Withdrawal-finalization relayer is oxide-hosted** (not wallet-operated). There is no in-tree
