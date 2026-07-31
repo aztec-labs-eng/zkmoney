@@ -29,13 +29,10 @@ import type {
 export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
 
 /**
- * Fail loud if the bundled production account artifact's class id has drifted
- * from the pinned value. Account addresses are derived from the class id, so a
- * build whose account bytecode differs from the canonical pinned version derives
- * a different address than accounts were created at, silently stranding funds.
- * Only the production `obsidionAccountAlpha` is pinned; the test/simulated
- * variants legitimately have their own class ids and are skipped. The CI drift
- * sentinel enforces this at build time; this is the runtime net.
+ * Runtime net for account class-id drift (the CI sentinel is the build-time gate):
+ * throw AccountArtifactDriftError if the bundled production account artifact's class
+ * id differs from the pin. Only `obsidionAccountAlpha` is pinned — the test/simulated
+ * variants have their own class ids and are skipped.
  */
 export async function assertAccountArtifactPinned(
   artifact: ContractArtifact,

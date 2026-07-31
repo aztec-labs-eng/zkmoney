@@ -1103,9 +1103,8 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     token = prior
   }
 
-  // Compute the account class ID (same preservation rule). Pinning
-  // obsidionAccountAlpha means a bytecode bump that would strand existing
-  // accounts trips the drift sentinel and is caught before ship.
+  // Account class id (same preservation rule): pinning obsidionAccountAlpha makes a
+  // fund-stranding bytecode bump trip the drift sentinel before ship.
   let account: string
   if (existsSync(ACCOUNT_ARTIFACT)) {
     const accountArtifact = loadContractArtifact(JSON.parse(readFs(ACCOUNT_ARTIFACT, "utf-8")))

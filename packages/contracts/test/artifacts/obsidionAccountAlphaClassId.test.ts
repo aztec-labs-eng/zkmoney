@@ -1,19 +1,15 @@
 /**
  * ObsidionAccountAlpha class-id drift sentinel.
  *
- * The wallet derives a user's on-chain account address from the account
- * contract's class id. If a release changes the account bytecode, the class id
- * changes, the derived address moves, and existing users are silently stranded
- * (or, on recovery, a fresh empty address is stored while funds stay trapped at
- * the original). This pins the bundled account artifact's class id so any
- * bytecode bump turns CI red instead of shipping a fund-stranding release.
+ * Account addresses derive from the account contract's class id, so a bytecode
+ * change moves every existing user's derived address and strands their funds.
+ * Pinning the bundled artifact's class id turns any drift CI-red instead of
+ * shipping a fund-stranding release.
  *
- * Re-pin ONLY on a deliberate account-contract change, together with the
- * migration story: bump the account bytecode, run the class-id snapshot
- * refresh (`pnpm tsx packages/backend/scripts/deploy.ts ... --recompilePaylinks`,
- * which now also rewrites EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID), and only
- * then update this pin. A change here with no intended account redeploy means
- * unintended bytecode drift - investigate before advancing the pin.
+ * Re-pin ONLY on a deliberate account-contract change: bump the bytecode, refresh
+ * the snapshot (`pnpm tsx packages/backend/scripts/deploy.ts ... --recompilePaylinks`,
+ * which rewrites EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID), then update the pin. A
+ * change here with no intended redeploy is unintended drift — investigate first.
  */
 
 import { describe, expect, it } from "vitest"

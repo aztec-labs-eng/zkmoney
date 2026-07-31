@@ -1,13 +1,10 @@
 /**
  * Paylink class-id drift sentinel.
  *
- * A paylink escrow's on-chain address is derived from the paylink contract's
- * class id at deploy time. If a release changes paylink bytecode, the class id
- * moves, the receiver/refunder recomputes a different address from the current
- * bundle, and in-flight paylinks become both unclaimable and unrefundable
- * (funds stranded at the original escrow). `EXPECTED_PAYLINK_CLASS_IDS` already
- * pins the values; this test fails CI on any drift so a paylink recompile can't
- * ship without the deliberate re-pin (+ the URL-side originalClassId migration).
+ * A paylink escrow's address derives from the paylink contract's class id, so a
+ * bytecode change makes the receiver/refunder recompute a different address and
+ * leaves in-flight paylinks unclaimable and unrefundable. EXPECTED_PAYLINK_CLASS_IDS
+ * pins the values; this fails CI on any drift.
  *
  * Re-pin ONLY on a deliberate paylink-contract change: recompile, refresh the
  * snapshot (`... deploy.ts ... --recompilePaylinks`, which rewrites

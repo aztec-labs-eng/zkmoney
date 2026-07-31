@@ -41,12 +41,9 @@ let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = n
  * Simplified service for managing contract artifacts and instances
  */
 /**
- * Thrown when the account instance derived for registration doesn't match the
- * account's stored address: the running build's account-contract class id
- * differs from the version the account was created with, so deriving from it
- * targets a different, empty address and strands the user's funds. Typed so the
- * boot path can route to recovery ("install the matching wallet version")
- * instead of silently swallowing it.
+ * The build's account-contract class id differs from the one the account was
+ * created with, so the derived address is a different, empty one — the user's funds
+ * are stranded. Typed so boot can route to recovery instead of swallowing it.
  */
 export class AccountArtifactDriftError extends Error {
   constructor(message: string) {
