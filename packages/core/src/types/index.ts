@@ -435,6 +435,11 @@ export type {
 // Version-agnostic contract each generation's adapter implements.
 export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
 
+// ── Local config ─────────────────────────────────────────────────────
+// Declared next to LOCAL_CONFIG_DEFAULTS in ./constants; re-exported here so
+// the type is reachable from the types subpath.
+export type { LocalConfig } from "../constants/index.js"
+
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
 export type {

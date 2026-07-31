@@ -28,6 +28,20 @@ export class WebStorageAdapter implements IStorageAdapter {
   }
 
   /**
+   * Notify when ANOTHER tab writes a key with this prefix. The browser storage
+   * event only fires in tabs that did not do the write, so there is no echo.
+   * The callback receives the adapter-level key (namespace prefix stripped).
+   */
+  watch(prefix: string, onChange: (key: string) => void): () => void {
+    const listener = (event: StorageEvent) => {
+      if (!event.key?.startsWith(WEB_STORAGE_PREFIX + prefix)) return
+      onChange(event.key.slice(WEB_STORAGE_PREFIX.length))
+    }
+    window.addEventListener("storage", listener)
+    return () => window.removeEventListener("storage", listener)
+  }
+
+  /**
    * Fires `cb` when another tab writes this key (the `storage` event only fires cross-document).
    * A null event key is a full localStorage clear — that touches every key, so notify too.
    */

@@ -193,6 +193,19 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
+// ── Local config ─────────────────────────────────────────────────────
+
+// Declared here (not in ./types) so the defaults object and the shape stay one
+// declaration; ./types re-exports the type, mirroring the Network enum pattern.
+export interface LocalConfig {
+  devMode: boolean
+}
+
+export const LOCAL_CONFIG_DEFAULTS: LocalConfig = { devMode: false }
+
+/** Every setting persists under its own storage key: `obsidion_config:<key>`. */
+export const CONFIG_STORAGE_KEY_PREFIX = "obsidion_config:"
+
 // ── Chain ────────────────────────────────────────────────────────────
 
 export const L1_CHAIN_ID = {

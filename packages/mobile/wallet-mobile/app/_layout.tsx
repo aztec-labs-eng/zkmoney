@@ -9,6 +9,7 @@ import { StatusBar } from "expo-status-bar"
 import { NativeBootLoadingView } from "../modules/native-ui"
 
 import {
+  ConfigProvider,
   ObsidionCoreProvider,
   ObsidionAppProvider,
   useAccountContext,
@@ -61,6 +62,7 @@ import {
   registerPaylinkClaimedNotificationTargets,
   resolveGenerationArtifact,
 } from "../src/platform"
+import { configService } from "../src/platform/config/configService"
 import { TransactionStorage } from "@obsidion/front-core"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
@@ -174,6 +176,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         try {
           logger.log("[_layout.tsx] Initializing PXE...")
           setPxeStage("Initializing wallet…")
+          await configService.init()
           // The canonical generation's {simulator, prover}, not a hardcoded
           // version. Same classes/order as before for v5.
           const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
@@ -839,45 +842,47 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <ObsidionCoreProvider
-        networkConfig={{
-          activeNetwork: NETWORK,
-          nodeUrl: NODE_URL || undefined,
-          l1RpcUrl: L1_RPC_URL || undefined,
-          enableMainnet: ENABLE_MAINNET,
-        }}
-        storageAdapter={asyncStorageAdapter}
-        contractServiceStorage={contractServiceStorage}
-        contractServiceOptions={contractServiceOptions}
-        isTestAccount={IS_TEST_ACCOUNT}
-      >
-        <PXEInitializer>
-          <UserProfileProvider>
-            <BottomSheetProvider>
-              <PaylinkClaimProvider>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="profile" />
-                  <Stack.Screen name="settings" />
-                  <Stack.Screen name="onboarding" />
-                </Stack>
-                {/* Global paylink-claim sheet + deeplink listener. Lives over
+      <ConfigProvider service={configService}>
+        <ObsidionCoreProvider
+          networkConfig={{
+            activeNetwork: NETWORK,
+            nodeUrl: NODE_URL || undefined,
+            l1RpcUrl: L1_RPC_URL || undefined,
+            enableMainnet: ENABLE_MAINNET,
+          }}
+          storageAdapter={asyncStorageAdapter}
+          contractServiceStorage={contractServiceStorage}
+          contractServiceOptions={contractServiceOptions}
+          isTestAccount={IS_TEST_ACCOUNT}
+        >
+          <PXEInitializer>
+            <UserProfileProvider>
+              <BottomSheetProvider>
+                <PaylinkClaimProvider>
+                  <Stack screenOptions={{ headerShown: false }}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen name="profile" />
+                    <Stack.Screen name="settings" />
+                    <Stack.Screen name="onboarding" />
+                  </Stack>
+                  {/* Global paylink-claim sheet + deeplink listener. Lives over
                     every tab (inside BottomSheetProvider for tab-bar hiding and
                     ObsidionAppProvider for the claim hooks) so a deeplinked
                     link surfaces the Accept/Decline sheet over Home, not just
                     inside the Send tab. */}
-                <PaylinkClaimMount />
-                {/* Inbound payment-request deeplinks route to the Send tab's
+                  <PaylinkClaimMount />
+                  {/* Inbound payment-request deeplinks route to the Send tab's
                     fulfill flow (see PaymentRequestClaimMount). */}
-                <PaymentRequestClaimMount />
-                {/* Global error/info modal: see src/errors/errorModal.ts. */}
-                <ErrorModalHost />
-              </PaylinkClaimProvider>
-            </BottomSheetProvider>
-          </UserProfileProvider>
-          <StatusBar style="light" />
-        </PXEInitializer>
-      </ObsidionCoreProvider>
+                  <PaymentRequestClaimMount />
+                  {/* Global error/info modal: see src/errors/errorModal.ts. */}
+                  <ErrorModalHost />
+                </PaylinkClaimProvider>
+              </BottomSheetProvider>
+            </UserProfileProvider>
+            <StatusBar style="light" />
+          </PXEInitializer>
+        </ObsidionCoreProvider>
+      </ConfigProvider>
     </SafeAreaProvider>
   )
 }
