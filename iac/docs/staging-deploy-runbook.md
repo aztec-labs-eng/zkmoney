@@ -284,7 +284,7 @@ done
 for name in OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY \
             OXIDE_ACCOUNT_PIMLICO_API_KEY \
             OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID ; do
-  read -rs -p "$name: " pk; echo
+  printf "%s: " "$name"; read -rs pk; echo  # printf+read -rs: zsh's read has no -p prompt flag
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/$name" --value "$pk"
 done
