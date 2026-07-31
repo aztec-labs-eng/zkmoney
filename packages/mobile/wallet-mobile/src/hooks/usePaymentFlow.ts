@@ -711,558 +711,559 @@ export function usePaymentFlow({
     sendDepsRef.current = { obsidionAccount, tokenService, sendToken }
   })
 
-  const startSend = useCallback(async (gate: Deferred<void>) => {
-    // synchronous double-tap guard. Set BEFORE any state updates or awaits
-    // so a second tap within the same React tick sees `true` and bails.
-    //
-    // Also block on `confirmContextRef.current` because the AbortError
-    // catch (below) clears `confirmInFlightRef`
-    // synchronously to free the next-attempt slot, but `confirmContextRef`
-    // is held until `onAbortDrained` fires (~BB drain completes). Between
-    // those two clears, the visible UI is back on "amount" but the wallet's
-    // `withProvingScope` is still single-flighted on the old prove. Letting
-    // a re-tap through here mints a second queueId + synth row that hits
-    // `LocalProvingInFlight` inside `sendToken`, leaving the new row
-    // orphaned in PROVING.
-    if (confirmInFlightRef.current || confirmContextRef.current !== null) return
-    confirmInFlightRef.current = true
-    // Fresh attempt — clear the hand-off marker so the catch can tell a
-    // pre-signature failure from a post-hand-off background failure.
-    signedHandoffRef.current = false
+  const startSend = useCallback(
+    async (gate: Deferred<void>) => {
+      // synchronous double-tap guard. Set BEFORE any state updates or awaits
+      // so a second tap within the same React tick sees `true` and bails.
+      //
+      // Also block on `confirmContextRef.current` because the AbortError
+      // catch (below) clears `confirmInFlightRef`
+      // synchronously to free the next-attempt slot, but `confirmContextRef`
+      // is held until `onAbortDrained` fires (~BB drain completes). Between
+      // those two clears, the visible UI is back on "amount" but the wallet's
+      // `withProvingScope` is still single-flighted on the old prove. Letting
+      // a re-tap through here mints a second queueId + synth row that hits
+      // `LocalProvingInFlight` inside `sendToken`, leaving the new row
+      // orphaned in PROVING.
+      if (confirmInFlightRef.current || confirmContextRef.current !== null) return
+      confirmInFlightRef.current = true
+      // Fresh attempt — clear the hand-off marker so the catch can tell a
+      // pre-signature failure from a post-hand-off background failure.
+      signedHandoffRef.current = false
 
-    // Per-attempt Symbol token for the pre-context window. Set BEFORE the
-    // readiness wait and the `startTrackingTx` resume so a Cancel tap
-    // arriving during either can invalidate this attempt. The wrapper
-    // `cancel` (below) nulls this ref; the resume check after
-    // `startTrackingTx` then tears down the just-minted synth row.
-    const attemptId = Symbol("send-confirm")
-    confirmInFlightAttemptRef.current = attemptId
+      // Per-attempt Symbol token for the pre-context window. Set BEFORE the
+      // readiness wait and the `startTrackingTx` resume so a Cancel tap
+      // arriving during either can invalidate this attempt. The wrapper
+      // `cancel` (below) nulls this ref; the resume check after
+      // `startTrackingTx` then tears down the just-minted synth row.
+      const attemptId = Symbol("send-confirm")
+      confirmInFlightAttemptRef.current = attemptId
 
-    if (!flowContact) {
-      confirmInFlightRef.current = false
-      confirmInFlightAttemptRef.current = null
-      setFlowStep("amount")
-      return
-    }
-
-    // Wallet services can still be initializing when the user reaches
-    // Confirm (the payments tab has no readiness gate). Wait on the
-    // latest-value ref instead of failing. A Cancel tap during the wait
-    // invalidates the attempt token — the wrapper cancel already returned
-    // the UI to "amount", so bail silently.
-    const waitDeadline = Date.now() + 15_000
-    while (!sendDepsRef.current.obsidionAccount || !sendDepsRef.current.tokenService) {
-      if (confirmInFlightAttemptRef.current !== attemptId) return
-      if (Date.now() >= waitDeadline) {
-        setFlowError("Your wallet is still getting ready. Please try again in a moment.")
-        setFlowStep("failed")
+      if (!flowContact) {
         confirmInFlightRef.current = false
         confirmInFlightAttemptRef.current = null
+        setFlowStep("amount")
         return
       }
-      await new Promise((resolve) => setTimeout(resolve, 250))
-    }
-    // One consistent post-wait snapshot for the whole pipeline — the
-    // closure's captured props can be stale nulls (see sendDepsRef).
-    const {
-      obsidionAccount: liveAccount,
-      tokenService: liveTokenService,
-      sendToken: liveSendToken,
-    } = sendDepsRef.current
 
-    // Lazy-start: the UI flips to "sending" on Confirm (handleConfirmSend), not
-    // here — startSend begins speculatively at confirm-modal mount.
-    setFlowError("")
-
-    // Mint op id BEFORE startTrackingTx + tag resolution so a double-tap path
-    // can reason about identity by op id alone.
-    const operationId = nextOperationId("send")
-    const txLifecycleService = TxLifecycleService.getInstance()
-    let queueId: string | undefined
-
-    // Pre-signature bail. A failure before the signature completes — almost
-    // always a declined Face ID (the passkey assertion rejects inside
-    // `buildSendRequest`, before any proving stage) — keeps the user in the
-    // flow per product: return to the confirm recap with inputs preserved and
-    // mark the synth row CANCELLED (the tx never reached the prover). Shared by
-    // the AbortError and generic catch branches below.
-    const bailToConfirmAsDeclined = () => {
-      if (queueId) {
-        txLifecycleService.completeTransaction(
-          queueId,
-          QueueStatus.CANCELLED,
-          undefined,
-          "Cancelled — signature not completed",
-        )
+      // Wallet services can still be initializing when the user reaches
+      // Confirm (the payments tab has no readiness gate). Wait on the
+      // latest-value ref instead of failing. A Cancel tap during the wait
+      // invalidates the attempt token — the wrapper cancel already returned
+      // the UI to "amount", so bail silently.
+      const waitDeadline = Date.now() + 15_000
+      while (!sendDepsRef.current.obsidionAccount || !sendDepsRef.current.tokenService) {
+        if (confirmInFlightAttemptRef.current !== attemptId) return
+        if (Date.now() >= waitDeadline) {
+          setFlowError("Your wallet is still getting ready. Please try again in a moment.")
+          setFlowStep("failed")
+          confirmInFlightRef.current = false
+          confirmInFlightAttemptRef.current = null
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
       }
-      provingProgress.emitReset()
-      confirmContextRef.current = null
-      confirmInFlightRef.current = false
-      confirmInFlightAttemptRef.current = null
+      // One consistent post-wait snapshot for the whole pipeline — the
+      // closure's captured props can be stale nulls (see sendDepsRef).
+      const {
+        obsidionAccount: liveAccount,
+        tokenService: liveTokenService,
+        sendToken: liveSendToken,
+      } = sendDepsRef.current
+
+      // Lazy-start: the UI flips to "sending" on Confirm (handleConfirmSend), not
+      // here — startSend begins speculatively at confirm-modal mount.
       setFlowError("")
-      setFlowStep("confirm")
-    }
 
-    try {
-      queueId = await txLifecycleService.startTrackingTx(
-        "send",
-        await getEstTime(240000),
-        liveTokenService,
-      )
+      // Mint op id BEFORE startTrackingTx + tag resolution so a double-tap path
+      // can reason about identity by op id alone.
+      const operationId = nextOperationId("send")
+      const txLifecycleService = TxLifecycleService.getInstance()
+      let queueId: string | undefined
 
-      // If Cancel was tapped during the `startTrackingTx` await, the
-      // wrapper `cancel` invalidated
-      // `confirmInFlightAttemptRef`. Tear down the just-minted synth row
-      // and bail before storing context / dispatching the wallet — closes
-      // the pre-context-window silent-drop class (mirrors
-      // `SendFundsLinkNative.handleSendTap`'s post-mint Symbol gate).
-      if (confirmInFlightAttemptRef.current !== attemptId) {
-        txLifecycleService.completeTransaction(
-          queueId,
-          QueueStatus.CANCELLED,
-          undefined,
-          "Cancelled by user before submit",
-        )
-        // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
-        return
-      }
-
-      // capture {queueId, operationId} into ref so `cancel()` can read
-      // them.
-      confirmContextRef.current = { queueId, operationId }
-
-      const resolveResult = await resolveTagViaRegistry(flowContact.tag)
-
-      // Second resume gate. The Registry resolve is also a
-      // pre-wallet-context await — the wallet's `withProvingScope`
-      // registers the operation context inside `sendToken` (line ~620),
-      // not before. A Cancel tap during this resolve would route through
-      // the wrapper `cancel`'s post-context branch (confirmContextRef is
-      // now set), delegate to the hook → `requestLocalCancel` returns
-      // `'no-active-prove'` → silent no-op. Bail here on attempt mismatch.
-      if (confirmInFlightAttemptRef.current !== attemptId) {
-        txLifecycleService.completeTransaction(
-          queueId,
-          QueueStatus.CANCELLED,
-          undefined,
-          "Cancelled by user before submit",
-        )
-        confirmContextRef.current = null
-        // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
-        return
-      }
-
-      if (resolveResult.status !== "resolved") {
-        // The Registry has no successor pointer for a freed/renamed name, so a
-        // non-resolve is either a `notFound` (unregistered) or a `staleRollup`
-        // (record on an old rollup) — distinct copy for each, no redirect.
-        const isStale = resolveResult.status === "staleRollup"
-        Alert.alert(
-          isStale ? "Recipient not upgraded" : "Tag not found",
-          isStale
-            ? `@${flowContact.tag}.zk.money hasn't upgraded to the current network yet. Ask them to update, then try again.`
-            : `@${flowContact.tag}.zk.money is no longer registered.`,
-        )
-        const failMsg = isStale ? "Recipient hasn't upgraded yet" : "Recipient tag not found"
-        setFlowStep("failed")
-        setFlowError(failMsg)
+      // Pre-signature bail. A failure before the signature completes — almost
+      // always a declined Face ID (the passkey assertion rejects inside
+      // `buildSendRequest`, before any proving stage) — keeps the user in the
+      // flow per product: return to the confirm recap with inputs preserved and
+      // mark the synth row CANCELLED (the tx never reached the prover). Shared by
+      // the AbortError and generic catch branches below.
+      const bailToConfirmAsDeclined = () => {
         if (queueId) {
-          txLifecycleService.completeTransaction(queueId, QueueStatus.FAILED, failMsg)
+          txLifecycleService.completeTransaction(
+            queueId,
+            QueueStatus.CANCELLED,
+            undefined,
+            "Cancelled — signature not completed",
+          )
         }
+        provingProgress.emitReset()
+        confirmContextRef.current = null
         confirmInFlightRef.current = false
-        confirmContextRef.current = null
-        return
+        confirmInFlightAttemptRef.current = null
+        setFlowError("")
+        setFlowStep("confirm")
       }
-      const recipientAddress = resolveResult.l2Address
 
-      logger.log("[Send] tag resolved", {
-        recipientL2Address: recipientAddress,
-        hasSipaStealthKey: Boolean(resolveResult.sipaStealthPublicKey),
-      })
-
-      // BOLD identity from constants + the token service's address — the
-      // loaded `boldAsset` is null for zero-balance accounts and until the
-      // first balance fetch lands, and the send must not depend on it.
-      const bold = resolveAssetConstants(NETWORK as Network).BOLD
-      // `tokenAddress` is a throwing getter while the address is unset (a
-      // state TokenService.create tolerates) — probe it so the registry
-      // fallback still runs.
-      let serviceTokenAddress: string | undefined
       try {
-        serviceTokenAddress = liveTokenService.tokenAddress?.toString()
-      } catch {
-        serviceTokenAddress = undefined
-      }
-      const tokenAddress =
-        serviceTokenAddress ??
-        (await ContractService.getInstance().getContractAddress("assertedToken"))?.toString()
-      if (!tokenAddress) throw new Error("Token address unavailable")
-
-      const tokenInTx = {
-        address: tokenAddress,
-        name: bold.name,
-        symbol: bold.symbol,
-        decimals: bold.decimals,
-        logo: bold.logo,
-        amount: parseFloat(enteredAmount),
-        price: bold.price,
-      }
-
-      // Synth row MUST exist before sendToken dispatches so the bridge in
-      // TxLifecycleService can route the wallet's synchronous stage events
-      // (Simulating → … → Mining) back to this queueId. The bridge silently
-      // drops events for unknown op ids, so a wrong order = lost stage feed.
-      await txLifecycleService.recordPreSubmitSendRow(queueId, operationId, {
-        token: tokenInTx,
-        recipient: recipientAddress,
-      })
-
-      // Third resume gate. `recordPreSubmitSendRow` is the last awaited
-      // pre-wallet-dispatch step before `sendToken`. A
-      // Cancel during this await would land us back here with the wrapper
-      // having already nulled `confirmInFlightAttemptRef` and transitioned
-      // the UI to `"amount"` — without this check, the handler would
-      // proceed directly into `sendToken(...)`, dispatching a visibly-
-      // cancelled send. (`requestLocalCancel` returns `'no-active-prove'`
-      // in this window because `withProvingScope` only registers the
-      // operation context inside `sendToken`.)
-      if (confirmInFlightAttemptRef.current !== attemptId) {
-        txLifecycleService.completeTransaction(
-          queueId,
-          QueueStatus.CANCELLED,
-          undefined,
-          "Cancelled by user before submit",
+        queueId = await txLifecycleService.startTrackingTx(
+          "send",
+          await getEstTime(240000),
+          liveTokenService,
         )
-        confirmContextRef.current = null
-        // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
-        return
-      }
 
-      const tokenSDK: TokenSDK = {
-        address: tokenAddress,
-        name: bold.name,
-        symbol: bold.symbol,
-        decimals: bold.decimals,
-      }
-
-      // AWAIT sendToken so the modal stays mounted through prove + submit
-      // + persist. `result.txHash` resolves AFTER `aztecNode.sendTx` AND
-      // `persistPendingRecord` per the wallet's refactor. AbortError /
-      // SubmittedPendingRecordPersistError / generic errors all reach our
-      // catch via `useTokenAction.sendToken`'s rethrow contract.
-      //
-      // Immediate-cancel-dismiss: forward `isCancelled` so the SDK's
-      // pre-dispatch gate inside `TokenService.sendToken` (after its
-      // own prep awaits, before `wallet.sendTx` opens `withProvingScope`)
-      // can throw the MARKED AbortError on a fresh Cancel tap. The catch
-      // below discriminates via `isPaylinkPreDispatchAbortError` and owns
-      // the synth-row terminalize.
-      const result = await liveSendToken(tokenSDK, recipientAddress, enteredAmount, {
-        operationId,
-        isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
-        // Lazy-start: run the speculative leg behind the confirm gate and keep
-        // it status-silent until the user confirms (R9).
-        confirmGate: gate.promise,
-        silent: true,
-      })
-
-      if (!result) {
-        // useTokenAction now throws on failure rather than returning undefined,
-        // so this branch is defensive only. Treat as a generic FAILED.
-        throw new Error("Send returned no result")
-      }
-
-      // Lazy-start: a pre-confirm sim/finalize failure rejects the handle's
-      // promises now; pre-handle the long-lived `txPromise` so it does not
-      // surface as an unhandled rejection while we wait for the user to confirm.
-      // (`txHash` / `sentTx` are already pre-handled by `createAsyncTransaction`.)
-      result.txPromise.catch(() => {})
-      // Block until the user confirms (handleConfirmSend resolves the gate) —
-      // R8: don't surface any sim/prove outcome before Confirm. On dismiss/TTL
-      // the gate rejects (AbortError) → the outer catch's AbortError branch
-      // cleans up. For an eager (non-speculative) send the gate is pre-resolved.
-      prepareAwaitingGateRef.current = true
-      try {
-        await gate.promise
-      } finally {
-        prepareAwaitingGateRef.current = false
-      }
-
-      const txHash = await result.txHash
-
-      if (txHash && queueId) {
-        await txLifecycleService.patchTxHashForQueue(queueId, txHash)
-      }
-
-      // Payment-request fulfillment. Independent of the offchain-message
-      // transfer broadcast below: if this send fulfills a request, signal the
-      // requester over XMTP (so their outgoing row flips) and optimistically
-      // flip the local row. Fire-and-forget — the signal never throws, and the
-      // on-chain transfer is the fallback source of truth.
-      const fulfillsRequestId = flowRequestIdRef.current
-      if (fulfillsRequestId && txHash) {
-        flowRequestIdRef.current = null
-        onRequestFulfilledLocalRef.current?.(fulfillsRequestId, txHash)
-        void requestBroadcaster
-          .signalFulfilled({
-            recipientXmtpAddress: resolveResult.xmtpAddress,
-            requestId: fulfillsRequestId,
-            fulfillmentTxHash: txHash,
-            networkId: rollupAddress ?? "",
-          })
-          .catch((err) =>
-            logger.warn("[usePaymentFlow] request-fulfilled signal threw:", err),
-          )
-      }
-
-      // Fire the XMTP broadcast immediately after `result.txHash` resolves
-      // (post-`sendTx`, pre-receipt). The 2.0 codec carries `txHash` as a
-      // top-level field; the recipient looks up the receipt and runs
-      // `TokenService.verifyTransferClaims` once PXE has surfaced the
-      // on-chain `TransferEvent` for the recipient's scope.
-      //
-      // Fire-and-forget on the UI path — `broadcastSendResult` swallows
-      // its own errors. The mined on-chain event remains the receiver's
-      // source of truth if this skips.
-      try {
-        // Reading `amount` off `sentTx` (rather than recomputing from the
-        // user input) keeps the broadcast amount byte-equal to the
-        // on-chain `TransferEvent.amount`. parseFloat * 10**decimals
-        // drifts vs the SDK's `parseAmount`.
-        const sentTx = (await result.sentTx) as { amount?: bigint }
-        const sentAmount = sentTx?.amount
-        if (sentAmount !== undefined) {
-          // Route through the durable queue when available so failed
-          // attempts retry on the next foreground resume. Cold-launch
-          // mount race falls back to the fire-and-forget path.
-          const accountAddress = (
-            liveAccount?.getAddress?.() as { toString?: () => string } | undefined
-          )?.toString?.()
-          const queue = peekBroadcastQueue() ?? undefined
-          broadcastSendResult({
-            broadcaster: transferBroadcaster,
-            senderTag: senderTagRef.current,
-            recipientXmtpAddress: resolveResult.xmtpAddress,
-            sendResolved: {
-              txHash,
-              amount: sentAmount,
-            },
-            token: {
-              address: tokenAddress,
-              symbol: bold.symbol,
-              decimals: bold.decimals,
-            },
-            networkId: rollupAddress ?? "",
-            queue,
-            accountAddress,
-          })
-        } else {
-          logger.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
-            txHash,
-          })
-        }
-      } catch (err) {
-        // Non-fatal — broadcast failures must never block the send UI.
-        logger.warn("[usePaymentFlow] early-broadcast threw:", err)
-      }
-
-      // ─── Hand off — SwiftUI dismisses the confirm sheet ─────────────────
-      // Only drive the UI hand-off if this flow is still on "sending": the
-      // at-signature hand-off in the proving-progress `stage-start` handler
-      // usually fires first (proving stages emit before txHash resolves),
-      // after which the user may have navigated on — firing
-      // onSendComplete()/setFlowStep again here would yank them back to this
-      // chat and clobber a freshly-opened amount/confirm step. The ref clears
-      // below run regardless so the re-entry guards always reset. (Symmetric
-      // with the stage-start side, which guards on flowStepRef === "sending" too.)
-      if (flowStepRef.current === "sending") {
-        // Fallback hand-off: normally the first proving stage already handed
-        // off (at signature); this covers a path where no stage fired before
-        // txHash resolved. Idempotent via the `flowStepRef === "sending"` gate.
-        signedHandoffRef.current = true
-        setFlowStep("handed-off")
-        onSendComplete()
-      }
-      confirmInFlightRef.current = false
-      confirmContextRef.current = null
-      // Lazy-start: clear prepare state on the success terminal so a later
-      // confirm screen doesn't read a stale "confirmed" phase.
-      settleConfirmed()
-
-      // ─── Detached: mining wait + race-aware SUCCESS gate ────────────────
-      //
-      // The modal is dismissed; this continuation runs in the background. A
-      // React unmount does not cancel the wallet's `result.txPromise`.
-      const submittedTxHash = txHash
-      void (async () => {
-        try {
-          await result.txPromise
-
-          // Lazy-start: SEND runs the service leg `silent`, so ServiceBase's
-          // wait-phase Mining-complete emit is suppressed and the wallet
-          // (NO_WAIT) only emitted Mining START. Clear the proving UI's Mining
-          // stage here so the toast doesn't stay stuck on "Mining".
-          provingProgress.emitStageComplete(ProvingStage.Mining, operationId)
-
-          // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
-          // while this send was in flight, skip the eager terminal write
-          // and let TxLifecycleService own the final classification.
-          const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
-          const raceInPrep = submittedTxHash ? safeIsRaceInPrep(submittedTxHash) : false
-          if (raceRecord || raceInPrep) {
-            logger.log(
-              "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
-              { txHash: submittedTxHash, kind: raceRecord?.kind, raceInPrep },
-            )
-            refreshTransactions()
-            return
-          }
-          if (queueId) {
-            txLifecycleService.completeTransaction(queueId, QueueStatus.SUCCESS, submittedTxHash)
-          }
-          refreshTransactions()
-        } catch (error: unknown) {
-          // Lazy-start: `silent` suppresses ServiceBase's failure-path
-          // emitReset; clear the proving UI here (matches the non-silent path)
-          // so a post-confirm mining failure doesn't leave the toast stuck.
-          provingProgress.emitReset()
-          // Race-driven drop: cancel/speedup race won; original tx dropped.
-          // TxLifecycleService owns the terminal write for that race; skip
-          // the FAILED writeback so we don't race the lifecycle terminal.
-          const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
-          if (raceRecord) {
-            logger.log(
-              "[usePaymentFlow] Send pipeline rejected for tx with active race — leaving terminal write to TxLifecycleService",
-              { txHash: submittedTxHash, kind: raceRecord.kind },
-            )
-            return
-          }
-          logger.error(
-            "Detached mining-wait error:",
-            error instanceof Error ? error.message : error,
-          )
-          if (queueId) {
-            txLifecycleService.completeTransaction(
-              queueId,
-              QueueStatus.FAILED,
-              error instanceof Error ? error.message : "Unknown error",
-            )
-          }
-        }
-      })()
-    } catch (error) {
-      // Immediate-cancel-dismiss: MARKED pre-dispatch AbortError. The
-      // SDK gate inside `TokenService.sendToken` fires when our
-      // `isCancelled` predicate returns true — i.e. cancel happened during
-      // SDK prep awaits, BEFORE `withProvingScope` opened. The wallet did
-      // NOT enter the scope, so no `cancelled-local` writeback ran; we own
-      // the synth-row terminalize here. (Discriminated via the
-      // `__paylinkPreDispatch` marker on the Error.)
-      if (isPaylinkPreDispatchAbortError(error)) {
-        if (queueId) {
+        // If Cancel was tapped during the `startTrackingTx` await, the
+        // wrapper `cancel` invalidated
+        // `confirmInFlightAttemptRef`. Tear down the just-minted synth row
+        // and bail before storing context / dispatching the wallet — closes
+        // the pre-context-window silent-drop class (mirrors
+        // `SendFundsLinkNative.handleSendTap`'s post-mint Symbol gate).
+        if (confirmInFlightAttemptRef.current !== attemptId) {
           txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
             "Cancelled by user before submit",
           )
+          // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
+          return
         }
+
+        // capture {queueId, operationId} into ref so `cancel()` can read
+        // them.
+        confirmContextRef.current = { queueId, operationId }
+
+        const resolveResult = await resolveTagViaRegistry(flowContact.tag)
+
+        // Second resume gate. The Registry resolve is also a
+        // pre-wallet-context await — the wallet's `withProvingScope`
+        // registers the operation context inside `sendToken` (line ~620),
+        // not before. A Cancel tap during this resolve would route through
+        // the wrapper `cancel`'s post-context branch (confirmContextRef is
+        // now set), delegate to the hook → `requestLocalCancel` returns
+        // `'no-active-prove'` → silent no-op. Bail here on attempt mismatch.
+        if (confirmInFlightAttemptRef.current !== attemptId) {
+          txLifecycleService.completeTransaction(
+            queueId,
+            QueueStatus.CANCELLED,
+            undefined,
+            "Cancelled by user before submit",
+          )
+          confirmContextRef.current = null
+          // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
+          return
+        }
+
+        if (resolveResult.status !== "resolved") {
+          // The Registry has no successor pointer for a freed/renamed name, so a
+          // non-resolve is either a `notFound` (unregistered) or a `staleRollup`
+          // (record on an old rollup) — distinct copy for each, no redirect.
+          const isStale = resolveResult.status === "staleRollup"
+          Alert.alert(
+            isStale ? "Recipient not upgraded" : "Tag not found",
+            isStale
+              ? `@${flowContact.tag}.zk.money hasn't upgraded to the current network yet. Ask them to update, then try again.`
+              : `@${flowContact.tag}.zk.money is no longer registered.`,
+          )
+          const failMsg = isStale ? "Recipient hasn't upgraded yet" : "Recipient tag not found"
+          setFlowStep("failed")
+          setFlowError(failMsg)
+          if (queueId) {
+            txLifecycleService.completeTransaction(queueId, QueueStatus.FAILED, failMsg)
+          }
+          confirmInFlightRef.current = false
+          confirmContextRef.current = null
+          return
+        }
+        const recipientAddress = resolveResult.l2Address
+
+        logger.log("[Send] tag resolved", {
+          recipientL2Address: recipientAddress,
+          hasSipaStealthKey: Boolean(resolveResult.sipaStealthPublicKey),
+        })
+
+        // BOLD identity from constants + the token service's address — the
+        // loaded `boldAsset` is null for zero-balance accounts and until the
+        // first balance fetch lands, and the send must not depend on it.
+        const bold = resolveAssetConstants(NETWORK as Network).BOLD
+        // `tokenAddress` is a throwing getter while the address is unset (a
+        // state TokenService.create tolerates) — probe it so the registry
+        // fallback still runs.
+        let serviceTokenAddress: string | undefined
+        try {
+          serviceTokenAddress = liveTokenService.tokenAddress?.toString()
+        } catch {
+          serviceTokenAddress = undefined
+        }
+        const tokenAddress =
+          serviceTokenAddress ??
+          (await ContractService.getInstance().getContractAddress("assertedToken"))?.toString()
+        if (!tokenAddress) throw new Error("Token address unavailable")
+
+        const tokenInTx = {
+          address: tokenAddress,
+          name: bold.name,
+          symbol: bold.symbol,
+          decimals: bold.decimals,
+          logo: bold.logo,
+          amount: parseFloat(enteredAmount),
+          price: bold.price,
+        }
+
+        // Synth row MUST exist before sendToken dispatches so the bridge in
+        // TxLifecycleService can route the wallet's synchronous stage events
+        // (Simulating → … → Mining) back to this queueId. The bridge silently
+        // drops events for unknown op ids, so a wrong order = lost stage feed.
+        await txLifecycleService.recordPreSubmitSendRow(queueId, operationId, {
+          token: tokenInTx,
+          recipient: recipientAddress,
+        })
+
+        // Third resume gate. `recordPreSubmitSendRow` is the last awaited
+        // pre-wallet-dispatch step before `sendToken`. A
+        // Cancel during this await would land us back here with the wrapper
+        // having already nulled `confirmInFlightAttemptRef` and transitioned
+        // the UI to `"amount"` — without this check, the handler would
+        // proceed directly into `sendToken(...)`, dispatching a visibly-
+        // cancelled send. (`requestLocalCancel` returns `'no-active-prove'`
+        // in this window because `withProvingScope` only registers the
+        // operation context inside `sendToken`.)
+        if (confirmInFlightAttemptRef.current !== attemptId) {
+          txLifecycleService.completeTransaction(
+            queueId,
+            QueueStatus.CANCELLED,
+            undefined,
+            "Cancelled by user before submit",
+          )
+          confirmContextRef.current = null
+          // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
+          return
+        }
+
+        const tokenSDK: TokenSDK = {
+          address: tokenAddress,
+          name: bold.name,
+          symbol: bold.symbol,
+          decimals: bold.decimals,
+        }
+
+        // AWAIT sendToken so the modal stays mounted through prove + submit
+        // + persist. `result.txHash` resolves AFTER `aztecNode.sendTx` AND
+        // `persistPendingRecord` per the wallet's refactor. AbortError /
+        // SubmittedPendingRecordPersistError / generic errors all reach our
+        // catch via `useTokenAction.sendToken`'s rethrow contract.
+        //
+        // Immediate-cancel-dismiss: forward `isCancelled` so the SDK's
+        // pre-dispatch gate inside `TokenService.sendToken` (after its
+        // own prep awaits, before `wallet.sendTx` opens `withProvingScope`)
+        // can throw the MARKED AbortError on a fresh Cancel tap. The catch
+        // below discriminates via `isPaylinkPreDispatchAbortError` and owns
+        // the synth-row terminalize.
+        const result = await liveSendToken(tokenSDK, recipientAddress, enteredAmount, {
+          operationId,
+          isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
+          // Lazy-start: run the speculative leg behind the confirm gate and keep
+          // it status-silent until the user confirms (R9).
+          confirmGate: gate.promise,
+          silent: true,
+        })
+
+        if (!result) {
+          // useTokenAction now throws on failure rather than returning undefined,
+          // so this branch is defensive only. Treat as a generic FAILED.
+          throw new Error("Send returned no result")
+        }
+
+        // Lazy-start: a pre-confirm sim/finalize failure rejects the handle's
+        // promises now; pre-handle the long-lived `txPromise` so it does not
+        // surface as an unhandled rejection while we wait for the user to confirm.
+        // (`txHash` / `sentTx` are already pre-handled by `createAsyncTransaction`.)
+        result.txPromise.catch(() => {})
+        // Block until the user confirms (handleConfirmSend resolves the gate) —
+        // don't surface any sim/prove outcome before Confirm. On dismiss/TTL
+        // the gate rejects (AbortError) → the outer catch's AbortError branch
+        // cleans up. For an eager (non-speculative) send the gate is pre-resolved.
+        prepareAwaitingGateRef.current = true
+        try {
+          await gate.promise
+        } finally {
+          prepareAwaitingGateRef.current = false
+        }
+
+        const txHash = await result.txHash
+
+        if (txHash && queueId) {
+          await txLifecycleService.patchTxHashForQueue(queueId, txHash)
+        }
+
+        // Payment-request fulfillment. Independent of the offchain-message
+        // transfer broadcast below: if this send fulfills a request, signal the
+        // requester over XMTP (so their outgoing row flips) and optimistically
+        // flip the local row. Fire-and-forget — the signal never throws, and the
+        // on-chain transfer is the fallback source of truth.
+        const fulfillsRequestId = flowRequestIdRef.current
+        if (fulfillsRequestId && txHash) {
+          flowRequestIdRef.current = null
+          onRequestFulfilledLocalRef.current?.(fulfillsRequestId, txHash)
+          void requestBroadcaster
+            .signalFulfilled({
+              recipientXmtpAddress: resolveResult.xmtpAddress,
+              requestId: fulfillsRequestId,
+              fulfillmentTxHash: txHash,
+              networkId: rollupAddress ?? "",
+            })
+            .catch((err) => logger.warn("[usePaymentFlow] request-fulfilled signal threw:", err))
+        }
+
+        // Fire the XMTP broadcast immediately after `result.txHash` resolves
+        // (post-`sendTx`, pre-receipt). The 2.0 codec carries `txHash` as a
+        // top-level field; the recipient looks up the receipt and runs
+        // `TokenService.verifyTransferClaims` once PXE has surfaced the
+        // on-chain `TransferEvent` for the recipient's scope.
+        //
+        // Fire-and-forget on the UI path — `broadcastSendResult` swallows
+        // its own errors. The mined on-chain event remains the receiver's
+        // source of truth if this skips.
+        try {
+          // Reading `amount` off `sentTx` (rather than recomputing from the
+          // user input) keeps the broadcast amount byte-equal to the
+          // on-chain `TransferEvent.amount`. parseFloat * 10**decimals
+          // drifts vs the SDK's `parseAmount`.
+          const sentTx = (await result.sentTx) as { amount?: bigint }
+          const sentAmount = sentTx?.amount
+          if (sentAmount !== undefined) {
+            // Route through the durable queue when available so failed
+            // attempts retry on the next foreground resume. Cold-launch
+            // mount race falls back to the fire-and-forget path.
+            const accountAddress = (
+              liveAccount?.getAddress?.() as { toString?: () => string } | undefined
+            )?.toString?.()
+            const queue = peekBroadcastQueue() ?? undefined
+            broadcastSendResult({
+              broadcaster: transferBroadcaster,
+              senderTag: senderTagRef.current,
+              recipientXmtpAddress: resolveResult.xmtpAddress,
+              sendResolved: {
+                txHash,
+                amount: sentAmount,
+              },
+              token: {
+                address: tokenAddress,
+                symbol: bold.symbol,
+                decimals: bold.decimals,
+              },
+              networkId: rollupAddress ?? "",
+              queue,
+              accountAddress,
+            })
+          } else {
+            logger.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
+              txHash,
+            })
+          }
+        } catch (err) {
+          // Non-fatal — broadcast failures must never block the send UI.
+          logger.warn("[usePaymentFlow] early-broadcast threw:", err)
+        }
+
+        // ─── Hand off — SwiftUI dismisses the confirm sheet ─────────────────
+        // Only drive the UI hand-off if this flow is still on "sending": the
+        // at-signature hand-off in the proving-progress `stage-start` handler
+        // usually fires first (proving stages emit before txHash resolves),
+        // after which the user may have navigated on — firing
+        // onSendComplete()/setFlowStep again here would yank them back to this
+        // chat and clobber a freshly-opened amount/confirm step. The ref clears
+        // below run regardless so the re-entry guards always reset. (Symmetric
+        // with the stage-start side, which guards on flowStepRef === "sending" too.)
+        if (flowStepRef.current === "sending") {
+          // Fallback hand-off: normally the first proving stage already handed
+          // off (at signature); this covers a path where no stage fired before
+          // txHash resolved. Idempotent via the `flowStepRef === "sending"` gate.
+          signedHandoffRef.current = true
+          setFlowStep("handed-off")
+          onSendComplete()
+        }
+        confirmInFlightRef.current = false
         confirmContextRef.current = null
-        confirmInFlightRef.current = false
-        return
-      }
-      // AbortError early-return BEFORE the generic-failure path. The
-      // cancel callback already moved the UI to "amount" synchronously
-      // (via onCleaningUp); setting `flowStep = "failed"` here would clobber
-      // the immediate-dismiss return-to-amount transition.
-      const isAbort =
-        error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
-      if (isAbort) {
-        // Reset reentrance guard immediately for idempotency with
-        // onAbortDrained (which also clears it once BB drains).
-        confirmInFlightRef.current = false
-        // Distinguish a *declined passkey* (surfaces as AbortError but did NOT
-        // run our wrapper `cancel()`) from our Cancel-button path (which did).
-        // Gate on `confirmInFlightAttemptRef`, NOT `flowStepRef`: `cancel()`
-        // synchronously nulls the attempt token *before* triggering the abort,
-        // whereas `flowStepRef` is a passive-`useEffect` mirror whose sync to
-        // "amount" can lose the race to the abort's rejection microtask — which
-        // would misclassify our-cancel as a decline (double CANCELLED write +
-        // premature confirmContextRef clear, re-opening the LocalProvingInFlight
-        // orphan-row window). If the token still matches this attempt, no
-        // cancel ran ⇒ it's a decline ⇒ stay in flow.
-        if (!signedHandoffRef.current && confirmInFlightAttemptRef.current === attemptId) {
+        // Lazy-start: clear prepare state on the success terminal so a later
+        // confirm screen doesn't read a stale "confirmed" phase.
+        settleConfirmed()
+
+        // ─── Detached: mining wait + race-aware SUCCESS gate ────────────────
+        //
+        // The modal is dismissed; this continuation runs in the background. A
+        // React unmount does not cancel the wallet's `result.txPromise`.
+        const submittedTxHash = txHash
+        void (async () => {
+          try {
+            await result.txPromise
+
+            // Lazy-start: SEND runs the service leg `silent`, so ServiceBase's
+            // wait-phase Mining-complete emit is suppressed and the wallet
+            // (NO_WAIT) only emitted Mining START. Clear the proving UI's Mining
+            // stage here so the toast doesn't stay stuck on "Mining".
+            provingProgress.emitStageComplete(ProvingStage.Mining, operationId)
+
+            // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
+            // while this send was in flight, skip the eager terminal write
+            // and let TxLifecycleService own the final classification.
+            const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
+            const raceInPrep = submittedTxHash ? safeIsRaceInPrep(submittedTxHash) : false
+            if (raceRecord || raceInPrep) {
+              logger.log(
+                "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
+                { txHash: submittedTxHash, kind: raceRecord?.kind, raceInPrep },
+              )
+              refreshTransactions()
+              return
+            }
+            if (queueId) {
+              txLifecycleService.completeTransaction(queueId, QueueStatus.SUCCESS, submittedTxHash)
+            }
+            refreshTransactions()
+          } catch (error: unknown) {
+            // Lazy-start: `silent` suppresses ServiceBase's failure-path
+            // emitReset; clear the proving UI here (matches the non-silent path)
+            // so a post-confirm mining failure doesn't leave the toast stuck.
+            provingProgress.emitReset()
+            // Race-driven drop: cancel/speedup race won; original tx dropped.
+            // TxLifecycleService owns the terminal write for that race; skip
+            // the FAILED writeback so we don't race the lifecycle terminal.
+            const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
+            if (raceRecord) {
+              logger.log(
+                "[usePaymentFlow] Send pipeline rejected for tx with active race — leaving terminal write to TxLifecycleService",
+                { txHash: submittedTxHash, kind: raceRecord.kind },
+              )
+              return
+            }
+            logger.error(
+              "Detached mining-wait error:",
+              error instanceof Error ? error.message : error,
+            )
+            if (queueId) {
+              txLifecycleService.completeTransaction(
+                queueId,
+                QueueStatus.FAILED,
+                error instanceof Error ? error.message : "Unknown error",
+              )
+            }
+          }
+        })()
+      } catch (error) {
+        // Immediate-cancel-dismiss: MARKED pre-dispatch AbortError. The
+        // SDK gate inside `TokenService.sendToken` fires when our
+        // `isCancelled` predicate returns true — i.e. cancel happened during
+        // SDK prep awaits, BEFORE `withProvingScope` opened. The wallet did
+        // NOT enter the scope, so no `cancelled-local` writeback ran; we own
+        // the synth-row terminalize here. (Discriminated via the
+        // `__paylinkPreDispatch` marker on the Error.)
+        if (isPaylinkPreDispatchAbortError(error)) {
+          if (queueId) {
+            txLifecycleService.completeTransaction(
+              queueId,
+              QueueStatus.CANCELLED,
+              undefined,
+              "Cancelled by user before submit",
+            )
+          }
+          confirmContextRef.current = null
+          confirmInFlightRef.current = false
+          return
+        }
+        // AbortError early-return BEFORE the generic-failure path. The
+        // cancel callback already moved the UI to "amount" synchronously
+        // (via onCleaningUp); setting `flowStep = "failed"` here would clobber
+        // the immediate-dismiss return-to-amount transition.
+        const isAbort =
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
+        if (isAbort) {
+          // Reset reentrance guard immediately for idempotency with
+          // onAbortDrained (which also clears it once BB drains).
+          confirmInFlightRef.current = false
+          // Distinguish a *declined passkey* (surfaces as AbortError but did NOT
+          // run our wrapper `cancel()`) from our Cancel-button path (which did).
+          // Gate on `confirmInFlightAttemptRef`, NOT `flowStepRef`: `cancel()`
+          // synchronously nulls the attempt token *before* triggering the abort,
+          // whereas `flowStepRef` is a passive-`useEffect` mirror whose sync to
+          // "amount" can lose the race to the abort's rejection microtask — which
+          // would misclassify our-cancel as a decline (double CANCELLED write +
+          // premature confirmContextRef clear, re-opening the LocalProvingInFlight
+          // orphan-row window). If the token still matches this attempt, no
+          // cancel ran ⇒ it's a decline ⇒ stay in flow.
+          if (!signedHandoffRef.current && confirmInFlightAttemptRef.current === attemptId) {
+            bailToConfirmAsDeclined()
+            return
+          }
+          // Our-cancel path: onCleaningUp already moved the UI to "amount" and
+          // the hook owns the CANCELLED writeback. confirmContextRef stays
+          // non-null until onAbortDrained fires — the entry guard above blocks
+          // re-tap on that ref, so a tap on "amount" between AbortError and
+          // onAbortDrained is silently no-op'd rather than hitting
+          // `LocalProvingInFlight`. It must also stay set so a same-tick
+          // double-cancel still has the ids to write CANCELLED against the right
+          // row.
+          return
+        }
+
+        // discriminate `SubmittedPendingRecordPersistError` from generic
+        // failures. The tx is on-chain even though local tracking didn't land.
+        const isPersistError = error instanceof SubmittedPendingRecordPersistError
+        if (isPersistError) {
+          logger.error("Send: tx submitted but pending-record persist failed:", error.message)
+          // Do NOT write FAILED — the tx is on-chain. The "Submitted; tracking
+          // failed" prefix triggers the `submitted-tracking-failed` failureKind
+          // on the SwiftUI side, surfacing the "View in Activity" CTA.
+          setFlowError(`Submitted; tracking failed: ${error.cause.message}`)
+          setFlowStep("failed")
+          confirmInFlightRef.current = false
+          confirmContextRef.current = null
+          return
+        }
+
+        // Pre-signature failure (no proving stage fired ⇒ signedHandoffRef
+        // false): overwhelmingly a declined Face ID. Stay in the flow — return
+        // to the confirm recap with inputs preserved (see bailToConfirmAsDeclined).
+        if (!signedHandoffRef.current) {
+          logger.warn(
+            "[usePaymentFlow] send aborted before signature (likely declined passkey):",
+            error instanceof Error ? (error.stack ?? error.message) : error,
+          )
           bailToConfirmAsDeclined()
           return
         }
-        // Our-cancel path: onCleaningUp already moved the UI to "amount" and
-        // the hook owns the CANCELLED writeback. confirmContextRef stays
-        // non-null until onAbortDrained fires — the entry guard above blocks
-        // re-tap on that ref, so a tap on "amount" between AbortError and
-        // onAbortDrained is silently no-op'd rather than hitting
-        // `LocalProvingInFlight`. It must also stay set so a same-tick
-        // double-cancel still has the ids to write CANCELLED against the right
-        // row.
-        return
-      }
 
-      // discriminate `SubmittedPendingRecordPersistError` from generic
-      // failures. The tx is on-chain even though local tracking didn't land.
-      const isPersistError = error instanceof SubmittedPendingRecordPersistError
-      if (isPersistError) {
-        logger.error("Send: tx submitted but pending-record persist failed:", error.message)
-        // Do NOT write FAILED — the tx is on-chain. The "Submitted; tracking
-        // failed" prefix triggers the `submitted-tracking-failed` failureKind
-        // on the SwiftUI side, surfacing the "View in Activity" CTA.
-        setFlowError(`Submitted; tracking failed: ${error.cause.message}`)
+        // Post-hand-off background failure — the modal already dismissed to the
+        // chat on signature. Write FAILED so the Activity row reflects it; the
+        // setFlowStep("failed") is benign because the page has hidden the sheet.
+        logger.error(
+          "Send transaction setup/submit error:",
+          error instanceof Error ? error.message : error,
+        )
+        provingProgress.emitReset()
+        if (queueId) {
+          txLifecycleService.completeTransaction(
+            queueId,
+            QueueStatus.FAILED,
+            error instanceof Error ? error.message : "Unknown error",
+          )
+        }
+        setFlowError(error instanceof Error ? error.message : "Unknown error")
         setFlowStep("failed")
         confirmInFlightRef.current = false
         confirmContextRef.current = null
-        return
       }
-
-      // Pre-signature failure (no proving stage fired ⇒ signedHandoffRef
-      // false): overwhelmingly a declined Face ID. Stay in the flow — return
-      // to the confirm recap with inputs preserved (see bailToConfirmAsDeclined).
-      if (!signedHandoffRef.current) {
-        logger.warn(
-          "[usePaymentFlow] send aborted before signature (likely declined passkey):",
-          error instanceof Error ? (error.stack ?? error.message) : error,
-        )
-        bailToConfirmAsDeclined()
-        return
-      }
-
-      // Post-hand-off background failure — the modal already dismissed to the
-      // chat on signature. Write FAILED so the Activity row reflects it; the
-      // setFlowStep("failed") is benign because the page has hidden the sheet.
-      logger.error(
-        "Send transaction setup/submit error:",
-        error instanceof Error ? error.message : error,
-      )
-      provingProgress.emitReset()
-      if (queueId) {
-        txLifecycleService.completeTransaction(
-          queueId,
-          QueueStatus.FAILED,
-          error instanceof Error ? error.message : "Unknown error",
-        )
-      }
-      setFlowError(error instanceof Error ? error.message : "Unknown error")
-      setFlowStep("failed")
-      confirmInFlightRef.current = false
-      confirmContextRef.current = null
-    }
-  }, [
-    flowContact,
-    enteredAmount,
-    rollupAddress,
-    onSendComplete,
-    refreshTransactions,
-    transferBroadcaster,
-    requestBroadcaster,
-    settleConfirmed,
-  ])
+    },
+    [
+      flowContact,
+      enteredAmount,
+      rollupAddress,
+      onSendComplete,
+      refreshTransactions,
+      transferBroadcaster,
+      requestBroadcaster,
+      settleConfirmed,
+    ],
+  )
 
   // Register the speculative runner. `startSend` closes over the hook's returned
   // `prepareAwaitingGateRef` and `settleConfirmed`, so it is defined after

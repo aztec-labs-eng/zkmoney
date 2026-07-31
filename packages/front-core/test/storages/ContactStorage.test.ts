@@ -34,6 +34,65 @@ class InMemoryStorage implements IStorageAdapter {
   }
 }
 
+/** Shared FIFO mutex standing in for the web `contacts-write` navigator.locks lock. */
+const createSharedMutex = () => {
+  let tail: Promise<unknown> = Promise.resolve()
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = tail.then(() => fn())
+    tail = run.catch(() => undefined)
+    return run
+  }
+}
+
+/** Shared adapter whose setItem stays pending until flushed, so two contexts' writes interleave. */
+class DeferredSharedAdapter implements IStorageAdapter {
+  data = new Map<string, string>()
+  private pending: Array<() => void> = []
+
+  async getItem(key: string): Promise<string | null> {
+    return this.data.get(key) ?? null
+  }
+
+  setItem(key: string, value: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.pending.push(() => {
+        this.data.set(key, value)
+        resolve()
+      })
+    })
+  }
+
+  async removeItem(key: string): Promise<void> {
+    this.data.delete(key)
+  }
+
+  async clear(): Promise<void> {
+    this.data.clear()
+  }
+
+  flushAllPending(): void {
+    const batch = this.pending
+    this.pending = []
+    for (const flush of batch) flush()
+  }
+}
+
+/** In-memory adapter with the optional `subscribe` seam; `notify` simulates another tab's storage event. */
+class SubscribableAdapter extends InMemoryStorage {
+  private subs = new Map<string, Set<() => void>>()
+
+  subscribe(key: string, cb: () => void): () => void {
+    const set = this.subs.get(key) ?? new Set()
+    set.add(cb)
+    this.subs.set(key, set)
+    return () => set.delete(cb)
+  }
+
+  notify(key: string): void {
+    for (const cb of this.subs.get(key) ?? []) cb()
+  }
+}
+
 const ADDR_A = "0x" + "a".repeat(64)
 const ADDR_B = "0x" + "b".repeat(64)
 const ADDR_C = "0x" + "c".repeat(64)
@@ -804,7 +863,7 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(entries[0]?.l1Wallet?.lastUsedAt).toBe(5_000)
     })
 
-    it("upsertL1WalletContact does NOT run cross-kind name validation (R4a)", async () => {
+    it("upsertL1WalletContact does NOT run cross-kind name validation", async () => {
       const { contactStorage } = setup()
       await contactStorage.addEntry({ name: "Rainbow", address: ADDR_A })
       // L2 contact named "Rainbow" exists. upsert with same auto-derived name must succeed —
@@ -820,7 +879,7 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(await contactStorage.getEntries()).toHaveLength(2)
     })
 
-    it("addEntry DOES run cross-kind name validation (R4a)", async () => {
+    it("addEntry DOES run cross-kind name validation", async () => {
       const { contactStorage } = setup()
       await contactStorage.addEntry({ name: "Rainbow", address: ADDR_A })
       await expect(
@@ -1345,5 +1404,89 @@ describe("ContactStorage (flat single-network shape)", () => {
       await expect(contactStorage.initialize()).resolves.toBeUndefined()
       expect(getItemCalls).toBe(2)
     })
+  })
+})
+
+describe("multi-context write safety (web lock + subscribe seam)", () => {
+  beforeEach(() => {
+    resetSingletons()
+  })
+
+  const twoContexts = (
+    adapter: IStorageAdapter,
+    lock?: <T>(fn: () => Promise<T>) => Promise<T>,
+  ) => {
+    resetSingletons()
+    const a = ContactStorage.get(adapter, lock)
+    resetSingletons()
+    const b = ContactStorage.get(adapter, lock)
+    return { a, b }
+  }
+
+  it("overlapping adds from two contexts both survive under the injected lock", async () => {
+    const adapter = new DeferredSharedAdapter()
+    const mutex = createSharedMutex()
+    const { a, b } = twoContexts(adapter, mutex)
+
+    // Both adds in flight at once; each context read an empty book before either write landed.
+    const pA = a.addEntry({ name: "Alice", address: ADDR_A, tag: "alice" })
+    const pB = b.addEntry({ name: "Bob", address: ADDR_B, tag: "bob" })
+
+    let settled = false
+    void Promise.all([pA, pB]).then(() => {
+      settled = true
+    })
+    for (let i = 0; i < 50 && !settled; i++) {
+      adapter.flushAllPending()
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    expect(settled).toBe(true)
+
+    const persisted = JSON.parse(adapter.data.get(CONTACT_STORAGE_KEY)!) as Contact[]
+    expect(persisted.map((e) => e.name).sort()).toEqual(["Alice", "Bob"])
+  })
+
+  it("sequential adds from two stale contexts both survive under the injected lock", async () => {
+    const adapter = new SubscribableAdapter()
+    const mutex = createSharedMutex()
+    const { a, b } = twoContexts(adapter, mutex)
+    // Both contexts load the empty book first.
+    await a.initialize()
+    await b.initialize()
+
+    await a.addEntry({ name: "Alice", address: ADDR_A, tag: "alice" })
+    // B's cached view predates A's write; the locked re-read must pick it up.
+    await b.addEntry({ name: "Bob", address: ADDR_B, tag: "bob" })
+
+    const entries = await b.getEntries()
+    expect(entries.map((e) => e.name).sort()).toEqual(["Alice", "Bob"])
+  })
+
+  it("subscribe-driven invalidation reflects another context's write", async () => {
+    const adapter = new SubscribableAdapter()
+    resetSingletons()
+    const storage = ContactStorage.get(adapter)
+    expect(await storage.getEntries()).toEqual([])
+
+    // Another context persists a contact, then the storage event fires.
+    await adapter.setItem(CONTACT_STORAGE_KEY, JSON.stringify([{ name: "Bob", address: ADDR_B }]))
+    adapter.notify(CONTACT_STORAGE_KEY)
+
+    expect((await storage.getEntries()).map((e) => e.name)).toEqual(["Bob"])
+  })
+
+  it("without a lock, writes never re-read persisted state (mobile path)", async () => {
+    let getItemCalls = 0
+    class CountingAdapter extends InMemoryStorage {
+      override async getItem(key: string): Promise<string | null> {
+        getItemCalls++
+        return super.getItem(key)
+      }
+    }
+    resetSingletons()
+    const storage = ContactStorage.get(new CountingAdapter())
+    await storage.addEntry({ name: "Alice", address: ADDR_A })
+    await storage.addEntry({ name: "Bob", address: ADDR_B })
+    expect(getItemCalls).toBe(1)
   })
 })

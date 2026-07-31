@@ -1086,7 +1086,12 @@ decode as 6.
   `IStorageAdapter`-backed payment-request store, consumed by web and — via a thin wrapper in
   `wallet-mobile/src/utils/requestStorage.ts` over the AsyncStorage adapter — by mobile, which also
   imports the `PaymentRequest` type family from here). `EncryptedStorageAdapter` wraps any adapter
-  with derived-key encryption. (The legacy `DepositStorage` died with the stealth-deposit
+  with derived-key encryption. `IStorageAdapter` carries an optional `subscribe(key, cb)`
+  seam for cross-context write notification, and `ContactStorage.get` accepts an optional injected
+  `StorageLock`: with a lock, every read-modify-write runs inside it and re-reads the persisted
+  book first, and `subscribe` events invalidate the in-memory cache — web supplies a
+  `navigator.locks` mutex plus a `storage`-event subscription so two tabs' contact writes never
+  clobber each other; mobile supplies neither and writes run directly on the cached book. (The legacy `DepositStorage` died with the stealth-deposit
   decommission; `WithdrawalStorage` is back — rebuilt on the shared `RecordStorage` kernel — with L1
   withdrawal finalization, §2.4.2.)
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC.
@@ -3162,6 +3167,8 @@ re-claimed by another account, and a cross-deployment hit would resume an addres
 sweep. The address handed to the user and the address the broadcast publishes are bound together:
 the publish is single-flighted per derivation and re-derives independently, refusing to broadcast if
 the two disagree.
+
+**Contacts** (`features/contacts/`) is a full-screen route pair inside the wallet gates — `/contacts` (directory) and `/contacts/:idOrTag` (minimal detail) — reached from a Home quick action. The directory drives front-core's shared `useContactsDirectory` / `useInlineAddContact` / `useAddContactSheet` with the web registry binder injected (type-ahead resolves over the cached manifest tuple; the add-by-tag sheet commits against a fresh fetch) and composes `@obsidion/web-ds` rows and avatars — `avatarColors` gives the same tag the same gradient as mobile. The detail screen is read-only: identity header, address-kind line (routable L2 / pending-handshake / L1), delete behind a confirm; no Send/Request until the payment rails land. Persistence is multi-tab-safe: `ContactStorage` is constructed at app creation with a `navigator.locks`-backed `contacts-write` mutex (`platform/storage/contactsLock.ts`) so every read-modify-write re-reads the persisted book inside the lock, and `WebStorageAdapter.subscribe` (over the cross-tab `storage` event) invalidates the cache. Contacts live in plaintext localStorage; the directory's empty state says clearing site data deletes them.
 
 **Withdrawals** (`features/withdraw/`) ride the ClaimFPC-sponsored exit (§2.4.2):
 `withdrawGateway.ts` seeds a `WithdrawalRecord` pre-sign, calls

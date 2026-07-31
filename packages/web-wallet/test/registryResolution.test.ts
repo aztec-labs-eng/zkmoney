@@ -1,5 +1,5 @@
 /**
- * The web registry-resolution binder's manifest freshness contract (KTD-9): debounced type-ahead
+ * The web registry-resolution binder's manifest freshness contract: debounced type-ahead
  * resolutions share ONE manifest fetch via the process tuple cache, while the commit path
  * (add-contact confirm, handshake verifyTag) refetches — a manifest rotated between resolution and
  * commit surfaces as staleRollup instead of persisting the stale record.
