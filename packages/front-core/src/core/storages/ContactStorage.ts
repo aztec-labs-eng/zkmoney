@@ -549,7 +549,7 @@ export class ContactStorage {
 
   /**
    * Auto-attestation upsert. Identity-merges by `(provider, addressLower)`
-   * (`sameL1WalletIdentity`). Per R4a, this path **does not** run cross-kind
+   * (`sameL1WalletIdentity`). This path **does not** run cross-kind
    * name uniqueness — blocking a deposit-attest because the user happens to
    * have an L2 contact with the same name would silently break the
    * deposit→withdraw recall product principle. User-initiated paths
@@ -609,7 +609,7 @@ export class ContactStorage {
    * changed, the prior address is recorded in `replacedAddresses` so
    * deposit-history echoes of it stop surfacing. A row backed only by deposit
    * history (no contact) is created as a fresh `saved-recipient` entry. Like
-   * `upsertL1WalletContact` (R4a), this path skips name uniqueness — L1 rows
+   * `upsertL1WalletContact`, this path skips name uniqueness — L1 rows
    * key on `(provider, address)` only. Throws when the new address collides
    * with a different existing L1 row.
    */

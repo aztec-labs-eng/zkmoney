@@ -35,7 +35,7 @@ describe("filterContacts", () => {
   })
 })
 
-describe("inline resolution gating (AE1: duplicate add)", () => {
+describe("inline resolution gating", () => {
   it("an already-saved tag never resolves inline — it surfaces as its directory row", () => {
     const rows = [row("alice")]
     expect(shouldResolveInline(rows, "alice")).toBe(false)
@@ -130,7 +130,7 @@ describe("findContactEntry / addressKindLabel", () => {
   })
 })
 
-describe("minimal detail actions (AE3)", () => {
+describe("minimal detail actions", () => {
   it("exposes delete and no Send/Request before the payment-rails stage", () => {
     const actions = detailActions({ name: "alice", address: ADDR_A, tag: "alice" })
     expect(actions).toContain("delete")
@@ -139,7 +139,7 @@ describe("minimal detail actions (AE3)", () => {
   })
 })
 
-describe("avatar gradient parity (AE4)", () => {
+describe("avatar gradient parity", () => {
   // Golden values computed with mobile's avatarColorsForTag
   // (packages/mobile/wallet-mobile/src/utils/avatarColors.ts) — same tag, same gradient on both
   // platforms.
@@ -161,7 +161,7 @@ describe("avatar gradient parity (AE4)", () => {
   })
 })
 
-describe("freshResolutionConfirms (KTD-9 commit freshness)", () => {
+describe("freshResolutionConfirms", () => {
   const resolved = (l2Address: string) =>
     ({
       status: "resolved",

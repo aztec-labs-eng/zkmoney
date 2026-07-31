@@ -34,7 +34,7 @@ export function filterContacts(contacts: ContactRow[], query: string): ContactRo
   return contacts.filter((c) => c.name.toLowerCase().includes(q) || c.tag.toLowerCase().includes(q))
 }
 
-/** Inline registry resolution fires only when the query has no exact local match (AE1: an
+/** Inline registry resolution fires only when the query has no exact local match (san
  *  already-saved tag surfaces as its directory row, never as a duplicate add offer). */
 export function shouldResolveInline(contacts: ContactRow[], query: string): boolean {
   const tag = normalizeTag(query)
@@ -88,7 +88,7 @@ export function addressKindLabel(entry: Contact): string {
 
 export type ContactDetailAction = "delete"
 
-/** Actions the minimal detail exposes. Send/Request arrive with the payment-rails stage (AE3). */
+/** Actions the minimal detail exposes. Send/Request arrive with the payment-rails stage. */
 export function detailActions(_entry: Contact): readonly ContactDetailAction[] {
   return ["delete"]
 }
