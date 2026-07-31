@@ -95,8 +95,8 @@ export function createTagForwardResolver(
 
 /**
  * Display-only contact lookup for transfer attribution. `registerL2` is deliberately absent on web
- * (security review): a first-time verified sender is never auto-added; the receiver falls back to
- * raw L2-address attribution.
+ * (security review): a first-time verified sender is never auto-added; the receiver attributes the
+ * row to the registry-verified senderTag instead.
  */
 export function createContactsByL2(contacts: { getEntries(): Promise<Contact[]> }): ContactsByL2 {
   return {
