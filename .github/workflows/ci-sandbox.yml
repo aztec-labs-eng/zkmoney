@@ -1,9 +1,51 @@
 name: CI — Sandbox Tests
 
+# `paths` and `paths-ignore` are mutually exclusive; the trailing `!**/*.md`
+# negative glob excludes docs-only changes from the positive globs.
+# INVARIANT: this paths list must stay a superset of the RELEVANT list in
+# deploy-web-wallet.yml — that workflow triggers via workflow_run on this one,
+# so a change this workflow skips can never deploy.
 on:
   push:
     branches: [main, alpha, next]
+    paths:
+      - "packages/core/**"
+      - "packages/contracts/**"
+      - "packages/sdk/**"
+      - "packages/front-core/**"
+      - "packages/web-wallet/**"
+      - "packages/design-system/**"
+      - "packages/l1-bridge/**"
+      - "packages/proving-progress/**"
+      - "packages/backend/**"
+      - "vendor/oxide"
+      - "scripts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/ci-sandbox.yml"
+      - ".github/workflows/deploy-web-wallet.yml"
+      - "!**/*.md"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "packages/core/**"
+      - "packages/contracts/**"
+      - "packages/sdk/**"
+      - "packages/front-core/**"
+      - "packages/web-wallet/**"
+      - "packages/design-system/**"
+      - "packages/l1-bridge/**"
+      - "packages/proving-progress/**"
+      - "packages/backend/**"
+      - "vendor/oxide"
+      - "scripts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/ci-sandbox.yml"
+      - ".github/workflows/deploy-web-wallet.yml"
+      - "!**/*.md"
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
@@ -15,8 +57,56 @@ env:
   USE_LOCAL_ARTIFACT: "true"
 
 jobs:
+  # Classifies the PR diff into dependency layers and computes a run-flag per
+  # downstream job. The layers only depend downward (core → contracts → sdk →
+  # front-core → web-wallet), so frontend-only changes skip the sdk/contract
+  # sandbox suites while sdk/contract changes still run everything above them.
+  # Push runs (merges to main/alpha/next) always run the full suite.
+  changes:
+    name: Detect Changed Layers
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    outputs:
+      contracts_unit: ${{ github.event_name != 'pull_request' || steps.filter.outputs.infra == 'true' || steps.filter.outputs.contracts == 'true' }}
+      sdk_suites: ${{ github.event_name != 'pull_request' || steps.filter.outputs.infra == 'true' || steps.filter.outputs.contracts == 'true' || steps.filter.outputs.sdk == 'true' || steps.filter.outputs.backend == 'true' }}
+      front_core: ${{ github.event_name != 'pull_request' || steps.filter.outputs.infra == 'true' || steps.filter.outputs.contracts == 'true' || steps.filter.outputs.sdk == 'true' || steps.filter.outputs.frontcore == 'true' }}
+      web_wallet: ${{ github.event_name != 'pull_request' || steps.filter.outputs.infra == 'true' || steps.filter.outputs.contracts == 'true' || steps.filter.outputs.sdk == 'true' || steps.filter.outputs.frontcore == 'true' || steps.filter.outputs.frontend == 'true' }}
+      web_wallet_e2e: ${{ github.event_name != 'pull_request' || steps.filter.outputs.infra == 'true' || steps.filter.outputs.contracts == 'true' || steps.filter.outputs.sdk == 'true' || steps.filter.outputs.backend == 'true' || steps.filter.outputs.frontcore == 'true' || steps.filter.outputs.frontend == 'true' }}
+    steps:
+      # No checkout needed — on pull_request the action diffs via the GitHub API.
+      - uses: dorny/paths-filter@v3
+        if: github.event_name == 'pull_request'
+        id: filter
+        with:
+          filters: |
+            infra:
+              - "package.json"
+              - "pnpm-lock.yaml"
+              - "pnpm-workspace.yaml"
+              - "scripts/**"
+              - "vendor/oxide"
+              - ".github/workflows/ci-sandbox.yml"
+            contracts:
+              - "packages/core/**"
+              - "packages/contracts/**"
+            sdk:
+              - "packages/sdk/**"
+              - "packages/l1-bridge/**"
+              - "packages/proving-progress/**"
+            backend:
+              - "packages/backend/**"
+            frontcore:
+              - "packages/front-core/**"
+            frontend:
+              - "packages/web-wallet/**"
+              - "packages/design-system/**"
+              - ".github/workflows/deploy-web-wallet.yml"
+
   build-contracts:
     name: Build Contracts
+    # Unconditional within the workflow: every consumer needs the artifact, and
+    # the .nr-content cache below makes this fast when contracts didn't change.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
 
     steps:
@@ -130,7 +220,8 @@ jobs:
 
   contracts-unit:
     name: Contracts Unit Tests
-    needs: [build-contracts]
+    needs: [changes, build-contracts]
+    if: needs.changes.outputs.contracts_unit == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -191,7 +282,8 @@ jobs:
 
   sdk-tests:
     name: SDK Integration Tests (${{ matrix.shard.name }})
-    needs: [build-contracts]
+    needs: [changes, build-contracts]
+    if: needs.changes.outputs.sdk_suites == 'true'
     runs-on: ubuntu-latest
 
     strategy:
@@ -363,7 +455,8 @@ jobs:
 
   fpc-helpers:
     name: FPC Deploy Helpers + Claim FPC
-    needs: [build-contracts]
+    needs: [changes, build-contracts]
+    if: needs.changes.outputs.sdk_suites == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -471,7 +564,8 @@ jobs:
 
   front-core:
     name: Front Core
-    needs: [build-contracts]
+    needs: [changes, build-contracts]
+    if: needs.changes.outputs.front_core == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -534,7 +628,8 @@ jobs:
 
   web-wallet:
     name: Web Wallet
-    needs: [build-contracts]
+    needs: [changes, build-contracts]
+    if: needs.changes.outputs.web_wallet == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -606,7 +701,8 @@ jobs:
 
   web-wallet-e2e:
     name: Web Wallet E2E
-    needs: [build-contracts]
+    needs: [changes, build-contracts]
+    if: needs.changes.outputs.web_wallet_e2e == 'true'
     runs-on: ubuntu-latest
     # Full local stack (anvil+P256, aztec, oxide/obsidion/ClaimFPC deploys, backend
     # services + mock TEE) via sandbox-up.sh, then Playwright against a prod build.

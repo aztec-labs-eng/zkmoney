@@ -1,9 +1,28 @@
 name: CI — Backend Services
 
+# `paths` and `paths-ignore` are mutually exclusive; the trailing `!**/*.md`
+# negative glob excludes docs-only changes from the positive globs.
 on:
   push:
     branches: [main, alpha, next]
+    paths:
+      - "packages/backend/address-registry/**"
+      - "packages/core/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/ci-backend.yml"
+      - "!**/*.md"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "packages/backend/address-registry/**"
+      - "packages/core/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/ci-backend.yml"
+      - "!**/*.md"
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
@@ -13,6 +32,7 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.package.name }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
 
     strategy:
