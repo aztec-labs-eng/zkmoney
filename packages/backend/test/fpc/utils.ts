@@ -125,7 +125,7 @@ export async function getSandboxGasSettings(
   })
 }
 
-/** Sandbox-sized contract deploy — wonderland_token exceeds the per-tx DA gas cap. */
+/** Small, cheap contract deploy for fee tests. */
 export async function deployDepositContract(
   wallet: ObsidionWalletTest,
   from: AztecAddress,

@@ -24,7 +24,7 @@ import {
 } from "@aztec/stdlib/contract"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
-  TokenContract,
+  TestTokenContract,
   ClaimFPCContract,
   DEFAULT_CONTRACTS,
   getHardcodedArtifact,
@@ -67,7 +67,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   let recipient: AztecAddress
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
-  let token: TokenContract
+  let token: TestTokenContract
   let fpc: ClaimFPCFixture
   let fpcContract: ClaimFPCContract
   let paylinkArtifact: ContractArtifact
@@ -125,7 +125,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       user.getAddress(),
       TRANSFER_AMOUNT * 100n,
     )
-    token = deployed.contract as TokenContract
+    token = deployed.contract as TestTokenContract
 
     accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
@@ -442,6 +442,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         keyMaterial: paylinkKeys,
       })
 
+      // The deposit tags the escrow's balance note and the funder's change note as sender = the
+      // escrow, so the minting PXE only sees them once the escrow is a tracked sender.
+      await wallet.registerSender(instance.address)
+
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
       const depositCall = (await escrow.methods.deposit(...depositArgs).request()).calls[0]!
 
@@ -487,7 +491,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       // a unique non-empty set (an EMPTY set would collide with any prior empty-intents
       // authorization: the intents-hash slot init nullifies a constant).
       const balanceBefore = (
-        await token.methods.balance_of_private(user.getAddress()).simulate({
+        await token.methods.balance_of(user.getAddress()).simulate({
           from: user.getAddress(),
         })
       ).result
@@ -521,7 +525,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       })
 
       const balanceAfter = (
-        await token.methods.balance_of_private(user.getAddress()).simulate({
+        await token.methods.balance_of(user.getAddress()).simulate({
           from: user.getAddress(),
         })
       ).result
