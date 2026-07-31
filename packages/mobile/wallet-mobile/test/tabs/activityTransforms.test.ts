@@ -20,12 +20,14 @@ vi.mock("expo-clipboard", () => ({
 }))
 
 vi.mock("@obsidion/front-core", async () => {
-  // Pull the real (pure) derivation helper directly; the rest of the module is
+  // Pull the real (pure) helpers directly; the rest of the module is
   // stubbed to keep the app's load-time deps out of these pure-transform tests.
   const { depositAmounts } =
     await import("../../../../front-core/src/core/services/deposits/depositAmounts")
+  const { truncateMiddle } = await import("../../../../front-core/src/utils/shortenAddr")
   return {
     depositAmounts,
+    truncateMiddle,
     ContactStorage: {
       get: () => ({
         initialize: vi.fn(),

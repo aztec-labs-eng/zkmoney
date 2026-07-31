@@ -867,9 +867,11 @@ Aztec-address→inbox mapping) — so Bob lands as a `pending-handshake` row, an
 (single-use). A later real-L2 add under the same tag/name upgrades the pending row. There is **no
 blob to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the
 web wallet's leader-tab XMTP mount (§3.8) wire the same `ConnectBackReceiver` and flush the same
-======= blob to revoke\*\*. Both platforms run this sharer-side receive path: mobile's driver mount
-and the web wallet's leader-tab XMTP mount (§3.8) wire the same `ConnectBackReceiver` and flush the
-same outbox.
+`PendingConnectBackStorage` outbox. ======= blob to revoke\*\*. Both platforms run this sharer-side
+receive path: mobile's driver mount and the web wallet's leader-tab XMTP mount (§3.8) wire the same
+`ConnectBackReceiver` and flush the same ======= blob to revoke\*\*. Both platforms run this
+sharer-side receive path: mobile's driver mount and the web wallet's leader-tab XMTP mount (§3.8)
+wire the same `ConnectBackReceiver` and flush the same outbox.
 
 **Offline robustness.** A recipient being offline is handled by XMTP store-and-forward to their
 mailbox. A _failed send_ (Bob offline at scan) is persisted to a `PendingConnectBackStorage` outbox
