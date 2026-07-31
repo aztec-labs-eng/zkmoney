@@ -21,7 +21,7 @@ import { createPool } from "./src/db/pool.js"
 import { withAccountLock } from "./src/db/advisoryLock.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { PgXSessionStore } from "./src/stores/PgXSessionStore.js"
-import type { CredentialVerifier } from "./src/gating/credential.js"
+import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/credential.js"
 import { AppAttestCredential } from "./src/gating/appAttestCredential.js"
 import { XSessionCredential } from "./src/gating/xSessionCredential.js"
 import { XAuthService } from "./src/services/xauth/x_auth_service.js"
@@ -101,7 +101,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       credentials: true,
       origin: true,
       methods: ["GET", "POST", "PUT", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization", "x-app-attest-assertion"],
+      allowedHeaders: ["Content-Type", "Authorization", ...CREDENTIAL_HEADERS],
       optionsSuccessStatus: 204,
     }),
   )
@@ -198,13 +198,19 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       )
     }
 
-    paymasterService = new PaymasterService(paymasterConfigFrom(config), signer, claimStore, publicClient)
+    paymasterService = new PaymasterService(
+      paymasterConfigFrom(config),
+      signer,
+      claimStore,
+      publicClient,
+    )
     app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps))
   }
 
   let bundlerService: BundlerService | null = null
   if (config.enabledServices.includes("bundler")) {
-    if (!publicClient || !config.l1RpcUrl) throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL")
+    if (!publicClient || !config.l1RpcUrl)
+      throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL")
     const bundlerSigner = await OperatorSigner.fromKeyMaterial({
       label: "bundler",
       privateKey: config.bundlerPrivateKey,
@@ -228,7 +234,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       )
     }
 
-    const walletClient = createBundlerWalletClient(bundlerSigner.localAccount, config.l1RpcUrl, config.chainId)
+    const walletClient = createBundlerWalletClient(
+      bundlerSigner.localAccount,
+      config.l1RpcUrl,
+      config.chainId,
+    )
     bundlerService = new BundlerService(
       bundlerConfigFrom(config),
       walletClient,
