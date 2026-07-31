@@ -238,6 +238,10 @@ jobs:
           push: true
           cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
+      # Buildkit holds the previous image's layers while the next one builds. Costs the shared deps/build reuse.
+      - name: Prune build cache
+        run: docker buildx prune -af && df -h /mnt
+
       - name: Build + push (account-service)
         if: steps.images.outputs.account_service == '1'
         uses: docker/build-push-action@v6

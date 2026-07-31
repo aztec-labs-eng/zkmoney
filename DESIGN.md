@@ -3296,7 +3296,8 @@ either way). A shared per-tier ECR repo completes the tier. Each service is buil
 `.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable). Both deploy
 workflows relocate the Docker data-root to `/mnt` before creating the buildx builder: a service image carries three
 copies of the workspace `node_modules`, and buildkit's cache under `/var/lib/docker` overruns the runner's ~14 GB
-root filesystem partway through the second image.
+root filesystem partway through the second image. Staging additionally prunes the build cache between the two images,
+which buys headroom at the cost of the `deps`/`build` layer reuse account-service would otherwise inherit.
 Live services: `email-registry` (+ a JWK-cron worker), `paylink` (DynamoDB + two Lambdas + API
 Gateway), `address-registry` (S3 + CloudFront), and `account-service` (§3.5). `ens-gateway`,
 `bridge-relayer`, and `fees` have been decommissioned (packages and staging deployment both
