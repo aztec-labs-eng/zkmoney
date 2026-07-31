@@ -182,6 +182,25 @@ jobs:
       - name: Validate prod secrets
         run: TIER=prod iac/scripts/validate-secrets.sh
 
+      # ubuntu-latest has ~14 GB free on / (where /var/lib/docker lives) against ~65 GB on /mnt; staging already
+      # exhausts / building two images, so this tier needs the same headroom before the deferred services return.
+      # Must precede setup-buildx: the buildkit container inherits the data-root in force when it is created.
+      - name: Move docker storage to /mnt
+        run: |
+          set -euo pipefail
+          sudo systemctl stop docker.socket docker
+          sudo mkdir -p /mnt/docker
+          if [ -f /etc/docker/daemon.json ]; then
+            sudo jq '.["data-root"] = "/mnt/docker"' /etc/docker/daemon.json \
+              | sudo tee /etc/docker/daemon.json.new >/dev/null
+            sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
+          else
+            printf '{"data-root":"/mnt/docker"}\n' | sudo tee /etc/docker/daemon.json >/dev/null
+          fi
+          sudo systemctl start docker
+          docker info -f 'docker root: {{.DockerRootDir}}'
+          df -h / /mnt
+
       - name: ECR login
         id: ecr
         uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
