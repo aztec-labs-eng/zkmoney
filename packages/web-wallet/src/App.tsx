@@ -127,7 +127,7 @@ function AssetGate({
 function WalletGate() {
   const location = useLocation()
   if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
-  // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
+  // A stashed inbound connect (KTD-6) replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {
     return <Navigate to="/connect" replace />
@@ -143,7 +143,7 @@ function WalletGate() {
 
 export function App() {
   const [services] = useState(createAppServices)
-  // Stash an inbound /connect packet before any gate redirect can drop the fragment.
+  // Stash an inbound /connect packet before any gate redirect can drop the fragment (KTD-6).
   useState(stashInboundConnect)
   return (
     <ObsidionCoreProvider
