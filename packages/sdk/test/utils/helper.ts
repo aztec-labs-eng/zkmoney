@@ -15,7 +15,7 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
-  TokenContract,
+  TestTokenContract,
   CONTRACT_SERVICE_VERSION,
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
@@ -34,34 +34,23 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 dotenv.config()
 
-// SDK unit tests use `wonderland_token` as the test ERC20-equivalent rather
-// than the production `oxide_token_contract`. OxideToken's PXE-side
-// `validate_note` requires the full TEE flow (signer registered on L2,
-// signed notes, DA capsules) — without it, every minted note is dropped
-// during discovery and `_subtract_balance` reports zero. These tests are
-// about entrypoint / FPC / paylink logic, not the bridge token, so the
-// realistic-but-TEE-free wonderland_token is the right substrate.
-// WARNING: wonderland_token's ~54KB public bytecode exceeds the SANDBOX's
-// per-tx DA gas cap for class publication, so on sandbox it can no longer
-// deploy — sandbox suites use the bridge token via the TEE-portal stack in
-// `assertedTokenOxideSandbox.ts` instead. Kept for the testnet suites, whose
-// mainnet-like geometry admits larger txs.
+// SDK unit tests use `test_token` as the asset rather than the production
+// `oxide_token_contract`. OxideToken's PXE-side `validate_note` requires the
+// full TEE flow (signer registered on L2, signed notes, DA capsules) — without
+// it, every minted note is dropped during discovery and `_subtract_balance`
+// reports zero. These tests are about entrypoint / FPC / paylink logic, not
+// the bridge token, so TestToken exposes OxideToken's `transfer`/`balance_of`/
+// `Transfer`-event surface over plain notes plus a minter-gated
+// `mint_to_private`. TEE-path suites exercise the real bridge token via
+// `assertedTokenOxideSandbox.ts`.
 const getTokenArtifact = async () => {
   const artifactJson = await import(
-    "../../../contracts/src/artifacts/target/wonderland_token/token_contract-Token.json"
+    "../../../contracts/src/artifacts/target/test_token/test_token-TestToken.json"
   )
 
   const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
   return artifact
 }
-
-// const getDripperArtifact = async () => {
-//   // const artifactJson = await import("../../src/artifacts/target/dripper/dripper-Dripper.json")
-//   // const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-//   const artifact = (await import("@defi-wonderland/aztec-standards/current/artifacts/Dripper.js"))
-//     .DripperContractArtifact
-//   return artifact
-// }
 
 export interface TestSetupResult {
   node: AztecNode
@@ -277,16 +266,16 @@ export async function deployTestToken(
   const deployment = Contract.deploy(
     adminWallet,
     tokenArtifact,
-    [name, symbol, decimals, minterAddress, adminAddress],
-    "constructor_with_minter",
+    [name, symbol, decimals, minterAddress],
+    "constructor",
   )
 
   console.log("deployment created")
 
-  let contract: TokenContract
+  let contract: TestTokenContract
   try {
     const deployResult = await deployment.send(sendOptions)
-    contract = deployResult.contract as TokenContract
+    contract = deployResult.contract as TestTokenContract
   } catch (err) {
     console.error("DEPLOY SEND FAILED\n", err instanceof Error ? err.stack : err)
     throw err
@@ -321,11 +310,11 @@ export async function mintTokensToPrivate(
   options: SendInteractionOptions,
 ) {
   const tokenArtifact = await getTokenArtifact()
-  const tokenAsMinter: TokenContract = (await Contract.at(
+  const tokenAsMinter: TestTokenContract = (await Contract.at(
     token.address,
     tokenArtifact,
     minterWallet,
-  )) as TokenContract
+  )) as TestTokenContract
   assert(tokenAsMinter, "Token contract not found")
   if (!tokenAsMinter.methods) {
     throw new Error("Token contract methods not available")

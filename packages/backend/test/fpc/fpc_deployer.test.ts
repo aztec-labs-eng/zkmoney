@@ -72,7 +72,6 @@ describe("FPCDeployer Integration Test", () => {
         from: deployerAccount.getAddress(),
       }
 
-      // wonderland_token class publication exceeds the sandbox DA gas cap.
       const depositContract = await deployDepositContract(
         wallet,
         deployerAccount.getAddress(),

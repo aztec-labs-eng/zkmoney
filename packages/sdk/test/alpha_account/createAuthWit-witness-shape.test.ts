@@ -60,9 +60,9 @@ function makeAccount(authProvider: AlphaAuthProvider) {
 async function buildIntent(): Promise<{ caller: AztecAddress; call: FunctionCall }> {
   const caller = AztecAddress.fromBigIntUnsafe(0xbeefn)
   const target = AztecAddress.fromBigIntUnsafe(0xcafen)
-  const selector = await FunctionSelector.fromSignature("transfer_private_to_private((Field),(Field),u128,Field)")
+  const selector = await FunctionSelector.fromSignature("transfer((Field),(Field),u128,Field)")
   const call = FunctionCall.from({
-    name: "transfer_private_to_private",
+    name: "transfer",
     args: [
       caller.toField(),
       target.toField(),
