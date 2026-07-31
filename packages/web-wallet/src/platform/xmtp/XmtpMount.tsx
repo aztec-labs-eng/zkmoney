@@ -112,9 +112,9 @@ async function mountReceivePipeline(
     receiverLogger,
   )
 
-  // Verified transfer receive over the web ports. A first-time verified sender auto-adds to the
-  // contact book (registry-verified tag, idempotent merge), mirroring mobile. No consent writes:
-  // the driver only processes allowed/unknown conversations.
+  // Verified transfer receive over the web ports. No `registerL2` (security review): a first-time
+  // sender is never auto-added — attribution uses the registry-verified senderTag. No consent
+  // writes either, mirroring mobile: the driver only processes allowed/unknown conversations.
   const receiver = new TransferReceiver(
     createTransferVerifier(services),
     createTagForwardResolver(),

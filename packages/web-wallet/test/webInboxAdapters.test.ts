@@ -175,12 +175,10 @@ describe("web inbox — AE7 cursor catch-up", () => {
     const row = await txStorage.findByTxHash(TX_HASH)
     expect(row).not.toBeNull()
     expect(row!.to).toBe("bob")
-    // Unknown sender attributes by the verified senderTag and auto-adds to the contact book.
+    // No registerL2 on web: unknown sender attributes by the verified senderTag, no contact write.
     expect(row!.from).toBe("alice")
     expect(row!.senderL2Address).toBe(SENDER_L2)
-    expect(contacts.writes).toEqual([
-      { name: "alice", address: SENDER_L2, addressKind: "aztec-l2", tag: "alice", verified: true },
-    ])
+    expect(contacts.writes).toHaveLength(0)
   })
 
   it("re-presenting the same message is idempotent (one transaction write)", async () => {
@@ -201,12 +199,8 @@ describe("web inbox — AE7 cursor catch-up", () => {
 })
 
 describe("createContactsByL2", () => {
-  it("registerL2 auto-adds via the idempotent merge path", async () => {
-    const fake = contactStoreFake([])
-    await createContactsByL2(fake).registerL2!({ tag: "alice", l2Address: SENDER_L2 })
-    expect(fake.writes).toEqual([
-      { name: "alice", address: SENDER_L2, addressKind: "aztec-l2", tag: "alice", verified: true },
-    ])
+  it("omits registerL2 so the transfer auto-add path stays off", () => {
+    expect(createContactsByL2(contactStoreFake([])).registerL2).toBeUndefined()
   })
 
   it("matches only tagged L2 entries by address, case-insensitively", async () => {
