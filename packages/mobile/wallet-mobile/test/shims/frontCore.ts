@@ -185,7 +185,11 @@ export {
   AccountServiceError,
   ATTEST_KEY_PREIMAGE,
 } from "../../../../front-core/src/oxide/accountServiceClient"
-export type { AssertionProvider } from "../../../../front-core/src/oxide/accountServiceClient"
+export type {
+  AssertionProvider,
+  SponsorResponse,
+  UserOpReceipt,
+} from "../../../../front-core/src/oxide/accountServiceClient"
 
 export {
   deriveBootstrapKey,
@@ -201,8 +205,10 @@ export {
 } from "../../../../front-core/src/oxide/oxideRegistrationDeps"
 
 export {
+  adoptSponsorship,
   packedToJson,
   runOxideRegistration,
+  waitForUserOpReceipt,
 } from "../../../../front-core/src/oxide/oxideRegistration"
 export type {
   OxideAccountServiceRoutes,

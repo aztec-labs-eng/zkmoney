@@ -5,13 +5,11 @@ import {
   AccountServiceClient,
   AccountServiceError,
   ATTEST_KEY_PREIMAGE,
-  BUNDLER_DEPLOY_PREIMAGE,
   BUNDLER_BUNDLE_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
   PAYMASTER_SPONSOR_PREIMAGE,
-  deployCanonicalHash,
   sponsorRequestFingerprint,
-  type DeployArgs,
+  type SponsorResponse,
   type UserOpJson,
 } from "../../src/oxide/accountServiceClient"
 
@@ -19,7 +17,7 @@ import {
 // assertion so the gated-route header can be asserted.
 const assertionProvider = { generateAssertion: vi.fn(async () => "test-assertion") }
 
-// ── Fixed parity vectors (shared byte-for-byte with the backend parity test) ──
+// ── Fixed parity vector (shared byte-for-byte with the backend parity test) ──
 const FIXED_OP: UserOpJson = {
   sender: "0x1111111111111111111111111111111111111111",
   nonce: "7",
@@ -32,23 +30,25 @@ const FIXED_OP: UserOpJson = {
   signature: "0x",
 }
 
-const FIXED_DEPLOY: DeployArgs = {
-  bootstrap: "0x1111111111111111111111111111111111111111",
-}
-
 // Pinned in BOTH this test and the account-service backend parity test; drift on
-// either side fails CI rather than on-device at /paymaster/sponsor or /bundler/deploy.
+// either side fails CI rather than on-device at /paymaster/sponsor.
 const EXPECTED_SPONSOR_FINGERPRINT: Hex =
   "0x0f63d8034a723ba3b141ed26eda7ab966e268c9ee54150f8f0a03a1a03606fc9"
-const EXPECTED_DEPLOY_CANONICAL_HASH: Hex =
-  "0xaafae41182fdefb0af836c3b506e127c7f229f33360c66de1139f4b0316f09d8"
+
+const SPONSORED: SponsorResponse = {
+  accountGasLimits: `0x${"03".repeat(32)}`,
+  preVerificationGas: "50000",
+  gasFees: `0x${"04".repeat(32)}`,
+  paymasterAndData: "0xbeef",
+  validUntil: "0",
+  validAfter: "0",
+}
 
 describe("account-service preimages", () => {
-  it("builds the five service-namespaced preimages, lowercasing hex", () => {
+  it("builds the service-namespaced preimages, lowercasing hex", () => {
     expect(ATTEST_KEY_PREIMAGE("KeyId123")).toBe("OBSIDION_ACCT_AUTH_V1:ATTEST:KeyId123")
     expect(DOMAIN_SIGN_PREIMAGE("0xAB", "0xCd")).toBe("OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:0xab:0xcd")
     expect(PAYMASTER_SPONSOR_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:SPONSOR:0xff")
-    expect(BUNDLER_DEPLOY_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:DEPLOY:0xff")
     expect(BUNDLER_BUNDLE_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:BUNDLE:0xff")
   })
 })
@@ -56,10 +56,6 @@ describe("account-service preimages", () => {
 describe("account-service preimage parity (pinned)", () => {
   it("sponsorRequestFingerprint matches the pinned vector", () => {
     expect(sponsorRequestFingerprint(FIXED_OP)).toBe(EXPECTED_SPONSOR_FINGERPRINT)
-  })
-
-  it("deployCanonicalHash matches the pinned vector", () => {
-    expect(deployCanonicalHash(FIXED_DEPLOY)).toBe(EXPECTED_DEPLOY_CANONICAL_HASH)
   })
 
   it("the sponsor fingerprint ignores paymasterAndData + signature", () => {
@@ -79,19 +75,13 @@ describe("AccountServiceClient HTTP", () => {
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
 
-  it("gates /paymaster/sponsor with the assertion header and returns the canonical op", async () => {
-    const sponsored = {
-      userOp: { ...FIXED_OP, paymasterAndData: "0xbeef" },
-      userOpHash: "0xhash",
-      validUntil: "999",
-      validAfter: "0",
-    }
-    fetchMock.mockResolvedValueOnce(json(sponsored))
+  it("gates /paymaster/sponsor with the assertion header and returns the sponsored fields", async () => {
+    fetchMock.mockResolvedValueOnce(json(SPONSORED))
 
     const client = new AccountServiceClient("https://as.example.com/", { assertionProvider })
     const out = await client.sponsor({ keyId: "k1", userOp: FIXED_OP })
 
-    expect(out).toEqual(sponsored)
+    expect(out).toEqual(SPONSORED)
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe("https://as.example.com/paymaster/sponsor")
     expect(init.method).toBe("POST")
@@ -99,10 +89,36 @@ describe("AccountServiceClient HTTP", () => {
     expect(JSON.parse(init.body)).toEqual({ keyId: "k1", userOp: FIXED_OP })
   })
 
+  it("gates /bundler/bundle on the locally-derived userOpHash and returns the userOpHash", async () => {
+    fetchMock.mockResolvedValueOnce(json({ userOpHash: `0x${"ab".repeat(32)}` }))
+
+    const client = new AccountServiceClient("https://as.example.com", { assertionProvider })
+    const out = await client.bundle({
+      keyId: "k1",
+      userOp: FIXED_OP,
+      userOpHash: `0x${"ab".repeat(32)}`,
+    })
+
+    expect(out.userOpHash).toBe(`0x${"ab".repeat(32)}`)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://as.example.com/bundler/bundle")
+    expect(init.headers["x-app-attest-assertion"]).toBe("test-assertion")
+    // The hash is bound via the assertion preimage, never sent in the body.
+    expect(JSON.parse(init.body)).toEqual({ keyId: "k1", userOp: FIXED_OP })
+  })
+
+  it("polls /bundler/receipt WITHOUT an assertion header (open read)", async () => {
+    fetchMock.mockResolvedValueOnce(json({ receipt: null }))
+    const client = new AccountServiceClient("https://as.example.com", { assertionProvider })
+    const out = await client.receipt({ userOpHash: `0x${"ab".repeat(32)}` })
+    expect(out.receipt).toBeNull()
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://as.example.com/bundler/receipt")
+    expect(init.headers["x-app-attest-assertion"]).toBeUndefined()
+  })
+
   it("skips assertion generation in account-service test mode", async () => {
-    fetchMock.mockResolvedValueOnce(
-      json({ userOp: FIXED_OP, userOpHash: "0xhash", validUntil: "999", validAfter: "0" }),
-    )
+    fetchMock.mockResolvedValueOnce(json(SPONSORED))
 
     const client = new AccountServiceClient("https://as.example.com", { testMode: true })
     await client.sponsor({ keyId: "k1", userOp: FIXED_OP })

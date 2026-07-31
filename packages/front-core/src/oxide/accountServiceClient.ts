@@ -6,9 +6,8 @@
  * (App Attest on iOS), so it is injected via `AssertionProvider`; `testMode`
  * clients (web on sandbox, where the server gate is a pass-through) send none.
  *
- * The `SPONSOR` / `DEPLOY` preimages are keccak fingerprints the backend keeps
- * un-exported, replicated here byte-for-byte and pinned by a parity test against
- * the server.
+ * The `SPONSOR` preimage is a keccak fingerprint the backend keeps un-exported,
+ * replicated here byte-for-byte and pinned by a parity test against the server.
  */
 
 import { sha256 } from "@aztec/foundation/crypto/sha256"
@@ -43,33 +42,36 @@ export interface UserOpJson {
   signature: Hex
 }
 
-export interface DeployArgs {
-  bootstrap: Hex
-}
-
 export interface NameClaimResponse {
   signature: Hex
   nonce: string
   deadline: string
 }
 
+/**
+ * The op fields the sponsorship fixed (the sponsor re-prices gas, so all four are
+ * server-set) — adopt them into the locally-built op, then sign over the result.
+ */
 export interface SponsorResponse {
-  /** The canonical op (paymasterAndData filled) — sign + bundle THIS one. */
-  userOp: UserOpJson
-  userOpHash: Hex
+  accountGasLimits: Hex
+  preVerificationGas: string
+  gasFees: Hex
+  paymasterAndData: Hex
   validUntil: string
   validAfter: string
 }
 
-export interface DeployResponse {
-  account: Hex
-  deployed: boolean
+export interface BundleResponse {
+  userOpHash: Hex
 }
 
-export interface BundleResponse {
+export interface UserOpReceipt {
+  txHash: Hex
   success: boolean
-  transactionHash?: Hex
-  [k: string]: unknown
+}
+
+export interface ReceiptResponse {
+  receipt: UserOpReceipt | null
 }
 
 // ── Attestation preimages (byte-identical to the account-service routers) ─────
@@ -82,9 +84,6 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): str
 
 export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string): string =>
   `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
-
-export const BUNDLER_DEPLOY_PREIMAGE = (canonicalHash: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:DEPLOY:${canonicalHash.toLowerCase()}`
 
 export const BUNDLER_BUNDLE_PREIMAGE = (userOpHash: string): string =>
   `OBSIDION_ACCT_AUTH_V1:BUNDLE:${userOpHash.toLowerCase()}`
@@ -109,11 +108,6 @@ export function sponsorRequestFingerprint(op: UserOpJson): Hex {
       ],
     ),
   )
-}
-
-/** Replica of the backend's private `deployCanonicalHash` (binds the bootstrap address). Pinned by the parity test. */
-export function deployCanonicalHash(body: DeployArgs): Hex {
-  return keccak256(encodeAbiParameters(parseAbiParameters("address"), [body.bootstrap]))
 }
 
 /** A typed error carrying the server status so callers can branch (409/502/503). */
@@ -175,19 +169,13 @@ export class AccountServiceClient {
     return this.postGated("/domain/sign", req.keyId, preimage, req)
   }
 
-  /** POST /paymaster/sponsor — gated; the response `userOp` is canonical (sign + bundle THAT). */
+  /** POST /paymaster/sponsor — gated; returns the sponsored fields to adopt into the local op. */
   async sponsor(req: { keyId: string; userOp: UserOpJson }): Promise<SponsorResponse> {
     const preimage = PAYMASTER_SPONSOR_PREIMAGE(sponsorRequestFingerprint(req.userOp))
     return this.postGated("/paymaster/sponsor", req.keyId, preimage, req)
   }
 
-  /** POST /bundler/deploy — gated; idempotent CREATE2 deploy (waits server-side), returns {account, deployed}. */
-  async deploy(req: { keyId: string } & DeployArgs): Promise<DeployResponse> {
-    const preimage = BUNDLER_DEPLOY_PREIMAGE(deployCanonicalHash(req))
-    return this.postGated("/bundler/deploy", req.keyId, preimage, req)
-  }
-
-  /** POST /bundler/bundle — gated; the preimage binds the sponsor-returned `userOpHash`. */
+  /** POST /bundler/bundle — gated; async submit. The preimage binds the locally-derived `userOpHash`. */
   async bundle(req: {
     keyId: string
     userOp: UserOpJson
@@ -198,6 +186,11 @@ export class AccountServiceClient {
       keyId: req.keyId,
       userOp: req.userOp,
     })
+  }
+
+  /** POST /bundler/receipt — open read; null while the op is still pending. */
+  async receipt(req: { userOpHash: Hex }): Promise<ReceiptResponse> {
+    return this.post("/bundler/receipt", req)
   }
 
   private async postGated<T>(
@@ -238,7 +231,7 @@ export class AccountServiceClient {
       clearTimeout(timer)
     }
     if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}) as Record<string, unknown>)
+      const errBody = await res.json().catch(() => ({} as Record<string, unknown>))
       const message =
         typeof errBody === "object" && errBody !== null && "error" in errBody
           ? String((errBody as { error: unknown }).error)

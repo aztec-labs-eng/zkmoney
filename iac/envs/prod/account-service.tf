@@ -1,8 +1,9 @@
 # account-service.tf — L1 ERC-4337 onboarding operator (DESIGN.md §3.5).
-# SINGLETON: the bundler serializes its shared L1 EOA nonce in-process, so the
-# service can't scale horizontally. Signing keys: domainOwner + paymaster-signer
-# are KMS (secrets.tf), wired as ARNs below plus a kms:Sign grant; the bundler
-# stays a raw hot key in SSM. DATABASE_URL is bootstrapped out-of-band (core.tf).
+# Sponsorship + bundling are Pimlico-hosted (OXIDE_ACCOUNT_PIMLICO_API_KEY in SSM
+# is both the credential and the boot-time mode switch; spend is capped by the
+# Pimlico sponsorship policy). The one signing key (domainOwner) is KMS
+# (secrets.tf), wired as an ARN below plus a kms:Sign grant. DATABASE_URL is
+# bootstrapped out-of-band (core.tf).
 
 variable "account_service_image_tag" {
   description = "Container tag for account-service. CI sets it to the commit SHA."
@@ -17,15 +18,9 @@ variable "account_service_track_deployed_image" {
 }
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES. Default is the full gasless stack (\"domain,paymaster,bundler\"). A cold bring-up MUST pass -var 'account_service_enabled_services=domain' for the initial apply — paymaster/bundler fail closed without funding + OxidePaymaster.setSigner + bundler allowlist (phase-7b checklist) — then fall back to the default once those are green."
+  description = "account-service ENABLED_SERVICES. Default is the full gasless stack (\"domain,paymaster,bundler\"). A cold bring-up MUST pass -var 'account_service_enabled_services=domain' for the initial apply — paymaster/bundler fail closed until OXIDE_ACCOUNT_PIMLICO_API_KEY (+ the sponsorship policy id) is seeded — then fall back to the default once that's green."
   type        = string
   default     = "domain,paymaster,bundler"
-}
-
-variable "account_service_per_op_max_cost_wei" {
-  description = "Funding-monitor per-op cost anchor (wei). Read only when paymaster/bundler are enabled (the monitor is gated on them in app.ts) — unused/inert in domain mode. Default 430000000000000000 (0.43 ETH) matches the app-side fallback in config.ts."
-  type        = string
-  default     = "430000000000000000"
 }
 
 module "account_service" {
@@ -41,9 +36,8 @@ module "account_service" {
   track_deployed_image = var.account_service_track_deployed_image
   container_port       = 5060
 
-  # SINGLETON — the bundler's shared L1 EOA nonce is serialized in-process only
-  # (BundlerService NonceLock); two tasks race the same pending nonce. min == max
-  # == 1 disables autoscaling. Never raise without a cross-process nonce allocator.
+  # min == max == 1 disables autoscaling. The service is per-request stateless
+  # (bundling is Pimlico-hosted); raise when load warrants it.
   desired_count = 1
   autoscale = {
     min        = 1
@@ -59,14 +53,8 @@ module "account_service" {
     AWS_REGION              = var.aws_region
     ENABLED_SERVICES        = var.account_service_enabled_services
     OXIDE_ACCOUNT_CHAIN_ID  = "1" # Ethereum mainnet — flip to 11155111 for prod-on-testnet
-    # domainOwner + paymaster-signer sign via KMS (ARNs below). The bundler is a
-    # raw hot key in SSM, so ALLOW_RAW_KEYS must stay on — it's a global flag; the
-    # two KMS signers are unaffected (config picks KMS when the ARN is set).
-    ALLOW_RAW_KEYS                             = "true"
-    OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN     = module.account_service_domain_owner.key_arn
-    OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN = module.account_service_paymaster_signer.key_arn
-    OXIDE_ACCOUNT_FUNDING_MONITOR_ENABLED      = "true"
-    OXIDE_ACCOUNT_PER_OP_MAX_COST_WEI          = var.account_service_per_op_max_cost_wei
+    # The one signing key (domainOwner) signs via KMS; no raw keys in prod.
+    OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = module.account_service_domain_owner.key_arn
   }
 
   runtime_secret_arns = [
@@ -96,7 +84,6 @@ data "aws_iam_policy_document" "account_service_kms_sign" {
     actions = ["kms:Sign", "kms:GetPublicKey"]
     resources = [
       module.account_service_domain_owner.key_arn,
-      module.account_service_paymaster_signer.key_arn,
     ]
   }
 }
