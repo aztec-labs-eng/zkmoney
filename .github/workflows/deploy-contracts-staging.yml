@@ -10,7 +10,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Contract version (e.g. 0.9.0)"
+        description:
+          "Registry slot, not a release number — the clients' CONTRACT_SERVICE_VERSION (0.0.3 on v5)"
         required: true
         type: string
       includes:
@@ -139,7 +140,11 @@ jobs:
           # ClaimFPC bakes the domain-owner pubkey immutably; the deployed
           # account-services don't expose it via /domain/info, so it must come
           # from SSM. Warn-only: scoped deploys without claimFpc don't need it.
+          # --region as in fetch() above: this job's OIDC session is us-east-1, but
+          # the parameters live in eu-west-2. Without it the lookup silently misses
+          # and the warn-only branch hides a parameter that is in fact present.
           if v=$(aws ssm get-parameter \
+              --region eu-west-2 \
               --name /obsidion/staging/deploy/CLAIM_FPC_DOMAIN_OWNER_PUBKEY \
               --with-decryption --query Parameter.Value --output text 2>/dev/null) \
             && [ -n "$v" ]; then

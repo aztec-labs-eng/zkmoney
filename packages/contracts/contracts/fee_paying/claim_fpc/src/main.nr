@@ -322,6 +322,7 @@ pub contract ClaimFPC {
                 let entry_max_fee = assert_call_whitelisted(
                     call.target_address,
                     call.function_selector.to_field(),
+                    call.is_public,
                     class_witnesses[i],
                     config,
                 );
@@ -341,25 +342,20 @@ pub contract ClaimFPC {
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {
-                if call.is_public {
-                    self.context.call_public_function_with_calldata_hash(
-                        call.target_address,
-                        call.args_hash,
-                        call.is_static,
-                        call.hide_msg_sender,
-                    );
-                } else {
-                    assert(
-                        !call.hide_msg_sender,
-                        "Incompatible flag. `hide_msg_sender = true` is only available for public calls.",
-                    );
-                    let _result = self.context.call_private_function_with_args_hash(
-                        call.target_address,
-                        call.function_selector,
-                        call.args_hash,
-                        call.is_static,
-                    );
-                }
+                // No public dispatch: a public call runs the function in its args_hash, which
+                // the whitelist can't bind (the preamble already rejects public). hide_msg_sender
+                // is public-only, so it must be off.
+                assert(!call.is_public, "sponsored calls must be private");
+                assert(
+                    !call.hide_msg_sender,
+                    "hide_msg_sender is only available for public calls",
+                );
+                let _result = self.context.call_private_function_with_args_hash(
+                    call.target_address,
+                    call.function_selector,
+                    call.args_hash,
+                    call.is_static,
+                );
             }
         }
     }
