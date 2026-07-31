@@ -31,6 +31,9 @@ The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_
 DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded
 why no update is needed.
 
+## Opening PRs
+ONLY EVER OPEN DRAFT PRs BIG DAWG
+
 ## Style
 
 Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single
