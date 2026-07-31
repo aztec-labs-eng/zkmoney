@@ -43,6 +43,114 @@ Design: DESIGN.md §3.5 (backend services).
 - ✅ **local-anvil harness e2e** (§5) — proves the full gasless flow end-to-end in self mode against
   `anvil --odyssey` (the EIP-7951 P-256 precompile at 0x100).
 
+## Flows
+
+Both diagrams follow `docs/conventions/sequence-diagrams.md`. Every mutating route is credential-
+gated: the request carries an App-Attest assertion (iOS) or an X-session signature (browser) over
+that route's service-namespaced preimage, so a credential minted for one operation cannot be spent
+on another. `IS_TEST_MODE=true` makes the gate a pass-through for local dev.
+
+### Registration (a1 gasless onboarding)
+
+One sponsored UserOp does everything: its `initCode` creates the account, and its batch claims the
+name, installs the first passkey, and publishes the XMTP binding. The service never holds the op's
+signing key — the wallet signs, the service sponsors and forwards, Pimlico bundles.
+
+```mermaid
+sequenceDiagram
+  participant App as Wallet app
+  participant AS as account-service
+  participant DB as Postgres ledger
+  participant PIM as Pimlico
+  participant EP as EntryPoint v0.8
+  participant REG as Registry
+
+  Note over App,AS: Enrollment happened once per install - App Attest keyId on iOS, X session in the browser
+  Note over App: Derive the bootstrap k1 key from the wallet secret, predict the CREATE2 account, compose nameHash
+  App->>REG: readUserAddress nameHash
+  Note over App,REG: Already mine - done. Owned by someone else - pick another tag.
+
+  App->>AS: POST domain sign with keyId, nameHash, userAddress
+  AS->>DB: reserve domain_claims - one live claim per device and name
+  AS->>AS: sign the EIP-712 NameClaim with the domainOwner key
+  AS->>DB: finalize - stored claim replays free while in window
+  AS-->>App: signature, nonce, deadline
+
+  Note over App: Build the op - initCode when the account has no code, batch is userSignup then addAuthKey then setData
+  App->>AS: POST paymaster sponsor with keyId and the unsigned op
+  AS->>AS: opAllowlist - batch shape, targets, selectors, factory pin on initCode
+  AS->>PIM: pm_sponsorUserOperation
+  PIM-->>AS: re-priced gas fields and paymasterAndData
+  AS-->>App: accountGasLimits, preVerificationGas, gasFees, paymasterAndData
+
+  App->>App: adopt ONLY the four sponsored fields, derive userOpHash locally, sign with bootstrap k1
+  Note over App: sender, nonce, initCode, callData stay client-controlled - the sponsor can re-price but never redirect
+  App->>AS: POST bundler bundle with keyId, signed op, userOpHash
+  AS->>AS: opAllowlist again on the final op
+  AS->>PIM: eth_sendUserOperation
+  PIM-->>AS: userOpHash
+  AS-->>App: userOpHash
+
+  loop every ~2s until receipt or 180s timeout
+    App->>AS: POST bundler receipt with userOpHash
+    AS->>PIM: getUserOperationReceipt
+    AS-->>App: receipt null while pending
+  end
+
+  PIM->>EP: handleOps
+  EP->>EP: create the sender from initCode via OxideAccountFactory
+  EP->>EP: validateUserOp - bootstrap k1 signature, then paymaster validation
+  EP->>REG: userSignup - claim the name for the account
+  Note over EP,REG: the same batch installs the first r1 key and writes the XMTP binding as account self-calls
+  AS-->>App: receipt txHash and success
+  App->>REG: readUserAddress until the name resolves to the account
+```
+
+Load-bearing details:
+
+- **The allowlist runs twice** — at sponsor time on the unsigned op and at bundle time on the final
+  op — so what Pimlico pays for and what it submits are both shape-checked. Only the four
+  onboarding batches and the `updateUserL2Address` single-call are sponsorable, and a deploying
+  op's `initCode` must target OUR `OxideAccountFactory`.
+- **The client trusts nothing it didn't send.** It adopts only the four sponsored fields, re-derives
+  `userOpHash` itself, and signs that — a swapped `sender` or `callData` would change the hash.
+- **The domain ledger is the scarce resource**: one live NameClaim per device and name, replayed
+  free while in its validity window, and a hard cap of `ACCOUNT_MAX_CLAIM_ATTEMPTS` fresh claims
+  (increment-only). The Registry enforces one name per account and first-writer-wins on names.
+
+### Sponsored L2-address refresh (updateUserL2Address)
+
+The post-migration repoint: an already-onboarded account updates its `l2Address` and
+`rollupVersion` so deposits-by-name resolve against the new generation's SIPA. Same sponsor and
+bundle rails, but no name claim — it routes around the domain ledger entirely, and the op is signed
+by the account's installed r1 passkey, not the bootstrap key (an onboarded account rejects
+bootstrap-k1 signatures).
+
+```mermaid
+sequenceDiagram
+  participant App as Wallet app
+  participant AS as account-service
+  participant PIM as Pimlico
+  participant EP as EntryPoint v0.8
+  participant REG as Registry
+
+  Note over App: Already onboarded - the op is a single call, signed by the installed r1 passkey
+  App->>AS: POST paymaster sponsor with the updateUserL2Address op
+  AS->>AS: opAllowlist - update shape, no name claim, no domain ledger
+  AS->>PIM: pm_sponsorUserOperation
+  PIM-->>AS: re-priced gas fields and paymasterAndData
+  AS-->>App: sponsored fields
+  App->>App: adopt sponsored fields, derive userOpHash, sign with the r1 key
+  App->>AS: POST bundler bundle with keyId, signed op, userOpHash
+  AS->>PIM: eth_sendUserOperation
+  AS-->>App: userOpHash
+  App->>AS: poll POST bundler receipt until mined
+  PIM->>EP: handleOps
+  EP->>EP: validateUserOp - r1 WebAuthn signature via the P-256 precompile
+  EP->>REG: updateUserL2Address - repoint l2Address and rollupVersion
+  Note over App,REG: deposits by name now resolve against the new generation SIPA
+```
+
 ## Run (domain-signer, local)
 
 ```sh
