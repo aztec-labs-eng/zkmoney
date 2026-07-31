@@ -126,9 +126,8 @@ export function useQRHandshakeScan({
             // can't "confirm" itself.
             verifyTag: async (tag) => {
               try {
-                // Forward both verified fields; recordFromResolvedTag maps a
-                // non-resolved tag to null (proceed unverified) and forwards the
-                // verified xmtpAddress so a spoofed messaging handle is rejected.
+                // Keep the registry's verified L2 + XMTP address so a spoofed
+                // messaging handle is caught (see recordFromResolvedTag).
                 return recordFromResolvedTag(await resolveTagViaRegistry(tag))
               } catch (e) {
                 // An invalid claimed tag is non-discoverable, not transient.

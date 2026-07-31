@@ -205,11 +205,10 @@ export function matchesRegistry(
 }
 
 /**
- * Map a registry tag resolution to the record matchesRegistry compares against.
- * A non-resolved status returns null (non-discoverable; the scan proceeds
- * unverified). Forward the registry's verified xmtpAddress: dropping it disables
- * matchesRegistry's messaging-address anti-spoof clause. An absent binding
- * (null) skips that clause, so accounts with no published binding are unaffected.
+ * Turn a registry lookup into the record matchesRegistry checks against.
+ * Not resolved -> null (the scan proceeds unverified). Keep the registry's
+ * xmtpAddress: dropping it would skip the messaging-address spoof check. A null
+ * binding still skips that check, so users who never published one are unaffected.
  */
 export function recordFromResolvedTag(r: {
   status: string
