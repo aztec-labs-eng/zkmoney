@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "path"
 import react from "@vitejs/plugin-react"
-import { defineConfig, type Plugin } from "vite"
+import { defineConfig, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
+import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
 
 const require = createRequire(import.meta.url)
 
@@ -29,14 +30,6 @@ const backendProxies = {
     changeOrigin: true,
     // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
     rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
-  },
-  // The SIPA CCIP resolver gateway (deposit-address resolution). Its URL is
-  // baked on-chain as localhost:5070; the browser reaches it same-origin here
-  // (the gateway sends no CORS headers). sipaGateway rewrites the host to this.
-  "/svc/resolver": {
-    target: process.env.RESOLVER_TARGET ?? "http://localhost:5070",
-    changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/resolver/, "") || "/",
   },
 }
 
@@ -94,6 +87,24 @@ const wasmContentType: Plugin = {
   },
 }
 
+// The same site-wide gate `middleware.ts` applies on Vercel, so a locally served build behaves like
+// the deployment. Off unless BASIC_AUTH_USER is exported into the shell — vite's `.env` files feed
+// `import.meta.env`, not `process.env`, so a value in `.env.production` would not reach this.
+const basicAuthGate: Plugin = {
+  name: "basic-auth-gate",
+  configureServer: gateServer,
+  configurePreviewServer: gateServer,
+}
+
+function gateServer(server: { middlewares: Connect.Server }) {
+  server.middlewares.use((req, res, next) => {
+    if (checkBasicAuth(req.headers.authorization) !== "challenge") return next()
+    res.statusCode = 401
+    res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
+    res.end("Authentication required")
+  })
+}
+
 // Vite 8's Rolldown bundler handles aztec.js's web workers and .wasm assets
 // natively. Polyfill list is measured, not cargo-culted: `buffer` (aztec.js
 // expects the global), `assert`/`util` (sdk paylink + wallet runtime imports).
@@ -115,6 +126,7 @@ export default defineConfig({
     shimResolveFix,
     sqliteRuntimeAssets,
     wasmContentType,
+    basicAuthGate,
   ],
   server: {
     headers: crossOriginIsolation,

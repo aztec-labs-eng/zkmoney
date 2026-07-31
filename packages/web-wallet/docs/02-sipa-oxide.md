@@ -123,9 +123,10 @@ Web-specific seams:
 
 1. **PXE in the browser** — the flows sit on standard PXE/node interfaces; the web wallet runs the
    WASM PXE + bb.js (see [reuse survey](./06-code-reuse.md)).
-2. **Enclave proxy and resolver gateway reachability** — neither sends CORS headers; the web
-   wallet reaches both same-origin via proxies (`/svc/enclave`, `/svc/resolver` in
-   `vite.config.ts`); production fronts them behind the app origin the same way.
+2. **Enclave reachability** — the enclave sends no CORS headers; the web wallet reaches it
+   same-origin via a proxy (`/svc/enclave` in `vite.config.ts`) and production fronts it behind
+   the app origin the same way. The deposit rail needs no such proxy: it derives its own address
+   and publishes it on L2, so no resolver gateway is dialled from the browser.
 3. **account-service gating from a browser** — the X-session credential replaces App Attest; see
    [X-signup §3](./01-x-signup.md#3-the-decided-web-flow).
 4. Manifest handling: reuse `extractOxideEnvTuple` (`@obsidion/core/oxide`) + the profile

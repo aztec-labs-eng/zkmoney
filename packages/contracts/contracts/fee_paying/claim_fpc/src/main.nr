@@ -22,7 +22,7 @@ pub contract ClaimFPC {
         binding_digest, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
         field_to_eth_address, fields_to_bytes32, name_claim_digest,
     };
-    use crate::notes::SubscriptionNote;
+    use crate::notes::{refresh_subscription_note, SubscriptionNote};
 
     use aztec::{
         authwit::entrypoint::FunctionCall,
@@ -33,17 +33,26 @@ pub contract ClaimFPC {
         messages::delivery::MessageDelivery,
         note::note_getter_options::NoteGetterOptions,
         protocol::{
-            address::AztecAddress,
+            address::{AztecAddress, EthAddress},
             hash::poseidon2_hash_with_separator,
             traits::ToField,
         },
         state_vars::{Owned, PrivateSet, PublicImmutable, StateVariable},
     };
-    use fpc_lib::MAX_AUTHORIZATION_TTL_SECONDS;
+    use fpc_lib::{assert_fresh_epoch_day, MAX_AUTHORIZATION_TTL_SECONDS};
+    use oxide_lib::recipient_commitment::compute_recipient_commitment;
+    use sipa_broadcaster_contract::SIPABroadcaster;
+    use std::verify_proof_with_type;
 
     global MAX_SPONSORED_CALLS: u32 = 4;
 
     global DOM_SEP__CLAIM_SUBSCRIPTION: u32 = 1236;
+    global DOM_SEP__SIPA_RESOLUTION: u32 = 1238;
+
+    // Recursive proof constants (matching paylink_email / obsidion_fpc).
+    global VKEY_SIZE: u32 = 115;
+    global PROOF_SIZE: u32 = 458;
+    global HONK_IDENTIFIER: u32 = 6;
 
     #[storage]
     struct Storage<Context> {
@@ -142,20 +151,23 @@ pub contract ClaimFPC {
         self.context.end_setup();
 
         // This tx is the first use of the first daily window.
-        self.storage.subscriptions.at(user).insert(SubscriptionNote {
-            uses: config.max_daily_tx - 1,
-            refilled_at: self.context.get_anchor_block_header().timestamp(),
-        }).deliver(MessageDelivery::onchain_unconstrained());
+        self
+            .storage
+            .subscriptions
+            .at(user)
+            .insert(
+                SubscriptionNote {
+                    uses: config.max_daily_tx - 1,
+                    refilled_at: self.context.get_anchor_block_header().timestamp(),
+                },
+            )
+            .deliver(MessageDelivery::onchain_unconstrained());
 
         self.internal._dispatch_calls(calls);
     }
 
     /// A follow-up sponsored batch. Identity is the SubscriptionNote itself (only the owner's PXE
-    /// can produce it), and the note chain is also the rate limiter: each batch pops the note and
-    /// re-inserts it with one fewer use; an exhausted note refills to the daily cap once the
-    /// configured refill period of chain time has passed since its last refill. The check cannot be gamed with
-    /// a stale anchor: the popped note only exists in anchors at or after its insertion, so
-    /// anchor_ts - refilled_at is genuine chain-time elapsed.
+    /// can produce it), and the note chain is also the rate limiter via `_consume_subscription`.
     #[external("private")]
     #[allow_phase_change]
     fn sponsor(
@@ -166,22 +178,11 @@ pub contract ClaimFPC {
         let (config, batch_max_fee) = self.internal._entrypoint_preamble(calls, class_witnesses);
 
         let anchor_ts = self.context.get_anchor_block_header().timestamp();
-
-        let options = NoteGetterOptions::new().set_limit(1);
-        let subscriptions = self.storage.subscriptions.at(user).pop_notes(options);
-        assert(subscriptions.len() > 0, "No active subscription for this user");
-        let subscription = subscriptions.get(0);
-        let refreshed = if subscription.uses > 0 {
-            SubscriptionNote { uses: subscription.uses - 1, refilled_at: subscription.refilled_at }
-        } else {
-            assert(
-                anchor_ts >= subscription.refilled_at + config.refill_period,
-                "daily allowance exhausted",
-            );
-            SubscriptionNote { uses: config.max_daily_tx - 1, refilled_at: anchor_ts }
-        };
-        self.storage.subscriptions.at(user).insert(refreshed).deliver(
-            MessageDelivery::onchain_unconstrained(),
+        self.internal._consume_subscription(
+            user,
+            config.max_daily_tx,
+            config.refill_period,
+            anchor_ts,
         );
 
         // Proven-but-unmined batches stay valid only briefly (mempool hygiene; the note chain
@@ -193,6 +194,110 @@ pub contract ClaimFPC {
         self.context.end_setup();
 
         self.internal._dispatch_calls(calls);
+    }
+
+    /// Proof-gated SIPA self-broadcast: a user-side resolution proof (sipa_user_resolution, VK
+    /// pinned in config) binds the sponsored note content, and one SubscriptionNote use pays for
+    /// the fee (same rate limiter as `sponsor` - no user signature; the owner's PXE supplies the
+    /// note via `additionalScopes`). Replay is blocked per-resolution (recipient-hash nullifier).
+    /// `deposit_pool` / `deposit_fee_store` are resolver metadata the proof does not cover; junk
+    /// values only hurt the user's own deposit.
+    #[external("private")]
+    #[allow_phase_change]
+    fn broadcast_sipa_with_proof(
+        user: AztecAddress,
+        message_secret: Field,
+        recovery_address: EthAddress,
+        deposit_pool: EthAddress,
+        deposit_fee_store: EthAddress,
+        user_pub_key: [Field; 4], // xlo, xhi, ylo, yhi -- the circuit's K1Point serialization
+        day: u32,
+        proof: [Field; PROOF_SIZE],
+        vkey: [Field; VKEY_SIZE],
+    ) {
+        assert(
+            self.context.maybe_msg_sender() == Option::none(),
+            "msg_sender must be none for sponsored calls",
+        );
+        let config = self.storage.config.read();
+
+        // Binds the sponsored note content to the proof: publics[0] is this hash.
+        let recipient_hash = compute_recipient_commitment(message_secret, user);
+
+        verify_proof_with_type(
+            vkey,
+            proof,
+            [
+                recipient_hash,
+                recovery_address.to_field(),
+                user_pub_key[0],
+                user_pub_key[1],
+                user_pub_key[2],
+                user_pub_key[3],
+                user.to_field(),
+                config.sipa_resolver_pub_key_x_lo,
+                config.sipa_resolver_pub_key_x_hi,
+                config.sipa_resolver_pub_key_y_lo,
+                config.sipa_resolver_pub_key_y_hi,
+                day as Field,
+            ],
+            config.sipa_vkey_hash,
+            HONK_IDENTIFIER,
+        );
+
+        assert_fresh_epoch_day(self.context, day);
+
+        self.internal._consume_subscription(
+            user,
+            config.max_daily_tx,
+            config.refill_period,
+            self.context.get_anchor_block_header().timestamp(),
+        );
+
+        // One broadcast per resolution (a resolution is single-use).
+        self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
+            [recipient_hash],
+            DOM_SEP__SIPA_RESOLUTION,
+        ));
+
+        self.internal._assert_fee_within_max(config.sipa_broadcast_max_fee);
+        self.context.set_as_fee_payer();
+        self.context.end_setup();
+
+        // Resweepable, as oxide's own CCIP resolutions are: a self-broadcast address that receives
+        // a second deposit stays sweepable instead of needing the recovery flow. The flag is part
+        // of the SIPA's CREATE2 commitment, so clients must predict the address with it set
+        // (`SELF_BROADCAST_RESWEEPABLE`).
+        SIPABroadcaster::at(config.sipa_broadcaster)
+            .broadcast_sipa(
+                user,
+                message_secret,
+                recovery_address,
+                deposit_pool,
+                deposit_fee_store,
+                true,
+            )
+            .call(self.context);
+    }
+
+    /// Pop the user's SubscriptionNote, spend one use (or refill), and re-insert. Shared by
+    /// `sponsor` and `broadcast_sipa_with_proof`. A stale-anchor game is impossible: the popped
+    /// note only exists in anchors at or after its insertion, so elapsed chain time is genuine.
+    #[internal("private")]
+    fn _consume_subscription(
+        user: AztecAddress,
+        max_daily_tx: u32,
+        refill_period: u64,
+        anchor_ts: u64,
+    ) {
+        let options = NoteGetterOptions::new().set_limit(1);
+        let subscriptions = self.storage.subscriptions.at(user).pop_notes(options);
+        assert(subscriptions.len() > 0, "No active subscription for this user");
+        let refreshed =
+            refresh_subscription_note(subscriptions.get(0), anchor_ts, max_daily_tx, refill_period);
+        self.storage.subscriptions.at(user).insert(refreshed).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
     }
 
     /// Shared entrypoint gate: top-of-stack, every non-empty call whitelisted. Returns the config
@@ -217,6 +322,7 @@ pub contract ClaimFPC {
                 let entry_max_fee = assert_call_whitelisted(
                     call.target_address,
                     call.function_selector.to_field(),
+                    call.is_public,
                     class_witnesses[i],
                     config,
                 );
@@ -236,25 +342,20 @@ pub contract ClaimFPC {
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {
-                if call.is_public {
-                    self.context.call_public_function_with_calldata_hash(
-                        call.target_address,
-                        call.args_hash,
-                        call.is_static,
-                        call.hide_msg_sender,
-                    );
-                } else {
-                    assert(
-                        !call.hide_msg_sender,
-                        "Incompatible flag. `hide_msg_sender = true` is only available for public calls.",
-                    );
-                    let _result = self.context.call_private_function_with_args_hash(
-                        call.target_address,
-                        call.function_selector,
-                        call.args_hash,
-                        call.is_static,
-                    );
-                }
+                // No public dispatch: a public call runs the function in its args_hash, which
+                // the whitelist can't bind (the preamble already rejects public). hide_msg_sender
+                // is public-only, so it must be off.
+                assert(!call.is_public, "sponsored calls must be private");
+                assert(
+                    !call.hide_msg_sender,
+                    "hide_msg_sender is only available for public calls",
+                );
+                let _result = self.context.call_private_function_with_args_hash(
+                    call.target_address,
+                    call.function_selector,
+                    call.args_hash,
+                    call.is_static,
+                );
             }
         }
     }

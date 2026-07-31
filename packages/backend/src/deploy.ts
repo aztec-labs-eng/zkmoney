@@ -53,14 +53,15 @@ import {
   L1_CHAIN_ID,
   TESTNET_NODE_URL,
 } from "@obsidion/core/constants"
-import { FPCDeployer } from "../fees/src/FPCDeployer.js"
-import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
+import { FPCDeployer } from "./fpc/FPCDeployer.js"
+import { FeeJuiceBridgeHandler } from "./fpc/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { OidcKeyRegistryServer } from "../email-registry/src/services/OidcKeyRegistryServer.js"
-import { FPCManager } from "../fees/src/FPCManager.js"
+import { FPCManager } from "./fpc/FPCManager.js"
 import {
   buildClaimFpcConfig,
   loadOxideTupleForDeploy,
+  resolveClaimFpcSipaPins,
   resolveDomainOwnerPubKey,
 } from "./claimFpcConfig.js"
 import {
@@ -1123,9 +1124,9 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
 
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
-  const sortedKeys: ContractName[] = (
-    ["paylinkDirect", "paylinkEmail"] as ContractName[]
-  ).filter((k) => paylinks[k] !== undefined)
+  const sortedKeys: ContractName[] = (["paylinkDirect", "paylinkEmail"] as ContractName[]).filter(
+    (k) => paylinks[k] !== undefined,
+  )
   const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
   const newSection =
     PAYLINK_CLASS_IDS_BEGIN +
@@ -1533,11 +1534,37 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
     }
 
+    // A toolchain bump recompiles the artifact and with it the deployed contract
+    // class id, leaving PXE with no artifact for the on-chain instance. It then
+    // can't act as fee payer, and every later FPC deploy that pays through it dies
+    // on "No artifact registered for contract class". Off sandbox the fix is to
+    // redeploy — the same rule Steps D2/D3 already apply to their own FPCs.
+    // Requires a recorded hash, so a registry predating hash-stamping still skips.
+    let sponsorFPCArtifactStale = false
+    if (existingFPCInRegistry && fpcExistsOnChain && network !== Network.SANDBOX) {
+      const savedHash = getSavedArtifactHash(DEFAULT_CONTRACTS.sponsorFPC, options)
+      if (savedHash) {
+        const currentHash = (
+          await computeArtifactHash(
+            await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC),
+          )
+        ).toString()
+        sponsorFPCArtifactStale = savedHash !== currentHash
+      }
+    }
+
     // NOTE: --force does NOT affect sponsorFPC because:
     // - Sandbox has limited fee juice supply for minting (one-time only)
     // - Redeploying sponsorFPC requires fresh fee juice bridging which will fail
     // If you need to deploy a modified sponsorFPC, restart the sandbox and redeploy everything.
-    if (existingFPCInRegistry && fpcExistsOnChain && options.forceRedeploy) {
+    // A stale artifact is exempt: skipping there leaves the tier unable to deploy
+    // any FPC at all, so it takes the deploy branch below regardless of --force.
+    if (
+      existingFPCInRegistry &&
+      fpcExistsOnChain &&
+      options.forceRedeploy &&
+      !sponsorFPCArtifactStale
+    ) {
       console.log(`\n📦 Step D: Sponsored FPC already exists at ${existingFPCInRegistry}`)
       console.log(`   ⚠️  --force flag is ignored for sponsorFPC.`)
       console.log(`   ⚠️  Reason: Fee juice minting has limited supply per sandbox instance.`)
@@ -1554,9 +1581,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       // Still set the existing FPC on wallet
       wallet.setOwnSponsorFPCAddress(existingFPCInRegistry)
       feePaymentMethod = undefined
-    } else if (!existingFPCInRegistry || !fpcExistsOnChain) {
-      // Deploy if: no registry entry OR registry has stale address (sandbox was restarted)
-      if (existingFPCInRegistry && !fpcExistsOnChain) {
+    } else if (!existingFPCInRegistry || !fpcExistsOnChain || sponsorFPCArtifactStale) {
+      // Deploy if: no registry entry, registry has a stale address (sandbox was
+      // restarted), or the compiled artifact no longer matches what was deployed.
+      if (sponsorFPCArtifactStale) {
+        console.log(
+          `\n📦 Step D: Sponsored FPC artifact changed for ${existingFPCInRegistry}; deploying fresh instance...`,
+        )
+      } else if (existingFPCInRegistry && !fpcExistsOnChain) {
         console.log(
           `\n📦 Step D: Sponsored FPC in registry (${existingFPCInRegistry}) not found on-chain`,
         )
@@ -2166,6 +2198,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       ])
 
       const config = await buildClaimFpcConfig({
+        sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
         l1: l1Client as never,
         registry: tuple.registry as Hex,
         factory: tuple.accountFactory as Hex,
@@ -2175,17 +2208,31 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
         }),
         token: AztecAddress.fromStringUnsafe(tuple.l2Token),
-        artifacts: { token: tokenArtifact, paylinkDirect: paylinkArtifact, account: accountArtifact },
+        artifacts: {
+          token: tokenArtifact,
+          paylinkDirect: paylinkArtifact,
+          account: accountArtifact,
+        },
       })
 
       if (!fpcManager) {
-        fpcManager = new FPCManager(wallet, fpcDeployer, bridgeHandler, adminAccount, contractService)
+        fpcManager = new FPCManager(
+          wallet,
+          fpcDeployer,
+          bridgeHandler,
+          adminAccount,
+          contractService,
+        )
       }
       // feePaymentMethod is undefined past Step D by design — deployAndFundClaimFPC then falls back
       // to the wallet's own funded SponsorFPC.
       const fpc = await fpcManager.deployAndFundClaimFPC(config, {
         network,
         existingSponsoredPaymentMethod: feePaymentMethod,
+        // Every other funding path overrides the 120s default; without this one
+        // claimFpc alone gets 120s for an L1→L2 message, which testnet does not
+        // reliably make, so its funding times out while D/D2/D3 succeed.
+        bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
       })
       return { address: fpc.address }
     },

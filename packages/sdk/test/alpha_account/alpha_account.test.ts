@@ -284,7 +284,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
 
       const intentAction = {
         caller: depositContract.address,
-        action: tokenContract.methods.transfer_private_to_private(
+        action: tokenContract.methods.transfer(
           alphaAccount.getAddress(),
           depositContract.address,
           BigInt(1e18),
@@ -358,7 +358,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
 
       const intentAction = {
         caller: depositContract.address,
-        action: tokenContract.methods.transfer_private_to_private(
+        action: tokenContract.methods.transfer(
           alphaAccount.getAddress(),
           depositContract.address,
           BigInt(1e18),

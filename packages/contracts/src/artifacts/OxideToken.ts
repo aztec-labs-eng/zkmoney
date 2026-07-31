@@ -9,7 +9,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-      export type TransferEvent = {
+      export type Transfer = {
         from: AztecAddressLike
 to: AztecAddressLike
 amount: (bigint | number)
@@ -102,8 +102,8 @@ decimals: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** balance_of_private(owner: struct) */
-    balance_of_private: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** balance_of(owner: struct) */
+    balance_of: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(portal_address: struct, name: string, symbol: string, decimals: integer) */
     constructor: ((portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -113,6 +113,9 @@ decimals: {
 
     /** decimals() */
     decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** enumerate_spendable_notes(owner: struct, offset: integer) */
+    enumerate_spendable_notes: ((owner: AztecAddressLike, offset: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** name() */
     name: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -126,11 +129,8 @@ decimals: {
     /** publish_da() */
     publish_da: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** reset_randomness_index() */
-    reset_randomness_index: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** store_unclaimed_deposit(inbox_index: field, amount: integer, recipient: struct, note: struct) */
-    store_unclaimed_deposit: ((inbox_index: FieldLike, amount: (bigint | number), recipient: AztecAddressLike, note: { message_secret: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** store_unclaimed_deposit(inbox_index: field, amount: integer, recipient: struct, shared_secret_salt: field) */
+    store_unclaimed_deposit: ((inbox_index: FieldLike, amount: (bigint | number), recipient: AztecAddressLike, shared_secret_salt: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** symbol() */
     symbol: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -138,17 +138,17 @@ decimals: {
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** transfer_private_to_private(from: struct, to: struct, amount: integer, _nonce: field) */
-    transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** transfer(from: struct, to: struct, amount: integer, authwit_nonce: field) */
+    transfer: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** withdraw(from: struct, l1_recipient: struct, amount: integer, processor_tip: integer, prover_tip: integer) */
-    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number), processor_tip: (bigint | number), prover_tip: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** withdraw(from: struct, l1_recipient: struct, amount: integer, processor_tip: integer, prover_tip: integer, authwit_nonce: field) */
+    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number), processor_tip: (bigint | number), prover_tip: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
-    public static get events(): { TransferEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { Transfer: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
-      TransferEvent: {
+      Transfer: {
         abiType: {
     "kind": "struct",
     "fields": [
@@ -191,9 +191,9 @@ decimals: {
             }
         }
     ],
-    "path": "OxideToken::TransferEvent"
+    "path": "OxideToken::Transfer"
 },
-        eventSelector: EventSelector.fromString("0xdff87100"),
+        eventSelector: EventSelector.fromString("0x70a1894e"),
         fieldNames: ["from","to","amount"],
       }
     };

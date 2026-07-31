@@ -38,26 +38,50 @@ pub fn assert_fresh_quote(context: &mut PrivateContext, valid_until: u64) {
     context.set_expiration_timestamp(valid_until);
 }
 
+/// Shared midnight-skew window + TTL clamp. Accepts the anchor day, the next day in the last
+/// hour of the anchor day, or the previous day in the first hour. Caps expiration at the earlier
+/// of anchor+TTL and end of the anchor day.
+fn assert_fresh_day_window(
+    context: &mut PrivateContext,
+    is_anchor_day: bool,
+    is_next_day_key: bool,
+    is_prev_day_key: bool,
+) {
+    let anchor_ts = context.get_anchor_block_header().timestamp();
+    let anchor_day_start = (anchor_ts / SECONDS_IN_DAY) * SECONDS_IN_DAY;
+    let time_in_day = anchor_ts - anchor_day_start;
+
+    let is_next_day =
+        is_next_day_key & (time_in_day >= SECONDS_IN_DAY - MAX_AUTHORIZATION_TTL_SECONDS);
+    let is_prev_day = is_prev_day_key & (time_in_day < MAX_AUTHORIZATION_TTL_SECONDS);
+    assert(is_anchor_day | is_next_day | is_prev_day, "invalid authorization day");
+
+    let end_of_anchor_day = anchor_day_start + SECONDS_IN_DAY - 1;
+    context.set_expiration_timestamp(std::cmp::min(
+        anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS,
+        end_of_anchor_day,
+    ));
+}
+
+/// Packed YYYYMMDD day key (App Attest sponsor).
 pub fn assert_fresh_app_attest_approval(context: &mut PrivateContext, date: u64) {
     let anchor_ts = context.get_anchor_block_header().timestamp();
     let anchor_date = Date::from_timestamp(anchor_ts);
     let anchor_day_start = anchor_date.to_timestamp();
-    let time_in_day = anchor_ts - anchor_day_start;
-
-    let is_anchor_date = date == pack_date(anchor_date);
-    // Last hour: accept next day (client clock crossed midnight, anchor hasn't yet)
     let next_day = Date::from_timestamp(anchor_day_start + SECONDS_IN_DAY);
-    let is_next_day = (date == pack_date(next_day))
-        & (time_in_day >= SECONDS_IN_DAY - MAX_AUTHORIZATION_TTL_SECONDS);
-    // First hour: accept previous day (anchor crossed midnight, client signed moments before)
     let prev_day = Date::from_timestamp(anchor_day_start - 1);
-    let is_prev_day = (date == pack_date(prev_day)) & (time_in_day < MAX_AUTHORIZATION_TTL_SECONDS);
+    assert_fresh_day_window(
+        context,
+        date == pack_date(anchor_date),
+        date == pack_date(next_day),
+        date == pack_date(prev_day),
+    );
+}
 
-    assert(is_anchor_date | is_next_day | is_prev_day, "invalid sponsor date");
-
-    let end_of_anchor_day = anchor_day_start + SECONDS_IN_DAY - 1;
-    let ttl_expiration = anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS;
-    context.set_expiration_timestamp(std::cmp::min(ttl_expiration, end_of_anchor_day));
+/// Epoch day key (`timestamp / 86400`, ClaimFPC SIPA broadcast).
+pub fn assert_fresh_epoch_day(context: &mut PrivateContext, day: u32) {
+    let anchor_day = (context.get_anchor_block_header().timestamp() / SECONDS_IN_DAY) as u32;
+    assert_fresh_day_window(context, day == anchor_day, day == anchor_day + 1, day + 1 == anchor_day);
 }
 
 /// Verify an App Attest approval.

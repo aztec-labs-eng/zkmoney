@@ -1,7 +1,11 @@
 import type { Address, PublicClient } from "viem"
 import type { Network } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 
-import { RegistryTagResolver, type RegistryTagResolution } from "../core/services/RegistryTagResolver"
+import {
+  RegistryTagResolver,
+  type RegistryTagResolution,
+} from "../core/services/RegistryTagResolver"
 import { loadOxideManifestTuple } from "./loadOxideManifestTuple"
 
 export interface RegistryTagResolutionOpts {
@@ -17,6 +21,11 @@ export interface RegistryTagResolutionOpts {
   chainId: number
   /** Required on MAINNET. */
   expectedGitSha?: string
+  /**
+   * Pre-loaded manifest tuple — skips the fetch (a platform's cached tuple for debounced
+   * type-ahead). Omit on commit-path calls so the resolver reads a fresh manifest.
+   */
+  tuple?: OxideEnvTuple
 }
 
 /**
@@ -29,12 +38,14 @@ export interface RegistryTagResolutionOpts {
 async function buildResolver(
   opts: RegistryTagResolutionOpts,
 ): Promise<{ resolver: RegistryTagResolver; currentRollupVersion: bigint }> {
-  const tuple = await loadOxideManifestTuple({
-    manifestUrl: opts.manifestUrl,
-    version: opts.version,
-    network: opts.network,
-    expectedGitSha: opts.expectedGitSha,
-  })
+  const tuple =
+    opts.tuple ??
+    (await loadOxideManifestTuple({
+      manifestUrl: opts.manifestUrl,
+      version: opts.version,
+      network: opts.network,
+      expectedGitSha: opts.expectedGitSha,
+    }))
   if (!tuple.registry || !tuple.ensDomain) {
     throw new Error(
       "oxide manifest lacks the Registry surface (registry / ensDomain) — " +

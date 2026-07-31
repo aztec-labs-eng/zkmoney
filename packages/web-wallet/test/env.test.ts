@@ -16,7 +16,6 @@ describe("loadConfig", () => {
     expect(config.oxideProfile.manifestUrl).toBe("http://localhost:8082/oxide/sandbox.json")
     expect(config.l1ChainId).toBe(31337)
     expect(config.l1Chain.id).toBe(31337)
-    expect(config.sipaResolverOrigin).toBe("http://localhost:5070")
   })
 
   it("rejects an unknown network", () => {
@@ -57,9 +56,5 @@ describe("loadConfig", () => {
       version: "v9",
       expectedGitSha: "abc123",
     })
-  })
-
-  it("resolver origin is unset off sandbox", () => {
-    expect(loadConfig(testnetEnv).sipaResolverOrigin).toBeUndefined()
   })
 })

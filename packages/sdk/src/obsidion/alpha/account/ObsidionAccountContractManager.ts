@@ -20,6 +20,8 @@ import {
   EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID,
 } from "@obsidion/contracts"
 import type {
+  ClaimantMetadata,
+  ClaimantMetadataResolver,
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
@@ -145,13 +147,10 @@ export class ObsidionAccountContractManager {
   async getContractInstance(): Promise<ContractInstanceWithAddress> {
     if (this.instance) return this.instance
 
-    this.instance = await getContractInstanceFromInstantiationParams(
-      this.artifact,
-      {
-        salt: DEFAULT_ACCOUNT_SALT,
-        publicKeys: (await deriveKeys(this.secretKey)).publicKeys,
-      },
-    )
+    this.instance = await getContractInstanceFromInstantiationParams(this.artifact, {
+      salt: DEFAULT_ACCOUNT_SALT,
+      publicKeys: (await deriveKeys(this.secretKey)).publicKeys,
+    })
     return this.instance
   }
 
@@ -221,6 +220,29 @@ export class ObsidionAccountContractManager {
         ownerAddressPreimage: completeAddress,
         masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
         masterTaggingSecretKey: keys.masterTaggingSecretKey,
+      }
+    }
+  }
+
+  /**
+   * Resolves a lazy deposit claim's recipient into the claimant metadata the
+   * TEE needs to key the deposit-message nullifier. Same guard shape as
+   * {@link makeSpendMetadataResolver}: the closure asserts the claim's
+   * recipient is this account.
+   */
+  public async makeClaimantMetadataResolver(): Promise<ClaimantMetadataResolver> {
+    const completeAddress = await this.getCompleteAddress()
+    const keys = await deriveKeys(this.secretKey)
+    const ownerAddress = completeAddress.address
+    return async (recipient): Promise<ClaimantMetadata> => {
+      if (!recipient.equals(ownerAddress)) {
+        throw new Error(
+          `[ObsidionAccountContractManager.makeClaimantMetadataResolver] Recipient mismatch: deposit claim recipient ${recipient} != account address ${ownerAddress}`,
+        )
+      }
+      return {
+        ownerAddressPreimage: completeAddress,
+        masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
       }
     }
   }

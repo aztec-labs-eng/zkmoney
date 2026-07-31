@@ -273,27 +273,30 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # Circuits are single-entry-point, so the injectable-artifact wrapping
     # the contract codegen produces doesn't apply. Retry for the same
     # transient-fetch reason as the contract branch above.
+    # Circuits whose recursive VK is pinned in @obsidion/core/constants — a stale pin ships the
+    # proof/VK mismatch class the SSoT generator below exists to prevent, so their compile and
+    # VK derivation are both fatal rather than best-effort.
+    VK_PINNED_CIRCUIT=false
+    case "$CONTRACT_NAME" in
+      app_attest_chain | sipa_user_resolution) VK_PINNED_CIRCUIT=true ;;
+    esac
+
     if ! with_retry aztec-nargo compile; then
-      if [[ "$CONTRACT_NAME" == "app_attest_chain" ]]; then
-        echo "ERROR: aztec-nargo compile failed for $CONTRACT_DIR — required for app_attest_chain VK SSoT"
+      if [[ "$VK_PINNED_CIRCUIT" == true ]]; then
+        echo "ERROR: aztec-nargo compile failed for $CONTRACT_DIR — required for $CONTRACT_NAME VK SSoT"
         exit 1
       fi
       echo "WARNING: aztec-nargo compile failed for $CONTRACT_DIR (continuing)"
     fi
 
-    # SSoT generator: derive the verification key for the recursively-verified
-    # app_attest_chain circuit and write it to @obsidion/core/constants. Mobile,
-    # sdk, and the SponsorZK fee path all import from there. Failure here is
-    # fatal because a stale VK file ships the proof/VK mismatch class this
-    # branch exists to prevent.
-    if [[ "$CONTRACT_NAME" == "app_attest_chain" ]]; then
+    if [[ "$VK_PINNED_CIRCUIT" == true ]]; then
       if [[ ! -f "./target/${CONTRACT_NAME}.json" ]]; then
         echo "ERROR: ./target/${CONTRACT_NAME}.json missing after aztec-nargo compile — cannot derive VK"
         exit 1
       fi
       VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs"
       VKEY_OUTPUT="$REPO_ROOT/packages/core/src/constants/index.ts"
-      echo "Updating APP_ATTEST_VK_BASE64 in $VKEY_OUTPUT from ./target/${CONTRACT_NAME}.json..."
+      echo "Updating the $CONTRACT_NAME vkey in $VKEY_OUTPUT from ./target/${CONTRACT_NAME}.json..."
       # Wall-clock cap: Barretenberg.new + getVerificationKey have hung in the
       # past on this circuit; bound to 15 minutes so a wedged helper fails the
       # build instead of running until the outer CI/job timeout. `gtimeout` is
@@ -307,14 +310,14 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
         TIMEOUT_BIN=""
       fi
       if [[ -n "$TIMEOUT_BIN" ]]; then
-        if ! "$TIMEOUT_BIN" 15m node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT"; then
-          echo "ERROR: app_attest_chain VK generation failed (or exceeded 15m timeout)"
+        if ! "$TIMEOUT_BIN" 15m node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME"; then
+          echo "ERROR: $CONTRACT_NAME VK generation failed (or exceeded 15m timeout)"
           exit 1
         fi
       else
         echo "WARNING: no \`timeout\`/\`gtimeout\` binary found; running VK generator without wall-clock cap"
-        if ! node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT"; then
-          echo "ERROR: app_attest_chain VK generation failed"
+        if ! node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT" --circuit "$CONTRACT_NAME"; then
+          echo "ERROR: $CONTRACT_NAME VK generation failed"
           exit 1
         fi
       fi

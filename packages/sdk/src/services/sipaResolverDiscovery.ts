@@ -11,7 +11,9 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { RegistryAbi, readResolver } from "@oxide/l1-contracts"
+import { AccountRegistryAbi, readResolver } from "@oxide/l1-contracts"
+import { Network } from "@obsidion/core/constants"
+import type { SipaK1Point } from "./sipaStealth.js"
 
 export interface SipaResolverRecord {
   /** The resolver's L1 record-owner EOA (the `resolverSignup` caller). */
@@ -22,6 +24,9 @@ export interface SipaResolverRecord {
   url: string
   depositPool: Address
   depositFeeStore: Address
+  /** The resolver's stealth-derivation key — the ECDH counterparty a self-resolving
+   * recipient derives against, not the recipient's own key. */
+  resolverPublicKey: SipaK1Point
 }
 
 /** Read every registered resolver record off the Registry. */
@@ -31,19 +36,55 @@ export async function fetchSipaResolverRecords(
 ): Promise<SipaResolverRecord[]> {
   const owners = (await publicClient.readContract({
     address: registry,
-    abi: RegistryAbi,
+    abi: AccountRegistryAbi,
     functionName: "getResolvers",
   } as any)) as Address[]
   return Promise.all(
     owners.map(async (owner) => {
-      const { l2Address, url, depositPool, depositFeeStore } = await readResolver(
-        publicClient,
-        registry,
-        owner,
-      )
-      return { owner, l2Address, url, depositPool, depositFeeStore }
+      const {
+        l2Address,
+        url,
+        depositPool,
+        depositFeeStore,
+        stealthPublicKey: resolverPublicKey,
+      } = await readResolver(publicClient, registry, owner)
+      return { owner, l2Address, url, depositPool, depositFeeStore, resolverPublicKey }
     }),
   )
+}
+
+/**
+ * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
+ * as the anti-squatter tie-break (`preferredOwner`) when selecting among
+ * manifest-matched resolver records — `resolverSignup` is permissionless and the
+ * owner key is the one record field a squatter cannot copy. It is NOT authoritative
+ * and MUST NOT be recorded into `User.resolver` directly: resolver owners rotate on
+ * oxide deployment rolls, and a stale owner baked into the user record makes every
+ * subsequent resolve of that tag revert with `Registry__ResolverNotFound`. Staleness
+ * HERE degrades gracefully (selection falls back to the manifest-matched record) but
+ * silently forfeits the squatter defense — refresh this alongside the vendor pin on
+ * each roll (`Registry.getResolvers()` on the live staging registry).
+ */
+export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
+
+/**
+ * Per-network anti-squatter policy for `selectManifestSipaResolver`, shared by
+ * ALL resolver callers (signup, SIPA deposit discovery, and the ClaimFPC deploy that pins the
+ * resolver key its users must derive against) so they can't drift — a deploy pinning one
+ * resolver's key while clients derive against another rejects every proof.
+ * Testnet/sandbox use the known staging operator as the `preferredOwner`
+ * tie-break; the first mainnet build ships with NO known operator and instead
+ * fails closed on multiple manifest-matching candidates rather than silently
+ * first-matching. If oxide later designates a canonical mainnet resolver owner
+ * it becomes a manifest/config value.
+ */
+export function resolverSelectionPolicy(network: Network): {
+  preferredOwner?: Address
+  failOnAmbiguousMatch: boolean
+} {
+  return network === Network.MAINNET
+    ? { failOnAmbiguousMatch: true }
+    : { preferredOwner: PREFERRED_RESOLVER_OWNER, failOnAmbiguousMatch: false }
 }
 
 /**

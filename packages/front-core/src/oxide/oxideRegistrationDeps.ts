@@ -16,44 +16,17 @@ import {
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { Network, fetchSipaResolverRecords, selectManifestSipaResolver } from "@obsidion/sdk"
+import {
+  Network,
+  fetchSipaResolverRecords,
+  resolverSelectionPolicy,
+  selectManifestSipaResolver,
+} from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
 import { AccountStorage } from "../core/storages/AccountStorage"
 import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
-
-/**
- * The known Labs resolver-operator EOA on the CURRENT staging deployment, used ONLY
- * as the anti-squatter tie-break (`preferredOwner`) when selecting among
- * manifest-matched resolver records — `resolverSignup` is permissionless and the
- * owner key is the one record field a squatter cannot copy. It is NOT authoritative
- * and MUST NOT be recorded into `User.resolver` directly: resolver owners rotate on
- * oxide deployment rolls, and a stale owner baked into the user record makes every
- * subsequent resolve of that tag revert with `Registry__ResolverNotFound`. Staleness
- * HERE degrades gracefully (selection falls back to the manifest-matched record) but
- * silently forfeits the squatter defense — refresh this alongside the vendor pin on
- * each roll (`Registry.getResolvers()` on the live staging registry).
- */
-export const PREFERRED_RESOLVER_OWNER: Address = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
-
-/**
- * Per-network anti-squatter policy for `selectManifestSipaResolver`, shared by
- * ALL resolver callers (signup + SIPA deposit discovery) so they can't drift.
- * Testnet/sandbox use the known staging operator as the `preferredOwner`
- * tie-break; the first mainnet build ships with NO known operator and instead
- * fails closed on multiple manifest-matching candidates rather than silently
- * first-matching. If oxide later designates a canonical mainnet resolver owner
- * it becomes a manifest/config value.
- */
-export function resolverSelectionPolicy(network: Network): {
-  preferredOwner?: Address
-  failOnAmbiguousMatch: boolean
-} {
-  return network === Network.MAINNET
-    ? { failOnAmbiguousMatch: true }
-    : { preferredOwner: PREFERRED_RESOLVER_OWNER, failOnAmbiguousMatch: false }
-}
 
 /**
  * The resolver owner to record into `User.resolver` at signup, read from the live

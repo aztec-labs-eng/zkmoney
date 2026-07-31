@@ -7,7 +7,7 @@
  * inputs.
  *
  * At the pinned vendor/oxide commit each SIPA is an ERC-1167 clone of a shared
- * `implementation`, with the five per-SIPA values embedded as immutable args in the
+ * `implementation`, with the six per-SIPA values embedded as immutable args in the
  * proxy bytecode (they were constructor args before the clone rework). The address
  * therefore commits to `keccak256(cloneInitCode)` where `cloneInitCode` is the OZ
  * 5.6.1 proxy template wrapping `implementation` and the `args` blob — not the full
@@ -36,11 +36,13 @@ export interface SipaAddressInputs {
   registry: EthAddress
   /** The shared SIPA implementation each clone delegates to (`Registry.sipaImplementation()`). */
   sipaImplementation: EthAddress
-  recipientHash: Fr
+  recipientCommitment: Fr
   recoveryAddress: EthAddress
   rollupVersion: bigint
   depositPool: EthAddress
   depositFeeStore: EthAddress
+  /** Whether the SIPA may be swept more than once; part of the CREATE2 commitment. */
+  resweepable: boolean
 }
 
 const ZERO_SALT = Buffer.alloc(32)
@@ -52,13 +54,13 @@ function addressWord(address: EthAddress): Buffer {
 
 export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
   // abi.encode(SIPA.Args{...}) — a static tuple, so each field is one 32-byte word in order.
-  // Byte-identical to the pre-clone constructor args; only the surrounding init code changed.
   const args = Buffer.concat([
-    inputs.recipientHash.toBuffer(),
+    inputs.recipientCommitment.toBuffer(),
     addressWord(inputs.recoveryAddress),
     toBufferBE(inputs.rollupVersion, 32),
     addressWord(inputs.depositPool),
     addressWord(inputs.depositFeeStore),
+    toBufferBE(inputs.resweepable ? 1n : 0n, 32),
   ])
 
   // OZ 5.6.1 clone-with-immutable-args init code:
