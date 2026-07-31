@@ -2,7 +2,13 @@ import type { ChatMessage } from "@obsidion/front-core"
 import { bubbleViewOf } from "./contactChat"
 
 /** Amount bubble for the contact payments chat — left (received/request-in) or right (sent/request-out). */
-export function ChatBubble({ message }: { message: ChatMessage }) {
+export function ChatBubble({
+  message,
+  onDecline,
+}: {
+  message: ChatMessage
+  onDecline?: () => void
+}) {
   const view = bubbleViewOf(message.role)
   const bubble = (
     <div
@@ -38,6 +44,24 @@ export function ChatBubble({ message }: { message: ChatMessage }) {
       >
         {message.timeLabel}
       </div>
+      {onDecline && (
+        <button
+          onClick={onDecline}
+          style={{
+            marginTop: 4,
+            padding: "4px 12px",
+            borderRadius: 10,
+            border: "1px solid rgba(255, 255, 255, 0.25)",
+            background: "transparent",
+            color: "var(--accent-red, #ff6b6b)",
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          Decline
+        </button>
+      )}
     </div>
   )
   return (

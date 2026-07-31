@@ -86,11 +86,14 @@ export function addressKindLabel(entry: Contact): string {
   }
 }
 
-export type ContactDetailAction = "delete"
+export type ContactDetailAction = "request" | "delete"
 
-/** Actions the minimal detail exposes. Send/Request arrive with the payment-rails stage. */
-export function detailActions(_entry: Contact): readonly ContactDetailAction[] {
-  return ["delete"]
+/** Actions the detail exposes. Request needs a tag-routable L2 identity (pending-handshake and L1
+ *  rows have none); Send arrives with the sponsored-send SDK unit (AE3). */
+export function detailActions(entry: Contact): readonly ContactDetailAction[] {
+  const requestable =
+    isPaymentContactEntry(entry) && (entry.addressKind ?? "aztec-l2") === "aztec-l2"
+  return requestable ? ["request", "delete"] : ["delete"]
 }
 
 /** Identity descriptor for `ContactStorage.removeEntry`, kind-aware so pending-handshake and L1

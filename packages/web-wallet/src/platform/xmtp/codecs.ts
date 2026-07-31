@@ -7,10 +7,8 @@ import { AztecPaymentRequestCodec, AztecSendTransferCodec, ConnectBackCodec } fr
  * across the primitives-v2 vs wasm-bindings nominal types (structurally identical).
  */
 export const webConnectBackCodec = new ConnectBackCodec()
+export const webSendTransferCodec = new AztecSendTransferCodec()
+export const webPaymentRequestCodec = new AztecPaymentRequestCodec()
 
-/** Full codec list: connect-back is the stage-2 receive path; transfer + request enable U10. */
-export const webXmtpCodecs = [
-  new AztecSendTransferCodec(),
-  webConnectBackCodec,
-  new AztecPaymentRequestCodec(),
-]
+/** Full codec list: connect-back is the stage-2 receive path; transfer + request enable U10/U12. */
+export const webXmtpCodecs = [webSendTransferCodec, webConnectBackCodec, webPaymentRequestCodec]

@@ -130,12 +130,30 @@ describe("findContactEntry / addressKindLabel", () => {
   })
 })
 
-describe("minimal detail actions", () => {
-  it("exposes delete and no Send/Request before the payment-rails stage", () => {
+describe("detail actions", () => {
+  it("exposes Request and delete for a tag-routable L2 contact; Send waits on the sponsored-send unit", () => {
     const actions = detailActions({ name: "alice", address: ADDR_A, tag: "alice" })
-    expect(actions).toContain("delete")
+    expect(actions).toEqual(["request", "delete"])
     expect(actions).not.toContain("send")
-    expect(actions).not.toContain("request")
+  })
+
+  it("exposes no Request for a pending-handshake contact", () => {
+    const actions = detailActions({
+      name: "bob",
+      address: "0xhandle",
+      tag: "bob",
+      addressKind: "pending-handshake",
+    })
+    expect(actions).toEqual(["delete"])
+  })
+
+  it("exposes no Request for an L1 wallet contact", () => {
+    const actions = detailActions({
+      name: "cold wallet",
+      address: "0x" + "c".repeat(40),
+      addressKind: "ethereum-l1",
+    })
+    expect(actions).toEqual(["delete"])
   })
 })
 

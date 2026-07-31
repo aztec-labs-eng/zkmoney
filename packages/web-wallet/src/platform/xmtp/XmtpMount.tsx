@@ -1,6 +1,7 @@
 /**
  * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Runs the
- * Capability gate, visibility-scoped `xmtp-client` Web Lock, and — as leader — the
+ * resilient KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as
+ * leader — the
  * stage-3 full inbox: verified transfer receive, payment-request receive, and connect-back receive
  * via the hoisted driver, plus the pending connect-back outbox flush. A catch-up drain runs on
  * every leader acquisition (unlock / tab promotion); the inbox reads "ready" when it completes or
@@ -8,14 +9,19 @@
  * shared UI state.
  */
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import {
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
   PendingConnectBackStorage,
+  RequestReceiver,
+  TransactionStorage,
+  TransferReceiver,
   XmtpInboxReceiverDriver,
   flushPendingConnectBacks,
+  useAssetContext,
+  useAztecContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
@@ -37,6 +43,7 @@ import {
   XmtpLifecycle,
   messagingCapability,
   setXmtpInboxState,
+  setXmtpSender,
   setXmtpUiState,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
@@ -59,14 +66,40 @@ async function createLeaderClient(
     env: config.xmtpEnv,
     storage,
   })
+  // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
+  // below, which can run for a long time on a fresh installation.
+  setXmtpSender(client)
 
-  // A fresh installation pulls history from the account's other installations.
+  try {
+    return await mountReceivePipeline(client, storage, services, config)
+  } catch (err) {
+    setXmtpSender(null)
+    client.close()
+    throw err
+  }
+}
+
+/** The stage-3 receive pipeline over an already-constructed leader client. */
+async function mountReceivePipeline(
+  client: WebXmtpClient,
+  storage: WebStorageAdapter,
+  services: () => TransferVerifierServices,
+  config: ReturnType<typeof getConfig>,
+): Promise<XmtpClientHandle> {
+  // KTD-10: a fresh installation pulls history from the account's other installations.
   if (client.isFirstInstallation) {
     try {
       await client.requestHistorySync()
     } catch (err) {
       console.warn("[XmtpMount] first-installation history sync failed", err)
     }
+  }
+
+  const receiverLogger = {
+    warn: (message: string, context?: Record<string, unknown>) => {
+      if (context) console.warn(message, context)
+      else console.warn(message)
+    },
   }
 
   const contactStorage = ContactStorage.get()
@@ -102,9 +135,9 @@ async function createLeaderClient(
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
-    // Stage-2 scope: transfers defer, holding the cursor so full receiver ingests them.
-    receiver: { processMessage: async () => ({ status: "deferred", reason: "no-account" }) },
+    receiver,
     connectBackReceiver,
+    requestReceiver,
     ownXmtpAddress: client.xmtpAddress,
     currentAccount: async () => {
       const identity = loadWalletIdentity()
@@ -112,9 +145,12 @@ async function createLeaderClient(
       return { tag: identity.handle, l2Address: identity.address, rollupId: config.network }
     },
     asyncStorage: storage,
+    // ponytail: no hintStore/poller on web — a block-not-yet-available transfer holds its
+    // conversation cursor and re-verifies each cycle until the receipt carries a block; wire the
+    // PendingReceiveHintPoller when receive-under-load matters.
   })
 
-  // Start the loop + stream, then flip the inbox to "ready" once one full drain
+  // KTD-10 catch-up: start the loop + stream, then flip the inbox to "ready" once one full drain
   // completes — or after XMTP_CATCH_UP_TIMEOUT_MS, whichever comes first, so a wedged drain can't
   // pin "catching-up" forever (the drain keeps running in the background; local content shows
   // meanwhile). Not awaited here: client construction is bounded by the lifecycle's own timeout.
@@ -129,13 +165,13 @@ async function createLeaderClient(
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       drain,
-      new Promise((r) => (timer = setTimeout(r, XMTP_CATCH_UP_TIMEOUT_MS))),
+      new Promise((resolve) => (timer = setTimeout(resolve, XMTP_CATCH_UP_TIMEOUT_MS))),
     ])
     clearTimeout(timer)
     if (!disposed) setXmtpInboxState("ready")
   })()
 
-  // Drain the queued connect-backs now that a client exists. Idempotent on the sharer's side.
+  // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
   void flushPendingConnectBacks(
     PendingConnectBackStorage.get(storage),
     { sendConnectBack: (peer, content) => client.sendConnectBack(peer, content) },
@@ -145,6 +181,7 @@ async function createLeaderClient(
   return {
     close: () => {
       disposed = true
+      setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
       client.close()
@@ -153,6 +190,16 @@ async function createLeaderClient(
 }
 
 export function XmtpMount(): null {
+  // The lifecycle outlives renders; receivers read the live asset-layer services through this ref
+  // (the leader client may be constructed before the token service finishes connecting — the
+  // verifier defers until it appears).
+  const { tokenService } = useAssetContext()
+  const { obsidionWallet } = useAztecContext()
+  const servicesRef = useRef<TransferVerifierServices>({ tokenService, wallet: obsidionWallet })
+  useEffect(() => {
+    servicesRef.current = { tokenService, wallet: obsidionWallet }
+  }, [tokenService, obsidionWallet])
+
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")
@@ -166,7 +213,7 @@ export function XmtpMount(): null {
         return () => document.removeEventListener("visibilitychange", listener)
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
-      createClient: createLeaderClient,
+      createClient: (key) => createLeaderClient(key, () => servicesRef.current),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
