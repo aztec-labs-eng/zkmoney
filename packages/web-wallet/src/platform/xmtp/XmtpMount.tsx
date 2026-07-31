@@ -8,19 +8,14 @@
  * shared UI state.
  */
 
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 import {
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
   PendingConnectBackStorage,
-  RequestReceiver,
-  TransactionStorage,
-  TransferReceiver,
   XmtpInboxReceiverDriver,
   flushPendingConnectBacks,
-  useAssetContext,
-  useAztecContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
@@ -74,13 +69,6 @@ async function createLeaderClient(
     }
   }
 
-  const receiverLogger = {
-    warn: (message: string, context?: Record<string, unknown>) => {
-      if (context) console.warn(message, context)
-      else console.warn(message)
-    },
-  }
-
   const contactStorage = ContactStorage.get()
   const connectBackReceiver = new ConnectBackReceiver(
     IssuedConnectStorage.get(storage),
@@ -114,9 +102,9 @@ async function createLeaderClient(
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
-    receiver,
+    // Stage-2 scope: transfers defer, holding the cursor so full receiver ingests them.
+    receiver: { processMessage: async () => ({ status: "deferred", reason: "no-account" }) },
     connectBackReceiver,
-    requestReceiver,
     ownXmtpAddress: client.xmtpAddress,
     currentAccount: async () => {
       const identity = loadWalletIdentity()
@@ -124,12 +112,9 @@ async function createLeaderClient(
       return { tag: identity.handle, l2Address: identity.address, rollupId: config.network }
     },
     asyncStorage: storage,
-    // ponytail: no hintStore/poller on web — a block-not-yet-available transfer holds its
-    // conversation cursor and re-verifies each cycle until the receipt carries a block; wire the
-    // PendingReceiveHintPoller when receive-under-load matters.
   })
 
-  // KTD-10 catch-up: start the loop + stream, then flip the inbox to "ready" once one full drain
+  // Start the loop + stream, then flip the inbox to "ready" once one full drain
   // completes — or after XMTP_CATCH_UP_TIMEOUT_MS, whichever comes first, so a wedged drain can't
   // pin "catching-up" forever (the drain keeps running in the background; local content shows
   // meanwhile). Not awaited here: client construction is bounded by the lifecycle's own timeout.
@@ -150,7 +135,7 @@ async function createLeaderClient(
     if (!disposed) setXmtpInboxState("ready")
   })()
 
-  // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
+  // Drain the queued connect-backs now that a client exists. Idempotent on the sharer's side.
   void flushPendingConnectBacks(
     PendingConnectBackStorage.get(storage),
     { sendConnectBack: (peer, content) => client.sendConnectBack(peer, content) },
@@ -168,16 +153,6 @@ async function createLeaderClient(
 }
 
 export function XmtpMount(): null {
-  // The lifecycle outlives renders; receivers read the live asset-layer services through this ref
-  // (the leader client may be constructed before the token service finishes connecting — the
-  // verifier defers until it appears).
-  const { tokenService } = useAssetContext()
-  const { obsidionWallet } = useAztecContext()
-  const servicesRef = useRef<TransferVerifierServices>({ tokenService, wallet: obsidionWallet })
-  useEffect(() => {
-    servicesRef.current = { tokenService, wallet: obsidionWallet }
-  }, [tokenService, obsidionWallet])
-
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")
@@ -191,7 +166,7 @@ export function XmtpMount(): null {
         return () => document.removeEventListener("visibilitychange", listener)
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
-      createClient: (key) => createLeaderClient(key, () => servicesRef.current),
+      createClient: createLeaderClient,
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })

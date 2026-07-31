@@ -1,6 +1,13 @@
-# Deploy backend services (staging) — build images on the runner, push to
-# ECR, register a new ECS task definition revision per service, roll the
-# service via ecs:UpdateService, wait for stability.
+# Deploy backend services (staging) — compile the Noir contracts once, build
+# one image per runner, push to ECR, register a new ECS task definition
+# revision per service, roll the service via ecs:UpdateService, wait for
+# stability.
+#
+# The fan-out is what keeps the runners inside their disk budget: a service
+# image is three copies of the workspace node_modules, and stacking every
+# image's build cache on one ubuntu-latest root filesystem exhausts it — the
+# runner agent then dies mid-write and uploads no log, leaving only
+# annotations. Hence the ::notice:: disk reporting in build-images.
 #
 # Differs from deploy-backend-dev.yml in shape (no host SSH, no compose)
 # but mirrors its tooling: Aztec/Foundry install, S3-style contract
@@ -40,66 +47,88 @@ env:
   NAME_PREFIX: obsidion-staging
 
 jobs:
-  # ── Stage 1: build service images, push to ECR ──────────────────────────────
-  # Two images, three services: email-registry-jwk-cron shares the
-  # email-registry image (different CMD in its task def); account-service is
-  # its own image. The ens-gateway / bridge-relayer / fees services have been
-  # decommissioned — removed from this tier's Terraform and gone from this branch.
-  build-images:
-    name: Build + push images
+  # ── Stage 1: resolve the build set and the image tag ────────────────────────
+  # Split out of the image build because a matrix job cannot own job outputs
+  # (last writer wins) and every later stage needs one authoritative sha. Holds
+  # no AWS credentials, so it adds no `environment` approval gate.
+  preflight:
+    name: Preflight
     runs-on: ubuntu-latest
-    environment: staging
-    timeout-minutes: 90
+    timeout-minutes: 10
     outputs:
       sha: ${{ steps.short.outputs.sha }}
-      registry: ${{ steps.ecr.outputs.registry }}
+      images: ${{ steps.images.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
 
+      - id: short
+        run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Map inputs.services → the images to build (empty = all), as the matrix
+      # build-images fans out over. Mirrors the service→image sharing in
+      # plan-roll; fails fast on unknown names.
+      - id: images
+        env:
+          REQUESTED: ${{ inputs.services }}
+        run: |
+          set -euo pipefail
+          ALL=$(jq -nc '[
+            {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
+            {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
+          ]')
+          declare -A SERVICE_TO_IMAGE=(
+            [email-registry]=email-registry
+            [email-registry-jwk-cron]=email-registry
+            [account-service]=account-service
+          )
+          if [ -z "${REQUESTED// /}" ]; then
+            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
+            echo "::notice::Building all images"
+            exit 0
+          fi
+          WANT=()
+          IFS=',' read -ra SVCS <<< "$REQUESTED"
+          for raw in "${SVCS[@]}"; do
+            s=$(echo "$raw" | xargs)
+            [ -z "$s" ] && continue
+            img="${SERVICE_TO_IMAGE[$s]:-}"
+            if [ -z "$img" ]; then
+              echo "::error::Unknown service '$s'. Valid: ${!SERVICE_TO_IMAGE[*]}"
+              exit 1
+            fi
+            WANT+=("$img")
+          done
+          ASKED=$(printf '%s\n' "${WANT[@]}" | sort -u | jq -Rnc '[inputs]')
+          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '[.[] | select(.image as $i | $asked | index($i))]')
+          # An empty matrix is a hard workflow error, not a no-op fan-out.
+          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
+            echo "::error::No image matches '$REQUESTED'"
+            exit 1
+          fi
+          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+          echo "::notice::Building images: $(echo "$FILTERED" | jq -r '[.[].image] | join(", ")')"
+
+  # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
+  # packages/contracts/src/services/utils.ts statically imports the compiled
+  # circuit JSON, so every image needs src/artifacts/target — and only `aztec`
+  # can produce it. Compiling once here and shipping the result as a run-scoped
+  # artifact keeps nargo (and the Aztec/Foundry install it needs) out of the
+  # image jobs entirely. Same pattern as ci-sandbox.yml's build-contracts job.
+  contracts:
+    name: Compile contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm install walks pnpm-workspace.yaml, which lists
+      # vendor/oxide/yarn-project/* as workspace members.
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
               submodule update --init --recursive vendor/oxide
-
-      - id: short
-        run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
-
-      # Map inputs.services → images to build (empty = all). Mirrors the
-      # service→image sharing in plan-roll; fails fast on unknown names.
-      - id: images
-        env:
-          REQUESTED: ${{ inputs.services }}
-        run: |
-          set -euo pipefail
-          declare -A SERVICE_TO_IMAGE=(
-            [email-registry]=email-registry
-            [email-registry-jwk-cron]=email-registry
-            [account-service]=account-service
-          )
-          declare -A NEED=()
-          if [ -z "${REQUESTED// /}" ]; then
-            NEED=([email-registry]=1 [account-service]=1)
-          else
-            IFS=',' read -ra SVCS <<< "$REQUESTED"
-            for raw in "${SVCS[@]}"; do
-              s=$(echo "$raw" | xargs)  # trim
-              [ -z "$s" ] && continue
-              img="${SERVICE_TO_IMAGE[$s]:-}"
-              if [ -z "$img" ]; then
-                echo "::error::Unknown service '$s'. Valid: ${!SERVICE_TO_IMAGE[*]}"
-                exit 1
-              fi
-              NEED[$img]=1
-            done
-          fi
-          {
-            echo "email_registry=${NEED[email-registry]:-0}"
-            echo "account_service=${NEED[account-service]:-0}"
-            echo "built=${!NEED[*]}"
-          } >> "$GITHUB_OUTPUT"
-          echo "::notice::Building images: ${!NEED[*]}"
 
       - uses: pnpm/action-setup@v4
 
@@ -120,6 +149,7 @@ jobs:
           restore-keys: |
             aztec-installation-${{ env.AZTEC_VERSION }}-
 
+      # The Aztec installer shells out to forge/anvil, so this precedes it.
       - name: Install Foundry (pinned nightly)
         run: |
           set -euo pipefail
@@ -156,7 +186,9 @@ jobs:
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
-      # Keyed on .nr inputs + Aztec version. Cache hit skips ~10 min of nargo.
+      # Keyed on .nr inputs + Aztec version. Cache hit skips ~9 min of nargo.
+      # build_contracts.sh also compiles packages/contracts/circuits/**, which
+      # this key does NOT cover — a circuits-only edit reuses stale artifacts.
       - name: Cache compiled Noir contracts
         id: cache-contracts
         uses: actions/cache@v4
@@ -167,11 +199,9 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml') }}
 
-      # Two-pass install: pass 1 is --ignore-scripts so the workspace
-      # symlinks exist but @obsidion/contracts' tsc -b doesn't run (it
-      # would fail without src/artifacts/*.ts). Noir build + codegen
-      # populate those, then pass 2 (without --ignore-scripts) builds the
-      # workspace tsc chain into dist/.
+      # --ignore-scripts: @obsidion/contracts' tsc -b would fail here, before
+      # the artifacts it compiles against exist. Nothing in this job needs the
+      # workspace built — the image's build stage does its own compile.
       - name: Install deps (no scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
 
@@ -182,8 +212,67 @@ jobs:
       - name: Codegen TS artifacts
         run: pnpm codegen
 
-      - name: Build workspace dists
-        run: pnpm --filter @obsidion/sdk build
+      # Both target/*.json and the generated *.ts wrappers: the image jobs
+      # unpack this over their checkout and never run aztec themselves.
+      - name: Upload contract artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 3: one image per runner, in parallel ──────────────────────────────
+  # Each image gets its own machine, so N images no longer stack N build caches
+  # on one root filesystem. The registry cache is what keeps the cost flat:
+  # the deps and build stages are identical across images, and without a
+  # cross-run cache each parallel job would rebuild both from scratch.
+  build-images:
+    name: Build ${{ matrix.image.image }}
+    needs: [preflight, contracts]
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJson(needs.preflight.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Dockerfile COPYs vendor/ and .dockerignore admits the oxide subtree.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      # The root filesystem is the binding constraint, and the failure mode is
+      # violent: the runner agent dies mid-write and uploads no log at all, so
+      # only ::notice:: annotations survive to explain a run. Reclaim the
+      # preinstalled toolchains nothing here uses.
+      - name: Reclaim root filesystem
+        run: |
+          set -euo pipefail
+          avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
+          before=$(avail /)
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          after=$(avail /)
+          echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
+          # A build that starts under this has historically killed the runner agent
+          # outright, which uploads no log. Fail readably instead.
+          if [ "${after%.*}" -lt 20 ]; then
+            echo "::error title=Not enough disk to build::${after} GiB free on /"
+            exit 1
+          fi
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -197,74 +286,40 @@ jobs:
       - name: Validate staging secrets
         run: iac/scripts/validate-staging-secrets.sh
 
-      # ubuntu-latest has ~14 GB free on / (where /var/lib/docker lives) against ~65 GB on /mnt, and two service
-      # images in one job exhaust /. Must precede setup-buildx: the buildkit container inherits the data-root in
-      # force when it is created.
-      - name: Move docker storage to /mnt
-        run: |
-          set -euo pipefail
-          sudo systemctl stop docker.socket docker
-          sudo mkdir -p /mnt/docker
-          if [ -f /etc/docker/daemon.json ]; then
-            sudo jq '.["data-root"] = "/mnt/docker"' /etc/docker/daemon.json \
-              | sudo tee /etc/docker/daemon.json.new >/dev/null
-            sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
-          else
-            printf '{"data-root":"/mnt/docker"}\n' | sudo tee /etc/docker/daemon.json >/dev/null
-          fi
-          sudo systemctl start docker
-          docker info -f 'docker root: {{.DockerRootDir}}'
-          df -h / /mnt
-
       - name: ECR login
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       - uses: docker/setup-buildx-action@v3
 
-      # Within-run builds reuse runner-local buildkit; cross-run cache export
-      # disabled (deps stage too large to export). cache-from retained for
-      # future use.
-      - name: Build + push (email-registry)
-        if: steps.images.outputs.email_registry == '1'
+      # ECR rejects buildkit's default cache manifest, hence image-manifest +
+      # oci-mediatypes. One tag per image, so parallel jobs never race on it;
+      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging).
+      - name: Build + push
         uses: docker/build-push-action@v6
         with:
           context: .
           file: iac/backend-compose/Dockerfile.service
           build-args: |
-            SERVICE_DIR=packages/backend/email-registry
-            ENTRY=app.ts
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
+            SERVICE_DIR=${{ matrix.image.dir }}
+            ENTRY=${{ matrix.image.entry }}
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}
           push: true
-          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }}
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }},mode=max,image-manifest=true,oci-mediatypes=true
 
-      # Buildkit holds the previous image's layers while the next one builds. Costs the shared deps/build reuse.
-      - name: Prune build cache
-        run: docker buildx prune -af && df -h /mnt
-
-      - name: Build + push (account-service)
-        if: steps.images.outputs.account_service == '1'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: iac/backend-compose/Dockerfile.service
-          build-args: |
-            SERVICE_DIR=packages/backend/account-service
-            ENTRY=app.ts
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:account-service-${{ steps.short.outputs.sha }}
-          push: true
-          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+      # Absence of this annotation on a failed run means the runner died during
+      # the build itself.
+      - name: Disk after build
+        if: always()
+        run: |
+          echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
 
       - name: Summary
         run: |
-          {
-            echo "## Built images (sha ${{ steps.short.outputs.sha }})"
-            for s in ${{ steps.images.outputs.built }}; do
-              echo "- \`${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:$s-${{ steps.short.outputs.sha }}\`"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
 
-  # ── Stage 2: compute the per-run matrix of services to roll ─────────────────
+  # ── Stage 4: compute the per-run matrix of services to roll ─────────────────
   # `inputs.services` empty → roll everything. Filter happens here so
   # roll-services sees only what it needs to do (cleaner summary, fewer
   # noisy skipped jobs).
@@ -304,13 +359,13 @@ jobs:
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
 
-  # ── Stage 3: roll each ECS service ──────────────────────────────────────────
+  # ── Stage 5: roll each ECS service ──────────────────────────────────────────
   # Per service: describe current task def → patch image → register new
   # revision → update-service → wait stable. The deployment_circuit_breaker
   # on each ECS service auto-rolls back on failure (set in the modules).
   roll-services:
     name: Roll ${{ matrix.service.name }}
-    needs: [build-images, plan-roll]
+    needs: [preflight, build-images, plan-roll]
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 20
@@ -324,12 +379,16 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: ECR login
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
       - name: Register task definition + (optionally) update service
         env:
           CLUSTER: ${{ env.NAME_PREFIX }}-cluster
           SERVICE: ${{ env.NAME_PREFIX }}-${{ matrix.service.name }}
           KIND: ${{ matrix.service.kind }}
-          NEW_IMAGE: ${{ needs.build-images.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.service.image }}-${{ needs.build-images.outputs.sha }}
+          NEW_IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}
         run: |
           set -euo pipefail
 
@@ -419,6 +478,6 @@ jobs:
         run: |
           {
             echo "## ${{ matrix.service.name }}"
-            echo "- image: \`${{ matrix.service.image }}-${{ needs.build-images.outputs.sha }}\`"
+            echo "- image: \`${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}\`"
             echo "- service: \`${{ env.NAME_PREFIX }}-${{ matrix.service.name }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

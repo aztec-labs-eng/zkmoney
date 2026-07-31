@@ -350,7 +350,6 @@ describe("ZK Sponsor Flow Integration", () => {
     )
     console.log("ObsidionFPC fee juice balance:", fpcBalance.toString())
 
-    // wonderland_token class publication exceeds the sandbox DA gas cap.
     depositContract = await deployDepositContract(
       wallet,
       deployerAccount.getAddress(),
