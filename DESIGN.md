@@ -2905,7 +2905,11 @@ entry = gross ("how much do I send"), detail/list = net ("what did I receive").
 The address-registry pattern decouples deploys from code: services read contract addresses at
 startup from `ADDRESS_REGISTRY_URL`, not from hard-coded constants. Local sandbox additionally uses
 `packages/backend/scripts/deploySandboxOxide.ts` (`pnpm oxide:sandbox:deploy`) to deploy/configure
-the local oxide stack, validate/write the local oxide manifest, and generate service env files;
+the local oxide stack, validate/write the local oxide manifest, and generate service env files. It
+relocates a freshly deployed EntryPoint's runtime to the canonical address `OxideAccount` pins, and
+rewrites the same address into its `SenderCreator` — a separate contract that runs `initCode` and
+only accepts calls from the EntryPoint address baked into it at construction, so without that
+rewrite every onboarding op deploying its own account reverts `AA97 should call from EntryPoint`.
 `pnpm run:deploy -n sandbox --version 0.0.2 --includes sponsorFPC` then deploys Obsidion's custom
 `sponsorFPC` registry entry using Aztec's canonical sandbox SponsoredFPC only as the temporary
 deploy payer. Phone smoke funding uses `packages/backend/scripts/fundSipaSandbox.ts`
