@@ -17,6 +17,7 @@ import {
 import { getConfig } from "../../config/env"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
 
@@ -56,6 +57,9 @@ export function ReceiveScreen() {
   // A string (not the object) so the resolve effect below doesn't re-fire every
   // render — loadWalletIdentity() returns a fresh object each call.
   const handle = loadWalletIdentity()?.handle
+  // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
+  // publishing a deposit address for a name that may be lost must not happen at all.
+  const claiming = useTagPresentationPending()
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
@@ -114,10 +118,23 @@ export function ReceiveScreen() {
   // sponsored-broadcast slot, so a context value re-identifying must not silently buy another.
   const resolved = useRef(false)
   useEffect(() => {
-    if (resolved.current) return
+    if (resolved.current || claiming) return
     resolved.current = true
     resolveAddress()
-  }, [resolveAddress])
+  }, [resolveAddress, claiming])
+
+  if (claiming) {
+    return (
+      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        <ScreenNavBar title="Add funds" leadingIcon="back" onLeading={() => navigate("/")} />
+        <Card>
+          <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
+            Your @tag is still being claimed — deposit addresses become available once it settles.
+          </div>
+        </Card>
+      </div>
+    )
+  }
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return

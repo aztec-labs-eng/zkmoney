@@ -31,8 +31,10 @@ import {
   pubkeyToR1KeyArg,
   resolveTagViaRegistry,
   runOxideRegistration,
+  startOxideRegistrationSession,
   type NameClaimResponse,
 } from "@obsidion/front-core"
+import { getPendingStore } from "./webRegistration"
 import type {
   ObsidionWallet,
   ObsidionAccount,
@@ -294,12 +296,26 @@ export async function reusePasskeyAccount(wallet: ObsidionWallet): Promise<Onboa
   }
 }
 
+/**
+ * `custody` means the L2 step may run: the sync path completed, or the optimistic session
+ * proved the bundler holds the op. `pending` is resumable, never a failure — the durable
+ * record carries the claim, and the UI shows in-progress / sign-in copy.
+ */
+export type ClaimTagOutcome =
+  | { kind: "custody"; claim: NameClaimResponse; oxideAccount: string }
+  | {
+      kind: "pending"
+      reason: "ambiguous" | "needs_signin"
+      claim: NameClaimResponse
+      oxideAccount: string
+    }
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   credential?: XSessionCredential,
-): Promise<NameClaimResponse> {
+): Promise<ClaimTagOutcome> {
   const tuple = await getOxideTuple(config)
   const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
   const publicClient = l1Client(config)
@@ -309,7 +325,7 @@ export async function claimTag(
     l1ChainId: config.l1ChainId,
     accountFactory,
   })
-  const result = await runOxideRegistration({
+  const deps = {
     tag: handle,
     env,
     masterSecret: keys.secretKey,
@@ -323,11 +339,47 @@ export async function claimTag(
     attest: { ensureRegisteredKey: async () => credential?.subject ?? ensureKeyId() },
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
-  })
-  if (result.status === "taken") throw new Error(`@${handle} is already taken`)
-  if (!result.claim)
-    throw new Error("registration resumed without claim artifacts — cannot subscribe")
-  return result.claim
+  }
+
+  if (!config.asyncOnboarding) {
+    const result = await runOxideRegistration(deps)
+    if (result.status === "taken") throw new Error(`@${handle} is already taken`)
+    if (!result.claim)
+      throw new Error("registration resumed without claim artifacts — cannot subscribe")
+    return { kind: "custody", claim: result.claim, oxideAccount: result.oxideAccount }
+  }
+
+  const result = await startOxideRegistrationSession({ ...deps, pendingStore: getPendingStore() })
+  switch (result.status) {
+    case "taken":
+      throw new Error(`@${handle} is already taken`)
+    case "already_registered":
+      throw new Error(
+        result.name
+          ? `this passkey already claimed ${result.name} — use Enter instead`
+          : "this passkey already claimed another tag — use Enter to recover it",
+      )
+    case "registered":
+      if (!result.claim)
+        throw new Error("registration resumed without claim artifacts — cannot subscribe")
+      return { kind: "custody", claim: result.claim, oxideAccount: result.oxideAccount }
+    case "submitted":
+      return { kind: "custody", claim: result.claim, oxideAccount: result.oxideAccount }
+    case "pending_ambiguous":
+      return {
+        kind: "pending",
+        reason: "ambiguous",
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+    case "needs_credentials":
+      return {
+        kind: "pending",
+        reason: "needs_signin",
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+  }
 }
 
 /** ClaimFPC `subscribe_with_name_claim` carrying the sponsored account-setup batch. */

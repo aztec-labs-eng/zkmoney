@@ -9,6 +9,7 @@ import {
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { useTagPresentationPending } from "../../features/onboarding/webRegistration"
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 
 /**
@@ -20,6 +21,9 @@ import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 export function HomeScreen() {
   const navigate = useNavigate()
   const identity = loadWalletIdentity()
+  // Until the boot detection settles a pending registration, the tag renders as
+  // claiming-in-progress — never as settled ownership of a name that may be lost.
+  const claiming = useTagPresentationPending()
   const { boldBalance, boldAsset } = useBalance()
   useSipaDeposits()
   return (
@@ -29,7 +33,7 @@ export function HomeScreen() {
         trailing={
           identity && (
             <LiquidGlassPill
-              label={`@${identity.handle}`}
+              label={claiming ? `@${identity.handle} · claiming…` : `@${identity.handle}`}
               labelFontSize={13}
               horizontalPadding={12}
               verticalPadding={6}
