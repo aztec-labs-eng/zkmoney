@@ -113,6 +113,21 @@ describe("readSweepEvents", () => {
     await readSweepEvents(client, SIPA)
     expect(ranges(client)).toEqual([[0n, 120n]])
   })
+
+  // A caller scanning many SIPAs bounds them all by one head, so it reads that head itself
+  // and each scan costs no eth_blockNumber of its own.
+  it("honours an explicit toBlock without reading the head", async () => {
+    const client = clientAt(11_383_721n)
+    await readSweepEvents(client, SIPA, 11_380_000n, 11_380_500n)
+    expect(client.getBlockNumber).not.toHaveBeenCalled()
+    expect(ranges(client)).toEqual([[11_380_000n, 11_380_500n]])
+  })
+
+  it("derives the look-back from an explicit toBlock, not the live head", async () => {
+    const client = clientAt(11_383_721n)
+    await readSweepEvents(client, SIPA, undefined, 60_000n)
+    expect(ranges(client)[0][0]).toBe(10_000n)
+  })
 })
 
 describe("readDepositMessageKey", () => {

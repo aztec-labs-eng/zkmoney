@@ -2862,14 +2862,45 @@ wait for settlement (`isL1ToL2MessageReady`; the claim asserts the settled root,
 just fails), then `TokenService.claimSweptDeposit` runs the utility `store_unclaimed_deposit`
 simulation in the recipient's PXE — no tx, no gas, no proving; `balance_of` reflects the net amount
 and the next transfer/withdraw consumes the deposit on-chain (the contract sources its own portal
-binding and dedups by inbox index). Known SIPAs keep being scanned on every sync: a
-re-used/topped-up SIPA is re-swept but never re-broadcast, so later `Sweep` events surface only
-here, each claiming independently (`claimedInboxIndexes` on the record). A funded SIPA at or below
-the fee floor can never be swept and flips to `recoverable`; a sweepable-but-unswept one shows
-`sweeping` (the permissionless self-sweep fallback is built by `buildSipaSweepCall` — deploy+sweep
-atomically via Multicall3 `aggregate3`, or sweep-only when the SIPA is already deployed; its
-submission channel is the deposit UX's external-wallet path). Per-note failures are isolated and
-retried on the next sync.
+binding and dedups by inbox index). Known SIPAs keep being scanned: a re-used/topped-up SIPA is
+re-swept but never re-broadcast, so later `Sweep` events surface only here, each claiming
+independently (`claimedInboxIndexes` on the record). A funded SIPA at or below the fee floor can
+never be swept and flips to `recoverable`; a sweepable-but-unswept one shows `sweeping` (the
+permissionless self-sweep fallback is built by `buildSipaSweepCall` — deploy+sweep atomically via
+Multicall3 `aggregate3`, or sweep-only when the SIPA is already deployed; its submission channel is
+the deposit UX's external-wallet path). Per-note failures are isolated and retried on the next sync.
+
+**Scan rationing.** Every address the wallet hands out is single-use and permanent, so the watched
+set only grows, and a per-tick full scan of all of them is what exhausts a keyless public RPC's
+per-IP budget. Measured: `sepolia.drpc.org` sustains ~4.7k requests/min from one IP and its
+documented floor under regional load is 2.5k/min, while a 12s loop over 50 SIPAs at 6 `getLogs`
+chunks each spends ~2k/min on its own — before the amplification a 429 triggers, since viem retries
+it. Three mechanisms bound the cost without changing what is ultimately observed:
+
+- **A resumable cursor.** `SIPADepositRecord.lastScannedBlock` is the L1 height a SIPA's `Sweep`
+  logs have been read through; the next scan resumes there less a 128-block reorg overlap
+  (`SCAN_REORG_OVERLAP_BLOCKS`) rather than re-walking the look-back. Re-reading a claimed sweep
+  costs nothing (inbox-index dedup), so the overlap is pure insurance. The cursor is held **below
+  the oldest sweep a run left unresolved** — pending settlement, or a failed claim — because
+  advancing past one drops it out of every future window and the retry never sees it again.
+- **A slow lane.** `isFastLane` holds a SIPA on the per-tick lane while a sweep or settlement is in
+  flight (`sweeping`, `pendingClaim`) or while it is younger than `FRESH_SCAN_WINDOW_MS` (10 min).
+  Settled ones (`isSettledSipaPhase`: `claimed`/`failed`/`recovered`) and older unfunded ones
+  re-scan at `SLOW_SCAN_INTERVAL_MS` (5 min), tracked by `lastScanAt`. Skips surface as
+  `SipaDepositSyncResult.skipped` rather than silently.
+- **Per-run shared reads.** One `eth_blockNumber` bounds every SIPA's scan for the run and is what
+  each persists as scanned-through (`readSweepEvents` takes an explicit `toBlock`); the per-token
+  fee floor is read at most once per run and passed to `readSipaFundingStatus` as `params.fee` — and
+  not at all when no SIPA reaches the funding probe.
+
+`SipaDepositSyncResult.active` reports what is left on the fast lane, which is what lets a caller's
+poll interval follow: the browser's `useSipaDeposits` polls at 12s while `active > 0` and 60s once
+it reaches zero (a locked or failed pass reports nothing, so it stays fast). Together these take a
+100-SIPA wallet from ~4k requests/min to ~55, which leaves headroom for viem's retry defaults — a
+full retry storm at that volume is ~5% of the measured budget, so the transport leaves them alone.
+`l1Transport` (`web-wallet/src/config/env.ts`) is the single seam every browser-side public client
+is built on, so endpoint policy (a timeout today, a multi-endpoint `fallback` later) reaches
+onboarding, withdrawals, tag resolution and the deposit rail together.
 
 SIPA is the **only** deposit flow: `useSIPADepositFlow` (which mirrors the retired legacy hook's
 prop contract) owns the four native screens (connect / detail / history / manual) unconditionally —

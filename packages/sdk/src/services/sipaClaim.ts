@@ -92,19 +92,21 @@ const SWEEP_LOG_RANGE_BLOCKS = 10_000n
  * independently, and stopping at the first hit would strand the earlier ones.
  *
  * Pass `fromBlock` when the caller knows when the deposit was funded; the default look-back is
- * finite, so a sweep older than it is invisible here.
+ * finite, so a sweep older than it is invisible here. Pass `toBlock` to pin the upper bound —
+ * one head shared across many SIPAs, and the value a caller persists as scanned-through.
  */
 export async function readSweepEvents(
   publicClient: PublicClient,
   sipa: Address,
   fromBlock?: bigint,
+  toBlock?: bigint,
 ): Promise<SipaSweepEvent[]> {
-  const toBlock = await publicClient.getBlockNumber()
+  const head = toBlock ?? (await publicClient.getBlockNumber())
   const start =
-    fromBlock ?? (toBlock > SWEEP_MAX_LOOKBACK_BLOCKS ? toBlock - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
+    fromBlock ?? (head > SWEEP_MAX_LOOKBACK_BLOCKS ? head - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
 
   const logs: unknown[] = []
-  for (let from = start; from <= toBlock; from += SWEEP_LOG_RANGE_BLOCKS) {
+  for (let from = start; from <= head; from += SWEEP_LOG_RANGE_BLOCKS) {
     const chunkEnd = from + SWEEP_LOG_RANGE_BLOCKS - 1n
     logs.push(
       ...((await publicClient.getContractEvents({
@@ -112,7 +114,7 @@ export async function readSweepEvents(
         abi: SIPAAbi,
         eventName: "Sweep",
         fromBlock: from,
-        toBlock: chunkEnd < toBlock ? chunkEnd : toBlock,
+        toBlock: chunkEnd < head ? chunkEnd : head,
       } as never)) as unknown[]),
     )
   }
@@ -176,10 +178,13 @@ export interface SipaFundingStatus {
  * Classify a funded-but-unswept SIPA: `balance ≤ fee` can never be swept
  * (`Pool.tippedDeposit` hard-reverts below the floor) and `recoverERC20` is
  * the only exit; `balance = 0` after a sweep is normal.
+ *
+ * `params.fee` supplies the floor when the caller already holds it — a per-token
+ * parameter, so one read serves any number of SIPAs.
  */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
-  params: { sipa: Address; token: Address; depositFeeStore: Address },
+  params: { sipa: Address; token: Address; depositFeeStore: Address; fee?: bigint },
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     publicClient.readContract({
@@ -188,12 +193,7 @@ export async function readSipaFundingStatus(
       functionName: "balanceOf",
       args: [params.sipa],
     } as never) as Promise<bigint>,
-    publicClient.readContract({
-      address: params.depositFeeStore,
-      abi: DepositFeeStoreAbi,
-      functionName: "depositFee",
-      args: [params.token],
-    } as never) as Promise<bigint>,
+    params.fee ?? readDepositFee(publicClient, params.depositFeeStore, params.token),
   ])
   return { balance, fee, sweepable: balance > fee }
 }

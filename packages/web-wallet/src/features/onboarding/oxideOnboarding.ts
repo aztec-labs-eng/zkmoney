@@ -15,7 +15,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
-import { createPublicClient, http, keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
+import { createPublicClient, keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import {
   AccountServiceClient,
@@ -47,7 +47,7 @@ import {
   padIntentHashes,
 } from "@obsidion/sdk"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import type { WebWalletConfig } from "../../config/env"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
 /** Tag format shared by every handle input (X handle rules). */
@@ -100,7 +100,7 @@ function bigintTo32(value: bigint): Uint8Array {
 }
 
 function l1Client(config: WebWalletConfig) {
-  return createPublicClient({ transport: http(config.l1RpcUrl) })
+  return createPublicClient({ transport: l1Transport(config) })
 }
 
 function pubkeyHexFrom(x: Buffer, y: Buffer): string {
