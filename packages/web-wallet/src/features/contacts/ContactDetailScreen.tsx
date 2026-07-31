@@ -14,7 +14,7 @@ import {
 import { addressKindLabel, findContactEntry, removeIdentityOf } from "./contactsView"
 
 /** Minimal read-only contact detail: identity header, address kind, delete. No Send/Request until
- * the payment-rails stage lands; the chat body arrives with U13. */
+ * the payment-rails stage lands; the chat body arrives with */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
   const { idOrTag } = useParams()

@@ -124,16 +124,21 @@ export function ContactsScreen() {
         title="Contacts"
         onLeading={() => navigate("/")}
         trailing={
-          <GlassCircleButton
-            ariaLabel="Add contact"
-            onClick={() => {
-              sheet.open(query)
-              setAddTag(query)
-              setAddOpen(true)
-            }}
-          >
-            <Icon name="plus" size={14} color="#fff" />
-          </GlassCircleButton>
+          <div style={{ display: "flex", gap: 8 }}>
+            <GlassCircleButton ariaLabel="My code" onClick={() => navigate("/contacts/my-code")}>
+              <Icon name="qr-code" size={14} color="#fff" />
+            </GlassCircleButton>
+            <GlassCircleButton
+              ariaLabel="Add contact"
+              onClick={() => {
+                sheet.open(query)
+                setAddTag(query)
+                setAddOpen(true)
+              }}
+            >
+              <Icon name="plus" size={14} color="#fff" />
+            </GlassCircleButton>
+          </div>
         }
       />
 
