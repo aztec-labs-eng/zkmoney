@@ -5,30 +5,30 @@
 # operator-supplied (a paid mainnet RPC, deployed contract addresses), never
 # mirrored off dev/testnet. Three categories:
 #
-#   1. GENERATE fresh (secp256k1 / Aztec Fr):
+#   1. GENERATE fresh (Aztec Fr / password):
 #      - common/ADMIN_SECRET_KEY                            (Aztec BN254 Fr)
 #      - common/FPC_PASSWORD                                (PasswordFPC secret)
-#      - account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY  (secp256k1 EOA)
 #
 #   2. PROMPT (operator-supplied); blank defers (leaves the key unset):
 #      - common/L1_RPC_URL                          (paid mainnet RPC)
 #      - account-service/OXIDE_ACCOUNT_L1_RPC_URL   (paid mainnet RPC)
 #      - account-service/OXIDE_ACCOUNT_REGISTRY     (deployed Registry addr)
 #      - account-service/OXIDE_ACCOUNT_FACTORY      (deployed OxideAccountFactory)
-#      - account-service/OXIDE_ACCOUNT_PAYMASTER    (deployed OxidePaymaster)
+#      - account-service/OXIDE_ACCOUNT_PIMLICO_API_KEY               (Pimlico dashboard)
+#      - account-service/OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID (Pimlico dashboard)
 #
 #   3. HARDCODE from the prod domain:
 #      - email-registry/ALLOWED_PAYLINK_DOMAINS
 #      - email-registry/EMAIL_REGISTRY_URL
 #
 # NOTHING is categorically skipped. Every parameter is skipped only if it
-# already holds a non-REPLACE value — so keys seeded earlier (the bundler key,
-# the admin key) are left alone as a consequence of already being set, not
-# because account-service is excluded. --force overwrites (DESTRUCTIVE: rotates
-# keys; orphans deployed contracts / funded EOAs).
+# already holds a non-REPLACE value — so keys seeded earlier (the admin key)
+# are left alone as a consequence of already being set, not because
+# account-service is excluded. --force overwrites (DESTRUCTIVE: rotates keys;
+# orphans deployed contracts).
 #
 # Not handled: */DATABASE_URL (written by rds-bootstrap.sh after RDS is up). The
-# account-service KMS ARNs ride as plain task env vars, not secrets.
+# account-service domainOwner KMS ARN rides as a plain task env var, not a secret.
 #
 # Prod's service-secret module is create_parameters=false, so Terraform creates
 # NO shells and never reads these values — this seeder is their sole owner.
@@ -40,11 +40,10 @@
 #   - ADMIN_SECRET_KEY: Fr.fromString throws on values >= Fr.MODULUS (~2^254); a
 #     naive rand-hex-32 exceeds it ~80% of the time, so we force a leading 0x00
 #     byte (<= 2^248-1, deterministically below the modulus).
-#   - secp256k1 keys: 0x + exactly 64 hex, via `cast wallet new --json`.
 #   - all values land as SecureString (KMS-encrypted at rest).
 #
 # Generated values are backed up to a local 0600 file — KEEP IT (the only path
-# to recover the admin Aztec address / bundler EOA if the account is lost).
+# to recover the admin Aztec address if the account is lost).
 
 set -euo pipefail
 
@@ -85,7 +84,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-for cmd in aws cast openssl jq; do
+for cmd in aws openssl; do
   command -v "$cmd" >/dev/null || { echo "::error::missing command: $cmd" >&2; exit 1; }
 done
 
@@ -100,7 +99,7 @@ echo "    force:        $FORCE"
 if [ "$FORCE" = true ] && [ "$SKIP_PROMPT" != true ]; then
   echo
   echo "⚠ --force OVERWRITES existing values — rotates the admin Aztec key"
-  echo "  (orphans deployed contracts) and the bundler EOA. Type 'yes':"
+  echo "  (orphans deployed contracts). Type 'yes':"
   read -r ack
   [ "$ack" = yes ] || { echo "aborted"; exit 1; }
 fi
@@ -110,8 +109,6 @@ umask 077
 : > "$BACKUP_FILE"
 echo "    backup file:  $BACKUP_FILE (mode 0600)"
 echo
-
-BUNDLER_ADDR=""
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -173,21 +170,6 @@ echo "==> Generate (fresh, if unset)"
 generate "common/ADMIN_SECRET_KEY" gen_fr "Aztec BN254 Fr admin key" "ADMIN_SECRET_KEY"
 generate "common/FPC_PASSWORD" gen_fpc "PasswordFPC fee secret" "FPC_PASSWORD"
 
-bsub="account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY"
-if _is_set "$(_current "/obsidion/$TIER/$bsub")"; then
-  echo "  skip (already set): /obsidion/$TIER/$bsub"
-else
-  wj="$(cast wallet new --json)"
-  pk="$(echo "$wj" | jq -r 'if type=="array" then .[0] else . end | .private_key // .privateKey')"
-  BUNDLER_ADDR="$(echo "$wj" | jq -r 'if type=="array" then .[0] else . end | .address')"
-  [[ "$pk" =~ ^0x[0-9a-fA-F]{64}$ ]] || { echo "::error::bad bundler key shape" >&2; exit 1; }
-  _seed "$bsub" "$pk" "bundler secp256k1 EOA ($BUNDLER_ADDR)"
-  {
-    echo "OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY=$pk"
-    echo "OXIDE_ACCOUNT_BUNDLER_ADDRESS=$BUNDLER_ADDR"
-  } >> "$BACKUP_FILE"
-fi
-
 # ── 2. Prompt (operator-supplied; blank defers) ───────────────────────────────
 
 echo
@@ -196,7 +178,8 @@ prompt "common/L1_RPC_URL" "common L1_RPC_URL (mainnet RPC)" "mainnet L1 RPC" tr
 prompt "account-service/OXIDE_ACCOUNT_L1_RPC_URL" "account-service OXIDE_ACCOUNT_L1_RPC_URL (mainnet RPC)" "account-service mainnet RPC" true
 prompt "account-service/OXIDE_ACCOUNT_REGISTRY" "OXIDE_ACCOUNT_REGISTRY (deployed Registry 0x…)" "Registry address" false
 prompt "account-service/OXIDE_ACCOUNT_FACTORY" "OXIDE_ACCOUNT_FACTORY (deployed factory 0x…)" "OxideAccountFactory address" false
-prompt "account-service/OXIDE_ACCOUNT_PAYMASTER" "OXIDE_ACCOUNT_PAYMASTER (deployed paymaster 0x…)" "OxidePaymaster address" false
+prompt "account-service/OXIDE_ACCOUNT_PIMLICO_API_KEY" "OXIDE_ACCOUNT_PIMLICO_API_KEY (pim_…)" "Pimlico API key" true
+prompt "account-service/OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID" "OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID (sp_…)" "Pimlico sponsorship policy id" false
 
 # ── 3. Hardcode (from --domain) ───────────────────────────────────────────────
 
@@ -221,12 +204,6 @@ echo "  Anything still expected-but-missing (no shells exist, so unseeded keys"
 echo "  are simply absent) is caught by:  TIER=$TIER iac/scripts/validate-secrets.sh"
 echo "  DATABASE_URLs come from rds-bootstrap.sh; contract addresses you left"
 echo "  blank get seeded after the contract deploy (re-run this script)."
-
-if [ -n "$BUNDLER_ADDR" ]; then
-  echo
-  echo "Fund + allowlist the new bundler EOA before enabling the bundler:"
-  echo "  $BUNDLER_ADDR"
-fi
 
 if [ -s "$BACKUP_FILE" ]; then
   echo

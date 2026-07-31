@@ -1,21 +1,14 @@
 import { describe, expect, it } from "vitest"
-import {
-  type Address,
-  type Hex,
-  encodeFunctionData,
-  pad,
-  parseEther,
-} from "viem"
+import { type Address, type Hex, encodeFunctionData, pad, parseEther } from "viem"
 import {
   OxideAccountAbi,
   buildUserOp,
+  encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeOxidePaymasterData,
   encodeSetData,
   encodeUpdateUserL2Address,
   encodeUserSignup,
-  packPaymasterAndData,
   type Call,
   type PackedUserOperation,
 } from "@oxide/l1-contracts"
@@ -27,26 +20,13 @@ import { opAllowlist, type OpAllowlistConfig } from "../src/services/opAllowlist
 const REGISTRY = `0x${"12".repeat(20)}` as Address
 const SENDER = `0x${"33".repeat(20)}` as Address
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
-const PAYMASTER = `0x${"44".repeat(20)}` as Address
-const OTHER_PAYMASTER = `0x${"55".repeat(20)}` as Address
+const FACTORY = `0x${"44".repeat(20)}` as Address
+const OTHER_FACTORY = `0x${"55".repeat(20)}` as Address
 
 const CONFIG: OpAllowlistConfig = {
   registry: REGISTRY,
-  paymaster: PAYMASTER,
-  gasCaps: {
-    maxVerificationGasLimit: 500_000n,
-    maxCallGasLimit: 1_000_000n,
-    maxPreVerificationGas: 500_000n,
-    maxFeePerGas: 200_000_000_000n,
-    maxPriorityFeePerGas: 20_000_000_000n,
-  },
-  paymasterVerificationGasLimit: 100_000n,
-  paymasterPostOpGasLimit: 50_000n,
+  factory: FACTORY,
 }
-
-// The allowlist always runs on a sponsored op (server stub at sign, full data at
-// relay), so a well-formed op carries our paymaster's slice. Attach it by default.
-const VALID_PM = packPaymasterAndData(PAYMASTER, 100_000n, 50_000n, encodeOxidePaymasterData(0n, 0n))
 
 function userSignupCall(target: Address = REGISTRY, value = 0n): Call {
   const data = encodeUserSignup(
@@ -86,14 +66,12 @@ function setDataCall(
 
 function opOf(calls: Call[], over: Partial<PackedUserOperation> = {}): PackedUserOperation {
   const op = buildUserOp({ sender: SENDER, nonce: 0n, callData: encodeExecuteBatch(calls) })
-  return { ...op, paymasterAndData: VALID_PM, ...over }
+  return { ...op, ...over }
 }
 
 describe("opAllowlist", () => {
-  it("accepts a well-formed userSignup op and extracts the name_hash", () => {
-    const res = opAllowlist(opOf([userSignupCall()]), CONFIG)
-    expect(res.ok).toBe(true)
-    if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+  it("accepts a well-formed userSignup op", () => {
+    expect(opAllowlist(opOf([userSignupCall()]), CONFIG).ok).toBe(true)
   })
 
   it("rejects a non-execute outer call", () => {
@@ -123,22 +101,18 @@ describe("opAllowlist", () => {
     expect(opAllowlist(opOf([]), CONFIG).ok).toBe(false)
   })
 
-  it("accepts [userSignup, addAuthKey@sender] and extracts the same name_hash", () => {
-    const res = opAllowlist(opOf([userSignupCall(), addAuthKeyCall()]), CONFIG)
-    expect(res.ok).toBe(true)
-    if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+  it("accepts [userSignup, addAuthKey@sender]", () => {
+    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall()]), CONFIG).ok).toBe(true)
   })
 
   it("accepts [userSignup, setData@sender] writing the pinned XMTP key", () => {
-    const res = opAllowlist(opOf([userSignupCall(), setDataCall()]), CONFIG)
-    expect(res.ok).toBe(true)
-    if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+    expect(opAllowlist(opOf([userSignupCall(), setDataCall()]), CONFIG).ok).toBe(true)
   })
 
-  it("accepts [userSignup, addAuthKey, setData] and extracts the name_hash", () => {
-    const res = opAllowlist(opOf([userSignupCall(), addAuthKeyCall(), setDataCall()]), CONFIG)
-    expect(res.ok).toBe(true)
-    if (res.ok) expect(res.nameHash?.toLowerCase()).toBe(NAME_HASH.toLowerCase())
+  it("accepts [userSignup, addAuthKey, setData]", () => {
+    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(), setDataCall()]), CONFIG).ok).toBe(
+      true,
+    )
   })
 
   it("accepts a setData value exactly at the 128-byte cap", () => {
@@ -152,9 +126,9 @@ describe("opAllowlist", () => {
   })
 
   it("rejects a setData targeting an address other than the sender", () => {
-    expect(opAllowlist(opOf([userSignupCall(), setDataCall({ target: REGISTRY })]), CONFIG).ok).toBe(
-      false,
-    )
+    expect(
+      opAllowlist(opOf([userSignupCall(), setDataCall({ target: REGISTRY })]), CONFIG).ok,
+    ).toBe(false)
   })
 
   it("rejects a setData carrying non-zero value", () => {
@@ -164,13 +138,15 @@ describe("opAllowlist", () => {
   })
 
   it("rejects [userSignup, setData, addAuthKey] (trailing calls out of order)", () => {
-    expect(
-      opAllowlist(opOf([userSignupCall(), setDataCall(), addAuthKeyCall()]), CONFIG).ok,
-    ).toBe(false)
+    expect(opAllowlist(opOf([userSignupCall(), setDataCall(), addAuthKeyCall()]), CONFIG).ok).toBe(
+      false,
+    )
   })
 
   it("rejects two setData calls in one batch", () => {
-    expect(opAllowlist(opOf([userSignupCall(), setDataCall(), setDataCall()]), CONFIG).ok).toBe(false)
+    expect(opAllowlist(opOf([userSignupCall(), setDataCall(), setDataCall()]), CONFIG).ok).toBe(
+      false,
+    )
   })
 
   it("rejects a four-call batch", () => {
@@ -189,12 +165,19 @@ describe("opAllowlist", () => {
   })
 
   it("rejects a setData writing a key other than the pinned XMTP key", () => {
-    const setData: Call = { target: SENDER, value: 0n, data: encodeSetData(`0x${"11".repeat(32)}` as Hex, "0x") }
+    const setData: Call = {
+      target: SENDER,
+      value: 0n,
+      data: encodeSetData(`0x${"11".repeat(32)}` as Hex, "0x"),
+    }
     expect(opAllowlist(opOf([userSignupCall(), setData]), CONFIG).ok).toBe(false)
   })
 
   it("rejects an addAuthKey carrying non-zero value", () => {
-    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(SENDER, "0x", parseEther("1"))]), CONFIG).ok).toBe(false)
+    expect(
+      opAllowlist(opOf([userSignupCall(), addAuthKeyCall(SENDER, "0x", parseEther("1"))]), CONFIG)
+        .ok,
+    ).toBe(false)
   })
 
   it("rejects a duplicate userSignup as the second call", () => {
@@ -202,17 +185,25 @@ describe("opAllowlist", () => {
   })
 
   it("rejects a three-call batch with a duplicate addAuthKey (no valid trailing setData)", () => {
-    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(), addAuthKeyCall()]), CONFIG).ok).toBe(false)
+    expect(
+      opAllowlist(opOf([userSignupCall(), addAuthKeyCall(), addAuthKeyCall()]), CONFIG).ok,
+    ).toBe(false)
   })
 
   it("rejects an addAuthKey with non-empty metadata", () => {
-    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(SENDER, `0x${"cd".repeat(4)}`)]), CONFIG).ok).toBe(false)
+    expect(
+      opAllowlist(opOf([userSignupCall(), addAuthKeyCall(SENDER, `0x${"cd".repeat(4)}`)]), CONFIG)
+        .ok,
+    ).toBe(false)
   })
 
   it("rejects an addAuthKey with oversized metadata without crashing", () => {
-    expect(opAllowlist(opOf([userSignupCall(), addAuthKeyCall(SENDER, `0x${"ef".repeat(4096)}`)]), CONFIG).ok).toBe(
-      false,
-    )
+    expect(
+      opAllowlist(
+        opOf([userSignupCall(), addAuthKeyCall(SENDER, `0x${"ef".repeat(4096)}`)]),
+        CONFIG,
+      ).ok,
+    ).toBe(false)
   })
 
   it("rejects a second call whose data is shorter than a selector", () => {
@@ -220,38 +211,20 @@ describe("opAllowlist", () => {
     expect(opAllowlist(opOf([userSignupCall(), stub]), CONFIG).ok).toBe(false)
   })
 
-  it("rejects a non-empty initCode", () => {
+  // ── initCode (the deploying first op) ─────────────────────────────────────
+
+  it("accepts a deploying op whose initCode targets our factory", () => {
+    const initCode = encodeAccountInitCode(FACTORY, SENDER)
+    expect(opAllowlist(opOf([userSignupCall()], { initCode }), CONFIG).ok).toBe(true)
+  })
+
+  it("rejects an initCode targeting a different factory", () => {
+    const initCode = encodeAccountInitCode(OTHER_FACTORY, SENDER)
+    expect(opAllowlist(opOf([userSignupCall()], { initCode }), CONFIG).ok).toBe(false)
+  })
+
+  it("rejects an initCode too short to be a factory call", () => {
     expect(opAllowlist(opOf([userSignupCall()], { initCode: "0xdead" }), CONFIG).ok).toBe(false)
-  })
-
-  it("rejects each over-cap packed gas field", () => {
-    const over = (gas: Parameters<typeof buildUserOp>[0]["gas"]) => {
-      const op = buildUserOp({ sender: SENDER, nonce: 0n, callData: encodeExecuteBatch([userSignupCall()]), gas })
-      return opAllowlist(op, CONFIG).ok
-    }
-    expect(over({ verificationGasLimit: 600_000n })).toBe(false)
-    expect(over({ callGasLimit: 2_000_000n })).toBe(false)
-    expect(over({ preVerificationGas: 600_000n })).toBe(false)
-    expect(over({ maxFeePerGas: 300_000_000_000n })).toBe(false)
-    expect(over({ maxPriorityFeePerGas: 30_000_000_000n })).toBe(false)
-  })
-
-  it("rejects an over-cap paymaster gas slice", () => {
-    const op = opOf([userSignupCall()], {
-      paymasterAndData: packPaymasterAndData(PAYMASTER, 200_000n, 50_000n, encodeOxidePaymasterData(0n, 0n)),
-    })
-    expect(opAllowlist(op, CONFIG).ok).toBe(false)
-  })
-
-  it("rejects a paymasterAndData that names a different paymaster", () => {
-    const op = opOf([userSignupCall()], {
-      paymasterAndData: packPaymasterAndData(OTHER_PAYMASTER, 100_000n, 50_000n, encodeOxidePaymasterData(0n, 0n)),
-    })
-    expect(opAllowlist(op, CONFIG).ok).toBe(false)
-  })
-
-  it("rejects a missing paymasterAndData", () => {
-    expect(opAllowlist(opOf([userSignupCall()], { paymasterAndData: "0x" }), CONFIG).ok).toBe(false)
   })
 
   // ── updateUserL2Address (post-migration L2 address refresh) ──────────────
@@ -261,10 +234,8 @@ describe("opAllowlist", () => {
     data: encodeUpdateUserL2Address(`0x${"77".repeat(32)}` as Hex, 1_095_927_382n),
   })
 
-  it("accepts a single updateUserL2Address op and ledgers no name_hash", () => {
-    const res = opAllowlist(opOf([updateL2Call()]), CONFIG)
-    expect(res.ok).toBe(true)
-    if (res.ok) expect(res.nameHash).toBeNull()
+  it("accepts a single updateUserL2Address op", () => {
+    expect(opAllowlist(opOf([updateL2Call()]), CONFIG).ok).toBe(true)
   })
 
   it("rejects an updateUserL2Address whose target is not the Registry", () => {
@@ -281,23 +252,6 @@ describe("opAllowlist", () => {
 
   it("rejects [userSignup, updateUserL2Address] — not a sanctioned mixed shape", () => {
     expect(opAllowlist(opOf([userSignupCall(), updateL2Call()]), CONFIG).ok).toBe(false)
-  })
-
-  it("rejects an updateUserL2Address op with over-cap packed gas", () => {
-    const op = buildUserOp({
-      sender: SENDER,
-      nonce: 0n,
-      callData: encodeExecuteBatch([updateL2Call()]),
-      gas: { callGasLimit: 2_000_000n },
-    })
-    expect(opAllowlist({ ...op, paymasterAndData: VALID_PM }, CONFIG).ok).toBe(false)
-  })
-
-  it("rejects an updateUserL2Address op naming a different paymaster", () => {
-    const op = opOf([updateL2Call()], {
-      paymasterAndData: packPaymasterAndData(OTHER_PAYMASTER, 100_000n, 50_000n, encodeOxidePaymasterData(0n, 0n)),
-    })
-    expect(opAllowlist(op, CONFIG).ok).toBe(false)
   })
 
   it("rejects a first call whose selector is neither userSignup nor updateUserL2Address", () => {

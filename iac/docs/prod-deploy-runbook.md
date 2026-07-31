@@ -29,19 +29,23 @@ is triggered from a branch — the final prod roll runs from a `v*` tag via `dep
 
 The prod root's first slice — account-service's KMS signing keys plus the SSM secret shells.
 
-- **done** — KMS signing keys created (`terraform apply` of `secrets.tf`):
-  `module.account_service_domain_owner` (BYOK) and `module.account_service_paymaster_signer`
-  (AWS-generated).
-- **done** — Bundler key seeded — a raw secp256k1 key at
-  `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` (generated with
-  `cast wallet new`; see the prod env README).
+- **done** — domainOwner KMS signing key created (`terraform apply` of `secrets.tf`):
+  `module.account_service_domain_owner` (BYOK).
 - **done** — domainOwner BYOK material imported (`iac/scripts/kms-import-hex.sh` /
   `kms-import-material.sh`; see
   [prod env README, step 2](../envs/prod/README.md#2-import-the-domainowner-material-byok)). The key
   is active — no longer `PendingImport`.
-- **done** — Derive + record the key addresses for the Phase 6 on-chain wiring, e.g.
+- **done** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
   `node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/envs/prod output -raw
-  domain_owner_alias)"` (and `paymaster_signer_key_arn`).
+  domain_owner_alias)"`.
+- **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
+  sponsorship + bundling are Pimlico-hosted, so neither is used): the next `terraform apply`
+  schedules the `account_service_paymaster_signer` KMS deletion (7-day window), and the seeded
+  `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` param can be deleted with
+  `aws ssm delete-parameter`.
+- **todo** — Seed the Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
+  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`) via `iac/scripts/seed-prod-secrets.sh` after
+  creating the sponsorship policy in the Pimlico dashboard — it is the spend cap.
 
 > The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
 > that drops them schedules a 7-day KMS deletion (their funded EOA is preserved offline). See the
@@ -88,16 +92,16 @@ run any time after the Phase-1 KMS keys exist; there are no TF shells to collide
 
     iac/scripts/seed-prod-secrets.sh
 
-It's idempotent — every param is skipped if already set, so the admin key + bundler key from Phase 1
-are left alone (nothing is categorically excluded; the skip is just a consequence of the value
-already existing). It:
+It's idempotent — every param is skipped if already set, so the admin key from Phase 1 is left
+alone (nothing is categorically excluded; the skip is just a consequence of the value already
+existing). It:
 
-- **generates** `common/ADMIN_SECRET_KEY`, `common/FPC_PASSWORD`, and
-  `account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` if unset (all three already done → skipped),
-  backing up any freshly generated value to a 0600 file;
-- **prompts** for `common/L1_RPC_URL` and account-service's `OXIDE_ACCOUNT_L1_RPC_URL` +
-  `OXIDE_ACCOUNT_{REGISTRY,FACTORY,PAYMASTER}` — leave the contract addresses blank until Phase 5,
-  then re-run to fill them;
+- **generates** `common/ADMIN_SECRET_KEY` and `common/FPC_PASSWORD` if unset, backing up any
+  freshly generated value to a 0600 file;
+- **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL` +
+  `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` — leave the contract addresses blank until Phase 5, then
+  re-run to fill them — and the Pimlico credentials
+  (`OXIDE_ACCOUNT_PIMLICO_API_KEY`, `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
 - **hardcodes** `email-registry/{ALLOWED_PAYLINK_DOMAINS,EMAIL_REGISTRY_URL}` from `--domain`
   (default `zk.money`) — **currently commented out**, email-registry is deferred;
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
@@ -136,17 +140,14 @@ launch (`email-registry` is commented out — deferred).
 Once the mainnet contracts and the Phase-1 key addresses are known:
 
 - **todo** — domainOwner: authorize its address to sign `NameClaim` on the `Registry`.
-- **todo** — paymaster-signer: `OxidePaymaster.setSigner(<addr>)` so the on-chain signer matches (a
-  startup preflight fails closed otherwise).
-- **todo** — bundler: allowlist its address on `OxidePaymaster` (`setBundlerAllowed`, or
-  `packages/backend/account-service/scripts/allowlist-bundler.ts`) and fund it with L1 gas.
 - The task-role `kms:Sign` grant is Terraform-managed (`account-service.tf` →
   `aws_iam_role_policy.account_service_kms_sign`), so it lands with the Phase-2 apply — confirm it.
 
 ## Phase 7 — Cut the release
 
 - **todo** — Phased first launch (recommended): `account_service_enabled_services = "domain"` first
-  — proves App-Attest with zero funds at risk — then flip to `"domain,paymaster,bundler"`.
+  — proves App-Attest with nothing sponsorable — then flip to `"domain,paymaster,bundler"` once the
+  Pimlico credentials are seeded.
 - **todo** — Reset the stale `main` to `next`, promote, and tag `v-X.Y.Z` on `main`.
 - **todo** — The `v*` tag triggers `deploy-backend-prod.yml`; it **pauses for reviewer approval**
   (the `production` environment) before building + rolling — the first actual service roll.

@@ -32,6 +32,7 @@ import {
   TestERC20Bytecode,
   PoolContract,
   AccountRegistryAbi,
+  EntryPointAbi,
   deployDepositFeeStore,
   deployEntryPoint,
   deployFrozenDepositRefundVerifier,
@@ -349,6 +350,13 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
   return address
 }
 
+/**
+ * Deploys the EntryPoint and relocates its runtime to the canonical address the account pins.
+ * The EntryPoint's SenderCreator (which runs `initCode`, so every onboarding op that deploys its
+ * own account) only accepts calls from the EntryPoint address baked into it at construction, so
+ * that immutable is patched to the canonical address too — otherwise `handleOps` reverts with
+ * `AA97 should call from EntryPoint`. Mirrors oxide's end-to-end harness.
+ */
 async function deployCanonicalEntryPoint(params: {
   walletClient: ReturnType<typeof createWalletClient>
   publicClient: ReturnType<typeof createPublicClient>
@@ -359,6 +367,28 @@ async function deployCanonicalEntryPoint(params: {
   await params.publicClient.request({
     method: "anvil_setCode" as never,
     params: [DEFAULT_ENTRY_POINT, runtime] as never,
+  })
+
+  const senderCreator = (await params.publicClient.readContract({
+    address: deployed,
+    abi: EntryPointAbi,
+    functionName: "senderCreator",
+  } as never)) as Address
+  const scRuntime = await params.publicClient.getCode({ address: senderCreator })
+  if (!scRuntime)
+    throw new Error(`EntryPoint ${deployed} has no SenderCreator code at ${senderCreator}`)
+  const patched = scRuntime
+    .split(deployed.slice(2).toLowerCase())
+    .join(DEFAULT_ENTRY_POINT.slice(2).toLowerCase())
+  if (patched === scRuntime) {
+    throw new Error(
+      `SenderCreator ${senderCreator} does not embed its EntryPoint ${deployed} — initCode ops ` +
+        `would revert AA97 against the canonical ${DEFAULT_ENTRY_POINT}`,
+    )
+  }
+  await params.publicClient.request({
+    method: "anvil_setCode" as never,
+    params: [senderCreator, patched] as never,
   })
   return DEFAULT_ENTRY_POINT as Address
 }
@@ -1023,10 +1053,6 @@ deployment and only writes config from those supplied addresses.`)
           "OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY",
           DEFAULT_BUNDLER_KEY,
         ),
-        // Test mode shares one App-Attest keyId across every onboarding and the claims
-        // ledger lives in Postgres, which outlives chain resets — the production
-        // per-device default of 3 locks sandbox onboarding out after three signups.
-        OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE: env("OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE", "1000"),
       }),
     )
     atomicWrite(

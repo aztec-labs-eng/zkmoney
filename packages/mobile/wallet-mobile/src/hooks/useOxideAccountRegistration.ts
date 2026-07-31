@@ -40,10 +40,9 @@ import {
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
 import { logger } from "@/utils/logger"
 
-// The bootstrap route deploys the OxideAccount and upgrades it to R1 (waiting on
-// both receipts server-side) and the paymaster sponsorship window is 180s, so a
-// single a1 HTTP call can legitimately take minutes. Size the client timeout
-// comfortably above that window so it never fires before the flow can finish.
+// Bundling is async (the client polls /bundler/receipt), so no single a1 HTTP call
+// waits on an L1 receipt — but Pimlico's sponsor call simulates the op and a slow
+// L1 RPC can stretch it. Keep generous headroom over the per-request default.
 const A1_HTTP_TIMEOUT_MS = 240_000
 
 interface RegistrationAccount {

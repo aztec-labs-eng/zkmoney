@@ -5,9 +5,9 @@
  * the app + services + shutdown and never calls listen; main() listens only when
  * run directly. This is what makes it testable by the local-anvil harness.
  *
- * Sub-services mount per config.enabledServices (plan D3). Only the standalone
- * domain-signer (a2) is implemented today; paymaster + bundler (a1) are deferred
- * behind Q1.
+ * Sub-services mount per config.enabledServices (plan D3): the domain signer (a2)
+ * and the paymaster + bundler (a1), the latter served by Pimlico in production or
+ * by the self-hosted dev mode on anvil/sandbox (see src/config.ts).
  */
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
@@ -18,7 +18,6 @@ import { pathToFileURL } from "url"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { createPool } from "./src/db/pool.js"
-import { withAccountLock } from "./src/db/advisoryLock.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { PgXSessionStore } from "./src/stores/PgXSessionStore.js"
 import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/credential.js"
@@ -32,24 +31,22 @@ import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
-import { PaymasterService } from "./src/services/paymaster/paymaster_service.js"
-import { paymasterConfigFrom } from "./src/services/paymaster/config.js"
+import {
+  createPaymasterService,
+  type PaymasterService,
+} from "./src/services/paymaster/paymaster_service.js"
 import { createPaymasterRouter } from "./src/services/paymaster/router.js"
-import { BundlerService } from "./src/services/bundler/bundler_service.js"
-import { bundlerConfigFrom } from "./src/services/bundler/config.js"
+import {
+  createBundlerService,
+  type BundlerService,
+} from "./src/services/bundler/bundler_service.js"
 import { createBundlerRouter } from "./src/services/bundler/router.js"
 import { createAttestRouter } from "./src/services/attest/router.js"
-import { getPaymasterDeposit } from "@oxide/l1-contracts"
+import type { OpAllowlistConfig } from "./src/services/opAllowlist.js"
 
-import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
-import {
-  hasP256Precompile,
-  isBundlerAllowlisted,
-  paymasterSignerMatches,
-  readPaymasterSigner,
-} from "./src/preflight.js"
+import { createL1PublicClient } from "./src/clients.js"
+import { hasP256Precompile } from "./src/preflight.js"
 import { freezeGate } from "./src/gating/freeze.js"
-import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
 import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -68,7 +65,6 @@ function accountServiceRequestLog(req: Request, res: Response, next: NextFunctio
     path: req.path,
     testMode: res.locals?.testMode,
     keyId: typeof body?.keyId === "string" ? body.keyId : undefined,
-    bootstrap: body?.bootstrap,
     nameHash: body?.nameHash,
     userAddress: body?.userAddress,
     userOpSender: userOp?.sender,
@@ -90,7 +86,6 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   domainService: DomainService | null
   paymasterService: PaymasterService | null
   bundlerService: BundlerService | null
-  operatorMonitor: OperatorMonitor | null
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
@@ -174,112 +169,27 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     app.use("/domain", createDomainRouter(domainService, gateDeps))
   }
 
+  // The op allowlist both a1 routers enforce: only onboarding-shaped ops get sponsored,
+  // whoever pays (Pimlico policy or the dev paymaster's deposit).
+  const allowlist: OpAllowlistConfig | null =
+    needsL1 && config.factory ? { registry: config.registry, factory: config.factory } : null
+
   let paymasterService: PaymasterService | null = null
   if (config.enabledServices.includes("paymaster")) {
-    if (!publicClient) throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL")
-    const paymasterAddr = config.paymaster
-    if (!paymasterAddr) throw new Error("paymaster service requires OXIDE_ACCOUNT_PAYMASTER")
-    const signer = await OperatorSigner.fromKeyMaterial({
-      label: "paymasterSigner",
-      privateKey: config.paymasterSignerPrivateKey,
-      kmsKeyArn: config.paymasterSignerKmsKeyArn,
-    })
-
-    // Fail closed if the deployed paymaster verifies against a different signer than the one
-    // we sign with: OxidePaymaster recovers the sponsorship signature and checks it against
-    // its on-chain `signer`, so a mismatch reverts every sponsored op at validation. This is
-    // an environment-correctness check like the P-256 + bundler-allowlist preflights.
-    const onChainSigner = await readPaymasterSigner(publicClient, paymasterAddr)
-    if (!paymasterSignerMatches(onChainSigner, signer.address)) {
-      throw new Error(
-        `OxidePaymaster ${paymasterAddr} verifies sponsorships against ${onChainSigner}, but the service ` +
-          `signs with ${signer.address} — every sponsored op would revert at validation. Point ` +
-          `OXIDE_ACCOUNT_PAYMASTER_SIGNER_* at the paymaster's signer (or redeploy the paymaster with it).`,
-      )
+    if (!publicClient || !allowlist) {
+      throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
-
-    paymasterService = new PaymasterService(
-      paymasterConfigFrom(config),
-      signer,
-      claimStore,
-      publicClient,
-    )
-    app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps))
+    paymasterService = createPaymasterService(config, publicClient)
+    app.use("/paymaster", createPaymasterRouter(paymasterService, allowlist, gateDeps))
   }
 
   let bundlerService: BundlerService | null = null
   if (config.enabledServices.includes("bundler")) {
-    if (!publicClient || !config.l1RpcUrl)
-      throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL")
-    const bundlerSigner = await OperatorSigner.fromKeyMaterial({
-      label: "bundler",
-      privateKey: config.bundlerPrivateKey,
-      kmsKeyArn: config.bundlerKmsKeyArn,
-    })
-
-    // Fail closed if the bundler EOA isn't allowlisted on the paymaster: OxidePaymaster
-    // rejects handleOps whose tx.origin isn't in $allowedBundler, so every sponsored
-    // onboarding would otherwise revert at validation. This is an environment-correctness
-    // check like the P-256 preflight above — it runs regardless of IS_TEST_MODE; only the
-    // local harness opts out (skipBundlerAllowlistPreflight) to boot non-allowlisting paymasters.
-    if (
-      config.paymaster &&
-      !config.skipBundlerAllowlistPreflight &&
-      !(await isBundlerAllowlisted(publicClient, config.paymaster, bundlerSigner.address))
-    ) {
-      throw new Error(
-        `bundler EOA ${bundlerSigner.address} is not allowlisted on OxidePaymaster ${config.paymaster} — ` +
-          `every sponsored onboarding would revert at validation. Allowlist it via ` +
-          `OxidePaymaster.setBundlerAllowed before serving.`,
-      )
+    if (!publicClient || !allowlist) {
+      throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
-
-    const walletClient = createBundlerWalletClient(
-      bundlerSigner.localAccount,
-      config.l1RpcUrl,
-      config.chainId,
-    )
-    bundlerService = new BundlerService(
-      bundlerConfigFrom(config),
-      walletClient,
-      publicClient,
-      bundlerSigner.address,
-      withAccountLock(pool),
-    )
-    app.use("/bundler", createBundlerRouter(bundlerService, gateDeps))
-  }
-
-  // Funding monitor (§4.4): watches the paymaster deposit + bundler EOA. Alarm-only
-  // by default — a real top-up funder is out of scope for this slice (origin Q3), so
-  // no `topUp` is wired and enabling auto-topup without one stays alarm-only.
-  let operatorMonitor: OperatorMonitor | null = null
-  if (config.funding.enabled && publicClient && config.paymaster && bundlerService) {
-    const paymaster = config.paymaster
-    const bundlerEOA = bundlerService.bundlerEOA
-    const topUpTargetWei = config.perOpMaxCostWei * BigInt(config.funding.topUpToOps)
-    operatorMonitor = new OperatorMonitor({
-      accounts: [
-        {
-          label: "paymasterDeposit",
-          read: () => getPaymasterDeposit(publicClient, ENTRYPOINT, paymaster),
-          topUpTargetWei,
-        },
-        {
-          label: "bundlerEOA",
-          read: () => publicClient.getBalance({ address: bundlerEOA }),
-          topUpTargetWei,
-        },
-      ],
-      thresholds: thresholdsFromOps(config.perOpMaxCostWei, {
-        warn: config.funding.warnOps,
-        page: config.funding.pageOps,
-        critical: config.funding.criticalOps,
-      }),
-      autoTopUp: config.funding.autoTopUp,
-      dailyTopUpCapWei: config.funding.dailyTopUpCapWei,
-      pollIntervalMs: config.funding.pollIntervalMs,
-    })
-    operatorMonitor.start()
+    bundlerService = createBundlerService(config, publicClient)
+    app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps))
   }
 
   app.get("/health", (_req, res) => {
@@ -287,16 +197,18 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       status: "ok",
       enabledServices: config.enabledServices,
       testMode: config.IS_TEST_MODE,
+      ...(config.enabledServices.includes("paymaster") || config.enabledServices.includes("bundler")
+        ? { sponsorMode: config.pimlico ? "pimlico" : "self" }
+        : {}),
       ...(domainService ? { domainOwner: domainService.domainOwner } : {}),
     })
   })
 
   const shutdown = async () => {
-    operatorMonitor?.stop()
     await pool.end()
   }
 
-  return { app, domainService, paymasterService, bundlerService, operatorMonitor, shutdown }
+  return { app, domainService, paymasterService, bundlerService, shutdown }
 }
 
 /**
@@ -327,6 +239,12 @@ async function main() {
     console.log(`\nServer listening on http://localhost:${config.port}`)
     console.log(`  Enabled: ${config.enabledServices.join(", ")}`)
     console.log(`  Test mode: ${config.IS_TEST_MODE}`)
+    if (
+      config.enabledServices.includes("paymaster") ||
+      config.enabledServices.includes("bundler")
+    ) {
+      console.log(`  Sponsor mode: ${config.pimlico ? "pimlico" : "self"}`)
+    }
     if (domainService) {
       console.log(`  Registry: ${domainService.registry}`)
       console.log(`  Chain ID: ${domainService.chainId}`)

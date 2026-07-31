@@ -219,19 +219,16 @@ curl -fsS "$(terraform -chdir=iac/envs/staging output -raw paylink_api_endpoint)
 ## Adding account-service (a1 gasless onboarding)
 
 `account-service` is the ERC-4337 onboarding operator: a domain `NameClaim`
-signer + a funded `OxidePaymaster` sponsor + a single-EOA bundler. Unlike
-Steps 5–9 this is an **incremental add to an already-running tier**, so it has
-its own bring-up sequence. It is a **singleton** (the bundler serializes its
-shared L1 EOA nonce in-process only) and **funded + security-sensitive**, so
-several steps are operator-supplied.
+signer + a Pimlico-hosted paymaster and bundler. Unlike Steps 5–9 this is an
+**incremental add to an already-running tier**, so it has its own bring-up
+sequence. It is **security-sensitive**, so several steps are operator-supplied.
 
-> **Staging reuses the existing operator keys.** The three secp256k1 signers
-> (domainOwner / paymaster-signer / bundler EOA) are supplied as **raw private
-> keys via SSM** (`ALLOW_RAW_KEYS=true`), reusing the keys already wired into
-> the deployed contracts. So the on-chain wiring — Registry authorization,
-> `OxidePaymaster.signer`, the bundler allowlist — and the funding are already
-> in place; **AS-4/AS-5 are verification, not setup.** (For a from-scratch tier,
-> or to keep a key unextractable, import it into KMS with `kms-import-material.sh`
+> **Staging reuses the existing domainOwner key.** The one secp256k1 signer
+> (domainOwner) is supplied as a **raw private key via SSM**
+> (`ALLOW_RAW_KEYS=true`), matching the address the deployed Registry trusts —
+> so the on-chain wiring is already in place; **AS-4 is verification, not
+> setup.** (For a from-scratch tier,
+> or to keep the key unextractable, import it into KMS with `kms-import-material.sh`
 > + a `byok=true` key module and set `OXIDE_ACCOUNT_*_KMS_KEY_ARN` instead of the
 > matching raw key — recommended for the non-rotatable domainOwner in prod.)
 
@@ -239,10 +236,10 @@ several steps are operator-supplied.
 > fail-closed design, not a defect.** The three startup preflights refuse to
 > serve until every input is correct; the final re-roll (AS-8) turns it healthy.
 
-**Operator inputs you need first:** the deployed Sepolia `Registry`,
-`OxideAccountFactory`, and `OxidePaymaster` addresses + a paid Sepolia RPC URL,
-and the three raw operator private keys — all seeded in AS-3; plus confirmation
-that the bundler EOA + paymaster deposit are funded (AS-5).
+**Operator inputs you need first:** the deployed Sepolia `Registry` and
+`OxideAccountFactory` addresses + a paid Sepolia RPC URL, the domainOwner raw
+private key, and the Pimlico API key + sponsorship-policy id (create the policy
+in the Pimlico dashboard — it is the spend cap) — all seeded in AS-3.
 
 ### AS-1 — Build the image
 
@@ -258,7 +255,6 @@ cd iac/envs/staging
 #   account_service_image_tag            = "<sha>"
 #   account_service_track_deployed_image = false   # brand-new family; flip true in AS-8
 #   account_service_enabled_services     = "domain,paymaster,bundler"  # or "domain" for a phased first deploy
-#   account_service_per_op_max_cost_wei  = "<real per-op wei>"         # "0" leaves the funding monitor inert
 terraform apply
 ```
 
@@ -279,17 +275,16 @@ store into the shell, never paste them inline or into a shared log.
 for kv in \
   OXIDE_ACCOUNT_REGISTRY=0x... \
   OXIDE_ACCOUNT_FACTORY=0x... \
-  OXIDE_ACCOUNT_PAYMASTER=0x... \
   OXIDE_ACCOUNT_L1_RPC_URL=https://sepolia.example/rpc ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
 
-# raw operator keys — prompt for each so the value never lands in shell history
+# secret values — prompt for each so the value never lands in shell history
 for name in OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY \
-            OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY \
-            OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY ; do
-  read -rs -p "$name: " pk; echo
+            OXIDE_ACCOUNT_PIMLICO_API_KEY \
+            OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID ; do
+  printf "%s: " "$name"; read -rs pk; echo  # printf+read -rs: zsh's read has no -p prompt flag
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/$name" --value "$pk"
 done
@@ -297,30 +292,22 @@ done
 
 (`DATABASE_URL` stays `REPLACE` — the validator auto-defers it; it's written in AS-6.)
 
-### AS-4 — Verify the reused keys match the on-chain state (read-only)
+### AS-4 — Verify the domainOwner key + Pimlico credentials (read-only)
 
-Because these are the keys already wired into the deployed contracts, the three
-conditions the preflights check should **already hold** — confirm, don't
-re-configure:
+- **domainOwner** — is Registry-authorized to sign `NameClaim` (the key seeded
+  in AS-3 must derive the address the Registry trusts).
+- **Pimlico** — the API key resolves and the sponsorship policy is active:
+  check the Pimlico dashboard (or a `pimlico_getUserOperationGasPrice` call
+  against `https://api.pimlico.io/v2/11155111/rpc?apikey=<key>`), and confirm
+  the policy's spend limits are sized to expected onboarding volume.
 
-- **paymaster-signer** — `OxidePaymaster.signer` equals the paymaster-signer
-  key's address: `cast call <OxidePaymaster> 'signer()(address)' --rpc-url <sepolia>`.
-- **bundler EOA** — is on the `OxidePaymaster` bundler allowlist.
-- **domainOwner** — is Registry-authorized to sign `NameClaim`.
+If the domainOwner is not authorized, do the Registry authorization from the
+domain owner, then re-check.
 
-If any is *not* satisfied (a different key got seeded), do the matching on-chain
-action from the owner — `OxidePaymaster.setSigner(<addr>)`,
-`OxidePaymaster.setBundlerAllowed(<bundlerEOA>, true)`
-(`packages/backend/account-service/scripts/allowlist-bundler.ts`), or Registry
-authorization — then re-check. The paymaster/bundler preflights hard-fail on
-mismatch.
+### AS-5 — (removed)
 
-### AS-5 — Confirm bundler + paymaster funding
-
-Verify the reused bundler EOA still holds Sepolia gas and the `OxidePaymaster`
-EntryPoint deposit is sized to expected volume; top up if either has drained. A
-brand-new key would also need the AS-4 allowlist tx, but the reused bundler is
-already allowlisted.
+There is nothing to fund: sponsorship gas is Pimlico's, capped by the
+sponsorship policy.
 
 ### AS-6 — Bootstrap the account-service database (writes `DATABASE_URL`)
 
@@ -553,9 +540,8 @@ account-service's runtime L1 signers are the **raw operator keys** seeded at
   and ad-hoc `psql`.
 - **No re-tagging `latest` in ECR** — the repo is IMMUTABLE; every deploy pushes
   a new `<service>-<sha>` tag and pins it in `terraform.tfvars`.
-- **No KMS keys for account-service.** Its three operator signers are raw
-  private keys in SSM (AS-3), reusing the existing staging keys — no
-  `kms-import-material.sh`, no `byok = true`. Moving a key into KMS (recommended
+- **No KMS keys for account-service.** Its one operator signer (domainOwner) is
+  a raw private key in SSM (AS-3), reusing the existing staging key — no
+  `kms-import-material.sh`, no `byok = true`. Moving it into KMS (recommended
   for the non-rotatable domainOwner in prod) is optional hardening, not part of
-  staging bring-up. The reused bundler EOA + paymaster deposit are already
-  funded; just confirm balances (AS-5).
+  staging bring-up. Sponsorship gas is Pimlico's — nothing on-chain to fund.

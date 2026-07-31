@@ -9,8 +9,9 @@ operator EOA (the one that holds the funds):
 
 1. **L2 Obsidion contracts** — the admin account, the App-Attest `obsidionFPC`, and the OIDC key
    registry, via the unified deployer (`pnpm run:deploy:mainnet`).
-2. **L1 ERC-4337 sponsor stack** — `OxideAccountFactory` + `OxidePaymaster` for gasless onboarding,
-   via `deploy-and-fund.local.ts` (deploy + fund).
+2. **L1 `OxideAccountFactory`** — the initCode target every gasless onboarding op deploys its
+   account through, via `deploy-and-fund.local.ts --factory-only`. Sponsorship and bundling are
+   Pimlico-hosted, so there is no paymaster to deploy or fund and no bundler EOA to float.
 
 Both write their addresses into **one** file —
 `packages/backend/address-registry/deployed-contracts.json` — so the whole handoff is that single
@@ -48,11 +49,11 @@ on a fresh clone it fails until `pnpm build-contracts` has run. See
 
 ## What you provide vs. what we provide
 
-- **You (operator):** a funded EOA. Its L1 key pays gas for every deploy, funds the L2 admin's
-  fee-juice bridge, and funds the paymaster deposit/stake + bundler float. You become the on-chain
-  owner of whatever you deploy.
-- **Us:** the L2 admin secret + OAuth config, and the two ERC-4337 addresses (paymaster-signer,
-  bundler) you bake in — handed to you out of band. You never hold our runtime signing keys.
+- **You (operator):** a funded EOA. Its L1 key pays gas for every deploy and funds the L2 admin's
+  fee-juice bridge. You become the on-chain owner of whatever you deploy.
+- **Us:** the L2 admin secret + OAuth config — handed to you out of band. You never hold our runtime
+  signing keys, and the ERC-4337 sponsorship credentials (the Pimlico API key + policy) live on our
+  side.
 
 ---
 
@@ -116,14 +117,12 @@ endpoints.
 
 ---
 
-## Part 2 — L1 ERC-4337 sponsor stack (`deploy-and-fund.local`)
+## Part 2 — L1 `OxideAccountFactory` (`deploy-and-fund.local --factory-only`)
 
-Run from `packages/backend/account-service`. One script, three modes: deploy + fund (default),
-top-up (`--fund-only`), and a read-only check (`--verify`). Deployer / owner is your funded EOA; the
-paymaster-signer and bundler are baked in as **addresses** (you never hold those keys).
-
-> On mainnet (chain 1) the deployer EOA becomes the **permanent paymaster owner** — it owns
-> `withdrawTo` / `addStake` / `setBundlerAllowed`, so treat that key like a treasury key.
+Run from `packages/backend/account-service`. Sponsorship and bundling are Pimlico-hosted, so the
+factory is the only L1 contract the operator deploys — no paymaster, no funding, no bundler EOA.
+(The script's other modes — the default paymaster deploy+fund, `--fund-only`, `--verify` — serve the
+self-mode dev stack on anvil/sandbox and are not part of the mainnet bring-up.)
 
 ### 2.1 Configure
 
@@ -133,66 +132,23 @@ In `account-service/.env` (the private key stays local, never shared):
 OXIDE_ACCOUNT_L1_RPC_URL=<mainnet rpc>
 OXIDE_ACCOUNT_CHAIN_ID=1
 OXIDE_ACCOUNT_DEPLOYER_PRIVATE_KEY=<your funded EOA key>   # same EOA as Part 1 — or omit and export L1_PRIVATE_KEY
-OXIDE_ACCOUNT_PAYMASTER_SIGNER_ADDRESS=0xec825984e53c966a99af8bb4b4fe39d84d851649   # we provide
-OXIDE_ACCOUNT_BUNDLER_ADDRESS=0xd09F7FD0535E3bA37E6351474160b2Df7646014C           # we provide
-# OXIDE_ACCOUNT_PAYMASTER=0x...   # set after 2.3 prints it — required by --verify / --fund-only
-
-# funding sizes — real ETH, size them deliberately
-PAYMASTER_DEPOSIT_ETH=0.3 # admin can withdraw later
-PAYMASTER_STAKE_ETH=0.1
-BUNDLER_FLOAT_ETH=0.3 # bundler is EOA
 ```
 
 ### 2.2 Preview (no transactions)
 
 ```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts
+pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only
 ```
 
-Prints your deployer address, the signer / bundler it will bake in, the predicted contract
-addresses, and the funding plan. Confirm the two addresses match what we gave you.
+Prints your deployer address and the predicted factory address.
 
-### 2.3 Deploy + fund
+### 2.3 Deploy
 
 ```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --execute
+pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only --execute
 ```
 
-Deploy factory → deploy paymaster (baking in signer + bundler) → re-check the baked args → fund
-deposit → stake → bundler float. It **fails closed** if the paymaster didn't bake the expected
-signer / bundler, so a wrong address never gets funded. On success it writes `factory` + `paymaster`
-into `l1Addresses.mainnet` of `deployed-contracts.json`. Copy the printed paymaster address into
-`.env` as `OXIDE_ACCOUNT_PAYMASTER` — `--verify` and `--fund-only` read it from there.
-
-### 2.4 Verify (read-only, anytime)
-
-```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --verify
-```
-
-Confirms the paymaster baked your signer, the bundler is allowlisted, and reports the deposit +
-stake + bundler-float balances, exiting non-zero on any failure. (This is the L1 slice; we run the
-full service preflight — P-256 precompile, Registry domainOwner, funding thresholds — on our side.)
-
-### 2.5 Top up later
-
-When a balance runs low, re-run with `--fund-only` (additive; a `0` skips that leg) — no redeploy:
-
-```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --fund-only            # preview
-pnpm exec tsx scripts/deploy-and-fund.local.ts --fund-only --execute  # add the funds
-```
-
-### 2.6 What you own after this
-
-Deploying makes **your EOA the paymaster owner**. Without redeploying you can later:
-
-- **top up** the deposit / float,
-- **revoke or rotate the bundler** — `setBundlerAllowed(addr, false/true)` (owner-only),
-- **recover funds** — `withdrawTo` the paymaster's deposit (owner-only).
-
-The **paymaster signer is immutable** — rotating it means redeploying the paymaster (with a new
-signer address) and handing back the new addresses.
+Deploys the factory and writes it into `l1Addresses.mainnet` of `deployed-contracts.json`.
 
 ---
 
@@ -202,18 +158,16 @@ The deployer EOA must hold:
 
 - **deploy gas** — ETH for the deploy txs,
 - **L2 fee-juice** (Part 1) — your L1 account's fee-juice-asset balance (not ETH); bridged to the
-  admin so it pays for its own deploys. It is not minted — hold it beforehand,
-- **`PAYMASTER_DEPOSIT_ETH`** (Part 2) — sponsors user operations; drawn down as users onboard,
-- **`PAYMASTER_STAKE_ETH`** (Part 2) — EntryPoint stake,
-- **`BUNDLER_FLOAT_ETH`** (Part 2) — the bundler's gas to submit ops.
+  admin so it pays for its own deploys. It is not minted — hold it beforehand.
 
-You can top up any time.
+Onboarding gas is Pimlico's: we cap it with a sponsorship policy in the Pimlico dashboard, so no
+on-chain float or deposit is funded here.
 
 ## Hand off
 
 Send us **`deployed-contracts.json`**. That single file carries the L2 addresses (version key) and
-the L1 factory + paymaster (`l1Addresses`) — it's the whole handoff. We seed the addresses into SSM
-and roll the services.
+the L1 factory (`l1Addresses`) — it's the whole handoff. We seed the addresses into SSM and roll the
+services.
 
 ---
 
