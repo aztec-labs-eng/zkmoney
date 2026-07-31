@@ -58,22 +58,60 @@ function depositLog(portal: Address, key: Hex, index: bigint) {
 }
 
 describe("readSweepEvents", () => {
+  /** A client whose head is `head` and which yields `logs` from the first chunk only. */
+  const clientAt = (head: bigint, logs: unknown[] = []) =>
+    ({
+      getBlockNumber: vi.fn(async () => head),
+      getContractEvents: vi.fn(async () => logs.splice(0, logs.length)),
+    } as unknown as PublicClient)
+
+  const ranges = (client: PublicClient) =>
+    (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls.map(([c]) => [
+      c.fromBlock,
+      c.toBlock,
+    ])
+
   it("maps Sweep logs to claim inputs including the emitting tx", async () => {
-    const client = {
-      getContractEvents: vi.fn(async () => [
-        {
-          args: { index: 7n, amount: 990n },
-          blockNumber: 100n,
-          transactionHash: TX_HASH,
-        },
-      ]),
-    } as unknown as PublicClient
+    const client = clientAt(100n, [
+      { args: { index: 7n, amount: 990n }, blockNumber: 100n, transactionHash: TX_HASH },
+    ])
     const sweeps = await readSweepEvents(client, SIPA)
     expect(sweeps).toEqual([{ index: 7n, amount: 990n, blockNumber: 100n, txHash: TX_HASH }])
     const call = (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(call.address).toBe(SIPA)
     expect(call.eventName).toBe("Sweep")
-    expect(call.fromBlock).toBe("earliest")
+  })
+
+  // An `earliest → latest` range is refused outright by rate-limited RPCs, so the scan is
+  // bounded and chunked — never one unbounded call.
+  it("never asks for a range wider than the 10k chunk", async () => {
+    const client = clientAt(11_383_721n)
+    await readSweepEvents(client, SIPA)
+    for (const [from, to] of ranges(client)) {
+      expect(typeof from).toBe("bigint")
+      expect((to as bigint) - (from as bigint)).toBeLessThan(10_000n)
+    }
+  })
+
+  it("scans the look-back window up to the head, and no further", async () => {
+    const head = 11_383_721n
+    const client = clientAt(head)
+    await readSweepEvents(client, SIPA)
+    const r = ranges(client)
+    expect(r[0][0]).toBe(head - 50_000n)
+    expect(r[r.length - 1][1]).toBe(head)
+  })
+
+  it("honours an explicit fromBlock for a deposit older than the look-back", async () => {
+    const client = clientAt(25_000n)
+    await readSweepEvents(client, SIPA, 1_000n)
+    expect(ranges(client)[0][0]).toBe(1_000n)
+  })
+
+  it("clamps to genesis on a chain shorter than the look-back", async () => {
+    const client = clientAt(120n)
+    await readSweepEvents(client, SIPA)
+    expect(ranges(client)).toEqual([[0n, 120n]])
   })
 })
 

@@ -104,9 +104,15 @@ variable "account_service_track_deployed_image" {
 }
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES value. Full a1 gasless path is \"domain,paymaster,bundler\"; set \"domain\" for a phased first deploy that proves App-Attest with zero funds at risk, then flip back. Adding \"xauth\" enables browser (web-wallet) onboarding: it also flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and declares the three OXIDE_ACCOUNT_X_* secret shells, which must be seeded in the same window or validate-staging-secrets.sh blocks every deploy."
+  description = "account-service ENABLED_SERVICES value. Full a1 gasless path is \"domain,paymaster,bundler\"; set \"domain\" for a phased first deploy that proves App-Attest with zero funds at risk, then flip back. Adding \"xauth\" enables browser (web-wallet) onboarding: it also flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and declares the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secret shells, which must be seeded in the same window or validate-staging-secrets.sh blocks every deploy. The redirect URI is not a secret — see account_service_x_redirect_uri."
   type        = string
   default     = "domain,paymaster,bundler"
+}
+
+variable "account_service_x_redirect_uri" {
+  description = "Where X returns the user after consent: the wallet origin's /auth/x/callback. Registered byte-for-byte on the X app or the code exchange is refused. The service sends its own configured value, so this one URL decides which origin can complete sign-in — swapping it to http://localhost:5173/auth/x/callback for local testing takes the deployed wallet out of service. Public by nature (it rides in the authorize URL and GET /xauth/info serves it unauthenticated), so it is a tfvar rather than an SSM secret."
+  type        = string
+  default     = "https://zkmoney-web-wallet.vercel.app/auth/x/callback"
 }
 
 variable "account_service_per_op_max_cost_wei" {

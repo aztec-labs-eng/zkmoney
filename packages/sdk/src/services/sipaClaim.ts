@@ -78,20 +78,46 @@ export interface SipaSweepEvent {
   txHash: Hex
 }
 
-/** Read a SIPA's `Sweep` events — the ONLY source of the claim inputs. */
+/** Cap on the backward scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
+const SWEEP_MAX_LOOKBACK_BLOCKS = 50_000n
+/** Per-`getLogs` chunk. 10k is the ceiling public RPCs converge on; over it they reject outright. */
+const SWEEP_LOG_RANGE_BLOCKS = 10_000n
+
+/**
+ * Read a SIPA's `Sweep` events — the ONLY source of the claim inputs.
+ *
+ * Bounded and chunked rather than one `earliest → latest` sweep: an unbounded range is rejected by
+ * every rate-limited RPC and is slow even where it is allowed. A SIPA can be topped up and re-swept,
+ * so this returns EVERY sweep in the window, not just the newest — each inbox index claims
+ * independently, and stopping at the first hit would strand the earlier ones.
+ *
+ * Pass `fromBlock` when the caller knows when the deposit was funded; the default look-back is
+ * finite, so a sweep older than it is invisible here.
+ */
 export async function readSweepEvents(
   publicClient: PublicClient,
   sipa: Address,
-  fromBlock: bigint | "earliest" = "earliest",
+  fromBlock?: bigint,
 ): Promise<SipaSweepEvent[]> {
-  const logs = await publicClient.getContractEvents({
-    address: sipa,
-    abi: SIPAAbi,
-    eventName: "Sweep",
-    fromBlock,
-    toBlock: "latest",
-  } as never)
-  return (logs as never[]).map((log) => {
+  const toBlock = await publicClient.getBlockNumber()
+  const start =
+    fromBlock ?? (toBlock > SWEEP_MAX_LOOKBACK_BLOCKS ? toBlock - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
+
+  const logs: unknown[] = []
+  for (let from = start; from <= toBlock; from += SWEEP_LOG_RANGE_BLOCKS) {
+    const chunkEnd = from + SWEEP_LOG_RANGE_BLOCKS - 1n
+    logs.push(
+      ...((await publicClient.getContractEvents({
+        address: sipa,
+        abi: SIPAAbi,
+        eventName: "Sweep",
+        fromBlock: from,
+        toBlock: chunkEnd < toBlock ? chunkEnd : toBlock,
+      } as never)) as unknown[]),
+    )
+  }
+
+  return logs.map((log) => {
     const { args, blockNumber, transactionHash } = log as {
       args: { index: bigint; amount: bigint }
       blockNumber: bigint
