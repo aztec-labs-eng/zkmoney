@@ -247,7 +247,11 @@ export function ReceiveScreen() {
             )}
             {l1.account && l1.wrongChain && (
               <PrimaryGradientButton
-                title={l1.connecting ? "Switching…" : "Switch to the sandbox network"}
+                title={
+                  l1.connecting
+                    ? "Switching…"
+                    : `Switch to ${isSandbox ? "the sandbox network" : config.l1Chain.name}`
+                }
                 buttonStyle="dark"
                 isLoading={l1.connecting}
                 onClick={l1.switchNetwork}

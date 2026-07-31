@@ -13,5 +13,8 @@
       ]
     }
   ],
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/svc/enclave/rpc", "destination": "http://100.58.229.205:8080/rpc" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

@@ -3,10 +3,6 @@ export interface IStorageAdapter {
   setItem(key: string, value: string): Promise<void>
   removeItem(key: string): Promise<void>
   clear(): Promise<void>
-  /**
-   * Observe external writes to `key` (another tab/context). Returns an unsubscribe. Optional: web
-   * implements it over the `storage` event; mobile has no cross-context writers and leaves it out.
-   */
   subscribe?(key: string, cb: () => void): () => void
 }
 
