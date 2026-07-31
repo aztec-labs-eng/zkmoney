@@ -185,7 +185,10 @@ export function App() {
                     <Route path="contacts/my-code" element={<MyCodeScreen />} />
                     <Route path="connect" element={<ConnectReceiveScreen />} />
                     <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
-                    <Route path="contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
+                    <Route
+                      path="contacts/:idOrTag/send"
+                      element={<ContactPayScreen mode="send" />}
+                    />
                     <Route
                       path="contacts/:idOrTag/request"
                       element={<ContactPayScreen mode="request" />}
