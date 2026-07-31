@@ -12,6 +12,8 @@ import type { Request } from "express"
 
 import type { CredentialKind, CredentialVerifier } from "./credential.js"
 
+export const ASSERTION_HEADER = "x-app-attest-assertion"
+
 export interface AppAttestAssertionVerifier {
   /**
    * Verify an Apple App Attest assertion for `keyId` over `clientDataHash`.
@@ -41,12 +43,12 @@ export class AppAttestCredential implements CredentialVerifier {
   ) {}
 
   claims(req: Request): boolean {
-    return Boolean(req.header("x-app-attest-assertion"))
+    return Boolean(req.header(ASSERTION_HEADER))
   }
 
   async verifyAndConsume(req: Request, clientDataHash: Buffer): Promise<{ subject: string }> {
     const keyId = this.keyIdFrom(req)?.trim()
-    const assertion = req.header("x-app-attest-assertion")
+    const assertion = req.header(ASSERTION_HEADER)
     if (!keyId || !assertion) throw new Error("missing app-attest credentials")
 
     const { signCount } = await this.verifier.verifyAssertion(keyId, assertion, clientDataHash)

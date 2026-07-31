@@ -35,7 +35,7 @@ import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { TokenContract, DepositContract } from "@obsidion/contracts"
+import { TestTokenContract, DepositContract } from "@obsidion/contracts"
 import { AssertedTokenContract } from "../../src/index.js"
 import { TIMEOUT, deployTestToken, shouldProfile } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
@@ -84,8 +84,8 @@ let fundPrivateBalance: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["f
 let tee: ReturnType<typeof createAlphaTeeHelpers>
 
 beforeAll(async () => {
-  // AssertedToken via the sandbox TEE-portal stack — wonderland_token's class
-  // publication no longer fits the sandbox's per-tx DA gas cap.
+  // These suites exercise the real bridge token, so bring up the full sandbox
+  // TEE-portal stack (portal + registered signer).
   const sandbox = await setupAssertedTokenSandbox()
 
   obsidionWallet = sandbox.wallet
@@ -442,7 +442,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
   let provingDeployer: BaseAccount
   let alphaAccount: ObsidionAccount
   let authProvider: EcdsaK256AlphaAuthProvider
-  let tokenContract: TokenContract
+  let tokenContract: TestTokenContract
   let depositContract: DepositContract
 
   beforeAll(async () => {
@@ -519,13 +519,13 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
       alphaAccount.getAddress(),
       BigInt(10e18),
     )
-    tokenContract = tokenResult.contract as TokenContract
+    tokenContract = tokenResult.contract as TestTokenContract
 
     // Self-transfer to drive the alpha account through `entrypoint_setup` so
     // the next deposit tx exercises `entrypoint_with_intent` (not setup).
     // sender == from here, so no authwit needed for this priming tx.
     await tokenContract.methods
-      .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
+      .transfer(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
       .send({ from: alphaAccount.getAddress() })
 
     depositContract = await deployDepositContract(provingWallet, provingDeployer.getAddress())
