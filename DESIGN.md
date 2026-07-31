@@ -867,7 +867,9 @@ Aztec-address→inbox mapping) — so Bob lands as a `pending-handshake` row, an
 (single-use). A later real-L2 add under the same tag/name upgrades the pending row. There is **no
 blob to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the
 web wallet's leader-tab XMTP mount (§3.8) wire the same `ConnectBackReceiver` and flush the same
-`PendingConnectBackStorage` outbox.
+======= blob to revoke\*\*. Both platforms run this sharer-side receive path: mobile's driver mount
+and the web wallet's leader-tab XMTP mount (§3.8) wire the same `ConnectBackReceiver` and flush the
+same outbox.
 
 **Offline robustness.** A recipient being offline is handled by XMTP store-and-forward to their
 mailbox. A _failed send_ (Bob offline at scan) is persisted to a `PendingConnectBackStorage` outbox
@@ -3216,6 +3218,40 @@ visibility transition, while the unsupported state is reserved for the capabilit
 `@obsidion/sdk` codecs register as-is — browser-sdk's codec interface is the registry-free
 content-type-primitives shape they already implement. Wallet reset wipes the OPFS DBs + cached
 inboxId and best-effort revokes the installation (`wipeXmtpLocalState`).
+
+**Messaging (stage 3: full inbox — transfers, requests, connect-backs)** — `platform/xmtp/`
+implements front-core's XMTP client port over `@xmtp/browser-sdk`. Identity is shared with mobile:
+signer + inbox address derive from the in-memory MSK (`deriveXmtpSigner(msk.toBigInt())`), the
+SQLite-over-OPFS DB is encrypted under the shared `deriveKeyFromSecret(msk, "xmtp-store")` key
+(re-derived every session, never persisted), and warm start (`Client.build`) is keyed by a cached
+inboxId under mobile's `xmtp.v2.inboxId` key; XMTP `env` comes from `config.xmtpEnv` (defaults
+`"dev"`, matching mobile; `VITE_XMTP_ENV` overrides). The browser-sdk's OPFS VFS is
+single-connection, so the client is visibility-scoped behind the `xmtp-client` Web Lock (KTD-3):
+`XmtpMount` (inside the unlock gate) constructs it only in the visible leader tab; a hidden leader
+closes + releases, a visible non-leader holds a pending request and auto-promotes, a hidden
+non-leader withdraws its request. `messagingCapability()` (Worker + WASM + OPFS + Web Locks) gates
+construction, and `MessagingBanner` on the contacts surfaces renders "wallet open in another tab" /
+an unsupported-browser note while directory/add/delete/my-code stay functional. As leader, the mount
+runs the hoisted receive driver with the full receiver set wired over web adapters
+(`platform/xmtp/adapters.ts`): `TransferReceiver` verifies incoming transfer DMs with
+`TokenService.verifyTransferClaims` against the browser PXE (sender registered with PXE first;
+sender tag always forward-resolved through the Registry with a fresh manifest — the contact cache is
+display-only), writing verified rows into the shared `TransactionStorage`; `RequestReceiver` lands
+payment-request lifecycle messages in the front-core `RequestStorage`; `ConnectBackReceiver`
+completes the handshake loop. Web wires no `registerL2`: a first-time verified sender is never
+auto-added as a contact — the row attributes by raw L2 address until the user adds them — and no
+consent writes happen in the receive path (the driver only processes allowed/unknown conversations,
+matching mobile). Catch-up is explicit (KTD-10): a fresh installation runs a history sync
+(`sendSyncRequest` + `syncAllDeviceSyncGroups`), and every leader acquisition (unlock / tab
+promotion) runs one full cursor drain, with the shared inbox state flipping `catching-up → ready` at
+drain completion or a bounded deadline, whichever comes first (the drain continues in the
+background) — local content renders throughout; the flag is display-only for chat surfaces. The
+pending connect-back outbox flushes as the leader comes up. Leader client construction is itself
+time-bounded: a failed or timed-out construction surfaces as a retryable error banner and retries on
+the next visibility transition, while the unsupported state is reserved for the capability probe.
+The shared `@obsidion/sdk` codecs register as-is — browser-sdk's codec interface is the
+registry-free content-type-primitives shape they already implement. Wallet reset wipes the OPFS
+DBs + cached inboxId and best-effort revokes the installation (`wipeXmtpLocalState`).
 
 **Withdrawals** (`features/withdraw/`) ride the ClaimFPC-sponsored exit (§2.4.2):
 `withdrawGateway.ts` seeds a `WithdrawalRecord` pre-sign, calls

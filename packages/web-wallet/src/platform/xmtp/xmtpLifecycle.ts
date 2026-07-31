@@ -35,6 +35,31 @@ export function subscribeXmtpUiState(listener: () => void): () => void {
   return () => uiListeners.delete(listener)
 }
 
+// ── Inbox catch-up state (KTD-10) ────────────────────────────────────────────
+//
+// "catching-up" from leader client construction until the first awaited full inbox drain after
+// unlock completes; chat surfaces (U13) can show a catching-up treatment without blocking the UI.
+
+export type XmtpInboxState = "idle" | "catching-up" | "ready"
+
+let inboxState: XmtpInboxState = "idle"
+const inboxListeners = new Set<() => void>()
+
+export function getXmtpInboxState(): XmtpInboxState {
+  return inboxState
+}
+
+export function setXmtpInboxState(next: XmtpInboxState): void {
+  if (inboxState === next) return
+  inboxState = next
+  for (const listener of [...inboxListeners]) listener()
+}
+
+export function subscribeXmtpInboxState(listener: () => void): () => void {
+  inboxListeners.add(listener)
+  return () => inboxListeners.delete(listener)
+}
+
 // ── Capability probe ─────────────────────────────────────────────────────────
 
 /** Can this browser run the client at all (Worker + WASM + OPFS + Web Locks)? Fails closed. */

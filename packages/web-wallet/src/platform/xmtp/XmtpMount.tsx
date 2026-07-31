@@ -1,8 +1,11 @@
 /**
  * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Runs the
- * lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as leader — the
- * stage-2 inbox: connect-back receive via the hoisted driver plus the pending connect-back outbox
- * flush. Non-leader / unsupported tabs render nothing and only publish the shared UI state.
+ * Capability gate, visibility-scoped `xmtp-client` Web Lock, and — as leader — the
+ * stage-3 full inbox: verified transfer receive, payment-request receive, and connect-back receive
+ * via the hoisted driver, plus the pending connect-back outbox flush. A catch-up drain runs on
+ * every leader acquisition (unlock / tab promotion); the inbox reads "ready" when it completes or
+ * after a bounded wait (KTD-10). Non-leader / unsupported tabs render nothing and only publish the
+ * shared UI state.
  */
 
 import { useEffect } from "react"
@@ -18,16 +21,34 @@ import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
 import { WebStorageAdapter } from "../storage/WebStorageAdapter"
+import {
+  createContactsByL2,
+  createNodeAdapter,
+  createRequestBindingResolver,
+  createRequestStoreWrites,
+  createTagForwardResolver,
+  createTransactionStoreWrites,
+  createTransferVerifier,
+  getRequestStorage,
+  type TransferVerifierServices,
+} from "./adapters"
 import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
   messagingCapability,
+  setXmtpInboxState,
   setXmtpUiState,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
 
-/** Construct the client and mount the stage-2 receive pipeline; runs only as the lock leader. */
-async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClientHandle> {
+/** Bound on the KTD-10 catch-up gate: after this the inbox reads "ready" with local content. */
+const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
+
+/** Construct the client and mount the full receive pipeline; runs only as the lock leader. */
+async function createLeaderClient(
+  dbEncryptionKey: Uint8Array,
+  services: () => TransferVerifierServices,
+): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
@@ -55,12 +76,33 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
     // connect-back senders are added handle-only as pending-handshake rows.
     { resolveByXmtp: async () => null },
     { addOrMergeContact: (entry) => contactStorage.addOrMergeContact(entry) },
-    { warn: (message, context) => console.warn(message, context) },
+    receiverLogger,
+  )
+
+  // Verified transfer receive over the web ports. No `registerL2` (security review): a first-time
+  // sender is never auto-added — attribution falls back to the raw L2 address. No consent writes
+  // either, mirroring mobile: the driver only processes allowed/unknown conversations.
+  const receiver = new TransferReceiver(
+    createTransferVerifier(services),
+    createTagForwardResolver(),
+    createContactsByL2(contactStorage),
+    createTransactionStoreWrites(TransactionStorage.get(storage)),
+    createNodeAdapter(() => services().wallet),
+    receiverLogger,
+  )
+
+  // Binding-gated: a payment-request message only lands when the DM peer owns the Registry's
+  // published XMTP binding for the tag it claims (fresh manifest, same authority as the transfer
+  // lane's sender resolution).
+  const requestReceiver = new RequestReceiver(
+    createRequestStoreWrites(getRequestStorage(storage)),
+    receiverLogger,
+    createRequestBindingResolver(),
   )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
-    // Stage-2 scope: transfers defer, holding the cursor so U10's full receiver ingests them.
+    // Stage-2 scope: transfers defer, holding the cursor so full receiver ingests them.
     receiver: { processMessage: async () => ({ status: "deferred", reason: "no-account" }) },
     connectBackReceiver,
     ownXmtpAddress: client.xmtpAddress,
@@ -71,10 +113,29 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
     },
     asyncStorage: storage,
   })
+
+  // Start the loop + stream, then flip the inbox to "ready" once one full drain
+  // completes — or after XMTP_CATCH_UP_TIMEOUT_MS, whichever comes first, so a wedged drain can't
+  // pin "catching-up" forever (the drain keeps running in the background; local content shows
+  // meanwhile). Not awaited here: client construction is bounded by the lifecycle's own timeout.
+  let disposed = false
+  setXmtpInboxState("catching-up")
   await driver.start()
   void driver.startStream()
+  const drain = driver
+    .pollNow()
+    .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
+  void (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      drain,
+      new Promise((r) => (timer = setTimeout(r, XMTP_CATCH_UP_TIMEOUT_MS))),
+    ])
+    clearTimeout(timer)
+    if (!disposed) setXmtpInboxState("ready")
+  })()
 
-  // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
+  // Drain the queued connect-backs now that a client exists. Idempotent on the sharer's side.
   void flushPendingConnectBacks(
     PendingConnectBackStorage.get(storage),
     { sendConnectBack: (peer, content) => client.sendConnectBack(peer, content) },
@@ -83,6 +144,8 @@ async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClie
 
   return {
     close: () => {
+      disposed = true
+      setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
       client.close()
     },
