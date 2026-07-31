@@ -1,6 +1,7 @@
 import { Network } from "@obsidion/sdk"
 import { l1ChainIdForNetwork, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
+import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type WebWalletConfig = {
@@ -171,4 +172,9 @@ let cached: WebWalletConfig | undefined
  */
 export function getConfig(): WebWalletConfig {
   return (cached ??= loadConfig())
+}
+
+/** The L1 transport every browser-side public client shares — one seam for endpoint policy. */
+export function l1Transport(config: WebWalletConfig) {
+  return http(config.l1RpcUrl, { timeout: 15_000 })
 }

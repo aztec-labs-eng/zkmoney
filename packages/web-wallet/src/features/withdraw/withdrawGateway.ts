@@ -13,7 +13,7 @@
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
-import { createPublicClient, http } from "viem"
+import { createPublicClient } from "viem"
 import {
   ContractService,
   L1WithdrawalFinalizationReader,
@@ -30,7 +30,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { getConfig } from "../../config/env"
+import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 
@@ -61,7 +61,7 @@ export function ensureWithdrawalTracker(
       if (!wiring) return null
       const publicClient = createPublicClient({
         chain: config.l1Chain,
-        transport: http(config.l1RpcUrl),
+        transport: l1Transport(config),
       })
       const finalizationReader = new L1WithdrawalFinalizationReader(
         publicClient as unknown as ConstructorParameters<

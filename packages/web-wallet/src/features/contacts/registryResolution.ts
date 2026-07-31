@@ -5,7 +5,7 @@
  * refetches the manifest so a rotation between resolution and commit never persists a stale record.
  */
 
-import { type PublicClient, createPublicClient, http } from "viem"
+import { type PublicClient, createPublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   resolveTagViaRegistry as resolveViaFrontCore,
@@ -13,14 +13,14 @@ import {
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 
 function resolutionOpts(config: WebWalletConfig, tuple?: OxideEnvTuple) {
   return {
     publicClient: createPublicClient({
       chain: config.l1Chain,
-      transport: http(config.l1RpcUrl),
+      transport: l1Transport(config),
     }) as PublicClient,
     manifestUrl: config.oxideProfile.manifestUrl,
     version: config.oxideProfile.version,

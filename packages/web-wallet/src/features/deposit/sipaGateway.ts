@@ -61,7 +61,7 @@ import {
   type SIPADepositRecord,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
@@ -212,7 +212,7 @@ export function getSipaDepositGateway(): SipaDepositGateway {
 class RealSipaDepositGateway implements SipaDepositGateway {
   private readonly config = getConfig()
   private readonly store = SIPADepositStore.get(new WebStorageAdapter())
-  private readonly publicClient = createPublicClient({ transport: http(this.config.l1RpcUrl) })
+  private readonly publicClient = createPublicClient({ transport: l1Transport(this.config) })
 
   // Caches bound to the wallet instance — a re-booted PXE gets fresh ones.
   private wallet?: ObsidionWallet
