@@ -108,6 +108,10 @@ export default defineConfig({
         __dirname,
         "./test/shims/reactNativeKeys.ts",
       ),
+      // op-sqlite is externalized, so its `require("react-native")` bypasses the
+      // react-native shim below and hits RN's Flow source. `SqliteStorageAdapter`
+      // opens lazily, so a throw-on-call `open` keeps import-only paths safe.
+      "@op-engineering/op-sqlite": path.resolve(__dirname, "./test/shims/opSqlite.ts"),
       "react-native": path.resolve(__dirname, "./test/shims/reactNative.ts"),
       // Bare `expo` boots a native runtime that references `__DEV__`; stub it so
       // wrappers fall back. Matches only `expo` / `expo/…`, not `expo-*`.
