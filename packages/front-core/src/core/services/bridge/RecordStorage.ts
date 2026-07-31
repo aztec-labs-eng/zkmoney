@@ -29,6 +29,11 @@ export interface RecordStorageOptions<TRecord> {
   sortBy?: (record: TRecord) => number
   /** Label used in console warnings. Defaults to "RecordStorage". */
   label?: string
+  /**
+   * When true, a failed storage write rejects the mutation instead of warn-and-swallow.
+   * For stores whose callers must know a record durably exists before acting on it.
+   */
+  strict?: boolean
 }
 
 type UpdatedListener<TRecord> = (record: TRecord) => void
@@ -40,6 +45,7 @@ export class RecordStorage<TRecord> {
   private keyOf: (record: TRecord) => string
   private sortBy?: (record: TRecord) => number
   private label: string
+  private strict: boolean
 
   private records = new Map<string, TRecord>()
   private loaded = false
@@ -63,6 +69,7 @@ export class RecordStorage<TRecord> {
     this.keyOf = options.keyOf
     this.sortBy = options.sortBy
     this.label = options.label ?? "RecordStorage"
+    this.strict = options.strict ?? false
   }
 
   // ============================================================================
@@ -116,6 +123,7 @@ export class RecordStorage<TRecord> {
       await this.storage.setItem(this.storageKey, JSON.stringify(obj))
     } catch (err) {
       logger.warn(`[${this.label}] Failed to persist:`, err)
+      if (this.strict) throw err
     }
   }
 
@@ -147,8 +155,17 @@ export class RecordStorage<TRecord> {
    */
   async setRecord(key: string, record: TRecord): Promise<TRecord> {
     await this.load()
+    const previous = this.records.get(key)
     this.records.set(key, record)
-    await this.persist()
+    try {
+      await this.persist()
+    } catch (err) {
+      // Strict stores promise the caller that a rejected write left no trace: without the
+      // rollback the in-memory value survives and a later successful write commits it.
+      if (previous === undefined) this.records.delete(key)
+      else this.records.set(key, previous)
+      throw err
+    }
     this.emitUpdated(record)
     this.emitListChanged()
     return record
