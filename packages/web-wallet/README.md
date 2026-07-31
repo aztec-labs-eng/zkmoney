@@ -95,7 +95,31 @@ wallet talks to is HTTPS and CORS-open (`addresses.*.zk.money` and the Aztec nod
 account-service reflects the origin), so those take absolute `VITE_*_URL`s and need no proxy.
 
 GitHub repo secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID` (zkpassport team id),
-`VERCEL_WEB_WALLET_PROJECT_ID` (plus the existing `OXIDE_SUBMODULE_PAT`).
+`VERCEL_WEB_WALLET_PROJECT_ID`, `WEB_WALLET_BASIC_AUTH_USER` / `_PASS` (plus the existing
+`OXIDE_SUBMODULE_PAT`).
+
+### Who can see the deployment
+
+The whole site — SPA, assets and the `/svc/*` rewrites — sits behind HTTP basic auth, applied by
+[middleware.ts](./middleware.ts) as Vercel Edge Middleware and by the same
+[basicAuth.ts](./basicAuth.ts) in the vite dev/preview server, so a local build behaves like the
+deployment. The middleware route precedes `handle: filesystem` in the generated output config, so a
+401 also covers the enclave proxy.
+
+Credentials reach it as **source**, not env: CI writes `basicAuthBuildSecrets.ts` from the two repo
+secrets before `vercel build`. The edge runtime resolves `process.env` per request, and a prebuilt
+deploy carries none of CI's shell env there — `.vc-config.json` exposes no `environment` for the
+`v8-worker` runtime. `process.env` still wins where it is set, so a Vercel project env var rotates
+the pair without a rebuild, and `BASIC_AUTH_USER=… pnpm preview` gates a local build.
+
+The committed `basicAuthBuildSecrets.ts` holds empty strings, which leaves the gate **off** — that
+is what local builds want, and it means the repo secrets are the load-bearing part, not the merge.
+Two guards keep that from shipping quietly: a production deploy with `WEB_WALLET_BASIC_AUTH_USER`
+unset fails, and so does one whose middleware bundle does not contain the user. The values land only
+under `.vercel/output/functions`, never in `static`.
+
+Vercel's own Deployment Protection separately gates every non-alias deployment URL behind team SSO,
+so the public alias is the only surface this basic-auth gate has to cover.
 
 One-time Vercel dashboard setup:
 
@@ -103,10 +127,13 @@ One-time Vercel dashboard setup:
   directory set on the project would double the path. Build settings come from `vercel.json`.
 - **Disable Git-integration builds** (disconnect the repo, or set the Ignored Build Step to
   `exit 0`) — a Vercel-side build can only fail, see above.
-- **Env vars are NOT set here.** The network target lives on the workflow's build step (below) —
-  none of it is secret, and vite prioritizes prefixed `process.env` over the pulled `.env`, so the
-  workflow wins over anything the project holds. Put a genuine secret in the dashboard if one ever
-  arises; a dashboard `VITE_*` that shadows the workflow is invisible drift.
+- **Env vars are NOT set here.** The network target lives on the workflow's build step (below),
+  which writes it to `packages/web-wallet/.env.production` before `vercel build`. Step env alone
+  does not reach the bundle: `vercel build` composes the build command's environment from the
+  project's pulled env and forwards no ambient `process.env`, so those values fall back to their
+  localhost defaults. The workflow then greps `.vercel/output` for the target and fails the deploy
+  if it is absent. A genuine secret still belongs in the dashboard — it arrives in the pulled
+  `.env.production.local`, which outranks `.env.production`.
 
 Custom domains (`wallet.zk.money` DNS in `iac/dns/records.tf` + the auth-web related-origins/AASA
 ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the

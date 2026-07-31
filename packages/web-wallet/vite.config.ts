@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "path"
 import react from "@vitejs/plugin-react"
-import { defineConfig, type Plugin } from "vite"
+import { defineConfig, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
+import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
 
 const require = createRequire(import.meta.url)
 
@@ -86,6 +87,24 @@ const wasmContentType: Plugin = {
   },
 }
 
+// The same site-wide gate `middleware.ts` applies on Vercel, so a locally served build behaves like
+// the deployment. Off unless BASIC_AUTH_USER is exported into the shell — vite's `.env` files feed
+// `import.meta.env`, not `process.env`, so a value in `.env.production` would not reach this.
+const basicAuthGate: Plugin = {
+  name: "basic-auth-gate",
+  configureServer: gateServer,
+  configurePreviewServer: gateServer,
+}
+
+function gateServer(server: { middlewares: Connect.Server }) {
+  server.middlewares.use((req, res, next) => {
+    if (checkBasicAuth(req.headers.authorization) !== "challenge") return next()
+    res.statusCode = 401
+    res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
+    res.end("Authentication required")
+  })
+}
+
 // Vite 8's Rolldown bundler handles aztec.js's web workers and .wasm assets
 // natively. Polyfill list is measured, not cargo-culted: `buffer` (aztec.js
 // expects the global), `assert`/`util` (sdk paylink + wallet runtime imports).
@@ -107,6 +126,7 @@ export default defineConfig({
     shimResolveFix,
     sqliteRuntimeAssets,
     wasmContentType,
+    basicAuthGate,
   ],
   server: {
     headers: crossOriginIsolation,
