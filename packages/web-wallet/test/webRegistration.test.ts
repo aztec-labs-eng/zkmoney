@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
   PendingRegistrationStore,
@@ -17,7 +17,9 @@ import {
   completeL2Setup,
   resetDetectionSettledForTests,
   runDetectionTick,
+  startDetectionLoop,
 } from "../src/features/onboarding/webRegistration"
+import type { WebWalletConfig } from "../src/config/env"
 import {
   clearWalletIdentity,
   confirmWalletIdentity,
@@ -177,8 +179,10 @@ describe("runDetectionTick — identity consequences + settle", () => {
         throw new Error("rpc down")
       }),
     })
-    await expect(runDetectionTick(deps)).rejects.toThrow("rpc down")
+    // The machine swallows transient failures into a backed-off "pending" — never a rejection.
+    await expect(runDetectionTick(deps)).resolves.toBe("pending")
     expect(hasDetectionSettled()).toBe(true)
+    expect(store.get(ACCOUNT)?.nextAttemptAt).toBeDefined()
   })
 
   it("applyIdentityOutcome retracts on failed and needs_recovery too", () => {
@@ -275,5 +279,84 @@ describe("finish-pending-setup discovery", () => {
   it("completeL2Setup is a no-op without a record (the sync path creates none)", async () => {
     resetStore()
     await expect(completeL2Setup(ACCOUNT)).resolves.toBeUndefined()
+  })
+})
+
+describe("startDetectionLoop", () => {
+  const config = {} as WebWalletConfig
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, "random").mockReturnValue(0)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it("an in-session record re-arms the loop and a confirming tick closes it without a reload", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => {
+      await store.close(ACCOUNT, "confirmed")
+      return "confirmed" as const
+    })
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(ACCOUNT, {}, record())
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it("polls fast inside the first minute, then slows to the 45s cadence", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => "pending" as const)
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(ACCOUNT, {}, record())
+    await vi.advanceTimersByTimeAsync(60_000)
+    const fastTicks = tick.mock.calls.length
+    expect(fastTicks).toBeGreaterThanOrEqual(10)
+    await vi.advanceTimersByTimeAsync(45_000)
+    expect(tick.mock.calls.length).toBe(fastTicks + 1)
+    stop()
+  })
+
+  it("leaves a record younger than the grace window alone on an immediate tick", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => "pending" as const)
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(ACCOUNT, {}, record())
+    document.dispatchEvent(new Event("visibilitychange"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tick).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it("stop() disarms the loop for good", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => "pending" as const)
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(ACCOUNT, {}, record())
+    stop()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(tick).not.toHaveBeenCalled()
+  })
+
+  it("reuses the deps build across ticks and rebuilds after a failed one", async () => {
+    const store = resetStore()
+    const buildDeps = vi.fn(async () => detectionDeps(store))
+    const tick = vi
+      .fn<(deps: OxideResumeDeps) => Promise<"pending">>()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue("pending")
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const stop = startDetectionLoop(config, { buildDeps, tick })
+    await store.upsert(ACCOUNT, {}, record())
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(tick.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(buildDeps).toHaveBeenCalledTimes(2)
+    stop()
   })
 })

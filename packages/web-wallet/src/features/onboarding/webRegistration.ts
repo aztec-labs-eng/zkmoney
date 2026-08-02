@@ -1,8 +1,9 @@
 /**
  * Web glue for the optimistic-registration machine: the durable pending store over plain
- * localStorage, the credential-free boot detection tick, and the presentation gate that keeps an
- * unconfirmed tag rendering as claiming-in-progress until the first detection settles. Detection
- * needs no PXE, no unlock, and no X session — a read-only account-service client plus public RPC.
+ * localStorage, the credential-free boot detection tick, the foreground poll loop that keeps
+ * ticking while a record is open, and the presentation gate that keeps an unconfirmed tag
+ * rendering as claiming-in-progress until the first detection settles. Detection needs no PXE,
+ * no unlock, and no X session — a read-only account-service client plus public RPC.
  */
 import { useSyncExternalStore } from "react"
 import { createPublicClient, http } from "viem"
@@ -132,6 +133,90 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
     throw err
   }
   return runDetectionTick(deps)
+}
+
+// ── Foreground detection loop (parity with mobile's RegistrationResumeMount) ───
+
+const FAST_POLL_MS = 5_000
+const FAST_POLL_WINDOW_MS = 60_000
+const SLOW_POLL_MS = 45_000
+const POLL_JITTER_MS = 10_000
+const GRACE_MS = FAST_POLL_MS
+
+/**
+ * Foreground poll while a record is open: fast (5s) for the first minute after submission, then
+ * slow (45s ± jitter). Idles when no record is open and re-arms via the store listener when one
+ * appears — that listener is what flips the tag without a reload after an in-session submit.
+ * Detection-only (never acquires sign deps); each tick is single-flight. The boot tick stays
+ * separate — it owns the no-record settle — so the loop's first move is a schedule, not a tick.
+ * A record younger than the grace window is left alone: its own foreground session is still
+ * settling the bundle POST.
+ */
+export function startDetectionLoop(
+  config: WebWalletConfig,
+  overrides: {
+    buildDeps?: () => Promise<OxideResumeDeps>
+    tick?: (deps: OxideResumeDeps) => Promise<OxideResumeOutcome>
+  } = {},
+): () => void {
+  const buildDeps = overrides.buildDeps ?? (() => buildWebDetectionDeps(config))
+  const tickOnce = overrides.tick ?? ((deps: OxideResumeDeps) => runDetectionTick(deps))
+  let disposed = false
+  let inFlight = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let deps: Promise<OxideResumeDeps> | null = null
+
+  const tick = async () => {
+    if (disposed) return
+    if (inFlight) {
+      schedule()
+      return
+    }
+    const record = getPendingStore().current()
+    if (record && Date.now() - record.startTime < GRACE_MS) {
+      schedule()
+      return
+    }
+    inFlight = true
+    try {
+      deps ??= buildDeps()
+      await tickOnce(await deps)
+    } catch (err) {
+      deps = null
+      console.warn("[webRegistration] detection tick failed:", err)
+    } finally {
+      inFlight = false
+    }
+    schedule()
+  }
+
+  const schedule = () => {
+    if (disposed) return
+    if (timer) clearTimeout(timer)
+    const record = getPendingStore().current()
+    if (!record) return // the store listener re-arms when a record appears
+    const age = Date.now() - record.startTime
+    const base = age < FAST_POLL_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS
+    // The record's own backoff is a floor: a tick that failed against a struggling dependency
+    // asks for more room than the age-based cadence would give it.
+    const requested = Math.max(base, (record.nextAttemptAt ?? 0) - Date.now())
+    timer = setTimeout(() => void tick(), requested + Math.random() * POLL_JITTER_MS)
+  }
+
+  const unsubscribe = getPendingStore().onListChanged(() => schedule())
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") void tick()
+    else if (timer) clearTimeout(timer)
+  }
+  document.addEventListener("visibilitychange", onVisibility)
+  schedule()
+
+  return () => {
+    disposed = true
+    if (timer) clearTimeout(timer)
+    unsubscribe()
+    document.removeEventListener("visibilitychange", onVisibility)
+  }
 }
 
 // ── Finish-pending-setup discovery ─────────────────────────────────────────────
