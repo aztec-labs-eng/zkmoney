@@ -31,9 +31,11 @@
     "@obsidion/front-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/web-ds": "workspace:*",
+    "@xmtp/browser-sdk": "7.0.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-router-dom": "^6.30.0",
+    "uqr": "0.1.3",
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {

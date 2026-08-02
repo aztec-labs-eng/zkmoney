@@ -2,12 +2,17 @@ import { useEffect, useState } from "react"
 import {
   AccountProvider,
   AssetProvider,
+  ConfigProvider,
+  ConfigService,
+  ContactStorage,
+  IssuedConnectStorage,
   ObsidionCoreProvider,
+  PendingConnectBackStorage,
   createOxideTeeSignerSource,
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { PrimaryGradientButton, Toast } from "@obsidion/web-ds"
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom"
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { getConfig } from "./config/env"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { runBootDetection } from "./features/onboarding/webRegistration"
@@ -19,9 +24,17 @@ import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
+import { ContactsScreen } from "./features/contacts/ContactsScreen"
+import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
+import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
+import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
+import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
+import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
+import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
+import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
 import { AppShell, TabLayout } from "./ui/AppShell"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
@@ -36,9 +49,19 @@ import { HomeScreen } from "./ui/screens/HomeScreen"
  */
 function createAppServices() {
   const config = getConfig()
+  const storageAdapter = new WebStorageAdapter()
+  // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
+  // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
+  ContactStorage.get(storageAdapter, contactsWriteLock)
+  // Per-device ledger of minted handshake codes (my-code); screens reuse via get(). Shares the
+  // contacts-write lock (distinct storage keys, one mutex) so two tabs' writes serialize.
+  IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
+  // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
+  PendingConnectBackStorage.get(storageAdapter, undefined, contactsWriteLock)
   return {
     config,
-    storageAdapter: new WebStorageAdapter(),
+    storageAdapter,
+    configService: new ConfigService(storageAdapter),
     contractServiceStorage: new BrowserContractServiceStorage(config.network),
     // TEE co-signer for asserted-token operations. Portal comes from the oxide
     // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
@@ -120,9 +143,17 @@ function AssetGate({
  * UnlockGate holds the surface behind a passkey re-assert.
  */
 function WalletGate() {
+  const location = useLocation()
   if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
+  // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
+  // away from /connect. The stash is consume-once, so this fires at most one redirect.
+  if (location.pathname !== "/connect" && hasConnectStash()) {
+    return <Navigate to="/connect" replace />
+  }
   return (
     <UnlockGate>
+      {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. */}
+      <XmtpMount />
       <Outlet />
     </UnlockGate>
   )
@@ -130,52 +161,75 @@ function WalletGate() {
 
 export function App() {
   const [services] = useState(createAppServices)
+  // Stash an inbound /connect packet before any gate redirect can drop the fragment.
+  useState(stashInboundConnect)
+  // Config hydrates before the rest of the tree (and so before PXE boot):
+  // the future remote layer feeds endpoints into that very boot path.
+  const [configReady, setConfigReady] = useState(false)
+  useEffect(() => {
+    void services.configService.init().then(() => setConfigReady(true))
+  }, [services])
+  if (!configReady) return null
   return (
-    <ObsidionCoreProvider
-      networkConfig={{ activeNetwork: services.config.network, nodeUrl: services.config.nodeUrl }}
-      storageAdapter={services.storageAdapter}
-      contractServiceStorage={services.contractServiceStorage}
-      contractServiceOptions={{
-        useHardcodedArtifact: true,
-        useLocalArtifactForToken: true,
-        addressRegistryURL: services.config.addressRegistryUrl,
-        oxideEnvProfile: services.config.oxideProfile,
-      }}
-    >
-      <RegistrationDetectionMount />
-      <PxeBootProvider>
-        <BrowserRouter>
-          <Routes>
-            {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
+    <ConfigProvider service={services.configService}>
+      <ObsidionCoreProvider
+        networkConfig={{ activeNetwork: services.config.network, nodeUrl: services.config.nodeUrl }}
+        storageAdapter={services.storageAdapter}
+        contractServiceStorage={services.contractServiceStorage}
+        contractServiceOptions={{
+          useHardcodedArtifact: true,
+          useLocalArtifactForToken: true,
+          addressRegistryURL: services.config.addressRegistryUrl,
+          oxideEnvProfile: services.config.oxideProfile,
+        }}
+      >
+        <RegistrationDetectionMount />
+        <PxeBootProvider>
+          <BrowserRouter>
+            <Routes>
+              {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
                 popup that only relays the code to its opener, so booting a PXE there would be a
                 multi-second stall for a window about to close. */}
-            <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
-            <Route element={<AppShell />}>
-              {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
-              <Route element={<AccountGate />}>
-                {/* Onboarding needs only useAccount — kept out of the asset layer. */}
-                <Route path="claim/:handle?" element={<OnboardingScreen />} />
-                <Route path="enter" element={<EnterAppScreen />} />
-                {/* Wallet + paylink surfaces additionally mount the asset layer. */}
-                <Route element={<AssetGate assetOptions={services.assetOptions} />}>
-                  {/* Wallet surface additionally requires a claimed identity + unlocked MSK. */}
-                  <Route element={<WalletGate />}>
-                    <Route element={<TabLayout />}>
-                      <Route index element={<HomeScreen />} />
-                      <Route path="activity" element={<ActivityScreen />} />
+              <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
+              <Route element={<AppShell />}>
+                {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
+                <Route element={<AccountGate />}>
+                  {/* Onboarding needs only useAccount — kept out of the asset layer. */}
+                  <Route path="claim/:handle?" element={<OnboardingScreen />} />
+                  <Route path="enter" element={<EnterAppScreen />} />
+                  {/* Wallet + paylink surfaces additionally mount the asset layer. */}
+                  <Route element={<AssetGate assetOptions={services.assetOptions} />}>
+                    {/* Wallet surface additionally requires a claimed identity + unlocked MSK. */}
+                    <Route element={<WalletGate />}>
+                      <Route element={<TabLayout />}>
+                        <Route index element={<HomeScreen />} />
+                        <Route path="activity" element={<ActivityScreen />} />
+                      </Route>
+                      <Route path="links/new" element={<NewLinkScreen />} />
+                      <Route path="receive" element={<ReceiveScreen />} />
+                      <Route path="contacts" element={<ContactsScreen />} />
+                      <Route path="contacts/my-code" element={<MyCodeScreen />} />
+                      <Route path="connect" element={<ConnectReceiveScreen />} />
+                      <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
+                      <Route
+                        path="contacts/:idOrTag/send"
+                        element={<ContactPayScreen mode="send" />}
+                      />
+                      <Route
+                        path="contacts/:idOrTag/request"
+                        element={<ContactPayScreen mode="request" />}
+                      />
+                      <Route path="withdraw" element={<WithdrawScreen />} />
                     </Route>
-                    <Route path="links/new" element={<NewLinkScreen />} />
-                    <Route path="receive" element={<ReceiveScreen />} />
-                    <Route path="withdraw" element={<WithdrawScreen />} />
+                    {/* Link view is identity-free but needs the asset layer to claim. */}
+                    <Route path="link" element={<LinkViewScreen />} />
                   </Route>
-                  {/* Link view is identity-free but needs the asset layer to claim. */}
-                  <Route path="link" element={<LinkViewScreen />} />
                 </Route>
               </Route>
-            </Route>
-          </Routes>
-        </BrowserRouter>
-      </PxeBootProvider>
-    </ObsidionCoreProvider>
+            </Routes>
+          </BrowserRouter>
+        </PxeBootProvider>
+      </ObsidionCoreProvider>
+    </ConfigProvider>
   )
 }

@@ -79,6 +79,14 @@ and `signInWithX` adopts it (the real `/xauth` OAuth layer,
   already chain-time-derived), then reverts inside the Registry with `Registry__DomainAuthExpired`
   ("sponsored op reverted on-chain", paymaster deposit burned). Fixed in `DomainService`: the
   deadline is stamped from the latest L1 block timestamp whenever the L1 client is configured.
+- **An etched EntryPoint needs its `SenderCreator` patched too.** The sandbox deploys the EntryPoint
+  normally and copies its runtime to the canonical address the account pins, but `SenderCreator` —
+  the contract the EntryPoint delegates `initCode` to — is a separate deploy holding the EntryPoint
+  address as a constructor immutable. Copy only the EntryPoint and that immutable still names the
+  original deploy, so `handleOps` reverts `AA97 should call from EntryPoint` for any op carrying
+  `initCode` (onboarding shows "bundling failed (op validation rejected)" and never leaves the
+  passkey screen). `deploySandboxOxide.ts` rewrites the immutable in the `SenderCreator` runtime.
+  Only ops that deploy their own account hit this, so it stays invisible until one does.
 - **Chromium's virtual authenticator PRF works** (`hasPrf: true` returns PRF output on create) —
   roadmap U8 is RESOLVED; headless passkeys with real key derivation run in CI.
 - **Vite optimizer noise**: adding a dependency mid-session invalidates the optimizer cache ("chunks

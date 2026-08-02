@@ -3,8 +3,10 @@ import { useAssetContext, useAztecContext } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import { getSipaDepositGateway } from "./sipaGateway"
 
-/** How often to poll for swept deposits while a wallet tab is open. */
+/** Poll cadence while a deposit is in flight. */
 const SYNC_INTERVAL_MS = 12_000
+/** Cadence once every known SIPA is settled or long-idle (`SipaDepositSyncResult.active === 0`). */
+const IDLE_SYNC_INTERVAL_MS = 60_000
 
 export interface SipaDepositsState {
   records: SIPADepositRecord[]
@@ -39,11 +41,15 @@ export function useSipaDeposits(): SipaDepositsState {
 
     const runOnce = async () => {
       setSyncing(true)
+      // Fast unless a pass reports nothing in flight. A locked or failed pass reports
+      // nothing at all, so it stays fast.
+      let nextDelay = SYNC_INTERVAL_MS
       try {
         const result = await gateway.sync(obsidionWallet, tokenService)
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".
         if (result) console.debug("[sipaDeposits] sync:", result)
+        if (result && result.active === 0) nextDelay = IDLE_SYNC_INTERVAL_MS
         // A claim (or a reconciled crash-claim) changed the balance — refresh
         // the shared asset layer that useBalance renders from, scoped to the
         // token row (same shape as useAsset's own post-tx refresh; a bare
@@ -64,10 +70,11 @@ export function useSipaDeposits(): SipaDepositsState {
         }
       } catch (e) {
         console.warn("[sipaDeposits] sync failed (will retry):", e)
+        nextDelay = SYNC_INTERVAL_MS
       } finally {
         if (!cancelled) {
           setSyncing(false)
-          timer = setTimeout(runOnce, SYNC_INTERVAL_MS)
+          timer = setTimeout(runOnce, nextDelay)
         }
       }
     }

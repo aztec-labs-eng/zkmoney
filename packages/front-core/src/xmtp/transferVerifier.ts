@@ -77,7 +77,7 @@ export function createTokenTransferVerifier(
           // `mismatch` is the cryptographic rejection; `not-yet-available` / `threw` are transient
           // and map onto the receiver's `verifier-threw` defer.
           if (result.reason === "mismatch") return { ok: false, reason: "rejected" }
-          return { ok: false, reason: "threw", cause: result.cause }
+          return { ok: false, reason: "threw", cause: result.cause ?? new Error(result.reason) }
         }
         return {
           ok: true,

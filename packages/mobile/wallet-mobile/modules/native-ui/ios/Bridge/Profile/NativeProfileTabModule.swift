@@ -13,6 +13,7 @@ public class NativeProfileTabModule: Module {
                 "onSecurityPrivacyTap",
                 "onSecretKeyTap",
                 "onNotificationsToggle",
+                "onDevModeToggle",
                 "onOpenExternalUrl",
                 "onShowOnboardingTap",
                 "onResetTap",
@@ -59,6 +60,12 @@ public class NativeProfileTabModule: Module {
             Prop("notificationsEnabled") { (view, enabled: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.notificationsEnabled = enabled ?? false
+                }
+            }
+
+            Prop("devModeEnabled") { (view, enabled: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.devModeEnabled = enabled ?? false
                 }
             }
 

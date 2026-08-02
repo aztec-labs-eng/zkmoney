@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 import { renderHook, act } from "@testing-library/react"
 
 // ---------------------------------------------------------------------------
-// The no-backup warning gate (plan 003 R4 / U3) is the single fund-safety seam
+// The no-backup warning gate is the single fund-safety seam
 // between a declined warning and an irreversible on-chain deploy + committed
 // MSK. This test pins the ordering invariant: a security-key create must await
 // the acknowledgement, and a DECLINE must abort BEFORE createObsidionAccount /
@@ -70,7 +70,7 @@ function renderCreate(authService: never) {
   return renderHook(() => useAccount(() => ({ showUnlockModal: false, authService })))
 }
 
-describe("useAccount — no-backup warning gate (U3, R4)", () => {
+describe("useAccount — no-backup warning gate", () => {
   beforeEach(() => {
     order.length = 0
     createObsidionAccountMock.mockClear()

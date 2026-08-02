@@ -6,7 +6,7 @@
   "license": "(MIT-0 OR Apache-2.0)",
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @obsidion/proving-progress build && rm -rf dist && tsc -b && tsc-alias && cp -r src/assets dist/",
+    "build": "pnpm --filter @obsidion/proving-progress build && rm -rf dist && mkdir -p dist && cp -r src/assets dist/assets && tsc -b && tsc-alias",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "build:sdk": "pnpm --prefix ../sdk build",
     "test": "pnpm build:sdk && vitest run",

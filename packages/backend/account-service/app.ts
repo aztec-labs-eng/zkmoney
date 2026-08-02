@@ -20,7 +20,7 @@ import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { createPool } from "./src/db/pool.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { PgXSessionStore } from "./src/stores/PgXSessionStore.js"
-import type { CredentialVerifier } from "./src/gating/credential.js"
+import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/credential.js"
 import { AppAttestCredential } from "./src/gating/appAttestCredential.js"
 import { XSessionCredential } from "./src/gating/xSessionCredential.js"
 import { XAuthService } from "./src/services/xauth/x_auth_service.js"
@@ -98,7 +98,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       credentials: true,
       origin: true,
       methods: ["GET", "POST", "PUT", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization", "x-app-attest-assertion"],
+      allowedHeaders: ["Content-Type", "Authorization", ...CREDENTIAL_HEADERS],
       // Browsers can only read whitelisted response headers; Retry-After drives client backoff.
       exposedHeaders: ["Retry-After"],
       optionsSuccessStatus: 204,

@@ -1,8 +1,5 @@
 import { describe, it, expect } from "vitest"
-import {
-  paylinkStatusFor,
-  buildPaylinkHistoryDetail,
-} from "@/utils/paylinkHistoryDetail"
+import { paylinkStatusFor, buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 
 const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
@@ -46,7 +43,7 @@ describe("paylinkStatusFor", () => {
     expect(paylinkStatusFor(row({ untilClaimable: undefined }), 9_999_999)).toBe("awaitingClaim")
   })
 
-  // AE5 (UI): a migrated row reads "Migrated" — and never claimed/expired.
+  // a migrated row reads "Migrated" — and never claimed/expired.
   it("migrated wins over expiry", () => {
     expect(paylinkStatusFor(row({ isMigrated: true }), 3000)).toBe("migrated")
   })
@@ -59,7 +56,9 @@ describe("paylinkStatusFor", () => {
 
 describe("buildPaylinkHistoryDetail", () => {
   it("returns null for a row without a paylink", () => {
-    expect(buildPaylinkHistoryDetail(row({ paylink: undefined }), "$1", "x", undefined, 3000)).toBeNull()
+    expect(
+      buildPaylinkHistoryDetail(row({ paylink: undefined }), "$1", "x", undefined, 3000),
+    ).toBeNull()
   })
 
   it("sets paylinkStatus and the matching expirationStatus label", () => {
@@ -67,7 +66,13 @@ describe("buildPaylinkHistoryDetail", () => {
     expect(unclaimed?.paylinkStatus).toBe("awaitingClaim")
     expect(unclaimed?.expirationStatus).toBe("Unclaimed")
 
-    const claimed = buildPaylinkHistoryDetail(row({ isClaimed: true }), "$1", "alice", undefined, 3000)
+    const claimed = buildPaylinkHistoryDetail(
+      row({ isClaimed: true }),
+      "$1",
+      "alice",
+      undefined,
+      3000,
+    )
     expect(claimed?.paylinkStatus).toBe("claimed")
     expect(claimed?.expirationStatus).toBe("Claimed")
 
@@ -76,9 +81,15 @@ describe("buildPaylinkHistoryDetail", () => {
     expect(expired?.expirationStatus).toBe("Expired")
   })
 
-  // AE5 (UI): a migrated row shows the migrated pill and a disabled refund CTA with its reason.
+  // a migrated row shows the migrated pill and a disabled refund CTA with its reason.
   it("migrated row: status pill, disabled refund CTA, migrated reason", () => {
-    const migrated = buildPaylinkHistoryDetail(row({ isMigrated: true }), "$1", "alice", undefined, 3000)
+    const migrated = buildPaylinkHistoryDetail(
+      row({ isMigrated: true }),
+      "$1",
+      "alice",
+      undefined,
+      3000,
+    )
     expect(migrated?.paylinkStatus).toBe("migrated")
     expect(migrated?.expirationStatus).toBe("Migrated")
     expect(migrated?.refundEligible).toBe(false)

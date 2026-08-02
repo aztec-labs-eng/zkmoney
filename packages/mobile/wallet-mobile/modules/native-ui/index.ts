@@ -796,6 +796,7 @@ export interface NativeProfileTabViewProps extends ViewProps {
   referralAmountLabel: string
   referralPerInviteLabel: string
   notificationsEnabled: boolean
+  devModeEnabled: boolean
   appVersion: string
   securityHasIssues: boolean
   /** Pops the Profile stack screen (back chevron in the nav bar). */
@@ -806,6 +807,7 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onSecurityPrivacyTap?: () => void
   onSecretKeyTap?: () => void
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
+  onDevModeToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
   /** Replays the onboarding tutorial slides. */
   onShowOnboardingTap?: () => void

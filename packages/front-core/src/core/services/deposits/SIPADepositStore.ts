@@ -80,6 +80,14 @@ export interface SIPADepositRecord {
   /** Error message when phase === "failed". */
   error?: string
   /**
+   * L1 block height through which this SIPA's `Sweep` logs have been read (decimal
+   * string, JSON-safe bigint). The next sync resumes just below it rather than
+   * re-walking the whole look-back.
+   */
+  lastScannedBlock?: string
+  /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
+  lastScanAt?: number
+  /**
    * Sender-wallet display identity, present only on self-initiated deposits
    * (the device is also the sender, via a connected wallet). Third-party
    * deposits have no sender identity — their first observable signal is the
@@ -96,11 +104,16 @@ const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
 type UpdatedListener = (record: SIPADepositRecord) => void
 type ListChangedListener = (records: SIPADepositRecord[]) => void
 
-const TERMINAL_ENDTIME_PHASES: ReadonlySet<SIPADepositPhase> = new Set([
-  "claimed",
-  "failed",
-  "recovered",
-])
+/**
+ * Phases with nothing left to observe: the deposit is credited (`claimed`),
+ * abandoned (`failed`), or pulled back out on L1 (`recovered`). Stamps
+ * `endTime`, and tells the sync loop this SIPA needs no per-tick log scan.
+ */
+const SETTLED_PHASES: ReadonlySet<SIPADepositPhase> = new Set(["claimed", "failed", "recovered"])
+
+export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
+  return SETTLED_PHASES.has(phase)
+}
 
 export class SIPADepositStore {
   private static instance: SIPADepositStore | null = null
@@ -165,7 +178,7 @@ export class SIPADepositStore {
       next = { ...fallback, ...patch, sipaAddress }
     }
 
-    if (TERMINAL_ENDTIME_PHASES.has(next.phase) && !next.endTime) {
+    if (SETTLED_PHASES.has(next.phase) && !next.endTime) {
       next.endTime = Date.now()
     }
 
