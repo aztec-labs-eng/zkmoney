@@ -37,6 +37,7 @@ export class PimlicoBundlerService implements BundlerService {
         DUPLICATE_PATTERN.test(err.message) &&
         !NOT_DUPLICATE_PATTERN.test(err.message)
       ) {
+        console.log(`[bundler/bundle] duplicate: op for ${op.sender} already in Pimlico's mempool`)
         throw new HttpError(409, "op already submitted", { details: { reason: "duplicate" } })
       }
       throw err

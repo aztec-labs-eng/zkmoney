@@ -51,6 +51,7 @@ export class SelfBundlerService implements BundlerService {
     // Deterministic duplicate oracle: a re-POST of an op this instance already carried is a
     // typed duplicate — custody exists, and resubmitting would only AA25-revert a fresh tx.
     if (this.submitted.has(userOpHash)) {
+      console.log(`[bundler/bundle] duplicate: ${userOpHash} already carried by this instance`)
       throw new HttpError(409, "op already submitted", { details: { reason: "duplicate" } })
     }
     const { txHash } = await handleOps(

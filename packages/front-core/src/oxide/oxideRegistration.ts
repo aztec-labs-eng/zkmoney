@@ -209,6 +209,7 @@ export async function runOxideRegistration(
 ): Promise<OxideRegistrationResult> {
   const { env, masterSecret, l1, accountService, r1Key } = deps
   const name = `${deps.tag}.${env.ensDomain}`
+  const t0 = Date.now()
   const sleep =
     deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
@@ -218,6 +219,7 @@ export async function runOxideRegistration(
 
   const oxideAccount = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
   const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
+  logger.info("[oxideRegistration] sync registration start:", name, "as", oxideAccount)
 
   // Resume / contention pre-check before spending: our own prior registration is
   // idempotent-done; a different claimant means the name is taken.
@@ -227,7 +229,9 @@ export async function runOxideRegistration(
 
   // Name claim → build the k1-signed batch (initCode deploys the account when absent) →
   // sponsor → adopt the sponsored fields → sign → bundle → poll the receipt.
+  const tClaim = Date.now()
   const claim = await accountService.signDomain({ keyId, nameHash, userAddress: oxideAccount })
+  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
   const domainAuth: DomainAuthArg = {
     nonce: BigInt(claim.nonce),
     deadline: BigInt(claim.deadline),
@@ -281,6 +285,7 @@ export async function runOxideRegistration(
   await deps.persistStealthScalar?.(stealth.scalar)
 
   let sponsored: SponsorResponse
+  const tSponsor = Date.now()
   try {
     sponsored = await accountService.sponsor({ keyId, userOp: packedToJson(userOp) })
   } catch (err) {
@@ -295,6 +300,7 @@ export async function runOxideRegistration(
     }
     throw err
   }
+  logger.info("[oxideRegistration] sponsored", `${Date.now() - tSponsor}ms`)
 
   // Adopt ONLY the sponsored fields into OUR locally-built op (see adoptSponsorship), derive the
   // userOpHash independently, and sign it — with the bootstrap k1 key. The server never dictates
@@ -305,13 +311,22 @@ export async function runOxideRegistration(
     ...packedToJson(finalOp),
     signature: await signK1UserOpHash(bootstrap, userOpHash),
   }
+  const tBundle = Date.now()
   const { userOpHash: bundledHash } = await accountService.bundle({
     keyId,
     userOp: signedOp,
     userOpHash,
   })
+  logger.info("[oxideRegistration] bundled:", bundledHash, `${Date.now() - tBundle}ms`)
 
+  const tReceipt = Date.now()
   const receipt = await waitForUserOpReceipt(accountService, bundledHash, sleep)
+  logger.info(
+    "[oxideRegistration] receipt",
+    receipt.success ? "success" : "REVERTED",
+    receipt.txHash,
+    `after ${Date.now() - tReceipt}ms`,
+  )
   if (!receipt.success) {
     throw new Error(`onboarding userOp ${bundledHash} reverted on-chain (tx ${receipt.txHash})`)
   }
@@ -327,6 +342,7 @@ export async function runOxideRegistration(
           `userSignup landed for ${name} but no r1 key was installed on ${oxideAccount}`,
         )
       }
+      logger.info("[oxideRegistration] registered on-chain; sync total", `${Date.now() - t0}ms`)
       return { status: "registered", name, oxideAccount, claim }
     }
     if (attempt >= POST_VERIFY_MAX_RETRIES) {
@@ -523,15 +539,18 @@ async function claimSponsorSign(p: {
   | { kind: "taken" }
 > {
   const { env, l1, accountService } = p
+  const tClaim = Date.now()
   const claim = await accountService.signDomain({
     keyId: p.keyId,
     nameHash: p.nameHash,
     userAddress: p.oxideAccount,
   })
+  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
   const userOp = await buildSignupUserOp({ ...p, claim })
   await p.persistStealthScalar?.(p.stealth.scalar)
 
   let sponsored: SponsorResponse
+  const tSponsor = Date.now()
   try {
     sponsored = await accountService.sponsor({ keyId: p.keyId, userOp: packedToJson(userOp) })
   } catch (err) {
@@ -542,6 +561,7 @@ async function claimSponsorSign(p: {
     }
     throw err
   }
+  logger.info("[oxideRegistration] sponsored", `${Date.now() - tSponsor}ms`)
 
   const finalOp = adoptSponsorship(userOp, sponsored)
   const userOpHash = await l1.getUserOpHash(env.entryPoint, finalOp)
@@ -549,6 +569,7 @@ async function claimSponsorSign(p: {
     ...packedToJson(finalOp),
     signature: await signK1UserOpHash(p.bootstrap, userOpHash),
   }
+  logger.info("[oxideRegistration] op signed:", userOpHash)
   return { kind: "signed", signedOp, userOpHash, claim }
 }
 
@@ -616,19 +637,25 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
   const { env, l1, accountService, pendingStore } = deps
   const now = deps.now ?? Date.now
   const name = `${deps.tag}.${env.ensDomain}`
+  const t0 = Date.now()
 
   const keyId = await deps.attest.ensureRegisteredKey()
   const bootstrap = deriveBootstrapKey(deps.masterSecret)
   const stealth = deriveStealthKey(deps.masterSecret)
   const oxideAccount = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
   const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
+  logger.info("[oxideRegistration] session start:", name, "as", oxideAccount)
 
   const existing = await l1.readUserAddress(env.registry, nameHash)
   if (eqAddr(existing, oxideAccount)) {
     await pendingStore.close(oxideAccount, "confirmed").catch(() => {})
+    logger.info("[oxideRegistration] already registered on-chain", `(${Date.now() - t0}ms)`)
     return { status: "registered", name, oxideAccount }
   }
-  if (existing !== zeroAddress) return { status: "taken" }
+  if (existing !== zeroAddress) {
+    logger.info("[oxideRegistration] name taken by", existing, `(${Date.now() - t0}ms)`)
+    return { status: "taken" }
+  }
 
   // The account may already hold a DIFFERENT name (an earlier claim that landed after a crash) —
   // the chain wins over whatever tag the user just typed.
@@ -700,8 +727,16 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
     },
     base,
   )
+  logger.info("[oxideRegistration] pending record persisted; posting bundle")
 
+  const tBundle = Date.now()
   const outcome = await postBundle(accountService, keyId, result.signedOp, result.userOpHash)
+  logger.info(
+    "[oxideRegistration] bundle",
+    outcome.kind,
+    result.userOpHash,
+    `${Date.now() - tBundle}ms; session total ${Date.now() - t0}ms`,
+  )
   switch (outcome.kind) {
     case "accepted":
     case "duplicate": {
@@ -768,8 +803,17 @@ async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<O
   const now = deps.now ?? Date.now
   const record = deps.pendingStore.current()
   if (!record) return "idle"
+  const t0 = Date.now()
   try {
-    return await resumeTickBody(deps, opts, record)
+    const outcome = await resumeTickBody(deps, opts, record)
+    logger.info(
+      "[oxideRegistration] resume tick:",
+      outcome,
+      "for",
+      record.account,
+      `phase=${record.phase} ${Date.now() - t0}ms`,
+    )
+    return outcome
   } catch (err) {
     logger.warn("[oxideRegistration] resume tick failed:", err)
     await deps.pendingStore
