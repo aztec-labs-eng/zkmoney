@@ -9,7 +9,7 @@
  * Re-pin ONLY on a deliberate account-contract change: bump the bytecode, refresh
  * the snapshot (`pnpm tsx packages/backend/scripts/deploy.ts ... --recompilePaylinks`,
  * which rewrites EXPECTED_OBSIDION_ACCOUNT_ALPHA_CLASS_ID), then update the pin. A
- * change here with no intended redeploy is unintended drift — investigate first.
+ * change here with no intended redeploy is unintended drift; investigate first.
  */
 
 import { describe, expect, it } from "vitest"

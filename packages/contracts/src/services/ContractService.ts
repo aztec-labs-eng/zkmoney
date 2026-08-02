@@ -42,8 +42,8 @@ let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = n
  */
 /**
  * The build's account-contract class id differs from the one the account was
- * created with, so the derived address is a different, empty one — the user's funds
- * are stranded. Typed so boot can route to recovery instead of swallowing it.
+ * created with, so the derived address is a different, empty one and the user's
+ * funds are stranded. Typed so boot can route to recovery instead of swallowing it.
  */
 export class AccountArtifactDriftError extends Error {
   constructor(message: string) {

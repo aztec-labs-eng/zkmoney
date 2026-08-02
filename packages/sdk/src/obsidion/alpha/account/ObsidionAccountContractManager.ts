@@ -31,7 +31,7 @@ export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
 /**
  * Runtime net for account class-id drift (the CI sentinel is the build-time gate):
  * throw AccountArtifactDriftError if the bundled production account artifact's class
- * id differs from the pin. Only `obsidionAccountAlpha` is pinned — the test/simulated
+ * id differs from the pin. Only `obsidionAccountAlpha` is pinned; the test/simulated
  * variants have their own class ids and are skipped.
  */
 export async function assertAccountArtifactPinned(

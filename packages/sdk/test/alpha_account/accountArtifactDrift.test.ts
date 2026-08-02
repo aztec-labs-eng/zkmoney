@@ -1,13 +1,6 @@
-/**
- * account class-id drift guard (`assertAccountArtifactPinned`).
- *
- * The wallet derives a user's on-chain account address from the account
- * contract's class id. A build whose bundled account bytecode drifts from the
- * canonical pinned class id derives a different address than accounts were
- * created at, silently stranding funds. This guard fails loud instead, so the
- * boot path can route to recovery. Only the production `obsidionAccountAlpha`
- * is pinned - the test/simulated variants legitimately have their own class ids.
- */
+// Tests assertAccountArtifactPinned (the runtime account class-id drift guard, doc'd
+// on the function): passes the canonical artifact, throws on a drifted one, skips
+// non-production variants.
 import { describe, expect, it } from "vitest"
 import { AccountArtifactDriftError, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 
