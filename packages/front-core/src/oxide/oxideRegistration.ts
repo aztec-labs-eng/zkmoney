@@ -217,18 +217,27 @@ export async function runOxideRegistration(
   const bootstrap = deriveBootstrapKey(masterSecret)
   const stealth = deriveStealthKey(masterSecret)
 
-  const oxideAccount = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
   const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
-  logger.info("[oxideRegistration] sync registration start:", name, "as", oxideAccount)
-
   // Resume / contention pre-check before spending: our own prior registration is
-  // idempotent-done; a different claimant means the name is taken.
-  const existing = await l1.readUserAddress(env.registry, nameHash)
+  // idempotent-done; a different claimant means the name is taken. The precheck keys on the
+  // hash alone, so it runs alongside the address prediction.
+  const [oxideAccount, existing] = await Promise.all([
+    l1.predictAccountAddress(env.factory, bootstrap.address as Address),
+    l1.readUserAddress(env.registry, nameHash),
+  ])
+  logger.info("[oxideRegistration] sync registration start:", name, "as", oxideAccount)
   if (eqAddr(existing, oxideAccount)) return { status: "registered", name, oxideAccount }
   if (existing !== zeroAddress) return { status: "taken" }
 
   // Name claim → build the k1-signed batch (initCode deploys the account when absent) →
   // sponsor → adopt the sponsored fields → sign → bundle → poll the receipt.
+  // Nonce + code don't depend on the claim — fetch them while the service signs (stray catch:
+  // see claimSponsorSign).
+  const readsPromise = Promise.all([
+    l1.getAccountNonce(env.entryPoint, oxideAccount),
+    l1.getCode(oxideAccount),
+  ])
+  readsPromise.catch(() => {})
   const tClaim = Date.now()
   const claim = await accountService.signDomain({ keyId, nameHash, userAddress: oxideAccount })
   logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
@@ -262,13 +271,11 @@ export async function runOxideRegistration(
   if (r1Key) calls.push({ target: oxideAccount, value: 0n, data: encodeAddAuthKey(r1Key, "0x") })
   calls.push({ target: oxideAccount, value: 0n, data: encodeSetData(XMTP_KV_KEY, xmtpBinding) })
   const callData = encodeExecuteBatch(calls)
-  const nonce = await l1.getAccountNonce(env.entryPoint, oxideAccount)
-
   // First op for a fresh account: `initCode` CREATE2-deploys it through OUR factory during
   // validation — the deploy, the claim, and the key install land in one atomic op. A resumed
   // run against an already-deployed account goes without initCode. The dummy signature is
   // shaped like the real k1 sig so the sponsor's gas estimation simulates accurately.
-  const code = await l1.getCode(oxideAccount)
+  const [nonce, code] = await readsPromise
   const deployed = code !== undefined && code !== "0x"
   const userOp = buildUserOp({
     sender: oxideAccount,
@@ -478,6 +485,8 @@ async function buildSignupUserOp(p: {
   stealth: ReturnType<typeof deriveStealthKey>
   r1Key?: R1PublicKeyArg
   claim: NameClaimResponse
+  /** Skips the nonce/code reads when the caller already fetched them concurrently. */
+  prefetched?: { nonce: bigint; code: Hex | undefined }
 }): Promise<PackedUserOperation> {
   const { env, l1 } = p
   const domainAuth: DomainAuthArg = {
@@ -503,8 +512,12 @@ async function buildSignupUserOp(p: {
   }
   calls.push({ target: p.oxideAccount, value: 0n, data: encodeSetData(XMTP_KV_KEY, xmtpBinding) })
   const callData = encodeExecuteBatch(calls)
-  const nonce = await l1.getAccountNonce(env.entryPoint, p.oxideAccount)
-  const code = await l1.getCode(p.oxideAccount)
+  const [nonce, code] = p.prefetched
+    ? [p.prefetched.nonce, p.prefetched.code]
+    : await Promise.all([
+        l1.getAccountNonce(env.entryPoint, p.oxideAccount),
+        l1.getCode(p.oxideAccount),
+      ])
   const deployed = code !== undefined && code !== "0x"
   return buildUserOp({
     sender: p.oxideAccount,
@@ -539,6 +552,14 @@ async function claimSponsorSign(p: {
   | { kind: "taken" }
 > {
   const { env, l1, accountService } = p
+  // Nonce + code don't depend on the claim — fetch them while the service signs. The stray catch
+  // keeps a reads failure from surfacing as unhandled when signDomain throws first; awaiting the
+  // original promise below still rejects.
+  const readsPromise = Promise.all([
+    l1.getAccountNonce(env.entryPoint, p.oxideAccount),
+    l1.getCode(p.oxideAccount),
+  ])
+  readsPromise.catch(() => {})
   const tClaim = Date.now()
   const claim = await accountService.signDomain({
     keyId: p.keyId,
@@ -546,7 +567,8 @@ async function claimSponsorSign(p: {
     userAddress: p.oxideAccount,
   })
   logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
-  const userOp = await buildSignupUserOp({ ...p, claim })
+  const [nonce, code] = await readsPromise
+  const userOp = await buildSignupUserOp({ ...p, claim, prefetched: { nonce, code } })
   await p.persistStealthScalar?.(p.stealth.scalar)
 
   let sponsored: SponsorResponse
@@ -642,11 +664,14 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
   const keyId = await deps.attest.ensureRegisteredKey()
   const bootstrap = deriveBootstrapKey(deps.masterSecret)
   const stealth = deriveStealthKey(deps.masterSecret)
-  const oxideAccount = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
   const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
+  // The name precheck keys on the hash alone — no need to wait for the address prediction.
+  const [oxideAccount, existing] = await Promise.all([
+    l1.predictAccountAddress(env.factory, bootstrap.address as Address),
+    l1.readUserAddress(env.registry, nameHash),
+  ])
   logger.info("[oxideRegistration] session start:", name, "as", oxideAccount)
 
-  const existing = await l1.readUserAddress(env.registry, nameHash)
   if (eqAddr(existing, oxideAccount)) {
     await pendingStore.close(oxideAccount, "confirmed").catch(() => {})
     logger.info("[oxideRegistration] already registered on-chain", `(${Date.now() - t0}ms)`)

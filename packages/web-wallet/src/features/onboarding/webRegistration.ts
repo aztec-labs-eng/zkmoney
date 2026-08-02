@@ -6,7 +6,7 @@
  * no unlock, and no X session — a read-only account-service client plus public RPC.
  */
 import { useSyncExternalStore } from "react"
-import { createPublicClient, http } from "viem"
+import { createPublicClient } from "viem"
 import {
   AccountServiceClient,
   PendingRegistrationStore,
@@ -23,7 +23,7 @@ import {
 import type { Hex } from "viem"
 
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import type { WebWalletConfig } from "../../config/env"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import {
   confirmWalletIdentity,
@@ -70,7 +70,7 @@ async function resolveLocalTag(nameHash: Hex, config: WebWalletConfig): Promise<
 
 export async function buildWebDetectionDeps(config: WebWalletConfig): Promise<OxideResumeDeps> {
   const tuple = await getOxideTuple(config)
-  const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) })
+  const publicClient = createPublicClient({ transport: l1Transport(config) })
   const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
   const env = oxideEnvFromTuple(tuple, {
     resolver,
