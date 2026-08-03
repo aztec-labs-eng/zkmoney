@@ -4,7 +4,6 @@ import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAd
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 import { setActiveNetworkId, getActiveNetworkId } from "../../../src/core/activeNetworkId"
 import type {
-  L2TxTier,
   ReorgTxReceiptLike,
   ReorgNodeLike,
 } from "../../../src/core/services/chain/receiptTypes"
@@ -17,6 +16,7 @@ import {
   type SIPADepositRecord,
 } from "../../../src/core/services/deposits/SIPADepositStore"
 import type { TokenInTxService } from "../../../src/types"
+import { TxStatus } from "@aztec/stdlib/tx"
 
 const NETWORK_ID = "0x" + "ab".repeat(20)
 const TX_HASH = "0x" + "11".repeat(32)
@@ -40,7 +40,7 @@ afterEach(() => {
 describe("receipt shape", () => {
   it("ReorgTxReceiptLike / ReorgNodeLike are structural", async () => {
     const receipt: ReorgTxReceiptLike = {
-      status: "proposed" satisfies L2TxTier,
+      status: TxStatus.PROPOSED,
       blockNumber: 7,
       blockHash: BLOCK_HASH,
     }

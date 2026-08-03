@@ -1,7 +1,7 @@
 import { QueueStatus } from "@obsidion/sdk"
 import type { OriginalFlowKind } from "@obsidion/proving-progress"
-import type { L2TxTier } from "../core/services/chain/receiptTypes"
 import { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
+import type { TxStatus } from "@aztec/stdlib/tx"
 
 // TransactionType discriminates the storage shape. This alias is consumed
 // by the optional `TransactionQueueItem.type` field; it is not a persisted
@@ -54,7 +54,7 @@ export type BaseTransaction = {
   blockNumber?: number
   blockHash?: string
   /** Internal six-tier status; the binary `status` stays the user-facing truth. */
-  tier?: L2TxTier
+  tier?: TxStatus
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
   reorgEpoch?: number
 }

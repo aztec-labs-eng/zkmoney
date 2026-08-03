@@ -10,7 +10,6 @@ import {
   hasBlockMoved,
   INCLUDED_TIERS,
   isRevertedInclusion,
-  type L2TxTier,
   type ReorgNodeLike,
   type ReorgTxReceiptLike,
 } from "../chain/receiptTypes"
@@ -23,6 +22,7 @@ import type { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { TxRaceStorage } from "../transactions/TxRaceStorage"
 import type { Transaction } from "src/types"
 import { makeLimiter } from "src/utils/makeLimiter"
+import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 export type ConfirmationOutcome = { txHash: string } & (
@@ -215,7 +215,7 @@ export class ReorgMonitor {
       const rows = (await txStore.getTransactions()).filter(
         (tx) =>
           !!tx.txHash &&
-          tx.tier !== "finalized" &&
+          tx.tier !== TxStatus.FINALIZED &&
           tx.detailedStatus !== QueueStatus.CANCELLED &&
           tx.detailedStatus !== QueueStatus.REPLACED &&
           isActiveNetwork(tx.networkId),
@@ -231,8 +231,8 @@ export class ReorgMonitor {
       push(async () => {
         const receipt = await fetchReceipt(txHash)
         if (!receipt) return
-        if (receipt.status === "dropped" || receipt.status === "pending") {
-          await undo(receipt.status === "dropped")
+        if (receipt.status === TxStatus.DROPPED || receipt.status === TxStatus.PENDING) {
+          await undo(receipt.status === TxStatus.DROPPED)
         }
       })
 
@@ -350,7 +350,7 @@ export class ReorgMonitor {
     if (!receipt) return
     const status = receipt.status
 
-    const writeAnchor = async (tier: L2TxTier) => {
+    const writeAnchor = async (tier: TxStatus) => {
       const changed =
         row.tier !== tier ||
         (receipt.blockNumber !== undefined && row.blockNumber !== receipt.blockNumber) ||
@@ -366,7 +366,7 @@ export class ReorgMonitor {
       )
     }
 
-    if (status === "dropped" || isRevertedInclusion(receipt)) {
+    if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
       if (row.status !== "failed") {
         const result = await store.demoteByTxHash(txHash, { terminal: "failed" })
         summary.failed++
@@ -378,12 +378,11 @@ export class ReorgMonitor {
 
     // The re-inclusion corrective needs a vouched success: an adapter without
     // executionResult can never flip a failed row back to SUCCESS.
-    const canCorrectFailed = receipt.executionResult === "success"
+    const canCorrectFailed = receipt.executionResult === TxExecutionResult.SUCCESS
 
-    if (status === "finalized" || INCLUDED_TIERS.has(status)) {
-      const tier = (status === "finalized" ? "finalized" : status) as L2TxTier
+    if (status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)) {
       if (row.status === "success") {
-        if (status !== "finalized" && hasBlockMoved(row, receipt)) {
+        if (status !== TxStatus.FINALIZED && hasBlockMoved(row, receipt)) {
           // moved blocks between checks: demote now, re-confirm at the new anchor next pass
           await store.demoteByTxHash(txHash)
           summary.demoted++
@@ -391,22 +390,22 @@ export class ReorgMonitor {
           this.emit({ type: "demoted", txHash })
           return
         }
-        await writeAnchor(tier)
+        await writeAnchor(status)
       } else {
         // demoted → re-included, failed → re-included (corrective), or confirmed while closed
         if (row.status === "failed" && !canCorrectFailed) return
         const hadAlerted = row.status === "failed" || (this.grace.get(key)?.alerted ?? false)
-        await writeAnchor(tier)
+        await writeAnchor(status)
         await store.updateByTxHash(txHash, QueueStatus.SUCCESS, this.now(), epoch)
         summary.reConfirmed++
         this.grace.delete(key)
         this.emit({ type: "re-confirmed", txHash, hadAlerted, reorgEpoch: epoch })
       }
-      if (status === "finalized") this.emit({ type: "finalized", txHash })
+      if (status === TxStatus.FINALIZED) this.emit({ type: "finalized", txHash })
       return
     }
 
-    if (status === "pending") {
+    if (status === TxStatus.PENDING) {
       // A confirmed row regressed to the mempool: demote and start the grace window.
       // Still-pending in-flight rows stay with TxLifecycleService (its epoch-less SUCCESS
       // write must not be fenced by a needless demote); failed rows wait for inclusion.
@@ -462,7 +461,7 @@ export async function runFreezeSweep(deps: FreezeSweepDeps): Promise<{ swept: nu
     const rows = (await txStore.getTransactions()).filter(
       (tx) =>
         !!tx.txHash &&
-        tx.tier !== "finalized" &&
+        tx.tier !== TxStatus.FINALIZED &&
         tx.status !== "failed" &&
         tx.detailedStatus !== QueueStatus.CANCELLED &&
         tx.detailedStatus !== QueueStatus.REPLACED &&
