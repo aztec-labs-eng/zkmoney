@@ -11,10 +11,12 @@ pub global MAX_WHITELIST_ENTRIES: u32 = 8;
 pub global KIND_EMPTY: u8 = 0;
 pub global KIND_BY_ADDRESS: u8 = 1;
 pub global KIND_BY_CLASS: u8 = 2;
+pub global KIND_BY_SELF: u8 = 3;
 
-/// One sponsorable call shape. `target` is an address (BY_ADDRESS) or a contract class id
+/// One sponsorable call shape. `target` is an address (BY_ADDRESS), a contract class id
 /// (BY_CLASS -- per-instance addresses like paylink escrows or fresh accounts are unknowable at
-/// deploy time, their class is not).
+/// deploy time, their class is not), or unused and zero (BY_SELF -- the FPC's own `#[only_self]`
+/// functions, where the target is the FPC address by definition).
 #[derive(Deserialize, Eq, Packable, Serialize)]
 pub struct WhitelistEntry {
     pub kind: u8,
@@ -48,15 +50,15 @@ pub struct Config {
     pub max_daily_tx: u32,
     /// SIPA self-broadcast (`broadcast_sipa_with_proof`): the SIPABroadcaster to dispatch to, the
     /// resolver pubkey the resolution proof must target (limb order matches the circuit's K1Point
-    /// serialization: xlo, xhi, ylo, yhi), the pinned sipa_user_resolution VK hash, and the
-    /// entrypoint's fee ceiling. Volume is gated by the shared SubscriptionNote (`max_daily_tx`).
+    /// serialization: xlo, xhi, ylo, yhi), and the pinned sipa_user_resolution VK hash. A zero vkey
+    /// hash rejects every proof; the fee ceiling is the BY_SELF whitelist entry's, and volume is
+    /// gated by the shared SubscriptionNote (`max_daily_tx`).
     pub sipa_broadcaster: AztecAddress,
     pub sipa_resolver_pub_key_x_lo: Field,
     pub sipa_resolver_pub_key_x_hi: Field,
     pub sipa_resolver_pub_key_y_lo: Field,
     pub sipa_resolver_pub_key_y_hi: Field,
     pub sipa_vkey_hash: Field,
-    pub sipa_broadcast_max_fee: u128,
     /// Refill window in seconds (86400 in production; short in test deployments).
     pub refill_period: u64,
     pub entries: [WhitelistEntry; MAX_WHITELIST_ENTRIES],
@@ -81,18 +83,28 @@ impl ClassWitness {
     }
 }
 
-/// Match one call against the whitelist; returns the matched entry's max_fee. BY_CLASS entries
-/// additionally require the call's target to derive from the entry's class id via `witness`.
+/// Match one call against the whitelist; returns the matched entry's max_fee.
+///
+/// BY_CLASS entries additionally require the call's target to derive from the entry's class id via
+/// `witness`. BY_SELF entries match calls back into the FPC itself (`this_address`) and ignore
+/// `entry.target`, which must be zero -- a non-zero one simply never matches, so a mis-built config
+/// fails closed. What a BY_SELF entry authorizes is the FPC's own code, and the function it names
+/// carries `#[only_self]`, so no caller outside a dispatched batch can reach it either.
 pub fn assert_call_whitelisted(
     target_address: AztecAddress,
     selector: Field,
     is_public: bool,
     witness: ClassWitness,
+    this_address: AztecAddress,
     config: Config,
 ) -> u128 {
     // A public call runs the function in its args_hash, not function_selector, so the
     // whitelist can't bind what it does. Every whitelisted function is private; reject public.
     assert(!is_public, "sponsored calls must be private");
+    // Hoisted: the derivation does not depend on the entry, and a conditional in Noir still
+    // constrains its body -- inside the loop this cost MAX_WHITELIST_ENTRIES address computations
+    // per call instead of one.
+    let derived_from_class = witness.derive_address();
     let mut matched = false;
     let mut matched_max_fee: u128 = 0;
     for i in 0..MAX_WHITELIST_ENTRIES {
@@ -109,9 +121,17 @@ pub fn assert_call_whitelisted(
             & (entry.selector == selector)
             & !matched {
             assert(
-                witness.derive_address() == target_address,
+                derived_from_class == target_address,
                 "class witness does not derive the call target",
             );
+            matched = true;
+            matched_max_fee = entry.max_fee;
+        }
+        if (entry.kind == KIND_BY_SELF)
+            & (entry.target == 0)
+            & (target_address == this_address)
+            & (entry.selector == selector)
+            & !matched {
             matched = true;
             matched_max_fee = entry.max_fee;
         }
@@ -120,14 +140,16 @@ pub fn assert_call_whitelisted(
     matched_max_fee
 }
 
-// -- tests: sponsored calls are private-only ---------------------------------
+// -- tests -------------------------------------------------------------------
+
+global TEST_SELF: AztecAddress = AztecAddress::from_field(0xfec);
 
 #[test]
 fn whitelist_matches_a_private_call() {
     let target = AztecAddress::from_field(0x1234);
     let entry = WhitelistEntry { kind: KIND_BY_ADDRESS, target: 0x1234, selector: 0xabcd, max_fee: 7 };
     let fee =
-        assert_call_whitelisted(target, 0xabcd, false, test_witness(), test_config(entry));
+        assert_call_whitelisted(target, 0xabcd, false, test_witness(), TEST_SELF, test_config(entry));
     assert(fee == 7);
 }
 
@@ -137,7 +159,40 @@ fn whitelist_rejects_a_public_call() {
     // function comes from args_hash, so the selector match wouldn't bind it.
     let target = AztecAddress::from_field(0x1234);
     let entry = WhitelistEntry { kind: KIND_BY_ADDRESS, target: 0x1234, selector: 0xabcd, max_fee: 7 };
-    let _ = assert_call_whitelisted(target, 0xabcd, true, test_witness(), test_config(entry));
+    let _ =
+        assert_call_whitelisted(target, 0xabcd, true, test_witness(), TEST_SELF, test_config(entry));
+}
+
+#[test]
+fn whitelist_matches_a_self_call() {
+    let entry = WhitelistEntry { kind: KIND_BY_SELF, target: 0, selector: 0xabcd, max_fee: 9 };
+    let fee =
+        assert_call_whitelisted(TEST_SELF, 0xabcd, false, test_witness(), TEST_SELF, test_config(entry));
+    assert(fee == 9);
+}
+
+#[test(should_fail_with = "call not whitelisted")]
+fn self_entry_does_not_match_a_foreign_target() {
+    // The selector alone must not open a foreign contract: BY_SELF binds the target to the FPC.
+    let entry = WhitelistEntry { kind: KIND_BY_SELF, target: 0, selector: 0xabcd, max_fee: 9 };
+    let other = AztecAddress::from_field(0x1234);
+    let _ =
+        assert_call_whitelisted(other, 0xabcd, false, test_witness(), TEST_SELF, test_config(entry));
+}
+
+#[test(should_fail_with = "call not whitelisted")]
+fn self_entry_with_a_nonzero_target_fails_closed() {
+    let entry = WhitelistEntry { kind: KIND_BY_SELF, target: 0x1234, selector: 0xabcd, max_fee: 9 };
+    let _ =
+        assert_call_whitelisted(TEST_SELF, 0xabcd, false, test_witness(), TEST_SELF, test_config(entry));
+}
+
+#[test(should_fail_with = "call not whitelisted")]
+fn a_self_call_needs_its_own_entry() {
+    // A BY_ADDRESS entry for some other contract must not let a call into the FPC through.
+    let entry = WhitelistEntry { kind: KIND_BY_ADDRESS, target: 0x1234, selector: 0xabcd, max_fee: 7 };
+    let _ =
+        assert_call_whitelisted(TEST_SELF, 0xabcd, false, test_witness(), TEST_SELF, test_config(entry));
 }
 
 fn test_witness() -> ClassWitness {
@@ -166,7 +221,6 @@ fn test_config(entry: WhitelistEntry) -> Config {
         sipa_resolver_pub_key_y_lo: 0,
         sipa_resolver_pub_key_y_hi: 0,
         sipa_vkey_hash: 0,
-        sipa_broadcast_max_fee: 0,
         refill_period: 0,
         entries,
     }

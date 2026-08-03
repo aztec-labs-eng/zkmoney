@@ -19,11 +19,13 @@ import { privateKeyToAccount } from "viem/accounts"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
+  KIND_BY_SELF,
   bytes32ToFieldPair,
   computeSipaResolutionVkeyHash,
   fetchSipaResolverRecords,
   k1PointLimbs,
   makeClaimFpcConfig,
+  sipaBroadcastSelector,
   type ClaimFpcConfig,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
@@ -103,11 +105,14 @@ export interface ClaimFpcConfigInputs {
     token: ContractArtifact
     paylinkDirect: ContractArtifact
     account: ContractArtifact
+    /** The FPC's own artifact — `broadcast_sipa_with_proof` is whitelisted BY_SELF. */
+    claimFpc: ContractArtifact
   }
   /**
-   * Proof-gated SIPA self-broadcast. Omit to deploy with the entrypoint disabled (zero config —
-   * no vkey can hash to zero, so every proof is rejected); a deployment that wants self-generated
-   * deposit addresses must pin the broadcaster and the resolver whose key its users derive against.
+   * Proof-gated SIPA self-broadcast. Omit to deploy with it disabled (zero config — no vkey can hash
+   * to zero, so every proof is rejected, and no BY_SELF entry is emitted); a deployment that wants
+   * self-generated deposit addresses must pin the broadcaster and the resolver whose key its users
+   * derive against.
    */
   sipa?: {
     /** L2 SIPABroadcaster the sponsored call dispatches into. */
@@ -126,7 +131,8 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 /**
  * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct
- * paylink create/claim pair, and the alpha account's setup + intent-authorization entrypoints.
+ * paylink create/claim pair, the alpha account's setup + intent-authorization entrypoints, and —
+ * when SIPA is pinned — the FPC's own `broadcast_sipa_with_proof`.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
@@ -174,7 +180,6 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     sipa_resolver_pub_key_y_lo: resolverKey?.yLo ?? Fr.ZERO,
     sipa_resolver_pub_key_y_hi: resolverKey?.yHi ?? Fr.ZERO,
     sipa_vkey_hash: sipa ? await computeSipaResolutionVkeyHash() : Fr.ZERO,
-    sipa_broadcast_max_fee: sipa ? MAX_FEE : 0n,
     refill_period: REFILL_PERIOD_SECONDS,
     entries: [
       {
@@ -219,6 +224,18 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
         selector: await selectorField(artifacts.account, "authorize_intents"),
         max_fee: MAX_FEE,
       },
+      // The SIPA broadcast rides a batch like any other call, so it needs an entry to be
+      // dispatchable at all. Omitted when SIPA is unpinned, matching the zeroed config block.
+      ...(sipa
+        ? [
+            {
+              kind: KIND_BY_SELF,
+              target: Fr.ZERO,
+              selector: await sipaBroadcastSelector(artifacts.claimFpc),
+              max_fee: MAX_FEE,
+            },
+          ]
+        : []),
     ],
   })
 }

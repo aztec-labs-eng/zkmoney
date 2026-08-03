@@ -22,14 +22,32 @@ export async function addVirtualAuthenticator(context: BrowserContext, page: Pag
 }
 
 /**
+ * Wipe this origin's browser data the way a user clearing site data would — every storage backend,
+ * not just `localStorage`.
+ *
+ * The PXE keeps its store in an OPFS-backed sqlite file, and it holds sync access handles for as
+ * long as the app is mounted. Clearing `localStorage` out from under a LIVE PXE leaves a torn
+ * pair — records gone, database still open and half-written — and the next boot fails with
+ * `SQLITE_CORRUPT: database disk image is malformed`, which no amount of Retry recovers because
+ * every attempt reopens the same corrupt file. So navigate away first (unmounting the app releases
+ * the handles), then clear the origin over CDP, which reaches OPFS and IndexedDB as well.
+ */
+export async function wipeBrowserData(context: BrowserContext, page: Page): Promise<void> {
+  const origin = new URL(page.url()).origin
+  await page.goto("about:blank")
+  const cdp = await context.newCDPSession(page)
+  await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
+}
+
+/**
  * Drive the full onboarding flow and land on the wallet home. Each stage
  * transition is itself an on-chain assertion: the passkey step is only reached
  * after a live Registry claim-status read; the email step only after
  * runOxideRegistration confirmed the name resolves to the derived account on
  * L1. The sponsored ClaimFPC setup tx is NOT sent here — onboarding stashes
- * the claim artifacts and the first transaction-submitting flow replays them
- * (ensureAccountReady). Returns the account's L2 address from the persisted
- * identity.
+ * the claim artifacts and the first transaction-submitting flow batches them
+ * into its own tx (`pendingSubscribeContext`). Returns the account's L2 address
+ * from the persisted identity.
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)

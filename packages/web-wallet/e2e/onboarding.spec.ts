@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test"
-import { addVirtualAuthenticator, onboard } from "./helpers"
+import { addVirtualAuthenticator, onboard, wipeBrowserData } from "./helpers"
 
 // The real-components onboarding flow (test plan §1 exit criterion, first half):
 // passkey (PRF) → MSK → L2 account → gasless L1 NameClaim through account-service.
 // The ClaimFPC subscribe_with_name_claim carrying the sponsored account setup is
 // deferred: onboarding stashes the claim artifacts and the first
-// transaction-submitting flow replays them (ensureAccountReady). The X session
+// transaction-submitting flow batches them into its own tx. The X session
 // runs in account-service test mode (sandbox); everything else is live. The
 // stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
@@ -26,14 +26,16 @@ test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ cont
   // predicted account. With no local session to name it, the recovered account
   // lands on the "Account found" confirm step, where the tag is typed to finish
   // (the chain stores only its hash).
-  await page.evaluate(() => localStorage.clear())
+  await wipeBrowserData(context, page)
+  // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
+  // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
   await page.goto("/enter")
-  // The pre-wipe PXE's OPFS access handles can outlive the reload; boot fails
-  // until Chromium releases them. Drive the app's own Retry through the race.
   const passkey = page.getByRole("button", { name: "Continue with passkey" })
   const retry = page.getByRole("button", { name: "Retry" })
+  // A clean store boots first time; the Retry lane stays for the ordinary flakes (a slow node, a
+  // sequencer hiccup) that the app surfaces the same way.
   for (let i = 0; i < 5 && !(await passkey.isVisible()); i++) {
     await expect(passkey.or(retry)).toBeVisible({ timeout: 120_000 })
     if (await retry.isVisible()) await retry.click({ timeout: 5_000 }).catch(() => {})

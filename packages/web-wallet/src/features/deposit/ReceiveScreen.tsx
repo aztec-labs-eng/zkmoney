@@ -17,7 +17,7 @@ import {
 import { getConfig } from "../../config/env"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { accountSetupPending, ensureAccountReady } from "../onboarding/accountSetup"
+import { accountSetupPending } from "../onboarding/accountSetup"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
 
@@ -64,10 +64,6 @@ export function ReceiveScreen() {
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
 
   const [deposit, setDeposit] = useState<DepositAddress>()
-  // Address publish (broadcast_sipa_with_proof) consumes a SubscriptionNote, so a
-  // pending deferred subscribe gates the whole screen behind one explicit setup tx.
-  const [setupNeeded, setSetupNeeded] = useState(accountSetupPending)
-  const [settingUp, setSettingUp] = useState(false)
   const [amount, setAmount] = useState("")
   const [mint, setMint] = useState(isSandbox)
   const [phase, setPhase] = useState<"form" | "depositing" | "sent">("form")
@@ -116,33 +112,33 @@ export function ReceiveScreen() {
     [gateway, handle, obsidionWallet, contractService],
   )
 
+  // A first-ever publish batches the account's setup call, which needs a WebAuthn assertion — and
+  // `navigator.credentials.get()` without user activation is refused outright by some browsers, so
+  // that one case waits for a click instead of auto-resolving. The click yields the same single
+  // transaction either way; only the trigger differs. Undefined until the check settles, so the
+  // screen never briefly offers the wrong one.
+  const [needsGesture, setNeedsGesture] = useState<boolean>()
+  useEffect(() => {
+    if (!obsidionAccount) return
+    let cancelled = false
+    const check = async () =>
+      accountSetupPending() && !(await obsidionAccount.getIsInitialized().catch(() => true))
+    check().then((v) => {
+      if (!cancelled) setNeedsGesture(v)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [obsidionAccount])
+
   // Once per mount, not once per `resolveAddress` identity: every derivation costs a proof and one
   // sponsored-broadcast slot, so a context value re-identifying must not silently buy another.
   const resolved = useRef(false)
   useEffect(() => {
-    if (resolved.current || setupNeeded) return
+    if (needsGesture !== false || resolved.current) return
     resolved.current = true
     resolveAddress()
-  }, [resolveAddress, setupNeeded])
-
-  const runSetup = async () => {
-    if (!obsidionWallet || !obsidionAccount || !contractService) return
-    setSettingUp(true)
-    setError(undefined)
-    try {
-      await ensureAccountReady({
-        wallet: obsidionWallet,
-        account: obsidionAccount,
-        contractService,
-        config,
-      })
-      setSetupNeeded(false)
-    } catch (e) {
-      setError(friendlyError(e))
-    } finally {
-      setSettingUp(false)
-    }
-  }
+  }, [resolveAddress, needsGesture])
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
@@ -178,28 +174,27 @@ export function ReceiveScreen() {
         </div>
       )}
 
-      {setupNeeded && (
+      {/* The click IS the address request — one tx behind it sets the account up, claims the
+          sponsored fee subscription and publishes the address. It exists only because the passkey
+          prompt inside that tx needs a user gesture to be allowed at all. */}
+      {needsGesture && !deposit && !stage && (
         <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 16 }}>
           <GlassRowCard>
             <span className="zkm-type-card-title" style={{ color: "var(--text-primary)" }}>
-              One-time account setup
+              Get your deposit address
             </span>
             <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-              Deposit addresses are published with your sponsored fee subscription, which hasn't
-              been claimed yet. Set it up once — it's free — and deposits unlock permanently.
+              Your first one comes with a passkey confirmation — it activates your account and your
+              free sponsored fees in the same transaction. It only happens once.
             </span>
           </GlassRowCard>
-          <PrimaryGradientButton
-            title="Set up deposits"
-            isLoading={settingUp}
-            onClick={() => void runSetup()}
-          />
+          <PrimaryGradientButton title="Continue" onClick={() => resolveAddress()} />
         </div>
       )}
 
       {/* Also shown while the address itself is being generated: that runs an
           in-browser proof and a broadcast, so the screen would otherwise sit blank for seconds. */}
-      {!setupNeeded && (phase === "depositing" || (stage && !deposit)) && (
+      {(phase === "depositing" || (stage && !deposit)) && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "40px 0" }}>
           <Spinner size={20} />
           <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Working…"}</span>
@@ -223,7 +218,7 @@ export function ReceiveScreen() {
         </>
       )}
 
-      {!setupNeeded && phase === "form" && (
+      {phase === "form" && !(needsGesture && !deposit) && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>

@@ -101,7 +101,10 @@ export async function readSweepEvents(
   fromBlock?: bigint,
   toBlock?: bigint,
 ): Promise<SipaSweepEvent[]> {
-  const head = toBlock ?? (await publicClient.getBlockNumber())
+  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
+  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
+  // silently excludes the newest sweeps — a caller that sweeps and then reads sees nothing at all.
+  const head = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
   const start =
     fromBlock ?? (head > SWEEP_MAX_LOOKBACK_BLOCKS ? head - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
 
