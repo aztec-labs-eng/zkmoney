@@ -174,7 +174,11 @@ export function App() {
   return (
     <ConfigProvider service={services.configService}>
       <ObsidionCoreProvider
-        networkConfig={{ activeNetwork: services.config.network, nodeUrl: services.config.nodeUrl }}
+        networkConfig={{
+          activeNetwork: services.config.network,
+          nodeUrl: services.config.nodeUrl,
+          l1RpcUrl: services.config.l1RpcUrl,
+        }}
         storageAdapter={services.storageAdapter}
         contractServiceStorage={services.contractServiceStorage}
         contractServiceOptions={{
