@@ -98,16 +98,15 @@ export function EnterAppScreen() {
     >
       {phase === "unclaimed" ? (
         <>
-          <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
+          <h1
+            className="zkm-type-title-md"
+            style={{ color: "var(--text-primary)", margin: "12px 0 8px" }}
+          >
             No tag claimed yet
           </h1>
           <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: 14,
-              lineHeight: 1.45,
-              margin: "0 0 24px",
-            }}
+            className="zkm-type-body"
+            style={{ color: "var(--text-secondary)", margin: "0 0 24px" }}
           >
             This passkey works, but it hasn't claimed a zk.money @tag. Claim one to set up your
             account.
@@ -115,16 +114,15 @@ export function EnterAppScreen() {
         </>
       ) : (
         <>
-          <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
+          <h1
+            className="zkm-type-title-md"
+            style={{ color: "var(--text-primary)", margin: "12px 0 8px" }}
+          >
             {phase === "confirm" ? "Account found" : "Welcome back"}
           </h1>
           <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: 14,
-              lineHeight: 1.45,
-              margin: "0 0 24px",
-            }}
+            className="zkm-type-body"
+            style={{ color: "var(--text-secondary)", margin: "0 0 24px" }}
           >
             {phase === "confirm"
               ? "Your claim is on-chain and your passkey checks out. Type your @tag to finish — for privacy, the chain only stores its fingerprint."

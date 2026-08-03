@@ -149,7 +149,7 @@ export function ConnectReceiveScreen() {
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar title="Add contact" onLeading={() => navigate("/contacts")} />
       {body()}
       {(state.kind === "self-scan" || state.kind === "error") && (

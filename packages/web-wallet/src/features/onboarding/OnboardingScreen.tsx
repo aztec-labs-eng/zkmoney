@@ -1,11 +1,6 @@
 import { useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import {
-  useAccountContext,
-  useAztecContext,
-  useContractServiceContext,
-  type XSessionCredential,
-} from "@obsidion/front-core"
+import { useAccountContext, useAztecContext, type XSessionCredential } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -14,19 +9,17 @@ import { saveWalletIdentity } from "../identity/walletIdentity"
 import {
   claimTag,
   collectOnboardingKeys,
-  connectFpc,
   getClaimStatus,
   reusePasskeyAccount,
   signInWithX,
-  type FpcStage,
   type OnboardingKeys,
 } from "./oxideOnboarding"
-import { ConnectStep } from "./steps/ConnectStep"
+import { savePendingAccountSetup } from "./pendingSetup"
 import { EmailStep } from "./steps/EmailStep"
 import { LandingStep } from "./steps/LandingStep"
 import { PasskeyStep } from "./steps/PasskeyStep"
 
-type Step = "landing" | "passkey" | "email" | "connect"
+type Step = "landing" | "passkey" | "email"
 
 /**
  * Claim wizard (/claim/:handle?). Step order follows the key-derivation chain:
@@ -41,11 +34,9 @@ export function OnboardingScreen() {
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { createAccount, setObsidionAccount } = useAccountContext()
-  const { contractService } = useContractServiceContext()
 
   const [step, setStep] = useState<Step>("landing")
   const [handle, setHandle] = useState(routeHandle ?? "")
-  const [fpcStage, setFpcStage] = useState<FpcStage>()
   const { busy, error, setError, run } = useAsyncAction()
   const addressRef = useRef<string | undefined>(undefined)
   // The claim/FPC steps run after the account exists — thread the derived key
@@ -94,22 +85,17 @@ export function OnboardingScreen() {
     })
 
   const finishOnboarding = async () => {
-    if (!obsidionWallet || !contractService || !keysRef.current || !claimRef.current) {
+    if (!keysRef.current || !claimRef.current) {
       throw new Error("onboarding state lost — start again")
     }
-    setStep("connect")
-    await connectFpc(
-      {
-        wallet: obsidionWallet,
-        handle,
-        keys: keysRef.current,
-        claim: claimRef.current,
-        config,
-        contractService,
-      },
-      setFpcStage,
-    )
-    // The identity record is what lets the wallet routes through (App.tsx gate).
+    // The sponsored setup tx is deferred: the claim artifacts are stashed and the
+    // first transaction-submitting flow replays them (ensureAccountReady). The
+    // identity record is what lets the wallet routes through (App.tsx gate).
+    savePendingAccountSetup({
+      handle,
+      address: addressRef.current!,
+      claim: claimRef.current,
+    })
     saveWalletIdentity({ handle, address: addressRef.current!, claimedAt: Date.now() })
     navigate("/")
   }
@@ -143,9 +129,8 @@ export function OnboardingScreen() {
           onSkip={() => run(finishOnboarding)}
         />
       )}
-      {step === "connect" && <ConnectStep stage={fpcStage} />}
       {error && (
-        <div style={{ position: "fixed", bottom: 24, left: 16, right: 16 }}>
+        <div style={{ position: "fixed", bottom: 28, left: "50%", transform: "translateX(-50%)" }}>
           <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
         </div>
       )}

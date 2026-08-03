@@ -37,7 +37,16 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div
+      style={{
+        flex: 1,
+        display: "flex",
+        flexDirection: "column",
+        width: "100%",
+        maxWidth: 430,
+        margin: "0 auto",
+      }}
+    >
       <div style={{ textAlign: "center", padding: "48px 0 16px" }}>
         <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
           Welcome back

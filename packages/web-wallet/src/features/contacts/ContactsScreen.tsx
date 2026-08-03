@@ -12,7 +12,6 @@ import {
   Icon,
   GlassCircleButton,
   PrimaryGradientButton,
-  ScreenNavBar,
   SearchResultRow,
   TextField,
   Toast,
@@ -120,28 +119,35 @@ export function ContactsScreen() {
   const panel = inlinePanelState(contacts, query, inline.lastResolved)
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-      <ScreenNavBar
-        title="Contacts"
-        onLeading={() => navigate("/")}
-        trailing={
-          <div style={{ display: "flex", gap: 8 }}>
-            <GlassCircleButton ariaLabel="My code" onClick={() => navigate("/contacts/my-code")}>
-              <Icon name="qr-code" size={14} color="#fff" />
-            </GlassCircleButton>
-            <GlassCircleButton
-              ariaLabel="Add contact"
-              onClick={() => {
-                sheet.open(query)
-                setAddTag(query)
-                setAddOpen(true)
-              }}
-            >
-              <Icon name="plus" size={14} color="#fff" />
-            </GlassCircleButton>
-          </div>
-        }
-      />
+    <div className="ww-flow" style={{ maxWidth: 560 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          marginBottom: 8,
+        }}
+      >
+        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
+          Contacts
+        </span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <GlassCircleButton ariaLabel="My code" onClick={() => navigate("/contacts/my-code")}>
+            <Icon name="qr-code" size={14} color="#fff" />
+          </GlassCircleButton>
+          <GlassCircleButton
+            ariaLabel="Add contact"
+            onClick={() => {
+              sheet.open(query)
+              setAddTag(query)
+              setAddOpen(true)
+            }}
+          >
+            <Icon name="plus" size={14} color="#fff" />
+          </GlassCircleButton>
+        </div>
+      </div>
 
       <MessagingBanner />
 

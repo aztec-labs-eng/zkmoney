@@ -65,6 +65,7 @@ export function WithdrawScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const validRecipient = isAddress(recipient)
   const shortRecipient = validRecipient
     ? `${recipient.slice(0, 6)}…${recipient.slice(-4)}`
@@ -97,7 +98,7 @@ export function WithdrawScreen() {
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title="Withdraw to Ethereum"
         leadingIcon={phase === "success" ? "close" : "back"}
@@ -130,7 +131,11 @@ export function WithdrawScreen() {
               </button>
             )}
             {l1.account && recipient.toLowerCase() !== l1.account.toLowerCase() && (
-              <button type="button" style={rowButtonStyle} onClick={() => setRecipient(l1.account!)}>
+              <button
+                type="button"
+                style={rowButtonStyle}
+                onClick={() => setRecipient(l1.account!)}
+              >
                 <GlassRowCard>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                     <Icon name="wallet" size={18} color="var(--text-secondary)" />
@@ -194,7 +199,11 @@ export function WithdrawScreen() {
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton title="Withdraw" onClick={submit} />
+            <PrimaryGradientButton
+              title={ready ? "Withdraw" : "Connecting…"}
+              isDisabled={!ready}
+              onClick={submit}
+            />
           </div>
         </>
       )}
@@ -213,8 +222,8 @@ export function WithdrawScreen() {
               Withdrawal submitted
             </h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              ${parsed.toFixed(2)} is on its way to {shortRecipient}. Funds arrive on Ethereum
-              once the network finalizes — track it in Activity.
+              ${parsed.toFixed(2)} is on its way to {shortRecipient}. Funds arrive on Ethereum once
+              the network finalizes — track it in Activity.
             </div>
           </div>
           <div

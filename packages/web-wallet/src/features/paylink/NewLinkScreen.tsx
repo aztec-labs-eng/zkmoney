@@ -49,6 +49,14 @@ export function NewLinkScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  // The asset layer (tokenService, teeSigner) connects async after mount; the CTA waits for it.
+  const ready = !!(
+    obsidionWallet &&
+    obsidionAccount &&
+    tokenService &&
+    teeSigner &&
+    contractService
+  )
 
   const create = async () => {
     setPhase("proving")
@@ -75,7 +83,7 @@ export function NewLinkScreen() {
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title="New payment link"
         leadingIcon={phase === "success" ? "close" : "back"}
@@ -132,7 +140,11 @@ export function NewLinkScreen() {
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton title="Create link" onClick={create} />
+            <PrimaryGradientButton
+              title={ready ? "Create link" : "Connecting…"}
+              isDisabled={!ready}
+              onClick={create}
+            />
           </div>
         </>
       )}

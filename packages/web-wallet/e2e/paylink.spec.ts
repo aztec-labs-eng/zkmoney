@@ -38,14 +38,21 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
     JSON.parse(paramsMatch[1]!),
   )
 
-  // Create: Send → amount → confirm → sponsored deposit (one passkey
-  // signature covers the escrow's funding pull; the proof runs in-browser).
-  await page.getByRole("button", { name: "Send" }).click()
+  // Create: payment-link card → amount → confirm → sponsored deposit (one
+  // passkey signature covers the escrow's funding pull; the proof runs
+  // in-browser). This is the account's FIRST tx, so the deferred ClaimFPC
+  // subscribe (+ account setup) is BATCHED into this very tx via
+  // subscribe_with_name_claim — asserted below by the consumed record.
+  await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount (zkUSD)").fill("5")
   await page.getByRole("button", { name: "Continue" }).click()
   await expect(page.getByText("Free — sponsored")).toBeVisible()
   await page.getByRole("button", { name: "Create link" }).click()
   await raceErrorToast(page, "Link created")
+  // The batched subscribe landed with the create tx and consumed the single-use claim.
+  expect(
+    await page.evaluate(() => localStorage.getItem("webwallet.pending-account-setup")),
+  ).toBeNull()
 
   // View: the link is self-contained in the fragment. Amounts render at the
   // token's real decimals (formatUnits), so 5 tokens display as "$5".

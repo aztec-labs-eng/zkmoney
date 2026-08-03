@@ -33,6 +33,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { markSubscribed, pendingSubscribeContext } from "../onboarding/accountSetup"
 
 /** Progress stages for the withdraw screen's StageProgress list. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -54,19 +55,14 @@ export function ensureWithdrawalTracker(
   if (!trackerBoot) {
     const boot = (async () => {
       const config = getConfig()
-      const wiring = resolveWithdrawalWiring(
-        await getOxideTuple(config),
-        BigInt(config.l1ChainId),
-      )
+      const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
       if (!wiring) return null
       const publicClient = createPublicClient({
         chain: config.l1Chain,
         transport: l1Transport(config),
       })
       const finalizationReader = new L1WithdrawalFinalizationReader(
-        publicClient as unknown as ConstructorParameters<
-          typeof L1WithdrawalFinalizationReader
-        >[0],
+        publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
         { portal: wiring.portal, pool: wiring.pool },
       )
       const tracker = WithdrawalTrackingService.get({
@@ -86,18 +82,20 @@ export function ensureWithdrawalTracker(
   return trackerBoot
 }
 
-async function sponsorContext(contractService: ContractService): Promise<ClaimSponsorContext> {
-  return {
-    fpcAddress: (await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!,
-    fpcArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  }
-}
-
 export interface WithdrawDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
+}
+
+/** ClaimFPC coordinates + the deferred first-tx subscribe when one is pending (see accountSetup.ts). */
+async function sponsorContext(deps: WithdrawDeps): Promise<ClaimSponsorContext> {
+  return {
+    fpcAddress: (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!,
+    fpcArtifact: await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+    subscribe: await pendingSubscribeContext({ account: deps.account, config: getConfig() }),
+  }
 }
 
 function generateLocalId(): string {
@@ -127,7 +125,7 @@ export async function submitSponsoredWithdrawal(
   onStage("building")
 
   const token = await deps.tokenService.fetchTokenInformation()
-  const sponsor = await sponsorContext(deps.contractService)
+  const sponsor = await sponsorContext(deps)
   const operationId = nextOperationId("withdraw")
   const localId = generateLocalId()
 
@@ -150,6 +148,7 @@ export async function submitSponsoredWithdrawal(
       sponsor,
       { operationId, userAccount: deps.account },
     )
+    if (sponsor.subscribe) markSubscribed()
     onStage("submitting")
     const mined = await store.markMined(
       localId,
@@ -162,9 +161,7 @@ export async function submitSponsoredWithdrawal(
     return mined
   } catch (err) {
     const message = err instanceof Error ? err.message : "Withdrawal failed"
-    await store
-      .patch(localId, { phase: "failed", error: message })
-      .catch(() => {})
+    await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }
 }

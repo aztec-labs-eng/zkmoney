@@ -26,9 +26,10 @@ export async function addVirtualAuthenticator(context: BrowserContext, page: Pag
  * transition is itself an on-chain assertion: the passkey step is only reached
  * after a live Registry claim-status read; the email step only after
  * runOxideRegistration confirmed the name resolves to the derived account on
- * L1; the wallet home only after the sponsored ClaimFPC setup tx mined
- * (proven in-browser when the build has the prover on). Returns the account's
- * L2 address from the persisted identity.
+ * L1. The sponsored ClaimFPC setup tx is NOT sent here — onboarding stashes
+ * the claim artifacts and the first transaction-submitting flow replays them
+ * (ensureAccountReady). Returns the account's L2 address from the persisted
+ * identity.
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -40,13 +41,16 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   await page.getByRole("button", { name: "Create passkey" }).click()
   await expect(page.getByText("Stay in the loop")).toBeVisible({ timeout: 600_000 })
   await page.getByRole("button", { name: "Skip for now" }).click()
-  await expect(page.getByText("Setting up your account")).toBeVisible({ timeout: 15_000 })
-  // Sponsored setup: sync + (optional) in-browser WASM proving, then home.
-  await expect(page.getByText("Total balance")).toBeVisible({ timeout: flowTimeout })
+  // No setup tx — onboarding lands on home directly with the setup deferred.
+  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )
   expect(address).toMatch(/^0x/)
+  const pendingSetup = await page.evaluate(
+    () => localStorage.getItem("webwallet.pending-account-setup") !== null,
+  )
+  expect(pendingSetup).toBe(true)
   return address
 }
 

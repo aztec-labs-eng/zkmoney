@@ -51,7 +51,7 @@ export function MyCodeScreen() {
   }, [mint])
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar title="My code" onLeading={() => navigate("/contacts")} />
 
       {ownTag && (

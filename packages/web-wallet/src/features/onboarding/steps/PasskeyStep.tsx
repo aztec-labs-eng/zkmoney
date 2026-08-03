@@ -44,10 +44,13 @@ export function PasskeyStep({
         </>
       }
     >
-      <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
+      <h1
+        className="zkm-type-title-md"
+        style={{ color: "var(--text-primary)", margin: "12px 0 8px" }}
+      >
         Secure @{handle} with a passkey
       </h1>
-      <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: "0 0 24px" }}>
+      <p className="zkm-type-body" style={{ color: "var(--text-secondary)", margin: "0 0 24px" }}>
         Your passkey is your zk.money account — it derives your private keys on this device and
         claims your @tag. Nothing is stored on a server.
       </p>

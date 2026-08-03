@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { useAssetContext, useAztecContext } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
+import { accountSetupPending } from "../onboarding/accountSetup"
 import { getSipaDepositGateway } from "./sipaGateway"
 
 /** Poll cadence while a deposit is in flight. */
@@ -45,6 +46,13 @@ export function useSipaDeposits(): SipaDepositsState {
       // nothing at all, so it stays fast.
       let nextDelay = SYNC_INTERVAL_MS
       try {
+        if (accountSetupPending()) {
+          // A claim would self-initialize the account and burn the single-use
+          // ClaimFPC witness; deposits stay pending until a user-initiated flow
+          // runs the sponsored setup (ensureAccountReady).
+          console.debug("[sipaDeposits] account setup pending — sync deferred")
+          return
+        }
         const result = await gateway.sync(obsidionWallet, tokenService)
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".

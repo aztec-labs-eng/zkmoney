@@ -2,21 +2,22 @@ import { expect, test } from "@playwright/test"
 import { addVirtualAuthenticator, onboard } from "./helpers"
 
 // The real-components onboarding flow (test plan §1 exit criterion, first half):
-// passkey (PRF) → MSK → L2 account → gasless L1 NameClaim through account-service
-// → ClaimFPC subscribe_with_name_claim carrying the sponsored account setup —
-// proven in-browser when the build has the prover on (VITE_PROVER_ENABLED).
-// The X session runs in account-service test mode (sandbox); everything else is
-// live. The stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
+// passkey (PRF) → MSK → L2 account → gasless L1 NameClaim through account-service.
+// The ClaimFPC subscribe_with_name_claim carrying the sponsored account setup is
+// deferred: onboarding stashes the claim artifacts and the first
+// transaction-submitting flow replays them (ensureAccountReady). The X session
+// runs in account-service test mode (sandbox); everything else is live. The
+// stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 
-test("onboarding: passkey → L1 claim → ClaimFPC sponsored setup", async ({ context, page }) => {
+test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT + 420_000)
   const handle = `pw${Date.now().toString(36)}`
   await addVirtualAuthenticator(context, page)
 
   await onboard(page, handle, FLOW_TIMEOUT)
   // The nav shows the claimed handle from the persisted identity.
-  await expect(page.getByText(`@${handle}`)).toBeVisible()
+  await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 
   // Recovery coda: a browser-data wipe kills the local records but the passkey
   // survives in the authenticator. /enter is passkey-first — the assertion
@@ -43,6 +44,6 @@ test("onboarding: passkey → L1 claim → ClaimFPC sponsored setup", async ({ c
   })
   await page.getByRole("textbox", { name: "Your @tag" }).fill(handle)
   await page.getByRole("button", { name: "Confirm" }).click()
-  await expect(page.getByText("Total balance")).toBeVisible({ timeout: 600_000 })
-  await expect(page.getByText(`@${handle}`)).toBeVisible()
+  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: 600_000 })
+  await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })

@@ -60,10 +60,10 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
-  const backToContact = useCallback(
-    () => navigate(`/contacts/${idOrTag}`),
-    [navigate, idOrTag],
-  )
+  const ready = isSend
+    ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+    : !!tokenService
+  const backToContact = useCallback(() => navigate(`/contacts/${idOrTag}`), [navigate, idOrTag])
 
   const submit = async () => {
     setPhase("working")
@@ -106,7 +106,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const handle = entry ? entry.tag ?? entry.name : ""
   const title = isSend ? "Send" : "Request"
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title={`${title} — @${handle}`}
         leadingIcon={phase === "success" ? "close" : "back"}
@@ -170,7 +170,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton title={isSend ? "Send" : "Request"} onClick={submit} />
+            <PrimaryGradientButton
+              title={ready ? (isSend ? "Send" : "Request") : "Connecting…"}
+              isDisabled={!ready}
+              onClick={submit}
+            />
           </div>
         </>
       )}
