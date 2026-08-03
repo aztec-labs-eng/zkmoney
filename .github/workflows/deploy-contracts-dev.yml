@@ -24,12 +24,16 @@ on:
         type: boolean
         default: false
       deploy_l1:
-        description: "Also deploy the sandbox-only local L1 stack (TestERC20, OxidePortal, Pool). No-op on testnet+ because L1 contracts are oxide-owned. Default false."
+        description:
+          "Also deploy the sandbox-only local L1 stack (TestERC20, OxidePortal, Pool). No-op on
+          testnet+ because L1 contracts are oxide-owned. Default false."
         required: false
         type: boolean
         default: false
       force:
-        description: "Bypass per-contract idempotency checks (redeploys everything). Use only when you intentionally want to discard prior addresses."
+        description:
+          "Bypass per-contract idempotency checks (redeploys everything). Use only when you
+          intentionally want to discard prior addresses."
         required: false
         type: boolean
         default: false
@@ -233,10 +237,12 @@ jobs:
           set -euo pipefail
           version="${{ inputs.version }}"
           src=packages/backend/address-registry/deployed-contracts.json
+          # NOT immutable: a version is a registry SLOT, redeployed into again and again under the
+          # same name, so `immutable` is a promise this upload breaks (see the staging twin).
           aws s3 cp "$src" \
             "s3://${S3_BUCKET}/addresses/${version}.json" \
             --content-type application/json \
-            --cache-control "public,max-age=31536000,immutable"
+            --cache-control "public,max-age=60"
           jq -n --arg v "$version" '{ version: $v }' > /tmp/latest.json
           aws s3 cp /tmp/latest.json \
             "s3://${S3_BUCKET}/addresses/latest.json" \
