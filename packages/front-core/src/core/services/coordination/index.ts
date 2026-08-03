@@ -1,3 +1,3 @@
 export * from "./PendingCoordinationLoop"
-export * from "./ReorgReconcilePass"
+export * from "./ReorgMonitor"
 export * from "./types"

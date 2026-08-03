@@ -1,11 +1,10 @@
 /**
  * ReorgNotificationProducer — in-app alerts for reorg outcomes.
  *
- * Consumes `ConfirmationOutcome`s from two sources through the same handler:
- * a ConfirmationTracker subscription (live watching) and the reconcile pass's
- * `onOutcome` hook (cold-start). Ids are keyed (txHash, outcome-kind,
- * reorgEpoch) so `createIfAbsent` gives fire-once per episode across restarts
- * and replays — a later reorg episode (higher epoch) mints a fresh alert.
+ * Consumes the ReorgMonitor's `ConfirmationOutcome`s. Ids are keyed (txHash,
+ * outcome-kind, reorgEpoch) so `createIfAbsent` gives fire-once per episode
+ * across restarts and replays — a later reorg episode (higher epoch) mints a
+ * fresh alert.
  *
  * Alert semantics: `failed` / `grace-expired` → payment-failed alert;
  * `re-confirmed {hadAlerted:true}` → corrective notice; `exit-required` →
@@ -78,7 +77,7 @@ export function reorgNotificationInput(
 
 export interface ReorgNotificationProducerOptions {
   notificationStore: AppNotificationStore
-  /** Live outcome source; the mount passes `ConfirmationTracker.get().subscribe`. */
+  /** Optional live outcome source for `start()`; the mount instead feeds `handleOutcome` directly. */
   subscribeToOutcomes?: (listener: (outcome: ConfirmationOutcome) => void) => () => void
   /** Test seam; defaults to `Date.now`. */
   now?: () => number

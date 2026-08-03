@@ -16,7 +16,6 @@ import {
   useStorageContext,
   AccountStorage,
   ActivityFeed,
-  ConfirmationTracker,
   SIPADepositStore,
   WithdrawalStorage,
   WithdrawalTrackingService,
@@ -384,15 +383,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               }),
             )
 
-            // Reorg alert producer + target resolver. Live outcomes come from the
-            // ConfirmationTracker subscription; cold-start reconcile outcomes are
-            // fed through the same handler by <ReorgBootMount />'s onOutcome.
+            // Reorg alert producer + target resolver. Outcomes are fed through
+            // handleOutcome by <ReorgBootMount />'s monitor wiring.
             registerReorgNotificationTargets()
             notificationProducers.register(
-              ReorgNotificationProducer.getOrCreate({
-                notificationStore,
-                subscribeToOutcomes: (listener) => ConfirmationTracker.get().subscribe(listener),
-              }),
+              ReorgNotificationProducer.getOrCreate({ notificationStore }),
             )
 
             notificationProducers.start()
@@ -402,7 +397,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             // useAssetContext / useAccountContext / useAztecContext for the
             // TokenService, obsidionAccount, and rollupAddress the driver's
             // currentAccount resolver needs.
-
           } catch (err) {
             logger.warn("[_layout.tsx] bridge resume failed:", err)
           }
@@ -797,7 +791,9 @@ function WithdrawalTrackingBoot() {
           // clients are runtime-identical; the cast bridges the two Chain/Client
           // type copies (same seam as the l1Chain cast below). Cast to the reader's
           // own expected param type so a real ctor-signature change still surfaces.
-          publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
+          publicClient as unknown as ConstructorParameters<
+            typeof L1WithdrawalFinalizationReader
+          >[0],
           { portal: wiring.portal, pool: wiring.pool },
         )
         const tracker = WithdrawalTrackingService.get({

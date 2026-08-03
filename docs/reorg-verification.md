@@ -4,11 +4,11 @@ title: Reorg Verification Recipe
 
 # Reorg Verification Recipe
 
-Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ChainTipWatcher,
-ConfirmationTracker, ReorgReconcilePass, epoch-guarded store demotes, ReorgBootMount wiring) against real
-forced reorgs on a local network. The automated harness below has a CI shard (`ci-reorg-e2e.yml` →
-`reorg-e2e` job, **currently 3-of-4 green** — see "Known instability"); the manual scenarios further
-down remain app-in-the-loop and are not CI-runnable.
+Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor,
+epoch-guarded store demotes, ReorgBootMount wiring) against real forced reorgs on a local network.
+The automated harness below has a CI shard (`ci-reorg-e2e.yml` → `reorg-e2e` job, **currently 3-of-4
+green** — see "Known instability"); the manual scenarios further down remain app-in-the-loop and are
+not CI-runnable.
 
 ## Automated harness
 
@@ -61,14 +61,14 @@ So `waitUntilWithActivity` / `waitForWithActivity` back every post-reorg wait, s
 account deploy every `NUDGE_INTERVAL_MS` (nudge failures ignored — post-reorg sends legitimately
 bounce, and the nudge is only there to make the builder run). `REORG_DETECT_MS` (240 s) is then just
 a ceiling on a chain being actively driven, not a measured delay. The recover leg's grace window
-must still outlast detection *plus* the re-confirm wait, or it expires mid-observation and mints the
+must still outlast detection _plus_ the re-confirm wait, or it expires mid-observation and mints the
 exact alert that leg asserts never fires.
 
-The reorg layer itself is never the slow part: it emitted its outcome **80 ms** after the prune.
+The reorg layer itself is never the slow part: it reacts within one poll tick of the prune.
 
-Because detection is block-gated, `ChainTipWatcher` polls on a fixed 30 s tick — faster only re-reads
-the same tip. The e2e harness overrides it with `pollIntervalMs: 400` to keep detection tight against
-a sandbox it is actively driving.
+`ReorgMonitor` re-reads receipts on a fixed 30 s tick — chain state only changes when a block is
+built, so polling faster buys nothing in production. The e2e harness overrides it with
+`pollIntervalMs: 400` to keep detection tight against a sandbox it is actively driving.
 
 This is what the "virgin-chain instability" always was, and it was misread as chain flakiness across
 several sessions. Every one of the symptoms — `Existing nullifier` on the re-gossip, "no demote
@@ -116,21 +116,19 @@ drop.
 2. Backend services up per `packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh` (or the
    sandbox subset you normally run). Launch the app (simulator; `IS_TEST_ACCOUNT = true` in
    `src/config.ts` avoids biometric prompts) with a funded account.
-3. Send a payment. Wait for the row to reach **confirmed** — the ConfirmationTracker is now watching
-   the txHash with its block anchor.
+3. Send a payment. Wait for the row to reach **confirmed** — the ReorgMonitor is now polling the
+   txHash receipt with its block anchor stamped on the row.
 4. Force the reorg: `node scripts/reorg-l1.mjs 3`. Expected: script prints
    `L1 reorg done: tip N -> N-3 (depth 3)`; the L2 node's archiver sees the L1 unwind and drops the
    L2 blocks whose proposals were reorged out.
-5. Watch the wallet. The watcher's next poll sees the tip diverge and scopes a re-check over the
-   anchors at or above it, so the row's receipt is re-read on the reorg event rather than waiting
-   out the regular cadence. The receipt regresses (status `pending`, or an included status at a
-   different block) → the row demotes to **in-progress**. The grace window (default 90 s) starts;
-   no alert yet.
+5. Watch the wallet. The monitor's next pass re-reads the receipt. The receipt regresses (status
+   `pending`, or an included status at a different block) → the row demotes to **in-progress**. The
+   grace window (default 90 s) starts; no alert yet.
 6. If the tx re-includes, the row returns to **confirmed** with no alert — the sequencer does
-   re-select restored pool txs, usually within seconds and at the same block height. If the
-   rollback went deep enough to pass the tx's proof anchor the pool evicts it instead, and the row
-   lands **failed**. (If the app was backgrounded through the grace window, on foreground the
-   receipt is re-fetched before any deferred alert fires.)
+   re-select restored pool txs, usually within seconds and at the same block height. If the rollback
+   went deep enough to pass the tx's proof anchor the pool evicts it instead, and the row lands
+   **failed**. (If the app was backgrounded through the grace window, on foreground the receipt is
+   re-fetched before any deferred alert fires.)
 7. Drop variant (best-effort): a deterministic DROPPED receipt requires holding back the sequencer's
    republish, which the upstream l1-reorgs suites do with in-process delayers — not reachable
    against an external sandbox. If a drop does materialize (receipt `dropped`), expect the row to
@@ -139,8 +137,7 @@ drop.
 
 ## Scenario B — deep unwind / epoch prune
 
-Exercises: deep-reorg event (window can't answer), full reconcile, app-open reconcile + alert, PXE
-self-heal.
+Exercises: deep unwind, app-open reconcile + alert, PXE self-heal.
 
 ### B.1 True epoch prune (requires a prover-configured network — not the default sandbox)
 
@@ -157,26 +154,23 @@ the steps are recorded here so the run is mechanical once such a network is avai
 3. `advanceToNextEpoch()` repeatedly until the rollup's prune condition is met and the node unwinds.
 4. Observe the wallet as in B.2 steps 4–6 below (the wallet-side path is identical).
 
-### B.2 Sandbox-runnable proxy: deep L1 rollback past the watcher window
+### B.2 Sandbox-runnable proxy: deep L1 rollback
 
-A deep L1 rollback unwinds more L2 blocks than the ChainTipWatcher's rolling header window (default
-depth 64) can answer, which forces the same wallet-side path as a prune: a `deep-reorg` event → full
-reconcile.
+A deep L1 rollback unwinds a long stretch of L2 blocks at once — the wallet-side path is the same
+receipt walk as any reorg, exercised here at prune-like depth.
 
 1. Sandbox + app up, payment sent and **confirmed**, and enough chain history: the L1 tip must
    exceed the rollback depth (let the sandbox run, or send a few txs — the sandbox mines on
    activity).
-2. Foreground variant: `node scripts/reorg-l1.mjs 70` (anything > the 64-block window). Expected:
-   the watcher's window cannot locate the divergence point → it emits `deep-reorg` → the boot wiring
-   (`app/_layout.tsx`) runs the full reconcile pass.
+2. Foreground variant: `node scripts/reorg-l1.mjs 70`. Expected: the monitor's next pass re-reads
+   every non-finalized receipt and reconciles the rows.
 3. App-closed variant: kill the app first, then run the rollback, then reopen. Expected: the on-open
    reconcile walks receipts per txHash before anything else.
 4. Reconcile outcome per record: if the tx re-included by the time the receipt is walked (the
    sandbox sequencer republishes fast), the record heals to **confirmed** with no false alert; if
    the receipt reads dropped, the record lands **failed** and the alert fires on open.
-5. PXE: fact retraction on unwind is silent; the reconcile pass kicks a PXE sync last, after which
-   balances self-heal. A regressed PXE anchor across `sync()` also feeds the watcher via
-   `reportAnchorRegression` — treated as a reorg signal.
+5. PXE: fact retraction on unwind is silent; demand passes kick a PXE sync last, after which
+   balances self-heal.
 6. All stores consistent afterward: no record left in a state its receipt contradicts.
 
 ## Wallet-side observation points
@@ -184,22 +178,20 @@ reconcile.
 - **Tx row status transitions** (the primary signal): confirmed → in-progress (demote) → confirmed
   (re-confirm, no alert) or failed (alert). Anchors (`blockNumber`/`blockHash`/`tier`) rewrite on
   re-confirm at the new block.
-- **Tracker outcome events** (`ConfirmationTracker` outcome union): `demoted`, `re-confirmed`
-  (carries `hadAlerted` for the corrective notice), `failed`, `grace-expired`, `finalized`. The
-  notification producer consumes these; entries dedupe via `createIfAbsent`, so re-running a
-  scenario must not duplicate alerts.
+- **Monitor outcome events** (`ConfirmationOutcome` union): `demoted`, `re-confirmed` (carries
+  `hadAlerted` for the corrective notice), `failed`, `grace-expired`, `finalized`. The notification
+  producer consumes these; entries dedupe via `createIfAbsent`, so re-running a scenario must not
+  duplicate alerts.
 - **Notification center**: alert only on `failed` / `grace-expired`; corrective notice after a
   re-confirm that had alerted; freeze routes to the exit flow instead of a retry alert.
 - **Logs**: the happy path is silent by design — the services log via `console.warn` on error paths
-  only. Grep-able tags: `[ChainTipWatcher]` (tick/listener failures), `[ConfirmationTracker]`
-  (tick/re-check/freeze-demote failures), `[ReorgReconcilePass]` (record/L1-re-check/PXE-kick
-  failures), and `[_layout.tsx] reorg reconcile failed` in the boot wiring. Visible in the Metro
-  console (Debug builds).
+  only. Grep-able tags: `[ReorgMonitor]` (pass/record/listener/L1-re-check/PXE-kick failures),
+  `[runFreezeSweep]`, and `[ReorgBootMount]` in the boot wiring. Visible in the Metro console (Debug
+  builds).
 - **Coverage split**: Scenario A covers demote/self-heal with no false alert (plus the backgrounded
-  variant), drops best-effort; Scenario B covers the app-closed reconcile and the
-  deep-reorg/full-reconcile path. Deterministic drops and the remaining edges (recipient rows,
-  migrated rows, foreign networks, freeze) are covered by the front-core unit suites, not this
-  recipe.
+  variant), drops best-effort; Scenario B covers the app-closed reconcile and the deep-unwind path.
+  Deterministic drops and the remaining edges (recipient rows, migrated rows, foreign networks,
+  freeze) are covered by the front-core unit suites, not this recipe.
 
 ## Limitations
 

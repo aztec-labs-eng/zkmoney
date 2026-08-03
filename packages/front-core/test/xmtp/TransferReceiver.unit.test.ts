@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest"
-import { ConfirmationTracker } from "../../src/core/services/transactions/ConfirmationTracker"
 
 import { TransferReceiver } from "../../src/xmtp/TransferReceiver"
 import { NoAccountError } from "../../src/core/storages/TransactionStorage"
@@ -13,10 +12,7 @@ import type {
   TransferEventClaimsEnvelope,
   VerifiedTransferEvent,
 } from "../../src/xmtp/receiverTypes"
-import type {
-  NodeLike,
-  TxReceiptLike,
-} from "../../src/core/services/transactions/nodeLike"
+import type { NodeLike, TxReceiptLike } from "../../src/core/services/transactions/nodeLike"
 import type { TokenTransaction } from "../../src/types/transactions"
 
 // ---------------------------------------------------------------------------
@@ -119,9 +115,7 @@ class FakeStore implements TransactionStoreWrites {
   addCalls: NewIncomingTokenTx[] = []
   existingByHash = new Map<string, TokenTransaction>()
   /** Override the add path (e.g. to simulate NoAccountError or race). */
-  addImpl?: (
-    input: NewIncomingTokenTx,
-  ) => Promise<{ tx: TokenTransaction; inserted: boolean }>
+  addImpl?: (input: NewIncomingTokenTx) => Promise<{ tx: TokenTransaction; inserted: boolean }>
 
   async findByTxHash(txHash: string) {
     this.findCalls.push(txHash)
@@ -170,13 +164,15 @@ class FakeNode implements NodeLike {
   }
 }
 
-function buildReceiver(opts: {
-  verifier?: FakeVerifier
-  tags?: FakeTagResolver
-  contacts?: FakeContacts
-  store?: FakeStore
-  node?: FakeNode
-} = {}) {
+function buildReceiver(
+  opts: {
+    verifier?: FakeVerifier
+    tags?: FakeTagResolver
+    contacts?: FakeContacts
+    store?: FakeStore
+    node?: FakeNode
+  } = {},
+) {
   const verifier = opts.verifier ?? new FakeVerifier()
   const tags = opts.tags ?? new FakeTagResolver()
   const contacts = opts.contacts ?? new FakeContacts()
@@ -212,43 +208,12 @@ describe("TransferReceiver", () => {
       expect(store.addCalls).toHaveLength(1)
     })
 
-    it("registers an accepted transfer with the confirmation tracker", async () => {
-      ConfirmationTracker.reset()
-      const tracker = ConfirmationTracker.get({ node: { getTxReceipt: async () => ({ status: "proposed" }) } })
-      const tracked: string[] = []
-      const originalTrack = tracker.track.bind(tracker)
-      tracker.track = (txHash: string, anchor?: { blockNumber?: number; blockHash?: string }) => {
-        tracked.push(txHash)
-        return originalTrack(txHash, anchor)
-      }
-      try {
-        const { receiver } = buildReceiver({})
-        const result = await receiver.processMessage(sampleInput())
-        expect(result.status).toBe("accepted")
-        expect(tracked).toEqual([TX_HASH])
-      } finally {
-        ConfirmationTracker.reset()
-      }
-    })
-
-    it("does not track a duplicate transfer", async () => {
-      ConfirmationTracker.reset()
-      const tracker = ConfirmationTracker.get({ node: { getTxReceipt: async () => ({ status: "proposed" }) } })
-      const tracked: string[] = []
-      tracker.track = (txHash: string) => {
-        tracked.push(txHash)
-      }
-      try {
-        const { receiver, store } = buildReceiver({})
-        await receiver.processMessage(sampleInput())
-        tracked.length = 0
-        const dup = await receiver.processMessage(sampleInput())
-        expect(dup.status).toBe("duplicate")
-        expect(tracked).toEqual([])
-        expect(store.addCalls).toHaveLength(1)
-      } finally {
-        ConfirmationTracker.reset()
-      }
+    it("a duplicate transfer inserts no second row", async () => {
+      const { receiver, store } = buildReceiver({})
+      await receiver.processMessage(sampleInput())
+      const dup = await receiver.processMessage(sampleInput())
+      expect(dup.status).toBe("duplicate")
+      expect(store.addCalls).toHaveLength(1)
     })
 
     it("falls back to the raw L2 address when no contact is known and auto-add is disabled", async () => {

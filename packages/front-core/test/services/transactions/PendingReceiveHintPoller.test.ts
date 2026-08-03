@@ -29,7 +29,6 @@ interface Harness {
   sched: FakeScheduler
   addedTxs: NewIncomingTokenTx[]
   promoted: string[]
-  tracked: Array<{ txHash: string; anchor?: { blockNumber?: number; blockHash?: string } }>
   verifierInputs: Array<{ claims: TransferEventClaimsEnvelope }>
   setReceipt: (r: TxReceiptLike | Error) => void
   setVerifier: (
@@ -44,15 +43,18 @@ interface Harness {
   emitHintAdded: () => void
 }
 
-function makeHarness(overrides: {
-  receipt?: TxReceiptLike | Error
-  insertedDefault?: boolean
-} = {}): Harness {
+function makeHarness(
+  overrides: {
+    receipt?: TxReceiptLike | Error
+    insertedDefault?: boolean
+  } = {},
+): Harness {
   const storage = new InMemoryStorageAdapter()
   const store = new PendingReceiveHintStore({ storage })
   const sched = makeScheduler()
 
-  let currentReceipt: TxReceiptLike | Error = overrides.receipt ?? makeReceipt({ status: "pending" })
+  let currentReceipt: TxReceiptLike | Error =
+    overrides.receipt ?? makeReceipt({ status: "pending" })
   let verifierConfig:
     | { kind: "ok"; from: string }
     | { kind: "false" }
@@ -132,18 +134,11 @@ function makeHarness(overrides: {
     for (const listener of hintAddedListeners) listener()
   }
 
-  const tracked: Harness["tracked"] = []
-
   const poller = new PendingReceiveHintPoller({
     store,
     node,
     verifier,
     transactionStore,
-    tracker: {
-      track: (txHash, anchor) => {
-        tracked.push({ txHash, anchor })
-      },
-    },
     onPromoted: (record) => {
       promoted.push(record.txHash)
     },
@@ -161,7 +156,6 @@ function makeHarness(overrides: {
     sched,
     addedTxs,
     promoted,
-    tracked,
     verifierInputs,
     setReceipt: (r) => {
       currentReceipt = r
@@ -315,7 +309,9 @@ describe("PendingReceiveHintPoller per-tick algorithm", () => {
     h.setVerifier({ kind: "ok", from: "0xsenderL2" })
     // Override the verifier to track calls.
     const origVerify = (h.poller as unknown as { verifier: ITokenTransferVerifier }).verifier.verify
-    ;(h.poller as unknown as { verifier: ITokenTransferVerifier }).verifier.verify = async (...args) => {
+    ;(h.poller as unknown as { verifier: ITokenTransferVerifier }).verifier.verify = async (
+      ...args
+    ) => {
       verifierCalls++
       return origVerify.apply(
         (h.poller as unknown as { verifier: ITokenTransferVerifier }).verifier,
@@ -351,8 +347,8 @@ describe("PendingReceiveHintPoller per-tick algorithm", () => {
     h.poller.stop()
   })
 
-  // Promoted incoming rows enter the confirmation watch set with a block anchor.
-  it("promotion stamps the receipt blockNumber on the row and registers the tx with the tracker", async () => {
+  // Promoted incoming rows carry the mined block anchor; the ReorgMonitor picks them up from storage.
+  it("promotion stamps the receipt blockNumber on the row", async () => {
     const h = makeHarness({ receipt: makeReceipt({ status: "checkpointed", blockNumber: 99 }) })
     h.setVerifier({ kind: "ok", from: "0xsenderL2" })
     await seedPending(h.store)
@@ -361,11 +357,10 @@ describe("PendingReceiveHintPoller per-tick algorithm", () => {
 
     expect(h.addedTxs).toHaveLength(1)
     expect(h.addedTxs[0].blockNumber).toBe(99)
-    expect(h.tracked).toEqual([{ txHash: TX, anchor: { blockNumber: 99 } }])
     h.poller.stop()
   })
 
-  it("never-promoted hint (dropped) → no row, no tracker registration", async () => {
+  it("never-promoted hint (dropped) → no row", async () => {
     const h = makeHarness({ receipt: makeReceipt({ status: "dropped" }) })
     h.setVerifier({ kind: "ok", from: "0xsenderL2" })
     await seedPending(h.store)
@@ -374,20 +369,17 @@ describe("PendingReceiveHintPoller per-tick algorithm", () => {
 
     expect(h.store.getRecord(TX, ACCT, NET)?.status).toBe("discarded")
     expect(h.addedTxs).toHaveLength(0)
-    expect(h.tracked).toHaveLength(0)
     h.poller.stop()
   })
 
-  // Promotion is gated on a mined receipt (blockNumber defined), so an
-  // undefined-anchor promotion is unreachable; assert the gate does no tracking.
-  it("receipt without blockNumber → stays pending, no tracker registration", async () => {
+  it("receipt without blockNumber → stays pending, no promotion", async () => {
     const h = makeHarness({ receipt: makeReceipt({ status: "pending" }) })
     await seedPending(h.store)
 
     await h.poller.start({ accountAddress: ACCT, networkId: NET })
 
     expect(h.store.getRecord(TX, ACCT, NET)?.status).toBe("pending")
-    expect(h.tracked).toHaveLength(0)
+    expect(h.addedTxs).toHaveLength(0)
     h.poller.stop()
   })
 

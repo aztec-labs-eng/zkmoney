@@ -13,8 +13,7 @@
  *   - receipt.status === 'dropped'     → markDiscarded('dropped')
  *   - receipt.blockNumber === undefined → applyPatch(lastCheckedAt); stays pending
  *   - verifier.verify({ ok: true })     → addIncomingTokenTransaction (anchored
- *                                          at receipt.blockNumber) + tracker.track
- *                                          + markPromoted
+ *                                          at receipt.blockNumber) + markPromoted
  *   - verifier.verify({ ok: false })    → retryCount++; if cap exhausted →
  *                                          markDiscarded('claim_invalid')
  *
@@ -28,7 +27,6 @@
  *   - Concurrent `tickNow` calls coalesce via the `tickInFlight` guard.
  */
 
-import { ConfirmationTracker } from "./ConfirmationTracker"
 import { PendingCoordinationLoop } from "../coordination/PendingCoordinationLoop"
 import type { AttemptOutcome } from "../coordination/types"
 import type {
@@ -61,18 +59,11 @@ export interface PendingReceiveHintPollerTransactionStore {
   ): Promise<{ tx: TokenTransaction; inserted: boolean }>
 }
 
-/** Watch-set registration surface; satisfied by `ConfirmationTracker`. */
-export interface PromotionTrackerLike {
-  track(txHash: string, anchor?: { blockNumber?: number; blockHash?: string }): void
-}
-
 export interface PendingReceiveHintPollerOptions {
   store: PendingReceiveHintStore
   node: NodeLike
   verifier: ITokenTransferVerifier
   transactionStore: PendingReceiveHintPollerTransactionStore
-  /** Defaults to the `ConfirmationTracker` singleton. Injectable for tests. */
-  tracker?: PromotionTrackerLike
   /** Optional callback fired after a hint is promoted. */
   onPromoted?: (record: PendingReceiveHintRecord) => void
   /** Default `PENDING_HINT_POLL_INTERVAL_MS`. */
@@ -98,15 +89,11 @@ export class PendingReceiveHintPoller {
   private node: NodeLike
   private verifier: ITokenTransferVerifier
   private transactionStore: PendingReceiveHintPollerTransactionStore
-  private tracker?: PromotionTrackerLike
   private onPromoted?: (record: PendingReceiveHintRecord) => void
   private pollIntervalMs: number
   private scheduler: NonNullable<PendingReceiveHintPollerOptions["scheduler"]>
   private now: () => number
-  private loop: PendingCoordinationLoop<
-    PendingReceiveHintRecord,
-    PendingHintDiscardReason
-  >
+  private loop: PendingCoordinationLoop<PendingReceiveHintRecord, PendingHintDiscardReason>
 
   private activeContext: PendingReceiveHintPollerContext | undefined = undefined
   private running = false
@@ -120,7 +107,6 @@ export class PendingReceiveHintPoller {
     this.node = options.node
     this.verifier = options.verifier
     this.transactionStore = options.transactionStore
-    this.tracker = options.tracker
     this.onPromoted = options.onPromoted
     this.pollIntervalMs = options.pollIntervalMs ?? PENDING_HINT_POLL_INTERVAL_MS
     this.scheduler = options.scheduler ?? {
@@ -135,16 +121,12 @@ export class PendingReceiveHintPoller {
         return () => globalEventEmitter.offPendingHintAdded(listener)
       })
 
-    this.loop = new PendingCoordinationLoop<
-      PendingReceiveHintRecord,
-      PendingHintDiscardReason
-    >({
+    this.loop = new PendingCoordinationLoop<PendingReceiveHintRecord, PendingHintDiscardReason>({
       attempt: (record) => this.attemptVerify(record),
       operations: {
         isExpired: (record, now) => record.expiresAt <= now,
         attemptsOf: (record) => record.retryCount,
-        getKey: (record) =>
-          makeHintKey(record.networkId, record.accountAddress, record.txHash),
+        getKey: (record) => makeHintKey(record.networkId, record.accountAddress, record.txHash),
         markDone: this.markDone,
         markGaveUp: this.markGaveUp,
         markRetryError: this.markRetryError,
@@ -196,28 +178,18 @@ export class PendingReceiveHintPoller {
     record: PendingReceiveHintRecord,
     _error: string | undefined,
   ): Promise<void> => {
-    await this.hintStore.applyPatch(
-      record.txHash,
-      record.accountAddress,
-      record.networkId,
-      {
-        retryCount: record.retryCount + 1,
-        lastCheckedAt: this.now(),
-      },
-    )
+    await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+      retryCount: record.retryCount + 1,
+      lastCheckedAt: this.now(),
+    })
   }
 
   // Stamp lastCheckedAt only. Does NOT bump retryCount — "world not ready"
   // outcomes shouldn't burn the verifier retry budget.
-  private markRetryCheckBack = async (
-    record: PendingReceiveHintRecord,
-  ): Promise<void> => {
-    await this.hintStore.applyPatch(
-      record.txHash,
-      record.accountAddress,
-      record.networkId,
-      { lastCheckedAt: this.now() },
-    )
+  private markRetryCheckBack = async (record: PendingReceiveHintRecord): Promise<void> => {
+    await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+      lastCheckedAt: this.now(),
+    })
   }
 
   // --------------------------------------------------------------------------
@@ -290,12 +262,9 @@ export class PendingReceiveHintPoller {
       receipt = await this.node.getTxReceipt(record.txHash)
     } catch (err) {
       // Transient node error — stay pending, persist for telemetry.
-      await this.hintStore.applyPatch(
-        record.txHash,
-        record.accountAddress,
-        record.networkId,
-        { lastCheckError: getErrorMessage(err) },
-      )
+      await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+        lastCheckError: getErrorMessage(err),
+      })
       return { kind: "retry-check-back" }
     }
 
@@ -320,12 +289,9 @@ export class PendingReceiveHintPoller {
     } catch (err) {
       // Verifier throws are transient — persist error, stay pending.
       // Verifier ok=false (below) is the bounded-retry path.
-      await this.hintStore.applyPatch(
-        record.txHash,
-        record.accountAddress,
-        record.networkId,
-        { lastCheckError: getErrorMessage(err) },
-      )
+      await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+        lastCheckError: getErrorMessage(err),
+      })
       return { kind: "retry-check-back" }
     }
 
@@ -348,22 +314,14 @@ export class PendingReceiveHintPoller {
         blockNumber: receipt.blockNumber,
       })
     } catch (err) {
-      await this.hintStore.applyPatch(
-        record.txHash,
-        record.accountAddress,
-        record.networkId,
-        { lastCheckError: getErrorMessage(err) },
-      )
+      await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+        lastCheckError: getErrorMessage(err),
+      })
       return { kind: "retry-check-back" }
     }
 
-    // Promoted rows join the reorg watch set anchored at the promoting receipt's
-    // block (the receipt surface carries no blockHash; the tracker's first
-    // re-check fills it).
-    ;(this.tracker ?? ConfirmationTracker.get()).track(record.txHash, {
-      blockNumber: receipt.blockNumber,
-    })
-
+    // The promoted row is anchored at the promoting receipt's block; the ReorgMonitor picks it
+    // up from storage on its next pass (its receipt read fills the missing blockHash).
     return { kind: "done" }
   }
 

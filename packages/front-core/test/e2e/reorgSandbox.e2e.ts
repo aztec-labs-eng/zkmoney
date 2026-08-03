@@ -8,10 +8,9 @@ import { healNonceGaps, makeRpc, reorgL1 } from "../../../../scripts/reorg-l1.mj
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { TransactionStorage } from "../../src/core/storages/TransactionStorage"
 import {
-  ConfirmationTracker,
+  ReorgMonitor,
   type ConfirmationOutcome,
-} from "../../src/core/services/transactions/ConfirmationTracker"
-import { ChainTipWatcher, type ChainTipEvent } from "../../src/core/services/chain/ChainTipWatcher"
+} from "../../src/core/services/coordination/ReorgMonitor"
 import { INCLUDED_TIERS, type ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
 import { setActiveNetworkId } from "../../src/core/activeNetworkId"
 import { TRANSACTION_STATUS } from "../../src/core/services/transactions/constants"
@@ -90,11 +89,9 @@ describe("reorg e2e (sandbox)", () => {
   let adminAddress: any
   let sendOptions: any
   let storage: TransactionStorage
-  let watcher: ChainTipWatcher
 
   const txHashObjs = new Map<string, unknown>()
   const outcomes: ConfirmationOutcome[] = []
-  const watcherEvents: ChainTipEvent[] = []
   let healTimer: ReturnType<typeof setInterval> | null = null
 
   const receiptNode = {
@@ -111,33 +108,19 @@ describe("reorg e2e (sandbox)", () => {
       }
     },
   }
-  const tipNode = {
-    getChainTips: () => node.getChainTips(),
-    getBlockHeader: async (n: number) => {
-      const block = await node.getBlock(n)
-      if (!block) return undefined
-      return { number: Number(block.number), hash: block.hash?.toString?.() ?? String(block.hash) }
-    },
-  }
-
-  const startTracker = (graceWindowMs: number): ConfirmationTracker => {
-    ConfirmationTracker.reset()
-    const tracker = ConfirmationTracker.get({
+  const startMonitor = (graceWindowMs: number): ReorgMonitor => {
+    const monitor = new ReorgMonitor({
       node: receiptNode,
       transactionStorage: storage,
-      recheckIntervalMs: 400,
-      // Young chains prove almost immediately; keep proven entries on a fast recheck so
-      // demotes do not depend on watcher-event timing.
-      postProvenRecheckIntervalMs: 2_000,
+      pollIntervalMs: 400,
       graceWindowMs,
     })
-    tracker.subscribe((o) => {
+    monitor.subscribe((o) => {
       outcomes.push(o)
       console.log("[reorg e2e] outcome", JSON.stringify(o))
     })
-    tracker.connectWatcher(watcher)
-    tracker.start()
-    return tracker
+    monitor.start()
+    return monitor
   }
 
   const tokenInTx = (amount: number): TokenInTxService => ({
@@ -250,10 +233,6 @@ describe("reorg e2e (sandbox)", () => {
     const adapter = new InMemoryStorageAdapter()
     AccountStorage.get(adapter)
     storage = TransactionStorage.get(adapter)
-    ChainTipWatcher.reset()
-    watcher = ChainTipWatcher.get({ node: tipNode, pollIntervalMs: 400 })
-    watcher.subscribe((e) => watcherEvents.push(e))
-    watcher.start()
 
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
     // manager keeps counting; the next checkpoint parks behind the gap and the rollup
@@ -263,8 +242,6 @@ describe("reorg e2e (sandbox)", () => {
 
   afterAll(async () => {
     if (healTimer) clearInterval(healTimer)
-    ConfirmationTracker.reset()
-    ChainTipWatcher.reset()
   })
 
   const seedRow = async (kind: "send" | "receive", hash: string, blockNumber: number) => {
@@ -290,7 +267,7 @@ describe("reorg e2e (sandbox)", () => {
   }
 
   /**
-   * Send one tx, seed its row, track it, wait for the tracker to stamp the block anchor,
+   * Send one tx, seed its row, wait for the monitor to stamp the block anchor,
    * then roll L1 back past the tx's checkpoint. One tx per cycle, reorged right after
    * checkpointing: the prover-delayed sandbox keeps recent blocks unproven and unwindable.
    * No mining hold — the automine sequencer re-includes restored txs at the same height
@@ -302,10 +279,9 @@ describe("reorg e2e (sandbox)", () => {
     opts: { extraDepth?: number } = {},
   ) => {
     outcomes.length = 0
-    const tracker = startTracker(graceWindowMs)
+    const monitor = startMonitor(graceWindowMs)
     const tx = await sendRealTx(`${kind} tx`)
     await seedRow(kind, tx.hash, tx.blockNumber)
-    tracker.track(tx.hash, { blockNumber: tx.blockNumber })
     await waitFor(
       "block anchor stamped on the row",
       async () => (await rowFor(tx.hash)).blockHash !== undefined,
@@ -323,7 +299,7 @@ describe("reorg e2e (sandbox)", () => {
     const depth = (await l1Tip()) - tx.tipBeforeCheckpoint + (opts.extraDepth ?? 0)
     expect(depth).toBeGreaterThan(0)
     await reorgL1(L1_RPC, depth)
-    return { tracker, tx, anchorHash }
+    return { monitor, tx, anchorHash }
   }
 
   /** The sandbox only builds blocks on activity; a fresh tx makes the block builder sweep
@@ -370,7 +346,7 @@ describe("reorg e2e (sandbox)", () => {
     // Grace outlasts the observation window (detection + re-confirm) so the no-alert invariant
     // holds in both branches — otherwise it expires mid-observation and mints the very alert
     // this leg asserts never happens.
-    const { tracker, tx, anchorHash } = await includeAndReorg(kind, REORG_DETECT_MS + 360_000)
+    const { monitor, tx, anchorHash } = await includeAndReorg(kind, REORG_DETECT_MS + 360_000)
 
     const preReorg = await receiptNode.getTxReceipt(tx.hash)
     if (
@@ -384,7 +360,7 @@ describe("reorg e2e (sandbox)", () => {
       console.log(
         `[reorg e2e] ${kind} tx ${tx.hash}: finalized before the rollback — watch closed by design`,
       )
-      tracker.stop()
+      monitor.stop()
       return
     }
     await waitForWithActivity(
@@ -433,9 +409,9 @@ describe("reorg e2e (sandbox)", () => {
       // ones are never selected by the block builder — likely an upstream gap given
       // txPoolDeleteTxsAfterReorg=false exists to keep them). The wallet's job is to hold
       // the honest demoted state: in-progress, epoch-fenced, no false heal, no premature
-      // alert. Quiet re-confirm mechanics are covered by the ConfirmationTracker unit suite.
+      // alert. Quiet re-confirm mechanics are covered by the ReorgMonitor unit suite.
       // False-green guard: this branch is only valid while the chain really has NOT
-      // re-included the tx — an included receipt here means the tracker failed to
+      // re-included the tx — an included receipt here means the monitor failed to
       // re-confirm, a wallet regression rather than the platform gap.
       const receipt = await receiptNode.getTxReceipt(tx.hash)
       expect(INCLUDED_TIERS.has(receipt.status) || receipt.status === "finalized").toBe(false)
@@ -444,7 +420,7 @@ describe("reorg e2e (sandbox)", () => {
         `[reorg e2e] ${kind} tx ${tx.hash}: sandbox never re-included — row held demoted (pending)`,
       )
     }
-    tracker.stop()
+    monitor.stop()
   }
 
   /**
@@ -454,7 +430,7 @@ describe("reorg e2e (sandbox)", () => {
    * the same reorg:failed notification.
    */
   const assertAlertsAsFailed = async (kind: "send" | "receive") => {
-    const { tracker, tx } = await includeAndReorg(kind, 4_000, { extraDepth: 3 })
+    const { monitor, tx } = await includeAndReorg(kind, 4_000, { extraDepth: 3 })
     // The chain decides which designed terminal follows the demote: eviction (dropped →
     // terminal failed, alert), grace-expiry (still pending at deadline, alert), or
     // re-inclusion inside grace (quiet re-confirm, no alert — the debounce working).
@@ -478,7 +454,7 @@ describe("reorg e2e (sandbox)", () => {
       console.log(
         `[reorg e2e] ${kind} tx ${tx.hash}: re-included inside grace — quiet recovery, no alert`,
       )
-      tracker.stop()
+      monitor.stop()
       return
     }
 
@@ -508,12 +484,11 @@ describe("reorg e2e (sandbox)", () => {
       expect(status).not.toBe(TRANSACTION_STATUS.SUCCESS)
       console.log(`[reorg e2e] ${kind} tx ${tx.hash} stayed unrecovered (${status})`)
     }
-    tracker.stop()
+    monitor.stop()
   }
 
   it("sender payment reorged: demotes with epoch fence, no premature alert, quiet re-confirm when re-included", async () => {
     await assertRecovers("send")
-    expect(watcherEvents.length).toBeGreaterThan(0)
   })
 
   it("received payment reorged: incoming row demotes the same way, no premature alert", async () => {

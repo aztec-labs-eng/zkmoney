@@ -8,7 +8,4 @@ export * from "./paymentRequest"
 export * from "./migration"
 export * from "./services"
 export * from "./storages"
-// after ./storages: ConfirmationTracker value-imports TransactionStorage; exporting it earlier cycles the barrel
 export * from "./services/chain/receiptTypes"
-export * from "./services/chain/ChainTipWatcher"
-export * from "./services/transactions/ConfirmationTracker"

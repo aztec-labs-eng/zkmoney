@@ -10,15 +10,11 @@ import { EncryptedStorageAdapter } from "../../../src/core/storages/EncryptedSto
 import { TransactionTracker } from "../../../src/core/services/transactions/TransactionTracker"
 import type { CryptoProvider } from "../../../src/core/storages/CryptoProvider"
 import {
-  connectReconcileToWatcher,
+  ReorgMonitor,
   runFreezeSweep,
-  runReorgReconcilePass,
-  type ReorgReconcileDeps,
-} from "../../../src/core/services/coordination/ReorgReconcilePass"
-import {
-  ConfirmationTracker,
   type ConfirmationOutcome,
-} from "../../../src/core/services/transactions/ConfirmationTracker"
+  type ReorgMonitorDeps,
+} from "../../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
 import { TRANSACTIONS_STORAGE_KEY } from "../../../src/core/storages/constants"
@@ -97,26 +93,6 @@ function makeNode() {
   }
 }
 
-function makeFakeTracker() {
-  const tracked: Array<{
-    txHash: string
-    anchor?: { blockNumber?: number; blockHash?: string }
-    state?: { demoted?: boolean; reorgEpoch?: number }
-  }> = []
-  return {
-    tracked,
-    tracker: {
-      track(
-        txHash: string,
-        anchor?: { blockNumber?: number; blockHash?: string },
-        state?: { demoted?: boolean; reorgEpoch?: number },
-      ) {
-        tracked.push({ txHash, anchor, state })
-      },
-    },
-  }
-}
-
 async function seedRow(
   txHash: string,
   opts: {
@@ -162,18 +138,19 @@ function setup() {
   AccountStorage.get(adapter)
   TransactionStorage.get(adapter)
   const chain = makeNode()
-  const fake = makeFakeTracker()
   const outcomes: ConfirmationOutcome[] = []
-  const deps: ReorgReconcileDeps = {
+  const deps: ReorgMonitorDeps = {
     node: chain.node,
-    tracker: fake.tracker,
     transactionStorage: TransactionStorage.get(),
     onOutcome: (o) => outcomes.push(o),
   }
-  return { adapter, chain, fake, outcomes, deps }
+  return { adapter, chain, outcomes, deps }
 }
 
-describe("runReorgReconcilePass", () => {
+const runPass = (deps: ReorgMonitorDeps, opts?: { sideEffects?: boolean }) =>
+  new ReorgMonitor(deps).runPass(opts ?? { sideEffects: true })
+
+describe("ReorgMonitor.runPass", () => {
   beforeEach(() => resetSingletons())
   afterEach(() => vi.restoreAllMocks())
 
@@ -182,7 +159,7 @@ describe("runReorgReconcilePass", () => {
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "dropped" })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     const row = await rowByHash(TX)
     expect(row.status).toBe("failed")
@@ -197,15 +174,15 @@ describe("runReorgReconcilePass", () => {
     await seedRow(TX, { status: "success", blockNumber: 42, networkId: "net-B" })
     chain.script(TX, { status: "dropped" })
 
-    const summary = await runReorgReconcilePass({ ...deps, networkId: "net-A" })
+    const summary = await runPass({ ...deps, networkId: "net-A" })
 
     expect(chain.calls).toEqual([])
     expect(summary.checked).toBe(0)
     expect((await rowByHash(TX)).status).toBe("success")
   })
 
-  it("previously-failed row found re-included → re-confirmed with anchor and re-tracked", async () => {
-    const { chain, fake, outcomes, deps } = setup()
+  it("previously-failed row found re-included → re-confirmed with anchor", async () => {
+    const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "failed" })
     chain.script(TX, {
       status: "proposed",
@@ -214,7 +191,7 @@ describe("runReorgReconcilePass", () => {
       executionResult: "success",
     })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     const row = await rowByHash(TX)
     expect(row.status).toBe("success")
@@ -223,11 +200,10 @@ describe("runReorgReconcilePass", () => {
     expect(row.tier).toBe("proposed")
     expect(summary.reConfirmed).toBe(1)
     expect(outcomes).toEqual([{ type: "re-confirmed", txHash: TX, hadAlerted: true }])
-    expect(fake.tracked).toEqual([{ txHash: TX, anchor: { blockNumber: 50, blockHash: "0xb50" } }])
   })
 
-  it("healthy confirmed rows are re-tracked so the live watch resumes; unchanged rows stay put", async () => {
-    const { chain, fake, outcomes, deps } = setup()
+  it("healthy confirmed rows are left unchanged", async () => {
+    const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     await TransactionStorage.get().updateTransaction(
       (tx) => tx.txHash === TX,
@@ -237,51 +213,39 @@ describe("runReorgReconcilePass", () => {
     )
     chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42" })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     expect((await rowByHash(TX)).status).toBe("success")
-    expect(summary).toMatchObject({ checked: 1, demoted: 0, failed: 0, reConfirmed: 0, tracked: 1 })
+    expect(summary).toMatchObject({ checked: 1, demoted: 0, failed: 0, reConfirmed: 0 })
     expect(outcomes).toEqual([])
-    expect(fake.tracked).toEqual([{ txHash: TX, anchor: { blockNumber: 42, blockHash: "0xb42" } }])
   })
 
-  it("confirmed row regressed to the mempool → demoted and handed to the tracker", async () => {
-    const { chain, fake, outcomes, deps } = setup()
+  it("confirmed row regressed to the mempool → demoted, grace window armed", async () => {
+    const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     const row = await rowByHash(TX)
     expect(row.status).toBe("pending")
     expect(row.reorgEpoch).toBe(1)
     expect(summary.demoted).toBe(1)
     expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
-    expect(fake.tracked).toEqual([
-      {
-        txHash: TX,
-        anchor: { blockNumber: 42, blockHash: "0xb42" },
-        state: { demoted: true, reorgEpoch: 1 },
-      },
-    ])
   })
 
-  it("confirmed row re-included at the same height with a new hash → demoted and handed to the tracker", async () => {
-    const { chain, fake, outcomes, deps } = setup()
+  it("confirmed row re-included at the same height with a new hash → demoted", async () => {
+    const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42b" })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     const row = await rowByHash(TX)
     expect(row.status).toBe("pending")
     expect(row.reorgEpoch).toBe(1)
     expect(summary.demoted).toBe(1)
     expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
-    // anchor deliberately omitted: the tracker re-confirms at the new anchor
-    expect(fake.tracked).toEqual([
-      { txHash: TX, anchor: undefined, state: { demoted: true, reorgEpoch: 1 } },
-    ])
   })
 
   it("rows beyond the four surfaces (faucet, paylink-create) are reconciled", async () => {
@@ -306,7 +270,7 @@ describe("runReorgReconcilePass", () => {
     chain.script(TX, { status: "dropped" })
     chain.script(TX2, { status: "dropped" })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     expect(summary.failed).toBe(2)
     expect((await rowByHash(TX)).status).toBe("failed")
@@ -320,7 +284,7 @@ describe("runReorgReconcilePass", () => {
     chain.script(TX, "throw")
     chain.script(TX2, { status: "dropped" })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     expect((await rowByHash(TX)).status).toBe("success")
     expect((await rowByHash(TX2)).status).toBe("failed")
@@ -328,15 +292,20 @@ describe("runReorgReconcilePass", () => {
     expect(outcomes).toEqual([{ type: "failed", txHash: TX2, reorgEpoch: 1 }])
   })
 
-  it("finalized receipt marks the tier finalized without tracking", async () => {
-    const { chain, fake, deps } = setup()
+  it("finalized receipt marks the tier finalized and emits finalized; the row leaves the walk", async () => {
+    const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "finalized", blockNumber: 42, blockHash: "0xb42" })
 
-    await runReorgReconcilePass(deps)
+    await runPass(deps)
 
     expect((await rowByHash(TX)).tier).toBe("finalized")
-    expect(fake.tracked).toEqual([])
+    expect(outcomes).toEqual([{ type: "finalized", txHash: TX }])
+
+    // finalized rows are excluded from later walks — no more receipt reads
+    chain.calls.length = 0
+    await runPass(deps)
+    expect(chain.calls).toEqual([])
   })
 
   it("the PXE sync kick runs after record writes and after the withdrawal re-check", async () => {
@@ -346,7 +315,7 @@ describe("runReorgReconcilePass", () => {
 
     const order: string[] = []
     let statusAtSync: string | undefined
-    const summary = await runReorgReconcilePass({
+    const summary = await runPass({
       ...deps,
       rerunWithdrawalFinalization: async () => {
         order.push("l1-check")
@@ -362,8 +331,31 @@ describe("runReorgReconcilePass", () => {
     expect(summary.failed).toBe(1)
   })
 
+  it("a pass without sideEffects skips the withdrawal re-check and the PXE kick", async () => {
+    const { chain, deps } = setup()
+    await seedRow(TX, { status: "success", blockNumber: 42 })
+    chain.script(TX, { status: "dropped" })
+
+    const order: string[] = []
+    await runPass(
+      {
+        ...deps,
+        rerunWithdrawalFinalization: async () => {
+          order.push("l1-check")
+        },
+        kickPxeSync: async () => {
+          order.push("sync")
+        },
+      },
+      { sideEffects: false },
+    )
+
+    expect(order).toEqual([])
+    expect((await rowByHash(TX)).status).toBe("failed")
+  })
+
   it("reverted included receipt fails a confirmed row — never SUCCESS", async () => {
-    const { chain, fake, outcomes, deps } = setup()
+    const { chain, outcomes, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, {
       status: "proposed",
@@ -372,7 +364,7 @@ describe("runReorgReconcilePass", () => {
       executionResult: "reverted",
     })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     const row = await rowByHash(TX)
     expect(row.status).toBe("failed")
@@ -380,7 +372,6 @@ describe("runReorgReconcilePass", () => {
     expect(summary.failed).toBe(1)
     expect(summary.reConfirmed).toBe(0)
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
-    expect(fake.tracked).toEqual([])
   })
 
   it("reverted finalized receipt fails the row — no SUCCESS write", async () => {
@@ -388,7 +379,7 @@ describe("runReorgReconcilePass", () => {
     await seedRow(TX, { status: "pending" })
     chain.script(TX, { status: "finalized", blockNumber: 42, executionResult: "reverted" })
 
-    await runReorgReconcilePass(deps)
+    await runPass(deps)
 
     expect((await rowByHash(TX)).status).toBe("failed")
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
@@ -401,7 +392,7 @@ describe("runReorgReconcilePass", () => {
     chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
     chain.script(TX2, { status: "finalized", blockNumber: 51, blockHash: "0xb51" })
 
-    const summary = await runReorgReconcilePass(deps)
+    const summary = await runPass(deps)
 
     expect((await rowByHash(TX)).status).toBe("failed")
     expect((await rowByHash(TX2)).status).toBe("failed")
@@ -409,38 +400,113 @@ describe("runReorgReconcilePass", () => {
     expect(outcomes).toEqual([])
   })
 
-  it("pass demote hands demoted+epoch to the real tracker, which re-confirms end-to-end", async () => {
-    const { chain, deps } = setup()
-    ConfirmationTracker.reset()
-    let cb: (() => unknown) | null = null
-    const tracker = ConfirmationTracker.get({
-      node: chain.node,
-      scheduler: {
-        setInterval: (fn: () => void, _ms: number) => {
-          cb = fn
-          return 1
-        },
-        clearInterval: () => {
-          cb = null
-        },
-      },
-    })
-    tracker.start()
+  it("demote then re-inclusion inside grace re-confirms quietly across passes", async () => {
+    const { chain, outcomes, deps } = setup()
+    const monitor = new ReorgMonitor(deps)
     await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
     chain.script(TX, { status: "pending" })
 
-    await runReorgReconcilePass({ ...deps, tracker })
+    await monitor.runPass()
     expect((await rowByHash(TX)).status).toBe("pending")
 
     chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
-    await cb!()
-    await new Promise((r) => setTimeout(r, 0))
+    await monitor.runPass()
 
     const row = await rowByHash(TX)
     expect(row.status).toBe("success")
     expect(row.blockNumber).toBe(50)
     expect(row.reorgEpoch).toBe(1)
-    ConfirmationTracker.reset()
+    expect(outcomes).toEqual([
+      { type: "demoted", txHash: TX },
+      { type: "re-confirmed", txHash: TX, hadAlerted: false, reorgEpoch: 1 },
+    ])
+  })
+
+  it("grace expiry alerts once, then a late re-inclusion issues the corrective", async () => {
+    const { chain, outcomes, deps } = setup()
+    let clock = 1_000
+    const monitor = new ReorgMonitor({ ...deps, graceWindowMs: 500, now: () => clock })
+    await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
+    chain.script(TX, { status: "pending" })
+
+    await monitor.runPass() // demote; grace deadline = 1_500
+    clock = 2_000
+    await monitor.runPass() // still pending past deadline → grace-expired
+    await monitor.runPass() // no duplicate alert
+    expect(outcomes).toEqual([
+      { type: "demoted", txHash: TX },
+      { type: "grace-expired", txHash: TX, reorgEpoch: 1 },
+    ])
+    expect((await rowByHash(TX)).status).toBe("pending")
+
+    chain.script(TX, { status: "proposed", blockNumber: 50, blockHash: "0xb50" })
+    await monitor.runPass()
+    expect((await rowByHash(TX)).status).toBe("success")
+    expect(outcomes.at(-1)).toEqual({
+      type: "re-confirmed",
+      txHash: TX,
+      hadAlerted: true,
+      reorgEpoch: 1,
+    })
+  })
+
+  it("a demoted row whose receipt reads dropped terminal-fails with the alert", async () => {
+    const { chain, outcomes, deps } = setup()
+    const monitor = new ReorgMonitor(deps)
+    await seedRow(TX, { status: "success", blockNumber: 42, blockHash: "0xb42" })
+    chain.script(TX, { status: "pending" })
+    await monitor.runPass()
+
+    chain.script(TX, { status: "dropped" })
+    await monitor.runPass()
+
+    expect((await rowByHash(TX)).status).toBe("failed")
+    expect(outcomes).toEqual([
+      { type: "demoted", txHash: TX },
+      { type: "failed", txHash: TX, reorgEpoch: 2 },
+    ])
+  })
+
+  it("a frozen probe skips the pass entirely", async () => {
+    const { chain, deps } = setup()
+    await seedRow(TX, { status: "success", blockNumber: 42 })
+    chain.script(TX, { status: "dropped" })
+
+    const summary = await runPass({ ...deps, isFrozen: async () => true })
+
+    expect(summary).toBeNull()
+    expect(chain.calls).toEqual([])
+    expect((await rowByHash(TX)).status).toBe("success")
+  })
+
+  it("requestPass triggers landing mid-pass coalesce into one trailing re-run", async () => {
+    const { deps } = setup()
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let passes = 0
+    const monitor = new ReorgMonitor({
+      ...deps,
+      transactionStorage: {
+        async getTransactions() {
+          passes++
+          if (passes === 1) await gate
+          return []
+        },
+        demoteByTxHash: () => Promise.reject(new Error("unused")),
+        updateByTxHash: () => Promise.reject(new Error("unused")),
+        updateTransaction: () => Promise.reject(new Error("unused")),
+      },
+    })
+
+    monitor.requestPass()
+    monitor.requestPass()
+    monitor.requestPass()
+    expect(passes).toBe(1)
+
+    release()
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(passes).toBe(2)
   })
 
   it("runFreezeSweep terminal-fails non-finalized rows and emits exit-required, no receipt fetches", async () => {
@@ -549,7 +615,7 @@ describe("runReorgReconcilePass", () => {
     chain.script(TX2, { status: "dropped" }) // SIPA claim dropped
     chain.script(TX3, { status: "pending" }) // mined race leg regressed
 
-    const summary = await runReorgReconcilePass({
+    const summary = await runPass({
       ...deps,
       withdrawalStorage: withdrawals,
       sipaDepositStore: sipa,
@@ -563,54 +629,5 @@ describe("runReorgReconcilePass", () => {
     expect(race?.status).toBe("racing")
     expect(summary.failed).toBe(1) // the burn
     expect(summary.demoted).toBe(2) // SIPA + race
-  })
-})
-
-describe("connectReconcileToWatcher", () => {
-  it("runs the full pass on deep-reorg, serialized with one trailing re-run", async () => {
-    const listeners: Array<
-      (e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => void
-    > = []
-    const watcher = {
-      subscribe(l: (e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => void) {
-        listeners.push(l)
-        return () => {}
-      },
-    }
-    const emit = (e: { type: "reorg"; divergence: number } | { type: "deep-reorg" }) => {
-      for (const l of listeners) l(e)
-    }
-
-    let resolveFirst!: () => void
-    const gates: Array<Promise<void>> = [
-      new Promise<void>((r) => (resolveFirst = r)),
-      Promise.resolve(),
-    ]
-    let callCount = 0
-    const runPass = vi.fn(async () => {
-      const gate = gates[callCount] ?? Promise.resolve()
-      callCount++
-      await gate
-    })
-
-    connectReconcileToWatcher(watcher, runPass)
-
-    emit({ type: "reorg", divergence: 5 })
-    expect(runPass).not.toHaveBeenCalled()
-
-    emit({ type: "deep-reorg" })
-    expect(runPass).toHaveBeenCalledTimes(1)
-
-    // two more deep-reorgs mid-pass collapse into ONE trailing re-run
-    emit({ type: "deep-reorg" })
-    emit({ type: "deep-reorg" })
-    expect(runPass).toHaveBeenCalledTimes(1)
-
-    resolveFirst()
-    await new Promise((r) => setTimeout(r, 0))
-    expect(runPass).toHaveBeenCalledTimes(2)
-
-    await new Promise((r) => setTimeout(r, 0))
-    expect(runPass).toHaveBeenCalledTimes(2)
   })
 })
