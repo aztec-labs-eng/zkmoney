@@ -19,6 +19,9 @@ export type AnalyticsProps = Record<string, string | number | boolean | undefine
 /** Absent URL (dev/e2e) disables analytics entirely: fireEvent no-ops. */
 export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
 
+/** Build identity, so a funnel regression can be pinned to a deploy. "dev" for un-baked builds. */
+const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev"
+
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
  * granted consent (local config `analyticsConsent`), no event leaves the device.
@@ -54,7 +57,13 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
       method: "POST",
       keepalive: true,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ event, session_id: sessionId(), platform: "web", props }),
+      body: JSON.stringify({
+        event,
+        session_id: sessionId(),
+        platform: "web",
+        app_version: appVersion,
+        props,
+      }),
     }).catch(() => {})
   } catch {
     // Analytics must never break the app.

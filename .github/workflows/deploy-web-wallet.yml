@@ -373,6 +373,11 @@ jobs:
           # hostname it will not match. Previews cannot onboard anyway — account-service holds ONE
           # X redirect URI.
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          # Analytics ingest (zkmoney-api). Unset leaves the client a no-op, which is the correct
+          # default for any slot without an ingest endpoint.
+          VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
+          # Stamps every event with the deploy that produced it.
+          VITE_APP_VERSION: ${{ github.sha }}
           # Not VITE_-prefixed, so these never reach the browser bundle — only the middleware.
           BASIC_AUTH_USER: ${{ secrets.WEB_WALLET_BASIC_AUTH_USER }}
           BASIC_AUTH_PASS: ${{ secrets.WEB_WALLET_BASIC_AUTH_PASS }}
@@ -381,7 +386,8 @@ jobs:
         run: |
           : > packages/web-wallet/.env.production
           for key in VITE_NETWORK VITE_NODE_URL VITE_REGISTRY_URL \
-                     VITE_ACCOUNT_SERVICE_URL VITE_L1_RPC_URL VITE_PASSKEY_RP_ID; do
+                     VITE_ACCOUNT_SERVICE_URL VITE_L1_RPC_URL VITE_PASSKEY_RP_ID \
+                     VITE_ZKMONEY_API_URL VITE_APP_VERSION; do
             printf '%s=%s\n' "$key" "${!key}" >> packages/web-wallet/.env.production
           done
           # The runner masks the two RPC secrets here, so they print as ***.
