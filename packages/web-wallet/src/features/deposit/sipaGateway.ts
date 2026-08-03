@@ -476,6 +476,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
+    // Collected BEFORE the proof, though it is only used after it: the setup call's WebAuthn
+    // assertion has to happen while the click that started this is still recent, and browsers only
+    // honour `credentials.get()` inside a live user-activation window. A multi-second proof in
+    // between spends that window. The assertion is over a constant hash, so nothing here depends
+    // on the proof anyway.
+    const subscribe = await pendingSubscribeContext({ account: keys.account, config: this.config })
+    const batch = subscribe?.setupPubkey
+      ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
+      : undefined
+
     onStage?.("proving")
     const { proof, vkey } = await generateSipaResolutionProof({
       day,
@@ -518,10 +528,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // A first-ever broadcast folds the deferred subscription — and the account setup when the
     // account is still uninitialized — into this very tx, so the SIPA rail needs no standalone
     // setup tx of its own. Later ones ride `sponsor`, which spends one SubscriptionNote use.
-    const subscribe = await pendingSubscribeContext({ account: keys.account, config: this.config })
-    const batch = subscribe?.setupPubkey
-      ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
-      : undefined
     const common = {
       fpcAddress,
       fpcArtifact,

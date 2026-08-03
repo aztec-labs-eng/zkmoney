@@ -453,6 +453,9 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       )
 
       // The "relayer" deploys the clone and sweeps — the same two calls its multicall batches.
+      // Both receipts are asserted: `waitForTransactionReceipt` resolves on a REVERTED tx too, and
+      // a sweep sent to an address that never got its clone is a no-op call that also succeeds — so
+      // without these, every L1-side failure lands as an unexplained "no Sweep events".
       const deployHash = await relayerWallet.sendTransaction({
         account: relayerWallet.account!,
         chain: relayerWallet.chain,
@@ -466,7 +469,11 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
           resweepable: SELF_BROADCAST_RESWEEPABLE,
         }),
       })
-      await publicClient.waitForTransactionReceipt({ hash: deployHash })
+      const deployReceipt = await publicClient.waitForTransactionReceipt({ hash: deployHash })
+      expect(deployReceipt.status).toBe("success")
+      // The clone has to land at the address the sender funded, or the deposit is stranded.
+      expect(await publicClient.getCode({ address: sipa })).toBeTruthy()
+
       const sweepHash = await relayerWallet.sendTransaction({
         account: relayerWallet.account!,
         chain: relayerWallet.chain,
@@ -477,7 +484,11 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
           subsidyManager,
         }),
       })
-      await publicClient.waitForTransactionReceipt({ hash: sweepHash })
+      const sweepReceipt = await publicClient.waitForTransactionReceipt({ hash: sweepHash })
+      expect(sweepReceipt.status).toBe("success")
+      console.log(
+        `[sipa-l1] sipa=${sipa} sweepBlock=${sweepReceipt.blockNumber} head=${await publicClient.getBlockNumber()} logs=${sweepReceipt.logs.length}`,
+      )
 
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)

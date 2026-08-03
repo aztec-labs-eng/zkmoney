@@ -4,13 +4,18 @@
  * (add-contact confirm, handshake verifyTag) refetches — a manifest rotated between resolution and
  * commit surfaces as staleRollup instead of persisting the stale record.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
-const MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+// The binder resolves its manifest URL through `loadConfig(import.meta.env)`, which vitest fills
+// from any `.env.local` present — so without pinning these, WHICH url the fetch stub has to match
+// depends on the deployment the developer happens to be pointed at, and the suite goes red for
+// anyone doing testnet work. These assertions are about manifest freshness, not about deployment.
+const REGISTRY_URL = "http://localhost:8082"
+const MANIFEST_URL = `${REGISTRY_URL}/oxide/sandbox.json`
 
 // Mutable stubs the mocked viem client and fetch read on every call.
 const state = vi.hoisted(() => ({
@@ -74,10 +79,21 @@ async function loadBinder() {
 }
 
 beforeEach(() => {
+  // Stubbed before `loadBinder()` re-imports the module graph, so the fresh `config/env` reads these
+  // rather than the ambient values. Blanking the VITE_OXIDE_* pair matters too: either one set would
+  // override the sandbox profile these tests are written against.
+  vi.stubEnv("VITE_NETWORK", "sandbox")
+  vi.stubEnv("VITE_REGISTRY_URL", REGISTRY_URL)
+  vi.stubEnv("VITE_OXIDE_MANIFEST_URL", "")
+  vi.stubEnv("VITE_OXIDE_VERSION", "")
   state.account = ACCOUNT
   state.recordRollupVersion = 4n
   state.manifestRollupVersion = "4"
   state.manifestFetches = 0
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe("web registry resolution binder", () => {
