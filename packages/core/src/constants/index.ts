@@ -362,7 +362,7 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x2538757aae83058d73a54e9906efbccd8d59057f4bb41ee2eeb1b5560692c778"
+  "0x1e45039fec7f21afc54e7ecbed75f50c0312912bbe357f6c196145dce376b739"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -454,7 +454,7 @@ export const GENERATIONS = [
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
     nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
-    portalAddress: "0x4AA1f446c97029bb92691c7B44bB04F006d3972A",
+    portalAddress: "0xF76A30DF63522b5a7617c848d45b572729925481",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
     expectedGitSha: "aff68f33acb4785858076af50a944e1c0605f111",
