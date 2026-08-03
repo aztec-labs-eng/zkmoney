@@ -70,6 +70,7 @@ export function WithdrawScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const validRecipient = isAddress(recipient)
   const shortRecipient = validRecipient
     ? `${recipient.slice(0, 6)}…${recipient.slice(-4)}`
@@ -213,7 +214,11 @@ export function WithdrawScreen() {
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton title="Withdraw" onClick={submit} />
+            <PrimaryGradientButton
+              title={ready ? "Withdraw" : "Connecting…"}
+              isDisabled={!ready}
+              onClick={submit}
+            />
           </div>
         </>
       )}

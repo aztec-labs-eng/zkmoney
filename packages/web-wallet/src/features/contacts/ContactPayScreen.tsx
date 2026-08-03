@@ -66,6 +66,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
+  const ready = isSend
+    ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+    : !!tokenService
   const backToContact = useCallback(() => navigate(`/contacts/${idOrTag}`), [navigate, idOrTag])
 
   const submit = async () => {
@@ -183,7 +186,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton title={isSend ? "Send" : "Request"} onClick={submit} />
+            <PrimaryGradientButton
+              title={ready ? (isSend ? "Send" : "Request") : "Connecting…"}
+              isDisabled={!ready}
+              onClick={submit}
+            />
           </div>
         </>
       )}
