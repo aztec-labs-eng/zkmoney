@@ -1140,11 +1140,18 @@ decode as 6.
   `<bareTag>.<ensDomain>` off the wire domain `tuple.ensDomain`: `oxidestaging.eth` on testnet,
   `zk.money` on mainnet, where the app overlays it since prod.json leaves it empty) builds the node,
   and `RegistryTagResolver.resolveTag` composes it with the sdk `readUserByNameHash` primitive
-  (§3.2), returning a discriminated `resolved | notFound | staleRollup`. The `rollupVersion` guard
-  (`staleRollup` on mismatch) restores the legacy server-side rollup-scoping 404, a zero-address
-  read is a permanent `notFound`, and a transport failure throws (retryable) — preserving the
-  `ITagForwardResolver` null-is-permanent / throw-is-deferred contract callers depend on. Every
-  recipient-side call site now reads through this resolver — send-to-tag, add-contact, QR-handshake
+  (§3.2), returning a discriminated `resolved | notFound | staleRollup`. What counts as a tag at all
+  is one rule in front-core's `validateTag` (`normalizeTag.ts`), shared by the resolver and by every
+  handle input in the web onboarding: 1–32 chars of the X handle alphabet (`A-Za-z0-9_`, lowercased
+  on normalization) plus `-`, which may not lead or trail because a tag renders as the
+  `<tag>.zk.money` subdomain label in QR and handshake links. The charset is a strict superset of
+  X's because the claim rail names an account after the signed-in X handle (§3.4.3) — a handle we
+  cannot spell is a user we cannot onboard — while the wallet's own generated tags ("honk-goose")
+  supply the hyphen. The `rollupVersion` guard (`staleRollup` on mismatch) restores the legacy
+  server-side rollup-scoping 404, a zero-address read is a permanent `notFound`, and a transport
+  failure throws (retryable) — preserving the `ITagForwardResolver` null-is-permanent /
+  throw-is-deferred contract callers depend on. Every recipient-side call site now reads through
+  this resolver — send-to-tag, add-contact, QR-handshake
   verify, and the XMTP incoming-transfer sender check on mobile all consume it through the shared
   front-core `resolveTagViaRegistry` / `isTagRegisteredOnRegistry` helpers, which load the manifest
   through the single `loadOxideManifestTuple` (the one place the mainnet prod-gate +

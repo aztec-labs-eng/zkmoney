@@ -50,9 +50,6 @@ import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
-/** Tag format shared by every handle input (X handle rules). */
-export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/
-
 export type ClaimStatus = "reserved" | "claimed"
 
 export type EnterResult =
