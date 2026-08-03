@@ -92,6 +92,9 @@ subscriptions: {
     /** get_subscription_uses(user: struct) */
     get_subscription_uses: ((user: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** has_subscription(user: struct) */
+    has_subscription: ((user: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

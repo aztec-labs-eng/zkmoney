@@ -383,6 +383,18 @@ pub contract ClaimFPC {
         assert(max_possible_fee <= max_fee, "Gas settings exceed whitelist max_fee");
     }
 
+    /// Whether `user` holds a subscription note in THIS instance. Distinct from
+    /// `get_subscription_uses`, whose 0 means either "no note" or "note exhausted until the next
+    /// refill" -- a caller deciding between `subscribe_with_name_claim` and `sponsor` must not
+    /// conflate those: subscribing over a live note re-nullifies a spent nullifier and reverts.
+    /// Subscriptions live in this contract's storage, so a redeployed ClaimFPC answers false for
+    /// everyone.
+    #[external("utility")]
+    unconstrained fn has_subscription(user: AztecAddress) -> pub bool {
+        let options = aztec::note::note_viewer_options::NoteViewerOptions::new().set_limit(1);
+        self.storage.subscriptions.at(user).view_notes(options).len() > 0
+    }
+
     /// Remaining sponsored txs for `user`; 0 when no subscription exists.
     #[external("utility")]
     unconstrained fn get_subscription_uses(user: AztecAddress) -> pub u32 {

@@ -318,14 +318,19 @@ export async function claimTag(
 }
 
 /**
- * The `subscribe_with_name_claim` eligibility witness: the REAL NameClaim from
- * account-service + the bootstrap key's L2 binding signature (never leaves this device).
+ * The `subscribe_with_name_claim` eligibility witness: the REAL NameClaim the domain owner signed +
+ * the bootstrap key's L2 binding signature (never leaves this device).
+ *
+ * `nameHash` is what the signature actually covers, so a recovered claim passes the value from the
+ * Registry's `NameClaimed` log rather than recomposing it — recovery then needs no plaintext tag,
+ * and a stale `handle` can't silently produce a node the signature doesn't match.
  */
 export async function buildClaimSubscribeWitness(
   handle: string,
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
   claim: NameClaimResponse,
   config: WebWalletConfig,
+  nameHash?: Hex,
 ): Promise<NameClaimWitness> {
   const address = keys.account.getAddress()
   const tuple = await getOxideTuple(config)
@@ -340,9 +345,9 @@ export async function buildClaimSubscribeWitness(
       ]),
     ),
   })
-  const nameHash = composeWireNameHash(handle, ensDomain)
+  const node = nameHash ?? composeWireNameHash(handle, ensDomain)
   return {
-    nameHash: toBytes(nameHash),
+    nameHash: toBytes(node),
     nonce: bigintTo32(BigInt(claim.nonce)),
     deadline: bigintTo32(BigInt(claim.deadline)),
     claimSig: toBytes(claim.signature).slice(0, 64),

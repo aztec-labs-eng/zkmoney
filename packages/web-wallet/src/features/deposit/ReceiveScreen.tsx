@@ -17,7 +17,7 @@ import {
 import { getConfig } from "../../config/env"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { accountSetupPending } from "../onboarding/accountSetup"
+import { accountNeedsInit } from "../onboarding/accountSetup"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
 
@@ -121,8 +121,7 @@ export function ReceiveScreen() {
   useEffect(() => {
     if (!obsidionAccount) return
     let cancelled = false
-    const check = async () =>
-      accountSetupPending() && !(await obsidionAccount.getIsInitialized().catch(() => true))
+    const check = () => accountNeedsInit(obsidionAccount)
     check().then((v) => {
       if (!cancelled) setNeedsGesture(v)
     })

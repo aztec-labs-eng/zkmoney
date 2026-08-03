@@ -75,7 +75,7 @@ import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { markSubscribed, pendingSubscribeContext } from "../onboarding/accountSetup"
+import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
 import { generateSipaResolutionProof } from "./sipaResolutionProver"
 
@@ -476,12 +476,33 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
+    const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
+    if (!fpcAddress) {
+      throw new Error(
+        "ClaimFPC has no address for this network — deploy it with " +
+          "`pnpm run:deploy -n <network> --includes claimFpc`",
+      )
+    }
+    // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
+    // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
+    // registered it.
+    const fpcArtifact = await registerSponsorFpc(wallet, {
+      fpcAddress,
+      fpcArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+    })
+
     // Collected BEFORE the proof, though it is only used after it: the setup call's WebAuthn
     // assertion has to happen while the click that started this is still recent, and browsers only
     // honour `credentials.get()` inside a live user-activation window. A multi-second proof in
     // between spends that window. The assertion is over a constant hash, so nothing here depends
     // on the proof anyway.
-    const subscribe = await pendingSubscribeContext({ account: keys.account, config: this.config })
+    const subscribe = await subscribeContext({
+      wallet,
+      account: keys.account,
+      config: this.config,
+      fpcAddress,
+      fpcArtifact,
+    })
     const batch = subscribe?.setupPubkey
       ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
       : undefined
@@ -497,19 +518,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
 
     onStage?.("broadcasting")
-    const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
-    if (!fpcAddress) {
-      throw new Error(
-        "ClaimFPC has no address for this network — deploy it with " +
-          "`pnpm run:deploy -n <network> --includes claimFpc`",
-      )
-    }
-    // The PXE has to hold the FPC to execute its entrypoint, and this rail is the first tx a fresh
-    // wallet ever sends — nothing upstream has registered it.
-    const fpcArtifact = await registerSponsorFpc(wallet, {
-      fpcAddress,
-      fpcArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-    })
     const broadcaster = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
     const broadcastCall = await buildSipaBroadcastCall({
       fpcAddress,
@@ -549,7 +557,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       sendMessagesAs: user,
       additionalScopes: [fpcAddress, user, broadcaster],
     })
-    if (subscribe) markSubscribed()
+    if (subscribe) noteSubscribed(keys.account, fpcAddress)
   }
 
   /**

@@ -229,6 +229,22 @@ for the subscription itself — the client passes nothing and there is nothing t
 caps tx expiration at anchor+TTL for mempool hygiene; the SIPA broadcast tightens that to epoch-day
 freshness from inside the batch (`set_expiration_timestamp` keeps the minimum, so the two compose).
 
+**Which entrypoint a batch rides is a question for the chain, not for client state.** Three facts
+gate a sponsored tx and they are orthogonal: the L1 name claim (permanent, per tag), the L2 account
+initialization (per account, `getIsInitialized()`), and the subscription (per **ClaimFPC INSTANCE**
+per account, since the notes live in the deployed contract's storage — a redeployed FPC leaves every
+existing user unsubscribed at once). `has_subscription(user)` is the utility that answers the third;
+it is deliberately separate from `get_subscription_uses`, whose `0` means either "no note" or "note
+exhausted until refill", and subscribing over a live note re-nullifies a spent nullifier and
+reverts. The eligibility witness is not a fourth fact but a derivation: `nonce`/`deadline`/signature
+are published by the Registry's `NameClaimed` log and the binding signature is minted from the
+master key per call, so `readNameClaimLog` (sdk) rebuilds it from L1 whenever the device's
+`NameClaimStore` cache (front-core, per L2 account) is missing — a browser wipe or an FPC redeploy
+costs one log query, not the account's sponsored fees. The cache is never cleared on a successful
+subscribe: the nullifier is siloed by the FPC's address, so the same artifacts subscribe again on
+the next instance. Reading L1 rather than replaying account-service's `domain_claims` ledger keeps
+fee eligibility off the trusted-server path.
+
 **Config is fixed at deployment; there is no admin surface.** The constructor stores the whole
 `Config` in one `PublicImmutable` (WithHash-backed: a private read is ONE historical storage proof
 regardless of the struct's packed size), and each entrypoint reads it — callers pass nothing. The
