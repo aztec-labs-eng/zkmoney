@@ -9,7 +9,7 @@
  *      the SIPA address offline — that address locates the L1 `Sweep` log that
  *      supplies the claim inputs,
  *   3. for each unclaimed `Sweep`, extract the L1→L2 message key from the
- *      sweep tx and wait for settlement (`store_unclaimed_deposit` asserts
+ *      sweep tx and wait for settlement (`store_deposit` asserts
  *      the settled root, so claiming earlier just fails),
  *   4. claim via `TokenService.claimSweptDeposit` — after which
  *      `balance_of` reflects the net amount and the next transfer spends it.
@@ -155,7 +155,7 @@ export interface SipaDepositSyncResult {
 }
 
 /**
- * The contract's duplicate signals: `store_unclaimed_deposit` asserts
+ * The contract's duplicate signals: `store_deposit` asserts
  * "deposit already stored" (capsule holds this inbox index) and "deposit
  * already claimed" (nullifier spent). Both mean the deposit needs no further
  * claim work — retrying forever would wedge every later sweep on the SIPA.
@@ -406,6 +406,8 @@ async function syncOneNote(
         netAmount: sweep.amount.toString(),
         amount: formatUnits(sweep.amount, deps.token.decimals),
         sweepTxHash: sweep.txHash,
+        // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
+        reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
       })
     }
 

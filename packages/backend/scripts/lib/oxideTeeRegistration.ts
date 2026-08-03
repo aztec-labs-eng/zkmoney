@@ -7,7 +7,7 @@ import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { MockNitroValidatorAbi, type OxidePortalContract } from "@oxide/l1-contracts"
-import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
+import { fetchUnverifiedAttestation } from "@oxide/oxide-client/enclave_transport.js"
 import { getContract, type Address } from "viem"
 
 /**
@@ -93,7 +93,7 @@ export interface RegisterLiveEnclaveParams {
 }
 
 export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Promise<void> {
-  const { attestation, userData } = await RemoteTeeSigner.getAttestation(params.enclaveUrl)
+  const { attestation, userData } = await fetchUnverifiedAttestation(params.enclaveUrl)
   const ethAddress = ethAddressFromSecpPublicKey(userData.publicKeyX, userData.publicKeyY)
 
   const existingBinding = await params.portal.getTeeBinding(ethAddress)

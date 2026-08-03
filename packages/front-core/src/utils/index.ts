@@ -10,6 +10,7 @@ export * from "./validate"
 export * from "./normalizeTag"
 export * from "./escrowAmount"
 export * from "./logger"
+export * from "./makeLimiter"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   if (value === undefined || value === null) {

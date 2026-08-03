@@ -14,8 +14,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractService, ContractName } from "@obsidion/contracts"
 import type {
-  ClaimantMetadata,
-  ClaimantMetadataResolver,
+  DepositSpendMetadata,
+  DepositSpendMetadataResolver,
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
@@ -190,19 +190,19 @@ export class ObsidionAccountContractManager {
   }
 
   /**
-   * Resolves a lazy deposit claim's recipient into the claimant metadata the
+   * Resolves a spent deposit's recipient into the metadata the
    * TEE needs to key the deposit-message nullifier. Same guard shape as
    * {@link makeSpendMetadataResolver}: the closure asserts the claim's
    * recipient is this account.
    */
-  public async makeClaimantMetadataResolver(): Promise<ClaimantMetadataResolver> {
+  public async makeDepositSpendMetadataResolver(): Promise<DepositSpendMetadataResolver> {
     const completeAddress = await this.getCompleteAddress()
     const keys = await deriveKeys(this.secretKey)
     const ownerAddress = completeAddress.address
-    return async (recipient): Promise<ClaimantMetadata> => {
+    return async (recipient): Promise<DepositSpendMetadata> => {
       if (!recipient.equals(ownerAddress)) {
         throw new Error(
-          `[ObsidionAccountContractManager.makeClaimantMetadataResolver] Recipient mismatch: deposit claim recipient ${recipient} != account address ${ownerAddress}`,
+          `[ObsidionAccountContractManager.makeDepositSpendMetadataResolver] Recipient mismatch: deposit claim recipient ${recipient} != account address ${ownerAddress}`,
         )
       }
       return {

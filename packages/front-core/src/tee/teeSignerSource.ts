@@ -77,7 +77,7 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
       // in `fallback([...])` to match what `loadTeeSigner` (and
       // `OxidePortalContract` underneath) expects. The http `timeout` bounds the
       // L1 reads (`portal.getTeeBinding`, `portal.isPcr0Approved`) that
-      // `RemoteTeeSigner.connect()` makes outside its own AbortController.
+      // `FleetSigner.connect()` makes outside its own AbortController.
       //
       // `as unknown as ...` papers over a readonly-vs-mutable tuple mismatch
       // between the viem copy here and the aztec-vendored viem the SDK uses —

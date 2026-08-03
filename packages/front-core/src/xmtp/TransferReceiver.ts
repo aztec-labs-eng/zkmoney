@@ -301,6 +301,8 @@ export class TransferReceiver {
     if (!inserted) {
       return { status: "duplicate", txHash: event.txHash }
     }
+
+    // The ReorgMonitor picks the inserted row up from storage on its next pass.
     return { status: "accepted", txHash: event.txHash, transaction: tx }
   }
 }

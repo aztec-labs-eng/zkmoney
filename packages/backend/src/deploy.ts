@@ -60,6 +60,7 @@ import { OidcKeyRegistryServer } from "../email-registry/src/services/OidcKeyReg
 import { FPCManager } from "./fpc/FPCManager.js"
 import {
   buildClaimFpcConfig,
+  hashClaimFpcConfig,
   loadOxideTupleForDeploy,
   resolveClaimFpcSipaPins,
   resolveDomainOwnerPubKey,
@@ -336,6 +337,7 @@ function saveDeploymentProgress(
   address: string,
   artifactHash: string,
   options: DeployOptions,
+  configHash?: string,
 ): void {
   const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
 
@@ -368,12 +370,28 @@ function saveDeploymentProgress(
       [options.network]: address,
     },
     artifactHash,
+    // Only contracts with a deploy-time-immutable config carry one; omitting the key entirely
+    // keeps the record shape unchanged for the rest.
+    ...(configHash ? { configHash } : {}),
   }
 
   // Write locally, then checkpoint to S3 on CI so each contract is durable on save.
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved ${contractName} to registry`)
   checkpointRegistryToS3(registryPath, options.version)
+}
+
+/** The config fingerprint recorded at the last deploy, or undefined if the record predates it. */
+function getSavedConfigHash(contractName: string, options: DeployOptions): string | undefined {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+  try {
+    if (!existsSync(registryPath)) return undefined
+    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
+    const entry = registry[options.version]?.[contractName] as { configHash?: string } | undefined
+    return entry?.configHash || undefined
+  } catch {
+    return undefined
+  }
 }
 
 function getSavedArtifactHash(contractName: string, options: DeployOptions): string | undefined {
@@ -2043,10 +2061,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     contractName: DeployableContract,
     deployFn: () => Promise<{ address: AztecAddress }>,
     getArtifact: () => Promise<ContractArtifact>,
+    /**
+     * For contracts whose constructor config is immutable on-chain AND deployment-coupled:
+     * a fingerprint of that config. An address alone cannot show whether a live instance is
+     * still correct, so when the fingerprint moves — or was never recorded — the contract is
+     * redeployed rather than skipped. Contracts without one keep pure address idempotency.
+     */
+    opts?: { configHash?: () => Promise<string> },
   ): Promise<void> => {
     if (!shouldDeploy(contractName, options)) {
       return
     }
+
+    let configHash: string | undefined
 
     // Idempotency check. The registry file survives sandbox chain resets, so on
     // sandbox trust it only when the instance is actually live on-chain — a
@@ -2057,20 +2084,29 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       if (existing) {
         const live =
           options.network !== Network.SANDBOX || (await wallet.node.getContract(existing)) != null
-        if (live) {
-          console.log(`   ${contractName} already deployed at ${existing}, skipping...`)
-          results.push({
-            contractName,
-            address: existing.toString(),
-            artifactHash: "",
-            skipped: true,
-            reason: "Already deployed",
-          })
-          return
+        if (!live) {
+          console.log(
+            `   ${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
+          )
+        } else {
+          configHash = opts?.configHash ? await opts.configHash() : undefined
+          const savedConfigHash = configHash ? getSavedConfigHash(contractName, options) : undefined
+          if (!configHash || savedConfigHash === configHash) {
+            console.log(`   ${contractName} already deployed at ${existing}, skipping...`)
+            results.push({
+              contractName,
+              address: existing.toString(),
+              artifactHash: "",
+              skipped: true,
+              reason: "Already deployed",
+            })
+            return
+          }
+          console.log(
+            `   ${contractName} config drifted (recorded ${savedConfigHash ?? "none"}, ` +
+              `computed ${configHash}); redeploying...`,
+          )
         }
-        console.log(
-          `   ${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
-        )
       }
     }
 
@@ -2079,8 +2115,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const { address } = await deployFn()
       const artifact = await getArtifact()
       const artifactHash = (await computeArtifactHash(artifact)).toString()
+      configHash ??= opts?.configHash ? await opts.configHash() : undefined
 
-      saveDeploymentProgress(contractName, address.toString(), artifactHash, options)
+      saveDeploymentProgress(contractName, address.toString(), artifactHash, options, configHash)
 
       results.push({
         contractName,
@@ -2148,11 +2185,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   )
 
   // ClaimFPC — campaign sponsorship for App-Attest-less clients. Its policy is baked into an
-  // immutable constructor config, so the whitelisted classes/selectors and the accepted domain
-  // owner must match the target chain; `--force` redeploys when any of them change.
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.claimFpc,
-    async () => {
+  // immutable constructor config bound to the live oxide deployment, so the fingerprint below is
+  // what decides whether an already-deployed instance is still the right one (see the
+  // `configHash` note on `deployIfNeeded`). Built once and shared: the check needs the same
+  // config the deploy would use, and it costs L1 reads plus a resolver-record fetch.
+  let claimFpcConfig: Promise<Awaited<ReturnType<typeof buildClaimFpcConfig>>> | null = null
+  const getClaimFpcConfig = () => {
+    claimFpcConfig ??= (async () => {
       const registryDir = dirname(registryPath)
       const tuple = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
       if (!tuple.registry || !tuple.accountFactory || !tuple.l2Token) {
@@ -2168,7 +2207,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
       ])
 
-      const config = await buildClaimFpcConfig({
+      return await buildClaimFpcConfig({
         sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
         l1: l1Client as never,
         registry: tuple.registry as Hex,
@@ -2185,6 +2224,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           account: accountArtifact,
         },
       })
+    })()
+    return claimFpcConfig
+  }
+
+  await deployIfNeeded(
+    DEFAULT_CONTRACTS.claimFpc,
+    async () => {
+      const config = await getClaimFpcConfig()
 
       if (!fpcManager) {
         fpcManager = new FPCManager(
@@ -2208,6 +2255,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       return { address: fpc.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+    { configHash: async () => hashClaimFpcConfig(await getClaimFpcConfig()) },
   )
 
   // Get email registry address if not deployed but needed for paylink

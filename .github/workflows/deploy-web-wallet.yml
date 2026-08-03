@@ -187,6 +187,26 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
 
     steps:
+      # The network target lives in repo settings (see the build step). An unset one bakes an empty
+      # string — `loadConfig` coalesces only on undefined, and the bundle grep below can't catch it
+      # because an empty needle matches everything — so check before spending the build.
+      # Only presence crosses into this step, never a secret value.
+      - name: Check deploy config is set
+        env:
+          PRESENT: |
+            var WEB_WALLET_NETWORK ${{ vars.WEB_WALLET_NETWORK != '' }}
+            var WEB_WALLET_REGISTRY_URL ${{ vars.WEB_WALLET_REGISTRY_URL != '' }}
+            var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
+            var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
+            secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
+            secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
+        run: |
+          missing=$(awk '$3 == "false" { printf "%s %s, ", $2, $1 }' <<<"$PRESENT")
+          if [ -n "$missing" ]; then
+            echo "::error::unset web-wallet deploy config: ${missing%, } — see packages/web-wallet/README.md#deploy"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           # Deploy the exact commit CI ran against (PR head / pushed commit /
@@ -320,31 +340,39 @@ jobs:
           vercel pull --yes --environment=${{ needs.gate.outputs.slot }} --token=${{
           secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
 
-      # The wallet's network target, kept in the repo because none of it is secret.
+      # The wallet's network target, injected from repo settings so retargeting the deployment takes
+      # no code change. The two RPC endpoints are secrets because keyed providers put the API key in
+      # the URL; the rest are plain vars.
       #
-      # It reaches the bundle as `packages/web-wallet/.env.production`, written below, not as step
-      # env. `vercel build` composes the build command's environment from the project's pulled env
-      # and forwards no ambient process env, so `VITE_*` set only as step env never arrives and each
-      # value falls back to its localhost default. `loadEnv` reads `.env.production` for
+      # Secret does NOT mean confidential here: both RPC URLs are `VITE_`-prefixed, so they are baked
+      # into a public browser bundle and readable by anyone who loads the app. It keeps the key out
+      # of git and the run logs — nothing more. Use keys that are origin-restricted or disposable.
+      # The wallet issues only `eth_call`s, receipt polling, and a five-chunk `eth_getLogs`
+      # withdrawal scan.
+      #
+      # The target reaches the bundle as `packages/web-wallet/.env.production`, written below, not as
+      # step env. `vercel build` composes the build command's environment from the project's pulled
+      # env and forwards no ambient process env, so `VITE_*` set only as step env never arrives and
+      # each value falls back to its localhost default. `loadEnv` reads `.env.production` for
       # mode=production, ranking it above `.env.local` and below a pulled `.env.production.local`,
       # so a dashboard value still wins where one is set.
       #
-      # `testnet` selects oxide's `staging.json` through `Network.TESTNET`, so the oxide profile
-      # needs no override. The L1 RPC is keyless because it ships in a public bundle, and the wallet
-      # issues only `eth_call`s, receipt polling, and a five-chunk `eth_getLogs` withdrawal scan.
+      # A `WEB_WALLET_NETWORK` of `testnet` selects oxide's `staging.json` through `Network.TESTNET`,
+      # so that profile needs no override.
       - name: Build and deploy
         id: deploy
         env:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_WALLET_PROJECT_ID }}
-          VITE_NETWORK: testnet
-          VITE_NODE_URL: https://v5.testnet.rpc.aztec-labs.com
-          VITE_REGISTRY_URL: https://addresses.staging.zk.money
-          VITE_ACCOUNT_SERVICE_URL: https://account.staging.zk.money
-          VITE_L1_RPC_URL: https://sepolia.drpc.org
-          # WebAuthn requires the rpId to be the origin's host, so only the production alias can
-          # onboard: a preview lands on a per-deployment hostname this will not match. Previews
-          # cannot onboard anyway — account-service holds ONE X redirect URI.
-          VITE_PASSKEY_RP_ID: zkmoney-web-wallet.vercel.app
+          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          # WebAuthn requires the rpId to be the origin's host, so this must be the production
+          # alias's host and only that alias can onboard: a preview lands on a per-deployment
+          # hostname it will not match. Previews cannot onboard anyway — account-service holds ONE
+          # X redirect URI.
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           # Not VITE_-prefixed, so these never reach the browser bundle — only the middleware.
           BASIC_AUTH_USER: ${{ secrets.WEB_WALLET_BASIC_AUTH_USER }}
           BASIC_AUTH_PASS: ${{ secrets.WEB_WALLET_BASIC_AUTH_PASS }}
@@ -356,6 +384,7 @@ jobs:
                      VITE_ACCOUNT_SERVICE_URL VITE_L1_RPC_URL VITE_PASSKEY_RP_ID; do
             printf '%s=%s\n' "$key" "${!key}" >> packages/web-wallet/.env.production
           done
+          # The runner masks the two RPC secrets here, so they print as ***.
           echo "--- baked network target ---"; cat packages/web-wallet/.env.production
 
           # Credentials for the site-wide basic-auth gate, baked into the edge middleware. The edge

@@ -53,7 +53,7 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { ClaimantMetadataResolver } from "../oxide/index.js"
+import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   registerPaylinkContractWithKeys,
@@ -426,7 +426,7 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     options?: MethodOptions<{
       resolveSpendMetadata?: SpendMetadataResolver
-      resolveClaimantMetadata?: ClaimantMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ) {
     // All paylink contracts share the `#[initializer] fn deposit(...)` shape
@@ -499,10 +499,10 @@ export class PaylinkService extends ServiceBase {
         ...options,
         kind: "paylink-create",
         // The funding pull may lazily consume the sender's unclaimed deposits.
-        resolveClaimantMetadata:
-          options?.resolveClaimantMetadata ??
+        resolveDepositSpendMetadata:
+          options?.resolveDepositSpendMetadata ??
           (this.sender instanceof ObsidionAccount
-            ? await this.sender.makeClaimantMetadataResolver()
+            ? await this.sender.makeDepositSpendMetadataResolver()
             : undefined),
       },
     })
@@ -899,7 +899,7 @@ export class PaylinkService extends ServiceBase {
         buildOperationCall,
         resolveSpendMetadata: await account.makeSpendMetadataResolver(),
         // The funding pull may lazily consume the sender's unclaimed deposits.
-        resolveClaimantMetadata: await account.makeClaimantMetadataResolver(),
+        resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
         operationClassWitnesses: [await contractClassWitness(instance)],
         accountCall,
         intentHashes: [intentHash],
