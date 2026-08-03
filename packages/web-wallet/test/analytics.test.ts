@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { scrub, stageTracker, track } from "../src/lib/analytics"
 
 describe("track", () => {
-  it("is a no-op without VITE_POSTHOG_PROJECT_TOKEN", () => {
+  it("is a no-op without VITE_ZKMONEY_API_URL", () => {
     expect(() => track("onboarding_started", { has_claim_link: true })).not.toThrow()
   })
 })
