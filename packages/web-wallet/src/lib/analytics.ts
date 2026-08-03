@@ -57,7 +57,7 @@ export function startTimer(): () => number {
  * stage and returns its duration; finish() closes the last and returns all
  * durations keyed `<stage>_ms`.
  */
-export function stageTracker() {
+export function groupTimer() {
   let prev: string | undefined
   let t0 = performance.now()
   const durations: Record<string, number> = {}

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { scrub, stageTracker, track } from "../src/lib/analytics"
+import { scrub, groupTimer, fireEvent } from "../src/lib/analytics"
 
-describe("track", () => {
+describe("fireEvent", () => {
   it("is a no-op without VITE_ZKMONEY_API_URL", () => {
-    expect(() => track("onboarding_started", { has_claim_link: true })).not.toThrow()
+    expect(() => fireEvent("onboarding_started", { has_claim_link: true })).not.toThrow()
   })
 })
 
@@ -21,9 +21,9 @@ describe("scrub", () => {
   })
 })
 
-describe("stageTracker", () => {
+describe("groupTimer", () => {
   it("keys durations by stage with _ms suffix and closes the last stage on finish", () => {
-    const t = stageTracker()
+    const t = groupTimer()
     t.enter("claim")
     t.enter("sponsor")
     const durations = t.finish()
@@ -32,7 +32,7 @@ describe("stageTracker", () => {
   })
 
   it("enter returns ms since the previous transition", () => {
-    const t = stageTracker()
+    const t = groupTimer()
     expect(t.enter("first")).toBeGreaterThanOrEqual(0)
   })
 })
