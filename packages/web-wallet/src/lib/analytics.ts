@@ -1,4 +1,4 @@
-export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT
+export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT | ACTION_EVENT
 
 export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
 
@@ -9,13 +9,14 @@ export type ONBOARDING_EVENT =
   | "onboarding_tag_claimed"
   | "onboarding_oxide_stage"
   | "onboarding_email_step"
-  | "onboarding_fpc_stage"
   | "onboarding_completed"
-  | "onboarding_failed"
+
+/** Screen-action failures, reported by useAsyncAction for any named action. */
+export type ACTION_EVENT = "action_failed"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
-/** Absent URL (dev/e2e) disables analytics entirely: track no-ops. */
+/** Absent URL (dev/e2e) disables analytics entirely: fireEvent no-ops. */
 export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
 
 /** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
@@ -46,38 +47,14 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   }
 }
 
-/** `const done = startTimer(); …; done()` → elapsed ms. */
-export function startTimer(): () => number {
-  const t0 = performance.now()
-  return () => Math.round(performance.now() - t0)
-}
-
-/**
- * Per-stage stopwatch for sequential pipelines: each enter() closes the previous
- * stage and returns its duration; finish() closes the last and returns all
- * durations keyed `<stage>_ms`.
- */
-export function groupTimer() {
-  let prev: string | undefined
-  let t0 = performance.now()
-  const durations: Record<string, number> = {}
-  const close = () => {
+/** ms since the last call, or since creation: one call reads elapsed time, repeated calls lap a pipeline. */
+export function lapTimer(): () => number {
+  let last = performance.now()
+  return () => {
     const now = performance.now()
-    if (prev) durations[`${prev}_ms`] = Math.round(now - t0)
-    t0 = now
-  }
-  return {
-    enter(stage: string): number {
-      const sincePrev = Math.round(performance.now() - t0)
-      close()
-      prev = stage
-      return sincePrev
-    },
-    finish(): Record<string, number> {
-      close()
-      prev = undefined
-      return durations
-    },
+    const ms = Math.round(now - last)
+    last = now
+    return ms
   }
 }
 

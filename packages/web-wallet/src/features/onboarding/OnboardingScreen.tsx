@@ -9,7 +9,7 @@ import {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { fireEvent, groupTimer, startTimer } from "../../lib/analytics"
+import { fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import {
@@ -71,33 +71,33 @@ export function OnboardingScreen() {
   const signIn = (chosenHandle: string) =>
     run(async () => {
       signInAbort.current = new AbortController()
-      const timer = startTimer()
+      const elapsed = lapTimer()
       const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
       credentialRef.current = session.credential
       setHandle(session.handle)
       const status = await getClaimStatus(session.handle, config)
-      fireEvent("onboarding_signin_completed", { duration_ms: timer(), claim_status: status })
+      fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
       if (status === "claimed") navigate(`/enter?handle=${encodeURIComponent(session.handle)}`)
       else setStep("passkey")
     }, "signin")
 
   const claimWithAnalytics = (keys: OnboardingKeys) => {
-    const timer = startTimer()
-    const stages = groupTimer()
+    const elapsed = lapTimer()
+    const lap = lapTimer()
     return claimTag(handle, keys, config, credentialRef.current, (stage) =>
-      fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: stages.enter(stage) }),
+      fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
     ).then((claim) => {
-      fireEvent("onboarding_tag_claimed", { duration_ms: timer(), ...stages.finish() })
+      fireEvent("onboarding_tag_claimed", { duration_ms: elapsed() })
       return claim
     })
   }
 
   const createAndClaim = () =>
     run(async () => {
-      const timer = startTimer()
+      const elapsed = lapTimer()
       // Fresh passkey account — same front-core path as mobile.
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
-      fireEvent("onboarding_account_created", { duration_ms: timer(), mode: "create" })
+      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "create" })
       const keys = await collectOnboardingKeys(account)
       keysRef.current = keys
       addressRef.current = account.getAddress().toString()
@@ -108,10 +108,10 @@ export function OnboardingScreen() {
   const reuseAndClaim = () =>
     run(async () => {
       if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
-      const timer = startTimer()
+      const elapsed = lapTimer()
       const keys = await reusePasskeyAccount(obsidionWallet)
       setObsidionAccount(keys.account)
-      fireEvent("onboarding_account_created", { duration_ms: timer(), mode: "reuse" })
+      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "reuse" })
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       claimRef.current = await claimWithAnalytics(keys)
