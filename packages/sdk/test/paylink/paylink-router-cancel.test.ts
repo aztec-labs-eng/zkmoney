@@ -366,7 +366,7 @@ describe("prepareDepositSubmit — gate #1 (pre-buildTeeOperation)", () => {
       teeSigner: {} as any,
       tokenContract: {
         address: AztecAddress.fromBigIntUnsafe(22n),
-        methods: { reset_randomness_index: tripwire("tokenContract.methods.reset_randomness_index") },
+        methods: { publish_da: tripwire("tokenContract.methods.publish_da") },
       } as any,
       depositInteraction: {} as any,
       paylinkInstance: { address: AztecAddress.fromBigIntUnsafe(33n) } as any,

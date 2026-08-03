@@ -9,15 +9,3 @@ output "domain_owner_key_arn" {
 output "domain_owner_alias" {
   value = module.account_service_domain_owner.alias
 }
-
-# account-service paymaster signer (AWS-generated). Usable immediately after apply.
-# Derive its address and OxidePaymaster.setSigner(addr); set
-# OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN.
-output "paymaster_signer_key_arn" {
-  description = "KMS ARN of the account-service paymaster signer (AWS-generated)."
-  value       = module.account_service_paymaster_signer.key_arn
-}
-
-output "paymaster_signer_alias" {
-  value = module.account_service_paymaster_signer.alias
-}

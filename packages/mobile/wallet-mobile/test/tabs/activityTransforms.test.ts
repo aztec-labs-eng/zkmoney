@@ -20,13 +20,14 @@ vi.mock("expo-clipboard", () => ({
 }))
 
 vi.mock("@obsidion/front-core", async () => {
-  // Pull the real (pure) derivation helper directly; the rest of the module is
+  // Pull the real (pure) helpers directly; the rest of the module is
   // stubbed to keep the app's load-time deps out of these pure-transform tests.
-  const { depositAmounts } = await import(
-    "../../../../front-core/src/core/services/deposits/depositAmounts"
-  )
+  const { depositAmounts } =
+    await import("../../../../front-core/src/core/services/deposits/depositAmounts")
+  const { truncateMiddle } = await import("../../../../front-core/src/utils/shortenAddr")
   return {
     depositAmounts,
+    truncateMiddle,
     ContactStorage: {
       get: () => ({
         initialize: vi.fn(),
@@ -87,12 +88,12 @@ vi.mock("@obsidion/front-core", async () => {
       row.emailPaymentAction !== "Pay To Email"
         ? { eligible: false, reason: "unavailable" }
         : row.isRefunded
-        ? { eligible: false, reason: "refunded" }
-        : row.isClaimed
-        ? { eligible: false, reason: "claimed" }
-        : row.isMigrated
-        ? { eligible: false, reason: "migrated" }
-        : { eligible: false, reason: "unavailable" },
+          ? { eligible: false, reason: "refunded" }
+          : row.isClaimed
+            ? { eligible: false, reason: "claimed" }
+            : row.isMigrated
+              ? { eligible: false, reason: "migrated" }
+              : { eligible: false, reason: "unavailable" },
     // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
     // time. None of them are invoked by the pure transform functions
     // under test; the stubs just prevent ReferenceError at module
@@ -143,7 +144,7 @@ vi.mock("../../src/platform/bridge", () => ({
       finalizing_l1: "Finalizing on L1...",
       done: "Complete",
       failed: "Failed",
-    }[phase] ?? "Bridge in progress..."),
+    })[phase] ?? "Bridge in progress...",
   buildBridgeTxDetailDTO: vi.fn(),
 }))
 
@@ -374,7 +375,7 @@ const DEFAULT_OPTS = {
   now: NOW,
 }
 
-describe("transformTransactions — migrated paylink row (AE5)", () => {
+describe("transformTransactions — migrated paylink row", () => {
   it("a migrated paylink-create row shows the Migrated label with no Cancel/Share CTA", () => {
     const [dto] = transformTransactions(
       [
@@ -551,7 +552,11 @@ describe("transformTransactions — card-level Cancel on pending sends", () => {
   })
 
   it("omits the cancel action for a settled send", () => {
-    const [dto] = transformTransactions([pendingSend({ status: "success" })], undefined, pastThreshold)
+    const [dto] = transformTransactions(
+      [pendingSend({ status: "success" })],
+      undefined,
+      pastThreshold,
+    )
     expect(dto!.actions).toBeUndefined()
   })
 })

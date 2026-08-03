@@ -97,7 +97,7 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
 // TRANSFER HELPER
 // =============================================
 
-/// Calls OxideToken::transfer_private_to_private.
+/// Calls OxideToken::transfer.
 pub fn transfer(
     from: AztecAddress,
     to: AztecAddress,
@@ -114,7 +114,7 @@ pub fn transfer(
         [amount as Field, token_address.to_field()],
     );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
-    OxideToken::at(token_address).transfer_private_to_private(from, to, amount, 0).call(context);
+    OxideToken::at(token_address).transfer(from, to, amount, 0).call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 

@@ -123,7 +123,14 @@ describe("AccountServiceAttestClient", () => {
     const fetchMock = vi.fn(
       async () =>
         new Response(
-          JSON.stringify({ userOp: MIN_OP, userOpHash: "0x", validUntil: "1", validAfter: "0" }),
+          JSON.stringify({
+            accountGasLimits: MIN_OP.accountGasLimits,
+            preVerificationGas: MIN_OP.preVerificationGas,
+            gasFees: MIN_OP.gasFees,
+            paymasterAndData: "0xbeef",
+            validUntil: "0",
+            validAfter: "0",
+          }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
     )

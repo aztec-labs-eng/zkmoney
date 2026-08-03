@@ -272,9 +272,9 @@ describe("TxTimingBenchmark", () => {
 
   it("renders the sim sub-table in execution order with a clamped compute column", () => {
     const s = withSimFunctions([
-      // Execution order: reset first, then transfer (NOT cost order).
-      { name: "OxideToken:reset_randomness_index", witgenMs: 10, oracleMs: 2 },
-      { name: "OxideToken:transfer_private_to_private", witgenMs: 100, oracleMs: 30 },
+      // Execution order: claim first, then transfer (NOT cost order).
+      { name: "OxideToken:claim", witgenMs: 10, oracleMs: 2 },
+      { name: "OxideToken:transfer", witgenMs: 100, oracleMs: 30 },
       { name: "OxideToken:publish_da", witgenMs: 40, oracleMs: 5 },
     ])
     const { md, json } = serializeBenchmarkSample(s, PROVENANCE)
@@ -282,12 +282,12 @@ describe("TxTimingBenchmark", () => {
     expect(md).toContain("**simulation functions**")
     expect(md).toContain("| # | fn | witgen ms | compute ms | oracle ms |")
     // Step-numbered, in execution order; compute = max(witgen − oracle, 0).
-    expect(md).toContain("| 1 | OxideToken:reset_randomness_index | 10.0 | 8.0 | 2.0 |")
-    expect(md).toContain("| 2 | OxideToken:transfer_private_to_private | 100.0 | 70.0 | 30.0 |")
+    expect(md).toContain("| 1 | OxideToken:claim | 10.0 | 8.0 | 2.0 |")
+    expect(md).toContain("| 2 | OxideToken:transfer | 100.0 | 70.0 | 30.0 |")
     expect(md).toContain("| 3 | OxideToken:publish_da | 40.0 | 35.0 | 5.0 |")
-    // Execution order preserved (NOT sorted by cost): reset (#1) before transfer (#2),
+    // Execution order preserved (NOT sorted by cost): claim (#1) before transfer (#2),
     // even though transfer's witgen is higher.
-    expect(md.indexOf("reset_randomness_index")).toBeLessThan(md.indexOf("transfer_private_to_private"))
+    expect(md.indexOf("OxideToken:claim")).toBeLessThan(md.indexOf("OxideToken:transfer"))
     // JSON carries the structured array verbatim
     expect(JSON.parse(json).sample.simFunctions).toEqual(s.simFunctions)
   })
@@ -394,7 +394,7 @@ describe("TxTimingBenchmark", () => {
     b.add(
       withSimFunctions([
         {
-          name: "OxideToken:transfer_private_to_private",
+          name: "OxideToken:transfer",
           witgenMs: 50,
           oracleMs: 9,
           recipient: "0xvictim",
@@ -406,7 +406,7 @@ describe("TxTimingBenchmark", () => {
     const withSf = parsed.samples.find((s: BenchmarkSample) => s.simFunctions)
     expect(withSf).toBeDefined()
     expect(withSf.simFunctions[0]).toEqual({
-      name: "OxideToken:transfer_private_to_private",
+      name: "OxideToken:transfer",
       witgenMs: 50,
       oracleMs: 9,
     })

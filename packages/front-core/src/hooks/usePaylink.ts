@@ -314,7 +314,7 @@ export const usePaylink = () => {
         }
 
         // Paylink deposit nullifies sender notes via the inner
-        // `transfer_private_to_private`; required by `prepareDepositSubmit`.
+        // `transfer`; required by `prepareDepositSubmit`.
         const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
         const paylinkParams = await paylinkService.createPaylinkContract(
           initParams,

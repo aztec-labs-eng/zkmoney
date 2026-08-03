@@ -182,6 +182,10 @@ export class ObsidionAccount implements Account {
     return this.manager.makeSpendMetadataResolver()
   }
 
+  public makeClaimantMetadataResolver() {
+    return this.manager.makeClaimantMetadataResolver()
+  }
+
   public setAuthProvider(authProvider: AlphaAuthProvider): void {
     this.currentAuthProvider = authProvider
     this.entrypoint.setAuthProvider(authProvider)

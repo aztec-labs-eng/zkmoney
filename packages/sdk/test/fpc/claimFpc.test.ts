@@ -17,20 +17,22 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { loadContractArtifact, FunctionSelector } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import {
-  computeSaltedInitializationHash,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
-import { readFileSync } from "fs"
-import { resolve } from "path"
 import { keccak256, toBytes, type Hex } from "viem"
-import { TokenContract, ClaimFPCContract } from "@obsidion/contracts"
+import {
+  TestTokenContract,
+  ClaimFPCContract,
+  DEFAULT_CONTRACTS,
+  getHardcodedArtifact,
+} from "@obsidion/contracts"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
+  type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   computeIntentsOnlySignatureHash,
@@ -47,6 +49,7 @@ import {
 } from "../../src/services/paylink/paylinkKeys.js"
 import {
   type ClaimFPCFixture,
+  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   setupClaimFPC,
@@ -64,22 +67,18 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   let recipient: AztecAddress
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
-  let token: TokenContract
+  let token: TestTokenContract
   let fpc: ClaimFPCFixture
   let fpcContract: ClaimFPCContract
-  let paylinkArtifact: Awaited<ReturnType<typeof loadContractArtifact>>
+  let paylinkArtifact: ContractArtifact
   let paylinkClassId: Fr
-  let accountArtifact: Awaited<ReturnType<typeof loadContractArtifact>>
+  let accountArtifact: ContractArtifact
   let accountContract: Contract
-  let accountWitness: {
-    classId: Fr
-    saltedInitializationHash: Fr
-    publicKeys: never
-  }
+  let accountWitness: ClassWitnessInput
   let whitelistEntries: Parameters<typeof makeTestClaimFpcConfig>[0]
 
   function transferInteraction(from: AztecAddress, nonce: number, amount = TRANSFER_AMOUNT) {
-    return token.methods.transfer_private_to_private(from, recipient, amount, nonce)
+    return token.methods.transfer(from, recipient, amount, nonce)
   }
 
   async function buildSponsoredTransfer(
@@ -126,42 +125,14 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       user.getAddress(),
       TRANSFER_AMOUNT * 100n,
     )
-    token = deployed.contract as TokenContract
+    token = deployed.contract as TestTokenContract
 
-    accountArtifact = loadContractArtifact(
-      JSON.parse(
-        readFileSync(
-          resolve(
-            __dirname,
-            "../../../contracts/src/artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json",
-          ),
-          "utf-8",
-        ),
-      ) as NoirCompiledContract,
-    )
+    accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
-    const userInstance = (await wallet.pxe.getContractInstance(user.getAddress()))!
-    accountWitness = {
-      classId: userInstance.originalContractClassId,
-      saltedInitializationHash: await computeSaltedInitializationHash(userInstance),
-      publicKeys: userInstance.publicKeys.toNoirStruct() as never,
-    }
-    const accountSelector = async (name: string) => {
-      const abi = accountArtifact.functions.find((f) => f.name === name)!
-      return FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
-    }
+    accountWitness = await classWitnessFor(await user.getContractInstance())
+    const accountSelector = (name: string) => accountContract.methods[name]!.selector()
 
-    paylinkArtifact = loadContractArtifact(
-      JSON.parse(
-        readFileSync(
-          resolve(
-            __dirname,
-            "../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
-          ),
-          "utf-8",
-        ),
-      ) as NoirCompiledContract,
-    )
+    paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     paylinkClassId = (await getContractClassFromArtifact(paylinkArtifact)).id
     const paylinkSelector = async (name: string) => {
       const abi = paylinkArtifact.functions.find((f) => f.name === name)!
@@ -471,13 +442,17 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         keyMaterial: paylinkKeys,
       })
 
+      // The deposit tags the escrow's balance note and the funder's change note as sender = the
+      // escrow, so the minting PXE only sees them once the escrow is a tracked sender.
+      await wallet.registerSender(instance.address)
+
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
       const depositCall = (await escrow.methods.deposit(...depositArgs).request()).calls[0]!
 
       // The escrow pulls the funding from the user (deposit's explicit `sender`): the token sees
       // from=user, msg_sender=escrow, and consumes the user's collapsed authwit. Nonce 0 -- the
       // paylink lib hardcodes it.
-      const pullInteraction = token.methods.transfer_private_to_private(
+      const pullInteraction = token.methods.transfer(
         user.getAddress(),
         instance.address,
         PAYLINK_AMOUNT,
@@ -491,11 +466,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         await computeIntentsOnlySignatureHash([intentHash]),
       )
 
-      const paylinkWitness = {
-        classId: paylinkClassId,
-        saltedInitializationHash: await computeSaltedInitializationHash(instance),
-        publicKeys: instance.publicKeys.toNoirStruct() as never,
-      }
+      const paylinkWitness = await classWitnessFor(instance)
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
@@ -520,7 +491,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       // a unique non-empty set (an EMPTY set would collide with any prior empty-intents
       // authorization: the intents-hash slot init nullifies a constant).
       const balanceBefore = (
-        await token.methods.balance_of_private(user.getAddress()).simulate({
+        await token.methods.balance_of(user.getAddress()).simulate({
           from: user.getAddress(),
         })
       ).result
@@ -554,7 +525,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       })
 
       const balanceAfter = (
-        await token.methods.balance_of_private(user.getAddress()).simulate({
+        await token.methods.balance_of(user.getAddress()).simulate({
           from: user.getAddress(),
         })
       ).result

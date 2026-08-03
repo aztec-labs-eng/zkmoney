@@ -33,4 +33,37 @@ describe("WebStorageAdapter", () => {
     expect(await adapter.getItem("mine")).toBeNull()
     expect(localStorage.getItem("webwallet.identity")).toBe("keep")
   })
+
+  describe("watch", () => {
+    // jsdom never fires cross-tab storage events, so simulate the browser
+    // dispatching one for a write made by another tab.
+    const dispatchStorageEvent = (key: string | null) =>
+      window.dispatchEvent(new StorageEvent("storage", { key }))
+
+    it("notifies for another tab's write under the prefix, with the namespace stripped", () => {
+      const seen: string[] = []
+      const unwatch = adapter.watch!("obsidion_config:", (key) => seen.push(key))
+      dispatchStorageEvent(`${WEB_STORAGE_PREFIX}obsidion_config:devMode`)
+      expect(seen).toEqual(["obsidion_config:devMode"])
+      unwatch()
+    })
+
+    it("ignores keys outside the prefix and null-key clear events", () => {
+      const seen: string[] = []
+      const unwatch = adapter.watch!("obsidion_config:", (key) => seen.push(key))
+      dispatchStorageEvent(`${WEB_STORAGE_PREFIX}obsidion_contacts`)
+      dispatchStorageEvent("unrelated.key")
+      dispatchStorageEvent(null)
+      expect(seen).toEqual([])
+      unwatch()
+    })
+
+    it("unwatch stops notifications", () => {
+      const seen: string[] = []
+      const unwatch = adapter.watch!("obsidion_config:", (key) => seen.push(key))
+      unwatch()
+      dispatchStorageEvent(`${WEB_STORAGE_PREFIX}obsidion_config:devMode`)
+      expect(seen).toEqual([])
+    })
+  })
 })

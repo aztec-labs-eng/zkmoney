@@ -83,7 +83,7 @@ unconstrained fn relist_drops_removed_key_keeps_survivor() {
 
 #[test]
 unconstrained fn relist_same_set_keeps_keys_valid() {
-    // R5: a routine re-sync that re-lists the SAME keys keeps already-issued proofs valid, because
+    // a routine re-sync that re-lists the SAME keys keeps already-issued proofs valid, because
     // the contract recomputes the scoped key at the CURRENT generation at claim time.
     let (env, addr, operator, _, _) = setup();
     let c = OidcKeyRegistry::at(addr);

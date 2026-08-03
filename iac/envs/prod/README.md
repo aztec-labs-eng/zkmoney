@@ -4,8 +4,8 @@
 (`core.tf` — zk.money zone + edge/ALB certs, VPC, ALB, RDS, ECS cluster, ECR,
 CloudFront WAF), the operator key material + SSM shells (`secrets.tf`), the
 bastion for DB bootstrap (in `core.tf`), the address registry (`address-registry.tf`),
-and the three ECS services: **fees** (`fees.tf`), **email-registry** + its JWK
-cron (`email-registry.tf`), and **account-service** (`account-service.tf`). The
+and the two ECS services: **email-registry** + its JWK
+cron (`email-registry.tf`) and **account-service** (`account-service.tf`). The
 zk.money zone lives in the prod account (managed by `iac/dns`), so DNS is
 in-account — no cross-account plays like the dev/staging delegated subzones.
 (Staging's serverless paylink stack is not mirrored here.) **Nothing is applied
@@ -22,22 +22,6 @@ workflow is a separate future piece). Prod services read the raw CloudFront
 domain via the `address_registry_url` output, same as staging. Requires the
 zk.money zone to exist in the prod account (the `core.tf` data source resolves it).
 
-## fees (`fees.tf`)
-
-Fee-payment service — the first ECS service, so it rides on `core.tf`'s
-foundation (VPC/ALB/ECS cluster/ECR/WAF) and the shared edge cert. No DB, no
-service-specific secrets: it reads `/common/` (`L1_RPC_URL`, `FPC_PASSWORD`, …)
-plus a plain `ADDRESS_REGISTRY_URL` env var. Served at `fees.zk.money`.
-`NETWORK` is set to `mainnet` (the prod L2 network) — flip to `testnet` in
-`fees.tf` to bring prod up on testnet first.
-
-Bring-up (same chicken-and-egg as staging): build the image → push to the
-IMMUTABLE ECR as `fees-<sha>` → apply with `fees_image_tag` pinned to that SHA
-→ seed the `/common/` SSM shells → the service goes healthy once the address
-registry is published. Then flip to CI ownership via `track_deployed_image`. A
-`deploy-prod` build/push/roll workflow (the current one is a stub) is still to
-come.
-
 ## email-registry (`email-registry.tf`)
 
 Email-verification service (port 5010, DB-backed) plus an hourly **JWK cron**
@@ -53,34 +37,29 @@ prod needs outbound email via the async path, that's a net-new build.
 ## account-service (`account-service.tf`)
 
 L1 ERC-4337 onboarding operator (port 5060), served at `account.zk.money`.
-**Singleton** (`desired_count = 1`, autoscaling disabled, on-demand FARGATE) —
-the bundler serializes its L1 nonce in-process. Its CloudFront edge forwards
+`desired_count = 1` (autoscaling disabled, on-demand FARGATE); the service is
+per-request stateless — bundling is Pimlico-hosted. Its CloudFront edge forwards
 `x-app-attest-assertion` (load-bearing for the App-Attest gate).
 
-Diverges from staging (which used raw keys): the two signers are the **KMS keys**
-below, wired as `OXIDE_ACCOUNT_{DOMAIN_OWNER,PAYMASTER_SIGNER}_KMS_KEY_ARN` env
-vars, with the `kms:Sign` grant on the task role. Only the **bundler** stays a
-raw hot key in SSM (so `ALLOW_RAW_KEYS=true` remains). `ENABLED_SERVICES`
-defaults to `"domain"` — the phased bring-up (App-Attest first, zero funds at
-risk); flip to `"domain,paymaster,bundler"` after. `OXIDE_ACCOUNT_CHAIN_ID=1`
-(mainnet).
+Sponsorship + bundling run through Pimlico: the API key + sponsorship-policy id
+are SSM SecureStrings under `/obsidion/prod/account-service/` (seeded by
+`iac/scripts/seed-prod-secrets.sh`; the policy, configured in the Pimlico
+dashboard, is the spend cap). The one signer — the **domainOwner** — is the KMS
+key below, wired as the `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN` env var, with
+the `kms:Sign` grant on the task role. `ENABLED_SERVICES` defaults to
+`"domain,paymaster,bundler"`; a cold bring-up passes `"domain"` until the
+Pimlico credentials are seeded. `OXIDE_ACCOUNT_CHAIN_ID=1` (mainnet).
 
-## The keys: two KMS secp256k1 signers for account-service
+## The key: the domainOwner KMS secp256k1 signer
 
-account-service (DESIGN.md §3.5) has three operator roles. The two
-**signing-only** ones live in KMS here; the **bundler** EOA broadcasts
-`handleOps` and manages an in-process nonce on the hot path, so it stays a raw
-hot key in SSM (`ALLOW_RAW_KEYS`) and lands with the ECS service later — not in
-this root.
-
-Both keys use `../../modules/kms-signing-key` → one `ECC_SECG_P256K1` /
-`SIGN_VERIFY` key each. KMS never gives you an address; it's *derived* from the
-public key after apply (`iac/scripts/kms-eoa-address.mjs`).
+account-service (DESIGN.md §3.5) holds one operator signing key, and it lives
+in KMS here — one `ECC_SECG_P256K1` / `SIGN_VERIFY` key via
+`../../modules/kms-signing-key`. KMS never gives you an address; it's *derived*
+from the public key after apply (`iac/scripts/kms-eoa-address.mjs`).
 
 | module | role | `byok` | why |
 |---|---|---|---|
 | `module.account_service_domain_owner` | signs EIP-712 `NameClaim` | `true` | non-rotatable root key → hold an offline backup + pre-register its address on the Registry before the service runs |
-| `module.account_service_paymaster_signer` | signs EIP-191 sponsorship | `false` | rotatable via `OxidePaymaster.setSigner` → no backup needed; AWS-generated is non-extractable |
 
 The module key policy is **account-root only**, so the account-service task role
 needs an identity-policy grant to sign — `account-service.tf` attaches a
@@ -101,14 +80,13 @@ terraform init
 terraform apply
 ```
 
-The paymaster-signer key is usable immediately. The domainOwner key sits in
-`PendingImport` and `kms:Sign` fails until you import material (step 2).
+The domainOwner key sits in `PendingImport` and `kms:Sign` fails until you
+import material (step 2).
 
 ### 2. Import the domainOwner material (BYOK)
 
-Independent of the PoC teardown and the paymaster key — do it whenever you're
-ready; until then the domainOwner key stays in `PendingImport` and the
-account-service `domain` sub-service can't be enabled.
+Do it whenever you're ready; until then the domainOwner key stays in
+`PendingImport` and the account-service `domain` sub-service can't be enabled.
 
 Import the **existing** domainOwner key — the secp256k1 key that is (or will be)
 authorized to sign `NameClaim` on the Registry. Do **not** generate a fresh one:
@@ -142,63 +120,33 @@ validates the curve is secp256k1 and refuses anything else. Any key material you
 materialize is a copy of a key you already hold — `*.pem` is gitignored, but
 remove the local copy after import and keep your offline backup as source of truth.
 
-### 3. Derive each address and wire it on-chain
+### 3. Derive the address and wire it on-chain
 
 ```bash
-for key in domain_owner_key_arn paymaster_signer_key_arn; do
-  node iac/scripts/kms-eoa-address.mjs \
-    "$(terraform -chdir=iac/envs/prod output -raw $key)"
-done
+node iac/scripts/kms-eoa-address.mjs \
+  "$(terraform -chdir=iac/envs/prod output -raw domain_owner_key_arn)"
 ```
 
-Then, once the mainnet contracts are deployed:
+Then, once the mainnet contracts are deployed: authorize the domainOwner's
+address to sign `NameClaim` on the `Registry`.
 
-- **domainOwner** — authorize its address to sign `NameClaim` on the `Registry`.
-- **paymaster-signer** — `OxidePaymaster.setSigner(<addr>)` so the on-chain
-  signer matches (the account-service startup preflight fails closed otherwise).
+### 4. Wire the key + Pimlico credentials into account-service
 
-### 4. Wire the keys into account-service
-
-The two KMS ARNs are **not secret** — set them as plain task env vars from the
-Terraform outputs when the ECS service is defined:
+The KMS ARN is **not secret** — it is set as a plain task env var from the
+Terraform output (`account-service.tf`):
 
 ```
-OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN     = <domain_owner_key_arn>
-OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN = <paymaster_signer_key_arn>
+OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = <domain_owner_key_arn>
 ```
 
-The bundler stays a raw hot key. Its SSM shell is **pre-created** at
-`/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` (value
-`REPLACE`, by `module.secrets`); seed it out-of-band (run the service with
-`ALLOW_RAW_KEYS=true`). It's rotatable, so **generate a fresh key** for prod
-rather than reusing one — apply first so the shell exists, then overwrite it:
-
-```bash
-# fresh secp256k1 EOA — captured into vars, key never printed
-NEW=$(cast wallet new --json)
-BUNDLER_ADDR=$(echo "$NEW" | jq -r '.[0].address')
-BUNDLER_PK=$(echo "$NEW"  | jq -r '.[0].private_key')
-echo "bundler EOA: $BUNDLER_ADDR"   # fund with L1 gas + allowlist on OxidePaymaster
-aws ssm put-parameter --overwrite --type SecureString --region eu-west-2 \
-  --name /obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY --value "$BUNDLER_PK"
-unset NEW BUNDLER_PK
-```
-
-To seed an **existing** key instead, prompt for it (no generation):
-
-```bash
-read -rs -p "bundler key: " PK; echo
-aws ssm put-parameter --overwrite --type SecureString --region eu-west-2 \
-  --name /obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY --value "$PK"; unset PK
-```
-
-Before enabling the `bundler` sub-service: fund the bundler EOA with L1 gas and
-allowlist it on `OxidePaymaster` (`setBundlerAllowed`, or
-`packages/backend/account-service/scripts/allowlist-bundler.ts`) — the startup
-preflight fails closed until it's allowlisted.
+Sponsorship + bundling need the Pimlico credentials in SSM (no shells exist —
+prod runs `create_parameters=false`), seeded by `iac/scripts/seed-prod-secrets.sh`:
+`OXIDE_ACCOUNT_PIMLICO_API_KEY` and `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`.
+Create the sponsorship policy in the Pimlico dashboard first — it is the spend
+cap for every sponsored onboarding op.
 
 The remaining account-service SSM keys (`OXIDE_ACCOUNT_REGISTRY` / `FACTORY` /
-`PAYMASTER` / `L1_RPC_URL`, and `DATABASE_URL`) are added to `local.secrets` when
+`L1_RPC_URL`, and `DATABASE_URL`) are added to `local.secrets` when
 the ECS service is built out.
 
 ## Database bootstrap (`core.tf`)

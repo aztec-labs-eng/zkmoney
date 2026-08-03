@@ -1,6 +1,7 @@
 import { Network } from "@obsidion/sdk"
 import { l1ChainIdForNetwork, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
+import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type WebWalletConfig = {
@@ -40,11 +41,21 @@ export type WebWalletConfig = {
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /**
-   * Sandbox only: the CCIP resolver origin baked on-chain, rewritten to the
-   * same-origin `/svc/resolver` proxy before viem's gateway fetch. Unset off
-   * sandbox — real deployments bake a publicly reachable resolver.
+   * XMTP network. Matches mobile's mapping — `XmtpClientManager.getInstance` defaults every build
+   * to `"dev"` — so web and mobile land on the same messaging network for the same account.
+   * `VITE_XMTP_ENV` overrides.
    */
-  sipaResolverOrigin?: string
+  xmtpEnv: "local" | "dev" | "production"
+}
+
+const XMTP_ENVS = ["local", "dev", "production"] as const
+
+function resolveXmtpEnv(env: Record<string, string | undefined>): WebWalletConfig["xmtpEnv"] {
+  const raw = env.VITE_XMTP_ENV ?? "dev"
+  if (!(XMTP_ENVS as readonly string[]).includes(raw)) {
+    throw new Error(`Unknown VITE_XMTP_ENV "${raw}" (expected ${XMTP_ENVS.join("|")})`)
+  }
+  return raw as WebWalletConfig["xmtpEnv"]
 }
 
 const NETWORKS: Record<string, Network> = {
@@ -148,10 +159,7 @@ export function loadConfig(
     // Same-origin proxy (vite.config.ts) to the enclave.
     enclaveUrl: env.VITE_ENCLAVE_URL ?? "/svc/enclave",
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
-    sipaResolverOrigin:
-      network === Network.SANDBOX
-        ? env.VITE_SIPA_RESOLVER_ORIGIN ?? "http://localhost:5070"
-        : undefined,
+    xmtpEnv: resolveXmtpEnv(env),
   }
 }
 
@@ -164,4 +172,9 @@ let cached: WebWalletConfig | undefined
  */
 export function getConfig(): WebWalletConfig {
   return (cached ??= loadConfig())
+}
+
+/** The L1 transport every browser-side public client shares — one seam for endpoint policy. */
+export function l1Transport(config: WebWalletConfig) {
+  return http(config.l1RpcUrl, { timeout: 15_000 })
 }

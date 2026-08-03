@@ -99,7 +99,6 @@ The launcher starts:
 
 - `address-registry` on `8082`
 - `email-registry` on `5010`
-- `fees` on `5040`
 - `account-service` on `5060`
 - `resolver-service` on `5070` (the CCIP deposit-address gateway + SIPA watcher)
 - `oxide-relayer` (sweeps funded SIPAs into the portal; deposits-only by default)
@@ -111,12 +110,6 @@ scripts/dev-env/start-servers-sandbox.sh --with-enclave
 ```
 
 Pass `--force-deploy` to redeploy the oxide stack even if `address-registry/sandbox.json` already exists (e.g. after restarting Anvil/Aztec from a clean state — a fresh L1 has none of the previously-deployed contracts, so the old manifest is stale and every service will fail to reach them).
-
-account-service enforces a per-device signup quota (`OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE`, default `3`) as a Sybil backstop; the count lives in Postgres and so persists across account-service and Anvil restarts. Repeated onboarding from one device — each smoke run claims a fresh tag — exhausts it after three distinct names, and the next signup fails with `429 per-device signup quota exceeded`. Raise it for repeated smoke testing by prefixing the launcher; neither `.env.sandbox` nor `account-service/.env` sets the quota, so the inherited value flows straight through to account-service:
-
-```sh
-OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE=100000 scripts/dev-env/start-servers-sandbox.sh --with-enclave
-```
 
 Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build-oxide-resolver-circuit.sh`, idempotent on the vendor sha — the pinned vk + verifier are committed, so it checks their consistency rather than compiling); the first run additionally does a one-time out-of-tree yarn build for `resolver-service` and `oxide-relayer` (see `packages/backend/oxide-relayer/run.sh`'s header comment for why — a pnpm/yarn dual `@aztec/foundation` realm breaks `instanceof` checks at runtime). The mock enclave itself needs no such build: `@oxide/tee-enclave` is already pnpm-buildable (`scripts/build-oxide-tee.mjs`) and `tee-proxy` has zero runtime dependencies, so both run directly via `tsx` in the same realm as the rest of the backend.
 
@@ -133,7 +126,6 @@ curl -s http://localhost:8082/health
 curl -s http://localhost:8082/addresses/latest.json
 curl -s http://localhost:8082/oxide/sandbox.json
 curl -s http://localhost:5010/health
-curl -s http://localhost:5040/health
 curl -s http://localhost:5060/health
 curl -s http://localhost:5070/health
 curl -s http://localhost:5071/health   # --with-enclave only
@@ -240,9 +232,7 @@ check `http://<LAN-IP>:8545`; Anvil must be bound to `0.0.0.0` or forwarded with
 
 If `pnpm oxide:sandbox:deploy` fails during account-service configuration, restart Anvil and Aztec from a clean state and rerun the deploy script.
 
-If onboarding fails with `429 per-device signup quota exceeded`, the device has hit account-service's per-device signup cap (`OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE`, default `3`). The count is stored in Postgres and survives service and Anvil restarts, so a plain restart won't clear it — relaunch with the quota raised (see "Start Backend Services").
-
-If a sponsored userOp (e.g. onboarding) fails with `502 sponsored op reverted on-chain` and the on-chain revert decodes to `Registry__DomainAuthExpired()`, Anvil's block timestamp has drifted ahead of real wall-clock time — a long-running sandbox instance can drift by an hour or more (Anvil's clock only ever moves forward, so this can't self-correct without restarting Anvil and losing all deployed state). account-service signs the domain auth's deadline against `Date.now()` with a `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`-second window (default `3600`); once the drift exceeds that window every fresh signature is born already-expired. Compare Anvil's latest block timestamp against `date +%s` to confirm the drift, then relaunch account-service with a wider window, e.g. `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS=21600` (comfortably above the drift, with room to grow for the rest of the session).
+If a sponsored userOp (e.g. onboarding) fails on-chain (the client's receipt poll reports `reverted on-chain`) and the revert decodes to `Registry__DomainAuthExpired()`, Anvil's block timestamp has drifted ahead of real wall-clock time — a long-running sandbox instance can drift by an hour or more (Anvil's clock only ever moves forward, so this can't self-correct without restarting Anvil and losing all deployed state). account-service signs the domain auth's deadline against `Date.now()` with a `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`-second window (default `3600`); once the drift exceeds that window every fresh signature is born already-expired. Compare Anvil's latest block timestamp against `date +%s` to confirm the drift, then relaunch account-service with a wider window, e.g. `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS=21600` (comfortably above the drift, with room to grow for the rest of the session).
 
 If the resolver-service's SIPA watcher logs `broadcast failed ... SponsoredFPC instance not registered` on every retry even after publishing the FPC (`oxide:sandbox:publish-fpc` above), restart resolver-service — its broadcaster caches a failed init attempt (`initPromise ??= this.init()`) and will keep retrying against the same missing state forever rather than re-checking.
 

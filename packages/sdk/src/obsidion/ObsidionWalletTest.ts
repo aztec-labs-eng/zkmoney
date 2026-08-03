@@ -283,7 +283,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
       this.pxe,
       txRequest,
       {
-        scopes: this.scopesFrom(opts.from),
+        scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
         senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
       },
       { sync: true },

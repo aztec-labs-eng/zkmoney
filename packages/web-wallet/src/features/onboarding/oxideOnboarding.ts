@@ -15,7 +15,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
-import { createPublicClient, http, keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
+import { createPublicClient, keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import {
   AccountServiceClient,
@@ -40,13 +40,14 @@ import type {
   ContractService,
   RecoverPasskeyResult,
 } from "@obsidion/sdk"
+import { ALIVE_TIMEOUT_MS, clearRelay, msSinceAlive, readResult, X_RELAY_KEYS } from "./xAuthRelay"
 import {
   buildClaimSubscribePayload,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "@obsidion/sdk"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import type { WebWalletConfig } from "../../config/env"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
 /** Tag format shared by every handle input (X handle rules). */
@@ -99,7 +100,7 @@ function bigintTo32(value: bigint): Uint8Array {
 }
 
 function l1Client(config: WebWalletConfig) {
-  return createPublicClient({ transport: http(config.l1RpcUrl) })
+  return createPublicClient({ transport: l1Transport(config) })
 }
 
 function pubkeyHexFrom(x: Buffer, y: Buffer): string {
@@ -173,62 +174,74 @@ export const X_CALLBACK_PATH = "/auth/x/callback"
 
 /** A stalled authorize page (or a swallowed callback) must not hang onboarding forever. */
 const X_SIGNIN_TIMEOUT_MS = 5 * 60_000
-/** The popup posts its message and immediately closes — give delivery a beat past the close. */
-const X_POPUP_CLOSE_GRACE_MS = 1_500
+/** The `storage` event normally lands first; this only covers a browser that swallows it. */
+const X_RELAY_POLL_MS = 250
 
 /**
  * Opens X's authorize page in a popup and waits for the callback route to relay the code back. The
  * popup (rather than a full redirect) is what lets onboarding keep its in-memory keys — a redirect
  * would reload the SPA and lose the passkey-derived material mid-flow.
+ *
+ * Delivery is same-origin storage rather than `postMessage`, and `popup.closed` is not consulted:
+ * COOP severs both (see `xAuthRelay`) and the severed handle reads `closed` immediately, which is
+ * what used to report an open popup as cancelled. Cancellation is now the beacon going stale after
+ * the popup returned to our origin, or the caller aborting.
  */
-async function awaitXAuthorization(authorizeUrl: string, expectedState: string): Promise<string> {
+async function awaitXAuthorization(
+  authorizeUrl: string,
+  expectedState: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  clearRelay()
   const popup = window.open(authorizeUrl, "x-signin", "width=600,height=760")
   if (!popup) throw new Error("the X sign-in popup was blocked — allow popups and try again")
 
   return new Promise<string>((resolve, reject) => {
-    let closeGrace: ReturnType<typeof setTimeout> | undefined
     const settle = (fn: () => void) => {
-      window.removeEventListener("message", onMessage)
-      clearInterval(closedPoll)
+      window.removeEventListener("storage", onStorage)
+      signal?.removeEventListener("abort", onAbort)
+      clearInterval(poll)
       clearTimeout(timeout)
-      clearTimeout(closeGrace)
+      clearRelay()
       fn()
     }
-    const onMessage = (event: MessageEvent) => {
-      // Same-origin only: the callback route is ours, so anything else is not the popup.
-      if (event.origin !== window.location.origin) return
-      const data = event.data as { source?: string; code?: string; state?: string; error?: string }
-      if (data?.source !== "obsidion-x-callback") return
-      if (data.error) return settle(() => reject(new Error(`X sign-in failed: ${data.error}`)))
-      if (data.state !== expectedState) {
+    const consume = () => {
+      const result = readResult()
+      if (!result) return
+      if (result.error) return settle(() => reject(new Error(`X sign-in failed: ${result.error}`)))
+      if (result.state !== expectedState) {
         return settle(() => reject(new Error("X sign-in state mismatch — start over")))
       }
-      if (!data.code) return settle(() => reject(new Error("X sign-in returned no code")))
-      settle(() => resolve(data.code!))
+      if (!result.code) return settle(() => reject(new Error("X sign-in returned no code")))
+      settle(() => resolve(result.code!))
     }
-    // A user who closes the popup gets an error, not a hang — after a grace
-    // period, because the callback posts its message and then closes ITSELF,
-    // and delivery may land just after the poll sees the window gone.
-    const closedPoll = setInterval(() => {
-      if (popup.closed) {
-        clearInterval(closedPoll)
-        closeGrace = setTimeout(
-          () => settle(() => reject(new Error("X sign-in was cancelled"))),
-          X_POPUP_CLOSE_GRACE_MS,
-        )
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === X_RELAY_KEYS.result) consume()
+    }
+    const onAbort = () => settle(() => reject(new Error("X sign-in was cancelled")))
+    const poll = setInterval(() => {
+      consume()
+      // A beacon that started and then stopped means the callback window is gone. Its absence
+      // proves nothing — the user may still be on x.com, where nothing of ours runs.
+      const since = msSinceAlive()
+      if (since !== undefined && since > ALIVE_TIMEOUT_MS) {
+        settle(() => reject(new Error("X sign-in was cancelled")))
       }
-    }, 500)
+    }, X_RELAY_POLL_MS)
     const timeout = setTimeout(
       () => settle(() => reject(new Error("X sign-in timed out — try again"))),
       X_SIGNIN_TIMEOUT_MS,
     )
-    window.addEventListener("message", onMessage)
+    window.addEventListener("storage", onStorage)
+    signal?.addEventListener("abort", onAbort)
+    if (signal?.aborted) onAbort()
   })
 }
 
 export async function signInWithX(
   prefillHandle: string | undefined,
   config: WebWalletConfig,
+  signal?: AbortSignal,
 ): Promise<XSession> {
   if (config.accountServiceTestMode) {
     // Synthetic handle only here — the gate is a pass-through and the e2e
@@ -239,7 +252,7 @@ export async function signInWithX(
   if (!prefillHandle) throw new Error("choose your @tag before signing in")
 
   const { authorizeUrl, state } = await startXSignIn(config.accountServiceUrl)
-  const code = await awaitXAuthorization(authorizeUrl, state)
+  const code = await awaitXAuthorization(authorizeUrl, state, signal)
   return {
     handle: prefillHandle.toLowerCase(),
     credential: await createXSession(config.accountServiceUrl, { code, state }),

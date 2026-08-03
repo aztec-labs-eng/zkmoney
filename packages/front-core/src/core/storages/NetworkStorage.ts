@@ -1,9 +1,5 @@
 import { Network } from "@obsidion/core/constants"
-import {
-  AZTEC_NODE_URL,
-  L1_RPC_URL,
-  TESTNET_NODE_URL,
-} from "@obsidion/core/constants"
+import { AZTEC_NODE_URL, L1_RPC_URL, TESTNET_NODE_URL } from "@obsidion/core/constants"
 import { NETWORK_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 import { getActiveGenerationNode } from "../activeGenerationNode.js"
@@ -85,6 +81,17 @@ export class NetworkStorage {
     if (cfg.l1RpcUrl && active.l1RpcUrl !== cfg.l1RpcUrl) {
       active.l1RpcUrl = cfg.l1RpcUrl
       changed = true
+    }
+    // `activeNetwork` is the sole source of `current` — nothing else ever writes it. Re-point it
+    // here too, or a map persisted under a different build keeps `getNetwork()` on that build's
+    // network for good: two builds sharing an origin (a sandbox run, then a testnet one, both on
+    // localhost:5173) otherwise leave the testnet build dialling the sandbox row's localhost URLs.
+    for (const [name, entry] of Object.entries(configs)) {
+      const isActive = name === cfg.activeNetwork
+      if (!!entry.current !== isActive) {
+        entry.current = isActive
+        changed = true
+      }
     }
     return changed
   }

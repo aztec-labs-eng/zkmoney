@@ -89,29 +89,10 @@ function domainOnlyConfig(isTestMode: boolean): AccountServiceConfig {
     domainValidityWindowSeconds: 3600,
     reservationLeaseSeconds: 120,
     maxClaimAttempts: 5,
-    paymasterValidityWindowSeconds: 180,
+    paymasterValidityWindowSeconds: 3600,
     paymasterVerificationGasLimit: 100000n,
     paymasterPostOpGasLimit: 50000n,
-    gasCaps: {
-      maxVerificationGasLimit: 500000n,
-      maxCallGasLimit: 1000000n,
-      maxPreVerificationGas: 500000n,
-      maxFeePerGas: 200000000000n,
-      maxPriorityFeePerGas: 20000000000n,
-    },
-    perOpMaxCostWei: 430000000000000000n,
-    signupQuotaPerDevice: 3,
     acceptedCredentials: ["app-attest"],
-    funding: {
-      enabled: false,
-      pollIntervalMs: 60000,
-      warnOps: 50,
-      pageOps: 20,
-      criticalOps: 5,
-      autoTopUp: false,
-      topUpToOps: 50,
-      dailyTopUpCapWei: 0n,
-    },
   }
 }
 
@@ -130,12 +111,22 @@ describe("App-Attest gate ↔ verifier ↔ CAS wiring", () => {
 
     await withServer(buildGatedApp(verifier), async (base) => {
       // valid assertion → gate CASes the counter and calls next()
-      expect((await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status).toBe(200)
+      expect(
+        (await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(200)
       // replay the same assertion → CAS rowCount === 0 → 401
-      expect((await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status).toBe(401)
+      expect(
+        (await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(401)
       // unknown keyId → verifier throws → 401
       expect(
-        (await signReq(base, { keyId: "unknown-key", nameHash: NAME, userAddress: ADDR }, assertion)).status,
+        (
+          await signReq(
+            base,
+            { keyId: "unknown-key", nameHash: NAME, userAddress: ADDR },
+            assertion,
+          )
+        ).status,
       ).toBe(401)
     })
   })
@@ -157,9 +148,13 @@ describe("App-Attest gate ↔ verifier ↔ CAS wiring", () => {
     await withServer(buildGatedApp(verifier), async (base) => {
       // submitting it against a different nameHash → gate computes a different
       // preimage → the signature no longer matches → 401 (and the counter is untouched)
-      expect((await signReq(base, { keyId, nameHash: OTHER_NAME, userAddress: ADDR }, assertion)).status).toBe(401)
+      expect(
+        (await signReq(base, { keyId, nameHash: OTHER_NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(401)
       // the same assertion against its bound operation still succeeds
-      expect((await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status).toBe(200)
+      expect(
+        (await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(200)
     })
   })
 
@@ -176,7 +171,9 @@ describe("App-Attest gate ↔ verifier ↔ CAS wiring", () => {
     await withServer(buildGatedApp(verifier), async (base) => {
       expect((await registerKey(base, { keyId, attestation })).status).toBe(201)
       // advance the counter to 9 through the gate's CAS
-      expect((await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status).toBe(200)
+      expect(
+        (await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(200)
       expect((await store.getByKeyId(keyId))?.counter).toBe(9)
       // re-register the same key → counter must be untouched
       expect((await registerKey(base, { keyId, attestation })).status).toBe(201)

@@ -6,6 +6,7 @@ import {
   SecurePasskeyIdentityMap,
 } from "@obsidion/react-native-keys"
 import * as Updates from "expo-updates"
+import { configService } from "../platform/config/configService"
 import { logger } from "@/utils/logger"
 
 /**
@@ -48,8 +49,7 @@ export function resetApp(opts?: {
   wipeIdentityMap?: boolean
 }) {
   const title = opts?.title ?? "Reset App"
-  const message =
-    opts?.message ?? "Clear all data and restart? This will delete your account."
+  const message = opts?.message ?? "Clear all data and restart? This will delete your account."
   const confirmLabel = opts?.confirmLabel ?? "Reset"
   Alert.alert(title, message, [
     { text: "Cancel", style: "cancel" },
@@ -99,6 +99,14 @@ export function resetApp(opts?: {
             }
           } catch (e) {
             logger.warn("[Reset] Failed to wipe PXE stores:", e)
+          }
+          // Config sqlite: clear through the live service connection. Deleting
+          // the file while the adapter's connection is open risks the same
+          // SIGABRT as a second PXE connection.
+          try {
+            await configService.reset()
+          } catch (e) {
+            logger.warn("[Reset] Failed to clear config store:", e)
           }
           logger.log("[Reset] All data cleared, reloading...")
           await reloadApp()

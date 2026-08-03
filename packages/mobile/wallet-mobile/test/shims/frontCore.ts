@@ -142,6 +142,43 @@ export type {
 export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 
+// Shared string/url helpers (pure).
+export { truncateMiddle } from "../../../../front-core/src/utils/shortenAddr"
+export { l2ExplorerTxEffectsBase } from "../../../../front-core/src/utils/explorer"
+
+// Shared counterparty→contact resolution (pure, no runtime deps).
+export {
+  resolveContactByCounterparty,
+  resolveContactForTx,
+} from "../../../../front-core/src/core/txContactResolution"
+export type { TxContactDirectory } from "../../../../front-core/src/core/txContactResolution"
+
+// Shared contact-chat assembly (pure presenter, no runtime deps).
+export {
+  buildChatMessages,
+  buildContactPayload,
+  formatDateLabel,
+  formatTimeLabel,
+} from "../../../../front-core/src/core/paymentsChat"
+export type {
+  BuildChatMessageSources,
+  ChatMessage,
+  ChatMessageRole,
+  ContactChatPayload,
+  PaylinkChatItem,
+  SelectedContact,
+} from "../../../../front-core/src/core/paymentsChat"
+
+// Payment-request store + type family + storage key (mobile delegates to the class over AsyncStorage).
+export { REQUEST_STORAGE_KEY } from "../../../../front-core/src/core/storages/storage-constants"
+export { RequestStorage } from "../../../../front-core/src/core/storages/RequestStorage"
+export type {
+  PaymentRequest,
+  RequestDirection,
+  RequestKind,
+  RequestStatus,
+} from "../../../../front-core/src/core/storages/RequestStorage"
+
 export {
   RegistryTagResolver,
   TagValidationError,
@@ -159,7 +196,11 @@ export {
   AccountServiceError,
   ATTEST_KEY_PREIMAGE,
 } from "../../../../front-core/src/oxide/accountServiceClient"
-export type { AssertionProvider } from "../../../../front-core/src/oxide/accountServiceClient"
+export type {
+  AssertionProvider,
+  SponsorResponse,
+  UserOpReceipt,
+} from "../../../../front-core/src/oxide/accountServiceClient"
 
 export {
   deriveBootstrapKey,
@@ -175,8 +216,10 @@ export {
 } from "../../../../front-core/src/oxide/oxideRegistrationDeps"
 
 export {
+  adoptSponsorship,
   packedToJson,
   runOxideRegistration,
+  waitForUserOpReceipt,
 } from "../../../../front-core/src/oxide/oxideRegistration"
 export type {
   OxideAccountServiceRoutes,
@@ -184,10 +227,7 @@ export type {
   OxideRegistrationResult,
 } from "../../../../front-core/src/oxide/oxideRegistration"
 
-export {
-  pubkeyToR1KeyArg,
-  toWebAuthnAuthArg,
-} from "../../../../front-core/src/oxide/oxideWebAuthn"
+export { pubkeyToR1KeyArg, toWebAuthnAuthArg } from "../../../../front-core/src/oxide/oxideWebAuthn"
 
 export { setupSipaDiscovery } from "../../../../front-core/src/oxide/sipaDiscovery"
 export { syncSipaDeposits } from "../../../../front-core/src/oxide/sipaClaims"

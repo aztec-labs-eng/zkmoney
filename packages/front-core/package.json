@@ -6,7 +6,7 @@
   "license": "(MIT-0 OR Apache-2.0)",
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @obsidion/proving-progress build && rm -rf dist && tsc -b && tsc-alias && cp -r src/assets dist/",
+    "build": "pnpm --filter @obsidion/proving-progress build && rm -rf dist && mkdir -p dist && cp -r src/assets dist/assets && tsc -b && tsc-alias",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "build:sdk": "pnpm --prefix ../sdk build",
     "test": "pnpm build:sdk && vitest run",
@@ -16,14 +16,15 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@aztec/aztec.js": "v5.0.1",
-    "@aztec/entrypoints": "v5.0.1",
-    "@aztec/ethereum": "v5.0.1",
-    "@aztec/foundation": "v5.0.1",
-    "@aztec/kv-store": "v5.0.1",
-    "@aztec/pxe": "v5.0.1",
-    "@aztec/stdlib": "v5.0.1",
-    "@aztec/simulator": "v5.0.1",
+    "@aztec/aztec.js": "v5.1.0",
+    "@aztec/constants": "v5.1.0",
+    "@aztec/entrypoints": "v5.1.0",
+    "@aztec/ethereum": "v5.1.0",
+    "@aztec/foundation": "v5.1.0",
+    "@aztec/kv-store": "v5.1.0",
+    "@aztec/pxe": "v5.1.0",
+    "@aztec/stdlib": "v5.1.0",
+    "@aztec/simulator": "v5.1.0",
     "@noble/curves": "^1.7.0",
     "@obsidion/core": "workspace:*",
     "@obsidion/proving-progress": "workspace:*",
@@ -43,7 +44,7 @@
     "ts-essentials": "^10.0.2",
     "uuid": "^11.1.0",
     "viem": "npm:@aztec/viem@2.38.2",
-    "zod": "^3.23.8"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@eslint/js": "^9.21.0",

@@ -6,7 +6,7 @@ import {
   decodeFunctionData,
   parseAbiParameters,
 } from "viem"
-import { OxideAccountAbi, RegistryAbi } from "@oxide/l1-contracts"
+import { OxideAccountAbi, AccountRegistryAbi } from "@oxide/l1-contracts"
 import {
   runOxideL2AddressUpdate,
   type OxideL2AddressUpdateDeps,
@@ -20,14 +20,23 @@ const ROLLUP_VERSION = 1_095_927_382n
 const HASH = `0x${"ab".repeat(32)}` as Hex
 const SIG = `0x${"e5".repeat(65)}` as Hex
 
+// The op fields the sponsorship fixes; the flow adopts all four verbatim.
+const SPONSORED = {
+  accountGasLimits: `0x${"06".repeat(32)}` as Hex,
+  preVerificationGas: "50000",
+  gasFees: `0x${"07".repeat(32)}` as Hex,
+  paymasterAndData: `0x${"dd".repeat(52)}` as Hex,
+  validUntil: "0",
+  validAfter: "0",
+}
+const RECEIPT = { txHash: `0x${"cc".repeat(32)}` as Hex, success: true }
+
 function makeDeps(over: Partial<OxideL2AddressUpdateDeps> = {}) {
-  const sponsor = vi.fn(async (req: { keyId: string; userOp: { callData: Hex } }) => ({
-    userOp: { ...req.userOp, paymasterAndData: `0x${"dd".repeat(52)}` as Hex },
-    userOpHash: HASH,
-  }))
-  const bundle = vi.fn(async () => ({}))
+  const sponsor = vi.fn(async () => SPONSORED)
+  const bundle = vi.fn(async () => ({ userOpHash: HASH }))
+  const receipt = vi.fn(async () => ({ receipt: RECEIPT }))
   // The account's active-key signer (r1/passkey in prod). Asserts it signs the
-  // hash the sponsor returned, then returns a fixed signature.
+  // locally-derived hash, then returns a fixed signature.
   const signUserOpHash = vi.fn(async (_hash: Hex) => SIG)
   const deps: OxideL2AddressUpdateDeps = {
     registry: REGISTRY,
@@ -36,15 +45,20 @@ function makeDeps(over: Partial<OxideL2AddressUpdateDeps> = {}) {
     l2Address: L2_ADDRESS,
     rollupVersion: ROLLUP_VERSION,
     signUserOpHash,
-    accountService: { sponsor, bundle } as unknown as OxideL2AddressUpdateDeps["accountService"],
+    accountService: {
+      sponsor,
+      bundle,
+      receipt,
+    } as unknown as OxideL2AddressUpdateDeps["accountService"],
     attest: { ensureRegisteredKey: vi.fn(async () => "key-1") },
     l1: {
       getAccountNonce: vi.fn(async () => 0n),
       getUserOpHash: vi.fn(async () => HASH),
     },
+    sleep: async () => {},
     ...over,
   }
-  return { deps, sponsor, bundle, signUserOpHash }
+  return { deps, sponsor, bundle, receipt, signUserOpHash }
 }
 
 /** Decode the sponsored op's callData into its inner ERC-7821 calls. */
@@ -62,35 +76,38 @@ describe("runOxideL2AddressUpdate", () => {
   it("builds the single updateUserL2Address call opAllowlist sanctions (U1 cross-check)", async () => {
     const { deps, sponsor } = makeDeps()
     await runOxideL2AddressUpdate(deps)
-    const sponsoredCallData = sponsor.mock.calls[0][0].userOp.callData
+    const sponsoredCallData = (
+      sponsor.mock.calls[0] as unknown as [{ userOp: { callData: Hex } }]
+    )[0].userOp.callData
     const calls = innerCalls(sponsoredCallData)
     expect(calls).toHaveLength(1)
     expect(calls[0].target.toLowerCase()).toBe(REGISTRY.toLowerCase())
     expect(calls[0].value).toBe(0n)
-    const fn = decodeFunctionData({ abi: RegistryAbi, data: calls[0].data })
+    const fn = decodeFunctionData({ abi: AccountRegistryAbi, data: calls[0].data })
     expect(fn.functionName).toBe("updateUserL2Address")
     expect(fn.args).toEqual([L2_ADDRESS, ROLLUP_VERSION])
   })
 
-  it("signs the hash-verified op with the account's active key and bundles it", async () => {
-    const { deps, bundle, signUserOpHash } = makeDeps()
+  it("adopts the sponsored fields, signs with the active key, bundles, and confirms the receipt", async () => {
+    const { deps, bundle, receipt, signUserOpHash } = makeDeps()
     const result = await runOxideL2AddressUpdate(deps)
     expect(result.oxideAccount).toBe(OXIDE_ACCOUNT)
     expect(signUserOpHash).toHaveBeenCalledWith(HASH)
     expect(bundle).toHaveBeenCalledOnce()
-    const bundled = bundle.mock.calls[0][0] as { userOp: { signature: Hex }; userOpHash: Hex }
+    const bundled = bundle.mock.calls[0][0] as unknown as {
+      userOp: { signature: Hex; paymasterAndData: Hex; accountGasLimits: Hex }
+      userOpHash: Hex
+    }
     expect(bundled.userOpHash).toBe(HASH)
     expect(bundled.userOp.signature).toBe(SIG)
+    expect(bundled.userOp.paymasterAndData).toBe(SPONSORED.paymasterAndData)
+    expect(bundled.userOp.accountGasLimits).toBe(SPONSORED.accountGasLimits)
+    expect(receipt).toHaveBeenCalledWith({ userOpHash: HASH })
   })
 
-  it("rejects a sponsor that altered the op (hash mismatch) and never bundles", async () => {
-    const { deps, bundle } = makeDeps({
-      l1: {
-        getAccountNonce: vi.fn(async () => 0n),
-        getUserOpHash: vi.fn(async () => `0x${"cc".repeat(32)}` as Hex), // ≠ sponsored HASH
-      },
-    })
-    await expect(runOxideL2AddressUpdate(deps)).rejects.toThrow(/altered the op/)
-    expect(bundle).not.toHaveBeenCalled()
+  it("throws when the receipt reports the op reverted, after bundling", async () => {
+    const { deps, receipt } = makeDeps()
+    receipt.mockResolvedValue({ receipt: { ...RECEIPT, success: false } })
+    await expect(runOxideL2AddressUpdate(deps)).rejects.toThrow(/reverted on-chain/)
   })
 })

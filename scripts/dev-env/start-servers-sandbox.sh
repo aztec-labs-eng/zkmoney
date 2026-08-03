@@ -244,14 +244,13 @@ echo "Ensuring DB tables exist..."
 # GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
 PORT_OFFSET="${PORT_OFFSET:-0}"
 EMAIL_PORT=$((5010 + PORT_OFFSET))
-FEES_PORT=$((5040 + PORT_OFFSET))
 ACCOUNT_PORT=$((5060 + PORT_OFFSET))
 ADDR_PORT=$((8082 + PORT_OFFSET))
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
 ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
 ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 
-# account-service tenant DB (domain_claims / app_attest_keys / sponsorship_claims) —
+# account-service tenant DB (domain_claims / app_attest_keys) —
 # its postgres came up with packages/backend/docker-compose.yml above. Apply migrations
 # (idempotent); retry until postgres is accepting connections. Without this the
 # domain-signer /sign 503s on the missing claims table (onboarding never lands the claim).
@@ -266,7 +265,6 @@ done
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
 echo "  Email Registry      → localhost:$EMAIL_PORT"
-echo "  Fees Service        → localhost:$FEES_PORT"
 echo "  Address Registry    → localhost:$ADDR_PORT"
 echo "  Account Service     → localhost:$ACCOUNT_PORT"
 echo "  Resolver Service    → localhost:$RESOLVER_PORT"
@@ -277,7 +275,7 @@ echo ""
 
 # Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
 # harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in $EMAIL_PORT $FEES_PORT $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+for port in $EMAIL_PORT $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -298,11 +296,6 @@ sleep 2
   PORT=$EMAIL_PORT NETWORK=$NETWORK \
   "${PNPM[@]}" exec tsx app.ts) &
 PID_EMAIL=$!
-
-(cd "$BACKEND_DIR/fees" && \
-  PORT=$FEES_PORT NETWORK=$NETWORK \
-  "${PNPM[@]}" exec tsx app.ts) &
-PID_FEES=$!
 
 (cd "$BACKEND_DIR/account-service" && \
   if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
@@ -350,7 +343,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     done
     if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
-      kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     fi
   fi
@@ -367,7 +360,6 @@ PID_RELAYER=$!
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Email Registry    PID: $PID_EMAIL"
-echo "  Fees Service      PID: $PID_FEES"
 echo "  Address Registry  PID: $PID_ADDR"
 echo "  Account Service   PID: $PID_ACCOUNT"
 echo "  Resolver Service  PID: $PID_RESOLVER"
@@ -380,5 +372,5 @@ echo "Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_FEES $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait

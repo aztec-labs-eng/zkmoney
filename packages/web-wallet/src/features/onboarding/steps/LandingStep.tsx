@@ -21,6 +21,7 @@ export function LandingStep({
   busy,
   onSignIn,
   onEnter,
+  onCancel,
 }: {
   /** Reserved handle from the claim link, when present. */
   handle?: string
@@ -28,6 +29,11 @@ export function LandingStep({
   onSignIn: (handle: string) => void
   /** Returning user with an existing passkey → /enter. */
   onEnter: () => void
+  /**
+   * Abandons an in-flight X sign-in. The only way out: COOP hides the popup from us while the user
+   * is on x.com, so a closed consent window is otherwise indistinguishable from a slow one.
+   */
+  onCancel: () => void
 }) {
   const [typed, setTyped] = useState("")
   const effective = handle ?? typed
@@ -63,9 +69,9 @@ export function LandingStep({
               color: "var(--text-secondary)",
               fontSize: 13,
             }}
-            onClick={onEnter}
+            onClick={busy ? onCancel : onEnter}
           >
-            Already claimed your @tag? Enter with your passkey
+            {busy ? "Cancel sign-in" : "Already claimed your @tag? Enter with your passkey"}
           </button>
         </>
       }
