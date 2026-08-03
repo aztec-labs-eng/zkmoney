@@ -22,6 +22,7 @@ import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import type { SIPADepositStore } from "../deposits/SIPADepositStore"
 import type { TxRaceStorage } from "../transactions/TxRaceStorage"
 import type { Transaction } from "src/types"
+import { makeLimiter } from "src/utils/makeLimiter"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 export type ConfirmationOutcome = { txHash: string } & (
@@ -78,24 +79,6 @@ export interface ReorgPassSummary {
 const DEFAULT_CONCURRENCY = 8
 const DEFAULT_POLL_INTERVAL_MS = 30_000
 const DEFAULT_GRACE_WINDOW_MS = 90_000
-
-/** Same shape as TxLifecycleService's receipt limiter. */
-function makeLimiter(maxConcurrent: number) {
-  let active = 0
-  const queue: Array<() => void> = []
-  return async function run<T>(fn: () => Promise<T>): Promise<T> {
-    if (active >= maxConcurrent) {
-      await new Promise<void>((resolve) => queue.push(resolve))
-    }
-    active++
-    try {
-      return await fn()
-    } finally {
-      active--
-      queue.shift()?.()
-    }
-  }
-}
 
 export class ReorgMonitor {
   private readonly deps: ReorgMonitorDeps
