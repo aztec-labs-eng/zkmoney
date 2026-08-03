@@ -17,7 +17,7 @@ import type { Hex } from "viem"
 import { validateRequest } from "../../middleware/validation.js"
 import { HttpError, respondHttpError } from "../../httpError.js"
 import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
-import { onboardingLimiter, receiptLimiter, subjectLimiter } from "../../gating/rateLimiting.js"
+import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import { UserOpSchema, toPackedUserOp } from "../userOp.js"
 import { opAllowlist, type OpAllowlistConfig } from "../opAllowlist.js"
 import type { BundlerService } from "./bundler_service.js"
@@ -41,6 +41,7 @@ export function createBundlerRouter(
   service: BundlerService,
   allowlist: OpAllowlistConfig,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
+  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "subject" | "receipt">,
 ): Router {
   const router = Router()
 
@@ -69,14 +70,14 @@ export function createBundlerRouter(
 
   router.post(
     "/bundle",
-    onboardingLimiter(gateDeps.testMode),
+    limiters.onboardingGated,
     validateRequest(BundleSchema),
     computeUserOpHash,
     bundleGate,
     // Submission is a metered upstream call, so it carries the same per-subject volume bound as
     // sponsorship. The quota ledger itself is not consulted here: a bundleable op already holds
     // a grant issued through /paymaster/sponsor, where the slot was accounted.
-    subjectLimiter(gateDeps.testMode),
+    limiters.subject,
     async (req, res) => {
       try {
         const userOp = toPackedUserOp(req.body.userOp)
@@ -99,7 +100,7 @@ export function createBundlerRouter(
 
   router.post(
     "/receipt",
-    receiptLimiter(gateDeps.testMode),
+    limiters.receipt,
     validateRequest(ReceiptSchema),
     async (req, res) => {
       try {

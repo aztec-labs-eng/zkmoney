@@ -5,6 +5,7 @@ import express, { type Express } from "express"
 import { createPool } from "../src/db/pool.js"
 import { PgAppAttestStore } from "../src/stores/PgAppAttestStore.js"
 import { AppAttestVerifier } from "../src/gating/AppAttestVerifier.js"
+import { disabledLimiters } from "./harness/limiters.js"
 import {
   ATTEST_KEY_PREIMAGE,
   createAttestRouter,
@@ -31,7 +32,10 @@ afterAll(async () => {
 function buildApp(verifier: AttestationVerifier, isTestMode: boolean): Express {
   const app = express()
   app.use(express.json())
-  app.use("/attest", createAttestRouter(verifier, store, { IS_TEST_MODE: isTestMode }))
+  app.use(
+    "/attest",
+    createAttestRouter(verifier, store, { IS_TEST_MODE: isTestMode }, disabledLimiters()),
+  )
   return app
 }
 
@@ -124,7 +128,10 @@ describe("POST /attest/key", () => {
     }
     const app = express()
     app.use(express.json())
-    app.use("/attest", createAttestRouter(verifier, throwingStore, { IS_TEST_MODE: false }))
+    app.use(
+      "/attest",
+      createAttestRouter(verifier, throwingStore, { IS_TEST_MODE: false }, disabledLimiters()),
+    )
     await withServer(app, async (base) => {
       const res = await post(base, { keyId: "abc", attestation: "x" })
       expect(res.status).toBe(500)

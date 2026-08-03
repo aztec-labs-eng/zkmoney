@@ -174,6 +174,53 @@ sequenceDiagram
   Note over App,REG: deposits by name now resolve against the new generation SIPA
 ```
 
+## Rate limiting
+
+Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
+scaling the service out no longer multiplies each budget by the replica count. Raising
+`desired_count` or enabling autoscaling is safe.
+
+Seven namespaces, and they are not interchangeable:
+
+| Namespace | Routes | Budget | Keyed on |
+| -- | -- | -- | -- |
+| `open:attest`, `open:xauth-start`, `open:xauth-session` | the credential-*issuing* routes, one namespace each | 10 / 15min | IP |
+| `onboarding-gated` | `/domain/sign`, `/paymaster/sponsor`, `/bundler/bundle` | 40 / 15min | IP |
+| `subject` | `/paymaster/sponsor`, `/bundler/bundle` | 12 / 15min | verified credential subject |
+| `status` | `/bundler/status` | 60 / min | IP |
+| `receipt` | `/bundler/receipt` | 300 / min | IP |
+
+The credential-issuing routes keep a namespace each because they run no gate, sit ahead of
+request validation, and do real external work per admitted request — a flood of one must not
+spend what another needs. The gated routes share one, since the gate backstops them whatever the
+ceiling; 40 covers a fully-retried web registration (12 calls) with room for a second attempt.
+`subject` sits below `onboarding-gated` so a single caller exhausts its subject budget before its
+own share of the IP budget. That bounds one caller, not a shared address: the IP limiter runs
+*before* the credential gate, so anyone on the same NAT or viewer IP can spend `onboarding-gated`
+with requests that never authenticate, and a legitimate caller then sees an IP refusal with its
+subject bucket untouched. A per-IP budget cannot fix that — the subject limiter and the
+sponsorship quota are the identity-keyed bounds that can.
+
+**Store failures pass the request through.** A limiter bounds load and cost, so refusing everyone
+because a counter is unreadable causes a bigger outage than the load would; the spend-bearing
+routes keep the credential gate, the op allowlist, and the fail-*closed* sponsorship quota
+meanwhile. That asymmetry with the quota ledger is deliberate — a quota failure risks money, a
+limiter failure risks load. Note the WAF's rate rule is per-IP, so it is not the backstop against
+a distributed flood.
+
+**Keys are never stored in the clear.** `key_hash` is `HMAC(ACCOUNT_RATE_LIMIT_PEPPER, key)`, so a
+snapshot, backup or replica reveals neither who called nor from where — rate limiting only ever
+compares keys for equality. The pepper is required (the service will not boot without it outside
+test mode), must be identical on every replica, and has no default: a shared constant would be no
+secret, and a per-process value would silently un-share the counters. Plain SHA-256 would not do
+either — IPv4 is 2³² and brute-forces in minutes. Lapsed rows are swept oldest-first on a bounded
+per-pass budget, so retention is bounded rather than exactly one window: sustained churn above the
+batch size drains over several passes. The table stays a counter rather than an access log.
+
+Rotating the pepper resets all counters. Harmless, except that during a rolling deploy the two
+generations briefly form separate buckets, so a client can see up to double its budget for the
+length of the rollout.
+
 ## Sponsorship quota
 
 Sponsoring an op costs real money, so two per-subject bounds sit behind the credential gate,

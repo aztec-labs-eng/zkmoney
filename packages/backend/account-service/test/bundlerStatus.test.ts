@@ -1,12 +1,13 @@
 import express from "express"
-import { describe, expect, it, vi } from "vitest"
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AddressInfo } from "node:net"
 import type { Address, Hex, PublicClient } from "viem"
 
 import { createApp } from "../app.js"
 import type { AccountServiceConfig } from "../src/config.js"
 import { createBundlerStatusHandler } from "../src/services/bundler/status.js"
-import { statusLimiter, receiptLimiter } from "../src/gating/rateLimiting.js"
+import { createPool } from "../src/db/pool.js"
+import { disabledLimiters, liveLimiters, resetLimiterCounters } from "./harness/limiters.js"
 import { createBundlerRouter } from "../src/services/bundler/router.js"
 import { PimlicoBundlerService } from "../src/services/bundler/pimlico_bundler_service.js"
 import { SelfBundlerService } from "../src/services/bundler/self_bundler_service.js"
@@ -50,9 +51,22 @@ async function withServer(
   }
 }
 
+// Counters are shared storage now, so a suite that deliberately exhausts a budget must start
+// from zero or it inherits the previous test's count.
+const limiterPool = createPool()
+
+beforeEach(async () => {
+  await resetLimiterCounters(limiterPool)
+})
+
+afterAll(async () => {
+  await limiterPool.end()
+})
+
 function statusApp(client: PublicClient, limited = false) {
   const app = express()
-  app.get("/bundler/status", statusLimiter(!limited), createBundlerStatusHandler(client, REGISTRY))
+  const limiters = limited ? liveLimiters(limiterPool) : disabledLimiters()
+  app.get("/bundler/status", limiters.status, createBundlerStatusHandler(client, REGISTRY))
   return app
 }
 
@@ -159,10 +173,12 @@ describe("POST /bundler/receipt — limiter budget", () => {
     app.use(express.json())
     app.use(
       "/bundler",
-      createBundlerRouter(service, { registry: REGISTRY, factory: OTHER }, {
-        testMode: !limited,
-        verifiers: [],
-      }),
+      createBundlerRouter(
+        service,
+        { registry: REGISTRY, factory: OTHER },
+        { testMode: !limited, verifiers: [] },
+        limited ? liveLimiters(limiterPool) : disabledLimiters(),
+      ),
     )
     return app
   }
@@ -229,6 +245,7 @@ describe("CORS", () => {
       reservationLeaseSeconds: 120,
       maxClaimAttempts: 5,
       sponsorshipQuotaMax: 5,
+      rateLimitPepper: "test-pepper",
       sponsorshipQuotaWindowSeconds: 86_400,
       paymasterValidityWindowSeconds: 3600,
       paymasterVerificationGasLimit: 100000n,

@@ -93,6 +93,10 @@ locals {
       # (service env) permits it outside IS_TEST_MODE. Non-rotatable if leaked —
       # treat it as a root key.
       OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
+      # Keys the rate-limiter counters so client IPs are never stored in the clear. The service
+      # refuses to boot without it, and every task must share the SAME value — a per-task secret
+      # would make each one count the same client separately. Rotating it resets all counters.
+      ACCOUNT_RATE_LIMIT_PEPPER = "Random 32-byte hex (openssl rand -hex 32) — keys rate-limiter counters; identical across tasks"
     }, local.account_service_xauth_secrets)
 
   }

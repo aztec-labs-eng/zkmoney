@@ -104,6 +104,7 @@ async function startApp(config: Partial<AccountServiceConfig>): Promise<RunningA
     reservationLeaseSeconds: 120,
     maxClaimAttempts: 5,
     sponsorshipQuotaMax: 5,
+    rateLimitPepper: "test-pepper",
     sponsorshipQuotaWindowSeconds: 86_400,
     paymasterValidityWindowSeconds: 3600,
     paymasterVerificationGasLimit: 200_000n,

@@ -47,6 +47,10 @@ locals {
       # not raw — see the module below.)
       OXIDE_ACCOUNT_PIMLICO_API_KEY               = "Pimlico API key (pim_…) — sponsors + bundles every onboarding op"
       OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = "Pimlico sponsorship policy id (sp_…) — the dashboard-configured spend cap"
+      # Keys the rate-limiter counters so client IPs are never stored in the clear. The service
+      # refuses to boot without it, and every task must share the SAME value — a per-task secret
+      # would make each one count the same client separately. Rotating it resets all counters.
+      ACCOUNT_RATE_LIMIT_PEPPER = "Random 32-byte hex (openssl rand -hex 32) — keys rate-limiter counters; identical across tasks"
     }
   }
 }

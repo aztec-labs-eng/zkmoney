@@ -14,7 +14,7 @@ import { z } from "zod"
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
 import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
-import { onboardingLimiter } from "../../gating/rateLimiting.js"
+import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import type { DomainService } from "./domain_service.js"
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
@@ -36,6 +36,7 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
+  limiters: Pick<AccountServiceLimiters, "onboardingGated">,
 ): Router {
   const router = Router()
 
@@ -56,7 +57,7 @@ export function createDomainRouter(
 
   router.post(
     "/sign",
-    onboardingLimiter(gateDeps.testMode),
+    limiters.onboardingGated,
     validateRequest(SignSchema),
     gate,
     async (req, res) => {

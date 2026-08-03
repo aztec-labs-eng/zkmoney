@@ -42,6 +42,7 @@ function setDevLivePimlicoEnv() {
     OXIDE_ACCOUNT_FACTORY: ADDR.factory,
     OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN: "arn:aws:kms:us-east-1:0:key/domain",
     OXIDE_ACCOUNT_PIMLICO_API_KEY: "pim_test_key",
+    ACCOUNT_RATE_LIMIT_PEPPER: "test-pepper",
   })
 }
 

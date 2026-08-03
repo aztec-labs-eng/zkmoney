@@ -14,7 +14,7 @@ import { createHash } from "node:crypto"
 import { Router } from "express"
 
 import { validateRequest } from "../../middleware/validation.js"
-import { onboardingLimiter } from "../../gating/rateLimiting.js"
+import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import type { AccountServiceConfig } from "../../config.js"
 import { AttestKeySchema } from "./schema.js"
 
@@ -39,12 +39,13 @@ export function createAttestRouter(
   verifier: AttestationVerifier,
   store: AttestKeyRegistrar,
   config: Pick<AccountServiceConfig, "IS_TEST_MODE">,
+  limiters: Pick<AccountServiceLimiters, "openAttest">,
 ): Router {
   const router = Router()
 
   router.post(
     "/key",
-    onboardingLimiter(config.IS_TEST_MODE),
+    limiters.openAttest,
     validateRequest(AttestKeySchema),
     async (req, res) => {
       const { keyId, attestation } = req.body as { keyId: string; attestation: string }
