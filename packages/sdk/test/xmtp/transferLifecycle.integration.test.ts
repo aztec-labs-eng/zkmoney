@@ -49,7 +49,7 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 
 import { TxHash } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { ClaimantMetadataResolver } from "../../src/oxide/index.js"
+import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import { TIMEOUT } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
@@ -79,7 +79,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
   // per call (`userAccount` / `recipientAccount`), matching tokenEvent.test.ts.
   let tokenService: TokenService
   let resolveSpendMetadata: SpendMetadataResolver
-  let resolveClaimantMetadata: ClaimantMetadataResolver
+  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   // ──── XMTP state ───────────────────────────────────────────────────────
   let xmtp: TwoPartyXmtpResult
@@ -97,7 +97,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
     wallet = sandbox.wallet
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
-    resolveClaimantMetadata = sandbox.resolveClaimantMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     alice = sandbox.accounts[0]!
     bob = sandbox.accounts[1]!
 
@@ -115,7 +115,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       const transfer = await tokenService.sendToken(bob.getAddress(), transferAmount.toString(), {
         userAccount: alice,
         resolveSpendMetadata,
-        resolveClaimantMetadata,
+        resolveDepositSpendMetadata,
       })
       const result = await transfer.txPromise
       if (result.receipt.blockNumber === undefined) {
@@ -195,7 +195,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       const transfer = await tokenService.sendToken(bob.getAddress(), transferAmount.toString(), {
         userAccount: alice,
         resolveSpendMetadata,
-        resolveClaimantMetadata,
+        resolveDepositSpendMetadata,
       })
       const result = await transfer.txPromise
       if (result.receipt.blockNumber === undefined) {

@@ -182,8 +182,8 @@ export class ObsidionAccount implements Account {
     return this.manager.makeSpendMetadataResolver()
   }
 
-  public makeClaimantMetadataResolver() {
-    return this.manager.makeClaimantMetadataResolver()
+  public makeDepositSpendMetadataResolver() {
+    return this.manager.makeDepositSpendMetadataResolver()
   }
 
   public setAuthProvider(authProvider: AlphaAuthProvider): void {

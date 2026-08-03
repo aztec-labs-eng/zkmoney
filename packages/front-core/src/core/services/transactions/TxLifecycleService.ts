@@ -43,6 +43,7 @@ import {
   type DuplicateNullifierMatcher as ErrorShapeMatcher,
 } from "./error-shapes"
 import { logger } from "src/utils/logger"
+import { makeLimiter } from "src/utils/makeLimiter"
 
 /**
  * `getTxReceipt` is the ONLY node API the lifecycle service touches. We model
@@ -138,31 +139,6 @@ const RACE_BACKOFF_5MIN_MS = 5 * 60 * 1000
 const RPC_ERROR_TRIGGER_MS = 30_000
 const EXPIRY_SWEEP_INTERVAL_MS = 60_000
 const RECEIPT_CONCURRENCY_LIMIT = 8
-
-/**
- * Tiny semaphore for capping the number of concurrent `getTxReceipt` calls
- * inside a single polling tick. Hand-rolled to avoid pulling `p-limit`.
- */
-function makeLimiter(maxConcurrent: number) {
-  let active = 0
-  const queue: Array<() => void> = []
-  function release() {
-    active--
-    const next = queue.shift()
-    if (next) next()
-  }
-  return async function run<T>(fn: () => Promise<T>): Promise<T> {
-    if (active >= maxConcurrent) {
-      await new Promise<void>((resolve) => queue.push(resolve))
-    }
-    active++
-    try {
-      return await fn()
-    } finally {
-      release()
-    }
-  }
-}
 
 /**
  * TxLifecycleService. Owns every in-flight tx's

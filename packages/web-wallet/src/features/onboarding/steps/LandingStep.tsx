@@ -8,7 +8,7 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { HANDLE_RE } from "../oxideOnboarding"
+import { isValidTag, TAG_FORMAT_HINT } from "@obsidion/front-core"
 import { OnboardingFrame } from "../OnboardingFrame"
 
 /**
@@ -37,7 +37,7 @@ export function LandingStep({
 }) {
   const [typed, setTyped] = useState("")
   const effective = handle ?? typed
-  const valid = HANDLE_RE.test(effective)
+  const valid = isValidTag(effective)
   return (
     <OnboardingFrame
       header={false}
@@ -49,7 +49,7 @@ export function LandingStep({
               placeholder="honktheg00se"
               value={typed}
               onChange={(v) => setTyped(v.replace(/^@/, ""))}
-              error={typed && !valid ? "1–15 letters, digits or underscores" : undefined}
+              error={typed && !valid ? TAG_FORMAT_HINT : undefined}
               onSubmit={() => valid && onSignIn(effective)}
             />
           )}

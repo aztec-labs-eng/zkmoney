@@ -18,17 +18,18 @@ import {
   buildTeeWithdrawalMessageHashesCapsule,
   buildWithdrawalSignatureCapsule,
 } from "@oxide/oxide-client/capsules.js"
-import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
+import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
+import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import {
   type SpendMetadataResolver,
-  type ClaimantMetadataResolver,
+  type DepositSpendMetadataResolver,
   buildTokenOperation,
   collectTokenEffects,
   type L2SubmitContext,
   type Operation,
 } from "../oxide/index.js"
-import { TEEMetadata, type DepositClaim, type TeeSigner } from "@oxide/oxide-lib/types.js"
+import { TEEMetadata, type SpentDeposit, type TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   priceDeclaredEffectDeltas,
   type FinalizedPayload,
@@ -45,17 +46,6 @@ import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 export type { TeeSigner }
 
 /**
- * Default network timeout for `RemoteTeeSigner.connect()` and subsequent
- * RPCs when callers don't override. The signer holds a single timeout for
- * both the background connect and every signing round-trip, so this must
- * leave headroom for the heavyweight sign RPC on a flaky mobile network —
- * 10s was observed timing out real claims mid-dispatch. The oxide vendor
- * default is 60s; backend / script callers that want that ceiling can pass
- * `opts.timeoutMs` explicitly.
- */
-const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 20_000
-
-/**
  * Logger for the asserted-token / oxide TEE dispatch path. Surfaces enough
  * shape information (operation kinds, contract / signer addresses, anchor
  * hash, signature counts, batch-call selectors) to confirm at a glance that
@@ -68,14 +58,19 @@ const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 20_000
 const teeOpLogger = createLogger("sdk:tee-op")
 
 export interface LoadTeeSignerOptions {
-  /** Override the connect + per-RPC timeout. Defaults to 20s. */
-  timeoutMs?: number
+  /** Override the attestation-fetch and/or sealed-operation timeouts. Defaults to oxide's
+   *  30s / 180s — the operation budget has to cover tens of seconds of enclave CPU on a
+   *  worst-case `signTokenOperation`. */
+  timeouts?: Partial<Timeouts>
+  /** Attempts (obtain a pin, then send) per operation before giving up. Defaults to 3. */
+  maxAttempts?: number
 }
 
 /**
- * Connect a {@link RemoteTeeSigner} that signs against the enclave at `url`,
- * cross-checking the enclave's boot attestation against the on-chain TEE
- * binding registered in the L1 `OxidePortal` at `portalAddress`.
+ * Connect a {@link FleetSigner} over the enclave fleet at `url`, pinning one enclave whose
+ * boot attestation matches the on-chain TEE binding registered in the L1 `OxidePortal` at
+ * `portalAddress`. Every registered enclave is an equal peer: the signer re-pins and retries
+ * when the fleet reports its pin is gone, so the identity behind the returned signer can move.
  *
  * Throws when:
  *   - the binding does not exist (TEE never registered)
@@ -90,13 +85,13 @@ export interface LoadTeeSignerOptions {
  * cross-checks the live attestation's keys against it. This is the intended
  * threat model — see the testnet TEE wiring plan for the trade-offs.
  *
- * @param url           Enclave HTTP proxy endpoint (e.g.
+ * @param url           Fleet router / enclave HTTP proxy endpoint (e.g.
  *                      `http://127.0.0.1:8080/rpc` for local dev or the EC2
  *                      proxy URL for testnet).
  * @param portalAddress L1 `OxidePortal` contract address (typically sourced
  *                      from `ContractService.getL1Addresses().portal`).
  * @param viemClient    Read-capable viem client targeting the L1 chain.
- * @param opts          Optional timeout override; defaults to 20s.
+ * @param opts          Optional timeout / retry overrides.
  */
 export async function loadTeeSigner(
   url: string,
@@ -105,8 +100,9 @@ export async function loadTeeSigner(
   opts?: LoadTeeSignerOptions,
 ): Promise<TeeSigner> {
   const portal = new OxidePortalContract(viemClient, portalAddress)
-  return await RemoteTeeSigner.connect(url, portal, {
-    timeoutMs: opts?.timeoutMs ?? DEFAULT_TEE_SIGNER_TIMEOUT_MS,
+  return await FleetSigner.connect(url, portal, {
+    ...(opts?.timeouts ? { timeouts: opts.timeouts } : {}),
+    ...(opts?.maxAttempts !== undefined ? { maxAttempts: opts.maxAttempts } : {}),
   })
 }
 
@@ -333,15 +329,15 @@ export async function buildTeeOperation(
     /** Resolves a nullification effect into the spend metadata the TEE needs.
      *  Optional — only required when the simulated batch produces at least
      *  one nullification (e.g. transfer or withdraw spends an existing note).
-     *  A batch that only consumes a lazy-claimed deposit (no note spend) can
+     *  A batch that only consumes a lazily-spent deposit (no note spend) can
      *  omit it; `buildTeeOperation` throws a clear error if a nullification
      *  shows up without a resolver. */
     resolveSpendMetadata?: SpendMetadataResolver
-    /** Resolves a lazy deposit claim's recipient into the claimant metadata
-     *  (address preimage + master nullifier hiding key) the TEE needs to key
-     *  the deposit-message nullifier. Optional — only required when the
-     *  simulated batch consumes at least one unclaimed deposit. */
-    resolveClaimantMetadata?: ClaimantMetadataResolver
+    /** Resolves a spent deposit's recipient into the metadata (address preimage
+     *  + master nullifier hiding key) the TEE needs to key the deposit-message
+     *  nullifier. Optional — only required when the simulated batch consumes at
+     *  least one unspent deposit. */
+    resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     /** Extra addresses whose private state PXE should expose during the
      *  simulation. Required for paylink flavour where `batchSender =
      *  claimer.account` but the spent notes are owned by `paylink.address`. */
@@ -354,7 +350,7 @@ export async function buildTeeOperation(
     operations,
     buildOperationCall,
     resolveSpendMetadata,
-    resolveClaimantMetadata,
+    resolveDepositSpendMetadata,
     additionalScopes: argsAdditionalScopes,
   } = args
   if (operations.length === 0) {
@@ -410,39 +406,39 @@ export async function buildTeeOperation(
     // 2a. Effects collection (filters offchain effects by contract address).
     const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
 
-    // Bridge assertions: claims need an inbox membership witness fetched from the node.
+    // Bridge assertions: spent deposits need an inbox membership witness fetched from the node.
     // Withdrawals flow through the offchain `WithdrawalEffect` the collector already parsed
     // (carrying the contract-derived per-withdrawal randomness + tips), so there is no
     // hand-rolled withdrawals accumulator here — `buildTokenOperation` sources them from
     // `collected.withdrawals`.
-    const deposits: DepositClaim[] = []
-    if (collected.claims.length > 0 && !resolveClaimantMetadata) {
+    const deposits: SpentDeposit[] = []
+    if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
       throw new Error(
-        `buildTeeOperation: produced ${collected.claims.length} deposit claim(s) but no resolveClaimantMetadata was supplied`,
+        `buildTeeOperation: produced ${collected.deposits.length} spent deposit(s) but no resolveDepositSpendMetadata was supplied`,
       )
     }
-    for (const claim of collected.claims) {
+    for (const spent of collected.deposits) {
       const witness = await node.getL1ToL2MessageMembershipWitness(
         anchorBlockHash,
-        claim.messageHash,
+        spent.messageHash,
       )
       if (!witness) {
-        throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`)
+        throw new Error(`No L1->L2 membership witness for deposit message ${spent.messageHash}`)
       }
       const [witnessLeafIndex, siblingPath] = witness
-      if (witnessLeafIndex !== claim.inboxIndex) {
+      if (witnessLeafIndex !== spent.inboxIndex) {
         throw new Error(
-          `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
+          `Deposit witness leaf index ${witnessLeafIndex} does not match deposit effect leaf index ${spent.inboxIndex}`,
         )
       }
-      const claimant = await resolveClaimantMetadata!(claim.recipient)
+      const metadata = await resolveDepositSpendMetadata!(spent.recipient)
       deposits.push({
-        recipient: claim.recipient,
-        recipientAddressPreimage: claimant.ownerAddressPreimage,
-        masterNullifierHidingKey: claimant.masterNullifierHidingKey,
-        amount: claim.amount,
-        sharedSecretSalt: claim.sharedSecretSalt,
-        messageLeafIndex: claim.inboxIndex,
+        recipient: spent.recipient,
+        recipientAddressPreimage: metadata.ownerAddressPreimage,
+        masterNullifierHidingKey: metadata.masterNullifierHidingKey,
+        amount: spent.amount,
+        sharedSecretSalt: spent.sharedSecretSalt,
+        messageLeafIndex: spent.inboxIndex,
         siblingPath: siblingPath.toTuple(),
       })
     }

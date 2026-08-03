@@ -7,7 +7,11 @@ export {
 export type { PaylinkRefundEligibility, PaylinkRefundIneligibleReason } from "./refundParamsFromRow"
 export { isRefundInFlight, markRefundInFlight, clearRefundInFlight } from "./refundInFlight"
 export { isPaylinkAlreadySpentRevert, PAYLINK_ALREADY_SPENT_MESSAGE } from "./refundRevert"
-export { PaylinkClaimReconciler, markPaylinkMigrated } from "./PaylinkClaimReconciler"
+export {
+  PaylinkClaimReconciler,
+  demotePaylinkClaim,
+  markPaylinkMigrated,
+} from "./PaylinkClaimReconciler"
 export type {
   CheckSpent,
   ReconcilerStorage,
