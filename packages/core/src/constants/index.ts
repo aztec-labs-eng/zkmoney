@@ -362,7 +362,7 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x1e45039fec7f21afc54e7ecbed75f50c0312912bbe357f6c196145dce376b739"
+  "0x2538757aae83058d73a54e9906efbccd8d59057f4bb41ee2eeb1b5560692c778"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──

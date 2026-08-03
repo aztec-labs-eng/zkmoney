@@ -195,10 +195,17 @@ say "obsidion contracts OK"
 
 # ── 4b. ClaimFPC (claim-gated sponsorship; real Registry/factory constants) ─
 # The same `run:deploy` path testnet uses, scoped to this one contract. Idempotent: skips a live
-# instance and skips funding a funded one. Its whitelist is deploy-time immutable, so a changed
-# class/selector needs `--force`.
+# instance whose config fingerprint still matches, and skips funding a funded one.
+#
+# MUST carry the same artifact env as run_deploy above. ClaimFPC's immutable config bakes the
+# whitelisted class ids and selectors, which are read off the artifacts — so a run that resolves
+# artifacts differently builds a materially different config from the one step 4 just deployed, and
+# the fingerprint reports drift that is really a flag mismatch. Without the flags this also has no
+# local artifacts to resolve at all and falls back to the remote registry.
 say "deploying ClaimFPC"
-(cd "$BACKEND_DIR" && pnpm sandbox:deploy-claim-fpc) > "$LOG_DIR/claim-fpc.log" 2>&1 || {
+(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
+  USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
+  pnpm sandbox:deploy-claim-fpc) > "$LOG_DIR/claim-fpc.log" 2>&1 || {
   echo "ClaimFPC deploy failed (see $LOG_DIR/claim-fpc.log)"; exit 1; }
 say "ClaimFPC OK"
 
