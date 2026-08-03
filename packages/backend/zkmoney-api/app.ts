@@ -27,8 +27,14 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   const pool = createPool()
   app.use("/events", createEventsRouter(pool))
 
-  app.get("/health", (_req, res) => {
-    res.json({ status: "ok" })
+  // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
+  app.get("/health", async (_req, res) => {
+    try {
+      await pool.query("SELECT 1")
+      res.json({ status: "ok" })
+    } catch {
+      res.status(503).json({ status: "db unreachable" })
+    }
   })
 
   return { app, shutdown: () => pool.end() }
@@ -38,12 +44,14 @@ async function main() {
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.zkmoneyApi
   const { app, shutdown } = await createApp()
 
-  app.listen(port, () => {
+  const server = app.listen(port, () => {
     console.log(`zkmoney-api listening on http://localhost:${port}`)
   })
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, async () => {
+      // Drain in-flight requests before closing the pool — every redeploy sends SIGTERM.
+      await new Promise((resolve) => server.close(resolve))
       await shutdown()
       process.exit(0)
     })

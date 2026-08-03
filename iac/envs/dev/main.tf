@@ -334,8 +334,10 @@ module "service_edge" {
   aliases                = ["${each.key}.${var.dev_zone}"]
   acm_certificate_arn    = aws_acm_certificate_validation.edge.certificate_arn
 
-  cache_ttl       = { min = 0, default = 0, max = 0 }
-  forward_headers = ["Host", "Authorization", "Origin", "X-Obsidion-Client"]
+  cache_ttl = { min = 0, default = 0, max = 0 }
+  # User-Agent: zkmoney-api stores it per event (browser/OS breakdowns); CloudFront would otherwise
+  # replace it with "Amazon CloudFront". Caching is disabled on these routes, so no cache-key impact.
+  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "X-Obsidion-Client"]
 
   tags = {
     env       = "dev"
