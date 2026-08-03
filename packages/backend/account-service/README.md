@@ -174,6 +174,50 @@ sequenceDiagram
   Note over App,REG: deposits by name now resolve against the new generation SIPA
 ```
 
+## Sponsorship quota
+
+Sponsoring an op costs real money, so two per-subject bounds sit behind the credential gate,
+keyed on the subject the gate verified (App-Attest key id, or the X user id) rather than on
+anything the caller can rotate:
+
+| Bound | Limits | Refusal |
+| -- | -- | -- |
+| Quota ledger (`sponsorship_quota`) | Sponsored **ops** per subject per rolling window | `429` + `reason: sponsorship_quota_exceeded` + `Retry-After` |
+| Subject limiter | Gated-route **call volume** per subject | `429` from the limiter |
+
+The ledger exists because Pimlico's own per-user cap keys on the smart-account address, which
+costs an attacker nothing to mint fresh on every deploy. A slot is `(subject, account, nonce)`:
+pre-inclusion retries rebuild against the same nonce and replay for free, while anything that
+advances the nonce — a later sponsored `updateUserL2Address` — is new spend and takes its own
+slot. A second attempt on a slot whose first attempt has not settled is refused with `503`
++ `reason: sponsorship_inflight`; that is what keeps admitted spend at the cap when requests
+race. A slot whose sponsor fails is handed back, so an outage does not silently eat someone's
+budget.
+
+| Variable | Default | Notes |
+| -- | -- | -- |
+| `ACCOUNT_SPONSORSHIP_QUOTA_MAX` | `5` | `0` disables the ledger — refused on a deployed tier unless `ALLOW_QUOTA_DISABLED=true` |
+| `ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS` | `86400` | Must be positive |
+
+**Staging runs many onboardings from one operator account**, so raise the max there (or rotate
+test subjects) before a long smoke — the default refuses the sixth registration in a day.
+
+What this does NOT bound, deliberately: the price of any single op (that is the Pimlico
+sponsorship policy's per-op cap and monthly budget — both walls are needed); a device that
+reinstalls the app and mints a fresh App-Attest key id; someone who controls several real X
+accounts; and the ungated `POST /bundler/receipt`, which has no verified subject to key on. A
+slot abandoned by a crash before its release is redrivable only by a retry of the same op —
+otherwise it occupies one of the subject's slots until the window expires.
+
+Support query — "why is this user being refused?":
+
+```sql
+SELECT account, nonce, granted_at, sponsored_at
+  FROM sponsorship_quota
+ WHERE subject = 'x-session:x_...'   -- or 'app-attest:<keyId>'
+   AND granted_at > now() - interval '24 hours';
+```
+
 ## Run (domain-signer, local)
 
 ```sh

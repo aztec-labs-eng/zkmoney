@@ -367,6 +367,36 @@ describe("startOxideRegistrationSession — outcomes", () => {
     expect(isClaimAttemptsExhausted(err)).toBe(true)
   })
 
+  it("does not mistake the sponsorship-quota 429 for the terminal exhaustion refusal", async () => {
+    // Both are 429s; only the reason separates a budget that refills from one that is spent.
+    expect(
+      isClaimAttemptsExhausted(
+        new AccountServiceError(429, "sponsorship quota exceeded for this device/user", {
+          reason: "sponsorship_quota_exceeded",
+        }),
+      ),
+    ).toBe(false)
+  })
+
+  it("treats a sponsorship-quota 429 on the bundle as rate limiting, whatever the reason says", async () => {
+    const { deps, accountService, store, nowMs } = makeSession()
+    accountService.bundle.mockRejectedValueOnce(
+      new AccountServiceError(
+        429,
+        "sponsorship quota exceeded for this device/user",
+        { reason: "sponsorship_quota_exceeded" },
+        3_600,
+      ),
+    )
+    const result = await startOxideRegistrationSession(deps)
+    expect(result.status).toBe("pending_ambiguous")
+    const record = store.get(OXIDE_ACCOUNT)!
+    // A pre-handler refusal means the bundler never took the op: drop the dead attempt rather
+    // than poll for a receipt that cannot exist, and wait out the server's backoff.
+    expect(record.attempt).toBeUndefined()
+    expect(record.nextAttemptAt).toBe(nowMs() + 3_600_000)
+  })
+
   it("stamps l2SetupComplete at creation when the platform has no L2 step", async () => {
     const { deps, store } = makeSession({ l2SetupComplete: true } as never)
     await startOxideRegistrationSession(deps)
@@ -686,6 +716,43 @@ describe("resumeOxideRegistration — re-sign", () => {
     )
     expect(await resumeOxideRegistration(world.deps)).toBe("failed")
     expect(world.store.get(OXIDE_ACCOUNT)?.phase).toBe("failed_terminal")
+  })
+
+  it("honors an hours-scale sponsorship-quota Retry-After without treating it as terminal", async () => {
+    // The server's per-subject quota refuses with a 429 whose Retry-After can be a whole
+    // window. The record must simply wait that long — it is not the exhaustion reason, and a
+    // quota that refills must never look like a dead registration.
+    const world = makeTick({})
+    await world.seedRecord()
+    world.signRoutes.sponsor.mockRejectedValueOnce(
+      new AccountServiceError(
+        429,
+        "sponsorship quota exceeded for this device/user",
+        { reason: "sponsorship_quota_exceeded" },
+        86_400,
+      ),
+    )
+
+    expect(await resumeOxideRegistration(world.deps)).toBe("pending")
+    const record = world.store.get(OXIDE_ACCOUNT)!
+    expect(record.phase).not.toBe("failed_terminal")
+    expect(record.nextAttemptAt).toBe(world.nowMs() + 86_400_000)
+  })
+
+  it("waits out an inflight 503 the same way, so a racing duplicate never fails the record", async () => {
+    const world = makeTick({})
+    await world.seedRecord()
+    world.signRoutes.sponsor.mockRejectedValueOnce(
+      new AccountServiceError(
+        503,
+        "a sponsorship attempt for this op is already in flight",
+        { reason: "sponsorship_inflight" },
+        5,
+      ),
+    )
+
+    expect(await resumeOxideRegistration(world.deps)).toBe("pending")
+    expect(world.store.get(OXIDE_ACCOUNT)?.phase).not.toBe("failed_terminal")
   })
 
   it("re-sign duplicate promotes; 401 clears the dead attempt so sign-in can re-sign immediately", async () => {

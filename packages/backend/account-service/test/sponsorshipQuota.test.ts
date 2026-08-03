@@ -1,0 +1,333 @@
+/**
+ * The sponsorship quota as the wire sees it: a REAL credential gate (so the ledger is keyed on
+ * the verified subject, never the body's `keyId`), the real Postgres store, and a stubbed
+ * sponsor standing in for the metered upstream.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AddressInfo } from "node:net"
+import { createHash } from "node:crypto"
+import express, { type Express } from "express"
+import { type Address, type Hex } from "viem"
+import {
+  buildUserOp,
+  encodeExecuteBatch,
+  encodeUserSignup,
+  type Call,
+  type PackedUserOperation,
+} from "@oxide/l1-contracts"
+
+import { createPool } from "../src/db/pool.js"
+import {
+  PgSponsorshipQuotaStore,
+  SETTLE_WINDOW_MS,
+} from "../src/stores/PgSponsorshipQuotaStore.js"
+import {
+  PAYMASTER_SPONSOR_PREIMAGE,
+  SPONSOR_DEADLINE_MS,
+  createPaymasterRouter,
+  sponsorRequestFingerprint,
+  type QuotaConfig,
+} from "../src/services/paymaster/router.js"
+import type { Sponsorship } from "../src/services/paymaster/paymaster_service.js"
+import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCredential.js"
+import type { OpAllowlistConfig } from "../src/services/opAllowlist.js"
+import { fakeSessionStore, generateSessionKeys, xSessionHeaders } from "./harness/xSession.js"
+
+const REGISTRY = `0x${"12".repeat(20)}` as Address
+const FACTORY = `0x${"44".repeat(20)}` as Address
+const SENDER = `0x${"33".repeat(20)}` as Address
+const OTHER_SENDER = `0x${"77".repeat(20)}` as Address
+const ALLOWLIST: OpAllowlistConfig = { registry: REGISTRY, factory: FACTORY }
+
+const X_SUBJECT = subjectForXUser("42")
+/** What the ledger must key on: the gate's kind namespace plus the verified subject. */
+const LEDGER_SUBJECT = `x-session:${X_SUBJECT}`
+
+const pool = createPool()
+const quotaStore = new PgSponsorshipQuotaStore(pool)
+
+const SPONSORED: Sponsorship = {
+  accountGasLimits: `0x${"11".repeat(32)}` as Hex,
+  preVerificationGas: 21_000n,
+  gasFees: `0x${"22".repeat(32)}` as Hex,
+  paymasterAndData: `0x${"33".repeat(40)}` as Hex,
+  validUntil: 0n,
+  validAfter: 0n,
+}
+
+function signupOp(over: { sender?: Address; nonce?: bigint } = {}): PackedUserOperation {
+  const call: Call = {
+    target: REGISTRY,
+    value: 0n,
+    data: encodeUserSignup(
+      {
+        nameHash: `0x${"ab".repeat(32)}` as Hex,
+        l2Address: `0x${"00".repeat(32)}` as Hex,
+        rollupVersion: 1n,
+        stealthPublicKey: { x: 0n, y: 0n },
+        resolver: `0x${"00".repeat(20)}` as Address,
+      },
+      { nonce: 1n, deadline: 9_999_999_999n, signature: `0x${"cc".repeat(65)}` as Hex },
+    ),
+  }
+  return buildUserOp({
+    sender: over.sender ?? SENDER,
+    nonce: over.nonce ?? 0n,
+    callData: encodeExecuteBatch([call]),
+  })
+}
+
+/** The op as it crosses the wire — bigints are strings in the JSON body. */
+function opJson(op: PackedUserOperation): Record<string, unknown> {
+  return {
+    ...op,
+    nonce: op.nonce.toString(),
+    preVerificationGas: op.preVerificationGas.toString(),
+  }
+}
+
+const keys = generateSessionKeys()
+
+function buildApp(opts: {
+  quota: QuotaConfig
+  sponsor?: () => Promise<Sponsorship>
+  sponsorDeadlineMs?: number
+}): { app: Express; sponsor: ReturnType<typeof vi.fn> } {
+  const sessions = fakeSessionStore(X_SUBJECT, keys.jwk)
+  const sponsor = vi.fn(opts.sponsor ?? (async () => SPONSORED))
+  const service = { getInfo: () => ({}), sponsor }
+  const app = express()
+  app.use(express.json())
+  app.use(
+    "/paymaster",
+    createPaymasterRouter(
+      service as never,
+      ALLOWLIST,
+      { testMode: false, verifiers: [new XSessionCredential(sessions.store as never)] },
+      opts.quota,
+      { sponsorDeadlineMs: opts.sponsorDeadlineMs },
+    ),
+  )
+  return { app, sponsor }
+}
+
+async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
+  const server = app.listen(0)
+  await new Promise((r) => server.once("listening", r))
+  const port = (server.address() as AddressInfo).port
+  try {
+    await fn(`http://127.0.0.1:${port}`)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+}
+
+/** One credentialed sponsor request; `counter` must rise per call (the session CAS). */
+async function postSponsor(
+  base: string,
+  op: PackedUserOperation,
+  counter: number,
+): Promise<Response> {
+  const preimage = PAYMASTER_SPONSOR_PREIMAGE(sponsorRequestFingerprint(op))
+  const hash = createHash("sha256").update(preimage).digest()
+  return fetch(`${base}/paymaster/sponsor`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...xSessionHeaders(keys.privateKey, counter, hash),
+    },
+    body: JSON.stringify({ keyId: X_SUBJECT, userOp: opJson(op) }),
+  })
+}
+
+const quotaOf = (max: number): QuotaConfig => ({ store: quotaStore, max, windowSeconds: 86_400 })
+
+async function rowCount(): Promise<number> {
+  const r = await pool.query(`SELECT COUNT(*)::int AS n FROM sponsorship_quota`)
+  return (r.rows[0] as { n: number }).n
+}
+
+beforeEach(async () => {
+  await pool.query("TRUNCATE sponsorship_quota")
+})
+
+afterAll(async () => {
+  await pool.end()
+})
+
+describe("POST /paymaster/sponsor — quota enforcement", () => {
+  it("sponsors within quota and returns the unchanged wire shape", async () => {
+    const { app } = buildApp({ quota: quotaOf(2) })
+    await withServer(app, async (base) => {
+      const res = await postSponsor(base, signupOp(), 1)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({
+        paymasterAndData: SPONSORED.paymasterAndData,
+        preVerificationGas: "21000",
+      })
+    })
+  })
+
+  it("keys the ledger on the verified subject, namespaced by credential kind", async () => {
+    const { app } = buildApp({ quota: quotaOf(2) })
+    await withServer(app, async (base) => {
+      await postSponsor(base, signupOp(), 1)
+    })
+    const r = await pool.query(`SELECT subject FROM sponsorship_quota`)
+    expect((r.rows[0] as { subject: string }).subject).toBe(LEDGER_SUBJECT)
+  })
+
+  it("refuses the op past the cap with a typed 429 and a Retry-After", async () => {
+    const { app, sponsor } = buildApp({ quota: quotaOf(2) })
+    await withServer(app, async (base) => {
+      expect((await postSponsor(base, signupOp({ nonce: 0n }), 1)).status).toBe(200)
+      expect((await postSponsor(base, signupOp({ nonce: 1n }), 2)).status).toBe(200)
+
+      const denied = await postSponsor(base, signupOp({ nonce: 2n }), 3)
+      expect(denied.status).toBe(429)
+      expect(await denied.json()).toMatchObject({ reason: "sponsorship_quota_exceeded" })
+      expect(Number(denied.headers.get("Retry-After"))).toBeGreaterThan(0)
+      // The refusal happens before the metered upstream is touched.
+      expect(sponsor).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it("replays a sponsored op at the cap instead of spending another slot", async () => {
+    const { app } = buildApp({ quota: quotaOf(1) })
+    await withServer(app, async (base) => {
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(200)
+      // The identical op again — same slot, already sponsored.
+      expect((await postSponsor(base, signupOp(), 2)).status).toBe(200)
+      // A different op is what the cap refuses.
+      expect((await postSponsor(base, signupOp({ nonce: 9n }), 3)).status).toBe(429)
+    })
+    expect(await rowCount()).toBe(1)
+  })
+
+  it("refuses a duplicate attempt on an unsettled slot without calling upstream twice", async () => {
+    // Hold the first sponsor open so its slot is genuinely unsettled while the duplicate lands.
+    let release!: (s: Sponsorship) => void
+    const held = new Promise<Sponsorship>((resolve) => {
+      release = resolve
+    })
+    const { app, sponsor } = buildApp({ quota: quotaOf(2), sponsor: () => held })
+    await withServer(app, async (base) => {
+      const first = postSponsor(base, signupOp(), 1)
+      await vi.waitFor(async () => expect(await rowCount()).toBe(1))
+
+      const duplicate = await postSponsor(base, signupOp(), 2)
+      expect(duplicate.status).toBe(503)
+      expect(await duplicate.json()).toMatchObject({ reason: "sponsorship_inflight" })
+      expect(Number(duplicate.headers.get("Retry-After"))).toBeGreaterThan(0)
+      expect(sponsor).toHaveBeenCalledTimes(1)
+
+      release(SPONSORED)
+      expect((await first).status).toBe(200)
+    })
+  })
+
+  it("bounds the wait on a sponsor below the ledger's settle window", () => {
+    expect(SPONSOR_DEADLINE_MS).toBeLessThan(SETTLE_WINDOW_MS)
+  })
+
+  it("charges the slot when the sponsor times out, since the grant may still land", async () => {
+    // Giving up on the wait is not proof the work stopped: no sponsor mode is cancellable, so
+    // the op may yet be sponsored upstream. Releasing here would let a second op spend a budget
+    // the first had already taken.
+    const { app } = buildApp({
+      quota: quotaOf(1),
+      sponsor: () => new Promise<Sponsorship>(() => {}),
+      sponsorDeadlineMs: 50,
+    })
+    await withServer(app, async (base) => {
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(504)
+      expect(await rowCount()).toBe(1)
+
+      // The cap is genuinely held against a different op...
+      expect((await postSponsor(base, signupOp({ sender: OTHER_SENDER }), 2)).status).toBe(429)
+      // ...while retrying the SAME op replays the charged slot rather than paying twice.
+      const retry = await pool.query(
+        `SELECT sponsored_at FROM sponsorship_quota WHERE subject = $1`,
+        [LEDGER_SUBJECT],
+      )
+      expect((retry.rows[0] as { sponsored_at: Date | null }).sponsored_at).not.toBeNull()
+    })
+  })
+
+  it("answers even when the bookkeeping write stalls", async () => {
+    // A hung write must not withhold a response the sponsor already earned — a stalled call
+    // never rejects, so catching alone would not save it.
+    const stalled = {
+      claimSlot: async () => ({ kind: "new" as const, leaseId: "lease-1" }),
+      markSponsored: () => new Promise<void>(() => {}),
+      releaseSlot: async () => {},
+    } as unknown as PgSponsorshipQuotaStore
+    const { app } = buildApp({ quota: { store: stalled, max: 5, windowSeconds: 86_400 } })
+    await withServer(app, async (base) => {
+      const res = await postSponsor(base, signupOp(), 1)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({ paymasterAndData: SPONSORED.paymasterAndData })
+    })
+  }, 15_000)
+
+  it("hands the slot back when the sponsor fails, so the cap is not spent on nothing", async () => {
+    const { app } = buildApp({
+      quota: quotaOf(1),
+      sponsor: async () => {
+        throw new Error("pimlico is down")
+      },
+    })
+    await withServer(app, async (base) => {
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(500)
+      expect(await rowCount()).toBe(0)
+      // The freed capacity is genuinely usable by another op.
+      expect((await postSponsor(base, signupOp({ sender: OTHER_SENDER }), 2)).status).toBe(500)
+    })
+  })
+
+  it("fails closed when the ledger is unreadable", async () => {
+    const broken = {
+      claimSlot: async () => {
+        throw new Error("connection terminated")
+      },
+    } as unknown as PgSponsorshipQuotaStore
+    const { app, sponsor } = buildApp({
+      quota: { store: broken, max: 5, windowSeconds: 86_400 },
+    })
+    await withServer(app, async (base) => {
+      const res = await postSponsor(base, signupOp(), 1)
+      expect(res.status).toBe(503)
+      expect(await res.json()).toMatchObject({ error: "sponsorship quota ledger unavailable" })
+      expect(sponsor).not.toHaveBeenCalled()
+    })
+  })
+
+  it("leaves the original refusal intact when the release itself fails", async () => {
+    const flaky = {
+      claimSlot: async () => ({ kind: "new" as const, leaseId: "lease-1" }),
+      markSponsored: async () => {},
+      releaseSlot: async () => {
+        throw new Error("release failed")
+      },
+    } as unknown as PgSponsorshipQuotaStore
+    const { app } = buildApp({
+      quota: { store: flaky, max: 5, windowSeconds: 86_400 },
+      sponsor: async () => {
+        throw new Error("pimlico is down")
+      },
+    })
+    await withServer(app, async (base) => {
+      // 500 from the sponsor failure — not a cleanup error surfacing in its place.
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(500)
+    })
+  })
+
+  it("touches no ledger at all when the quota is disabled", async () => {
+    const { app } = buildApp({ quota: null })
+    await withServer(app, async (base) => {
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(200)
+      expect((await postSponsor(base, signupOp({ nonce: 1n }), 2)).status).toBe(200)
+    })
+    expect(await rowCount()).toBe(0)
+  })
+})

@@ -5,18 +5,13 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { AddressInfo } from "node:net"
-import { createHash, generateKeyPairSync, sign as signWithKey } from "node:crypto"
+import { createHash, generateKeyPairSync } from "node:crypto"
 import express, { type Express } from "express"
 
 import { requireCredential, type CredentialVerifier } from "../src/gating/credential.js"
 import { AppAttestCredential } from "../src/gating/appAttestCredential.js"
-import {
-  SESSION_COUNTER_HEADER,
-  SESSION_HEADER,
-  SESSION_SIGNATURE_HEADER,
-  XSessionCredential,
-  subjectForXUser,
-} from "../src/gating/xSessionCredential.js"
+import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCredential.js"
+import { fakeSessionStore, xSessionHeaders as signSessionHeaders } from "./harness/xSession.js"
 
 const PREIMAGE = (req: express.Request) => `TEST_PREIMAGE:${req.body.nameHash}`
 
@@ -51,39 +46,11 @@ function clientDataHash(nameHash = NAME_HASH): Buffer {
   return createHash("sha256").update(`TEST_PREIMAGE:${nameHash}`).digest()
 }
 
-/** An X session store stubbed to one in-memory session, with a real monotonic CAS. */
-function fakeSessionStore(subject: string, publicKey: JsonWebKey) {
-  let counter = 0
-  return {
-    store: {
-      getSession: vi.fn(async (id: string) =>
-        id === "sess-1" ? { subject, publicKey, counter, expiresAt: Date.now() + 60_000 } : undefined,
-      ),
-      advanceCounter: vi.fn(async (id: string, next: number) => {
-        if (id !== "sess-1" || next <= counter) return false
-        counter = next
-        return true
-      }),
-    },
-    get counter() {
-      return counter
-    },
-  }
-}
-
-function xSessionHeaders(privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"], counter: number, hash = clientDataHash()) {
-  const counterBytes = Buffer.alloc(4)
-  counterBytes.writeUInt32BE(counter)
-  const signature = signWithKey("sha256", Buffer.concat([hash, counterBytes]), {
-    key: privateKey,
-    dsaEncoding: "ieee-p1363",
-  })
-  return {
-    [SESSION_HEADER]: "sess-1",
-    [SESSION_SIGNATURE_HEADER]: signature.toString("base64url"),
-    [SESSION_COUNTER_HEADER]: String(counter),
-  }
-}
+const xSessionHeaders = (
+  privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"],
+  counter: number,
+  hash = clientDataHash(),
+) => signSessionHeaders(privateKey, counter, hash)
 
 describe("subjectForXUser", () => {
   it("is stable per X account and carries no raw id", () => {

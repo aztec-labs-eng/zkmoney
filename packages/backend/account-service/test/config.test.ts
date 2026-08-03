@@ -17,10 +17,12 @@ function clearAccountEnv() {
   for (const k of Object.keys(process.env)) {
     if (
       k.startsWith("OXIDE_ACCOUNT_") ||
+      k.startsWith("ACCOUNT_") ||
       k === "ENABLED_SERVICES" ||
       k === "IS_TEST_MODE" ||
       k === "ALLOW_RAW_KEYS" ||
-      k === "ALLOW_TEST_MODE"
+      k === "ALLOW_TEST_MODE" ||
+      k === "ALLOW_QUOTA_DISABLED"
     ) {
       delete process.env[k]
     }
@@ -158,5 +160,57 @@ describe("loadConfig — live-dev a1 stack", () => {
     setDevLivePimlicoEnv()
     process.env.OXIDE_ACCOUNT_FACTORY = `0x${"0".repeat(40)}`
     expect(() => loadConfig()).toThrow(/non-zero 0x-prefixed 20-byte address/)
+  })
+})
+
+describe("loadConfig — sponsorship quota", () => {
+  it("defaults to 5 sponsored ops per 24h, so an operator who sets nothing is still bounded", () => {
+    setDevLivePimlicoEnv()
+    const config = loadConfig()
+    expect(config.sponsorshipQuotaMax).toBe(5)
+    expect(config.sponsorshipQuotaWindowSeconds).toBe(86_400)
+  })
+
+  it("takes explicit values", () => {
+    setDevLivePimlicoEnv()
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "12"
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS = "3600"
+    const config = loadConfig()
+    expect(config.sponsorshipQuotaMax).toBe(12)
+    expect(config.sponsorshipQuotaWindowSeconds).toBe(3600)
+  })
+
+  it("refuses max=0 on a live chain without an explicit override", () => {
+    setDevLivePimlicoEnv()
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "0"
+    expect(() => loadConfig()).toThrow(/ALLOW_QUOTA_DISABLED/)
+  })
+
+  it("allows max=0 under an explicit override", () => {
+    setDevLivePimlicoEnv()
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "0"
+    process.env.ALLOW_QUOTA_DISABLED = "true"
+    expect(loadConfig().sponsorshipQuotaMax).toBe(0)
+  })
+
+  it("allows max=0 on a local dev chain, where there is nothing to drain", () => {
+    setDevLivePimlicoEnv()
+    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "0"
+    expect(loadConfig().sponsorshipQuotaMax).toBe(0)
+  })
+
+  it("refuses a negative or non-numeric max rather than reading it as unlimited", () => {
+    setDevLivePimlicoEnv()
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "-1"
+    expect(() => loadConfig()).toThrow(/non-negative integer/)
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "many"
+    expect(() => loadConfig()).toThrow(/non-negative integer/)
+  })
+
+  it("refuses a zero window, which would collapse the quota outside the guarded disable path", () => {
+    setDevLivePimlicoEnv()
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS = "0"
+    expect(() => loadConfig()).toThrow(/positive integer/)
   })
 })

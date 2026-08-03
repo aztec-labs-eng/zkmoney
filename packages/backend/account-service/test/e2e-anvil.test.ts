@@ -103,6 +103,8 @@ async function startApp(config: Partial<AccountServiceConfig>): Promise<RunningA
     domainValidityWindowSeconds: 3600,
     reservationLeaseSeconds: 120,
     maxClaimAttempts: 5,
+    sponsorshipQuotaMax: 5,
+    sponsorshipQuotaWindowSeconds: 86_400,
     paymasterValidityWindowSeconds: 3600,
     paymasterVerificationGasLimit: 200_000n,
     paymasterPostOpGasLimit: 100_000n,
