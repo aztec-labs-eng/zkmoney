@@ -11,8 +11,10 @@
  * `blockNumber`. On verifier success → promote to a confirmed incoming row.
  * On DROPPED / 1h TTL / K failed verifier attempts → discard silently.
  *
- * Scope note: this module does NOT handle reorg detection, FINALIZED tracking,
- * outgoing-side records, or notification side-effects. It is intentionally
+ * Scope note: on promotion the row is stamped with the mined block anchor; the
+ * `ReorgMonitor` owns reorg demotes and FINALIZED tracking from there. Never-
+ * promoted hints get no reorg handling — discard is silent. Outgoing-side
+ * records and notification side-effects are out of scope. Intentionally
  * receiver-side-only.
  */
 
@@ -135,4 +137,3 @@ export interface CoordinationLoopRegistration<TRecord = unknown> {
 
 /** `{ [loopId]: TRecord | null }`; empty when no loops are registered. */
 export type CoordinationStateAggregate = Record<string, unknown | null>
-
