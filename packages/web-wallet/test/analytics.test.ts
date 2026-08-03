@@ -1,9 +1,31 @@
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, lapTimer, scrub } from "../src/lib/analytics"
+import {
+  analyticsEnabled,
+  bindAnalyticsConsent,
+  fireEvent,
+  lapTimer,
+  scrub,
+} from "../src/lib/analytics"
 
 describe("fireEvent", () => {
   it("is a no-op without VITE_ZKMONEY_API_URL", () => {
     expect(() => fireEvent("onboarding_started", { has_claim_link: true })).not.toThrow()
+  })
+})
+
+describe("consent gate", () => {
+  it("fails closed before any consent getter is bound", () => {
+    expect(analyticsEnabled()).toBe(false)
+  })
+
+  it("stays disabled when the bound getter denies", () => {
+    bindAnalyticsConsent(() => false)
+    expect(analyticsEnabled()).toBe(false)
+  })
+
+  it("still requires the URL even with consent granted", () => {
+    bindAnalyticsConsent(() => true)
+    expect(analyticsEnabled()).toBe(false)
   })
 })
 

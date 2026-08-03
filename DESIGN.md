@@ -1165,8 +1165,11 @@ decode as 6.
   `getNetwork()` to the wrong network: two builds sharing an origin (a web-wallet sandbox run, then
   a testnet one, both on `localhost:5173`) leave the testnet build dialling the sandbox row's
   localhost node and L1 RPC. Deployed origins never showed it — each gets its own storage.
-- **ConfigService** (`core/config/`): observable persisted app settings shared by mobile and web,
-  first setting `devMode` (no behavioral effect yet). One JSON-encoded entry per setting under
+- **ConfigService** (`core/config/`): observable persisted app settings shared by mobile and web —
+  `devMode` (no behavioral effect yet), plus the analytics pair `analyticsConsent` (the opt-in gate;
+  false sends nothing) and `analyticsAsked` (whether the one-time prompt has been answered, so a
+  decline persists rather than re-prompting). Both are booleans because a key's stored value is
+  validated against `typeof LOCAL_CONFIG_DEFAULTS[key]`. One JSON-encoded entry per setting under
   `obsidion_config:<key>`; a missing, malformed, or type-mismatched entry resolves to
   `LOCAL_CONFIG_DEFAULTS` for that key only. Immutable snapshot + `subscribe` contract shaped for
   `useSyncExternalStore`; `IStorageAdapter` is constructor-injected (sqlite on mobile, localStorage

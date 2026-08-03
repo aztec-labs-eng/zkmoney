@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
-  NameClaimStore,
   useAccountContext,
   useAztecContext,
+  useConfigValue,
   type XSessionCredential,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
@@ -20,7 +20,8 @@ import {
   signInWithX,
   type OnboardingKeys,
 } from "./oxideOnboarding"
-
+import { savePendingAccountSetup } from "./pendingSetup"
+import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { EmailStep } from "./steps/EmailStep"
 import { LandingStep } from "./steps/LandingStep"
 import { PasskeyStep } from "./steps/PasskeyStep"
@@ -57,15 +58,17 @@ export function OnboardingScreen() {
   // abandoned consent page is otherwise only caught by the 5-minute timeout.
   const signInAbort = useRef<AbortController | undefined>(undefined)
 
+  // Opt-in consent, prompted once and persisted either way. The funnel starts at the decision, so a
+  // granting user's first event is not dropped behind the modal. `asked` only ever goes false→true,
+  // so this effect fires exactly once.
+  const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
+  const { setValue: setConsent } = useConfigValue("analyticsConsent")
   const startedAtRef = useRef<number>(performance.now())
-  const trackedStartRef = useRef(false)
   useEffect(() => {
-    if (trackedStartRef.current) return
-    trackedStartRef.current = true
+    if (!asked) return
     startedAtRef.current = performance.now()
     fireEvent("onboarding_started", { has_claim_link: !!routeHandle })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- funnel entry, once per mount
-  }, [])
+  }, [asked, routeHandle])
 
   const signIn = (chosenHandle: string) =>
     run(async () => {
@@ -141,6 +144,14 @@ export function OnboardingScreen() {
 
   return (
     <>
+      {!asked && (
+        <AnalyticsConsentModal
+          onChoose={(granted) => {
+            void setConsent(granted)
+            void setAsked(true)
+          }}
+        />
+      )}
       {step === "landing" && (
         <LandingStep
           handle={routeHandle}
