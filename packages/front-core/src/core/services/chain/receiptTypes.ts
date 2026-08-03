@@ -1,29 +1,33 @@
 // Shared receipt shape for reorg-aware code. Receipts stay structural — platform layers adapt a
 // real node client to ReorgNodeLike.
 
-/** v5 six-tier tx status. Mirrors @aztec TxStatus values without importing them. */
-export type L2TxTier = "dropped" | "pending" | "proposed" | "checkpointed" | "proven" | "finalized"
+import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 
 /** Tx receipt as reorg code consumes it. `status` may carry unknown future values. */
 export interface ReorgTxReceiptLike {
-  status: L2TxTier | string
+  status: TxStatus
   blockNumber?: number
   blockHash?: string
   /**
    * Execution outcome of an included/finalized tx. "reverted" is terminal-failed regardless of
    * tier; undefined (adapter lacks the field) can never vouch a failed row back to SUCCESS.
    */
-  executionResult?: "success" | "reverted"
+  executionResult?: TxExecutionResult
 }
 
 /** Tiers where the tx is in a block (reorg-able until finalized). */
-export const INCLUDED_TIERS: ReadonlySet<string> = new Set(["proposed", "checkpointed", "proven"])
+export const INCLUDED_TIERS: ReadonlySet<TxStatus> = new Set([
+  TxStatus.PROPOSED,
+  TxStatus.CHECKPOINTED,
+  TxStatus.PROVEN,
+])
 
 /** Included/finalized but the tx itself failed on-chain — terminal regardless of tier. */
 export function isRevertedInclusion(receipt: ReorgTxReceiptLike): boolean {
   const status = receipt.status
   return (
-    receipt.executionResult === "reverted" && (status === "finalized" || INCLUDED_TIERS.has(status))
+    receipt.executionResult === TxExecutionResult.REVERTED &&
+    (status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status))
   )
 }
 
