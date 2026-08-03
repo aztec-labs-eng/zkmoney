@@ -1,6 +1,3 @@
-import posthog from "posthog-js"
-import type { PostHogConfig } from "posthog-js"
-
 export type AnalyticsEvent =
   | "pxe_boot_completed"
   | "pxe_boot_failed"
@@ -17,27 +14,35 @@ export type AnalyticsEvent =
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
-/** Absent token (dev/e2e) disables analytics entirely: the provider is not mounted, track no-ops. */
-export const analyticsToken = import.meta.env.VITE_POSTHOG_PROJECT_TOKEN as string | undefined
+/** Absent URL (dev/e2e) disables analytics entirely: track no-ops. */
+export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
 
-/**
- * PostHogProvider options (main.tsx). On top of the SDK defaults, the no-PII
- * overrides: URLs and the DOM carry the user's @tag, so nothing is auto-captured
- * — explicit allowlisted events only, and we never call identify().
- */
-export const analyticsOptions: Partial<PostHogConfig> = {
-  api_host: import.meta.env.VITE_POSTHOG_HOST,
-  defaults: "2026-05-30",
-  autocapture: false,
-  capture_pageview: false,
-  disable_session_recording: true,
-  // Anonymous device id only.
-  person_profiles: "identified_only",
+/** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
+function sessionId(): string {
+  let id = sessionStorage.getItem("zkm_sid")
+  if (!id) {
+    id = crypto.randomUUID()
+    sessionStorage.setItem("zkm_sid", id)
+  }
+  return id
 }
 
-/** For non-React code paths; components under the provider may use usePostHog() instead. */
+/**
+ * Fire-and-forget POST to the self-hosted zkmoney-api events table; keepalive survives page unload
+ * (enter_completed → app entry). Explicit allowlisted events only — no autocapture, no identify.
+ */
 export function track(event: AnalyticsEvent, props?: AnalyticsProps) {
-  if (analyticsToken) posthog.capture(event, props)
+  if (!analyticsUrl) return
+  try {
+    void fetch(`${analyticsUrl}/events`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event, session_id: sessionId(), platform: "web", props }),
+    }).catch(() => {})
+  } catch {
+    // Analytics must never break the app.
+  }
 }
 
 /** `const done = startTimer(); …; done()` → elapsed ms. */
