@@ -20,6 +20,7 @@ locals {
       NETWORK                    = "L2 network slug: testnet | mainnet | sandbox"
       POSTGRES_PASSWORD          = "Postgres superuser password (compose-time only)"
       EMAIL_REGISTRY_DB_PASSWORD = "Per-service Postgres role password"
+      ZKMONEY_API_DB_PASSWORD    = "Per-service Postgres role password (zkmoney-api analytics ingest)"
       OBSIDION_SECRETS_SOURCE    = "Set to `aws` so loader-aware services fetch from Parameter Store"
       OBSIDION_TIER              = "Set to `dev`"
       AWS_REGION                 = "Set to `eu-west-2`"
@@ -57,7 +58,8 @@ locals {
   # Subdomain → { origin_id, port } for public services.
   # The address-registry is served by its own S3+CloudFront distribution below.
   cf_routes = {
-    email = { origin_id = "email-registry", port = 5010 }
+    email   = { origin_id = "email-registry", port = 5010 }
+    zkmoney = { origin_id = "zkmoney-api", port = 5070 }
   }
 }
 
@@ -86,6 +88,7 @@ locals {
     "postgres",
     "email-registry",
     "email-registry-jwk-cron",
+    "zkmoney-api",
   ]
 }
 
