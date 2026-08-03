@@ -208,7 +208,7 @@ export class SIPADepositStore {
     const key = sipaAddress.toLowerCase()
     const existing = this.store.getByKey(key)
     if (!existing) return null
-    if (existing.phase !== "claimed" || TERMINAL_ENDTIME_PHASES.has(toPhase)) return existing
+    if (existing.phase !== "claimed" || SETTLED_PHASES.has(toPhase)) return existing
     const next: SIPADepositRecord = {
       ...existing,
       phase: toPhase,

@@ -6,9 +6,9 @@ title: Reorg Verification Recipe
 
 Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor,
 epoch-guarded store demotes, ReorgBootMount wiring) against real forced reorgs on a local network.
-The automated harness below has a CI shard (`ci-reorg-e2e.yml` → `reorg-e2e` job, **currently 3-of-4
-green** — see "Known instability"); the manual scenarios further down remain app-in-the-loop and are
-not CI-runnable.
+The automated harness below has a CI shard (`ci-reorg-e2e.yml` → `reorg-e2e` job, manual dispatch —
+see "Harness status on v5.1.0" under Limitations); the manual scenarios further down remain
+app-in-the-loop and are not CI-runnable.
 
 ## Automated harness
 
@@ -44,7 +44,7 @@ Hard-won mechanics baked into the harness (each was a live failure first):
   proof anchor, silently turning every recover leg into an eviction. `extraDepth` is then the only
   thing that deliberately overshoots, for the no-recover legs.
 - **Reorg-restored txs ARE re-selected and re-included** (verified in CI: three demote →
-  quiet-re-confirm cycles, zero fallbacks). An earlier note here claimed the 5.0.1 block builder
+  quiet-re-confirm cycles, zero fallbacks). An earlier note here claimed the sandbox block builder
   never re-proposes restored pool txs; that was wrong — it was this harness's over-deep rollback
   evicting the tx, leaving nothing in the pool to re-select. Do not file it upstream.
 
@@ -80,7 +80,7 @@ artifact.
 
 ## Toolchain reality at the pin
 
-Verified in **this repo's installed dependencies** (`@aztec/ethereum@5.0.1`, exported via the
+Verified in **this repo's installed dependencies** (`@aztec/ethereum@5.1.0`, exported via the
 `@aztec/ethereum/test` subpath):
 
 - `src/test/eth_cheat_codes.ts` — `EthCheatCodes.reorg(depth)` (~:430; `anvil_rollback` wrapped in
@@ -194,6 +194,15 @@ receipt walk as any reorg, exercised here at prune-like depth.
   freeze) are covered by the front-core unit suites, not this recipe.
 
 ## Limitations
+
+- **Harness status on v5.1.0**: every journey has passed individually, but a full four-leg run does
+  not go green in one shot. Two chain-side behaviors post-rollback: the sequencer publisher can
+  wedge into a checkpoint-rebuild/prune loop (the rebuilt checkpoint never lands on L1, the
+  archiver prunes it back, repeat — `healNonceGaps` no longer clears it), which starves later legs
+  of checkpoints; and the recover leg's minimum rollback can land below the instantly rebuilt
+  chain, so the watched receipt never changes and there is no demote to observe (the wallet
+  staying silent is correct). Both need harness work (depth calc, publisher heal), not wallet
+  work — the suite stays manual-dispatch until then.
 
 - **The manual scenarios are not CI-runnable**: scenario B.1 needs a prover-configured network the
   default sandbox does not provide, and both scenarios need a running app to observe. CI coverage is

@@ -22,8 +22,8 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
  * Needs `PROVER_TEST_DELAY_MS=120000 aztec start --local-network` — the prover delay keeps
  * recent blocks unproven so rollbacks can unwind them. Four scenarios, one tx each:
  *   recover (sender / recipient): rollback → demote outcome, no premature alert; quiet
- *   re-confirm asserted when the sequencer re-includes (the 5.0.1 pin never re-proposes
- *   restored pool txs, so the fallback asserts the held demoted state instead).
+ *   re-confirm asserted when the sequencer re-includes (if it never does, the fallback
+ *   asserts the held demoted state instead).
  *   no-recover (sender / recipient): deeper rollback, then whichever designed terminal the
  *   chain produces — eviction (dropped → failed, alert), grace-expiry (alert), or
  *   re-inclusion inside grace (quiet re-confirm, no alert) — with that path's invariants.
@@ -405,9 +405,7 @@ describe("reorg e2e (sandbox)", () => {
         hadAlerted: false,
       })
     } else {
-      // Sandbox 5.0.1 never re-proposes reorg-restored pool txs (fresh txs flow; restored
-      // ones are never selected by the block builder — likely an upstream gap given
-      // txPoolDeleteTxsAfterReorg=false exists to keep them). The wallet's job is to hold
+      // The sandbox never re-included the restored tx. The wallet's job is to hold
       // the honest demoted state: in-progress, epoch-fenced, no false heal, no premature
       // alert. Quiet re-confirm mechanics are covered by the ReorgMonitor unit suite.
       // False-green guard: this branch is only valid while the chain really has NOT
