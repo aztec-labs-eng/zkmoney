@@ -81,10 +81,51 @@ export function lapTimer(): () => number {
   }
 }
 
-/** Error text for events: strip emails and @tags (some messages interpolate the handle), cap length. */
-export function scrub(message: string): string {
-  return message
-    .replace(/\S+@\S+\.\S+/g, "<email>")
-    .replace(/@[A-Za-z0-9_]+/g, "@<tag>")
-    .slice(0, 200)
+/**
+ * Closed set of failure labels. Error text never reaches the backend: onboarding messages
+ * interpolate wire names and account addresses (`Registry resolves <tag>.zk.money to 0x…`), and
+ * publishing those would link a plaintext tag to its account — the pairing the on-chain design
+ * avoids by storing only the tag hash. Matching reads the message; only the label is ever emitted,
+ * so a message that matches nothing degrades to "unknown" rather than leaking.
+ */
+export type FailureCode =
+  | "tag_taken"
+  | "tag_mismatch"
+  | "signin_cancelled"
+  | "signin_timeout"
+  | "popup_blocked"
+  | "handle_missing"
+  | "wallet_locked"
+  | "wallet_not_ready"
+  | "passkey_no_key_material"
+  | "state_lost"
+  | "userop_timeout"
+  | "userop_reverted"
+  | "registry_mismatch"
+  | "key_not_installed"
+  | "contract_missing"
+  | "unknown"
+
+const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
+  [/is already taken/, "tag_taken"],
+  [/is not the tag this passkey claimed/, "tag_mismatch"],
+  [/sign-in was cancelled/, "signin_cancelled"],
+  [/sign-in timed out/, "signin_timeout"],
+  [/popup was blocked/, "popup_blocked"],
+  [/choose your @tag/, "handle_missing"],
+  [/wallet is locked/, "wallet_locked"],
+  [/wallet not ready/, "wallet_not_ready"],
+  [/returned no key material/, "passkey_no_key_material"],
+  [/state lost|without claim artifacts/, "state_lost"],
+  [/not included within/, "userop_timeout"],
+  [/reverted on-chain/, "userop_reverted"],
+  [/Registry resolves/, "registry_mismatch"],
+  [/no r1 key was installed/, "key_not_installed"],
+  [/not found on-chain|not registered in PXE/, "contract_missing"],
+]
+
+export function failureCode(error: unknown): FailureCode {
+  const message = error instanceof Error ? error.message : String(error)
+  for (const [pattern, code] of FAILURE_PATTERNS) if (pattern.test(message)) return code
+  return "unknown"
 }
