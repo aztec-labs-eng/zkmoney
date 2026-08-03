@@ -217,7 +217,7 @@ if (!tsc) {
 // contract from @oxide/noir-contracts.js — a generated package we don't
 // vendor (the wallet types that contract itself via @obsidion/contracts) —
 // and the barrel index.ts re-exports it, so both drop out. Consumers import
-// oxide-client via subpaths (remote_signer.js,
+// oxide-client via subpaths (fleet_signer.js,
 // token_operations_collector.js, …), never the barrel.
 const EXTRA_EXCLUDES = {
   "oxide-client": ["src/broadcaster.ts", "src/index.ts"],

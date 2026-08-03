@@ -232,11 +232,11 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       creationTxHash: nullified.creationTxHash,
     })
   }
-  // Lazy deposit claims need the claimant's address preimage + nullifier hiding key
+  // Lazily spent deposits need the recipient's address preimage + nullifier hiding key
   // (ObsidionAccounts derive these themselves; Schnorr accounts bind them manually).
-  const resolveClaimantMetadata = async (recipient: AztecAddress) => {
+  const resolveDepositSpendMetadata = async (recipient: AztecAddress) => {
     if (recipient.toString() !== account.getAddress().toString()) {
-      throw new Error(`claimant metadata requested for foreign recipient ${recipient}`)
+      throw new Error(`deposit-spend metadata requested for foreign recipient ${recipient}`)
     }
     return {
       ownerAddressPreimage: account.getCompleteAddress(),
@@ -262,7 +262,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       const recipientAddress = AztecAddress.fromStringUnsafe(args.recipientL2Address)
       const result = await tokenService.sendToken(recipientAddress, args.amount, {
         resolveSpendMetadata,
-        resolveClaimantMetadata,
+        resolveDepositSpendMetadata,
         sendOptions: {
           from: account.getAddress(),
           fee: { paymentMethod: sponsoredFeePaymentMethod },

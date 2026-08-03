@@ -39,7 +39,7 @@ import {
 
 import { extractMetadata } from "@oxide/oxide-lib/da_extractors.js"
 import type {
-  DepositClaim,
+  SpentDeposit,
   NoteData,
   OutboxWithdrawal,
   SpendValidationData,
@@ -55,24 +55,24 @@ import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.
 export {
   type SpendMetadata,
   type SpendMetadataResolver,
-  type ClaimantMetadata,
-  type ClaimantMetadataResolver,
+  type DepositSpendMetadata,
+  type DepositSpendMetadataResolver,
   type NullificationEffectData,
   type InsertionEffectData,
-  type ClaimEffectData,
+  type DepositEffectData,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 import type {
   NullificationEffectData,
   InsertionEffectData,
-  ClaimEffectData,
+  DepositEffectData,
   SpendMetadata,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 const NULLIFICATION_EFFECT_TYPE = 1
 const INSERTION_EFFECT_TYPE = 2
 const WITHDRAWAL_EFFECT_TYPE = 3
-const CLAIM_EFFECT_TYPE = 4
+const DEPOSIT_EFFECT_TYPE = 4
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -109,10 +109,10 @@ const INSERTION_EFFECT_LEN = 5
 //   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
 const WITHDRAWAL_EFFECT_LEN = 6
 
-// ClaimEffect serialization layout (from effects.nr):
+// DepositEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
 //   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
-const CLAIM_EFFECT_LEN = 6
+const DEPOSIT_EFFECT_LEN = 6
 
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[]
@@ -124,11 +124,11 @@ export interface CollectedTokenEffects {
    */
   withdrawals: OutboxWithdrawal[]
   /**
-   * Lazy-claimed L1 deposits the spend consumed, parsed from the contract's `CLAIM_EFFECT`
-   * stream. `buildTeeOperation` turns each into a `DepositClaim` (fetching the L1->L2 inbox
-   * membership witness) so the TEE operation balances created notes against claimed deposits.
+   * L1 deposits the spend consumed lazily, parsed from the contract's `DEPOSIT_EFFECT`
+   * stream. `buildTeeOperation` turns each into a `SpentDeposit` (fetching the L1->L2 inbox
+   * membership witness) so the TEE operation balances created notes against spent deposits.
    */
-  claims: ClaimEffectData[]
+  deposits: DepositEffectData[]
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -183,7 +183,7 @@ export async function collectTokenEffects(
   const nullifiedNotes: NullificationEffectData[] = []
   const createdNotes: NoteData[] = []
   const withdrawals: OutboxWithdrawal[] = []
-  const claims: ClaimEffectData[] = []
+  const deposits: DepositEffectData[] = []
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -207,15 +207,15 @@ export async function collectTokenEffects(
       case WITHDRAWAL_EFFECT_TYPE:
         withdrawals.push(parseWithdrawalEffect(effect.data))
         break
-      case CLAIM_EFFECT_TYPE:
-        claims.push(parseClaimEffect(effect.data))
+      case DEPOSIT_EFFECT_TYPE:
+        deposits.push(parseDepositEffect(effect.data))
         break
       default:
         throw new Error(`Unknown effect type ${typ}`)
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals, claims)
+  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals, deposits)
 }
 
 /**
@@ -229,7 +229,7 @@ export async function collectTokenEffects(
  * `spendMetadata` MUST be in the same order and have the same length as `collected.nullifiedNotes`.
  */
 export interface BridgeAssertions {
-  deposits: DepositClaim[]
+  deposits: SpentDeposit[]
 }
 
 export async function buildTokenOperation(
@@ -325,7 +325,7 @@ function isTokenAccountingEffect(data: Fr[], callAuthwitSelector: Fr): boolean {
     (typ === NULLIFICATION_EFFECT_TYPE && data.length === NULLIFICATION_EFFECT_LEN) ||
     (typ === INSERTION_EFFECT_TYPE && data.length === INSERTION_EFFECT_LEN) ||
     (typ === WITHDRAWAL_EFFECT_TYPE && data.length === WITHDRAWAL_EFFECT_LEN) ||
-    (typ === CLAIM_EFFECT_TYPE && data.length === CLAIM_EFFECT_LEN)
+    (typ === DEPOSIT_EFFECT_TYPE && data.length === DEPOSIT_EFFECT_LEN)
   )
 }
 
@@ -382,9 +382,9 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   }
 }
 
-function parseClaimEffect(data: Fr[]): ClaimEffectData {
-  if (data.length !== CLAIM_EFFECT_LEN) {
-    throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`)
+function parseDepositEffect(data: Fr[]): DepositEffectData {
+  if (data.length !== DEPOSIT_EFFECT_LEN) {
+    throw new Error(`Expected ${DEPOSIT_EFFECT_LEN} fields for DepositEffect, got ${data.length}`)
   }
   return {
     recipient: AztecAddress.fromFieldUnsafe(data[1]!),
@@ -407,7 +407,7 @@ function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
   withdrawals: OutboxWithdrawal[],
-  claims: ClaimEffectData[],
+  deposits: DepositEffectData[],
 ): CollectedTokenEffects {
   const insertionsByKey = new Map<string, number[]>()
   createdNotes.forEach((note, i) => {
@@ -455,7 +455,7 @@ function squashTransientPairs(
     nullifiedNotes: remainingNullified,
     createdNotes: remainingCreated,
     withdrawals,
-    claims,
+    deposits,
     squashedTransientNotes,
   }
 }

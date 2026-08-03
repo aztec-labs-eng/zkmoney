@@ -25,7 +25,7 @@ export { OxideManifestValidationError, extractOxideEnvTuple, resolveOxideEnvProf
 // OxideEnvRegistryClient — runtime consumer of oxide's hosted env-registry
 // manifest (schema v2 or v3). Resolves one atomic tuple per fetch: the
 // attestation-coupled enclaveUrl ↔ portal ↔ pcr0 triple comes from
-// `versions.<pinned>.current` (RemoteTeeSigner.connect verifies the enclave
+// `versions.<pinned>.current` (FleetSigner.connect verifies the enclave
 // against the on-chain portal binding), so those must never be mixed across
 // snapshots. `dev.json` sources token / certManager / nitroValidator
 // from a top-level `shared` block (current fallback for staging.json's flat
