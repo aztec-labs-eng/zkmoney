@@ -9,6 +9,7 @@
  * whitelist of calls it agrees to sponsor. A whitelisted class/selector change means a redeploy.
  */
 import { readFileSync } from "fs"
+import { createHash } from "crypto"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
@@ -23,6 +24,7 @@ import {
   fetchSipaResolverRecords,
   k1PointLimbs,
   makeClaimFpcConfig,
+  type ClaimFpcConfig,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
 } from "@obsidion/sdk"
@@ -45,6 +47,44 @@ const FACTORY_IMPLEMENTATION_ABI = [
     outputs: [{ type: "address" }],
   },
 ] as const
+
+/**
+ * Canonical form of a config value: bigints tagged (so `1n` and `"1"` differ), field-like objects
+ * reduced to their hex, plain objects key-sorted. Structural rather than field-by-field so a new
+ * config member is covered the day it is added, not the day someone remembers to hash it.
+ */
+function canonicalConfigValue(value: unknown): unknown {
+  if (typeof value === "bigint") return `bigint:${value}`
+  if (value === null || value === undefined) return null
+  if (Array.isArray(value)) return value.map(canonicalConfigValue)
+  if (typeof value === "object") {
+    const hex = String(value)
+    // Fr / AztecAddress and friends stringify to 0x-hex; take that over their internal layout.
+    if (hex.startsWith("0x")) return hex
+    const record = value as Record<string, unknown>
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, canonicalConfigValue(record[key])]),
+    )
+  }
+  return value
+}
+
+/**
+ * Fingerprint of the constructor config, recorded in the address registry beside the deployed
+ * address so the deploy can tell an existing ClaimFPC apart from a still-correct one.
+ *
+ * The config is immutable on-chain and every input is deployment-coupled — the oxide token and
+ * SIPA broadcaster addresses, the registry's EIP-712 domain separator, the account factory and its
+ * clone implementation. An oxide roll moves those without moving anything the address-based
+ * idempotency check looks at, so a live FPC keeps sponsoring a dead deployment and the only
+ * outward symptom is that every sponsored call is rejected.
+ */
+export function hashClaimFpcConfig(config: ClaimFpcConfig): string {
+  const canonical = JSON.stringify(canonicalConfigValue(config))
+  return `0x${createHash("sha256").update(canonical).digest("hex")}`
+}
 
 export interface ClaimFpcConfigInputs {
   /** L1 read client for the target chain. */

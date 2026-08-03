@@ -326,7 +326,15 @@ the sponsorable-call whitelist. Those constants come from the OXIDE TUPLE rather
 sandbox-local file, which is what makes the path network-generic — `loadOxideTupleForDeploy` reads
 the local `sandbox.json` on sandbox and the shipped `OXIDE_ENV_PROFILES` manifest elsewhere (deploy
 runs ContractService with the oxide overlay deliberately disabled, so it cannot go through
-`getOxideClient()`). The domain-owner PUBLIC key resolves in precedence order: a
+`getOxideClient()`). Because that config is immutable on-chain and every input is
+deployment-coupled, `deployIfNeeded`'s address-based idempotency cannot tell a still-correct
+ClaimFPC from one bound to a retired oxide deployment — the address does not move when the token,
+broadcaster or registry domain does, so a skip leaves it sponsoring nothing and every sponsored call
+is simply rejected. The deploy therefore records a `hashClaimFpcConfig` fingerprint of the config
+beside the address in the registry record, and redeploys when it drifts or was never recorded. The
+fingerprint is structural, so a new config member is covered when it is added; both directions are
+tested, since a hash that flapped would redeploy on every run and a user's `SubscriptionNote` is
+held against one FPC address. The domain-owner PUBLIC key resolves in precedence order: a
 `CLAIM_FPC_DOMAIN_OWNER_PUBKEY` pin, a locally-held private key (sandbox), then account-service's
 `/domain/info`, which now publishes `domainOwnerPubKey` alongside the address — ClaimFPC verifies
 NameClaim signatures in-circuit, so an address is not enough, and a public key is not a secret. A
