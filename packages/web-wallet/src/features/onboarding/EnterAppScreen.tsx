@@ -1,12 +1,17 @@
 import { useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import {
+  isValidTag,
+  TAG_FORMAT_HINT,
+  useAccountContext,
+  useAztecContext,
+} from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { PrimaryGradientButton, TextField, Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useAsyncAction } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
-import { confirmTag, enterWithPasskey, HANDLE_RE, type EnteredClaim } from "./oxideOnboarding"
+import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { OnboardingFrame } from "./OnboardingFrame"
 import { PasskeyBenefits } from "./steps/PasskeyStep"
 
@@ -27,7 +32,7 @@ export function EnterAppScreen() {
   const [phase, setPhase] = useState<Phase>("start")
   const [handle, setHandle] = useState(params.get("handle") ?? "")
   const { busy, error, setError, run } = useAsyncAction()
-  const validHandle = HANDLE_RE.test(handle)
+  const validHandle = isValidTag(handle)
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
@@ -76,7 +81,7 @@ export function EnterAppScreen() {
               autoFocus
               value={handle}
               onChange={(v) => setHandle(v.replace(/^@/, "").toLowerCase())}
-              error={handle && !validHandle ? "1–15 letters, digits or underscores" : undefined}
+              error={handle && !validHandle ? TAG_FORMAT_HINT : undefined}
               onSubmit={() => validHandle && !busy && confirm()}
             />
             <PrimaryGradientButton
