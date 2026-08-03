@@ -14,7 +14,7 @@ import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers
 import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type {
-  ClaimantMetadataResolver,
+  DepositSpendMetadataResolver,
   Operation,
   SpendMetadataResolver,
 } from "../../src/oxide/index.js"
@@ -79,7 +79,7 @@ export async function buildAssertedTokenTeeCall(
   from: AztecAddress,
   op: Operation,
   resolveSpendMetadata: SpendMetadataResolver,
-  resolveClaimantMetadata?: ClaimantMetadataResolver,
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
 ): Promise<TeeCallResult> {
   const { batchCall, sendOpts } = await buildTeeOperation(
     { wallet: ctx.wallet, node: ctx.wallet.node, paymentMethod: ctx.paymentMethod },
@@ -101,7 +101,7 @@ export async function buildAssertedTokenTeeCall(
         }
       },
       resolveSpendMetadata,
-      resolveClaimantMetadata,
+      resolveDepositSpendMetadata,
     },
   )
   return {
@@ -125,7 +125,7 @@ export async function buildAlphaTeeCall(
     account.getAddress(),
     op,
     await account.makeSpendMetadataResolver(),
-    await account.makeClaimantMetadataResolver(),
+    await account.makeDepositSpendMetadataResolver(),
   )
 }
 
@@ -135,14 +135,14 @@ export async function sendAssertedTokenTransferViaTee(
   to: AztecAddress,
   amount: bigint,
   resolveSpendMetadata: SpendMetadataResolver,
-  resolveClaimantMetadata?: ClaimantMetadataResolver,
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
 ) {
   const { batchCall, sendOptions } = await buildAssertedTokenTeeCall(
     ctx,
     from,
     { kind: "transfer", from, to, amount },
     resolveSpendMetadata,
-    resolveClaimantMetadata,
+    resolveDepositSpendMetadata,
   )
   return batchCall.send(sendOptions as any)
 }
@@ -186,12 +186,12 @@ export function createAlphaTeeHelpers(ctx: AssertedTokenTeeTestContext) {
 export function createAssertedTokenTeeHelpers(
   ctx: AssertedTokenTeeTestContext,
   resolveSpendMetadata: SpendMetadataResolver,
-  resolveClaimantMetadata?: ClaimantMetadataResolver,
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
 ) {
   return {
     buildTeeCall: (from: AztecAddress, op: Operation) =>
-      buildAssertedTokenTeeCall(ctx, from, op, resolveSpendMetadata, resolveClaimantMetadata),
+      buildAssertedTokenTeeCall(ctx, from, op, resolveSpendMetadata, resolveDepositSpendMetadata),
     sendTransferViaTee: (from: AztecAddress, to: AztecAddress, amount: bigint) =>
-      sendAssertedTokenTransferViaTee(ctx, from, to, amount, resolveSpendMetadata, resolveClaimantMetadata),
+      sendAssertedTokenTransferViaTee(ctx, from, to, amount, resolveSpendMetadata, resolveDepositSpendMetadata),
   }
 }

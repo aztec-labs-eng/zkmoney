@@ -407,7 +407,7 @@ view finishes publishing it instead. Sandbox e2e
 (`packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts`): subscribe then zero-signature broadcast
 with the self-tagged note discoverable, tampered-secret / replayed-resolution negatives, and the
 full L1 loop — Registry `predictSIPA`, fund the counterfactual address, relayer-shaped deploy+sweep
-through `Pool.tippedDeposit` into the portal, then `store_unclaimed_deposit` from the note's secret.
+through `Pool.tippedDeposit` into the portal, then `store_deposit` from the note's secret.
 Production open question: who generates proofs at scale — the user-side circuit as shipped, users
 registered as their own resolver, or gateway-issued resolver-side proofs.
 
@@ -603,9 +603,9 @@ fulfilment, a no-app web landing page, and multi/donation links.)
 CEX-style deposits: the user transfers tokens to an L1 address; everything else is automated. The
 live flow is SIPA (§3.4.4); the retired CREATE2 stealth flow is described below for reference.
 
-> **Transitional (lazy-claim migration):** the relayer-side L2 claim is retired — upstream removed
-> the explicit `OxideToken.claim` entrypoint in favor of **wallet-side lazy-claim**: the SDK records
-> an L1 deposit as an `UnclaimedDeposit` (via `store_unclaimed_deposit`) and absorbs it on the
+> **Transitional (lazy-deposit migration):** the relayer-side L2 claim is retired — upstream removed
+> the explicit `OxideToken.claim` entrypoint in favor of **wallet-side lazy spending**: the SDK records
+> an L1 deposit as a `Deposit` (via `store_deposit`) and absorbs it on the
 > recipient's first transfer/withdraw. The relayer sweep/claim flow described below fails closed
 > pending its Track 2 (SIPA) replacement.
 
@@ -1014,7 +1014,9 @@ Two blocks carry the values:
 
 - **Atomic triple — `enclaveUrl ↔ portal ↔ pcr0`.** Attestation couples the enclave to its on-chain
   portal binding, so these three are read ONLY from `current` and never mixed across manifest
-  instances; `history[]` entries point at enclaves that die within hours.
+  instances; `history[]` entries point at enclaves that die within hours. `enclaveUrl` addresses a
+  fleet, not one host: the router behind it hands out any healthy peer, each with its own portal
+  binding under the same approved `pcr0`, and `FleetSigner` verifies whichever one it pins (§5.5).
 - **Shared block.** `dev.json` relocated the deployment-wide `token` (required) / `certManager` /
   `nitroValidator` (optional) into a top-level `shared` block (sibling of `versions`); they are
   sourced `shared ?? current`, where the `current` fallback covers `staging.json`'s flat layout.
@@ -2869,7 +2871,7 @@ by rate-limited RPCs, so a sweep older than the look-back needs an explicit `fro
 the deposit's L1→L2 message key from the sweep transaction's portal `Deposit` event
 (`readDepositMessageKey` matches on the leaf index — one relayer batch can carry several sweeps),
 wait for settlement (`isL1ToL2MessageReady`; the claim asserts the settled root, so claiming earlier
-just fails), then `TokenService.claimSweptDeposit` runs the utility `store_unclaimed_deposit`
+just fails), then `TokenService.claimSweptDeposit` runs the utility `store_deposit`
 simulation in the recipient's PXE — no tx, no gas, no proving; `balance_of` reflects the net amount
 and the next transfer/withdraw consumes the deposit on-chain (the contract sources its own portal
 binding and dedups by inbox index). Known SIPAs keep being scanned: a re-used/topped-up SIPA is
@@ -3101,7 +3103,7 @@ persists an L1 scan cursor there, and a fresh chain's tip sits behind the old de
 which the watcher refuses to scan past ("chain tip N is over 64 blocks behind the scan cursor M").
 
 **Mock TEE/enclave (sandbox).** `packages/backend/mock-oxide-tee/` serves the manifest `enclaveUrl`
-on `:5071/rpc`, speaking the real `RemoteTeeSigner` wire protocol against the stock
+on `:5071/rpc`, speaking the real `FleetSigner` wire protocol against the stock
 `@oxide/tee-enclave` runtime (`EnclaveSession` + `tee-proxy`'s HTTP↔TCP framing) — no
 vendored-runtime patching. `deploySandboxOxide.ts` deploys `MockNitroValidator` in place of a real
 cert-manager-backed `NitroValidator`; because `MockNitroValidator.validateAttestation` ignores its
@@ -3556,24 +3558,56 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin (`aff68f33`) is the deploy sha of oxide's live staging/testnet v5 cut (aztec 5.1.0),
-so the vendored artifacts and the hosted deployment agree — the `Network.TESTNET` profile's
-`expectedGitSha` and the class-id sentinels are pinned to the same sha, and the boot-time gitSha
-WARN is quiet until oxide rolls again. The cut carries the delegated token operations via authwits
-(oxide #330) — the `#[authorize_once("from", "authwit_nonce")]` gates on `transfer`/`withdraw` that
-make a ClaimFPC-sponsored exit authenticable (§2.4.2) — plus (post-#330) a `Pool`-internal
-USDC/USDT-to-portal-token deposit swap and a token-internal randomness-index change; the
-contract-facing surface, all reconciled in-tree:
+The current pin (`78028604`) sits **ahead of the staging/testnet deployment**: it is a
+contract-side reconcile, not a cutover. Staging still serves the previous cut (`aff68f33`), so the
+`Network.TESTNET` profile's `expectedGitSha` and `EXPECTED_TOKEN_CLASS_ID` deliberately stay on it —
+those track the live deployment and move only when oxide rolls staging (the boot-time gitSha WARN
+firing in the meantime is the documented signal, not a defect). The only deployment running the
+pinned bytecode is the **dev** manifest's v5 slot (`6cdb8d58`, byte-identical for every contract we
+consume — the two intervening commits touch only the resolver circuit), which is what the class-id
+sentinels verify against.
+
+Relative to `aff68f33`, the pin brings an enclave **fleet** (oxide #406) and a lazy-deposit
+vocabulary rename, on top of the delegated token operations via authwits (oxide #330) — the
+`#[authorize_once("from", "authwit_nonce")]` gates on `transfer`/`withdraw` that make a
+ClaimFPC-sponsored exit authenticable (§2.4.2) — a `Pool`-internal USDC/USDT-to-portal-token deposit
+swap, and a token-internal randomness-index change; the contract- and client-facing surface, all
+reconciled in-tree:
+
+- **Enclave fleet (oxide #406)**: a single enclave behind one URL becomes a fleet of equal peers
+  behind a router. `RemoteTeeSigner` is replaced by `FleetSigner` (pins one enclave, verified
+  against the portal's registration binding, and seals every request to it; re-pins and retries when
+  the router reports that enclave is gone) over an immutable `PinnedEnclave` handle, with the wire
+  layer split into `enclave_transport.js`. `loadTeeSigner` forwards the new split timeouts — an
+  attestation-fetch budget and a much larger sealed-operation budget — instead of the single knob it
+  used to cap at 20s, which existed only because upstream had one; a worst-case
+  `signTokenOperation` is tens of seconds of enclave CPU and now gets its own ceiling. A fleet with
+  no routable enclave fails immediately rather than retrying, since capacity returns only when a
+  replacement host boots and registers.
+- **Lazy-deposit rename (oxide #385)**: "claim" is gone from the deposit-spending vocabulary
+  everywhere — `OxideToken.store_unclaimed_deposit` -> `store_deposit`,
+  `enumerate_spendable_notes` -> `enumerate_owned_notes` (which now also enumerates locally
+  nullified notes, so a post-freeze soundness bug cannot hide a note from refund), the
+  `CLAIM_EFFECT_TYPE` offchain discriminator -> `DEPOSIT_EFFECT_TYPE` (same value 4, same 6-field
+  layout), and on the client `DepositClaim` -> `SpentDeposit`, `ClaimantMetadata(Resolver)` ->
+  `DepositSpendMetadata(Resolver)`, `CollectedTokenEffects.claims` -> `.deposits`. The two contract
+  renames move the `OxideToken` class id; the SDK's vendored collector fork tracks the upstream
+  names verbatim, as it is meant to.
+- **Frozen-refund witness rename**: the refund finalization inputs name the pinned freeze tip
+  directly (`frozenTip` / `frozenTipMembershipWitness`, and `frozenTip` / `frozenTipSiblingPath` on
+  the proof side) rather than calling it an anchor block. `getRefundableFrozenNotes` additionally
+  takes the `AztecNode` and judges candidates against the freeze archive itself — archive membership
+  plus pre-freeze spentness — instead of only filtering what L1 already refunded.
 
 - **OxideToken**: ERC-20-style method names (`transfer`, `balance_of`), `withdraw`/`transfer` take
-  an `authwit_nonce`, and `store_unclaimed_deposit` takes the bare `shared_secret_salt` field.
+  an `authwit_nonce`, and `store_deposit` takes the bare `shared_secret_salt` field.
   Artifacts rebuilt; the ClaimFPC whitelist selectors (`claimFpcConfig.ts`) name the new methods and
   add `withdraw`.
 - **Deposit-message privacy (oxide #312)**: the L1-visible deposit binding is a poseidon
   `recipientCommitment` (salt ‖ recipient, `SECRET_HASH` separator) and the message nullifier is
-  keyed on the recipient's app-siloed nullifier hiding key — `DepositClaim` carries the claimant's
+  keyed on the recipient's app-siloed nullifier hiding key — `SpentDeposit` carries the recipient's
   address preimage + `nhk_m`, threaded through `buildTeeOperation`/`buildSponsoredTeeOperation` as a
-  `ClaimantMetadataResolver` (defaulted from the `ObsidionAccount`). front-core's pure-JS mirrors
+  `DepositSpendMetadataResolver` (defaulted from the `ObsidionAccount`). front-core's pure-JS mirrors
   (`computeStealthRecipientHash`, `computeSIPAAddress`) track the new derivations and circuit
   fixture.
 - **SIPA**: `SIPANote` carries `{shared_secret_salt, resweepable}` and the SIPA CREATE2 commits to
@@ -3592,10 +3626,11 @@ contract-facing surface, all reconciled in-tree:
   (`shared.accountRegistry`, `current.depositSubsidyManager`), so `deploySandboxOxide.ts` publishes
   v3; the wallet's `extractOxideEnvTuple` and the adopt/sync readers accept v2 or v3 (§3.2.1).
 
-Because the cut changes Noir sources, the `OxideToken`/`SIPABroadcaster` class-ids moved with it:
-sandbox redeploys from the pin, and the class-id sentinels (`assertedTokenClassId.test.ts`,
-`sipaBroadcasterClassId.test.ts`) are pinned to the live staging instances' on-chain class ids —
-local build and deployment match while the pin tracks the deployed cut. The `OxideAccountFactory`
+Because the cut changes Noir sources, the `OxideToken` class id moved with it (`SIPABroadcaster`
+did not — only its deployed instance did): sandbox redeploys from the pin, and the class-id
+sentinels (`assertedTokenClassId.test.ts`, `sipaBroadcasterClassId.test.ts`) pin the LOCAL build and
+cross-check it against whichever live instance runs that bytecode — the dev deployment while the pin
+runs ahead of staging, repointed at staging on cutover. The `OxideAccountFactory`
 address is manifest-`shared` on testnet/staging — it rolls with the deployment, not with the
 vendored account sources, so a contract bump migrates no existing account. (On mainnet oxide ships
 no account factory; we self-deploy one and read its address from the registry

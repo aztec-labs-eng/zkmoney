@@ -22,7 +22,7 @@ import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { deriveKeys } from "@aztec/stdlib/keys"
-import type { ClaimantMetadataResolver } from "../../src/oxide/index.js"
+import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import { parseUnits } from "viem"
 import { getContract, createPublicClient, createWalletClient, http } from "viem"
 import type { Address, PublicClient, WalletClient } from "viem"
@@ -127,8 +127,8 @@ const mockErc20ApproveAbi = [
 const MESSAGE_WAIT_SECONDS = 300
 
 /**
- * Lock underlying on L1 (`TEEPortal.deposit`), then record it on L2 as an `UnclaimedDeposit`
- * via the `store_unclaimed_deposit` simulation. The recipient's first transfer/withdraw
+ * Lock underlying on L1 (`TEEPortal.deposit`), then record it on L2 as a `Deposit`
+ * via the `store_deposit` simulation. The recipient's first transfer/withdraw
  * consumes the deposit on-chain — no explicit claim, and the simulation yields no tx receipt.
  */
 export async function l1DepositAndClaimPrivateBalance(params: {
@@ -188,11 +188,11 @@ export async function l1DepositAndClaimPrivateBalance(params: {
     feePaymentMethod,
   })
 
-  // The UnclaimedDeposit capsule is written under the recipient's scope, so the store simulation
+  // The Deposit capsule is written under the recipient's scope, so the store simulation
   // runs with the recipient as `from` (claimSender only advances blocks for the L1->L2 message above).
   await params.tokenContract
     .withWallet(wallet)
-    .methods.store_unclaimed_deposit(
+    .methods.store_deposit(
       new Fr(event.leafIndex),
       params.amount,
       params.recipient,
@@ -260,8 +260,8 @@ export type AssertedTokenSandbox = {
   oxideStack: SandboxTeePortalStack
   /** Spend-metadata resolver bound to the Schnorr fixture keys. */
   resolveSpendMetadata: SpendMetadataResolver
-  /** Claimant-metadata resolver bound to the Schnorr fixture keys (lazy deposit claims). */
-  resolveClaimantMetadata: ClaimantMetadataResolver
+  /** Deposit-spend-metadata resolver bound to the Schnorr fixture keys. */
+  resolveDepositSpendMetadata: DepositSpendMetadataResolver
   rollupVersion: bigint
   /** Shared secret binding the initial L1 deposit stored for the relayer account. */
   bridgeSharedSecret: Fr
@@ -364,10 +364,10 @@ export async function setupAssertedTokenSandbox(
     })
   }
   // Deposit-privacy counterpart of the spend resolver: lazy deposit claims carry the
-  // claimant's address preimage + master nullifier hiding key (ObsidionAccounts derive
+  // recipient's address preimage + master nullifier hiding key (ObsidionAccounts derive
   // this themselves; Schnorr fixtures bind it from the test account data).
   const accountsByAddress = new Map(accounts.map((account) => [account.getAddress().toString(), account]))
-  const resolveClaimantMetadata: ClaimantMetadataResolver = async (recipient) => {
+  const resolveDepositSpendMetadata: DepositSpendMetadataResolver = async (recipient) => {
     const account = accountsByAddress.get(recipient.toString())
     const accountData = spendKeysByAddress.get(recipient.toString())
     if (!account || !accountData) {
@@ -450,7 +450,7 @@ export async function setupAssertedTokenSandbox(
     teeSigner,
     oxideStack,
     resolveSpendMetadata,
-    resolveClaimantMetadata,
+    resolveDepositSpendMetadata,
     rollupVersion,
     bridgeSharedSecret,
     tokenDecimals,

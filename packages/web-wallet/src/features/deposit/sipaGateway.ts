@@ -16,7 +16,7 @@
  * signature. From there the rail is unchanged — a sender does a plain
  * ERC-20 transfer, the relayer sweeps into the portal, this wallet discovers the note, reads the L1
  * `Sweep` for the claim inputs, and lazy-claims via `TokenService.claimSweptDeposit` (the free
- * `store_unclaimed_deposit` utility sim) — after which the shared asset layer's balance reflects
+ * `store_deposit` utility sim) — after which the shared asset layer's balance reflects
  * the credit.
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
