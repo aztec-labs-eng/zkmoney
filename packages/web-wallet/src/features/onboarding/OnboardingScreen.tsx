@@ -9,7 +9,7 @@ import {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { stageTracker, startTimer, track } from "../../lib/analytics"
+import { fireEvent, stageTracker, startTimer } from "../../lib/analytics"
 import { useAsyncAction } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import {
@@ -63,7 +63,7 @@ export function OnboardingScreen() {
     if (trackedStartRef.current) return
     trackedStartRef.current = true
     startedAtRef.current = performance.now()
-    track("onboarding_started", { has_claim_link: !!routeHandle })
+    fireEvent("onboarding_started", { has_claim_link: !!routeHandle })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- funnel entry, once per mount
   }, [])
 
@@ -75,7 +75,7 @@ export function OnboardingScreen() {
       credentialRef.current = session.credential
       setHandle(session.handle)
       const status = await getClaimStatus(session.handle, config)
-      track("onboarding_signin_completed", { duration_ms: timer(), claim_status: status })
+      fireEvent("onboarding_signin_completed", { duration_ms: timer(), claim_status: status })
       if (status === "claimed") navigate(`/enter?handle=${encodeURIComponent(session.handle)}`)
       else setStep("passkey")
     }, "signin")
@@ -84,9 +84,9 @@ export function OnboardingScreen() {
     const timer = startTimer()
     const stages = stageTracker()
     return claimTag(handle, keys, config, credentialRef.current, (stage) =>
-      track("onboarding_oxide_stage", { stage, prev_stage_ms: stages.enter(stage) }),
+      fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: stages.enter(stage) }),
     ).then((claim) => {
-      track("onboarding_tag_claimed", { duration_ms: timer(), ...stages.finish() })
+      fireEvent("onboarding_tag_claimed", { duration_ms: timer(), ...stages.finish() })
       return claim
     })
   }
@@ -96,7 +96,7 @@ export function OnboardingScreen() {
       const timer = startTimer()
       // Fresh passkey account — same front-core path as mobile.
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
-      track("onboarding_account_created", { duration_ms: timer(), mode: "create" })
+      fireEvent("onboarding_account_created", { duration_ms: timer(), mode: "create" })
       const keys = await collectOnboardingKeys(account)
       keysRef.current = keys
       addressRef.current = account.getAddress().toString()
@@ -110,7 +110,7 @@ export function OnboardingScreen() {
       const timer = startTimer()
       const keys = await reusePasskeyAccount(obsidionWallet)
       setObsidionAccount(keys.account)
-      track("onboarding_account_created", { duration_ms: timer(), mode: "reuse" })
+      fireEvent("onboarding_account_created", { duration_ms: timer(), mode: "reuse" })
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       claimRef.current = await claimWithAnalytics(keys)
@@ -132,7 +132,7 @@ export function OnboardingScreen() {
       nonce: claimRef.current.nonce,
       deadline: claimRef.current.deadline,
     })
-    track("onboarding_completed", {
+    fireEvent("onboarding_completed", {
       total_duration_ms: Math.round(performance.now() - startedAtRef.current),
     })
     saveWalletIdentity({ handle, address: addressRef.current!, claimedAt: Date.now() })
@@ -165,11 +165,11 @@ export function OnboardingScreen() {
           // Email capture has no backend yet — both CTAs advance identically.
           // Wire it to a waitlist endpoint or drop the step before launch.
           onSubmit={() => {
-            track("onboarding_email_step", { action: "submitted" })
+            fireEvent("onboarding_email_step", { action: "submitted" })
             run(finishOnboarding, "finish")
           }}
           onSkip={() => {
-            track("onboarding_email_step", { action: "skipped" })
+            fireEvent("onboarding_email_step", { action: "skipped" })
             run(finishOnboarding, "finish")
           }}
         />

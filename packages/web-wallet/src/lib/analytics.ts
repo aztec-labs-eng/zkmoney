@@ -1,6 +1,8 @@
-export type AnalyticsEvent =
-  | "pxe_boot_completed"
-  | "pxe_boot_failed"
+export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT
+
+export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
+
+export type ONBOARDING_EVENT =
   | "onboarding_started"
   | "onboarding_signin_completed"
   | "onboarding_account_created"
@@ -10,7 +12,6 @@ export type AnalyticsEvent =
   | "onboarding_fpc_stage"
   | "onboarding_completed"
   | "onboarding_failed"
-  | "enter_completed"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -28,10 +29,10 @@ function sessionId(): string {
 }
 
 /**
- * Fire-and-forget POST to the self-hosted zkmoney-api events table; keepalive survives page unload
- * (enter_completed → app entry). Explicit allowlisted events only — no autocapture, no identify.
+ * Fire-and-forget POST to the self-hosted zkmoney-api events table; keepalive survives page unload.
+ * Explicit allowlisted events only — no autocapture, no identify.
  */
-export function track(event: AnalyticsEvent, props?: AnalyticsProps) {
+export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   if (!analyticsUrl) return
   try {
     void fetch(`${analyticsUrl}/events`, {
