@@ -10,7 +10,7 @@
  *  4. The minted SIPANote is self-tagged (sendMessagesAs = user) and discoverable.
  *  5. The L1 leg: predict the SIPA via the Registry, fund it with the portal's underlying token,
  *     then act as the relayer (deploy clone + sweep → Pool.tippedDeposit → portal → inbox) and
- *     record the deposit with store_unclaimed_deposit — balance reflects the swept amount.
+ *     record the deposit with store_deposit — balance reflects the swept amount.
  *  6. Negative paths: tampered secret, replayed resolution.
  */
 import { beforeAll, describe, expect, it } from "vitest"
@@ -408,7 +408,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       const balanceBefore = await sandbox.tokenService.getBalance(user)
       await sandbox.tokenContract
         .withWallet(sandbox.wallet)
-        .methods.store_unclaimed_deposit(
+        .methods.store_deposit(
           new Fr(sweeps[0]!.index),
           sweeps[0]!.amount,
           user.getAddress(),

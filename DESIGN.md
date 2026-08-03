@@ -326,7 +326,15 @@ the sponsorable-call whitelist. Those constants come from the OXIDE TUPLE rather
 sandbox-local file, which is what makes the path network-generic — `loadOxideTupleForDeploy` reads
 the local `sandbox.json` on sandbox and the shipped `OXIDE_ENV_PROFILES` manifest elsewhere (deploy
 runs ContractService with the oxide overlay deliberately disabled, so it cannot go through
-`getOxideClient()`). The domain-owner PUBLIC key resolves in precedence order: a
+`getOxideClient()`). Because that config is immutable on-chain and every input is
+deployment-coupled, `deployIfNeeded`'s address-based idempotency cannot tell a still-correct
+ClaimFPC from one bound to a retired oxide deployment — the address does not move when the token,
+broadcaster or registry domain does, so a skip leaves it sponsoring nothing and every sponsored call
+is simply rejected. The deploy therefore records a `hashClaimFpcConfig` fingerprint of the config
+beside the address in the registry record, and redeploys when it drifts or was never recorded. The
+fingerprint is structural, so a new config member is covered when it is added; both directions are
+tested, since a hash that flapped would redeploy on every run and a user's `SubscriptionNote` is
+held against one FPC address. The domain-owner PUBLIC key resolves in precedence order: a
 `CLAIM_FPC_DOMAIN_OWNER_PUBKEY` pin, a locally-held private key (sandbox), then account-service's
 `/domain/info`, which now publishes `domainOwnerPubKey` alongside the address — ClaimFPC verifies
 NameClaim signatures in-circuit, so an address is not enough, and a public key is not a secret. A
@@ -407,7 +415,7 @@ view finishes publishing it instead. Sandbox e2e
 (`packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts`): subscribe then zero-signature broadcast
 with the self-tagged note discoverable, tampered-secret / replayed-resolution negatives, and the
 full L1 loop — Registry `predictSIPA`, fund the counterfactual address, relayer-shaped deploy+sweep
-through `Pool.tippedDeposit` into the portal, then `store_unclaimed_deposit` from the note's secret.
+through `Pool.tippedDeposit` into the portal, then `store_deposit` from the note's secret.
 Production open question: who generates proofs at scale — the user-side circuit as shipped, users
 registered as their own resolver, or gateway-issued resolver-side proofs.
 
@@ -603,9 +611,9 @@ fulfilment, a no-app web landing page, and multi/donation links.)
 CEX-style deposits: the user transfers tokens to an L1 address; everything else is automated. The
 live flow is SIPA (§3.4.4); the retired CREATE2 stealth flow is described below for reference.
 
-> **Transitional (lazy-claim migration):** the relayer-side L2 claim is retired — upstream removed
-> the explicit `OxideToken.claim` entrypoint in favor of **wallet-side lazy-claim**: the SDK records
-> an L1 deposit as an `UnclaimedDeposit` (via `store_unclaimed_deposit`) and absorbs it on the
+> **Transitional (lazy-deposit migration):** the relayer-side L2 claim is retired — upstream removed
+> the explicit `OxideToken.claim` entrypoint in favor of **wallet-side lazy spending**: the SDK records
+> an L1 deposit as a `Deposit` (via `store_deposit`) and absorbs it on the
 > recipient's first transfer/withdraw. The relayer sweep/claim flow described below fails closed
 > pending its Track 2 (SIPA) replacement.
 
@@ -727,13 +735,14 @@ portal-context mapping both boots share is `resolveWithdrawalWiring` (front-core
 `l2Portal = tuple.l2Token`, NOT `tuple.portal`). The withdrawal record rides the same
 `RecordStorage`-backed store + `BridgeActivityFeed` projection as SIPA deposits (§3.3).
 
-**Failure vs delay.** A mined burn is irreversibly finalizable, so a stall (relayer down, dry
-reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable ONLY
-from a pre-mine local error (validation / signing / burn throw); every post-mine stall surfaces as a
-derived, non-terminal **`delayed`** presentation ("taking longer than usual", offering a "Check
-again" re-poll — never a false-failure notification). This makes the path **trustless in liveness**:
-because finalization is driven by the public burn log against a permissionless Pool, the withdrawal
-completes whenever ANY processor runs — ours or a third party's — and the client only observes it.
+**Failure vs delay.** A mined burn is finalizable barring a reorg, so a stall (relayer down, dry
+reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable from a
+pre-mine local error (validation / signing / burn throw) or from the reorg layer observing the burn DROPPED after its block reverted (such a record is re-burnable from the retry flow — the evicted burn's effect cannot return, so a fresh burn is safe) (§3.3 reorg layer; the L1-derived `done` never demotes); every
+post-mine stall surfaces as a derived, non-terminal **`delayed`** presentation ("taking longer than
+usual", offering a "Check again" re-poll — never a false-failure notification). This makes the path
+**trustless in liveness**: because finalization is driven by the public burn log against a
+permissionless Pool, the withdrawal completes whenever ANY processor runs — ours or a third party's
+— and the client only observes it.
 
 _Retired bespoke path (pre-revival, for reference): the withdrawal was symmetric to deposits but in
 reverse, gated by a `_teeSignature` seam on the L1 portal (passed as `"0x"`, so a future TEE
@@ -866,8 +875,8 @@ display — **inert since the ens-gateway cutover**: the client always resolves 
 mapping lived in the gateway and has no on-chain source; the seam waits for the future
 Aztec-address→inbox mapping) — so Bob lands as a `pending-handshake` row, and removes the `uuid`
 (single-use). A later real-L2 add under the same tag/name upgrades the pending row. There is **no
-blob to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the web
-wallet's leader-tab XMTP mount (§3.8) wire the same `ConnectBackReceiver` and flush the same
+blob to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the
+web wallet's leader-tab XMTP mount (§3.8) wire the same `ConnectBackReceiver` and flush the same
 `PendingConnectBackStorage` outbox.
 
 **Offline robustness.** A recipient being offline is handled by XMTP store-and-forward to their
@@ -1014,7 +1023,9 @@ Two blocks carry the values:
 
 - **Atomic triple — `enclaveUrl ↔ portal ↔ pcr0`.** Attestation couples the enclave to its on-chain
   portal binding, so these three are read ONLY from `current` and never mixed across manifest
-  instances; `history[]` entries point at enclaves that die within hours.
+  instances; `history[]` entries point at enclaves that die within hours. `enclaveUrl` addresses a
+  fleet, not one host: the router behind it hands out any healthy peer, each with its own portal
+  binding under the same approved `pcr0`, and `FleetSigner` verifies whichever one it pins (§5.5).
 - **Shared block.** `dev.json` relocated the deployment-wide `token` (required) / `certManager` /
   `nitroValidator` (optional) into a top-level `shared` block (sibling of `versions`); they are
   sourced `shared ?? current`, where the `current` fallback covers `staging.json`'s flat layout.
@@ -1090,14 +1101,14 @@ decode as 6.
   `IStorageAdapter`-backed payment-request store, consumed by web and — via a thin wrapper in
   `wallet-mobile/src/utils/requestStorage.ts` over the AsyncStorage adapter — by mobile, which also
   imports the `PaymentRequest` type family from here). `EncryptedStorageAdapter` wraps any adapter
-  with derived-key encryption. `IStorageAdapter` carries an optional `subscribe(key, cb)`
-  seam for cross-context write notification, and `ContactStorage.get` accepts an optional injected
-  `StorageLock`: with a lock, every read-modify-write runs inside it and re-reads the persisted
-  book first, and `subscribe` events invalidate the in-memory cache — web supplies a
-  `navigator.locks` mutex plus a `storage`-event subscription so two tabs' contact writes never
-  clobber each other; mobile supplies neither and writes run directly on the cached book. (The legacy `DepositStorage` died with the stealth-deposit
-  decommission; `WithdrawalStorage` is back — rebuilt on the shared `RecordStorage` kernel — with L1
-  withdrawal finalization, §2.4.2.)
+  with derived-key encryption. `IStorageAdapter` carries an optional `subscribe(key, cb)` seam for
+  cross-context write notification, and `ContactStorage.get` accepts an optional injected
+  `StorageLock`: with a lock, every read-modify-write runs inside it and re-reads the persisted book
+  first, and `subscribe` events invalidate the in-memory cache — web supplies a `navigator.locks`
+  mutex plus a `storage`-event subscription so two tabs' contact writes never clobber each other;
+  mobile supplies neither and writes run directly on the cached book. (The legacy `DepositStorage`
+  died with the stealth-deposit decommission; `WithdrawalStorage` is back — rebuilt on the shared
+  `RecordStorage` kernel — with L1 withdrawal finalization, §2.4.2.)
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC.
   That is node RPC, not contract interaction, so it stays here. Its `activeNetwork` config is the
   sole writer of the per-entry `current` flag — there is no runtime network switcher — so
@@ -1121,12 +1132,13 @@ decode as 6.
   render; `init()` never rejects (hydration failures fall back to defaults), so a dead storage
   backend costs the persisted overrides, never boot.
 - **Services:** `BridgeActivityFeed`, `TxLifecycleService`, `WithdrawalTrackingService`,
-  `RegistryTagResolver`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`. (The legacy
-  `DepositTrackingService` poller died with its backend; `WithdrawalTrackingService` is back but
-  re-pointed from relayer-HTTP-polling to on-chain watching (§2.4.2), taking an injected sdk
-  `WithdrawalFinalizationReader` so it originates no contract call. SIPA tracking is client-driven
-  in the mobile flow hook.) `resolveWithdrawalWiring` — the pure, unit-pinned tuple → portal-context
-  mapping every tracker boot shares (§2.4.2) — lives beside the bridge stores.
+  `RegistryTagResolver`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`,
+  `ReorgMonitor` (reorg layer, below). (The legacy `DepositTrackingService` poller died with its
+  backend; `WithdrawalTrackingService` is back but re-pointed from relayer-HTTP-polling to on-chain
+  watching (§2.4.2), taking an injected sdk `WithdrawalFinalizationReader` so it originates no
+  contract call. SIPA tracking is client-driven in the mobile flow hook.) `resolveWithdrawalWiring`
+  — the pure, unit-pinned tuple → portal-context mapping every tracker boot shares (§2.4.2) — lives
+  beside the bridge stores.
 - **Contact-chat assembly:** `core/paymentsChat.ts` — `buildChatMessages` / `buildContactPayload`, a
   pure presenter merging transfers, requests, paylinks, and bridge records (SIPA deposits + L1
   withdrawals) into neutral `ChatMessage` / `ContactChatPayload` shapes, with the explorer-URL
@@ -1140,11 +1152,18 @@ decode as 6.
   `<bareTag>.<ensDomain>` off the wire domain `tuple.ensDomain`: `oxidestaging.eth` on testnet,
   `zk.money` on mainnet, where the app overlays it since prod.json leaves it empty) builds the node,
   and `RegistryTagResolver.resolveTag` composes it with the sdk `readUserByNameHash` primitive
-  (§3.2), returning a discriminated `resolved | notFound | staleRollup`. The `rollupVersion` guard
-  (`staleRollup` on mismatch) restores the legacy server-side rollup-scoping 404, a zero-address
-  read is a permanent `notFound`, and a transport failure throws (retryable) — preserving the
-  `ITagForwardResolver` null-is-permanent / throw-is-deferred contract callers depend on. Every
-  recipient-side call site now reads through this resolver — send-to-tag, add-contact, QR-handshake
+  (§3.2), returning a discriminated `resolved | notFound | staleRollup`. What counts as a tag at all
+  is one rule in front-core's `validateTag` (`normalizeTag.ts`), shared by the resolver and by every
+  handle input in the web onboarding: 1–32 chars of the X handle alphabet (`A-Za-z0-9_`, lowercased
+  on normalization) plus `-`, which may not lead or trail because a tag renders as the
+  `<tag>.zk.money` subdomain label in QR and handshake links. The charset is a strict superset of
+  X's because the claim rail names an account after the signed-in X handle (§3.4.3) — a handle we
+  cannot spell is a user we cannot onboard — while the wallet's own generated tags ("honk-goose")
+  supply the hyphen. The `rollupVersion` guard (`staleRollup` on mismatch) restores the legacy
+  server-side rollup-scoping 404, a zero-address read is a permanent `notFound`, and a transport
+  failure throws (retryable) — preserving the `ITagForwardResolver` null-is-permanent /
+  throw-is-deferred contract callers depend on. Every recipient-side call site now reads through
+  this resolver — send-to-tag, add-contact, QR-handshake
   verify, and the XMTP incoming-transfer sender check on mobile all consume it through the shared
   front-core `resolveTagViaRegistry` / `isTagRegisteredOnRegistry` helpers, which load the manifest
   through the single `loadOxideManifestTuple` (the one place the mainnet prod-gate +
@@ -1189,6 +1208,59 @@ decode as 6.
   and `groupBridgeHistory` keys SIPA items under the recipient's own identity (`sipa:<recipientL2>`,
   provenance `sipa-recipient`, labeled by the newest resolved name) rather than a linked-wallet
   `provider:address` thread.
+- **Reorg layer.** Chain-derived records survive L2 reorgs: rows carry optional `networkId` (rollup
+  L1 address, stamped from a module-level `activeNetworkId` holder wired in `useAztecContext`; ownership is positive — once the active network is known, an unstamped legacy record is never reconciled or swept, since a node that has never seen its hash would read it as dropped and terminal-fail real history),
+  block anchors (`blockNumber`/`blockHash`), the internal six-tier `TxStatus` from `@aztec/stdlib/tx` (`ReorgTxReceiptLike` in `services/chain/receiptTypes.ts` — receipts stay structural; platform layers adapt the node; `executionResult` uses the matching `TxExecutionResult` enum),
+  and a per-record `reorgEpoch`. Every store has an epoch-guarded demote primitive
+  (`TransactionStorage.demoteByTxHash`, `WithdrawalStorage.demote` with a dropped-burn→failed
+  exception and a `done` floor, `demotePaylinkClaim`, `SIPADepositStore.demote` — only the
+  L2-derived `claimed` phase, `TxRaceStorage.reopen`); demotes bump the epoch and forward writes
+  without the matching epoch are no-ops, so stale eager writers cannot re-confirm a demoted record
+  (the CANCELLED/REPLACED guards are unchanged). `ReorgMonitor`
+  (`services/coordination/ReorgMonitor.ts`) is the whole detection layer: one serialized receipt
+  pass rewrites every non-finalized txHash record on the active network from `getTxReceipt` — the
+  receipt is the source of truth, so reorgs need no separate detection channel. The pass runs on app
+  open, on AppState-active, and on a fixed 30s tick while foregrounded (overridable
+  `pollIntervalMs`; the e2e uses 400ms), classifying each receipt: dropped/reverted → terminal failed (alert; a row already demoted terminalizes inside the same episode — same epoch, so the failure alert dedupes against a grace-expired alert); pending-regression or moved-anchor → demote (anchors compare block hash as well as
+  number — post-reorg re-inclusion typically lands at the same height on the new chain);
+  re-inclusion → quiet re-confirm with the anchor rewritten; finalized → settled and dropped from
+  the walk; RPC throws hold state. A demoted payment gets a 90s in-memory grace window: re-inclusion
+  inside it re-confirms silently, expiry alerts once (`grace-expired`), and a re-confirm after any
+  alert emits the corrective (`hadAlerted`). In-flight pending rows stay owned by
+  `TxLifecycleService`'s 1Hz loop; failed rows re-confirm only from a receipt whose
+  `executionResult` vouches success — an included-but-reverted tx is failed, never re-confirmed.
+  Withdrawal/SIPA/race records ride the same pass through their own demote primitives (a reverted inclusion counts as gone, exactly like dropped); demand passes
+  (boot/foreground) additionally re-run the injected withdrawal-finalization L1 re-check and then
+  kick a manual `syncPXE` (records first, balances self-heal after — the PXE unwinds its own note
+  state). Recipients are symmetric: pending-hint promotion and `TransferReceiver` insert anchored
+  rows that the next pass picks up from storage. A generation freeze (rollup-version mismatch
+  against the manifest — the migration stack's signal — probed at each pass, confirmed on two
+  consecutive mismatches and latched; probe errors keep the latched state) stands the monitor down:
+  `runFreezeSweep` terminal-demotes persisted non-finalized rows once per launch with
+  `exit-required` outcomes and no retry-framed alerts (the exit flow is migration-stack-owned). The
+  claim reconciler's reverse leg re-checks claimed paylink rows on its normal triggers and demotes
+  (emitting `paylinkClaimDemoted`) when the note reads unspent. Mobile: `ReorgBootMount`
+  (`src/backend/reorg/ReorgBootMount.tsx`, mounted from `app/_layout.tsx`) wires the receipt
+  adapter, freeze probe, and pass triggers; `ReorgNotificationProducer` maps outcomes to fire-once
+  `AppNotificationStore` entries keyed per failure episode
+  (`reorg:failed|reconfirmed:<txHash>:<epoch>`, `reorg:exit:<txHash>`, plus
+  `paylink:claim-reversed`) — quiet outcomes (demote, silent re-confirm, finalized) surface nothing.
+  Verification: unit suites drive scripted receipts;
+  `packages/front-core/test/e2e/reorgSandbox.e2e.ts` (`pnpm test:e2e:reorg`, own vitest config)
+  forces real anvil rollbacks against a live local network and asserts the four sender/recipient
+  recover/no-recover journeys end-to-end (`PROVER_TEST_DELAY_MS` keeps recent blocks unwindable;
+  `scripts/reorg-l1.mjs` drives the rollback and heals the sequencer publisher's post-rollback L1
+  nonce rewind, without which the rollup freezes); `docs/reorg-verification.md` keeps the manual
+  cheat-code recipes (the e2e has its own CI shard, `ci-reorg-e2e.yml`, with the sequencer log kept
+  as a run artifact on failure; a true epoch prune still needs an upstream prover-configured
+  harness). The node detects an L1 unwind only when it builds a block, and it only builds on new tx
+  activity — so a passive wait deadlocks (a CI sandbox sat idle four minutes, then pruned 4s after
+  the next tx), and every post-reorg wait in the harness drives the chain itself via
+  `waitUntilWithActivity`; the recover leg's grace window must additionally outlast detection plus
+  re-confirm or it mints the alert that leg asserts never fires. Rollback depth is measured back to
+  the last L1 tip that still saw the tx un-checkpointed, so a recover leg's rollback stays shallow
+  however long the checkpoint took; deriving it from a pre-send tip makes depth scale with
+  wall-clock and silently overshoots the proof anchor, evicting the tx instead of regressing it.
 - **React hooks:** thin wrappers over the storage and services, used identically from any React
   surface.
 - **Logging:** app code never calls `console` directly, because on iOS console output reaches the
@@ -1259,13 +1331,12 @@ so Metro does not fall through to compiled `dist/` paths.
 
 **App settings** persist through `SqliteStorageAdapter` (`wallet-mobile/src/platform/adapters/`), a
 generic op-sqlite KV adapter (one row per key) with its own `obsidion_config.sqlite` DB file, kept
-separate from the PXE store so PXE wipes and re-syncs never clear settings. `_layout.tsx`
-constructs the `ConfigService` (§3.3) at module scope, awaits `init()` inside `PXEInitializer`
-before the gated tree renders, and mounts `ConfigProvider` above `ObsidionCoreProvider`. The
-Profile tab's Dev Mode toggle binds to `useDevMode()` through the `NativeProfileTab` bridge. The
-`resetApp` wipe (log out and full reset) clears the config store through the live service
-connection, since deleting the file under an open connection risks the same SIGABRT as a second
-PXE connection.
+separate from the PXE store so PXE wipes and re-syncs never clear settings. `_layout.tsx` constructs
+the `ConfigService` (§3.3) at module scope, awaits `init()` inside `PXEInitializer` before the gated
+tree renders, and mounts `ConfigProvider` above `ObsidionCoreProvider`. The Profile tab's Dev Mode
+toggle binds to `useDevMode()` through the `NativeProfileTab` bridge. The `resetApp` wipe (log out
+and full reset) clears the config store through the live service connection, since deleting the file
+under an open connection risks the same SIGABRT as a second PXE connection.
 
 **Generation coexistence (v4 frozen alongside canonical v5).** To carry both rollup generations in
 one binary across the migration cutover, the frozen v4 JS stack ships as a committed snapshot under
@@ -2731,16 +2802,15 @@ drives one on-chain phase — a single sponsored UserOp that deploys, claims, an
    offline-derived envelope, no signing ceremony). When the account is not yet deployed, the op
    additionally carries `initCode` targeting OUR `OxideAccountFactory`, so the CREATE2 deploy, the
    name claim, and the key install land atomically in the one op. The whole batch draws from one
-   `callGasLimit`, raised above the `buildUserOp`
-   default to cover the added KV write (Pimlico re-estimates and overwrites it at sponsorship; the
-   self-mode dev paymaster echoes it, so it must still cover the real batch); the batch is atomic,
-   so the post-verify Registry read below also proves the binding landed. The `resolver` recorded
-   into the signup's `User.resolver` is read live off the `Registry` at claim time
-   (`fetchSignupResolver`: `getResolvers()` → the record matching the live manifest's pool + fee
-   store, the same `selectManifestSipaResolver` selection SIPA discovery uses) — never a pinned
-   constant: resolver owners rotate with oxide deployment rolls, and a stale owner persisted into
-   the on-chain user record makes every subsequent resolve of that tag revert
-   `Registry__ResolverNotFound`, unrepairable because the sponsorship allowlist admits no
+   `callGasLimit`, raised above the `buildUserOp` default to cover the added KV write (Pimlico
+   re-estimates and overwrites it at sponsorship; the self-mode dev paymaster echoes it, so it must
+   still cover the real batch); the batch is atomic, so the post-verify Registry read below also
+   proves the binding landed. The `resolver` recorded into the signup's `User.resolver` is read live
+   off the `Registry` at claim time (`fetchSignupResolver`: `getResolvers()` → the record matching
+   the live manifest's pool + fee store, the same `selectManifestSipaResolver` selection SIPA
+   discovery uses) — never a pinned constant: resolver owners rotate with oxide deployment rolls,
+   and a stale owner persisted into the on-chain user record makes every subsequent resolve of that
+   tag revert `Registry__ResolverNotFound`, unrepairable because the sponsorship allowlist admits no
    `updateUserResolver`. `account-service` signs the EIP-712 `NameClaim` domain and sponsors the op
    (the sponsor request carries a dummy k1-shaped signature so gas estimation simulates accurately);
    the client then adopts ONLY the four sponsored fields (`accountGasLimits`, `preVerificationGas`,
@@ -2864,7 +2934,7 @@ by rate-limited RPCs, so a sweep older than the look-back needs an explicit `fro
 the deposit's L1→L2 message key from the sweep transaction's portal `Deposit` event
 (`readDepositMessageKey` matches on the leaf index — one relayer batch can carry several sweeps),
 wait for settlement (`isL1ToL2MessageReady`; the claim asserts the settled root, so claiming earlier
-just fails), then `TokenService.claimSweptDeposit` runs the utility `store_unclaimed_deposit`
+just fails), then `TokenService.claimSweptDeposit` runs the utility `store_deposit`
 simulation in the recipient's PXE — no tx, no gas, no proving; `balance_of` reflects the net amount
 and the next transfer/withdraw consumes the deposit on-chain (the contract sources its own portal
 binding and dedups by inbox index). Known SIPAs keep being scanned: a re-used/topped-up SIPA is
@@ -3096,7 +3166,7 @@ persists an L1 scan cursor there, and a fresh chain's tip sits behind the old de
 which the watcher refuses to scan past ("chain tip N is over 64 blocks behind the scan cursor M").
 
 **Mock TEE/enclave (sandbox).** `packages/backend/mock-oxide-tee/` serves the manifest `enclaveUrl`
-on `:5071/rpc`, speaking the real `RemoteTeeSigner` wire protocol against the stock
+on `:5071/rpc`, speaking the real `FleetSigner` wire protocol against the stock
 `@oxide/tee-enclave` runtime (`EnclaveSession` + `tee-proxy`'s HTTP↔TCP framing) — no
 vendored-runtime patching. `deploySandboxOxide.ts` deploys `MockNitroValidator` in place of a real
 cert-manager-backed `NitroValidator`; because `MockNitroValidator.validateAttestation` ignores its
@@ -3237,11 +3307,90 @@ sweep. The address handed to the user and the address the broadcast publishes ar
 the publish is single-flighted per derivation and re-derives independently, refusing to broadcast if
 the two disagree.
 
-**Contacts** (`features/contacts/`) is a full-screen route pair inside the wallet gates — `/contacts` (directory) and `/contacts/:idOrTag` (minimal detail) — reached from a Home quick action. The directory drives front-core's shared `useContactsDirectory` / `useInlineAddContact` / `useAddContactSheet` with the web registry binder injected (type-ahead resolves over the cached manifest tuple; the add-by-tag sheet commits against a fresh fetch) and composes `@obsidion/web-ds` rows and avatars — `avatarColors` gives the same tag the same gradient as mobile. The detail screen shows the identity header, address-kind line (routable L2 / pending-handshake / L1), delete behind a confirm, and the payments chat: transfers, payment requests, and SIPA deposits merged chronologically (front-core's `buildChatMessages` over the shared stores, explorer-linked bubbles, a catching-up indicator while the inbox syncs). Tag-routable L2 contacts expose a Request compose — the outgoing row persists to the shared `RequestStorage` first, then announces best-effort over the leader tab's XMTP client with the recipient's XMTP address freshly registry-resolved — and Decline on incoming pending requests (monotonic status flip, best-effort signal). Send waits on the sponsored-send SDK rail. `/contacts/my-code` mints the user's connect QR + copyable link in the tag-host shape released mobile parsers accept (`{tag}.zk.money/connect#<packet>`, via the shared share core; XMTP handle derived from the in-memory MSK), recording each per-share uuid in a per-device `IssuedConnectStorage` ledger. Inbound `/connect#` links are received by stash-and-replay across the gates: the packet fragment and pre-redirect source tag are stashed to sessionStorage at the app shell (consume-once; the fragment is stripped from the URL), replayed post-unlock as decode + registry verify only, and the contact write plus the queued connect-back (`PendingConnectBackStorage`, flushed by the leader tab's XMTP mount) happen only on the user's explicit confirm — a dismissed confirmation writes nothing. Persistence is multi-tab-safe: `ContactStorage` is constructed at app creation with a `navigator.locks`-backed `contacts-write` mutex (`platform/storage/contactsLock.ts`) so every read-modify-write re-reads the persisted book inside the lock — the connect handshake ledgers (`IssuedConnectStorage`, `PendingConnectBackStorage`) share the same mutex over their own keys — and `WebStorageAdapter.subscribe` (over the cross-tab `storage` event) invalidates the caches. The locks degrade to direct calls where Web Locks is unavailable, matching mobile's single-context behavior. Contacts live in plaintext localStorage; the directory's empty state says clearing site data deletes them.
+**Contacts** (`features/contacts/`) is a full-screen route pair inside the wallet gates —
+`/contacts` (directory) and `/contacts/:idOrTag` (minimal detail) — reached from a Home quick
+action. The directory drives front-core's shared `useContactsDirectory` / `useInlineAddContact` /
+`useAddContactSheet` with the web registry binder injected (type-ahead resolves over the cached
+manifest tuple; the add-by-tag sheet commits against a fresh fetch) and composes `@obsidion/web-ds`
+rows and avatars — `avatarColors` gives the same tag the same gradient as mobile. The detail screen
+shows the identity header, address-kind line (routable L2 / pending-handshake / L1), delete behind a
+confirm, and the payments chat: transfers, payment requests, and SIPA deposits merged
+chronologically (front-core's `buildChatMessages` over the shared stores, explorer-linked bubbles, a
+catching-up indicator while the inbox syncs). Tag-routable L2 contacts expose a Request compose —
+the outgoing row persists to the shared `RequestStorage` first, then announces best-effort over the
+leader tab's XMTP client with the recipient's XMTP address freshly registry-resolved — and Decline
+on incoming pending requests (monotonic status flip, best-effort signal). Send waits on the
+sponsored-send SDK rail. `/contacts/my-code` mints the user's connect QR + copyable link in the
+tag-host shape released mobile parsers accept (`{tag}.zk.money/connect#<packet>`, via the shared
+share core; XMTP handle derived from the in-memory MSK), recording each per-share uuid in a
+per-device `IssuedConnectStorage` ledger. Inbound `/connect#` links are received by stash-and-replay
+across the gates: the packet fragment and pre-redirect source tag are stashed to sessionStorage at
+the app shell (consume-once; the fragment is stripped from the URL), replayed post-unlock as
+decode + registry verify only, and the contact write plus the queued connect-back
+(`PendingConnectBackStorage`, flushed by the leader tab's XMTP mount) happen only on the user's
+explicit confirm — a dismissed confirmation writes nothing. Persistence is multi-tab-safe:
+`ContactStorage` is constructed at app creation with a `navigator.locks`-backed `contacts-write`
+mutex (`platform/storage/contactsLock.ts`) so every read-modify-write re-reads the persisted book
+inside the lock — the connect handshake ledgers (`IssuedConnectStorage`,
+`PendingConnectBackStorage`) share the same mutex over their own keys — and
+`WebStorageAdapter.subscribe` (over the cross-tab `storage` event) invalidates the caches. The locks
+degrade to direct calls where Web Locks is unavailable, matching mobile's single-context behavior.
+Contacts live in plaintext localStorage; the directory's empty state says clearing site data deletes
+them.
 
-**Activity** (`ui/screens/ActivityScreen.tsx`) is a minimal list over the shared `TransactionStorage`: token sends/receives, faucet drips, and paylink rows project through the pure `activityView.ts` builder (mobile's admission and label rules), re-rendering on `globalEventEmitter` transaction updates, interleaved newest-first with the bridge `ActivityFeed` rows (SIPA deposits + L2→L1 withdrawals, §2.4.2). Counterparties resolve through front-core's shared `resolveContactByCounterparty` / `resolveContactForTx` (§3.3), so a saved contact renders its name + gradient-initial avatar (`avatarColors` seeded on the contact id, matching mobile) and an unsaved one falls back exactly like mobile — raw tag, truncated address, "Private Money", or "Faucet" for a zero-address mint. There is no transaction-detail view; that half of counterparty enrichment waits on a full web activity feature.
+**Activity** (`ui/screens/ActivityScreen.tsx`) is a minimal list over the shared
+`TransactionStorage`: token sends/receives, faucet drips, and paylink rows project through the pure
+`activityView.ts` builder (mobile's admission and label rules), re-rendering on `globalEventEmitter`
+transaction updates, interleaved newest-first with the bridge `ActivityFeed` rows (SIPA deposits +
+L2→L1 withdrawals, §2.4.2). Counterparties resolve through front-core's shared
+`resolveContactByCounterparty` / `resolveContactForTx` (§3.3), so a saved contact renders its name +
+gradient-initial avatar (`avatarColors` seeded on the contact id, matching mobile) and an unsaved
+one falls back exactly like mobile — raw tag, truncated address, "Private Money", or "Faucet" for a
+zero-address mint. There is no transaction-detail view; that half of counterparty enrichment waits
+on a full web activity feature.
 
-**Messaging (stage 3: full inbox — transfers, requests, connect-backs)** — `platform/xmtp/` implements front-core's XMTP client port over `@xmtp/browser-sdk`. Identity is shared with mobile: signer + inbox address derive from the in-memory MSK (`deriveXmtpSigner(msk.toBigInt())`), the SQLite-over-OPFS DB is encrypted under the shared `deriveKeyFromSecret(msk, "xmtp-store")` key (re-derived every session, never persisted), and warm start (`Client.build`) is keyed by a cached inboxId under mobile's `xmtp.v2.inboxId` key; XMTP `env` comes from `config.xmtpEnv` (defaults `"dev"`, matching mobile; `VITE_XMTP_ENV` overrides). The browser-sdk's OPFS VFS is single-connection, so the client is visibility-scoped behind the `xmtp-client` Web Lock (KTD-3): `XmtpMount` (inside the unlock gate) constructs it only in the visible leader tab; a hidden leader closes + releases, a visible non-leader holds a pending request and auto-promotes, a hidden non-leader withdraws its request. `messagingCapability()` (Worker + WASM + OPFS + Web Locks) gates construction, and `MessagingBanner` on the contacts surfaces renders "wallet open in another tab" / an unsupported-browser note while directory/add/delete/my-code stay functional. As leader, the mount runs the hoisted receive driver with the full receiver set wired over web adapters (`platform/xmtp/adapters.ts`): `TransferReceiver` verifies incoming transfer DMs through front-core's shared claim-verification factory (`createTokenTransferVerifier` — claims parse, PXE sender registration, `TokenService.verifyTransferClaims`; both platforms' adapters are thin delegates, web adding a transient not-ready guard) with the sender tag always forward-resolved through the Registry with a fresh manifest — the contact cache is display-only — writing verified rows into the shared `TransactionStorage`; `RequestReceiver` lands payment-request lifecycle messages in the front-core `RequestStorage` (serialized under its own `requests-write` Web Lock — the leader's receiver and any tab's compose/decline share the store), and on web the lane is sender-authenticated: a request is accepted only when the DM peer matches the Registry's freshly-resolved published XMTP binding for the claimed tag, and a fulfilled/declined flip only when the peer owns the stored row's tag — mismatches are skipped without persisting, registry transport failure defers and retries, never accepts (mobile stays content-only dispatch until it wires a resolver); `ConnectBackReceiver` completes the handshake loop. Web wires no `registerL2`: a first-time verified sender is never auto-added as a contact — the row attributes by the registry-verified `senderTag` (a saved contact's tag wins), with the raw address kept on `senderL2Address` — and no consent writes happen in the receive path (the driver only processes allowed/unknown conversations, matching mobile). Catch-up is explicit (KTD-10): a fresh installation runs a history sync (`sendSyncRequest` + `syncAllDeviceSyncGroups`), and every leader acquisition (unlock / tab promotion) runs one full cursor drain, with the shared inbox state flipping `catching-up → ready` at drain completion or a bounded deadline, whichever comes first (the drain continues in the background) — local content renders throughout; the flag is display-only for chat surfaces. The pending connect-back outbox flushes as the leader comes up. Leader client construction is itself time-bounded: a failed or timed-out construction surfaces as a retryable error banner and retries on the next visibility transition, while the unsupported state is reserved for the capability probe. The shared `@obsidion/sdk` codecs register as-is — browser-sdk's codec interface is the registry-free content-type-primitives shape they already implement. Wallet reset wipes the OPFS DBs + cached inboxId and best-effort revokes the installation (`wipeXmtpLocalState`).
+**Messaging (stage 3: full inbox — transfers, requests, connect-backs)** — `platform/xmtp/`
+implements front-core's XMTP client port over `@xmtp/browser-sdk`. Identity is shared with mobile:
+signer + inbox address derive from the in-memory MSK (`deriveXmtpSigner(msk.toBigInt())`), the
+SQLite-over-OPFS DB is encrypted under the shared `deriveKeyFromSecret(msk, "xmtp-store")` key
+(re-derived every session, never persisted), and warm start (`Client.build`) is keyed by a cached
+inboxId under mobile's `xmtp.v2.inboxId` key; XMTP `env` comes from `config.xmtpEnv` (defaults
+`"dev"`, matching mobile; `VITE_XMTP_ENV` overrides). The browser-sdk's OPFS VFS is
+single-connection, so the client is visibility-scoped behind the `xmtp-client` Web Lock (KTD-3):
+`XmtpMount` (inside the unlock gate) constructs it only in the visible leader tab; a hidden leader
+closes + releases, a visible non-leader holds a pending request and auto-promotes, a hidden
+non-leader withdraws its request. `messagingCapability()` (Worker + WASM + OPFS + Web Locks) gates
+construction, and `MessagingBanner` on the contacts surfaces renders "wallet open in another tab" /
+an unsupported-browser note while directory/add/delete/my-code stay functional. As leader, the mount
+runs the hoisted receive driver with the full receiver set wired over web adapters
+(`platform/xmtp/adapters.ts`): `TransferReceiver` verifies incoming transfer DMs through
+front-core's shared claim-verification factory (`createTokenTransferVerifier` — claims parse, PXE
+sender registration, `TokenService.verifyTransferClaims`; both platforms' adapters are thin
+delegates, web adding a transient not-ready guard) with the sender tag always forward-resolved
+through the Registry with a fresh manifest — the contact cache is display-only — writing verified
+rows into the shared `TransactionStorage`; `RequestReceiver` lands payment-request lifecycle
+messages in the front-core `RequestStorage` (serialized under its own `requests-write` Web Lock —
+the leader's receiver and any tab's compose/decline share the store), and on web the lane is
+sender-authenticated: a request is accepted only when the DM peer matches the Registry's
+freshly-resolved published XMTP binding for the claimed tag, and a fulfilled/declined flip only when
+the peer owns the stored row's tag — mismatches are skipped without persisting, registry transport
+failure defers and retries, never accepts (mobile stays content-only dispatch until it wires a
+resolver); `ConnectBackReceiver` completes the handshake loop. Web wires `registerL2` like mobile: a
+first-time verified sender auto-adds to the contact book (idempotent `addOrMergeContact`; an
+existing colliding row wins) and the row attributes by the registry-verified `senderTag` (a saved
+contact's tag wins), with the raw address kept on `senderL2Address` — and no consent writes happen
+in the receive path (the driver only processes allowed/unknown conversations, matching mobile).
+Catch-up is explicit (KTD-10): a fresh installation runs a history sync (`sendSyncRequest` +
+`syncAllDeviceSyncGroups`), and every leader acquisition (unlock / tab promotion) runs one full
+cursor drain, with the shared inbox state flipping `catching-up → ready` at drain completion or a
+bounded deadline, whichever comes first (the drain continues in the background) — local content
+renders throughout; the flag is display-only for chat surfaces. The pending connect-back outbox
+flushes as the leader comes up. Leader client construction is itself time-bounded: a failed or
+timed-out construction surfaces as a retryable error banner and retries on the next visibility
+transition, while the unsupported state is reserved for the capability probe. The shared
+`@obsidion/sdk` codecs register as-is — browser-sdk's codec interface is the registry-free
+content-type-primitives shape they already implement. Wallet reset wipes the OPFS DBs + cached
+inboxId and best-effort revokes the installation (`wipeXmtpLocalState`).
 
 **Withdrawals** (`features/withdraw/`) ride the ClaimFPC-sponsored exit (§2.4.2):
 `withdrawGateway.ts` seeds a `WithdrawalRecord` pre-sign, calls
@@ -3311,11 +3460,12 @@ Postgres on the standard port. CI brings these up sequentially in `ci-sandbox.ym
 | `ci-bb-rn.yml`               | bb-rn.js / foundation paths (push scoped to main/alpha/next)                                                                                   | macos-15. Asserts all 8 crypto fixture categories committed and version-coherent with `@aztec/bb.js`; resolves `BARRETENBERG_VERSION` from `Nargo.toml`; builds bb-rn.js TS + Rust slice for sim-arm64; boots iPhone simulator dynamically; runs `bbrntester.app`; scrapes `[BBRN_TESTER]` markers via os_log + console-pty; waits up to 25min for `ALL_TESTS_DONE`. This is the **cross-impl crypto parity gate** between TS/WASM and iOS Rust. Two wall-clock optimizations: the finished frameworks (`BBRN.xcframework` + the per-generation `BBRN_v4`/`BBRN_v5` built by `build-generations.sh`) are cached as one unit under an exact-input key (hash of all tracked `native/Rust/**` + `native/Rust-v5/**` sources + the build scripts + barretenberg tag + Xcode version, with **no** `restore-keys`: any input change rebuilds from source, so a stale framework is never served, and the Rust toolchain/cargo-cache/build steps are skipped on a hit); and the simulator boot is kicked off in the background right after Xcode selection so it overlaps the builds (a `bootstatus` gate before install/launch preserves ordering).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `ci-backend.yml`             | push (main/alpha/next), PR                                                                                                                     | Matrix; currently `address-registry` only (others commented).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `ci-postgres.yml`            | push (main/alpha/next), PR                                                                                                                     | Two jobs: `email-registry` (vitest) and `account-service` (typecheck + store/unit vitest on a throwaway Docker Postgres, then the local-anvil e2e). The e2e starts `anvil --odyssey` for the EIP-7951 P-256 precompile at 0x100 and asserts the precompile is live before running — foundry is pinned (`foundry-toolchain` `version`) to a release that still ships `--odyssey` (later foundry removed it, which silently skipped the e2e green).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `ci-sandbox.yml`             | push (main/alpha/next), PR                                                                                                                     | `build-contracts` compiles Noir once, caches its own build for skip, and uploads `target/` as a run-scoped artifact; the six consumers each `needs: build-contracts` and fan out in parallel, downloading that artifact — `build-contracts` → {`contracts-unit`, `sdk-tests` (sandbox + Postgres; sub-tests: alpha_account, email registries, token, paylink variants), `fpc-helpers` (the backend `test/fpc/` FPC deploy-helper suite via `pnpm test:fpc`), `front-core`, `web-wallet` (builds the front-core chain, then typechecks + Vitest-tests the browser wallet; no sandbox), `web-wallet-e2e` (brings up the full local stack via the shared `scripts/dev-env/sandbox-up.sh` (`pnpm sandbox:up` from `packages/web-wallet/`) — anvil+P256, `aztec start --local-network`, vendored-oxide compile, oxide/obsidion/ClaimFPC deploys, backend services + mock TEE, run with `--no-ticker` (the block ticker's ~72s/block warps race the chain clock ~9× wall speed and drift it past UTC midnight, tripping the App-Attest FPC day-freshness check of §2.2.2; these specs self-drive any blocks they need) — then runs the Playwright e2e (`onboarding`, `paylink`, `smoke`) against a `vite preview` prod build with Playwright's own bundled Chromium, cached in `~/.cache/ms-playwright`; in-browser proving is **off** via `VITE_PROVER_ENABLED=false` — the sandbox sequencer accepts unproven txs, so the flow runs in seconds, and real WASM proving is exercised locally, not per-PR)}. `sdk-tests` is a 4-shard matrix: the seven vitest invocations keep their exact commands, env, and services (each shard runs its own sandbox + Postgres + email-registry), but are distributed across parallel runners balanced by measured duration, so the job's wall time is the slowest group rather than the sum of all seven. The sdk claim-FPC suites (`test/fpc/`: NameClaim sponsorship, AssertedToken TEE paylink, and the SIPA self-broadcast suite, which compiles the `sipa_user_resolution` circuit with aztec-nargo in-runner and proves via bb.js) run in the `fpc-helpers` job instead — its runner has the same sandbox + sdk build, the suites need neither Postgres nor email-registry, and it otherwise runs a single suite. In `sdk-tests` and `fpc-helpers` the sandbox launches in the background and readiness is gated after install + SDK build, overlapping its warm-up with work that does not need it. |
+| `ci-sandbox.yml`             | push (main/alpha/next), PR                                                                                                                     | `build-contracts` compiles Noir once, caches its own build for skip, and uploads `target/` as a run-scoped artifact; the six consumers each `needs: build-contracts` and fan out in parallel, downloading that artifact — `build-contracts` → {`contracts-unit`, `sdk-tests` (sandbox + Postgres; sub-tests: alpha_account, email registries, token, paylink variants), `fpc-helpers` (the backend `test/fpc/` FPC deploy-helper suite via `pnpm test:fpc`), `front-core`, `web-wallet` (builds the front-core chain, then typechecks + Vitest-tests the browser wallet; no sandbox), `web-wallet-e2e` (brings up the full local stack via the shared `scripts/dev-env/sandbox-up.sh` (`pnpm sandbox:up` from `packages/web-wallet/`) — anvil+P256, `aztec start --local-network`, vendored-oxide compile, oxide/obsidion/ClaimFPC deploys, backend services + mock TEE, run with `--no-ticker` (the block ticker's ~72s/block warps race the chain clock ~9× wall speed and drift it past UTC midnight, tripping the App-Attest FPC day-freshness check of §2.2.2; these specs self-drive any blocks they need) — then runs the Playwright e2e (`onboarding`, `paylink`, `smoke`) against a `vite preview` prod build with Playwright's own bundled Chromium, cached in `~/.cache/ms-playwright`; in-browser proving is **off** via `VITE_PROVER_ENABLED=false` — the sandbox sequencer accepts unproven txs, so the flow runs in seconds, and real WASM proving is exercised locally, not per-PR)}. `sdk-tests` is a 4-shard matrix: the seven vitest invocations keep their exact commands, env, and services (each shard runs its own sandbox + Postgres + email-registry), but are distributed across parallel runners balanced by measured duration, so the job's wall time is the slowest group rather than the sum of all seven. The sdk claim-FPC suites (`test/fpc/`: NameClaim sponsorship, AssertedToken TEE paylink, and the SIPA self-broadcast suite, which compiles the `sipa_user_resolution` circuit with aztec-nargo in-runner and proves via bb.js) run in the `fpc-helpers` job instead — its runner has the same sandbox + sdk build, the suites need neither Postgres nor email-registry, and it otherwise runs a single suite. In `sdk-tests` and `fpc-helpers` the sandbox launches in the background and readiness is gated after install + SDK build, overlapping its warm-up with work that does not need it.. `sdk-tests`/`fees`/`front-core` (each independently rebuilding `core`→`contracts`→`proving-progress`→`sdk`, since a downloaded artifact only carries the Noir compile, not the TS build) share one more cache — same key as `ci-reorg-e2e.yml`'s (§ below), keyed on the oxide submodule commit + the TS source across those four packages — so only the first job to run on a given commit pays that rebuild; the rest restore it and skip straight to their tests. |
+| `ci-reorg-e2e.yml`           | `workflow_dispatch`; PR touching the harness (`.github/workflows/ci-reorg-e2e.yml`, `packages/front-core/test/e2e/**`, `vitest.e2e.config.ts`, `scripts/reorg-l1.mjs`) — `workflow_dispatch` and `schedule` only fire once a workflow file is on the default branch (`next`), so the scoped `pull_request` trigger is the only way to exercise this pre-merge; it is deliberately NOT scoped to the reorg sources, since the suite is not yet a trustworthy gate | Standalone shard: single `reorg-e2e` job boots the local network with `PROVER_TEST_DELAY_MS` (recent blocks stay unproven so forced anvil rollbacks can unwind them), restores the same contract-artifacts cache `ci-sandbox.yml` populates (compiles only on a cold miss) plus the same sdk-chain build cache its `sdk-tests`/`fees`/`front-core` jobs populate (`core`/`contracts`/`proving-progress`/`sdk` dist + the oxide-tee build output, keyed on the oxide submodule commit + TS source — every package's own build script `rm -rf dist` before `tsc -b`, so a warm dist/ alone can't shortcut it; the whole build step is skipped outright on a hit instead), and runs `pnpm test:e2e:reorg` — the four sender/recipient reorg journeys against real L1 rollbacks. No `needs:` edge to any other workflow; the identical cache keys are the only thing shared with `ci-sandbox.yml`; GitHub Actions has no cross-workflow-file job dependency, so a cache with a matching key is the actual mechanism (a `needs:`-style edge can't cross workflow files, and the sibling jobs' `download-artifact` is scoped to a single run, not shared across separate workflow runs). Manual dispatch for now: the suite is reliable on a warmed chain but has unresolved deterministic failures on a virgin one (docs/reorg-verification.md "Known fresh-chain instability"); flip to push/PR once fixed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `ci-mobile.yml`              | push (main/alpha/next), PR                                                                                                                     | Builds `@obsidion/core`, runs Vitest in `wallet-mobile`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `codex-pr-review.yml`        | PR carrying the `codex-review` label (opened/synchronize/reopened/ready_for_review/edited-base/labeled; skips drafts, fork PRs and Dependabot) | Advisory automated PR review, opt-in per PR via the `codex-review` label and split into two jobs so the model never holds write access: a read-only `review` job (`contents: read` + `pull-requests: read`) checks out the PR merge ref (falling back to the head ref), collects findings already posted by earlier runs (GraphQL review threads filtered to first comments authored by github-actions carrying the severity badge, including resolved threads, merged with the machine-readable `codex-findings-v1` record each published review embeds so summary-only findings are covered too; deduped by path + normalized title, size-capped, and degrading to an empty list on any failure rather than blocking the review), and runs `openai/codex-action` (pinned by SHA, `sandbox: read-only`, `drop-sudo`; `OPENAI_API_KEY` is a repository Actions secret) with a repo-specific prompt covering funds/privacy/fee-sponsoring-abuse priorities, Noir constraint safety, amount arithmetic and the layering import rule, returning findings as strict JSON; the prior findings are embedded in the prompt with an instruction to compare by substance and not re-report the same underlying issue (resolved or not), so re-reviews after new commits only surface genuinely new issues. A separate `publish` job (no OpenAI secret, `pull-requests: write`) parses that JSON, drops any finding whose path + normalized title exactly matches a previously posted finding as a safety net behind the prompt-level dedup, and posts one grouped review with inline comments plus the hidden `codex-findings-v1` record, rendering unparseable or unanchorable findings in the summary body so a malformed response can't read as a clean review; when everything was already reported, the summary says "no new issues" with the prior count rather than claiming a clean review. Per-PR concurrency cancels superseded runs; `allow-bot-users: claude[bot]` lets Claude-authored PRs be reviewed. Advisory only, never a merge gate.                                                                                                                                                                                                                                                                                                                                                                                            |
 | `deploy-backend-prod.yml`    | tag `v[0-9]*`; `workflow_dispatch`                                                                                                             | Prod backend deploy, mirroring `deploy-backend-staging.yml`: builds the service images (`Dockerfile.service`), pushes to the immutable `obsidion-prod` ECR as `<service>-<sha>`, registers a new task-def revision, and rolls each ECS service (register-only for scheduled tasks). Initial launch ships **account-service only** — `email-registry` (and its `email-registry-jwk-cron`) is deferred and commented out in the workflow + `iac/envs/prod` (re-enable per the prod-deploy-runbook's "Re-enabling deferred services" section). Assumes the `github-actions-admin-prod` OIDC role (`iac/iam/`, no static creds) via `environment: production`, whose required reviewers are the approval gate. No build cache (from-scratch, deterministic prod images); pre-roll `TIER=prod iac/scripts/validate-secrets.sh` sentinel gate. A `build_only` dispatch input builds + pushes without rolling.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `deploy-web-wallet.yml`      | `workflow_run` on `CI — Sandbox Tests` completion; `workflow_dispatch`                                                                         | Prebuilt Vercel deploy of `packages/web-wallet` to the single zkpassport-org Vercel project — Vercel's build container never runs (it cannot clone the private `vendor/oxide` submodule nor run the Aztec/Foundry toolchains the bundle's statically-imported contract artifacts need). A `gate` job reads `workflow_run.conclusion` (failed/cancelled CI just doesn't deploy) and decides the slot: push to `next` → production slot (acts as staging; `main`/`alpha` don't deploy), PRs → preview slot gated on trusted `author_association` (workflow*run runs with secrets — same threat model as `pull_request_target`) **and** a wallet-relevant path filter (web-wallet + its whole build chain: design-system, front-core, sdk, contracts, core, l1-bridge, proving-progress, vendor/oxide, lockfiles, build scripts), with a `deploy-preview` label overriding both. The deploy job mirrors ci-sandbox's `web-wallet` job (oxide submodule, `~/.aztec` + pnpm caches, front-core chain build) with contract artifacts resolved in three tiers — the shared `contract-artifacts-*`cache (key identical to ci-sandbox's), the triggering run's uploaded artifact, full`pnpm build-contracts`rebuild — then runs the aztec-kit triad:`vercel pull --environment=<slot>`→`vercel build`(bakes the`VITE\*\*`network target the workflow's build step writes to`packages/web-wallet/.env.production`— versioned in the repo, not the dashboard; step env alone does not reach the bundle because`vercel build`composes the build environment from the project's pulled env and forwards no ambient`process.env`, so the step greps`.vercel/output`for the target and fails the deploy if it is absent; build/output settings pinned in`packages/web-wallet/vercel.json`, which also serves COOP/COEP for SharedArrayBuffer proving and the SPA fallback rewrite) → `vercel deploy --prebuilt --archive=tgz`, and upserts the preview URL as a marker-keyed PR comment. As a `workflow_run` workflow it executes the default branch's (`next`) copy of the file. Secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_WEB_WALLET_PROJECT_ID`. The whole deployment sits behind HTTP basic auth — a Vercel Edge Middleware (`packages/web-wallet/middleware.ts`) sharing `basicAuth.ts` with the vite dev/preview server, its route ordered ahead of `handle: filesystem` so the 401 covers the enclave proxy too. Credentials arrive as SOURCE, not env: the workflow writes `basicAuthBuildSecrets.ts` from `WEB_WALLET_BASIC_AUTH_{USER,PASS}` before `vercel build`, because the edge runtime resolves `process.env` per request and a prebuilt deploy carries no CI shell env there (`.vc-config.json` has no `environment` for `v8-worker`); `process.env` still wins where set, so a project env var rotates the pair without a rebuild. The committed stub is empty — gate off — so a production deploy fails when the secret is unset or when the built middleware bundle lacks the user, and the values land only under `.vercel/output/functions`, never `static`. One-time dashboard prerequisites (Root Directory empty, Git builds disabled) are documented in the web-wallet README's Deploy section.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `deploy-web-wallet.yml`      | `workflow_run` on `CI — Sandbox Tests` completion; `workflow_dispatch`                                                                         | Prebuilt Vercel deploy of `packages/web-wallet` to the single zkpassport-org Vercel project — Vercel's build container never runs (it cannot clone the private `vendor/oxide` submodule nor run the Aztec/Foundry toolchains the bundle's statically-imported contract artifacts need). A `gate` job reads `workflow_run.conclusion` (failed/cancelled CI just doesn't deploy) and decides the slot: push to `next` → production slot (acts as staging; `main`/`alpha` don't deploy), PRs → preview slot gated on trusted `author_association` (workflow*run runs with secrets — same threat model as `pull_request_target`) **and** a wallet-relevant path filter (web-wallet + its whole build chain: design-system, front-core, sdk, contracts, core, l1-bridge, proving-progress, vendor/oxide, lockfiles, build scripts), with a `deploy-preview` label overriding both. The deploy job mirrors ci-sandbox's `web-wallet` job (oxide submodule, `~/.aztec` + pnpm caches, front-core chain build) with contract artifacts resolved in three tiers — the shared `contract-artifacts-*`cache (key identical to ci-sandbox's), the triggering run's uploaded artifact, full`pnpm build-contracts`rebuild — then runs the aztec-kit triad:`vercel pull --environment=<slot>`→`vercel build`(bakes the`VITE\*\*`network target the workflow's build step writes to`packages/web-wallet/.env.production`— injected from six GitHub repo settings rather than versioned in the file or set on the dashboard, with the deploy job's first step failing the run when any is unset (an empty value bakes an empty string — `loadConfig` coalesces only on undefined — and the bundle grep below cannot catch that); step env alone does not reach the bundle because`vercel build`composes the build environment from the project's pulled env and forwards no ambient`process.env`, so the step greps`.vercel/output`for the target and fails the deploy if it is absent; build/output settings pinned in`packages/web-wallet/vercel.json`, which also serves COOP/COEP for SharedArrayBuffer proving and the SPA fallback rewrite) → `vercel deploy --prebuilt --archive=tgz`, and upserts the preview URL as a marker-keyed PR comment. As a `workflow_run` workflow it executes the default branch's (`next`) copy of the file. Secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_WEB_WALLET_PROJECT_ID`, plus the two RPC endpoints `WEB_WALLET_NODE_URL` / `WEB_WALLET_L1_RPC_URL` — secret because keyed providers put the API key in the URL, though `VITE_`-prefixed values ship in a public bundle, so it only keeps the key out of git and the run logs. Vars: `WEB_WALLET_NETWORK`, `WEB_WALLET_REGISTRY_URL`, `WEB_WALLET_ACCOUNT_SERVICE_URL`, `WEB_WALLET_PASSKEY_RP_ID` (the passkey `rpId` must equal the production alias's host, which is why only that alias can onboard). The whole deployment sits behind HTTP basic auth — a Vercel Edge Middleware (`packages/web-wallet/middleware.ts`) sharing `basicAuth.ts` with the vite dev/preview server, its route ordered ahead of `handle: filesystem` so the 401 covers the enclave proxy too. Credentials arrive as SOURCE, not env: the workflow writes `basicAuthBuildSecrets.ts` from `WEB_WALLET_BASIC_AUTH_{USER,PASS}` before `vercel build`, because the edge runtime resolves `process.env` per request and a prebuilt deploy carries no CI shell env there (`.vc-config.json` has no `environment` for `v8-worker`); `process.env` still wins where set, so a project env var rotates the pair without a rebuild. The committed stub is empty — gate off — so a production deploy fails when the secret is unset or when the built middleware bundle lacks the user, and the values land only under `.vercel/output/functions`, never `static`. One-time dashboard prerequisites (Root Directory empty, Git builds disabled) are documented in the web-wallet README's Deploy section.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `release-prod.yml`           | `workflow_dispatch`                                                                                                                            | Promotes `next` to prod in one gated operation: takes a bare `X.Y.Z` version, verifies `rc-X.Y.Z` exists with a successful `deploy-backend-staging.yml` run behind it, fast-forwards `main` to that commit, then tags `vX.Y.Z` — firing `deploy-backend-prod.yml`. Pushes use a GitHub App token (`DEPLOYER_APP_ID` / `DEPLOYER_APP_PRIVATE_KEY` environment secrets), the only identity permitted to move `main` or push protected tags. Runs under `environment: production`, so required reviewers approve the promotion. FF-only by design: a diverged `main` fails the run (with the divergent commits in the log) — healing is a manual reset by a `main`-ruleset bypasser, per the strategy doc's baseline-reset procedure.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `release-staging.yml`        | `workflow_dispatch`                                                                                                                            | Cuts the staging release candidate: takes a bare `X.Y.Z` version, tags the tip of `next` as `rc-X.Y.Z` and pushes it with the same GitHub App token. Runs under `environment: staging`. The pushed tag fires `deploy-backend-staging.yml` (`rc-[0-9]*` push trigger); a green run there is the precondition `release-prod.yml` checks before promoting.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -3365,17 +3515,18 @@ reads nothing — the seeder + `rds-bootstrap.sh` own every prod parameter out-o
 value ever enters prod tfstate (the services read them at runtime by path, so access is identical
 either way). A shared per-tier ECR repo completes the tier. Each service is built into a
 `<service>-<sha>` image from `iac/backend-compose/Dockerfile.service` and rolled by
-`.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable). Both deploy
-workflows relocate the Docker data-root to `/mnt` before creating the buildx builder: a service image carries three
-copies of the workspace `node_modules`, and buildkit's cache under `/var/lib/docker` overruns the runner's ~14 GB
-root filesystem partway through the second image. Staging additionally prunes the build cache between the two images,
-which buys headroom at the cost of the `deps`/`build` layer reuse account-service would otherwise inherit.
-Live services: `email-registry` (+ a JWK-cron worker), `paylink` (DynamoDB + two Lambdas + API
-Gateway), `address-registry` (S3 + CloudFront), and `account-service` (§3.5). `ens-gateway`,
-`bridge-relayer`, and `fees` have been decommissioned (packages and staging deployment both
-removed). Full bring-up + operational steps live in `iac/docs/staging-deploy-runbook.md`. **Mobile**
-release, by contrast, has no automation — no `eas.json`, no Fastlane, no documented TestFlight
-pipeline; the iOS build/upload stays manual (§5.4).
+`.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable).
+Both deploy workflows relocate the Docker data-root to `/mnt` before creating the buildx builder: a
+service image carries three copies of the workspace `node_modules`, and buildkit's cache under
+`/var/lib/docker` overruns the runner's ~14 GB root filesystem partway through the second image.
+Staging additionally prunes the build cache between the two images, which buys headroom at the cost
+of the `deps`/`build` layer reuse account-service would otherwise inherit. Live services:
+`email-registry` (+ a JWK-cron worker), `paylink` (DynamoDB + two Lambdas + API Gateway),
+`address-registry` (S3 + CloudFront), and `account-service` (§3.5). `ens-gateway`, `bridge-relayer`,
+and `fees` have been decommissioned (packages and staging deployment both removed). Full bring-up +
+operational steps live in `iac/docs/staging-deploy-runbook.md`. **Mobile** release, by contrast, has
+no automation — no `eas.json`, no Fastlane, no documented TestFlight pipeline; the iOS build/upload
+stays manual (§5.4).
 
 ### 5.2 Contract deployment
 
@@ -3520,7 +3671,8 @@ pnpm update-versions && pnpm install && pnpm build-contracts
   bindings match.
 
 `AZTEC_VERSION` is also pinned as an env var in each CI workflow that needs the Aztec CLI installed
-(`ci-sandbox.yml`, `ci-postgres.yml`, `ci-app-attest-vk-drift.yml`, `ci-bb-rn.yml`).
+(`ci-sandbox.yml`, `ci-reorg-e2e.yml`, `ci-postgres.yml`, `ci-app-attest-vk-drift.yml`,
+`ci-bb-rn.yml`).
 
 **`vendor/oxide` pin.** The oxide submodule (`vendor/oxide`, remote `aztec-labs-eng/oxide`) is
 pinned to an explicit commit, not a moving branch: the vendored Noir/Solidity contract sources must
@@ -3551,24 +3703,63 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin (`aff68f33`) is the deploy sha of oxide's live staging/testnet v5 cut (aztec 5.1.0),
-so the vendored artifacts and the hosted deployment agree — the `Network.TESTNET` profile's
-`expectedGitSha` and the class-id sentinels are pinned to the same sha, and the boot-time gitSha
-WARN is quiet until oxide rolls again. The cut carries the delegated token operations via authwits
-(oxide #330) — the `#[authorize_once("from", "authwit_nonce")]` gates on `transfer`/`withdraw` that
-make a ClaimFPC-sponsored exit authenticable (§2.4.2) — plus (post-#330) a `Pool`-internal
-USDC/USDT-to-portal-token deposit swap and a token-internal randomness-index change; the
-contract-facing surface, all reconciled in-tree:
+The current pin (`78028604`) is the deploy sha of oxide's live staging/testnet v5 cut, so the
+vendored artifacts and the hosted deployment agree. That roll was a **full redeploy, not an
+upgrade**: `l2Token`, `l2SipaBroadcaster`, `portal`, `pool`, both subsidy managers and the refund
+verifiers moved, and so did the whole `shared` L1 stack — `accountRegistry`, `accountFactory` and
+`sipaFactory` are new contracts with empty storage, which is how a registry reset frees every
+previously-claimed tag. `rollupVersion` did NOT move, so obsidion's own L2 contracts in the
+registry's `0.0.3` slot survived untouched.
+
+That split is the shape of every cutover. Anything read live from the manifest needs no edit at all
+(§3.2.1); what does are the values that TRACK the deployment rather than read it —
+`GENERATIONS[v5].portalAddress` (the migration/exit path's portal; re-pin only after checking the
+candidate's `POOL()` / `UNDERLYING()` against the manifest, per the note on that field),
+`GENERATIONS[v5].expectedGitSha`, and `EXPECTED_TOKEN_CLASS_ID` when the bytecode moved with the
+deployment. The one on-chain consequence is ClaimFPC, whose immutable config binds the token, the
+broadcaster and the registry's EIP-712 domain — its deploy detects that itself (§2.4.2).
+
+Relative to `aff68f33`, the pin brings an enclave **fleet** (oxide #406) and a lazy-deposit
+vocabulary rename, on top of the delegated token operations via authwits (oxide #330) — the
+`#[authorize_once("from", "authwit_nonce")]` gates on `transfer`/`withdraw` that make a
+ClaimFPC-sponsored exit authenticable (§2.4.2) — a `Pool`-internal USDC/USDT-to-portal-token deposit
+swap, and a token-internal randomness-index change; the contract- and client-facing surface, all
+reconciled in-tree:
+
+- **Enclave fleet (oxide #406)**: a single enclave behind one URL becomes a fleet of equal peers
+  behind a router. `RemoteTeeSigner` is replaced by `FleetSigner` (pins one enclave, verified
+  against the portal's registration binding, and seals every request to it; re-pins and retries when
+  the router reports that enclave is gone) over an immutable `PinnedEnclave` handle, with the wire
+  layer split into `enclave_transport.js`. `loadTeeSigner` forwards the new split timeouts — an
+  attestation-fetch budget and a much larger sealed-operation budget — instead of the single knob it
+  used to cap at 20s, which existed only because upstream had one; a worst-case
+  `signTokenOperation` is tens of seconds of enclave CPU and now gets its own ceiling. A fleet with
+  no routable enclave fails immediately rather than retrying, since capacity returns only when a
+  replacement host boots and registers.
+- **Lazy-deposit rename (oxide #385)**: "claim" is gone from the deposit-spending vocabulary
+  everywhere — `OxideToken.store_unclaimed_deposit` -> `store_deposit`,
+  `enumerate_spendable_notes` -> `enumerate_owned_notes` (which now also enumerates locally
+  nullified notes, so a post-freeze soundness bug cannot hide a note from refund), the
+  `CLAIM_EFFECT_TYPE` offchain discriminator -> `DEPOSIT_EFFECT_TYPE` (same value 4, same 6-field
+  layout), and on the client `DepositClaim` -> `SpentDeposit`, `ClaimantMetadata(Resolver)` ->
+  `DepositSpendMetadata(Resolver)`, `CollectedTokenEffects.claims` -> `.deposits`. The two contract
+  renames move the `OxideToken` class id; the SDK's vendored collector fork tracks the upstream
+  names verbatim, as it is meant to.
+- **Frozen-refund witness rename**: the refund finalization inputs name the pinned freeze tip
+  directly (`frozenTip` / `frozenTipMembershipWitness`, and `frozenTip` / `frozenTipSiblingPath` on
+  the proof side) rather than calling it an anchor block. `getRefundableFrozenNotes` additionally
+  takes the `AztecNode` and judges candidates against the freeze archive itself — archive membership
+  plus pre-freeze spentness — instead of only filtering what L1 already refunded.
 
 - **OxideToken**: ERC-20-style method names (`transfer`, `balance_of`), `withdraw`/`transfer` take
-  an `authwit_nonce`, and `store_unclaimed_deposit` takes the bare `shared_secret_salt` field.
+  an `authwit_nonce`, and `store_deposit` takes the bare `shared_secret_salt` field.
   Artifacts rebuilt; the ClaimFPC whitelist selectors (`claimFpcConfig.ts`) name the new methods and
   add `withdraw`.
 - **Deposit-message privacy (oxide #312)**: the L1-visible deposit binding is a poseidon
   `recipientCommitment` (salt ‖ recipient, `SECRET_HASH` separator) and the message nullifier is
-  keyed on the recipient's app-siloed nullifier hiding key — `DepositClaim` carries the claimant's
+  keyed on the recipient's app-siloed nullifier hiding key — `SpentDeposit` carries the recipient's
   address preimage + `nhk_m`, threaded through `buildTeeOperation`/`buildSponsoredTeeOperation` as a
-  `ClaimantMetadataResolver` (defaulted from the `ObsidionAccount`). front-core's pure-JS mirrors
+  `DepositSpendMetadataResolver` (defaulted from the `ObsidionAccount`). front-core's pure-JS mirrors
   (`computeStealthRecipientHash`, `computeSIPAAddress`) track the new derivations and circuit
   fixture.
 - **SIPA**: `SIPANote` carries `{shared_secret_salt, resweepable}` and the SIPA CREATE2 commits to
@@ -3587,10 +3778,11 @@ contract-facing surface, all reconciled in-tree:
   (`shared.accountRegistry`, `current.depositSubsidyManager`), so `deploySandboxOxide.ts` publishes
   v3; the wallet's `extractOxideEnvTuple` and the adopt/sync readers accept v2 or v3 (§3.2.1).
 
-Because the cut changes Noir sources, the `OxideToken`/`SIPABroadcaster` class-ids moved with it:
-sandbox redeploys from the pin, and the class-id sentinels (`assertedTokenClassId.test.ts`,
-`sipaBroadcasterClassId.test.ts`) are pinned to the live staging instances' on-chain class ids —
-local build and deployment match while the pin tracks the deployed cut. The `OxideAccountFactory`
+Because the cut changes Noir sources, the `OxideToken` class id moved with it (`SIPABroadcaster`
+did not — only its deployed instance did): sandbox redeploys from the pin, and the class-id
+sentinels (`assertedTokenClassId.test.ts`, `sipaBroadcasterClassId.test.ts`) pin the LOCAL build and
+cross-check it against whichever live instance runs that bytecode — the dev deployment while the pin
+runs ahead of staging, repointed at staging on cutover. The `OxideAccountFactory`
 address is manifest-`shared` on testnet/staging — it rolls with the deployment, not with the
 vendored account sources, so a contract bump migrates no existing account. (On mainnet oxide ships
 no account factory; we self-deploy one and read its address from the registry

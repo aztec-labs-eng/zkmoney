@@ -114,8 +114,8 @@ decimals: {
     /** decimals() */
     decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** enumerate_spendable_notes(owner: struct, offset: integer) */
-    enumerate_spendable_notes: ((owner: AztecAddressLike, offset: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** enumerate_owned_notes(owner: struct, offset: integer) */
+    enumerate_owned_notes: ((owner: AztecAddressLike, offset: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** name() */
     name: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -129,8 +129,8 @@ decimals: {
     /** publish_da() */
     publish_da: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** store_unclaimed_deposit(inbox_index: field, amount: integer, recipient: struct, shared_secret_salt: field) */
-    store_unclaimed_deposit: ((inbox_index: FieldLike, amount: (bigint | number), recipient: AztecAddressLike, shared_secret_salt: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** store_deposit(inbox_index: field, amount: integer, recipient: struct, shared_secret_salt: field) */
+    store_deposit: ((inbox_index: FieldLike, amount: (bigint | number), recipient: AztecAddressLike, shared_secret_salt: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** symbol() */
     symbol: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

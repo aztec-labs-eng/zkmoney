@@ -262,6 +262,32 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
     })
   })
 
+  describe("reorg demote", () => {
+    it("a demoted record re-advances: the tracker threads the record's epoch through its writes", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+      await store.patch("w1", { phase: "awaiting_proven", withdrawalId: WID_1 })
+      await store.demote("w1") // → l2_mined, epoch 1
+
+      const node = makeNode(TxStatus.FINALIZED)
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node,
+        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.resumeAll()
+
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("finalizing_l1")
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(store.get("w1")?.reorgEpoch).toBe(1)
+    })
+  })
+
   describe("delayed presentation (derived, non-terminal)", () => {
     it("flags a post-mine record past the threshold in any post-mine phase, never pre-mine/terminal", () => {
       const now = 10_000_000_000

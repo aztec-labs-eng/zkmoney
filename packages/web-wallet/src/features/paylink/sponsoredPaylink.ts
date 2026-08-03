@@ -70,7 +70,7 @@ async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponso
 
 /**
  * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-asserted`
- * (STORE PARAMS): `store_unclaimed_deposit` is a free utility sim in this PXE;
+ * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
 async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> {
@@ -86,7 +86,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
   const remaining: PendingDeposit[] = []
   for (const dep of pending) {
     try {
-      await token.methods.store_unclaimed_deposit!(
+      await token.methods.store_deposit!(
         new Fr(BigInt(dep.leafIndex)),
         BigInt(dep.amount),
         AztecAddress.fromStringUnsafe(dep.recipient),

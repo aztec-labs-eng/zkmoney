@@ -12,10 +12,7 @@ import type {
   TransferEventClaimsEnvelope,
   VerifiedTransferEvent,
 } from "../../src/xmtp/receiverTypes"
-import type {
-  NodeLike,
-  TxReceiptLike,
-} from "../../src/core/services/transactions/nodeLike"
+import type { NodeLike, TxReceiptLike } from "../../src/core/services/transactions/nodeLike"
 import type { TokenTransaction } from "../../src/types/transactions"
 
 // ---------------------------------------------------------------------------
@@ -118,9 +115,7 @@ class FakeStore implements TransactionStoreWrites {
   addCalls: NewIncomingTokenTx[] = []
   existingByHash = new Map<string, TokenTransaction>()
   /** Override the add path (e.g. to simulate NoAccountError or race). */
-  addImpl?: (
-    input: NewIncomingTokenTx,
-  ) => Promise<{ tx: TokenTransaction; inserted: boolean }>
+  addImpl?: (input: NewIncomingTokenTx) => Promise<{ tx: TokenTransaction; inserted: boolean }>
 
   async findByTxHash(txHash: string) {
     this.findCalls.push(txHash)
@@ -169,13 +164,15 @@ class FakeNode implements NodeLike {
   }
 }
 
-function buildReceiver(opts: {
-  verifier?: FakeVerifier
-  tags?: FakeTagResolver
-  contacts?: FakeContacts
-  store?: FakeStore
-  node?: FakeNode
-} = {}) {
+function buildReceiver(
+  opts: {
+    verifier?: FakeVerifier
+    tags?: FakeTagResolver
+    contacts?: FakeContacts
+    store?: FakeStore
+    node?: FakeNode
+  } = {},
+) {
   const verifier = opts.verifier ?? new FakeVerifier()
   const tags = opts.tags ?? new FakeTagResolver()
   const contacts = opts.contacts ?? new FakeContacts()
@@ -208,6 +205,14 @@ describe("TransferReceiver", () => {
       expect(result.transaction.memo).toBe("thanks")
       expect(result.transaction.xmtpMessageId).toBe("xmtp-msg-1")
       expect(result.transaction.token.amount).toBe(1) // 1_000_000 / 10^6
+      expect(store.addCalls).toHaveLength(1)
+    })
+
+    it("a duplicate transfer inserts no second row", async () => {
+      const { receiver, store } = buildReceiver({})
+      await receiver.processMessage(sampleInput())
+      const dup = await receiver.processMessage(sampleInput())
+      expect(dup.status).toBe("duplicate")
       expect(store.addCalls).toHaveLength(1)
     })
 

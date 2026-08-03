@@ -14,7 +14,7 @@ import {
   requireSpendMetadataResolver,
 } from "../teeOperation.js"
 import { resolveFeePaymentMethod } from "../helpers/feeResolution.js"
-import type { ClaimantMetadataResolver, SpendMetadataResolver } from "../../oxide/index.js"
+import type { DepositSpendMetadataResolver, SpendMetadataResolver } from "../../oxide/index.js"
 import { buildOperationCall as paylinkOuterCallBuilder } from "./paylinkClaimSubmit.js"
 
 /**
@@ -86,8 +86,8 @@ export async function prepareDepositSubmit(args: {
   authwit: AuthWitness
   options?: MethodOptions<{
     resolveSpendMetadata?: SpendMetadataResolver
-    /** Claimant metadata for lazy deposit claims the funding pull may consume. */
-    resolveClaimantMetadata?: ClaimantMetadataResolver
+    /** Metadata for deposits the funding pull may spend. */
+    resolveDepositSpendMetadata?: DepositSpendMetadataResolver
   }>
 }): Promise<PreparedDepositSubmit> {
   const {
@@ -138,7 +138,7 @@ export async function prepareDepositSubmit(args: {
       ],
       buildOperationCall: paylinkOuterCallBuilder,
       resolveSpendMetadata,
-      resolveClaimantMetadata: options?.resolveClaimantMetadata,
+      resolveDepositSpendMetadata: options?.resolveDepositSpendMetadata,
     },
   )
 

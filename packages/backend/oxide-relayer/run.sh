@@ -22,7 +22,7 @@
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts);
 #   inline env vars still override it. Modes default to deposits-only — withdrawals
-#   need a registered enclave (RemoteTeeSigner.connect fails without one), so set
+#   need a registered enclave (FleetSigner.connect fails without one), so set
 #   OXIDE_RELAYER_MODES=deposits,withdrawals once the enclave is registered
 #   (start-servers-sandbox.sh --with-enclave does this).
 #

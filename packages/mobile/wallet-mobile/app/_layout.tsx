@@ -35,8 +35,10 @@ import {
 } from "@obsidion/front-core"
 
 import { adoptLegacyPxeStore } from "../src/utils/adoptLegacyPxeStore"
+import { buildBridgeTxDetailDTO } from "../src/platform/bridge/txDetail"
 import { getGenerationToolchain } from "../src/platform/generationToolchain"
 import { createV4BootWallet } from "../src/platform/v4BootWallet"
+import { ReorgBootMount } from "../src/backend/reorg/ReorgBootMount"
 import { GENERATIONS } from "@obsidion/core/constants"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
@@ -61,6 +63,8 @@ import {
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
   registerPaylinkClaimedNotificationTargets,
+  ReorgNotificationProducer,
+  registerReorgNotificationTargets,
   resolveGenerationArtifact,
 } from "../src/platform"
 import { configService } from "../src/platform/config/configService"
@@ -388,6 +392,17 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               }),
             )
 
+            // Reorg alert producer + target resolver. Outcomes are fed through
+            // handleOutcome by <ReorgBootMount />'s monitor wiring. Withdrawal-originated
+            // outcomes resolve against WithdrawalStorage, like bridge notifications.
+            registerReorgNotificationTargets(undefined, (txHash) => {
+              const record = WithdrawalStorage.get(asyncStorageAdapter).get(txHash)
+              return record ? buildBridgeTxDetailDTO({ kind: "withdrawal", record }) : null
+            })
+            notificationProducers.register(
+              ReorgNotificationProducer.getOrCreate({ notificationStore }),
+            )
+
             notificationProducers.start()
 
             // XmtpInboxReceiverDriver is wired in <XmtpInboxReceiverDriverMount />
@@ -473,6 +488,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         <FeeServiceProvider>
           <TxLifecycleBoot />
           <WithdrawalTrackingBoot />
+          <ReorgBootMount asyncStorage={asyncStorageAdapter} />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>
