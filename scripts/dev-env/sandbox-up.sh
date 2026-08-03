@@ -201,7 +201,7 @@ say "obsidion contracts OK"
 # whitelisted class ids and selectors, which are read off the artifacts — so a run that resolves
 # artifacts differently builds a materially different config from the one step 4 just deployed, and
 # the fingerprint reports drift that is really a flag mismatch. Without the flags this also has no
-# local artifacts to resolve at all and falls back to the remote registry.
+# local artifacts to resolve and falls back to the remote registry.
 say "deploying ClaimFPC"
 (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
   USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
