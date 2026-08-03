@@ -3566,14 +3566,21 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin (`78028604`) sits **ahead of the staging/testnet deployment**: it is a
-contract-side reconcile, not a cutover. Staging still serves the previous cut (`aff68f33`), so the
-`Network.TESTNET` profile's `expectedGitSha` and `EXPECTED_TOKEN_CLASS_ID` deliberately stay on it —
-those track the live deployment and move only when oxide rolls staging (the boot-time gitSha WARN
-firing in the meantime is the documented signal, not a defect). The only deployment running the
-pinned bytecode is the **dev** manifest's v5 slot (`6cdb8d58`, byte-identical for every contract we
-consume — the two intervening commits touch only the resolver circuit), which is what the class-id
-sentinels verify against.
+The current pin (`78028604`) is the deploy sha of oxide's live staging/testnet v5 cut, so the
+vendored artifacts and the hosted deployment agree. That roll was a **full redeploy, not an
+upgrade**: `l2Token`, `l2SipaBroadcaster`, `portal`, `pool`, both subsidy managers and the refund
+verifiers moved, and so did the whole `shared` L1 stack — `accountRegistry`, `accountFactory` and
+`sipaFactory` are new contracts with empty storage, which is how a registry reset frees every
+previously-claimed tag. `rollupVersion` did NOT move, so obsidion's own L2 contracts in the
+registry's `0.0.3` slot survived untouched.
+
+That split is the shape of every cutover. Anything read live from the manifest needs no edit at all
+(§3.2.1); what does are the values that TRACK the deployment rather than read it —
+`GENERATIONS[v5].portalAddress` (the migration/exit path's portal; re-pin only after checking the
+candidate's `POOL()` / `UNDERLYING()` against the manifest, per the note on that field),
+`GENERATIONS[v5].expectedGitSha`, and `EXPECTED_TOKEN_CLASS_ID` when the bytecode moved with the
+deployment. The one on-chain consequence is ClaimFPC, whose immutable config binds the token, the
+broadcaster and the registry's EIP-712 domain — its deploy detects that itself (§2.4.2).
 
 Relative to `aff68f33`, the pin brings an enclave **fleet** (oxide #406) and a lazy-deposit
 vocabulary rename, on top of the delegated token operations via authwits (oxide #330) — the
