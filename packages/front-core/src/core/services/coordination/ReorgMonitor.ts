@@ -242,8 +242,19 @@ export class ReorgMonitor {
       }
     }
 
-    // --- Withdrawals: post-mine phases re-verify the burn receipt. Phase advancement stays
-    // owned by WithdrawalTrackingService; the pass only demotes.
+    // --- Secondary stores share one shape: a tx hash whose receipt regressing (dropped, or back
+    // in the mempool) undoes the phase it advanced. Only the undo differs per store.
+    const checkRegression = (txHash: string, undo: (dropped: boolean) => Promise<void>) =>
+      push(async () => {
+        const receipt = await fetchReceipt(txHash)
+        if (!receipt) return
+        if (receipt.status === "dropped" || receipt.status === "pending") {
+          await undo(receipt.status === "dropped")
+        }
+      })
+
+    // Withdrawals: post-mine phases re-verify the burn receipt. Phase advancement stays owned by
+    // WithdrawalTrackingService; the pass only demotes. A dropped burn is the terminal exception.
     const withdrawalStore = this.deps.withdrawalStorage
     if (withdrawalStore) {
       await withdrawalStore.load()
@@ -258,10 +269,8 @@ export class ReorgMonitor {
             isActiveNetwork(r.networkId),
         )
       for (const row of rows) {
-        push(async () => {
-          const receipt = await fetchReceipt(row.l2TxHash as string)
-          if (!receipt) return
-          if (receipt.status === "dropped") {
+        checkRegression(row.l2TxHash as string, async (dropped) => {
+          if (dropped) {
             const demoted = await withdrawalStore.demote(row.localId, { droppedBurn: true })
             summary.failed++
             this.emit({
@@ -269,7 +278,7 @@ export class ReorgMonitor {
               txHash: row.l2TxHash as string,
               reorgEpoch: demoted.reorgEpoch,
             })
-          } else if (receipt.status === "pending") {
+          } else {
             await withdrawalStore.demote(row.localId)
             summary.demoted++
             this.emit({ type: "demoted", txHash: row.l2TxHash as string })
@@ -278,7 +287,7 @@ export class ReorgMonitor {
       }
     }
 
-    // --- SIPA deposits: only the L2-derived `claimed` phase is receipt-checkable.
+    // SIPA deposits: only the L2-derived `claimed` phase is receipt-checkable.
     const sipaStore = this.deps.sipaDepositStore
     if (sipaStore) {
       await sipaStore.load()
@@ -286,20 +295,16 @@ export class ReorgMonitor {
         .list()
         .filter((r) => r.phase === "claimed" && !!r.claimTxHash && isActiveNetwork(r.networkId))
       for (const row of rows) {
-        push(async () => {
-          const receipt = await fetchReceipt(row.claimTxHash as string)
-          if (!receipt) return
-          if (receipt.status === "dropped" || receipt.status === "pending") {
-            await sipaStore.demote(row.sipaAddress, "pendingClaim")
-            summary.demoted++
-            this.emit({ type: "demoted", txHash: row.claimTxHash as string })
-          }
+        checkRegression(row.claimTxHash as string, async () => {
+          await sipaStore.demote(row.sipaAddress, "pendingClaim")
+          summary.demoted++
+          this.emit({ type: "demoted", txHash: row.claimTxHash as string })
         })
       }
     }
 
-    // --- Race records: a reorged mined-as-* resolution reopens; the lifecycle loop
-    // re-resolves by the receipt-by-txHash rule. Race records carry no networkId.
+    // Race records: a reorged mined-as-* resolution reopens; the lifecycle loop re-resolves by
+    // the receipt-by-txHash rule. Race records carry no networkId.
     const raceStore = this.deps.raceStorage
     if (raceStore) {
       await raceStore.load()
@@ -313,13 +318,9 @@ export class ReorgMonitor {
         const minedHash =
           row.terminalState === "mined-as-original" ? row.originalTxHash : row.replacementTxHash
         if (!minedHash) continue
-        push(async () => {
-          const receipt = await fetchReceipt(minedHash)
-          if (!receipt) return
-          if (receipt.status === "dropped" || receipt.status === "pending") {
-            await raceStore.reopen(row.originalTxHash)
-            summary.demoted++
-          }
+        checkRegression(minedHash, async () => {
+          await raceStore.reopen(row.originalTxHash)
+          summary.demoted++
         })
       }
     }
