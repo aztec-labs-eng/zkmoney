@@ -1,6 +1,8 @@
 import React from "react"
 import ReactDOM from "react-dom/client"
 import { App } from "./App"
+import { analyticsOptions, analyticsToken } from "./lib/analytics"
+import { PostHogProvider } from "@posthog/react"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
@@ -33,10 +35,21 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
   }
 }
 
+function AnalyticsRoot({ children }: { children: React.ReactNode }) {
+  if (!analyticsToken) return children
+  return (
+    <PostHogProvider apiKey={analyticsToken} options={analyticsOptions}>
+      {children}
+    </PostHogProvider>
+  )
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <RootErrorBoundary>
-      <App />
-    </RootErrorBoundary>
+    <AnalyticsRoot>
+      <RootErrorBoundary>
+        <App />
+      </RootErrorBoundary>
+    </AnalyticsRoot>
   </React.StrictMode>,
 )

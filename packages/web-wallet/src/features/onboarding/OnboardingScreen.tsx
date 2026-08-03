@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   NameClaimStore,
@@ -9,6 +9,7 @@ import {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { stageTracker, startTimer, track } from "../../lib/analytics"
 import { useAsyncAction } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import {
@@ -56,38 +57,65 @@ export function OnboardingScreen() {
   // abandoned consent page is otherwise only caught by the 5-minute timeout.
   const signInAbort = useRef<AbortController | undefined>(undefined)
 
+  const startedAtRef = useRef<number>(performance.now())
+  const trackedStartRef = useRef(false)
+  useEffect(() => {
+    if (trackedStartRef.current) return
+    trackedStartRef.current = true
+    startedAtRef.current = performance.now()
+    track("onboarding_started", { has_claim_link: !!routeHandle })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- funnel entry, once per mount
+  }, [])
+
   const signIn = (chosenHandle: string) =>
     run(async () => {
       signInAbort.current = new AbortController()
+      const timer = startTimer()
       const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
       credentialRef.current = session.credential
       setHandle(session.handle)
       const status = await getClaimStatus(session.handle, config)
+      track("onboarding_signin_completed", { duration_ms: timer(), claim_status: status })
       if (status === "claimed") navigate(`/enter?handle=${encodeURIComponent(session.handle)}`)
       else setStep("passkey")
+    }, "signin")
+
+  const claimWithAnalytics = (keys: OnboardingKeys) => {
+    const timer = startTimer()
+    const stages = stageTracker()
+    return claimTag(handle, keys, config, credentialRef.current, (stage) =>
+      track("onboarding_oxide_stage", { stage, prev_stage_ms: stages.enter(stage) }),
+    ).then((claim) => {
+      track("onboarding_tag_claimed", { duration_ms: timer(), ...stages.finish() })
+      return claim
     })
+  }
 
   const createAndClaim = () =>
     run(async () => {
+      const timer = startTimer()
       // Fresh passkey account — same front-core path as mobile.
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
+      track("onboarding_account_created", { duration_ms: timer(), mode: "create" })
       const keys = await collectOnboardingKeys(account)
       keysRef.current = keys
       addressRef.current = account.getAddress().toString()
-      claimRef.current = await claimTag(handle, keys, config, credentialRef.current)
+      claimRef.current = await claimWithAnalytics(keys)
       setStep("email")
-    })
+    }, "create_account")
 
   const reuseAndClaim = () =>
     run(async () => {
       if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
+      const timer = startTimer()
       const keys = await reusePasskeyAccount(obsidionWallet)
       setObsidionAccount(keys.account)
+      track("onboarding_account_created", { duration_ms: timer(), mode: "reuse" })
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
-      claimRef.current = await claimTag(handle, keys, config, credentialRef.current)
+      claimRef.current = await claimWithAnalytics(keys)
       setStep("email")
-    })
+    }, "reuse_account")
 
   const finishOnboarding = async () => {
     if (!keysRef.current || !claimRef.current) {
@@ -103,6 +131,9 @@ export function OnboardingScreen() {
       signature: claimRef.current.signature,
       nonce: claimRef.current.nonce,
       deadline: claimRef.current.deadline,
+    })
+    track("onboarding_completed", {
+      total_duration_ms: Math.round(performance.now() - startedAtRef.current),
     })
     saveWalletIdentity({ handle, address: addressRef.current!, claimedAt: Date.now() })
     navigate("/")
@@ -133,8 +164,14 @@ export function OnboardingScreen() {
           busy={busy}
           // Email capture has no backend yet — both CTAs advance identically.
           // Wire it to a waitlist endpoint or drop the step before launch.
-          onSubmit={() => run(finishOnboarding)}
-          onSkip={() => run(finishOnboarding)}
+          onSubmit={() => {
+            track("onboarding_email_step", { action: "submitted" })
+            run(finishOnboarding, "finish")
+          }}
+          onSkip={() => {
+            track("onboarding_email_step", { action: "skipped" })
+            run(finishOnboarding, "finish")
+          }}
         />
       )}
       {error && (

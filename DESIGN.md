@@ -2841,7 +2841,9 @@ propagation-ambiguous / misconfiguration) rather than surfacing the raw error. A
 attempt resumes on the next try — the account re-derives deterministically from the wallet secret
 and `runOxideRegistration`'s `readUserAddress`/`409` pre-checks skip the already-landed work — and a
 successful claim persists the label to `UserProfileStorage` + the synced Keychain identity map as
-own-tag recovery breadcrumbs.
+own-tag recovery breadcrumbs. `runOxideRegistration` also accepts an optional `onStage` callback
+fired as each network phase begins (claim / sponsor / bundle / receipt / verify) — the web wallet's
+onboarding analytics consume it for per-phase timings; absent, it is a no-op.
 
 **Legacy-install reset (not a migration).** On first launch per account, `useLegacyInstallReset`
 (mounted in the tabs layout) reconciles local tag state with the Registry via a three-outcome check
