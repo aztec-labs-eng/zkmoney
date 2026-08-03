@@ -107,7 +107,11 @@ export interface OxideRegistrationDeps {
   persistStealthScalar?: (scalar: bigint) => Promise<void>
   /** Delay between polls (receipt + post-verify); defaults to real setTimeout, injectable for tests. */
   sleep?: (ms: number) => Promise<void>
+  /** Fired as each network phase begins (progress/timing UIs). */
+  onStage?: (stage: OxideRegistrationStage) => void
 }
+
+export type OxideRegistrationStage = "claim" | "sponsor" | "bundle" | "receipt" | "verify"
 
 export type OxideRegistrationResult =
   | {
@@ -217,6 +221,7 @@ export async function runOxideRegistration(
 
   // Name claim → build the k1-signed batch (initCode deploys the account when absent) →
   // sponsor → adopt the sponsored fields → sign → bundle → poll the receipt.
+  deps.onStage?.("claim")
   const claim = await accountService.signDomain({ keyId, nameHash, userAddress: oxideAccount })
   const domainAuth: DomainAuthArg = {
     nonce: BigInt(claim.nonce),
@@ -270,6 +275,7 @@ export async function runOxideRegistration(
   // Persist the stealth scalar before the gas-burning bundle (SP-B recovers from it).
   await deps.persistStealthScalar?.(stealth.scalar)
 
+  deps.onStage?.("sponsor")
   let sponsored: SponsorResponse
   try {
     sponsored = await accountService.sponsor({ keyId, userOp: packedToJson(userOp) })
@@ -295,12 +301,14 @@ export async function runOxideRegistration(
     ...packedToJson(finalOp),
     signature: await signK1UserOpHash(bootstrap, userOpHash),
   }
+  deps.onStage?.("bundle")
   const { userOpHash: bundledHash } = await accountService.bundle({
     keyId,
     userOp: signedOp,
     userOpHash,
   })
 
+  deps.onStage?.("receipt")
   const receipt = await waitForUserOpReceipt(accountService, bundledHash, sleep)
   if (!receipt.success) {
     throw new Error(`onboarding userOp ${bundledHash} reverted on-chain (tx ${receipt.txHash})`)
@@ -309,6 +317,7 @@ export async function runOxideRegistration(
   // Success bar: the Registry now resolves the name to our L1 account (and, when an r1 key was sent,
   // it landed atomically in the same op). Poll briefly so the client's own RPC lagging the block the
   // bundler already confirmed doesn't false-negative a registration that actually landed.
+  deps.onStage?.("verify")
   for (let attempt = 0; ; attempt++) {
     const owner = await l1.readUserAddress(env.registry, nameHash)
     if (eqAddr(owner, oxideAccount)) {

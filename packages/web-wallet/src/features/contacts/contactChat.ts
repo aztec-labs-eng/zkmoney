@@ -43,7 +43,7 @@ export function l2TxUrlFor(network: Network, nodeUrl: string): (txHash: string) 
   return (txHash) => `${base}${txHash}`
 }
 
-/** The R15 record kinds. Withdrawals are absent by construction — web has no withdraw flow. */
+/** The record kinds. Withdrawals are absent by construction — web has no withdraw flow. */
 export interface ContactChatSources {
   transactions?: Transaction[]
   requests?: PaymentRequest[]
