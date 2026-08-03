@@ -184,8 +184,11 @@ export class ReorgMonitor {
 
     const summary: ReorgPassSummary = { checked: 0, demoted: 0, failed: 0, reConfirmed: 0 }
     const networkId = this.deps.networkId ?? getActiveNetworkId()
+    // Ownership is positive: once the active network is known, an unstamped legacy record is
+    // never reconciled — a node that has never seen its hash reads it as dropped and would
+    // terminal-fail real history from another network.
     const isActiveNetwork = (recordNetworkId: string | undefined) =>
-      recordNetworkId === undefined || networkId === undefined || recordNetworkId === networkId
+      networkId === undefined || recordNetworkId === networkId
     const limit = makeLimiter(this.deps.concurrency ?? DEFAULT_CONCURRENCY)
 
     // Throw → null: transient RPC failure leaves the record unchanged, never classifies as dropped.
@@ -225,14 +228,16 @@ export class ReorgMonitor {
       }
     }
 
-    // --- Secondary stores share one shape: a tx hash whose receipt regressing (dropped, or back
-    // in the mempool) undoes the phase it advanced. Only the undo differs per store.
-    const checkRegression = (txHash: string, undo: (dropped: boolean) => Promise<void>) =>
+    // --- Secondary stores share one shape: a tx hash whose receipt regressing undoes the phase
+    // it advanced. `gone` covers dropped AND included-but-reverted — either way the tx's effect
+    // is definitively not on chain. Only the undo differs per store.
+    const checkRegression = (txHash: string, undo: (gone: boolean) => Promise<void>) =>
       push(async () => {
         const receipt = await fetchReceipt(txHash)
         if (!receipt) return
-        if (receipt.status === TxStatus.DROPPED || receipt.status === TxStatus.PENDING) {
-          await undo(receipt.status === TxStatus.DROPPED)
+        const gone = receipt.status === TxStatus.DROPPED || isRevertedInclusion(receipt)
+        if (gone || receipt.status === TxStatus.PENDING) {
+          await undo(gone)
         }
       })
 
@@ -252,8 +257,8 @@ export class ReorgMonitor {
             isActiveNetwork(r.networkId),
         )
       for (const row of rows) {
-        checkRegression(row.l2TxHash as string, async (dropped) => {
-          if (dropped) {
+        checkRegression(row.l2TxHash as string, async (gone) => {
+          if (gone) {
             const demoted = await withdrawalStore.demote(row.localId, { droppedBurn: true })
             summary.failed++
             this.emit({
@@ -287,7 +292,7 @@ export class ReorgMonitor {
     }
 
     // Race records: a reorged mined-as-* resolution reopens; the lifecycle loop re-resolves by
-    // the receipt-by-txHash rule. Race records carry no networkId.
+    // the receipt-by-txHash rule.
     const raceStore = this.deps.raceStorage
     if (raceStore) {
       await raceStore.load()
@@ -295,7 +300,9 @@ export class ReorgMonitor {
         .list()
         .filter(
           (r) =>
-            r.terminalState === "mined-as-original" || r.terminalState === "mined-as-replacement",
+            (r.terminalState === "mined-as-original" ||
+              r.terminalState === "mined-as-replacement") &&
+            isActiveNetwork(r.networkId),
         )
       for (const row of rows) {
         const minedHash =
@@ -368,10 +375,19 @@ export class ReorgMonitor {
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
       if (row.status !== "failed") {
-        const result = await store.demoteByTxHash(txHash, { terminal: "failed" })
-        summary.failed++
-        this.grace.delete(key)
-        this.emit({ type: "failed", txHash, reorgEpoch: result.reorgEpoch })
+        if (demoted) {
+          // Already inside a reorg episode: terminalize without opening a new one, so the
+          // failure alert shares the episode's epoch and dedupes against a grace-expired alert.
+          await store.updateByTxHash(txHash, QueueStatus.FAILED, this.now(), epoch)
+          summary.failed++
+          this.grace.delete(key)
+          this.emit({ type: "failed", txHash, reorgEpoch: epoch })
+        } else {
+          const result = await store.demoteByTxHash(txHash, { terminal: "failed" })
+          summary.failed++
+          this.grace.delete(key)
+          this.emit({ type: "failed", txHash, reorgEpoch: result.reorgEpoch })
+        }
       }
       return
     }
@@ -445,8 +461,10 @@ export const GENERATION_FROZEN_ERROR = "Generation frozen — withdraw via exit 
  */
 export async function runFreezeSweep(deps: FreezeSweepDeps): Promise<{ swept: number }> {
   const networkId = deps.networkId ?? getActiveNetworkId()
+  // Positive ownership, as in the reconcile pass: unstamped legacy rows (pre-dating the
+  // networkId stamp) are spared — sweeping them would rewrite finalized history as failed.
   const isActiveNetwork = (recordNetworkId: string | undefined) =>
-    recordNetworkId === undefined || networkId === undefined || recordNetworkId === networkId
+    networkId === undefined || recordNetworkId === networkId
   let swept = 0
   const emit = (txHash: string) => {
     try {

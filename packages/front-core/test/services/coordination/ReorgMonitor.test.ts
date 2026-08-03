@@ -461,9 +461,11 @@ describe("ReorgMonitor.runPass", () => {
     await monitor.runPass()
 
     expect((await rowByHash(TX)).status).toBe("failed")
+    // the failure stays inside the demote's episode: same epoch, so its alert id
+    // dedupes against any grace-expired alert already minted for this reorg
     expect(outcomes).toEqual([
       { type: "demoted", txHash: TX },
-      { type: "failed", txHash: TX, reorgEpoch: 2 },
+      { type: "failed", txHash: TX, reorgEpoch: 1 },
     ])
   })
 
@@ -511,9 +513,9 @@ describe("ReorgMonitor.runPass", () => {
 
   it("runFreezeSweep terminal-fails non-finalized rows and emits exit-required, no receipt fetches", async () => {
     const { chain, outcomes, deps } = setup()
-    await seedRow(TX, { status: "success", blockNumber: 42 }) // at risk
-    await seedRow(TX2, { status: "pending" }) // at risk
-    await seedRow(TX3, { status: "failed" }) // already failed: nothing to exit
+    await seedRow(TX, { status: "success", blockNumber: 42, networkId: "net-A" }) // at risk
+    await seedRow(TX2, { status: "pending", networkId: "net-A" }) // at risk
+    await seedRow(TX3, { status: "failed", networkId: "net-A" }) // already failed: nothing to exit
     const finTx = "0x" + "44".repeat(32)
     await seedRow(finTx, { status: "success" })
     await TransactionStorage.get().updateTransaction(
@@ -536,6 +538,7 @@ describe("ReorgMonitor.runPass", () => {
       tokenSymbol: "BOLD",
       phase: "submitting",
       startTime: 1,
+      networkId: "net-A",
     } as Parameters<typeof withdrawals.create>[0])
     await withdrawals.markMined("wdraw_f", wTx, 42, "1000")
 
@@ -612,7 +615,13 @@ describe("ReorgMonitor.runPass", () => {
     await races.patch(TX3, { terminalState: "mined-as-original", terminalAt: 3 })
 
     chain.script(TX, { status: "dropped" }) // withdrawal burn dropped
-    chain.script(TX2, { status: "dropped" }) // SIPA claim dropped
+    // SIPA claim re-included but reverted: gone from chain effect-wise, same undo as dropped
+    chain.script(TX2, {
+      status: "proposed",
+      blockNumber: 60,
+      blockHash: "0xb60",
+      executionResult: "reverted",
+    })
     chain.script(TX3, { status: "pending" }) // mined race leg regressed
 
     const summary = await runPass({

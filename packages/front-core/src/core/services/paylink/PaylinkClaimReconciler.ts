@@ -1,5 +1,6 @@
 import type { PaylinkTransaction, Transaction } from "src/types"
 import { TransactionStorage } from "../../storages/TransactionStorage"
+import { getActiveNetworkId } from "../../activeNetworkId"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isRefundInFlight } from "./refundInFlight"
 import { logger } from "src/utils/logger"
@@ -69,8 +70,12 @@ function isCandidate(row: PaylinkTransaction): boolean {
 }
 
 /** A claimed creator PAY row eligible for the reverse (reorg) recheck: still
- * carrying the material `checkSpent` needs and no refund/migration signal. */
+ * carrying the material `checkSpent` needs and no refund/migration signal.
+ * Ownership is positive: `checkSpent` reads the active chain, so a row from
+ * another network (or an unstamped legacy row) would read unspent there and
+ * be falsely demoted — once the active network is known, only its rows pass. */
 function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
+  const activeNetworkId = getActiveNetworkId()
   return (
     row.emailPaymentAction === "Pay To Email" &&
     row.isClaimed === true &&
@@ -78,7 +83,8 @@ function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
     !row.isMigrated &&
     !!row.paylink &&
     !!row.taggingSecret &&
-    !!row.txHash
+    !!row.txHash &&
+    (activeNetworkId === undefined || row.networkId === activeNetworkId)
   )
 }
 
@@ -94,11 +100,7 @@ export async function markPaylinkMigrated(
 ): Promise<boolean> {
   return storage.updateTransaction(
     (tx) =>
-      isPaylinkRow(tx) &&
-      tx.txHash === txHash &&
-      !tx.isMigrated &&
-      !tx.isClaimed &&
-      !tx.isRefunded,
+      isPaylinkRow(tx) && tx.txHash === txHash && !tx.isMigrated && !tx.isClaimed && !tx.isRefunded,
     (tx) => {
       ;(tx as PaylinkTransaction).isMigrated = true
     },

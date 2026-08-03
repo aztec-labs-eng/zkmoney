@@ -17,13 +17,10 @@
  * a slow accumulation under MAX_TX_LIFETIME (~24h) per record.
  */
 
-import type {
-  ReplacementLegKind,
-  TxRaceErrorReason,
-  TxRaceTerminalState,
-} from "@obsidion/sdk"
+import type { ReplacementLegKind, TxRaceErrorReason, TxRaceTerminalState } from "@obsidion/sdk"
 
 import { RecordStorage } from "../bridge/RecordStorage"
+import { getActiveNetworkId } from "../../activeNetworkId"
 import type { IStorageAdapter } from "../../storages/adapter"
 import { EncryptedStorageAdapter } from "../../storages/EncryptedStorageAdapter"
 
@@ -65,6 +62,8 @@ export interface TxRaceRecord {
   readonly terminalAt?: number
   /** Incremented on each reorg reopen; stale forward writes carry an older epoch. */
   readonly reorgEpoch?: number
+  /** Network the race was created on (rollup L1 address). Unset only pre-boot. */
+  readonly networkId?: string
 }
 
 type UpdatedListener = (record: TxRaceRecord) => void
@@ -96,9 +95,7 @@ export class TxRaceStorage {
   static get(storage?: IStorageAdapter): TxRaceStorage {
     if (!TxRaceStorage.instance) {
       if (!storage) {
-        throw new Error(
-          "First call to TxRaceStorage.get() requires a storage adapter",
-        )
+        throw new Error("First call to TxRaceStorage.get() requires a storage adapter")
       }
       if (!EncryptedStorageAdapter.isEncrypted(storage)) {
         throw new Error(
@@ -143,7 +140,8 @@ export class TxRaceStorage {
    * explicitly to keep the call site self-evident.
    */
   async create(record: TxRaceRecord): Promise<TxRaceRecord> {
-    return this.store.setRecord(keyForRecord(record), record)
+    const stamped = { ...record, networkId: record.networkId ?? getActiveNetworkId() }
+    return this.store.setRecord(keyForRecord(stamped), stamped)
   }
 
   /**

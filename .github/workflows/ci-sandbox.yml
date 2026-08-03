@@ -317,8 +317,11 @@ jobs:
             vendor/oxide/noir-projects/frozen_deposit_refund/target
             vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
+            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/core/src/**',
             'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
             'packages/contracts/package.json', 'packages/proving-progress/src/**',
             'packages/proving-progress/package.json', 'packages/sdk/src/**',
             'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
@@ -497,8 +500,11 @@ jobs:
             vendor/oxide/noir-projects/frozen_deposit_refund/target
             vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
+            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/core/src/**',
             'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
             'packages/contracts/package.json', 'packages/proving-progress/src/**',
             'packages/proving-progress/package.json', 'packages/sdk/src/**',
             'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
@@ -636,8 +642,11 @@ jobs:
             vendor/oxide/noir-projects/frozen_deposit_refund/target
             vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           key:
-            sdk-build-${{ env.OXIDE_SHA }}-${{ hashFiles('packages/core/src/**',
+            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/core/src/**',
             'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
             'packages/contracts/package.json', 'packages/proving-progress/src/**',
             'packages/proving-progress/package.json', 'packages/sdk/src/**',
             'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}

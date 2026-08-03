@@ -87,6 +87,13 @@ export interface WithdrawalRecord {
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
   reorgEpoch?: number
 
+  /**
+   * The burn was broadcast but the pool definitively evicted it after a reorg — its effect is
+   * not on chain and cannot return, so a fresh re-burn is safe (worst case one of the two
+   * reverts on the shared nullifier). Gates the retry flow's re-burn path.
+   */
+  droppedBurn?: boolean
+
   /** Destination L1 address (checksummed). */
   recipient: Address
 

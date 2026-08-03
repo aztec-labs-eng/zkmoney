@@ -40,19 +40,18 @@ export function ReorgBootMount({ asyncStorage }: Props): null {
   useEffect(() => {
     if (!obsidionWallet) return
 
-    // Structural adapter: front-core takes receipts as plain numbers/strings, so branded node
-    // types are converted here. Hash conversion mirrors TxLifecycleBoot's TxHash.fromString probe.
+    // Structural adapter: status/executionResult are the @aztec enums and pass through
+    // unchanged; only branded block fields become plain numbers/strings. Hash conversion
+    // mirrors TxLifecycleBoot's TxHash.fromString probe.
     const receiptNode: ReorgNodeLike = {
       getTxReceipt: async (txHash: string) => {
         const { TxHash } = await import("@aztec/stdlib/tx")
         const receipt = await obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
-        // executionResult is only set on mined receipts ("success" | "reverted").
-        const exec = (receipt as { executionResult?: string }).executionResult
         return {
-          status: receipt.status?.toString?.() ?? String(receipt.status),
+          status: receipt.status,
           blockNumber: receipt.blockNumber !== undefined ? Number(receipt.blockNumber) : undefined,
-          blockHash: receipt.blockHash?.toString?.(),
-          executionResult: exec === "success" || exec === "reverted" ? exec : undefined,
+          blockHash: receipt.blockHash?.toString(),
+          executionResult: receipt.executionResult,
         }
       },
     }

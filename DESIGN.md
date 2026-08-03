@@ -737,8 +737,7 @@ portal-context mapping both boots share is `resolveWithdrawalWiring` (front-core
 
 **Failure vs delay.** A mined burn is finalizable barring a reorg, so a stall (relayer down, dry
 reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable from a
-pre-mine local error (validation / signing / burn throw) or from the reorg layer observing the burn
-DROPPED after its block reverted (§3.3 reorg layer; the L1-derived `done` never demotes); every
+pre-mine local error (validation / signing / burn throw) or from the reorg layer observing the burn DROPPED after its block reverted (such a record is re-burnable from the retry flow — the evicted burn's effect cannot return, so a fresh burn is safe) (§3.3 reorg layer; the L1-derived `done` never demotes); every
 post-mine stall surfaces as a derived, non-terminal **`delayed`** presentation ("taking longer than
 usual", offering a "Check again" re-poll — never a false-failure notification). This makes the path
 **trustless in liveness**: because finalization is driven by the public burn log against a
@@ -1210,7 +1209,7 @@ decode as 6.
   provenance `sipa-recipient`, labeled by the newest resolved name) rather than a linked-wallet
   `provider:address` thread.
 - **Reorg layer.** Chain-derived records survive L2 reorgs: rows carry optional `networkId` (rollup
-  L1 address, stamped from a module-level `activeNetworkId` holder wired in `useAztecContext`),
+  L1 address, stamped from a module-level `activeNetworkId` holder wired in `useAztecContext`; ownership is positive — once the active network is known, an unstamped legacy record is never reconciled or swept, since a node that has never seen its hash would read it as dropped and terminal-fail real history),
   block anchors (`blockNumber`/`blockHash`), the internal six-tier `TxStatus` from `@aztec/stdlib/tx` (`ReorgTxReceiptLike` in `services/chain/receiptTypes.ts` — receipts stay structural; platform layers adapt the node; `executionResult` uses the matching `TxExecutionResult` enum),
   and a per-record `reorgEpoch`. Every store has an epoch-guarded demote primitive
   (`TransactionStorage.demoteByTxHash`, `WithdrawalStorage.demote` with a dropped-burn→failed
@@ -1222,8 +1221,7 @@ decode as 6.
   pass rewrites every non-finalized txHash record on the active network from `getTxReceipt` — the
   receipt is the source of truth, so reorgs need no separate detection channel. The pass runs on app
   open, on AppState-active, and on a fixed 30s tick while foregrounded (overridable
-  `pollIntervalMs`; the e2e uses 400ms), classifying each receipt: dropped/reverted → terminal
-  failed (alert); pending-regression or moved-anchor → demote (anchors compare block hash as well as
+  `pollIntervalMs`; the e2e uses 400ms), classifying each receipt: dropped/reverted → terminal failed (alert; a row already demoted terminalizes inside the same episode — same epoch, so the failure alert dedupes against a grace-expired alert); pending-regression or moved-anchor → demote (anchors compare block hash as well as
   number — post-reorg re-inclusion typically lands at the same height on the new chain);
   re-inclusion → quiet re-confirm with the anchor rewritten; finalized → settled and dropped from
   the walk; RPC throws hold state. A demoted payment gets a 90s in-memory grace window: re-inclusion
@@ -1231,7 +1229,7 @@ decode as 6.
   alert emits the corrective (`hadAlerted`). In-flight pending rows stay owned by
   `TxLifecycleService`'s 1Hz loop; failed rows re-confirm only from a receipt whose
   `executionResult` vouches success — an included-but-reverted tx is failed, never re-confirmed.
-  Withdrawal/SIPA/race records ride the same pass through their own demote primitives; demand passes
+  Withdrawal/SIPA/race records ride the same pass through their own demote primitives (a reverted inclusion counts as gone, exactly like dropped); demand passes
   (boot/foreground) additionally re-run the injected withdrawal-finalization L1 re-check and then
   kick a manual `syncPXE` (records first, balances self-heal after — the PXE unwinds its own note
   state). Recipients are symmetric: pending-hint promotion and `TransferReceiver` insert anchored

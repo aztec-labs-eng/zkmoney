@@ -246,10 +246,7 @@ export class WithdrawalStorage {
    * record lands `failed` terminally. Refuses `done` (L1-derived terminal),
    * `failed`, and pre-mine `submitting` — returns the record unchanged.
    */
-  async demote(
-    keyOrHash: string,
-    opts: { droppedBurn?: boolean } = {},
-  ): Promise<WithdrawalRecord> {
+  async demote(keyOrHash: string, opts: { droppedBurn?: boolean } = {}): Promise<WithdrawalRecord> {
     await this.load()
     const existing = this.get(keyOrHash)
     if (!existing) {
@@ -269,6 +266,7 @@ export class WithdrawalStorage {
           phase: "failed",
           reorgEpoch,
           endTime: Date.now(),
+          droppedBurn: true,
           error: "Withdrawal transaction dropped in a reorg",
         }
       : {

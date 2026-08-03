@@ -99,12 +99,11 @@ describe("reorg e2e (sandbox)", () => {
       const raw = txHashObjs.get(txHash.toLowerCase())
       if (!raw) throw new Error(`unknown txHash ${txHash}`)
       const receipt = await node.getTxReceipt(raw)
-      const exec = (receipt as { executionResult?: string }).executionResult
       return {
-        status: receipt.status?.toString?.() ?? String(receipt.status),
+        status: receipt.status,
         blockNumber: receipt.blockNumber !== undefined ? Number(receipt.blockNumber) : undefined,
-        blockHash: receipt.blockHash?.toString?.(),
-        executionResult: exec === "success" || exec === "reverted" ? exec : undefined,
+        blockHash: receipt.blockHash?.toString(),
+        executionResult: receipt.executionResult,
       }
     },
   }

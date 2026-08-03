@@ -180,18 +180,30 @@ export function buildReorgTxDetailDTO(tx: Transaction): NativeTxDetailDTO {
 export function resolveReorgNotificationTarget(
   notification: AppNotificationEntry,
   transactions: Transaction[],
+  /**
+   * Withdrawal-originated outcomes (dropped burn, freeze sweep) carry the burn's L2 hash but
+   * live in WithdrawalStorage, not TransactionStorage. The registration site injects this
+   * lookup (it owns the storage adapter); without it those targets resolve to null.
+   */
+  resolveWithdrawalDetail?: (txHash: string) => NativeTxDetailDTO | null,
 ): ResolvedNotificationTarget | null {
   if (!isReorgTarget(notification.target)) return null
   const txHash = notification.target.txHash.toLowerCase()
   const tx = transactions.find((t) => (t.txHash ?? "").toLowerCase() === txHash)
-  if (!tx) return null
-  return { type: "txDetail", detail: buildReorgTxDetailDTO(tx) }
+  if (tx) return { type: "txDetail", detail: buildReorgTxDetailDTO(tx) }
+  const withdrawalDetail = resolveWithdrawalDetail?.(txHash)
+  return withdrawalDetail ? { type: "txDetail", detail: withdrawalDetail } : null
 }
 
 export function registerReorgNotificationTargets(
   registry: NotificationTargetRegistry = notificationTargetRegistry,
+  resolveWithdrawalDetail?: (txHash: string) => NativeTxDetailDTO | null,
 ): void {
   registry.register("reorg.txDetail", (notification, context) =>
-    resolveReorgNotificationTarget(notification, context.transactions ?? []),
+    resolveReorgNotificationTarget(
+      notification,
+      context.transactions ?? [],
+      resolveWithdrawalDetail,
+    ),
   )
 }
