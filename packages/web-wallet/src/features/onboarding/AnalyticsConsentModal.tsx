@@ -16,15 +16,34 @@ export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolea
   return (
     <dialog
       ref={ref}
+      className="ww-consent-dialog"
       onCancel={(e) => {
         e.preventDefault()
         onChoose(false)
       }}
-      style={{ border: "none", background: "transparent", padding: 16, maxWidth: 392 }}
     >
-      <Card radius={16} padding={24}>
-        <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>Help improve zk.money</h2>
-        <p style={{ margin: "0 0 20px", fontSize: 14, opacity: 0.8, lineHeight: 1.5 }}>
+      <Card
+        radius={16}
+        padding={24}
+        style={{
+          background: "var(--surface-sheet)",
+          boxShadow: "0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06)",
+        }}
+      >
+        <h2
+          className="zkm-type-title-sm"
+          style={{
+            margin: "0 0 8px",
+            color: "var(--text-primary)",
+            fontFamily: "var(--font-display)",
+          }}
+        >
+          Help improve zk.money
+        </h2>
+        <p
+          className="zkm-type-body"
+          style={{ margin: "0 0 20px", color: "var(--text-secondary)", lineHeight: 1.5 }}
+        >
           Share anonymous usage events — onboarding progress and timings only. Never addresses,
           tags, amounts, or anything on-chain. You can change this any time in Settings.
         </p>
