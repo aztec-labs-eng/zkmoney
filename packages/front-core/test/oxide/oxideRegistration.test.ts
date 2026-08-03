@@ -249,6 +249,19 @@ describe("runOxideRegistration — happy path (with r1 key: popup-free batch)", 
     await runOxideRegistration({ ...deps, persistStealthScalar })
     expect(persistStealthScalar).toHaveBeenCalledWith(deriveStealthKey(SECRET).scalar)
   })
+
+  it("reports stages in pipeline order through onStage", async () => {
+    const onStage = vi.fn()
+    const { deps } = makeDeps()
+    await runOxideRegistration({ ...deps, onStage })
+    expect(onStage.mock.calls.map(([stage]) => stage)).toEqual([
+      "claim",
+      "sponsor",
+      "bundle",
+      "receipt",
+      "verify",
+    ])
+  })
 })
 
 describe("runOxideRegistration — no r1 key (k1-only, 2-call batch: userSignup + setData)", () => {
