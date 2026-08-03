@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { scrub, track } from "../lib/analytics"
+import { fireEvent, scrub } from "../lib/analytics"
 
 /** Busy/error state around a screen action; errors render in the screen's Toast.
  *  A named action reports its failures to analytics. */
@@ -15,7 +15,7 @@ export function useAsyncAction() {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       setError(message)
-      if (actionName) track("onboarding_failed", { action: actionName, message: scrub(message) })
+      if (actionName) fireEvent("action_failed", { action: actionName, message: scrub(message) })
     } finally {
       setBusy(false)
     }

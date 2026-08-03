@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest"
-import { scrub, groupTimer, fireEvent } from "../src/lib/analytics"
+import { describe, expect, it, vi } from "vitest"
+import { fireEvent, lapTimer, scrub } from "../src/lib/analytics"
 
 describe("fireEvent", () => {
   it("is a no-op without VITE_ZKMONEY_API_URL", () => {
@@ -21,18 +21,15 @@ describe("scrub", () => {
   })
 })
 
-describe("groupTimer", () => {
-  it("keys durations by stage with _ms suffix and closes the last stage on finish", () => {
-    const t = groupTimer()
-    t.enter("claim")
-    t.enter("sponsor")
-    const durations = t.finish()
-    expect(Object.keys(durations).sort()).toEqual(["claim_ms", "sponsor_ms"])
-    for (const v of Object.values(durations)) expect(v).toBeGreaterThanOrEqual(0)
-  })
-
-  it("enter returns ms since the previous transition", () => {
-    const t = groupTimer()
-    expect(t.enter("first")).toBeGreaterThanOrEqual(0)
+describe("lapTimer", () => {
+  it("measures from creation to the first call, then between calls", () => {
+    const now = vi.spyOn(performance, "now")
+    now.mockReturnValueOnce(1000) // created
+    const lap = lapTimer()
+    now.mockReturnValueOnce(1250)
+    expect(lap()).toBe(250)
+    now.mockReturnValueOnce(1400)
+    expect(lap()).toBe(150)
+    now.mockRestore()
   })
 })
