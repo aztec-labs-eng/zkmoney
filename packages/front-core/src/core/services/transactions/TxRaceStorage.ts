@@ -17,13 +17,10 @@
  * a slow accumulation under MAX_TX_LIFETIME (~24h) per record.
  */
 
-import type {
-  ReplacementLegKind,
-  TxRaceErrorReason,
-  TxRaceTerminalState,
-} from "@obsidion/sdk"
+import type { ReplacementLegKind, TxRaceErrorReason, TxRaceTerminalState } from "@obsidion/sdk"
 
 import { RecordStorage } from "../bridge/RecordStorage"
+import { getActiveNetworkId } from "../../activeNetworkId"
 import type { IStorageAdapter } from "../../storages/adapter"
 import { EncryptedStorageAdapter } from "../../storages/EncryptedStorageAdapter"
 
@@ -63,6 +60,10 @@ export interface TxRaceRecord {
   readonly terminalState?: TxRaceTerminalState
   readonly errorReason?: TxRaceErrorReason
   readonly terminalAt?: number
+  /** Incremented on each reorg reopen; stale forward writes carry an older epoch. */
+  readonly reorgEpoch?: number
+  /** Network the race was created on (rollup L1 address). Unset only pre-boot. */
+  readonly networkId?: string
 }
 
 type UpdatedListener = (record: TxRaceRecord) => void
@@ -94,9 +95,7 @@ export class TxRaceStorage {
   static get(storage?: IStorageAdapter): TxRaceStorage {
     if (!TxRaceStorage.instance) {
       if (!storage) {
-        throw new Error(
-          "First call to TxRaceStorage.get() requires a storage adapter",
-        )
+        throw new Error("First call to TxRaceStorage.get() requires a storage adapter")
       }
       if (!EncryptedStorageAdapter.isEncrypted(storage)) {
         throw new Error(
@@ -141,13 +140,15 @@ export class TxRaceStorage {
    * explicitly to keep the call site self-evident.
    */
   async create(record: TxRaceRecord): Promise<TxRaceRecord> {
-    return this.store.setRecord(keyForRecord(record), record)
+    const stamped = { ...record, networkId: record.networkId ?? getActiveNetworkId() }
+    return this.store.setRecord(keyForRecord(stamped), stamped)
   }
 
   /**
    * Patch an existing record. Throws if no record exists for the given hash —
    * callers (TxLifecycleService) only patch in code paths that just observed
-   * the record.
+   * the record. Reorg-epoch guard: once reopened (`reorgEpoch > 0`), a patch
+   * not carrying the matching epoch is stale and no-ops.
    */
   async patch(
     originalTxHash: string,
@@ -159,7 +160,38 @@ export class TxRaceStorage {
     if (!existing) {
       throw new Error(`TxRaceStorage.patch: no record for ${originalTxHash}`)
     }
+    const epoch = existing.reorgEpoch ?? 0
+    if (epoch > 0 && (fields.reorgEpoch ?? 0) !== epoch) return existing
     const next: TxRaceRecord = { ...existing, ...fields }
+    return this.store.setRecord(key, next)
+  }
+
+  /**
+   * Reorg reopen: a `mined-as-*` terminal returns to the watched `racing`
+   * state with cleared terminal fields and a bumped `reorgEpoch` — the mined
+   * leg's inclusion was reorged, so the receipt-by-txHash rule re-resolves the
+   * race. Other terminals and non-terminal records are returned unchanged;
+   * unknown hashes return null.
+   */
+  async reopen(originalTxHash: string): Promise<TxRaceRecord | null> {
+    await this.store.load()
+    const key = originalTxHash.toLowerCase()
+    const existing = this.store.getByKey(key)
+    if (!existing) return null
+    if (
+      existing.terminalState !== "mined-as-original" &&
+      existing.terminalState !== "mined-as-replacement"
+    ) {
+      return existing
+    }
+    const next: TxRaceRecord = {
+      ...existing,
+      status: "racing",
+      terminalState: undefined,
+      errorReason: undefined,
+      terminalAt: undefined,
+      reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
+    }
     return this.store.setRecord(key, next)
   }
 
