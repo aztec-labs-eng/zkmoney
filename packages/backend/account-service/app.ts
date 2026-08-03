@@ -91,8 +91,10 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
-  // Trust exactly one proxy hop so express-rate-limit reads the real client IP.
-  app.set("trust proxy", 1)
+  // CloudFront → ALB → here: trust both hops so express-rate-limit keys on the viewer IP.
+  // Safe only while the ALB refuses traffic that bypassed the distribution (x-origin-verify +
+  // cloudfront-origins prefix list); without that, X-Forwarded-For would be forgeable.
+  app.set("trust proxy", 2)
   app.use(
     cors({
       credentials: true,
