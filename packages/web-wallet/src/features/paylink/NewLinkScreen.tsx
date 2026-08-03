@@ -20,17 +20,12 @@ import {
 } from "@obsidion/web-ds"
 import type { CreateStage, PaymentLink } from "./types"
 import { createSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import { getConfig } from "../../config/env"
-import { accountSetupPending, ensureAccountReady } from "../onboarding/accountSetup"
 import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 
 type Phase = "amount" | "confirm" | "proving" | "success"
-type Stage = CreateStage | "setup"
 
-const SETUP_STAGE = { key: "setup" as const, label: "Setting up your account (one-time)" }
-
-const STAGES: { key: Stage; label: string }[] = [
+const STAGES: { key: CreateStage; label: string }[] = [
   { key: "building", label: "Building your payment link" },
   { key: "signing", label: "Authorizing with your passkey" },
   { key: "proving", label: "Proving — this can take a minute" },
@@ -47,8 +42,7 @@ export function NewLinkScreen() {
 
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
-  const [stage, setStage] = useState<Stage>()
-  const [withSetup, setWithSetup] = useState(false)
+  const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
   const [error, setError] = useState<string>()
   const { copied, copy } = useCopy()
@@ -70,16 +64,6 @@ export function NewLinkScreen() {
     try {
       if (!obsidionWallet || !obsidionAccount || !tokenService || !teeSigner || !contractService) {
         throw new Error("Wallet not ready — try again in a moment")
-      }
-      if (accountSetupPending()) {
-        setWithSetup(true)
-        setStage("setup")
-        await ensureAccountReady({
-          wallet: obsidionWallet,
-          account: obsidionAccount,
-          contractService,
-          config: getConfig(),
-        })
       }
       const deps: SponsoredPaylinkDeps = {
         wallet: obsidionWallet,
@@ -167,7 +151,7 @@ export function NewLinkScreen() {
 
       {phase === "proving" && (
         <div style={{ marginTop: 32 }}>
-          <StageProgress stages={withSetup ? [SETUP_STAGE, ...STAGES] : STAGES} activeKey={stage} />
+          <StageProgress stages={STAGES} activeKey={stage} />
         </div>
       )}
 

@@ -14,6 +14,7 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Contract } from "@aztec/aztec.js/contracts"
+import type { FunctionCall } from "@aztec/stdlib/abi"
 import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
 import { createPublicClient, keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
@@ -45,6 +46,8 @@ import {
   buildClaimSubscribePayload,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
+  type ClassWitnessInput,
+  type NameClaimWitness,
 } from "@obsidion/sdk"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
@@ -327,7 +330,54 @@ export async function claimTag(
   return result.claim
 }
 
-/** ClaimFPC `subscribe_with_name_claim` carrying the sponsored account-setup batch. */
+/**
+ * The `subscribe_with_name_claim` eligibility witness: the REAL NameClaim from
+ * account-service + the bootstrap key's L2 binding signature (never leaves this device).
+ */
+export async function buildClaimSubscribeWitness(
+  handle: string,
+  keys: Pick<OnboardingKeys, "account" | "secretKey">,
+  claim: NameClaimResponse,
+  config: WebWalletConfig,
+): Promise<NameClaimWitness> {
+  const address = keys.account.getAddress()
+  const tuple = await getOxideTuple(config)
+  const ensDomain = requireTupleField(tuple, "ensDomain")
+  const bootstrap = deriveBootstrapKey(keys.secretKey)
+  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
+  const bindingSig = await bootstrap.sign({
+    hash: keccak256(
+      concatHex([
+        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
+        address.toString() as Hex,
+      ]),
+    ),
+  })
+  const nameHash = composeWireNameHash(handle, ensDomain)
+  return {
+    nameHash: toBytes(nameHash),
+    nonce: bigintTo32(BigInt(claim.nonce)),
+    deadline: bigintTo32(BigInt(claim.deadline)),
+    claimSig: toBytes(claim.signature).slice(0, 64),
+    bootstrapPubKeyX: bootstrapPub.slice(1, 33),
+    bootstrapPubKeyY: bootstrapPub.slice(33, 65),
+    bindingSig: toBytes(bindingSig).slice(0, 64),
+  }
+}
+
+/** The R1 pubkey halves `entrypoint_setup_intents_only` takes. */
+export function setupPubkeyHalves(pubkeyHex: string): { x: number[]; y: number[] } {
+  const pub = Buffer.from(pubkeyHex.replace(/^0x/, ""), "hex")
+  return { x: Array.from(pub.subarray(0, 32)), y: Array.from(pub.subarray(32, 64)) }
+}
+
+/**
+ * ClaimFPC `subscribe_with_name_claim` as a STANDALONE sponsored tx — the SIPA rail's
+ * prerequisite (`broadcast_sipa_with_proof` consumes a SubscriptionNote and carries no inner
+ * calls, so there is nothing to batch with). Carries the account-setup call unless the account
+ * is already initialized. Every other flow batches instead: its own ClaimFPC leg rides
+ * `subscribe_with_name_claim` via `ClaimSponsorContext.subscribe` (see accountSetup.ts).
+ */
 export async function connectFpc(
   args: {
     wallet: ObsidionWallet
@@ -343,8 +393,6 @@ export async function connectFpc(
   onStage("deriving")
 
   const address = keys.account.getAddress()
-  const tuple = await getOxideTuple(config)
-  const ensDomain = requireTupleField(tuple, "ensDomain")
 
   const fpcAddress = (await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
   const fpcArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
@@ -352,65 +400,51 @@ export async function connectFpc(
   if (!fpcInstance) throw new Error(`ClaimFPC not found on-chain at ${fpcAddress}`)
   await wallet.registerContract(fpcInstance, fpcArtifact)
 
-  // The account's ByClass witness (fresh instance — the address is unknowable to the
-  // whitelist, its class isn't).
-  const userInstance = await wallet.pxe.getContractInstance(address)
-  if (!userInstance) throw new Error("user account instance not registered in PXE")
-  const accountWitness = {
-    classId: userInstance.originalContractClassId,
-    saltedInitializationHash: await computeSaltedInitializationHash(userInstance),
-    publicKeys: userInstance.publicKeys.toNoirStruct() as never,
+  const initialized = await keys.account.getIsInitialized()
+  let innerCalls: FunctionCall[] = []
+  let classWitnesses: ClassWitnessInput[] = []
+  let combinedAuthWitness
+  if (!initialized) {
+    // The account's ByClass witness (fresh instance — the address is unknowable to the
+    // whitelist, its class isn't).
+    const userInstance = await wallet.pxe.getContractInstance(address)
+    if (!userInstance) throw new Error("user account instance not registered in PXE")
+    const accountWitness = {
+      classId: userInstance.originalContractClassId,
+      saltedInitializationHash: await computeSaltedInitializationHash(userInstance),
+      publicKeys: userInstance.publicKeys.toNoirStruct() as never,
+    }
+
+    onStage("signing")
+    // No execution intents — the batch is setup-only; ONE WebAuthn assertion over the
+    // intents-only hash (all-zero padded) both enables the key and authorizes the batch.
+    combinedAuthWitness = await keys.authProvider.createAuthWit(
+      await computeIntentsOnlySignatureHash([]),
+    )
+    const accountArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionAccountAlpha,
+    )
+    const pub = setupPubkeyHalves(keys.pubkeyHex)
+    const setupCall = (
+      await Contract.at(address, accountArtifact, wallet).methods.entrypoint_setup_intents_only!(
+        padIntentHashes([]),
+        pub.x,
+        pub.y,
+      ).request()
+    ).calls[0]!
+    innerCalls = [setupCall]
+    classWitnesses = [accountWitness]
   }
-
-  onStage("signing")
-  // No execution intents — the batch is setup-only; ONE WebAuthn assertion over the
-  // intents-only hash (all-zero padded) both enables the key and authorizes the batch.
-  const combinedAuthWitness = await keys.authProvider.createAuthWit(
-    await computeIntentsOnlySignatureHash([]),
-  )
-  const accountArtifact = await contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.obsidionAccountAlpha,
-  )
-  const pub = Buffer.from(keys.pubkeyHex.replace(/^0x/, ""), "hex")
-  const setupCall = (
-    await Contract.at(address, accountArtifact, wallet).methods.entrypoint_setup_intents_only!(
-      padIntentHashes([]),
-      Array.from(pub.subarray(0, 32)),
-      Array.from(pub.subarray(32, 64)),
-    ).request()
-  ).calls[0]!
-
-  // The eligibility witness: the REAL NameClaim from account-service + the bootstrap
-  // key's L2 binding signature (never leaves this device).
-  const bootstrap = deriveBootstrapKey(keys.secretKey)
-  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
-  const bindingSig = await bootstrap.sign({
-    hash: keccak256(
-      concatHex([
-        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
-        address.toString() as Hex,
-      ]),
-    ),
-  })
-  const nameHash = composeWireNameHash(handle, ensDomain)
 
   const payload = await buildClaimSubscribePayload({
     fpcAddress,
     fpcArtifact,
     user: address,
-    innerCalls: [setupCall],
-    classWitnesses: [accountWitness],
+    innerCalls,
+    classWitnesses,
     intentHashes: [],
     combinedAuthWitness,
-    claim: {
-      nameHash: toBytes(nameHash),
-      nonce: bigintTo32(BigInt(claim.nonce)),
-      deadline: bigintTo32(BigInt(claim.deadline)),
-      claimSig: toBytes(claim.signature).slice(0, 64),
-      bootstrapPubKeyX: bootstrapPub.slice(1, 33),
-      bootstrapPubKeyY: bootstrapPub.slice(33, 65),
-      bindingSig: toBytes(bindingSig).slice(0, 64),
-    },
+    claim: await buildClaimSubscribeWitness(handle, keys, claim, config),
   })
 
   onStage("proving")

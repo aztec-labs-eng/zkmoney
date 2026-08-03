@@ -1,14 +1,29 @@
 /**
- * Lazy account setup: onboarding claims the tag but does NOT send the sponsored
- * setup tx. The first flow that submits a transaction calls `ensureAccountReady`
- * first, which replays the stored claim through ClaimFPC's
- * `subscribe_with_name_claim` — one sponsored tx that both initializes the
- * account contract and opens the fee subscription. Idempotent: an initialized
- * account (or no pending record) is a no-op.
+ * Deferred account setup: onboarding claims the tag but sends no tx. The first
+ * ClaimFPC-sponsored flow BATCHES the subscription (and, if the account is
+ * still uninitialized, its setup call) into its own transaction — attach
+ * `pendingSubscribeContext()` to the flow's `ClaimSponsorContext` and call
+ * `markSubscribed()` once that tx lands. The sponsorFPC rail (contact send)
+ * needs nothing here: the SDK entrypoint self-initializes in-tx, and the
+ * subscription stays pending for the next ClaimFPC flow. Only the SIPA rail
+ * runs `ensureAccountReady` as a standalone subscribe tx —
+ * `broadcast_sipa_with_proof` consumes a SubscriptionNote and has no
+ * inner-call batch to ride.
  */
-import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import type {
+  ClaimSubscribeContext,
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+} from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import { collectOnboardingKeys, connectFpc, type FpcStage } from "./oxideOnboarding"
+import {
+  buildClaimSubscribeWitness,
+  collectOnboardingKeys,
+  connectFpc,
+  setupPubkeyHalves,
+  type FpcStage,
+} from "./oxideOnboarding"
 import {
   clearPendingAccountSetup,
   hasPendingAccountSetup,
@@ -17,6 +32,35 @@ import {
 
 export type { FpcStage }
 
+/** True while the deferred ClaimFPC subscription hasn't ridden a transaction yet. */
+export function accountSetupPending(): boolean {
+  return hasPendingAccountSetup()
+}
+
+/** Call after a subscribe-carrying tx lands — the claim artifacts are single-use. */
+export function markSubscribed(): void {
+  clearPendingAccountSetup()
+}
+
+/**
+ * The subscribe context for this account's first sponsored tx, or undefined when
+ * nothing is pending. Requires the unlocked wallet (one witness derivation, no
+ * extra signature — the flow's own assertion covers the batch).
+ */
+export async function pendingSubscribeContext(deps: {
+  account: ObsidionAccount
+  config: WebWalletConfig
+}): Promise<ClaimSubscribeContext | undefined> {
+  const pending = loadPendingAccountSetup()
+  if (!pending || pending.address !== deps.account.getAddress().toString()) return undefined
+  const keys = await collectOnboardingKeys(deps.account)
+  const claim = await buildClaimSubscribeWitness(pending.handle, keys, pending.claim, deps.config)
+  // An account initialized outside this rail (e.g. a sponsorFPC send self-initialized it)
+  // subscribes without the setup call.
+  if (await deps.account.getIsInitialized()) return { claim }
+  return { claim, setupPubkey: setupPubkeyHalves(keys.pubkeyHex) }
+}
+
 export interface AccountReadyDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
@@ -24,33 +68,16 @@ export interface AccountReadyDeps {
   config: WebWalletConfig
 }
 
-/** True when the deferred setup tx still has to run before the account can transact. */
-export function accountSetupPending(): boolean {
-  return hasPendingAccountSetup()
-}
-
 /**
- * Run the deferred sponsored setup if this account still needs it. Call at the
- * start of any user-initiated flow that will submit a transaction — the setup
- * requires a passkey assertion, so it must run on a user gesture.
+ * SIPA rail only: run the deferred subscribe (+ setup when uninitialized) as its own
+ * sponsored tx. Needs a passkey assertion, so call it on a user gesture.
  */
 export async function ensureAccountReady(
   deps: AccountReadyDeps,
   onStage?: (stage: FpcStage) => void,
 ): Promise<void> {
   const pending = loadPendingAccountSetup()
-  if (!pending) return
-  if (pending.address !== deps.account.getAddress().toString()) {
-    // Record from another account on this device — not ours to consume.
-    return
-  }
-  if (await deps.account.getIsInitialized()) {
-    // Initialized outside this rail (the SDK self-initializes on any first tx).
-    // The single-use claim can no longer ride a setup batch; drop it.
-    console.warn("[accountSetup] account already initialized — skipping ClaimFPC subscribe")
-    clearPendingAccountSetup()
-    return
-  }
+  if (!pending || pending.address !== deps.account.getAddress().toString()) return
   const keys = await collectOnboardingKeys(deps.account)
   await connectFpc(
     {
@@ -63,5 +90,5 @@ export async function ensureAccountReady(
     },
     onStage ?? (() => {}),
   )
-  clearPendingAccountSetup()
+  markSubscribed()
 }

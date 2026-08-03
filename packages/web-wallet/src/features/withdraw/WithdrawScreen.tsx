@@ -22,12 +22,10 @@ import {
 } from "@obsidion/web-ds"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { getConfig } from "../../config/env"
-import { accountSetupPending, ensureAccountReady } from "../onboarding/accountSetup"
 import { StageProgress } from "../../ui/StageProgress"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
 type Phase = "form" | "confirm" | "proving" | "success"
-type Stage = WithdrawStage | "setup"
 
 /** Unstyled wrapper so a GlassRowCard can act as a button without restyling it. */
 const rowButtonStyle: React.CSSProperties = {
@@ -36,9 +34,7 @@ const rowButtonStyle: React.CSSProperties = {
   display: "block",
 }
 
-const SETUP_STAGE = { key: "setup" as const, label: "Setting up your account (one-time)" }
-
-const STAGES: { key: Stage; label: string }[] = [
+const STAGES: { key: WithdrawStage; label: string }[] = [
   { key: "building", label: "Preparing the withdrawal" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting the L2 burn" },
@@ -64,8 +60,7 @@ export function WithdrawScreen() {
   const [phase, setPhase] = useState<Phase>("form")
   const [recipient, setRecipient] = useState("")
   const [amount, setAmount] = useState("")
-  const [stage, setStage] = useState<Stage>()
-  const [withSetup, setWithSetup] = useState(false)
+  const [stage, setStage] = useState<WithdrawStage>()
   const [error, setError] = useState<string>()
 
   const parsed = Number.parseFloat(amount)
@@ -83,16 +78,6 @@ export function WithdrawScreen() {
     try {
       if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) {
         throw new Error("Wallet not ready — try again in a moment")
-      }
-      if (accountSetupPending()) {
-        setWithSetup(true)
-        setStage("setup")
-        await ensureAccountReady({
-          wallet: obsidionWallet,
-          account: obsidionAccount,
-          contractService,
-          config,
-        })
       }
       await submitSponsoredWithdrawal(
         {
@@ -225,7 +210,7 @@ export function WithdrawScreen() {
 
       {phase === "proving" && (
         <div style={{ marginTop: 32 }}>
-          <StageProgress stages={withSetup ? [SETUP_STAGE, ...STAGES] : STAGES} activeKey={stage} />
+          <StageProgress stages={STAGES} activeKey={stage} />
         </div>
       )}
 

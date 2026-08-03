@@ -21,10 +21,7 @@ import { accountSetupPending, ensureAccountReady } from "../onboarding/accountSe
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
 
-type Stage = DepositStage | "setup"
-
-const STAGE_LABEL: Record<Stage, string> = {
-  setup: "Setting up your account (one-time)",
+const STAGE_LABEL: Record<DepositStage, string> = {
   resolving: "Deriving your deposit address",
   proving: "Proving it's yours",
   broadcasting: "Publishing it to the network",
@@ -67,10 +64,14 @@ export function ReceiveScreen() {
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
 
   const [deposit, setDeposit] = useState<DepositAddress>()
+  // Address publish (broadcast_sipa_with_proof) consumes a SubscriptionNote, so a
+  // pending deferred subscribe gates the whole screen behind one explicit setup tx.
+  const [setupNeeded, setSetupNeeded] = useState(accountSetupPending)
+  const [settingUp, setSettingUp] = useState(false)
   const [amount, setAmount] = useState("")
   const [mint, setMint] = useState(isSandbox)
   const [phase, setPhase] = useState<"form" | "depositing" | "sent">("form")
-  const [stage, setStage] = useState<Stage>()
+  const [stage, setStage] = useState<DepositStage>()
   const [publishing, setPublishing] = useState(false)
   const [error, setError] = useState<string>()
   const { copied, copy } = useCopy()
@@ -119,27 +120,35 @@ export function ReceiveScreen() {
   // sponsored-broadcast slot, so a context value re-identifying must not silently buy another.
   const resolved = useRef(false)
   useEffect(() => {
-    if (resolved.current) return
+    if (resolved.current || setupNeeded) return
     resolved.current = true
     resolveAddress()
-  }, [resolveAddress])
+  }, [resolveAddress, setupNeeded])
+
+  const runSetup = async () => {
+    if (!obsidionWallet || !obsidionAccount || !contractService) return
+    setSettingUp(true)
+    setError(undefined)
+    try {
+      await ensureAccountReady({
+        wallet: obsidionWallet,
+        account: obsidionAccount,
+        contractService,
+        config,
+      })
+      setSetupNeeded(false)
+    } catch (e) {
+      setError(friendlyError(e))
+    } finally {
+      setSettingUp(false)
+    }
+  }
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
     setPhase("depositing")
     setError(undefined)
     try {
-      // The deposit's later claim is an account tx; run the deferred sponsored
-      // setup now, on the user gesture, so the background claim never has to.
-      if (obsidionAccount && accountSetupPending()) {
-        setStage("setup")
-        await ensureAccountReady({
-          wallet: obsidionWallet,
-          account: obsidionAccount,
-          contractService,
-          config,
-        })
-      }
       const res = await gateway.deposit(obsidionWallet, contractService, {
         target: deposit,
         amountDisplay: parsed.toString(),
@@ -169,9 +178,28 @@ export function ReceiveScreen() {
         </div>
       )}
 
+      {setupNeeded && (
+        <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 16 }}>
+          <GlassRowCard>
+            <span className="zkm-type-card-title" style={{ color: "var(--text-primary)" }}>
+              One-time account setup
+            </span>
+            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+              Deposit addresses are published with your sponsored fee subscription, which hasn't
+              been claimed yet. Set it up once — it's free — and deposits unlock permanently.
+            </span>
+          </GlassRowCard>
+          <PrimaryGradientButton
+            title="Set up deposits"
+            isLoading={settingUp}
+            onClick={() => void runSetup()}
+          />
+        </div>
+      )}
+
       {/* Also shown while the address itself is being generated: that runs an
           in-browser proof and a broadcast, so the screen would otherwise sit blank for seconds. */}
-      {(phase === "depositing" || (stage && !deposit)) && (
+      {!setupNeeded && (phase === "depositing" || (stage && !deposit)) && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "40px 0" }}>
           <Spinner size={20} />
           <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Working…"}</span>
@@ -195,7 +223,7 @@ export function ReceiveScreen() {
         </>
       )}
 
-      {phase === "form" && (
+      {!setupNeeded && phase === "form" && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>

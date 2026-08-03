@@ -7,7 +7,7 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
-  buildAuthorizeIntentsCall,
+  buildAccountBatchCall,
   chainInfoFields,
   contractClassWitness,
   registerSponsorFpc,
@@ -878,9 +878,13 @@ export class PaylinkService extends ServiceBase {
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
 
-    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
-      intentHash,
-    ])
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [intentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -904,6 +908,7 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
       },
     )
 
@@ -969,9 +974,13 @@ export class PaylinkService extends ServiceBase {
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([claimIntentHash]))
 
-    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
-      claimIntentHash,
-    ])
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [claimIntentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -1000,6 +1009,7 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [claimIntentHash],
         combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
       },
     )
 

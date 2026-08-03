@@ -14,7 +14,22 @@ import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
-import type { ClassWitnessInput } from "../feePaymentMethod/index.js"
+import type { ClassWitnessInput, NameClaimWitness } from "../feePaymentMethod/index.js"
+
+/**
+ * First-transaction subscribe context: when present, the sponsored leg rides
+ * `subscribe_with_name_claim` instead of `sponsor`, so ONE tx claims the subscription,
+ * (optionally) initializes the account, and runs the batched operation.
+ */
+export interface ClaimSubscribeContext {
+  claim: NameClaimWitness
+  /**
+   * R1 pubkey halves for `entrypoint_setup_intents_only` — the account call becomes the setup
+   * variant, initializing the account in the same tx. Omit when the account is already
+   * initialized (the account call stays `authorize_intents`).
+   */
+  setupPubkey?: { x: number[]; y: number[] }
+}
 
 /**
  * ClaimFPC sponsorship inputs for the `NO_FROM`, gasless legs. The account-entrypoint
@@ -25,6 +40,7 @@ import type { ClassWitnessInput } from "../feePaymentMethod/index.js"
 export interface ClaimSponsorContext {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  subscribe?: ClaimSubscribeContext
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */
@@ -49,21 +65,30 @@ export async function contractClassWitness(
   }
 }
 
-/** The `authorize_intents` account call + its class witness (for the sponsored batch). */
-export async function buildAuthorizeIntentsCall(
+/**
+ * The account call riding a sponsored batch: `authorize_intents` normally, or the
+ * `entrypoint_setup_intents_only` setup variant when `setupPubkey` is given — same
+ * intents-only signature hash either way, so the user's single assertion covers both.
+ */
+export async function buildAccountBatchCall(
   wallet: ObsidionWallet,
   contractService: ContractService,
   user: AztecAddress,
   intentHashes: Fr[],
+  setupPubkey?: { x: number[]; y: number[] },
 ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput }> {
   const accountArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
   )
-  const call = (
-    await Contract.at(user, accountArtifact, wallet).methods.authorize_intents!(
-      padIntentHashes(intentHashes),
-    ).request()
-  ).calls[0]!
+  const methods = Contract.at(user, accountArtifact, wallet).methods
+  const interaction = setupPubkey
+    ? methods.entrypoint_setup_intents_only!(
+        padIntentHashes(intentHashes),
+        setupPubkey.x,
+        setupPubkey.y,
+      )
+    : methods.authorize_intents!(padIntentHashes(intentHashes))
+  const call = (await interaction.request()).calls[0]!
   const instance = await wallet.pxe.getContractInstance(user)
   if (!instance) throw new Error("user account instance not registered in PXE")
   return { call, classWitness: await contractClassWitness(instance) }
