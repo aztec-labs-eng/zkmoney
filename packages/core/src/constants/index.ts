@@ -234,10 +234,13 @@ export function l1ChainIdForNetwork(network: Network): number {
  */
 export const L2_BINDING_MESSAGE_PREFIX = "OBSIDION_L2_BINDING_V1"
 
+// Keyless public endpoints, used only as the last-resort default when no build supplies its own
+// (VITE_L1_RPC_URL / EXPO_PUBLIC_L1_RPC_URL). They are rate-limited — a deployment that reads L1 in
+// anger points at a keyed provider.
 export const L1_RPC_URL = {
   LOCAL: "http://localhost:8545",
-  SEPOLIA: "https://eth-sepolia.public.blastapi.io",
-  MAINNET: "https://eth-mainnet.public.blastapi.io",
+  SEPOLIA: "https://ethereum-sepolia-rpc.publicnode.com",
+  MAINNET: "https://ethereum-rpc.publicnode.com",
 }
 
 // ── URLs ─────────────────────────────────────────────────────────────

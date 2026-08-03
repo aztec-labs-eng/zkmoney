@@ -408,11 +408,16 @@ jobs:
           vercel build $PROD --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
 
           # Without the target the bundle still builds and deploys, and boots against localhost
-          # defaults. Fail the deploy instead.
-          if ! grep -rqF "$VITE_NODE_URL" packages/web-wallet/.vercel/output; then
-            echo "::error::network target missing from the built bundle — it would boot against localhost defaults"
-            exit 1
-          fi
+          # defaults. Fail the deploy instead. Both endpoints are checked, because a Vercel project
+          # env var of the same name outranks the `.env.production` written here (`vercel build`
+          # puts the pulled env in `process.env`, which Vite's `loadEnv` prefers) and would replace
+          # one endpoint while the other still looks right.
+          for key in VITE_NODE_URL VITE_L1_RPC_URL; do
+            if ! grep -rqF "${!key}" packages/web-wallet/.vercel/output; then
+              echo "::error::$key missing from the built bundle — a Vercel project env var of the same name overrides it, or the build never read .env.production"
+              exit 1
+            fi
+          done
 
           # Likewise for the gate: a middleware bundle that lost the credentials serves the site open.
           if [ -n "$BASIC_AUTH_USER" ] &&
