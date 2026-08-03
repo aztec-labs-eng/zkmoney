@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
 import {
   AmountChipRow,
@@ -17,10 +17,14 @@ import {
 import { getConfig } from "../../config/env"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { accountSetupPending, ensureAccountReady } from "../onboarding/accountSetup"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
 
-const STAGE_LABEL: Record<DepositStage, string> = {
+type Stage = DepositStage | "setup"
+
+const STAGE_LABEL: Record<Stage, string> = {
+  setup: "Setting up your account (one-time)",
   resolving: "Deriving your deposit address",
   proving: "Proving it's yours",
   broadcasting: "Publishing it to the network",
@@ -57,6 +61,7 @@ export function ReceiveScreen() {
   // render — loadWalletIdentity() returns a fresh object each call.
   const handle = loadWalletIdentity()?.handle
   const { obsidionWallet } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -65,7 +70,7 @@ export function ReceiveScreen() {
   const [amount, setAmount] = useState("")
   const [mint, setMint] = useState(isSandbox)
   const [phase, setPhase] = useState<"form" | "depositing" | "sent">("form")
-  const [stage, setStage] = useState<DepositStage>()
+  const [stage, setStage] = useState<Stage>()
   const [publishing, setPublishing] = useState(false)
   const [error, setError] = useState<string>()
   const { copied, copy } = useCopy()
@@ -124,6 +129,17 @@ export function ReceiveScreen() {
     setPhase("depositing")
     setError(undefined)
     try {
+      // The deposit's later claim is an account tx; run the deferred sponsored
+      // setup now, on the user gesture, so the background claim never has to.
+      if (obsidionAccount && accountSetupPending()) {
+        setStage("setup")
+        await ensureAccountReady({
+          wallet: obsidionWallet,
+          account: obsidionAccount,
+          contractService,
+          config,
+        })
+      }
       const res = await gateway.deposit(obsidionWallet, contractService, {
         target: deposit,
         amountDisplay: parsed.toString(),
@@ -140,7 +156,7 @@ export function ReceiveScreen() {
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title="Add funds"
         leadingIcon={phase === "sent" ? "close" : "back"}

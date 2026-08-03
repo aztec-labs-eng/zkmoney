@@ -18,20 +18,25 @@ import {
   TextField,
   Toast,
 } from "@obsidion/web-ds"
+import { getConfig } from "../../config/env"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
+import { accountSetupPending, ensureAccountReady } from "../onboarding/accountSetup"
 import { StageProgress } from "../../ui/StageProgress"
 import { findContactEntry } from "./contactsView"
 import { requestFromContact, sendToContact, type PayStage } from "./contactPay"
 
 type Phase = "amount" | "confirm" | "working" | "success"
+type Stage = PayStage | "setup"
 
-const SEND_STAGES: { key: PayStage; label: string }[] = [
+const SETUP_STAGE = { key: "setup" as const, label: "Setting up your account (one-time)" }
+
+const SEND_STAGES: { key: Stage; label: string }[] = [
   { key: "resolving", label: "Looking up recipient" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
 
-const REQUEST_STAGES: { key: PayStage; label: string }[] = [
+const REQUEST_STAGES: { key: Stage; label: string }[] = [
   { key: "submitting", label: "Delivering your request" },
 ]
 
@@ -47,7 +52,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
-  const [stage, setStage] = useState<PayStage>()
+  const [stage, setStage] = useState<Stage>()
+  const [withSetup, setWithSetup] = useState(false)
   const [error, setError] = useState<string>()
 
   useEffect(() => {
@@ -60,10 +66,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
-  const backToContact = useCallback(
-    () => navigate(`/contacts/${idOrTag}`),
-    [navigate, idOrTag],
-  )
+  const backToContact = useCallback(() => navigate(`/contacts/${idOrTag}`), [navigate, idOrTag])
 
   const submit = async () => {
     setPhase("working")
@@ -75,6 +78,16 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       if (isSend) {
         if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) {
           throw new Error("Wallet not ready — try again in a moment")
+        }
+        if (accountSetupPending()) {
+          setWithSetup(true)
+          setStage("setup")
+          await ensureAccountReady({
+            wallet: obsidionWallet,
+            account: obsidionAccount,
+            contractService,
+            config: getConfig(),
+          })
         }
         await sendToContact(
           {
@@ -106,7 +119,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const handle = entry ? entry.tag ?? entry.name : ""
   const title = isSend ? "Send" : "Request"
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title={`${title} — @${handle}`}
         leadingIcon={phase === "success" ? "close" : "back"}
@@ -177,7 +190,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
       {entry && phase === "working" && (
         <div style={{ marginTop: 32 }}>
-          <StageProgress stages={isSend ? SEND_STAGES : REQUEST_STAGES} activeKey={stage} />
+          <StageProgress
+            stages={
+              isSend ? (withSetup ? [SETUP_STAGE, ...SEND_STAGES] : SEND_STAGES) : REQUEST_STAGES
+            }
+            activeKey={stage}
+          />
         </div>
       )}
 

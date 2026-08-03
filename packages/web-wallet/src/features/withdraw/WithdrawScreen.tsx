@@ -22,10 +22,12 @@ import {
 } from "@obsidion/web-ds"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { getConfig } from "../../config/env"
+import { accountSetupPending, ensureAccountReady } from "../onboarding/accountSetup"
 import { StageProgress } from "../../ui/StageProgress"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
 type Phase = "form" | "confirm" | "proving" | "success"
+type Stage = WithdrawStage | "setup"
 
 /** Unstyled wrapper so a GlassRowCard can act as a button without restyling it. */
 const rowButtonStyle: React.CSSProperties = {
@@ -34,7 +36,9 @@ const rowButtonStyle: React.CSSProperties = {
   display: "block",
 }
 
-const STAGES: { key: WithdrawStage; label: string }[] = [
+const SETUP_STAGE = { key: "setup" as const, label: "Setting up your account (one-time)" }
+
+const STAGES: { key: Stage; label: string }[] = [
   { key: "building", label: "Preparing the withdrawal" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting the L2 burn" },
@@ -60,7 +64,8 @@ export function WithdrawScreen() {
   const [phase, setPhase] = useState<Phase>("form")
   const [recipient, setRecipient] = useState("")
   const [amount, setAmount] = useState("")
-  const [stage, setStage] = useState<WithdrawStage>()
+  const [stage, setStage] = useState<Stage>()
+  const [withSetup, setWithSetup] = useState(false)
   const [error, setError] = useState<string>()
 
   const parsed = Number.parseFloat(amount)
@@ -77,6 +82,16 @@ export function WithdrawScreen() {
     try {
       if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) {
         throw new Error("Wallet not ready — try again in a moment")
+      }
+      if (accountSetupPending()) {
+        setWithSetup(true)
+        setStage("setup")
+        await ensureAccountReady({
+          wallet: obsidionWallet,
+          account: obsidionAccount,
+          contractService,
+          config,
+        })
       }
       await submitSponsoredWithdrawal(
         {
@@ -97,7 +112,7 @@ export function WithdrawScreen() {
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title="Withdraw to Ethereum"
         leadingIcon={phase === "success" ? "close" : "back"}
@@ -130,7 +145,11 @@ export function WithdrawScreen() {
               </button>
             )}
             {l1.account && recipient.toLowerCase() !== l1.account.toLowerCase() && (
-              <button type="button" style={rowButtonStyle} onClick={() => setRecipient(l1.account!)}>
+              <button
+                type="button"
+                style={rowButtonStyle}
+                onClick={() => setRecipient(l1.account!)}
+              >
                 <GlassRowCard>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                     <Icon name="wallet" size={18} color="var(--text-secondary)" />
@@ -201,7 +220,7 @@ export function WithdrawScreen() {
 
       {phase === "proving" && (
         <div style={{ marginTop: 32 }}>
-          <StageProgress stages={STAGES} activeKey={stage} />
+          <StageProgress stages={withSetup ? [SETUP_STAGE, ...STAGES] : STAGES} activeKey={stage} />
         </div>
       )}
 
@@ -213,8 +232,8 @@ export function WithdrawScreen() {
               Withdrawal submitted
             </h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              ${parsed.toFixed(2)} is on its way to {shortRecipient}. Funds arrive on Ethereum
-              once the network finalizes — track it in Activity.
+              ${parsed.toFixed(2)} is on its way to {shortRecipient}. Funds arrive on Ethereum once
+              the network finalizes — track it in Activity.
             </div>
           </div>
           <div

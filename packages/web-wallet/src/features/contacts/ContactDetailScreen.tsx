@@ -160,7 +160,7 @@ export function ContactDetailScreen() {
   if (entry === undefined) return null
   if (entry === null) {
     return (
-      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+      <div className="ww-flow">
         <ScreenNavBar title="Contact" onLeading={() => navigate("/contacts")} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
@@ -179,7 +179,7 @@ export function ContactDetailScreen() {
   const parsedAmount = Number.parseFloat(requestAmount)
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title=""
         onLeading={() => navigate("/contacts")}

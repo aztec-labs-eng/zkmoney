@@ -1,0 +1,227 @@
+/* Desktop-first wallet shell: fixed sidebar + scrolling content column. */
+
+.ww-shell {
+  display: flex;
+  min-height: 100vh;
+  font-family: var(--font-body);
+}
+
+.ww-sidebar {
+  width: 236px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-24) var(--space-16);
+  border-right: 1px solid var(--border-hairline);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+.ww-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 22px;
+}
+
+.ww-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: var(--radius-12);
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-tab-inactive);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ww-nav-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.ww-nav-item--active {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.ww-sidebar__account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  border: 1px solid var(--border-hairline);
+  min-width: 0;
+}
+
+.ww-main {
+  flex: 1;
+  min-width: 0;
+  height: 100vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.ww-content {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 40px 48px 64px;
+  box-sizing: border-box;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
+.ww-flow {
+  width: 100%;
+  max-width: 480px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.ww-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 7, 7, 0.65);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: ww-fade-in 0.18s ease;
+}
+.ww-modal {
+  width: 440px;
+  max-height: 86vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: var(--surface-sheet);
+  border-radius: var(--radius-32);
+  padding: var(--space-24);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  animation: ww-modal-in 0.22s ease;
+}
+
+@keyframes ww-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ww-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Narrow viewports collapse the sidebar to an icon rail. */
+@media (max-width: 900px) {
+  .ww-sidebar {
+    width: 72px;
+    padding: var(--space-24) var(--space-12);
+    align-items: center;
+  }
+  .ww-sidebar__brand {
+    padding: 6px 0 22px;
+  }
+  .ww-sidebar__brand > :not(:first-child),
+  .ww-nav-item > span,
+  .ww-sidebar__account > :not(:first-child) {
+    display: none;
+  }
+  .ww-sidebar__account {
+    padding: 8px;
+    border: none;
+    background: none;
+  }
+  .ww-content {
+    padding: 24px 20px 48px;
+  }
+}
+
+/* Onboarding / public landing: brand panel beside a centered sheet card. */
+.ww-onboard {
+  display: flex;
+  min-height: 100dvh;
+}
+
+.ww-onboard__brand {
+  position: relative;
+  flex: 1 1 50%;
+  overflow: hidden;
+  border-right: 1px solid var(--border-hairline);
+}
+.ww-onboard__brand-inner {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-32);
+  padding: 64px;
+  box-sizing: border-box;
+  max-width: 560px;
+}
+.ww-onboard__brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: absolute;
+  top: 32px;
+  left: 64px;
+}
+.ww-onboard__feature {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ww-onboard__pane {
+  flex: 1 1 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px;
+  box-sizing: border-box;
+}
+.ww-onboard-card {
+  width: min(460px, 100%);
+  min-height: 580px;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--surface-sheet);
+  border-radius: var(--radius-32);
+  padding: var(--space-24) var(--space-24) var(--space-16);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 960px) {
+  .ww-onboard__brand {
+    display: none;
+  }
+  .ww-onboard__pane {
+    padding: 16px 12px;
+  }
+  .ww-onboard-card {
+    max-height: none;
+    min-height: calc(100dvh - 32px);
+  }
+}

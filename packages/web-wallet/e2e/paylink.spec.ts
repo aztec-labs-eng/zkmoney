@@ -38,9 +38,11 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
     JSON.parse(paramsMatch[1]!),
   )
 
-  // Create: Send → amount → confirm → sponsored deposit (one passkey
-  // signature covers the escrow's funding pull; the proof runs in-browser).
-  await page.getByRole("button", { name: "Send" }).click()
+  // Create: payment-link card → amount → confirm → sponsored deposit (one
+  // passkey signature covers the escrow's funding pull; the proof runs
+  // in-browser). This is the account's FIRST tx, so the deferred sponsored
+  // setup (ClaimFPC subscribe_with_name_claim) runs inside this flow.
+  await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount (zkUSD)").fill("5")
   await page.getByRole("button", { name: "Continue" }).click()
   await expect(page.getByText("Free — sponsored")).toBeVisible()

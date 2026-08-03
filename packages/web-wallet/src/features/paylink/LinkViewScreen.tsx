@@ -22,9 +22,15 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "./sponsoredPaylink"
+import { getConfig } from "../../config/env"
+import { accountSetupPending, ensureAccountReady } from "../onboarding/accountSetup"
 import { StageProgress } from "../../ui/StageProgress"
 
-const CLAIM_STAGES: { key: CreateStage; label: string }[] = [
+type Stage = CreateStage | "setup"
+
+const SETUP_STAGE = { key: "setup" as const, label: "Setting up your account (one-time)" }
+
+const CLAIM_STAGES: { key: Stage; label: string }[] = [
   { key: "building", label: "Reconstructing the link's escrow" },
   { key: "signing", label: "Authorizing with your passkey" },
   { key: "proving", label: "Proving — this can take a minute" },
@@ -57,7 +63,8 @@ export function LinkViewScreen() {
   const fragment = location.hash.replace(/^#/, "")
   const [link, setLink] = useState<PaymentLink | null>()
   const [phase, setPhase] = useState<"view" | "claiming" | "claimed">("view")
-  const [stage, setStage] = useState<CreateStage>()
+  const [stage, setStage] = useState<Stage>()
+  const [withSetup, setWithSetup] = useState(false)
   const [error, setError] = useState<string>()
 
   useEffect(() => {
@@ -100,6 +107,16 @@ export function LinkViewScreen() {
     setPhase("claiming")
     setError(undefined)
     try {
+      if (accountSetupPending()) {
+        setWithSetup(true)
+        setStage("setup")
+        await ensureAccountReady({
+          wallet: deps.wallet,
+          account: deps.account,
+          contractService: deps.contractService,
+          config: getConfig(),
+        })
+      }
       await claimSponsoredLink(deps, fragment, setStage)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
@@ -126,7 +143,10 @@ export function LinkViewScreen() {
       )}
       {link && phase === "claiming" && (
         <div style={{ marginTop: 32 }}>
-          <StageProgress stages={CLAIM_STAGES} activeKey={stage} />
+          <StageProgress
+            stages={withSetup ? [SETUP_STAGE, ...CLAIM_STAGES] : CLAIM_STAGES}
+            activeKey={stage}
+          />
         </div>
       )}
       {link && phase !== "claiming" && (
