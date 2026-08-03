@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 import {
   hasBlockMoved,
   isRevertedInclusion,
@@ -6,33 +7,44 @@ import {
 } from "../../../src/core/services/chain/receiptTypes"
 
 const receipt = (over: Partial<ReorgTxReceiptLike>): ReorgTxReceiptLike => ({
-  status: "proposed",
+  status: TxStatus.PROPOSED,
   ...over,
 })
 
 describe("isRevertedInclusion", () => {
   it("is true for a reverted tx at any included or finalized tier", () => {
-    for (const status of ["proposed", "checkpointed", "proven", "finalized"]) {
-      expect(isRevertedInclusion(receipt({ status, executionResult: "reverted" }))).toBe(true)
+    for (const status of [
+      TxStatus.PROPOSED,
+      TxStatus.CHECKPOINTED,
+      TxStatus.PROVEN,
+      TxStatus.FINALIZED,
+    ]) {
+      expect(isRevertedInclusion(receipt({ status, executionResult: TxExecutionResult.REVERTED }))).toBe(
+        true,
+      )
     }
   })
 
   it("is false when the tx is not in a block, even if reverted", () => {
-    for (const status of ["pending", "dropped"]) {
-      expect(isRevertedInclusion(receipt({ status, executionResult: "reverted" }))).toBe(false)
+    for (const status of [TxStatus.PENDING, TxStatus.DROPPED]) {
+      expect(isRevertedInclusion(receipt({ status, executionResult: TxExecutionResult.REVERTED }))).toBe(
+        false,
+      )
     }
   })
 
   it("is false when execution succeeded or the adapter omits the field", () => {
-    expect(isRevertedInclusion(receipt({ status: "proposed", executionResult: "success" }))).toBe(
-      false,
-    )
-    expect(isRevertedInclusion(receipt({ status: "finalized" }))).toBe(false)
+    expect(
+      isRevertedInclusion(receipt({ status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS })),
+    ).toBe(false)
+    expect(isRevertedInclusion(receipt({ status: TxStatus.FINALIZED }))).toBe(false)
   })
 
   it("is false for an unknown status value", () => {
     expect(
-      isRevertedInclusion(receipt({ status: "future-tier", executionResult: "reverted" })),
+      isRevertedInclusion(
+        receipt({ status: "future-tier" as TxStatus, executionResult: TxExecutionResult.REVERTED }),
+      ),
     ).toBe(false)
   })
 })
