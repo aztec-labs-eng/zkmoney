@@ -1,23 +1,19 @@
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
- * (`runOxideRegistration`, `resolveTagViaRegistry`, `buildClaimSubscribePayload`).
- * Fresh passkey-account creation is NOT here — that runs through front-core's
- * `useAccount().createAccount`, same as mobile. This module is the residue that
- * can't live in a hook: the gasless L1 NameClaim (account-service), the
- * ClaimFPC-sponsored account-setup subscribe, and the returning-user recovery
- * flows (reuse a passkey for a new tag; fresh-device enter via on-chain lookup).
+ * (`runOxideRegistration`, `resolveTagViaRegistry`). Fresh passkey-account creation
+ * is NOT here — that runs through front-core's `useAccount().createAccount`, same as
+ * mobile. This module is the residue that can't live in a hook: the gasless L1
+ * NameClaim (account-service), the ClaimFPC eligibility witness every sponsored rail
+ * batches its subscription with, and the returning-user recovery flows (reuse a
+ * passkey for a new tag; fresh-device enter via on-chain lookup).
  *
  * Onboarding's credential is an X session (`signInWithX`), the browser's stand-in for the App Attest
  * a device would carry. Against an `IS_TEST_MODE` account-service the gate accepts anything, so
  * sandbox and the e2e keep using a synthetic keyId and never open a popup.
  */
 import { Fr } from "@aztec/aztec.js/fields"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { Contract } from "@aztec/aztec.js/contracts"
-import type { FunctionCall } from "@aztec/stdlib/abi"
-import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
 import { createPublicClient, keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
-import { DEFAULT_CONTRACTS, L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
+import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -38,17 +34,10 @@ import type {
   ObsidionWallet,
   ObsidionAccount,
   AlphaAuthProvider,
-  ContractService,
+  NameClaimWitness,
   RecoverPasskeyResult,
 } from "@obsidion/sdk"
 import { ALIVE_TIMEOUT_MS, clearRelay, msSinceAlive, readResult, X_RELAY_KEYS } from "./xAuthRelay"
-import {
-  buildClaimSubscribePayload,
-  computeIntentsOnlySignatureHash,
-  padIntentHashes,
-  type ClassWitnessInput,
-  type NameClaimWitness,
-} from "@obsidion/sdk"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -61,8 +50,6 @@ export type EnterResult =
   | { entered: false; reason: "unclaimed" }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
-
-export type FpcStage = "deriving" | "signing" | "proving" | "submitting"
 
 /** The recovered on-chain claim, pending a plaintext tag to name it. */
 export interface EnteredClaim {
@@ -369,91 +356,6 @@ export async function buildClaimSubscribeWitness(
 export function setupPubkeyHalves(pubkeyHex: string): { x: number[]; y: number[] } {
   const pub = Buffer.from(pubkeyHex.replace(/^0x/, ""), "hex")
   return { x: Array.from(pub.subarray(0, 32)), y: Array.from(pub.subarray(32, 64)) }
-}
-
-/**
- * ClaimFPC `subscribe_with_name_claim` as a STANDALONE sponsored tx — the SIPA rail's
- * prerequisite (`broadcast_sipa_with_proof` consumes a SubscriptionNote and carries no inner
- * calls, so there is nothing to batch with). Carries the account-setup call unless the account
- * is already initialized. Every other flow batches instead: its own ClaimFPC leg rides
- * `subscribe_with_name_claim` via `ClaimSponsorContext.subscribe` (see accountSetup.ts).
- */
-export async function connectFpc(
-  args: {
-    wallet: ObsidionWallet
-    handle: string
-    keys: OnboardingKeys
-    claim: NameClaimResponse
-    config: WebWalletConfig
-    contractService: ContractService
-  },
-  onStage: (stage: FpcStage) => void,
-): Promise<void> {
-  const { wallet, handle, keys, claim, config, contractService } = args
-  onStage("deriving")
-
-  const address = keys.account.getAddress()
-
-  const fpcAddress = (await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
-  const fpcArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
-  const fpcInstance = await wallet.node.getContract(fpcAddress)
-  if (!fpcInstance) throw new Error(`ClaimFPC not found on-chain at ${fpcAddress}`)
-  await wallet.registerContract(fpcInstance, fpcArtifact)
-
-  const initialized = await keys.account.getIsInitialized()
-  let innerCalls: FunctionCall[] = []
-  let classWitnesses: ClassWitnessInput[] = []
-  let combinedAuthWitness
-  if (!initialized) {
-    // The account's ByClass witness (fresh instance — the address is unknowable to the
-    // whitelist, its class isn't).
-    const userInstance = await wallet.pxe.getContractInstance(address)
-    if (!userInstance) throw new Error("user account instance not registered in PXE")
-    const accountWitness = {
-      classId: userInstance.originalContractClassId,
-      saltedInitializationHash: await computeSaltedInitializationHash(userInstance),
-      publicKeys: userInstance.publicKeys.toNoirStruct() as never,
-    }
-
-    onStage("signing")
-    // No execution intents — the batch is setup-only; ONE WebAuthn assertion over the
-    // intents-only hash (all-zero padded) both enables the key and authorizes the batch.
-    combinedAuthWitness = await keys.authProvider.createAuthWit(
-      await computeIntentsOnlySignatureHash([]),
-    )
-    const accountArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.obsidionAccountAlpha,
-    )
-    const pub = setupPubkeyHalves(keys.pubkeyHex)
-    const setupCall = (
-      await Contract.at(address, accountArtifact, wallet).methods.entrypoint_setup_intents_only!(
-        padIntentHashes([]),
-        pub.x,
-        pub.y,
-      ).request()
-    ).calls[0]!
-    innerCalls = [setupCall]
-    classWitnesses = [accountWitness]
-  }
-
-  const payload = await buildClaimSubscribePayload({
-    fpcAddress,
-    fpcArtifact,
-    user: address,
-    innerCalls,
-    classWitnesses,
-    intentHashes: [],
-    combinedAuthWitness,
-    claim: await buildClaimSubscribeWitness(handle, keys, claim, config),
-  })
-
-  onStage("proving")
-  await wallet.sendTx(payload, {
-    from: NO_FROM,
-    sendMessagesAs: address,
-    additionalScopes: [fpcAddress, address],
-  })
-  onStage("submitting")
 }
 
 /**

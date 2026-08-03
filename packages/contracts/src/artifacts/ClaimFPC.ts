@@ -36,7 +36,7 @@ export class ClaimFPCContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), sipa_broadcaster: AztecAddressLike, sipa_resolver_pub_key_x_lo: FieldLike, sipa_resolver_pub_key_x_hi: FieldLike, sipa_resolver_pub_key_y_lo: FieldLike, sipa_resolver_pub_key_y_hi: FieldLike, sipa_vkey_hash: FieldLike, sipa_broadcast_max_fee: (bigint | number), refill_period: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }, instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), sipa_broadcaster: AztecAddressLike, sipa_resolver_pub_key_x_lo: FieldLike, sipa_resolver_pub_key_x_hi: FieldLike, sipa_resolver_pub_key_y_lo: FieldLike, sipa_resolver_pub_key_y_hi: FieldLike, sipa_vkey_hash: FieldLike, refill_period: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }, instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<ClaimFPCContract>(
       wallet,
       {
@@ -74,7 +74,7 @@ export class ClaimFPCContract extends ContractBase {
       slot: new Fr(1n),
     },
 subscriptions: {
-      slot: new Fr(51n),
+      slot: new Fr(50n),
     }
       } as ContractStorageLayout<'config' | 'subscriptions'>;
     }
@@ -83,11 +83,8 @@ subscriptions: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** broadcast_sipa_with_proof(user: struct, message_secret: field, recovery_address: struct, deposit_pool: struct, deposit_fee_store: struct, user_pub_key: array, day: integer, proof: array, vkey: array) */
-    broadcast_sipa_with_proof: ((user: AztecAddressLike, message_secret: FieldLike, recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike, user_pub_key: FieldLike[], day: (bigint | number), proof: FieldLike[], vkey: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** constructor(config: struct) */
-    constructor: ((config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), sipa_broadcaster: AztecAddressLike, sipa_resolver_pub_key_x_lo: FieldLike, sipa_resolver_pub_key_x_hi: FieldLike, sipa_resolver_pub_key_y_lo: FieldLike, sipa_resolver_pub_key_y_hi: FieldLike, sipa_vkey_hash: FieldLike, sipa_broadcast_max_fee: (bigint | number), refill_period: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    constructor: ((config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), sipa_broadcaster: AztecAddressLike, sipa_resolver_pub_key_x_lo: FieldLike, sipa_resolver_pub_key_x_hi: FieldLike, sipa_resolver_pub_key_y_lo: FieldLike, sipa_resolver_pub_key_y_hi: FieldLike, sipa_vkey_hash: FieldLike, refill_period: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_config() */
     get_config: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

@@ -216,7 +216,7 @@ authorized. Only the no-exec setup variant is ever whitelisted — the payload-e
 sponsor's dime. A fresh user's first-ever tx initializes the account AND executes its first
 sponsored batch, with zero funds.
 
-**`sponsor`** (follow-up txs) and **`broadcast_sipa_with_proof`** both call shared
+**`sponsor`** (follow-up txs) calls shared
 `consume_subscription` — pops the user's `SubscriptionNote` (the note itself is the identity
 binding: only the owner's PXE can produce it, so quota-burning on someone else's behalf is
 structurally impossible) and the note chain is also the rate limiter: the note carries
@@ -226,7 +226,8 @@ structurally impossible) and the note chain is also the rate limiter: the note c
 so the elapsed check cannot be gamed with a stale anchor). Pure refresh lives in
 `notes.nr::refresh_subscription_note`. No client-side state, no date argument, no per-day nullifier
 for the subscription itself — the client passes nothing and there is nothing to reset. `sponsor`
-caps tx expiration at anchor+TTL for mempool hygiene; broadcast uses epoch-day freshness instead.
+caps tx expiration at anchor+TTL for mempool hygiene; the SIPA broadcast tightens that to epoch-day
+freshness from inside the batch (`set_expiration_timestamp` keeps the minimum, so the two compose).
 
 **Config is fixed at deployment; there is no admin surface.** The constructor stores the whole
 `Config` in one `PublicImmutable` (WithHash-backed: a private read is ONE historical storage proof
@@ -234,18 +235,27 @@ regardless of the struct's packed size), and each entrypoint reads it — caller
 config carries the L1 constants (domain owner, Registry domain separator halves, factory +
 implementation addresses), `max_daily_tx` + `refill_period` (the per-window allowance and its
 length; 86400s in production, short in test deployments), and a typed whitelist of up to 8 entries —
-`ByAddress(target, selector)` or `ByClass(class_id, selector)` (per-call
+`ByAddress(target, selector)`, `ByClass(class_id, selector)` (per-call
 `ClassWitness{class_id, salted_initialization_hash, public_keys}` proves
 `target == AztecAddress::compute_from_class_id(...)`, covering per-link paylink escrows and fresh
-account instances), each with its own `max_fee` (the batch cap is the max over matched entries,
-asserted in private so an over-limit tx cannot even be proven). Every non-empty call in the
+account instances; the derivation is hoisted out of the match loop, since it does not depend on the
+entry and a Noir conditional still constrains its body), or `BySelf(selector)` — a call back into
+the FPC's own `#[only_self]` code, where the target is the FPC by definition and `entry.target` must
+therefore be zero (a non-zero one never matches, so a mis-built config fails closed). Each entry
+carries its own `max_fee` (the batch cap is the max over matched entries, asserted in private so an
+over-limit tx cannot even be proven; every production entry shares one generous ceiling, so the
+`max`-vs-sum distinction is not load-bearing). Every non-empty call in the
 `MAX_SPONSORED_CALLS = 4` batch must match an entry; dispatch is a pure ordered loop (public via
 calldata hash, private via args hash; `hide_msg_sender` rejected — consumers must see the FPC as
-`msg_sender` for `verify_private_authwit`). Intent authorization is not special-cased: the account's
+`msg_sender` for `verify_private_authwit`). Nothing is special-cased: the account's
 `authorize_intents` / `entrypoint_setup_intents_only` ride the batch as `ByClass`-whitelisted calls
 like any other (ONE user signature over the intents-only hash authorizes the whole batch; the
 capsule and witness are PXE-side), and the whitelist thereby also selects which ACCOUNT CLASSES may
-be sponsored. Changing anything — whitelist, limits, keys — means deploying and funding a new FPC:
+be sponsored. **The FPC has exactly TWO entrypoints** — `subscribe_with_name_claim` and `sponsor` —
+and everything else it can pay for is a whitelisted batch member, including its own SIPA broadcast.
+Capability therefore composes through the whitelist rather than through new entrypoints (no
+`subscribe+X` / `sponsor+X` combinatorics), and each batched call is its own circuit, so a batch pays
+only for what it carries. Changing anything — whitelist, limits, keys — means deploying and funding a new FPC:
 an unfunded FPC is inert, so funding is the kill switch and deployment is the update mechanism. The
 FPC owns no private notes of its own (users own the `SubscriptionNote`s), so it needs no PXE key
 registration.
@@ -349,11 +359,25 @@ tier — the X-session gate itself ships (§3.5), so enabling it there is config
 `/domain/info` `domainOwnerPubKey` field, so the SSM pin is the only CI-viable source until they are
 redeployed); seeding that parameter is the one manual step before a `--includes claimFpc` dispatch.
 
-**Proof-gated SIPA self-broadcast (`broadcast_sipa_with_proof`, spike).** A third entrypoint
-sponsors a `SIPABroadcaster.broadcast_sipa` call with NO user signature — eligibility is a recursive
-Honk proof of a user-side stealth resolution PLUS one `SubscriptionNote` use (shared
-`consume_subscription` helper with `sponsor`; the owner's PXE supplies the note via
-`additionalScopes: [fpc, user, …]`). The `sipa_user_resolution` circuit
+**Proof-gated SIPA self-broadcast (`broadcast_sipa_with_proof`, spike).** An `#[only_self]` private
+function — a whitelisted `BySelf` batch member, NOT an entrypoint — sponsors a
+`SIPABroadcaster.broadcast_sipa` call with NO user signature; eligibility is a recursive Honk proof of
+a user-side stealth resolution. Being a batch member rather than an entrypoint is what lets a
+**first-ever broadcast ride `subscribe_with_name_claim`**: one tx mints the fee subscription,
+initializes the account, and publishes the deposit address, so the SIPA rail no longer needs a
+standalone subscribe tx of its own (§3.8). Later broadcasts ride `sponsor` as a one-call batch,
+spending one `SubscriptionNote` use — quota, fee payment and phase handling all belong to the
+dispatching entrypoint, so neither of them knows anything about SIPA and the broadcast never
+double-counts a use. `#[only_self]` is the access control (aztec-nr injects
+`assert(msg_sender == this_address)`), and being its own circuit is deliberate: the recursive verify
+never lands in the same circuit as subscribe's 6 keccaks and 2 secp256k1 verifies, and a batch
+carrying no broadcast pays nothing for one — which a typed optional-leg parameter could not achieve,
+since a Noir conditional cannot branch out of a recursive verify's constraint cost. The owner's PXE
+still supplies the subscription note via `additionalScopes: [fpc, user, …]`. One accepted looseness:
+`user` rides the call's own args, which the entrypoint sees only as an opaque args_hash, so the
+account whose quota paid and the account receiving the note need not match — benign, because the
+proof binds `user` to a stealth key the sender must hold anyway and the quota spent is their own.
+The `sipa_user_resolution` circuit
 (`packages/contracts/circuits/sipa_user_resolution/`, the shared 115/458 recursion sizes) is the
 recipient's mirror of oxide's `resolver_circuit`: same public-input layout, but the witness is the
 USER's stealth key (`G·user_priv == user_public_key`) and the shared secret comes from the ECDH's
@@ -365,24 +389,27 @@ recomputes oxide's `compute_recipient_commitment(message_secret, user)` (poseido
 `[shared_secret_salt, recipient]` under `DOM_SEP__SECRET_HASH`) as publics[0] — binding the
 sponsored note content to the proof — pins `user_l2_address == user`, the config resolver pubkey,
 and the config VK hash, enforces epoch-day freshness (anchor day ±1h midnight tolerance, expiration
-capped like the fpc_lib date check), consumes one subscription use, and emits a resolution nullifier
+capped like the fpc_lib date check), and emits a resolution nullifier
 `poseidon2([recipient_hash], DOM_SEP__SIPA_RESOLUTION)` (a resolution is single-use). The config
-gains the broadcaster address, resolver pubkey limbs, VK hash, and a dedicated
-`sipa_broadcast_max_fee`; dispatch is a typed cross-contract call into the vendored
+gains the broadcaster address, resolver pubkey limbs, and VK hash — the fee ceiling is the `BySelf`
+entry's `max_fee`, so there is no separate config field for it; dispatch is a typed cross-contract
+call into the vendored
 `sipa_broadcaster_contract` (new claim_fpc deps: vendored `oxide_lib` +
 `sipa_broadcaster_contract`), hardcoding `resweepable: true` as oxide's own CCIP resolutions do — a
 self-broadcast address that receives a second deposit stays sweepable instead of needing the
 recovery flow, and since the flag is one of the SIPA's six CREATE2 immutable args, every client
 predicts the address with it set (`SELF_BROADCAST_RESWEEPABLE`, sdk). Service deployments
-(`packages/backend/src/claimFpcConfig.ts`, the FPCManager deploy path) zero the whole SIPA block,
-leaving the entrypoint disabled — only the sdk e2e fixture deploys a SIPA-enabled config today.
-Drain bound: the SubscriptionNote (must have claimed/subscribed; broadcasts share `max_daily_tx`
-with other sponsored uses). Client-side: `SipaSelfResolver`
+(`packages/backend/src/claimFpcConfig.ts`, the FPCManager deploy path) zero the whole SIPA block AND
+emit no `BySelf` entry, so an unpinned deployment cannot dispatch the broadcast at all — only the sdk
+e2e fixture deploys a SIPA-enabled config today. Drain bound: the SubscriptionNote (must have
+claimed/subscribed; broadcasts share `max_daily_tx` with other sponsored uses). Client-side:
+`SipaSelfResolver`
 (`packages/sdk/src/services/sipaSelfResolve.ts`) derives (day, nonce) → message secret → recipient
 hash → recovery address from the user's stealth key and the resolver's registry pubkey — the stealth
 ECDH helpers moved from front-core to sdk (`services/sipaStealth.ts`; front-core re-exports for its
-existing consumers) — and `buildSipaBroadcastPayload` (`claimSponsoredCall.ts`) builds the NO_FROM
-payload; proofs are generated by aztec-nargo + bb.js UltraHonk in
+existing consumers) — and `buildSipaBroadcastCall` (`claimSponsoredCall.ts`) builds the batch member
+for whichever entrypoint carries it, with `sipaBroadcastSelector` supplying the `BySelf` entry's
+selector to config builders; proofs are generated by aztec-nargo + bb.js UltraHonk in
 `test/utils/sipaResolutionProof.ts` (mobile would prove through bb-rn). **The web wallet's deposit
 rail runs on this path, and the CCIP one is gone from it**
 (`packages/web-wallet/src/features/deposit/sipaGateway.ts`): a Receive resolves nothing over HTTP —
@@ -402,8 +429,9 @@ hashes to — so a drifted pin rejects every broadcast, silently and unfixably w
 `packages/sdk/test/services/sipaResolutionVkey.test.ts` pins it byte-for-byte against the circuit's
 committed `target/vk/vk`. The deploy side is `resolveClaimFpcSipaPins`
 (`packages/backend/src/claimFpcConfig.ts`), which reads the broadcaster off the oxide tuple and the
-resolver's `stealthPublicKey` off the Registry record; `sipa` absent leaves the entrypoint
-deployed-but-disabled (zero config — no vkey hashes to zero). Resolver SELECTION has to agree
+resolver's `stealthPublicKey` off the Registry record; `sipa` absent leaves the broadcast
+deployed-but-unreachable (zero config — no vkey hashes to zero — and no `BySelf` entry). Resolver
+SELECTION has to agree
 between that deploy and every client or the config check fails on a key nobody chose wrong, so
 `resolverSelectionPolicy` + `PREFERRED_RESOLVER_OWNER` moved from front-core down to sdk beside
 `selectManifestSipaResolver`, where signup, discovery, and the deploy all read one definition.
@@ -412,10 +440,15 @@ share one; the cost is a proof and one subscription slot per view, bounded by th
 `max_daily_tx` as every other sponsored use. The only entry carried across views is a derivation
 whose broadcast never landed — abandoning it would strand anything already sent to it, so the next
 view finishes publishing it instead. Sandbox e2e
-(`packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts`): subscribe then zero-signature broadcast
-with the self-tagged note discoverable, tampered-secret / replayed-resolution negatives, and the
-full L1 loop — Registry `predictSIPA`, fund the counterfactual address, relayer-shaped deploy+sweep
-through `Pool.tippedDeposit` into the portal, then `store_deposit` from the note's secret.
+(`packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts`): ONE tx that subscribes, initializes the
+account and broadcasts (asserting the note is discoverable, the account initialized, and the
+allowance at `max_daily_tx - 1` — one tx, one use, not two), a second broadcast on `sponsor` taking
+it to `- 2`, a direct-call negative proving `#[only_self]` rejects the old entrypoint shape, a
+replayed-resolution negative, a per-circuit gate profile (the evidence the recursive verify sits in
+its own circuit), and the full L1 loop — Registry `predictSIPA`, fund the counterfactual address,
+relayer-shaped deploy+sweep through `Pool.tippedDeposit` into the portal, then `store_deposit` from
+the note's secret. No tampered-proof negative: validity is enforced at proving time and the sandbox
+runs proverless.
 Production open question: who generates proofs at scale — the user-side circuit as shipped, users
 registered as their own resolver, or gateway-issued resolver-side proofs.
 
@@ -3229,7 +3262,7 @@ onboarding keep the in-memory passkey-derived keys a reload would destroy; the w
 timeout and a post-close grace window for the relay message). The credential lives in a ref for the
 burst and is never persisted.
 
-**Deferred account setup — batched into the first tx.** Onboarding sends NO tx: after the gasless L1 claim it stashes the single-use NameClaim artifacts in a device-local record (`features/onboarding/pendingSetup.ts`, `webwallet.pending-account-setup`) and lands on Home directly. The first ClaimFPC-sponsored flow (paylink create or claim, withdraw) then rides `subscribe_with_name_claim` instead of `sponsor` — ONE tx that mints the fee subscription, initializes the account (§2.1 `entrypoint_setup_intents_only` takes the batch's account-call slot in place of `authorize_intents`; same intents-only signature hash, so the flow's single passkey assertion covers everything), and runs the flow's own calls. The seam is sdk-side: `ClaimSponsorContext.subscribe` (`ClaimSubscribeContext`: the `NameClaimWitness` + optional setup pubkey) makes the sponsored legs swap account call and entrypoint; web-side, `pendingSubscribeContext` (`features/onboarding/accountSetup.ts`) builds it from the stored record and the gateways clear the record (`markSubscribed`) once the tx lands. The sponsorFPC rail (contact send) needs none of this — the SDK entrypoint self-initializes in-tx, and the record's dynamic `setupPubkey` (omitted once initialized) keeps the later subscribe consistent. Two edges: the SIPA rail's `broadcast_sipa_with_proof` consumes a SubscriptionNote and carries no inner calls, so the Receive screen gates address publication behind one explicit standalone subscribe tx (`ensureAccountReady` → `connectFpc`, user-gesture-bound), and `useSipaDeposits` defers its background sync while the record is pending so a background claim can't burn the single-use witness. A wiped device (the `/enter` recovery path) carries no record — its flows fall back to the SDK's in-tx self-initialization, without a ClaimFPC subscription.
+**Deferred account setup — batched into the first tx.** Onboarding sends NO tx: after the gasless L1 claim it stashes the single-use NameClaim artifacts in a device-local record (`features/onboarding/pendingSetup.ts`, `webwallet.pending-account-setup`) and lands on Home directly. The first ClaimFPC-sponsored flow (paylink create or claim, withdraw) then rides `subscribe_with_name_claim` instead of `sponsor` — ONE tx that mints the fee subscription, initializes the account (§2.1 `entrypoint_setup_intents_only` takes the batch's account-call slot in place of `authorize_intents`; same intents-only signature hash, so the flow's single passkey assertion covers everything), and runs the flow's own calls. The seam is sdk-side: `ClaimSponsorContext.subscribe` (`ClaimSubscribeContext`: the `NameClaimWitness` + optional setup pubkey) makes the sponsored legs swap account call and entrypoint; web-side, `pendingSubscribeContext` (`features/onboarding/accountSetup.ts`) builds it from the stored record and the gateways clear the record (`markSubscribed`) once the tx lands. The sponsorFPC rail (contact send) needs none of this — the SDK entrypoint self-initializes in-tx, and the record's dynamic `setupPubkey` (omitted once initialized) keeps the later subscribe consistent. **EVERY sponsored rail batches, SIPA included**: because `broadcast_sipa_with_proof` is a `BySelf` batch member rather than an entrypoint (§2.2), the Receive screen's first address publication carries the subscribe and the setup itself — there is no separate "set up deposits" gate, no standalone subscribe tx, and `useSipaDeposits` runs its background sync unconditionally (a `claimSweptDeposit` is a utility simulation, so it never burned the witness anyway; and by the time any deposit exists the first Receive has already subscribed). `sipaGateway.broadcastSipa` therefore also registers the ClaimFPC instance in the PXE itself — on a fresh wallet this is genuinely the first tx, so nothing upstream has. The one signature the rail ever asks for is the setup assertion on a still-uninitialized account (only the account's own passkey can enable that key); when a contact send already self-initialized it, `pendingSubscribeContext` omits `setupPubkey`, the batch is the broadcast alone, and the whole Receive is signature-free. A wiped device (the `/enter` recovery path) carries no record — its flows fall back to the SDK's in-tx self-initialization, without a ClaimFPC subscription.
 
 **Paylink** web glue (`features/paylink/sponsoredPaylink.ts`) supplies only the web-specific inputs
 to the shared `PaylinkService`: the `PaylinkSponsorContext` (ClaimFPC address + artifact) and the

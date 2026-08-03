@@ -88,8 +88,8 @@ export function OnboardingScreen() {
     if (!keysRef.current || !claimRef.current) {
       throw new Error("onboarding state lost — start again")
     }
-    // The sponsored setup tx is deferred: the claim artifacts are stashed and the
-    // first transaction-submitting flow replays them (ensureAccountReady). The
+    // The sponsored setup tx is deferred: the claim artifacts are stashed and the first
+    // transaction-submitting flow batches them into its own tx (pendingSubscribeContext). The
     // identity record is what lets the wallet routes through (App.tsx gate).
     savePendingAccountSetup({
       handle,

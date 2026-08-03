@@ -5,7 +5,7 @@ import { addVirtualAuthenticator, onboard } from "./helpers"
 // passkey (PRF) → MSK → L2 account → gasless L1 NameClaim through account-service.
 // The ClaimFPC subscribe_with_name_claim carrying the sponsored account setup is
 // deferred: onboarding stashes the claim artifacts and the first
-// transaction-submitting flow replays them (ensureAccountReady). The X session
+// transaction-submitting flow batches them into its own tx. The X session
 // runs in account-service test mode (sandbox); everything else is live. The
 // stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)

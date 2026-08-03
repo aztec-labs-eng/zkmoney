@@ -27,9 +27,9 @@ export async function addVirtualAuthenticator(context: BrowserContext, page: Pag
  * after a live Registry claim-status read; the email step only after
  * runOxideRegistration confirmed the name resolves to the derived account on
  * L1. The sponsored ClaimFPC setup tx is NOT sent here — onboarding stashes
- * the claim artifacts and the first transaction-submitting flow replays them
- * (ensureAccountReady). Returns the account's L2 address from the persisted
- * identity.
+ * the claim artifacts and the first transaction-submitting flow batches them
+ * into its own tx (`pendingSubscribeContext`). Returns the account's L2 address
+ * from the persisted identity.
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)
