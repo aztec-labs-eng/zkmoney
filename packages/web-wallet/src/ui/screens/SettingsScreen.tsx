@@ -9,6 +9,7 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
+import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { useAccountContext } from "@obsidion/front-core"
 import { accountNeedsInit } from "../../features/onboarding/accountSetup"
@@ -30,6 +31,7 @@ export function SettingsScreen() {
   const config = getConfig()
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
+  const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
   const { copied, copy } = useCopy()
   const [confirmingLogout, setConfirmingLogout] = useState(false)
   // Chain-derived, so it also reads "Complete" for an account initialized by a rail that never
@@ -100,7 +102,18 @@ export function SettingsScreen() {
               label="Hide balances"
               trailing={<GradientToggle isOn={hideBal} onChange={setHideBal} />}
             />
+            <SettingsRow
+              icon="eye"
+              label="Share anonymous usage data"
+              trailing={
+                <GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />
+              }
+            />
           </div>
+          <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
+            Anonymous events only — onboarding progress and timings. Never addresses, tags, amounts,
+            or anything on-chain.
+          </span>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
