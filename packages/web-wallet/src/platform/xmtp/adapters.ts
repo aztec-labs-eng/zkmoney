@@ -94,11 +94,14 @@ export function createTagForwardResolver(
 }
 
 /**
- * Display-only contact lookup for transfer attribution. `registerL2` is deliberately absent on web
- * (security review): a first-time verified sender is never auto-added; the receiver attributes the
- * row to the registry-verified senderTag instead.
+ * Contact lookup + auto-add for transfer attribution. `registerL2` mirrors mobile: a first-time
+ * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
+ * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged.
  */
-export function createContactsByL2(contacts: { getEntries(): Promise<Contact[]> }): ContactsByL2 {
+export function createContactsByL2(contacts: {
+  getEntries(): Promise<Contact[]>
+  addOrMergeContact(entry: Contact): Promise<Contact>
+}): ContactsByL2 {
   return {
     async findByL2Address(addr: string): Promise<{ tag: string } | null> {
       try {
@@ -113,6 +116,15 @@ export function createContactsByL2(contacts: { getEntries(): Promise<Contact[]> 
       } catch {
         return null
       }
+    },
+    async registerL2({ tag, l2Address }: { tag: string; l2Address: string }): Promise<void> {
+      await contacts.addOrMergeContact({
+        name: tag,
+        address: l2Address,
+        addressKind: "aztec-l2",
+        tag,
+        verified: true,
+      })
     },
   }
 }
