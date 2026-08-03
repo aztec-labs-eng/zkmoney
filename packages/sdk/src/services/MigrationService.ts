@@ -189,12 +189,14 @@ export class MigrationService {
    */
   async getExitableNotes(): Promise<{ notes: NullificationEffectData[]; amount: bigint }> {
     const { portal, owner, resolveSpendMetadata } = this.exit
-    const { token } = this.params
+    const { node, token } = this.params
     const api = frozenNotesApi as any
 
     let notes: NullificationEffectData[]
     if (api.getRefundableFrozenNotes) {
-      notes = await api.getRefundableFrozenNotes(portal, token, owner, resolveSpendMetadata)
+      // Judges candidates against the portal's freeze archive (the caller has already frozen it),
+      // so it needs the node to check archive membership and pre-freeze spentness.
+      notes = await api.getRefundableFrozenNotes(portal, token, node, owner, resolveSpendMetadata)
     } else {
       // Alpha-pinned oxide: candidates include notes already withdrawn on L1; filter them out.
       const candidates: NullificationEffectData[] = await api.getFrozenNotesEscapeDoorCandidates(
@@ -714,7 +716,7 @@ export class MigrationService {
   /**
    * Bring an exited (or otherwise held) ERC20 balance onto the new rollup: approve + deposit
    * `amount` from `depositorKey`'s L1 wallet into the portal (no mint), wait for the L1→L2
-   * message, then materialize the private balance via `store_unclaimed_deposit` (PXE-side
+   * message, then materialize the private balance via `store_deposit` (PXE-side
    * simulate — the on-chain claim is consumed lazily by the next spend).
    *
    * `advanceChain` produces L2 blocks while waiting for the message (sandbox/harness chains
@@ -787,12 +789,7 @@ export class MigrationService {
     }
 
     await (token.methods as any)
-      .store_unclaimed_deposit(
-        new Fr(event.leafIndex),
-        args.amount,
-        args.recipient,
-        args.sharedSecretSalt,
-      )
+      .store_deposit(new Fr(event.leafIndex), args.amount, args.recipient, args.sharedSecretSalt)
       .simulate({ from: args.recipient })
   }
 }

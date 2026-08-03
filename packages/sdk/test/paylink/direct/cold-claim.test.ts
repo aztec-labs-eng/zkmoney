@@ -49,9 +49,9 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let resolveSpendMetadata: Awaited<
     ReturnType<typeof setupAssertedTokenSandbox>
   >["resolveSpendMetadata"]
-  let resolveClaimantMetadata: Awaited<
+  let resolveDepositSpendMetadata: Awaited<
     ReturnType<typeof setupAssertedTokenSandbox>
-  >["resolveClaimantMetadata"]
+  >["resolveDepositSpendMetadata"]
 
   let claimerWallet: ObsidionWalletTest
   let claimerAccount: BaseAccount
@@ -68,7 +68,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     contractService = sandbox.contractService
     token = sandbox.tokenContract.address
     resolveSpendMetadata = sandbox.resolveSpendMetadata
-    resolveClaimantMetadata = sandbox.resolveClaimantMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
 
     const senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
     creatorAddress = senderAccount.getAddress()
@@ -157,7 +157,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata, resolveClaimantMetadata },
+      { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
     await waitForPaylinkDepositMined(node, paylinkParams)
 

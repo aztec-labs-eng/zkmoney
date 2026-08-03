@@ -23,7 +23,7 @@ export type SIPADepositPhase =
   | "broadcast" // the resolver's SIPANote was discovered (primary-flow creation phase)
   | "sweeping" // a relayer is deploying the SIPA + sweeping into the pool
   | "pendingClaim" // Sweep log read; waiting for the L1→L2 message to settle
-  | "claimed" // store_unclaimed_deposit succeeded — balance-visible. Terminal.
+  | "claimed" // store_deposit succeeded — balance-visible. Terminal.
   | "failed" // Terminal.
   | "recoverable" // sweep cannot proceed (e.g. sub-fee funding) — recoverERC20 is the exit
   | "recovered" // recoverERC20 completed. Terminal.
@@ -78,7 +78,7 @@ export interface SIPADepositRecord {
   fee?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
-  /** L2 claim (store_unclaimed_deposit consumer) tx hash, once one exists. */
+  /** L2 claim (store_deposit consumer) tx hash, once one exists. */
   claimTxHash?: string
   /** L1 recoverERC20/recoverETH tx hash. */
   recoveryTxHash?: Hash

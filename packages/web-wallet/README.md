@@ -95,8 +95,13 @@ wallet talks to is HTTPS and CORS-open (`addresses.*.zk.money` and the Aztec nod
 account-service reflects the origin), so those take absolute `VITE_*_URL`s and need no proxy.
 
 GitHub repo secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID` (zkpassport team id),
-`VERCEL_WEB_WALLET_PROJECT_ID`, `WEB_WALLET_BASIC_AUTH_USER` / `_PASS` (plus the existing
-`OXIDE_SUBMODULE_PAT`).
+`VERCEL_WEB_WALLET_PROJECT_ID`, `WEB_WALLET_BASIC_AUTH_USER` / `_PASS`, the two RPC endpoints
+`WEB_WALLET_NODE_URL` / `WEB_WALLET_L1_RPC_URL` (plus the existing `OXIDE_SUBMODULE_PAT`). GitHub
+repo **variables** carry the rest of the network target: `WEB_WALLET_NETWORK`,
+`WEB_WALLET_REGISTRY_URL`, `WEB_WALLET_ACCOUNT_SERVICE_URL`, `WEB_WALLET_PASSKEY_RP_ID`. All six of
+the target's values are required, and the deploy job's first step fails the run when any is unset,
+before the build: an empty value does not fall back to the table's default (`loadConfig` coalesces
+only on undefined) but bakes an empty string, which the bundle grep cannot catch either.
 
 ### Who can see the deployment
 
@@ -127,13 +132,13 @@ One-time Vercel dashboard setup:
   directory set on the project would double the path. Build settings come from `vercel.json`.
 - **Disable Git-integration builds** (disconnect the repo, or set the Ignored Build Step to
   `exit 0`) — a Vercel-side build can only fail, see above.
-- **Env vars are NOT set here.** The network target lives on the workflow's build step (below),
-  which writes it to `packages/web-wallet/.env.production` before `vercel build`. Step env alone
-  does not reach the bundle: `vercel build` composes the build command's environment from the
-  project's pulled env and forwards no ambient `process.env`, so those values fall back to their
-  localhost defaults. The workflow then greps `.vercel/output` for the target and fails the deploy
-  if it is absent. A genuine secret still belongs in the dashboard — it arrives in the pulled
-  `.env.production.local`, which outranks `.env.production`.
+- **Env vars are NOT set here.** The network target comes from GitHub repo vars/secrets (below); the
+  workflow's build step writes it to `packages/web-wallet/.env.production` before `vercel build`.
+  Step env alone does not reach the bundle: `vercel build` composes the build command's environment
+  from the project's pulled env and forwards no ambient `process.env`, so those values fall back to
+  their localhost defaults. The workflow then greps `.vercel/output` for the target and fails the
+  deploy if it is absent. A value that must stay out of the bundle belongs in the dashboard instead
+  — it arrives in the pulled `.env.production.local`, which outranks `.env.production`.
 
 Custom domains (`wallet.zk.money` DNS in `iac/dns/records.tf` + the auth-web related-origins/AASA
 ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the
@@ -141,10 +146,26 @@ project holds.
 
 ### Pointing the deployed slot at the staging tier
 
-The deploy targets the staging tier from the `VITE_*` block on `deploy-web-wallet.yml`'s build step:
-`testnet` (whose baked oxide profile is already oxide's `staging.json` on the v5 testnet rollup),
-the v5 testnet node, `addresses.staging.zk.money`, `account.staging.zk.money`, a keyless Sepolia
-RPC, and `zkmoney-web-wallet.vercel.app` as the passkey `rpId`.
+The target is repo configuration, not code: `deploy-web-wallet.yml`'s build step maps six GitHub
+settings onto the `VITE_*` block it writes to `.env.production`, so retargeting the deployment is a
+settings change plus a redeploy.
+
+| GitHub setting                   | Kind   | Baked as                   | Staging-tier value                   |
+| -------------------------------- | ------ | -------------------------- | ------------------------------------ |
+| `WEB_WALLET_NETWORK`             | var    | `VITE_NETWORK`             | `testnet`                            |
+| `WEB_WALLET_NODE_URL`            | secret | `VITE_NODE_URL`            | the v5 testnet node                  |
+| `WEB_WALLET_L1_RPC_URL`          | secret | `VITE_L1_RPC_URL`          | a Sepolia RPC                        |
+| `WEB_WALLET_REGISTRY_URL`        | var    | `VITE_REGISTRY_URL`        | `https://addresses.staging.zk.money` |
+| `WEB_WALLET_ACCOUNT_SERVICE_URL` | var    | `VITE_ACCOUNT_SERVICE_URL` | `https://account.staging.zk.money`   |
+| `WEB_WALLET_PASSKEY_RP_ID`       | var    | `VITE_PASSKEY_RP_ID`       | `zkmoney-web-wallet.vercel.app`      |
+
+`testnet`'s baked oxide profile is already oxide's `staging.json` on the v5 testnet rollup, so that
+needs no override.
+
+The two RPC endpoints are secrets because a keyed provider carries its API key in the URL — but
+`VITE_`-prefixed values are baked into a public browser bundle, so that only keeps the key out of
+git and the run logs, never from anyone who loads the app. Use keys that are origin-restricted or
+cheap to rotate; keyless public endpoints work too.
 
 `VITE_ADDRESS_REGISTRY_URL`, `VITE_ENCLAVE_URL`, `VITE_OXIDE_*` and `VITE_ACCOUNT_SERVICE_TEST_MODE`
 are deliberately unset: the testnet oxide profile already points at `staging.json`, the enclave
@@ -157,12 +178,12 @@ completes. Pointing it at the deployed wallet takes local `:5173` out of service
 `GET /xauth/info` reports which one currently holds it.
 
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
-all live on Sepolia, and nothing proxies them. A keyless public endpoint covers it, which also keeps
-the bundle free of a credential: the wallet issues no block subscriptions and no archive queries,
-only one-shot `eth_call`s during onboarding and deposits, receipt polling while a deposit tx
-confirms, and — the heaviest case — `L1WithdrawalFinalizationReader`'s backward scan for a
-withdrawal's release event, five `eth_getLogs` at the 10k-block default. Any replacement must accept
-that range (or pass a smaller `logRangeBlocks`) and send `ACAO: *`.
+all live on Sepolia, and nothing proxies them. The load is small enough for a free tier: the wallet
+issues no block subscriptions and no archive queries, only one-shot `eth_call`s during onboarding
+and deposits, receipt polling while a deposit tx confirms, and — the heaviest case —
+`L1WithdrawalFinalizationReader`'s backward scan for a withdrawal's release event, five
+`eth_getLogs` at the 10k-block default. Any endpoint must accept that range (or pass a smaller
+`logRangeBlocks`) and send `ACAO: *`.
 
 Two things outside the wallet gate onboarding on this tier. The account-service's
 `OXIDE_ACCOUNT_X_REDIRECT_URI` must be the deployed origin's `/auth/x/callback` and byte-identical

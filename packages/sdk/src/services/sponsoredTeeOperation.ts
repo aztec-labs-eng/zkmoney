@@ -33,12 +33,12 @@ import {
   buildTeeWithdrawalMessageHashesCapsule,
   buildWithdrawalSignatureCapsule,
 } from "@oxide/oxide-client/capsules.js"
-import { TEEMetadata, type DepositClaim, type TeeSigner } from "@oxide/oxide-lib/types.js"
+import { TEEMetadata, type SpentDeposit, type TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import {
   type Operation,
   type SpendMetadataResolver,
-  type ClaimantMetadataResolver,
+  type DepositSpendMetadataResolver,
   buildTokenOperation,
   collectTokenEffects,
 } from "../oxide/index.js"
@@ -74,8 +74,8 @@ export interface SponsoredTeeOperationArgs {
   operations: Operation[]
   buildOperationCall: (op: Operation, capsules: Capsule[]) => ContractFunctionInteraction
   resolveSpendMetadata?: SpendMetadataResolver
-  /** Claimant metadata (address preimage + nullifier hiding key) for lazy deposit claims. */
-  resolveClaimantMetadata?: ClaimantMetadataResolver
+  /** Metadata (address preimage + nullifier hiding key) for deposits the batch spends. */
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver
   additionalScopes?: AztecAddress[]
   /** Class witnesses aligned with `operations` (undefined for ByAddress targets). */
   operationClassWitnesses: (ClassWitnessInput | undefined)[]
@@ -108,7 +108,7 @@ export async function buildSponsoredTeeOperation(
     operations,
     buildOperationCall,
     resolveSpendMetadata,
-    resolveClaimantMetadata,
+    resolveDepositSpendMetadata,
     operationClassWitnesses,
   } = args
   if (operations.length === 0) {
@@ -186,34 +186,34 @@ export async function buildSponsoredTeeOperation(
 
     const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
 
-    const deposits: DepositClaim[] = []
-    if (collected.claims.length > 0 && !resolveClaimantMetadata) {
+    const deposits: SpentDeposit[] = []
+    if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
       throw new Error(
-        `buildSponsoredTeeOperation: produced ${collected.claims.length} deposit claim(s) but no resolveClaimantMetadata was supplied`,
+        `buildSponsoredTeeOperation: produced ${collected.deposits.length} spent deposit(s) but no resolveDepositSpendMetadata was supplied`,
       )
     }
-    for (const claim of collected.claims) {
+    for (const spent of collected.deposits) {
       const witness = await node.getL1ToL2MessageMembershipWitness(
         anchorBlockHash,
-        claim.messageHash,
+        spent.messageHash,
       )
       if (!witness) {
-        throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`)
+        throw new Error(`No L1->L2 membership witness for deposit message ${spent.messageHash}`)
       }
       const [witnessLeafIndex, siblingPath] = witness
-      if (witnessLeafIndex !== claim.inboxIndex) {
+      if (witnessLeafIndex !== spent.inboxIndex) {
         throw new Error(
-          `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
+          `Deposit witness leaf index ${witnessLeafIndex} does not match deposit effect leaf index ${spent.inboxIndex}`,
         )
       }
-      const claimant = await resolveClaimantMetadata!(claim.recipient)
+      const metadata = await resolveDepositSpendMetadata!(spent.recipient)
       deposits.push({
-        recipient: claim.recipient,
-        recipientAddressPreimage: claimant.ownerAddressPreimage,
-        masterNullifierHidingKey: claimant.masterNullifierHidingKey,
-        amount: claim.amount,
-        sharedSecretSalt: claim.sharedSecretSalt,
-        messageLeafIndex: claim.inboxIndex,
+        recipient: spent.recipient,
+        recipientAddressPreimage: metadata.ownerAddressPreimage,
+        masterNullifierHidingKey: metadata.masterNullifierHidingKey,
+        amount: spent.amount,
+        sharedSecretSalt: spent.sharedSecretSalt,
+        messageLeafIndex: spent.inboxIndex,
         siblingPath: siblingPath.toTuple(),
       })
     }

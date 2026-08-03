@@ -29,7 +29,7 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { ClaimantMetadataResolver } from "../../../src/oxide/index.js"
+import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -76,7 +76,7 @@ describe("PaylinkEmail: failure cases", () => {
   let emailRegistryArtifact: ContractArtifact
   let fixture: ZkJwtFixture
   let resolveSpendMetadata: SpendMetadataResolver
-  let resolveClaimantMetadata: ClaimantMetadataResolver
+  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   // The fixture's pre_email_hash corresponds to this email; any deposit that
@@ -96,7 +96,7 @@ describe("PaylinkEmail: failure cases", () => {
     contractService = sandbox.contractService
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
-    resolveClaimantMetadata = sandbox.resolveClaimantMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     teeSigner = sandbox.teeSigner
     node = sandbox.node
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
@@ -203,7 +203,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveClaimantMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -237,7 +237,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 172800),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveClaimantMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -271,7 +271,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveClaimantMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -319,7 +319,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveClaimantMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -353,7 +353,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveClaimantMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -410,7 +410,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveClaimantMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -447,7 +447,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveClaimantMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -480,7 +480,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata, resolveClaimantMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)

@@ -308,7 +308,7 @@ PID_ACCOUNT=$!
 PID_RESOLVER=$!
 
 # 5. Mock TEE/enclave (--with-enclave only) — must be up + registered before the relayer runs
-# withdrawals mode, since RemoteTeeSigner.connect fails without a registered binding.
+# withdrawals mode, since FleetSigner.connect fails without a registered binding.
 PID_ENCLAVE=""
 if [ "$WITH_ENCLAVE" = "1" ]; then
   # @oxide/tee-enclave, @oxide/oxide-client, and @oxide/l1-contracts export gitignored dest/

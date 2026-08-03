@@ -6,7 +6,7 @@
  * L1→L2 message key needed for the settlement check lives in the portal's
  * `Deposit` event inside the same sweep transaction. Everything here is a
  * read or a calldata builder; the one L2 write-shaped call
- * (`store_unclaimed_deposit`) is a TokenService method because the token
+ * (`store_deposit`) is a TokenService method because the token
  * contract lives there.
  */
 

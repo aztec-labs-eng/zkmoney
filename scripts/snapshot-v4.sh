@@ -103,7 +103,7 @@ fi
 # contracts (asserted_token_contract, sipa_broadcaster_contract) codegen from
 # vendor/oxide/noir-projects, so their fresh noir must exist first. Doing
 # build-contracts here (pre-bootstrap) is what vendored stale artifacts (e.g. the
-# AssertedToken claim-vs-store_unclaimed_deposit surface, drifted paylink class
+# AssertedToken claim-vs-store_deposit surface, drifted paylink class
 # IDs). No standalone forge step runs here — the oxide bootstrap (below) compiles
 # the L1 contracts, including the TestERC20 the portal harness deploys.
 

@@ -25,7 +25,11 @@ import {
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
-import type { ClaimantMetadataResolver, Operation, SpendMetadataResolver } from "../oxide/index.js"
+import type {
+  DepositSpendMetadataResolver,
+  Operation,
+  SpendMetadataResolver,
+} from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 export type Token = {
@@ -220,8 +224,8 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Record a swept SIPA deposit into THIS PXE as an `UnclaimedDeposit`. The
-   * utility `store_unclaimed_deposit` verifies the deposit's L1→L2 message
+   * Record a swept SIPA deposit into THIS PXE as a `Deposit`. The
+   * utility `store_deposit` verifies the deposit's L1→L2 message
    * against the synced settled root and writes a capsule hint under
    * `recipient`'s scope — no tx, no gas, no proving; the recipient's next
    * transfer/withdraw consumes it on-chain. It must run in the recipient's
@@ -239,7 +243,7 @@ export class TokenService extends ServiceContractBase {
     const tokenContract = await this.requireBridgeContract()
     await tokenContract
       .withWallet(this.wallet)
-      .methods.store_unclaimed_deposit(
+      .methods.store_deposit(
         new Fr(params.inboxIndex),
         params.amount,
         params.recipient,
@@ -291,17 +295,18 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Claimant metadata for lazy deposit claims the batch may consume: the
+   * Metadata for deposits the batch may spend: the
    * caller's explicit resolver, else one derived from the user's
    * ObsidionAccount. Undefined for fixture accounts — a batch that then
    * consumes a claim fails with `buildTeeOperation`'s explicit error.
    */
-  private async resolveClaimantMetadataFor(
+  private async resolveDepositSpendMetadataFor(
     userAccount: Account,
-    options?: { resolveClaimantMetadata?: ClaimantMetadataResolver },
-  ): Promise<ClaimantMetadataResolver | undefined> {
-    if (options?.resolveClaimantMetadata) return options.resolveClaimantMetadata
-    if (userAccount instanceof ObsidionAccount) return userAccount.makeClaimantMetadataResolver()
+    options?: { resolveDepositSpendMetadata?: DepositSpendMetadataResolver },
+  ): Promise<DepositSpendMetadataResolver | undefined> {
+    if (options?.resolveDepositSpendMetadata) return options.resolveDepositSpendMetadata
+    if (userAccount instanceof ObsidionAccount)
+      return userAccount.makeDepositSpendMetadataResolver()
     return undefined
   }
 
@@ -368,8 +373,8 @@ export class TokenService extends ServiceContractBase {
        * `transfer` always nullifies spending notes.
        */
       resolveSpendMetadata?: SpendMetadataResolver
-      /** Claimant metadata for lazy deposit claims; defaults from the ObsidionAccount. */
-      resolveClaimantMetadata?: ClaimantMetadataResolver
+      /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ) {
     this.assertPositiveAmount(amount, "Send")
@@ -403,7 +408,10 @@ export class TokenService extends ServiceContractBase {
       options ?? {},
       "TokenService.sendToken",
     )
-    const resolveClaimantMetadata = await this.resolveClaimantMetadataFor(userAccount, options)
+    const resolveDepositSpendMetadata = await this.resolveDepositSpendMetadataFor(
+      userAccount,
+      options,
+    )
 
     // Reuse the already-resolved fee payment method from `sendOptionsBase` —
     // `getSendOptions` returned either the caller's `sendOptions` or the wallet
@@ -447,7 +455,7 @@ export class TokenService extends ServiceContractBase {
             buildOperationCall: (op, capsules) =>
               this.buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
-            resolveClaimantMetadata,
+            resolveDepositSpendMetadata,
             additionalScopes: undefined,
           },
         )
@@ -583,8 +591,8 @@ export class TokenService extends ServiceContractBase {
        * `withdraw` always nullifies spending notes.
        */
       resolveSpendMetadata?: SpendMetadataResolver
-      /** Claimant metadata for lazy deposit claims; defaults from the ObsidionAccount. */
-      resolveClaimantMetadata?: ClaimantMetadataResolver
+      /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ) {
     await this.ensureContractsRegistered()
@@ -626,7 +634,10 @@ export class TokenService extends ServiceContractBase {
       options ?? {},
       "TokenService.exitToL1Private",
     )
-    const resolveClaimantMetadata = await this.resolveClaimantMetadataFor(userAccount, options)
+    const resolveDepositSpendMetadata = await this.resolveDepositSpendMetadataFor(
+      userAccount,
+      options,
+    )
 
     // See `sendToken` for the same rationale: reuse the already-resolved fee
     // payment method from `sendOptionsBase` to avoid a duplicate
@@ -665,7 +676,7 @@ export class TokenService extends ServiceContractBase {
             buildOperationCall: (op, capsules) =>
               this.buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
-            resolveClaimantMetadata,
+            resolveDepositSpendMetadata,
             additionalScopes: undefined,
           },
         )
@@ -732,7 +743,7 @@ export class TokenService extends ServiceContractBase {
       userAccount?: ObsidionAccount
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
-      resolveClaimantMetadata?: ClaimantMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ): Promise<{
     txHash: string
@@ -757,7 +768,10 @@ export class TokenService extends ServiceContractBase {
 
     const resolveSpendMetadata =
       options?.resolveSpendMetadata ?? (await userAccount.makeSpendMetadataResolver())
-    const resolveClaimantMetadata = await this.resolveClaimantMetadataFor(userAccount, options)
+    const resolveDepositSpendMetadata = await this.resolveDepositSpendMetadataFor(
+      userAccount,
+      options,
+    )
 
     const tokenContract = await this.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
@@ -801,7 +815,7 @@ export class TokenService extends ServiceContractBase {
         buildOperationCall: (op, capsules) =>
           this.buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
-        resolveClaimantMetadata,
+        resolveDepositSpendMetadata,
         // The withdraw call targets the token ByAddress — whitelist-matched without a witness.
         operationClassWitnesses: [undefined],
         accountCall,
