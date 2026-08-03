@@ -9,7 +9,6 @@ import {
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { PrimaryGradientButton, TextField, Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { startTimer, track } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
@@ -48,14 +47,12 @@ export function EnterAppScreen() {
   const enter = () =>
     run(async () => {
       if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
-      const timer = startTimer()
       const result = await enterWithPasskey(
         obsidionWallet,
         config,
         validHandle ? handle : undefined,
       )
       if (result.entered) {
-        track("enter_completed", { duration_ms: timer(), mode: "direct" })
         finish(result.account, { handle: result.handle, address: result.address })
       } else if (result.reason === "confirm") {
         claimRef.current = result.claim
@@ -69,7 +66,6 @@ export function EnterAppScreen() {
   const confirm = () =>
     run(async () => {
       if (!claimRef.current || !accountRef.current) throw new Error("assert the passkey first")
-      track("enter_completed", { mode: "confirm" })
       finish(accountRef.current, confirmTag(claimRef.current, handle))
     }, "confirm")
 
