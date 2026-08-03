@@ -9,7 +9,7 @@ import {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { fireEvent, stageTracker, startTimer } from "../../lib/analytics"
+import { fireEvent, groupTimer, startTimer } from "../../lib/analytics"
 import { useAsyncAction } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import {
@@ -82,7 +82,7 @@ export function OnboardingScreen() {
 
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const timer = startTimer()
-    const stages = stageTracker()
+    const stages = groupTimer()
     return claimTag(handle, keys, config, credentialRef.current, (stage) =>
       fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: stages.enter(stage) }),
     ).then((claim) => {
