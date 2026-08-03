@@ -2944,7 +2944,12 @@ it. Three mechanisms bound the cost without changing what is ultimately observed
 - **Per-run shared reads.** One `eth_blockNumber` bounds every SIPA's scan for the run and is what
   each persists as scanned-through (`readSweepEvents` takes an explicit `toBlock`); the per-token
   fee floor is read at most once per run and passed to `readSipaFundingStatus` as `params.fee` — and
-  not at all when no SIPA reaches the funding probe.
+  not at all when no SIPA reaches the funding probe. That head is read with `cacheTime: 0`, in both
+  `readSweepEvents` and `syncSipaDeposits`: viem caches `getBlockNumber` for a polling interval by
+  default, and since the value is an upper BOUND that is then persisted as the cursor, a lagging one
+  hides the newest sweeps and records them as already scanned — the 128-block reorg overlap is the
+  only thing that would ever walk back over them. The sdk e2e reads with no explicit bounds
+  deliberately, because that is the shape which exposes it.
 
 `SipaDepositSyncResult.active` reports what is left on the fast lane, which is what lets a caller's
 poll interval follow: the browser's `useSipaDeposits` polls at 12s while `active > 0` and 60s once

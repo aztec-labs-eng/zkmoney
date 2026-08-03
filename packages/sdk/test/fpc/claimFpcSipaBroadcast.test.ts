@@ -486,12 +486,13 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       })
       const sweepReceipt = await publicClient.waitForTransactionReceipt({ hash: sweepHash })
       expect(sweepReceipt.status).toBe("success")
-      console.log(
-        `[sipa-l1] sipa=${sipa} sweepBlock=${sweepReceipt.blockNumber} head=${await publicClient.getBlockNumber()} logs=${sweepReceipt.logs.length}`,
-      )
 
+      // Read with no explicit bounds, deliberately: this is the shape every caller uses, and it is
+      // what caught `readSweepEvents` bounding its scan by a CACHED head — one block behind the
+      // sweep just mined, so the range excluded it and the deposit was invisible.
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)
+      expect(sweeps[0]!.blockNumber).toBe(sweepReceipt.blockNumber)
       // The pool forwards amount minus the DepositFeeStore's fee (paid to the relayer).
       const fee = await readDepositFee(publicClient, feeStore, l1Deployment.testToken)
       expect(sweeps[0]!.amount).toBe(DEPOSIT_AMOUNT - fee)

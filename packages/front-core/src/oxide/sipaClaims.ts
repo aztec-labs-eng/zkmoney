@@ -228,8 +228,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
   const seen = new Set<string>()
 
-  // One head bounds every SIPA's scan this run, and is what each persists as scanned-through.
-  const head = await deps.publicClient.getBlockNumber()
+  // One head bounds every SIPA's scan this run, and is what each persists as scanned-through — so
+  // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
+  // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
+  // would ever walk back over them.
+  const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
   const now = Date.now()
 
   // Per-token, so one read serves the whole run — and none at all if no SIPA reaches the probe.
