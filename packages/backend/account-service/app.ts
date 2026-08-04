@@ -135,6 +135,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
   )
   const claimStore = new PgClaimStore(pool, identityHasher)
+  const quotaStore = new PgSponsorshipQuotaStore(
+    pool,
+    identityHasher,
+    config.sponsorshipQuotaWindowSeconds,
+  )
 
   // Production assertion verifier (cert-chain / OID / P-256 assertion), ported
   // from ens-gateway. Under IS_TEST_MODE the gate is a pass-through; outside test
@@ -212,7 +217,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     const quota: QuotaConfig =
       config.sponsorshipQuotaMax > 0
         ? {
-            store: new PgSponsorshipQuotaStore(pool),
+            store: quotaStore,
             max: config.sponsorshipQuotaMax,
             windowSeconds: config.sponsorshipQuotaWindowSeconds,
           }
