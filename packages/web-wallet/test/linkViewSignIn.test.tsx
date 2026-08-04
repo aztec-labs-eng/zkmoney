@@ -1,0 +1,120 @@
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const FRAGMENT = "abc123"
+
+const navigate = vi.fn()
+const unlock = vi.fn(async () => {})
+const retryUnlock = vi.fn(async () => {})
+const account = { getAddress: () => "0xself" }
+
+/** Per-test account state: no `obsidionAccount` = locked or never entered on this browser. */
+const accountState: { obsidionAccount?: unknown; accountExists?: boolean } = {}
+
+// Stable identities: the screen memoizes its paylink deps off these, and fresh objects per render
+// would re-fire the status effect forever.
+const aztec = { obsidionWallet: {} }
+const asset = { tokenService: {}, teeSigner: {} }
+const contracts = { contractService: {} }
+
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useNavigate: () => navigate,
+}))
+vi.mock("@obsidion/front-core", () => ({
+  useAccountContext: () => ({ ...accountState, retryUnlock }),
+  useAztecContext: () => aztec,
+  useAssetContext: () => asset,
+  useContractServiceContext: () => contracts,
+}))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({ unlock }) }))
+vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
+  decodeLink: (fragment: string) => ({
+    id: fragment,
+    url: `http://test/link#${fragment}`,
+    fragment,
+    amount: "5",
+    status: "unclaimed",
+    createdAt: 0,
+  }),
+  viewLink: vi.fn(async () => ({ fragment: FRAGMENT, amount: "5", status: "unclaimed" })),
+  claimSponsoredLink: vi.fn(),
+}))
+// The DS drags in liquid-glass optics jsdom can't render; the test is about which CTA appears.
+vi.mock("@obsidion/web-ds", () => ({
+  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DoubleCheckIcon: () => null,
+  Icon: () => null,
+  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
+    <button onClick={onClick}>{title}</button>
+  ),
+  ScreenNavBar: () => null,
+  Spinner: () => null,
+  StatusBadge: () => null,
+  Toast: () => null,
+}))
+
+const { LinkViewScreen } = await import("../src/features/paylink/LinkViewScreen")
+
+declare global {
+  // eslint-disable-next-line no-var
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+
+describe("LinkViewScreen sign-in", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const render = async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[`/link#${FRAGMENT}`]}>
+          <LinkViewScreen />
+        </MemoryRouter>,
+      )
+    })
+  }
+  const cta = () => container.querySelector("button")
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    vi.clearAllMocks()
+    delete accountState.obsidionAccount
+    delete accountState.accountExists
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("claims directly once an account is present", async () => {
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    await render()
+    expect(cta()?.textContent).toBe("Claim privately")
+  })
+
+  it("re-derives a memory-lost key with one passkey assertion", async () => {
+    accountState.accountExists = true
+    await render()
+    expect(cta()?.textContent).toBe("Sign in with passkey")
+    await act(async () => cta()!.click())
+    expect(unlock).toHaveBeenCalled()
+    expect(retryUnlock).toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("sends a browser with no account through /enter and back to the link", async () => {
+    accountState.accountExists = false
+    await render()
+    await act(async () => cta()!.click())
+    expect(unlock).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })
+  })
+})

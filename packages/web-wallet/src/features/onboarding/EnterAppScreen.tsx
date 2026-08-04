@@ -9,7 +9,7 @@ import {
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { PrimaryGradientButton, TextField, Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { useAsyncAction } from "../../ui/hooks"
+import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { OnboardingFrame } from "./OnboardingFrame"
@@ -29,6 +29,7 @@ export function EnterAppScreen() {
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { setObsidionAccount } = useAccountContext()
+  const next = useNextRoute()
   const [phase, setPhase] = useState<Phase>("start")
   const [handle, setHandle] = useState(params.get("handle") ?? "")
   const { busy, error, setError, run } = useAsyncAction()
@@ -40,7 +41,7 @@ export function EnterAppScreen() {
   const finish = (account: ObsidionAccount, entered: { handle: string; address: string }) => {
     setObsidionAccount(account)
     saveWalletIdentity({ ...entered, claimedAt: Date.now() })
-    navigate("/")
+    navigate(next ?? "/")
   }
 
   const enter = () =>
@@ -92,7 +93,10 @@ export function EnterAppScreen() {
             />
           </>
         ) : (
-          <PrimaryGradientButton title="Claim your @tag" onClick={() => navigate("/claim")} />
+          <PrimaryGradientButton
+            title="Claim your @tag"
+            onClick={() => navigate("/claim", { state: { next } })}
+          />
         )
       }
     >

@@ -1,4 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useLocation } from "react-router-dom"
+
+/**
+ * Where to land once entry finishes, carried as router state by whoever sent the visitor to /enter
+ * or /claim. Absent for a direct visit, which lands on the wallet home.
+ */
+export function useNextRoute(): string | undefined {
+  const { state } = useLocation()
+  return (state as { next?: string } | null)?.next
+}
 
 /** Busy/error state around a screen action; errors render in the screen's Toast. */
 export function useAsyncAction() {

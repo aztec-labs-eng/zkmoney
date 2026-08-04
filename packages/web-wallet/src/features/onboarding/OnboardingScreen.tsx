@@ -9,7 +9,7 @@ import {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { useAsyncAction } from "../../ui/hooks"
+import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import {
   claimTag,
@@ -39,6 +39,7 @@ export function OnboardingScreen() {
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { createAccount, setObsidionAccount } = useAccountContext()
+  const next = useNextRoute()
 
   const [step, setStep] = useState<Step>("landing")
   const [handle, setHandle] = useState(routeHandle ?? "")
@@ -105,7 +106,7 @@ export function OnboardingScreen() {
       deadline: claimRef.current.deadline,
     })
     saveWalletIdentity({ handle, address: addressRef.current!, claimedAt: Date.now() })
-    navigate("/")
+    navigate(next ?? "/")
   }
 
   return (
@@ -115,7 +116,7 @@ export function OnboardingScreen() {
           handle={routeHandle}
           busy={busy}
           onSignIn={signIn}
-          onEnter={() => navigate("/enter")}
+          onEnter={() => navigate("/enter", { state: { next } })}
           onCancel={() => signInAbort.current?.abort()}
         />
       )}
