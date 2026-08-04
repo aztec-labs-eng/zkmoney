@@ -365,7 +365,7 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x1e45039fec7f21afc54e7ecbed75f50c0312912bbe357f6c196145dce376b739"
+  "0x2538757aae83058d73a54e9906efbccd8d59057f4bb41ee2eeb1b5560692c778"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -460,7 +460,7 @@ export const GENERATIONS = [
     portalAddress: "0xF76A30DF63522b5a7617c848d45b572729925481",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "aff68f33acb4785858076af50a944e1c0605f111",
+    expectedGitSha: "78028604b710d66c460ceaac9eef19b30c5fea48",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {
