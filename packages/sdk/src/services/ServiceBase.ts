@@ -18,7 +18,7 @@ import {
 import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt, TxHash, TxProfileResult } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { DEFAULT_WAIT_OPTS, TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
@@ -397,6 +397,7 @@ export class ServiceBase extends EventEmitter {
           if (!options?.silent) this.emitMining()
           // Use waitForTx to wait for the transaction to be mined
           const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
+            ...DEFAULT_WAIT_OPTS,
             timeout: TESTNET_TIMEOUT,
           })
           if (!options?.silent) {

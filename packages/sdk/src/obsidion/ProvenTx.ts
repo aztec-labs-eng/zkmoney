@@ -3,6 +3,7 @@ import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, WaitOpts } from "@aztec/aztec.js/contracts"
 import { SimulationError } from "@aztec/stdlib/errors"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import { inspect } from "util"
 
 export type ProvenTxSendOpts = {
@@ -49,7 +50,7 @@ export class ProvenTx extends Tx {
       }
 
       const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-      const receipt = await waitForTx(this.node, txHash, waitOpts)
+      const receipt = await waitForTx(this.node, txHash, { ...DEFAULT_WAIT_OPTS, ...waitOpts })
       provingProgress.emitStageComplete(ProvingStage.Mining)
       return receipt
     } catch (err) {

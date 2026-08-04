@@ -31,6 +31,7 @@ import { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 // import { PXE, PXECreationOptions, PXEConfig, getPXEConfig } from "@aztec/pxe/client/lazy"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/sponsored_fpc.js"
+import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
@@ -362,7 +363,7 @@ export class ProvenTx extends Tx {
     }
 
     const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-    return await waitForTx(this.node, txHash, waitOpts)
+    return await waitForTx(this.node, txHash, { ...DEFAULT_WAIT_OPTS, ...waitOpts })
   }
 
   private contextualizeError(err: Error, ...context: string[]): Error {

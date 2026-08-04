@@ -999,6 +999,8 @@ carries the config-service schema (`LocalConfig`, `LOCAL_CONFIG_DEFAULTS`,
 | `ClientFeeService`                                      | Quotes + wires `AppAttestFeePaymentMethod` / `ZKAppAttestFeePaymentMethod`.                                                                                             |
 | `OidcKeyRegistryService`                                | `OidcKeyRegistry` JWKS/aud checks — issuer-scoped `is_valid_jwk(h_iss, jwk_id)`, `is_aud_allowed` (pre-validate cached zkJWT proofs before reuse).                      |
 
+Every wallet `waitForTx` call site (`ObsidionWallet.sendTx`, `ProvenTx.send`, `ServiceBase`, the test wallet) merges `DEFAULT_WAIT_OPTS` (`utils/constants.ts`, `waitForStatus: PROPOSED`) under caller opts, so tx waits resolve as soon as the tx lands in a proposed L2 block instead of aztec.js' CHECKPOINTED default — PROPOSED is already an included tier for the wallet (front-core `INCLUDED_TIERS`), and the reorg monitor owns tier upgrades/rollbacks from there. Callers can still pass an explicit `waitForStatus` to wait deeper.
+
 `registryUserResolver` (`readUserByNameHash`) is the forward tag-resolution read primitive: it
 composes the Registry's `userByNameHash` (nameHash → account address) and `getUser` (account → User
 struct) into the recipient's on-chain record, returning `null` only for an unregistered name (a

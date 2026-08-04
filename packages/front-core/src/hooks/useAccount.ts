@@ -16,6 +16,7 @@ import {
   // buildRecoveryTxRequest,
   // ContractService,
   // DEFAULT_CONTRACTS,
+  // DEFAULT_WAIT_OPTS,
   // proveTxWithProgress,
 } from "@obsidion/sdk"
 // Used only by the temporarily-disabled recoverSigningKey (see below):
@@ -445,7 +446,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.("Submitting recovery transaction...")
       provingProgress.emitStageStart(ProvingStage.Mining)
       await obsidionWallet.node.sendTx(tx)
-      await waitForTx(obsidionWallet.node, txHash)
+      await waitForTx(obsidionWallet.node, txHash, DEFAULT_WAIT_OPTS)
       provingProgress.emitStageComplete(ProvingStage.Mining)
 
       // 6. Switch to the new auth provider, and refresh the service's cached

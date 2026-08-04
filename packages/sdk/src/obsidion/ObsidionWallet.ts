@@ -61,6 +61,7 @@ import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall, type EventMetadataDefinition } from "@aztec/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
+import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
@@ -1726,7 +1727,7 @@ export class ObsidionWallet extends BaseWallet {
       }
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      const receipt = await waitForTx(this.aztecNode, txHash, { ...DEFAULT_WAIT_OPTS, ...waitOpts })
       provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
       if (receipt.isMined() && receipt.debugLogs?.length) {
@@ -2613,7 +2614,7 @@ export class ObsidionWallet extends BaseWallet {
       }
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      const receipt = await waitForTx(this.aztecNode, txHash, { ...DEFAULT_WAIT_OPTS, ...waitOpts })
       provingProgress.emitStageComplete(ProvingStage.Mining, submitCtx?.operationId)
       if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
