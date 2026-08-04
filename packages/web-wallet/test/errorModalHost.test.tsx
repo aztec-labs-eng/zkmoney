@@ -3,12 +3,18 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ErrorModalHost } from "../src/errors/ErrorModalHost"
 import { showErrorModal } from "../src/errors/errorModal"
+import { useAsyncAction } from "../src/ui/hooks"
 
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 // The DS button drags in liquid-glass optics that jsdom can't render; the test is about behavior.
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
     <button onClick={onClick}>{title}</button>
+  ),
+  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick?: () => void }) => (
+    <button aria-label={ariaLabel} onClick={onClick}>
+      {ariaLabel}
+    </button>
   ),
 }))
 
@@ -24,7 +30,7 @@ describe("ErrorModalHost", () => {
   const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
 
   beforeEach(() => {
-    // jsdom has no navigator.clipboard (nor navigator.share, so Report takes the copy path).
+    // jsdom has no navigator.clipboard.
     Object.assign(navigator, { clipboard: { writeText } })
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -41,7 +47,7 @@ describe("ErrorModalHost", () => {
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === label)
 
-  it("shows a thrown error's stack and copies it via Report", async () => {
+  it("shows a thrown error's stack; Copy writes the report, Report is a no-op", async () => {
     // A flow throws; the catch block surfaces it with the stack as detail.
     try {
       throw new Error("Balance too low")
@@ -61,8 +67,13 @@ describe("ErrorModalHost", () => {
     expect(container.textContent).toContain("Transaction error")
     expect(container.textContent).toContain("Balance too low")
     expect(container.textContent).toContain("errorModalHost.test") // a stack frame is visible
+    expect(button("Copy")).toBeDefined()
+    expect(button("Report")).toBeDefined()
 
     await act(async () => button("Report")!.click())
+    expect(writeText).not.toHaveBeenCalled()
+
+    await act(async () => button("Copy")!.click())
 
     const copied = writeText.mock.calls[0][0]
     expect(copied).toContain("Message: Balance too low")
@@ -71,8 +82,8 @@ describe("ErrorModalHost", () => {
     expect(copied).toContain("Context: test:throw")
     expect(button("Copied")).toBeDefined()
 
-    // OK dismisses.
-    act(() => button("OK")!.click())
+    // Corner close dismisses.
+    act(() => button("Close")!.click())
     expect(container.textContent).toBe("")
   })
 
@@ -91,17 +102,17 @@ describe("ErrorModalHost", () => {
       window.dispatchEvent(event)
     })
 
-    // The modal appeared on its own, with the stack and a Report button.
+    // The modal appeared on its own, with the stack and Copy / Report.
     expect(container.textContent).toContain("Unexpected error")
     expect(container.textContent).toContain("Paylink creation failed: sponsor unreachable")
     expect(container.textContent).toContain("errorModalHost.test")
 
-    await act(async () => button("Report")!.click())
+    await act(async () => button("Copy")!.click())
     const copied = writeText.mock.calls[0][0]
     expect(copied).toContain("Detail: Error: Paylink creation failed: sponsor unreachable")
     expect(copied).toContain("Context: unhandled")
 
-    act(() => button("OK")!.click())
+    act(() => button("Close")!.click())
     expect(container.textContent).toBe("")
   })
 
@@ -113,5 +124,41 @@ describe("ErrorModalHost", () => {
       window.dispatchEvent(event)
     })
     expect(container.textContent).toContain("boom in a handler")
+  })
+
+  it("surfaces an error caught by a screen action instead of swallowing it into toast state", async () => {
+    function CaughtAction() {
+      const { run } = useAsyncAction()
+      return (
+        <button
+          onClick={() =>
+            void run(async () => {
+              throw new Error("caught action failed")
+            }, "caught_action")
+          }
+        >
+          Run caught action
+        </button>
+      )
+    }
+
+    act(() =>
+      root.render(
+        <>
+          <ErrorModalHost />
+          <CaughtAction />
+        </>,
+      ),
+    )
+    await act(async () => {
+      button("Run caught action")!.click()
+    })
+
+    expect(container.textContent).toContain("Unexpected error")
+    expect(container.textContent).toContain("caught action failed")
+    expect(container.textContent).toContain("errorModalHost.test")
+    expect(button("Copy")).toBeDefined()
+    expect(button("Report")).toBeDefined()
+    expect(button("Close")).toBeDefined()
   })
 })
