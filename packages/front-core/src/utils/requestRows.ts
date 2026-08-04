@@ -14,6 +14,8 @@ export interface RequestRowView {
   statusLabel: "You owe" | "Owes you" | "Pending"
   /** Signed fiat, or "Any amount" for a zero-amount link request. */
   amount: string
+  /** Raw USD amount — prefill for a fulfilling send. */
+  amountValue: number
   timestampMs: number
   /** Feed-filter direction: money would leave on an incoming request, arrive on an outgoing one. */
   direction: "in" | "out"
@@ -31,7 +33,7 @@ export function buildRequestRows(requests: PaymentRequest[], now: number): Reque
   return requests
     .filter((r) => r.status === "pending" && !isExpired(r, now))
     .map((r): RequestRowView => {
-      const base = { id: r.id, timestampMs: r.createdAt }
+      const base = { id: r.id, timestampMs: r.createdAt, amountValue: r.amount }
       if (r.direction === "incoming") {
         return {
           ...base,
