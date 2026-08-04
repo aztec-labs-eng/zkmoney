@@ -1,12 +1,12 @@
 /**
  * Transaction detail modal — web's counterpart of mobile's activity TxDetail sheet: hero amount +
  * status pill, date and transaction-id rows (Aztec Scan link), and for creator paylink rows the
- * share section: link status, tap-to-copy claim URL, and Open link. The link status starts from the
- * stored row (front-core's paylinkStatusFor) and refreshes against the chain on open — web runs no
- * claim reconciler, so the stored isClaimed flag only knows self-claims.
+ * share section: link status, tap-to-copy claim URL, and Share (Web Share API only — hidden when
+ * the browser has no share sheet). The link status starts from the stored row (front-core's
+ * paylinkStatusFor) and refreshes against the chain on open — web runs no claim reconciler, so the
+ * stored isClaimed flag only knows self-claims.
  */
 import { useEffect, useMemo, useState } from "react"
-import { useNavigate } from "react-router-dom"
 import {
   PAYLINK_STATUS_LABEL,
   truncateMiddle,
@@ -39,8 +39,9 @@ const PAYLINK_BADGE_STYLE: Record<PaylinkStatusKind, StatusBadgeStyle> = {
   expired: "cancelled",
 }
 
+const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function"
+
 export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose: () => void }) {
-  const navigate = useNavigate()
   const { copied, copy } = useCopy()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
@@ -179,14 +180,15 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
                 title={copied ? "Copied!" : "Copy link"}
                 onClick={() => void copy(row.paylink!)}
               />
-              <PrimaryGradientButton
-                title="Open link"
-                buttonStyle="dark"
-                onClick={() => {
-                  onClose()
-                  navigate(`/link#${fragment}`)
-                }}
-              />
+              {canShare && (
+                <PrimaryGradientButton
+                  title="Share"
+                  buttonStyle="dark"
+                  onClick={() => {
+                    void navigator.share({ url: row.paylink! }).catch(() => {})
+                  }}
+                />
+              )}
             </div>
           </>
         )}

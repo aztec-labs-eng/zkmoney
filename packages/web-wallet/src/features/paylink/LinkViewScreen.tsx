@@ -26,6 +26,7 @@ import {
   decodeLink,
   viewLink,
   type SponsoredPaylinkDeps,
+  type ViewLinkDeps,
 } from "./sponsoredPaylink"
 
 const CLAIM_STAGES: { key: CreateStage; label: string }[] = [
@@ -44,7 +45,21 @@ export function LinkViewScreen() {
   const { tokenService, teeSigner } = useAssetContext()
   const { contractService } = useContractServiceContext()
 
-  const deps: SponsoredPaylinkDeps | undefined = useMemo(
+  /** Nullifier status needs only wallet + contracts — runs before passkey unlock. */
+  const viewDeps: ViewLinkDeps | undefined = useMemo(
+    () =>
+      obsidionWallet && contractService
+        ? {
+            wallet: obsidionWallet,
+            contractService,
+            account: obsidionAccount,
+            tokenService: tokenService ?? undefined,
+          }
+        : undefined,
+    [obsidionWallet, contractService, obsidionAccount, tokenService],
+  )
+
+  const claimDeps: SponsoredPaylinkDeps | undefined = useMemo(
     () =>
       obsidionWallet && obsidionAccount && tokenService && teeSigner && contractService
         ? {
@@ -63,6 +78,7 @@ export function LinkViewScreen() {
   const [phase, setPhase] = useState<"view" | "claiming" | "claimed">("view")
   const [stage, setStage] = useState<CreateStage>()
   const [error, setError] = useState<string>()
+  const [checking, setChecking] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const { copied, copy } = useCopy()
 
@@ -72,19 +88,18 @@ export function LinkViewScreen() {
       return
     }
     let cancelled = false
-    // Show the amount immediately from the fragment; refine the on-chain status
-    // once the wallet is ready (a not-yet-onboarded visitor still sees the link).
+    // Show the amount immediately from the fragment; refine status via the paylink
+    // nullifier once PXE is up (no passkey required).
     try {
       setLink(decodeLink(fragment))
     } catch {
       setLink(null)
       return
     }
-    if (deps) {
-      viewLink(deps, fragment)
+    if (viewDeps) {
+      setChecking(true)
+      viewLink(viewDeps, fragment)
         .then((l) => !cancelled && setLink(l))
-        // Transport failures keep the decoded view but tell the user the
-        // status is unverified (viewLink only maps note-gone to "claimed").
         .catch(
           (e: unknown) =>
             !cancelled &&
@@ -92,11 +107,12 @@ export function LinkViewScreen() {
               `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
             ),
         )
+        .finally(() => !cancelled && setChecking(false))
     }
     return () => {
       cancelled = true
     }
-  }, [deps, fragment])
+  }, [viewDeps, fragment])
 
   /**
    * Claiming needs the account key, and /link sits outside the wallet's unlock gate on purpose so a
@@ -121,14 +137,14 @@ export function LinkViewScreen() {
   }
 
   const claim = async () => {
-    if (!deps) {
+    if (!claimDeps) {
       setError("The wallet is still loading — try again in a moment")
       return
     }
     setPhase("claiming")
     setError(undefined)
     try {
-      await claimSponsoredLink(deps, fragment, setStage)
+      await claimSponsoredLink(claimDeps, fragment, setStage)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
@@ -160,22 +176,43 @@ export function LinkViewScreen() {
       {link && phase !== "claiming" && (
         <>
           <div style={{ textAlign: "center", padding: "32px 0 24px" }}>
-            {phase === "claimed" && (
+            {(phase === "claimed" || link.status === "claimed") && (
               <div style={{ marginBottom: 12 }}>
                 <DoubleCheckIcon size={40} />
               </div>
             )}
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
-              {phase === "claimed" ? "Claimed to your account" : "This link holds"}
+              {phase === "claimed"
+                ? "Claimed to your account"
+                : link.status === "claimed"
+                  ? "This link has already been claimed"
+                  : "This link holds"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
               <StatusBadge
-                label={link.status === "claimed" ? "Claimed" : "Unclaimed"}
+                label={
+                  checking ? "Checking…" : link.status === "claimed" ? "Claimed" : "Unclaimed"
+                }
                 badgeStyle={link.status === "claimed" ? "pending" : "awaitingClaim"}
               />
             </div>
           </div>
+          {link.status === "claimed" && phase !== "claimed" && (
+            <Card style={{ marginTop: 8 }}>
+              <div
+                style={{
+                  textAlign: "center",
+                  padding: "14px 8px",
+                  color: "var(--text-secondary)",
+                  fontSize: 14,
+                  lineHeight: 1.45,
+                }}
+              >
+                Someone already claimed these funds — this link can&apos;t be claimed again.
+              </div>
+            </Card>
+          )}
           {link.status === "unclaimed" && (
             <GlassRowCard>
               <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -219,11 +256,16 @@ export function LinkViewScreen() {
             ) : (
               <>
                 {obsidionAccount ? (
-                  <PrimaryGradientButton title="Claim privately" onClick={claim} />
+                  <PrimaryGradientButton
+                    title="Claim privately"
+                    isDisabled={checking}
+                    onClick={claim}
+                  />
                 ) : (
                   <PrimaryGradientButton
                     title="Sign in with passkey"
                     isLoading={signingIn}
+                    isDisabled={checking}
                     onClick={signIn}
                   />
                 )}

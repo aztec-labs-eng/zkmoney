@@ -41,7 +41,8 @@ const BRAND_FEATURES = [
 /**
  * Onboarding / public landing: brand panel (aurora, wordmark, feature rows)
  * beside a centered sheet card hosting the step content — claim, enter, and
- * the payment-link view. The panel hides under 960px.
+ * `/link#…`. The panel hides under 960px; the pane keeps its own aurora so the
+ * card never sits on a flat black canvas.
  */
 export function OnboardingLayout() {
   return (
@@ -82,6 +83,7 @@ export function OnboardingLayout() {
         </div>
       </div>
       <div className="ww-onboard__pane">
+        <AuroraBackground style={{ position: "absolute", inset: 0 }} />
         <div className="ww-onboard-card">
           <Outlet />
         </div>

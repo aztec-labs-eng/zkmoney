@@ -51,9 +51,9 @@ export function linkFragmentOf(paylink: string): string | null {
 }
 
 /**
- * Fold a live chain check (`viewLink`: escrow note present or gone) into the row-derived status.
- * Refunded/migrated row flags win — a refund consumes the same note as a claim, so "note gone"
- * must not read as "Claimed" on those rows. A live "unclaimed" keeps the row's expired label.
+ * Fold a live chain check (`viewLink`: nullifier spent) into the row-derived status.
+ * Refunded/migrated row flags win — a refund spends the same nullifier as a claim, so a spent
+ * nullifier must not read as "Claimed" on those rows. A live "unclaimed" keeps the row's expired label.
  */
 export function mergePaylinkLiveStatus(
   rowStatus: PaylinkStatusKind,
