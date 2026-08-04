@@ -1,27 +1,20 @@
 import { useEffect, useRef, useState } from "react"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { showErrorModal, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
-import { shareErrorReport } from "./shareErrorReport"
+import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
+import { copyErrorReport } from "./shareErrorReport"
 
 /** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
 function surfaceUncaught(raw: unknown): void {
-  const err = raw instanceof Error ? raw : new Error(String(raw))
-  showErrorModal({
-    title: "Unexpected error",
-    message: err.message,
-    detail: err.stack,
-    showReport: true,
-    context: "unhandled",
-  })
+  showReportableError(raw, "unhandled")
 }
 
 /**
  * Global mount for the unified error/info modal. Lives at the root (over every
- * route); any catch block surfaces it via `showErrorModal()`.
+ * route); catch blocks surface reportable failures via `showReportableError()`.
  */
 export function ErrorModalHost() {
   const [payload, setPayload] = useState<ErrorModalPayload | null>(null)
-  const [reportLabel, setReportLabel] = useState("Report")
+  const [copyLabel, setCopyLabel] = useState("Copy")
   // Errors arriving while one is visible queue behind it instead of replacing
   // a message the user is reading.
   const queueRef = useRef<ErrorModalPayload[]>([])
@@ -60,14 +53,15 @@ export function ErrorModalHost() {
   if (!payload) return null
 
   const dismiss = () => {
-    setReportLabel("Report")
+    setCopyLabel("Copy")
     setPayload(queueRef.current.shift() ?? null)
   }
-  const report = async () => {
+  const copy = async () => {
     try {
-      if ((await shareErrorReport(payload)) === "copied") setReportLabel("Copied")
+      await copyErrorReport(payload)
+      setCopyLabel("Copied")
     } catch {
-      // Share sheet cancelled — nothing to do.
+      // Clipboard denied — leave the label alone.
     }
   }
 
@@ -80,13 +74,25 @@ export function ErrorModalHost() {
         onClick={(e) => e.stopPropagation()}
         style={{ display: "flex", flexDirection: "column", gap: 16 }}
       >
-        <span
-          className="zkm-type-title-sm"
-          style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
         >
-          {payload.title}
-        </span>
-        <span style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)", fontSize: 15 }}>
+          <span
+            className="zkm-type-title-sm"
+            style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
+          >
+            {payload.title}
+          </span>
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+        </div>
+        <span
+          style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)", fontSize: 15 }}
+        >
           {payload.message}
         </span>
         {payload.detail && (
@@ -105,12 +111,18 @@ export function ErrorModalHost() {
             {payload.detail}
           </span>
         )}
-        <div style={{ display: "flex", gap: 12 }}>
-          <PrimaryGradientButton title="OK" buttonStyle="dark" onClick={dismiss} style={{ flex: 1 }} />
-          {payload.showReport && (
-            <PrimaryGradientButton title={reportLabel} onClick={() => void report()} style={{ flex: 1 }} />
-          )}
-        </div>
+        {payload.showReport && (
+          <div style={{ display: "flex", gap: 12 }}>
+            <PrimaryGradientButton
+              title={copyLabel}
+              buttonStyle="dark"
+              onClick={() => void copy()}
+              style={{ flex: 1 }}
+            />
+            {/* Backend report endpoint not wired yet. */}
+            <PrimaryGradientButton title="Report" onClick={() => {}} style={{ flex: 1 }} />
+          </div>
+        )}
       </div>
     </div>
   )

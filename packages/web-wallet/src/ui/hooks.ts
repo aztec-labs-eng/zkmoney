@@ -1,27 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent } from "../lib/analytics"
 
-/** Busy/error state around a screen action; errors render in the screen's Toast.
- *  A named action reports its failures to analytics. */
+/** Busy state around a screen action; failures open the reportable error modal and reach analytics. */
 export function useAsyncAction() {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
 
   const run = useCallback(async (fn: () => Promise<void>, actionName?: string) => {
     setBusy(true)
-    setError(undefined)
     try {
       await fn()
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e)
-      setError(message)
+      showReportableError(e, actionName ? `action:${actionName}` : "action")
       if (actionName) fireEvent("action_failed", { action: actionName, code: failureCode(e) })
     } finally {
       setBusy(false)
     }
   }, [])
 
-  return { busy, error, setError, run }
+  return { busy, run }
 }
 
 /** Clipboard write with a 2s "Copied!" indicator; the timer dies with the component. */

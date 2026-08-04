@@ -13,8 +13,8 @@ import {
   ScreenNavBar,
   Spinner,
   StatusBadge,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import type { CreateStage, PaymentLink } from "./types"
 import {
   claimSponsoredLink,
@@ -58,7 +58,6 @@ export function LinkViewScreen() {
   const [link, setLink] = useState<PaymentLink | null>()
   const [phase, setPhase] = useState<"view" | "claiming" | "claimed">("view")
   const [stage, setStage] = useState<CreateStage>()
-  const [error, setError] = useState<string>()
 
   useEffect(() => {
     if (!fragment) {
@@ -79,13 +78,14 @@ export function LinkViewScreen() {
         .then((l) => !cancelled && setLink(l))
         // Transport failures keep the decoded view but tell the user the
         // status is unverified (viewLink only maps note-gone to "claimed").
-        .catch(
-          (e: unknown) =>
-            !cancelled &&
-            setError(
-              `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
-            ),
-        )
+        .catch((e: unknown) => {
+          if (cancelled) return
+          showReportableError(e, "paylink:status", {
+            message: `Could not check the link's status: ${
+              e instanceof Error ? e.message : String(e)
+            }`,
+          })
+        })
     }
     return () => {
       cancelled = true
@@ -94,17 +94,19 @@ export function LinkViewScreen() {
 
   const claim = async () => {
     if (!deps) {
-      setError("Enter with your passkey before claiming this link")
+      showReportableError(
+        new Error("Enter with your passkey before claiming this link"),
+        "paylink:claim",
+      )
       return
     }
     setPhase("claiming")
-    setError(undefined)
     try {
       await claimSponsoredLink(deps, fragment, setStage)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "paylink:claim")
       setPhase("view")
     }
   }
@@ -148,11 +150,6 @@ export function LinkViewScreen() {
               />
             </div>
           </div>
-          {error && (
-            <div style={{ marginTop: 8 }}>
-              <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-            </div>
-          )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             {link.status === "unclaimed" ? (
               <PrimaryGradientButton title="Claim privately" onClick={claim} />

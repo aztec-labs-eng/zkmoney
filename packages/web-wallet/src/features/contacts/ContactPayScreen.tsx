@@ -16,8 +16,8 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   TextField,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { StageProgress } from "../../ui/StageProgress"
 import { findContactEntry } from "./contactsView"
@@ -48,7 +48,6 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<PayStage>()
-  const [error, setError] = useState<string>()
 
   useEffect(() => {
     ContactStorage.get()
@@ -67,7 +66,6 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   const submit = async () => {
     setPhase("working")
-    setError(undefined)
     try {
       const tag = entry?.tag
       const senderTag = loadOnboardedIdentity()?.handle
@@ -96,7 +94,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       }
       setPhase("success")
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, isSend ? "contact:send" : "contact:request")
       setPhase("confirm")
     }
   }
@@ -164,11 +162,6 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
             {isSend && <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />}
           </Card>
-          {error && (
-            <div style={{ marginTop: 16 }}>
-              <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-            </div>
-          )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title={ready ? (isSend ? "Send" : "Request") : "Connecting…"}

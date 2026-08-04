@@ -7,7 +7,7 @@ import {
   useAztecContext,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { PrimaryGradientButton, TextField, Toast } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useAsyncAction } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
@@ -31,7 +31,7 @@ export function EnterAppScreen() {
   const { setObsidionAccount } = useAccountContext()
   const [phase, setPhase] = useState<Phase>("start")
   const [handle, setHandle] = useState(params.get("handle") ?? "")
-  const { busy, error, setError, run } = useAsyncAction()
+  const { busy, run } = useAsyncAction()
   const validHandle = isValidTag(handle)
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
@@ -131,11 +131,6 @@ export function EnterAppScreen() {
         </>
       )}
       {phase === "start" && <PasskeyBenefits />}
-      {error && (
-        <div style={{ marginTop: 16 }}>
-          <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-        </div>
-      )}
     </OnboardingFrame>
   )
 }

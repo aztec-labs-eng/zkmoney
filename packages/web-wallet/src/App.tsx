@@ -12,7 +12,7 @@ import {
   createOxideTeeSignerSource,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { PrimaryGradientButton, Toast } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { getConfig } from "./config/env"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -93,7 +93,7 @@ function createAppServices() {
  * AssetGate.
  */
 function AccountGate() {
-  const { bootStatus, bootError, retryBoot } = usePxeBoot()
+  const { bootStatus, retryBoot } = usePxeBoot()
   const { contractService } = useContractServiceContext()
 
   if (bootStatus === "error")
@@ -108,7 +108,6 @@ function AccountGate() {
           margin: "0 auto",
         }}
       >
-        <Toast kind="error" message={`PXE failed to start: ${bootError ?? "unknown error"}`} />
         <PrimaryGradientButton title="Retry" onClick={retryBoot} />
       </div>
     )

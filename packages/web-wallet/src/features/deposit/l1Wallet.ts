@@ -15,6 +15,7 @@ import {
 } from "viem"
 import { useCallback, useEffect, useState } from "react"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import { showReportableError } from "../../errors/errorModal"
 import { l1ChainFor } from "../../config/env"
 
 declare global {
@@ -150,7 +151,6 @@ export interface L1WalletState {
   accounts: Hex[]
   chainId: number | null
   connecting: boolean
-  error?: string
   /** True when connected but on the wrong chain for the active network. */
   wrongChain: boolean
   connect: () => Promise<void>
@@ -168,7 +168,6 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   const [account, setAccount] = useState<Hex | null>(null)
   const [chainId, setChainId] = useState<number | null>(null)
   const [connecting, setConnecting] = useState(false)
-  const [error, setError] = useState<string>()
 
   // A new permitted set keeps the current selection when still granted.
   const adopt = useCallback((list: Hex[]) => {
@@ -194,12 +193,11 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
 
   const connect = useCallback(async () => {
     setConnecting(true)
-    setError(undefined)
     try {
       adopt(await connectWallet())
       setChainId(await getWalletChainId())
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "l1-wallet:connect")
     } finally {
       setConnecting(false)
     }
@@ -212,12 +210,11 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   const switchNetwork = useCallback(async () => {
     if (expectedChainId == null) return
     setConnecting(true)
-    setError(undefined)
     try {
       await switchChain(expectedChainId, rpcUrl)
       setChainId(await getWalletChainId())
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "l1-wallet:network-switch")
     } finally {
       setConnecting(false)
     }
@@ -225,11 +222,10 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
 
   const switchAccount = useCallback(async () => {
     setConnecting(true)
-    setError(undefined)
     try {
       adopt(await requestAccountPermissions())
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "l1-wallet:account-switch")
     } finally {
       setConnecting(false)
     }
@@ -242,7 +238,6 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     accounts,
     chainId,
     connecting,
-    error,
     wrongChain,
     connect,
     switchNetwork,

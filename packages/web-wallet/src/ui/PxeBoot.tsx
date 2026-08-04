@@ -3,6 +3,7 @@ import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
+import { showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../lib/analytics"
 import { createPxeStore } from "../platform/storage/createPxeStore"
 
@@ -69,11 +70,11 @@ export function PxeBootProvider({ children }: { children: ReactNode }) {
     setState({ bootStatus: "booting" })
     bootOnce(initializePXE)
       .then(() => !cancelled && setState({ bootStatus: "ready" }))
-      .catch(
-        (e: unknown) =>
-          !cancelled &&
-          setState({ bootStatus: "error", bootError: e instanceof Error ? e.message : String(e) }),
-      )
+      .catch((e: unknown) => {
+        if (cancelled) return
+        showReportableError(e, "pxe:boot", { title: "PXE failed to start" })
+        setState({ bootStatus: "error", bootError: e instanceof Error ? e.message : String(e) })
+      })
     return () => {
       cancelled = true
     }

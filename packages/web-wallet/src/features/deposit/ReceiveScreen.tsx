@@ -12,8 +12,8 @@ import {
   ScreenNavBar,
   Spinner,
   TextField,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -69,7 +69,6 @@ export function ReceiveScreen() {
   const [phase, setPhase] = useState<"form" | "depositing" | "sent">("form")
   const [stage, setStage] = useState<DepositStage>()
   const [publishing, setPublishing] = useState(false)
-  const [error, setError] = useState<string>()
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
@@ -80,7 +79,6 @@ export function ReceiveScreen() {
   const resolveAddress = useCallback(
     (fresh = false) => {
       if (!handle || !obsidionWallet || !contractService) return
-      setError(undefined)
       // `stage` is cleared per terminal branch, never on the outer chain: `depositAddress` settles
       // as soon as the address is known, while the publish behind it keeps reporting stages. A
       // single outer `finally` would clear the stage before those arrive and leave it stuck on the
@@ -98,14 +96,14 @@ export function ReceiveScreen() {
           }
           setPublishing(true)
           next.published
-            .catch((e) => setError(friendlyError(e)))
+            .catch((e) => showReportableError(e, "deposit:publish", { message: friendlyError(e) }))
             .finally(() => {
               setPublishing(false)
               setStage(undefined)
             })
         })
         .catch((e) => {
-          setError(friendlyError(e))
+          showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
           setStage(undefined)
         })
     },
@@ -142,7 +140,6 @@ export function ReceiveScreen() {
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
     setPhase("depositing")
-    setError(undefined)
     try {
       const res = await gateway.deposit(obsidionWallet, contractService, {
         target: deposit,
@@ -154,7 +151,7 @@ export function ReceiveScreen() {
       setDeposit({ address: res.address, name: res.name })
       setPhase("sent")
     } catch (e) {
-      setError(friendlyError(e))
+      showReportableError(e, "deposit:send", { message: friendlyError(e) })
       setPhase("form")
     }
   }
@@ -166,12 +163,6 @@ export function ReceiveScreen() {
         leadingIcon={phase === "sent" ? "close" : "back"}
         onLeading={() => navigate("/")}
       />
-
-      {error && (
-        <div style={{ marginTop: 16 }}>
-          <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-        </div>
-      )}
 
       {/* The click IS the address request — one tx behind it sets the account up, claims the
           sponsored fee subscription and publishes the address. It exists only because the passkey
@@ -295,8 +286,6 @@ export function ReceiveScreen() {
                 onClick={l1.switchNetwork}
               />
             )}
-            {l1.error && <Toast kind="error" message={l1.error} />}
-
             <TextField
               label="Amount"
               placeholder="0.00"
