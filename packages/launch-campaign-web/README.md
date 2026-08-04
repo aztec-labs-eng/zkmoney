@@ -23,13 +23,16 @@ the single swap point at integration: its exported types are the contract a back
 Real definitions land in ULT-453. `src/copy.ts` holds the user-facing strings, so campaign copy can
 be diffed against the ticket without reading the components.
 
-Two things are stubbed rather than mocked, and need real wiring:
+Three things are stubbed rather than mocked, and need real wiring:
 
 - **X OAuth.** `VITE_X_OAUTH_URL` is redirected to when set; unset, the CTA hops straight to the
   post-signup screen. The real flow needs a client id and a server-side callback that returns the
   handle.
 - **Notifications-prompt persistence.** Held in `localStorage`, so the one-time prompt reappears on
   a new device or after a cache clear. It belongs on the user record server-side.
+- **The share card in the X post.** X's web intent cannot attach an image, so the card travels as
+  the referral link's preview: `invite.zk.money` has to serve it as that page's OG image. The
+  in-app `ShareCard` is the preview only.
 
 ## Reaching every state
 
