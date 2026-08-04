@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
-import { copyErrorReport } from "./shareErrorReport"
+import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 
 /** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
 function surfaceUncaught(raw: unknown): void {
@@ -15,6 +15,7 @@ function surfaceUncaught(raw: unknown): void {
 export function ErrorModalHost() {
   const [payload, setPayload] = useState<ErrorModalPayload | null>(null)
   const [copyLabel, setCopyLabel] = useState("Copy")
+  const [reportLabel, setReportLabel] = useState("Report")
   // Errors arriving while one is visible queue behind it instead of replacing
   // a message the user is reading.
   const queueRef = useRef<ErrorModalPayload[]>([])
@@ -54,6 +55,7 @@ export function ErrorModalHost() {
 
   const dismiss = () => {
     setCopyLabel("Copy")
+    setReportLabel("Report")
     setPayload(queueRef.current.shift() ?? null)
   }
   const copy = async () => {
@@ -63,6 +65,10 @@ export function ErrorModalHost() {
     } catch {
       // Clipboard denied — leave the label alone.
     }
+  }
+  const report = async () => {
+    setReportLabel("Sending…")
+    setReportLabel((await sendErrorReport(payload)) ? "Sent" : "Failed")
   }
 
   return (
@@ -119,8 +125,12 @@ export function ErrorModalHost() {
               onClick={() => void copy()}
               style={{ flex: 1 }}
             />
-            {/* Backend report endpoint not wired yet. */}
-            <PrimaryGradientButton title="Report" onClick={() => {}} style={{ flex: 1 }} />
+            <PrimaryGradientButton
+              title={reportLabel}
+              isDisabled={reportLabel !== "Report"}
+              onClick={() => void report()}
+              style={{ flex: 1 }}
+            />
           </div>
         )}
       </div>
