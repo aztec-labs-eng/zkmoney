@@ -80,7 +80,7 @@ export class PgXSessionStore {
   }
 
   /** Drops expired sessions and handshakes. Safe to call on a timer. */
-  async sweepExpired(): Promise<void> {
+  async cleanupExpired(): Promise<void> {
     await this.pool.query(`DELETE FROM x_sessions WHERE expires_at <= now()`)
     await this.pool.query(`DELETE FROM x_oauth_handshakes WHERE expires_at <= now()`)
   }
