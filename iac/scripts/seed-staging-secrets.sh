@@ -22,7 +22,6 @@
 #
 #   3. HARDCODE per-tier strings that mechanically derive from the
 #      staging domain + tier role:
-#      - email-registry/ALLOWED_PAYLINK_DOMAINS
 #      - email-registry/EMAIL_REGISTRY_URL
 #
 # Not handled by this script (intentionally):
@@ -304,9 +303,10 @@ copy_from_dev "deploy/GOOGLE_CLIENT_ID"              "Google OAuth client ID (ad
 echo
 echo "==> Per-tier hardcoded values"
 
-seed_param "common/ADDRESS_REGISTRY_URL"            "https://addresses.$DOMAIN/addresses/latest.json" "address-registry URL"
-seed_param "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN"                              "paylink domain allowlist"
-seed_param "email-registry/EMAIL_REGISTRY_URL"      "https://email-registry.$DOMAIN/email" "self-reference URL"
+seed_param "common/ADDRESS_REGISTRY_URL"       "https://addresses.$DOMAIN/addresses/latest.json" "address-registry URL"
+# Presence-only: deploy.ts refuses to deploy OidcKeyRegistry without it and never
+# dereferences it. No host answers this name.
+seed_param "email-registry/EMAIL_REGISTRY_URL" "https://email-registry.$DOMAIN/email" "presence-only, unrouted"
 
 # ── 5. Final report ───────────────────────────────────────────────────────────
 

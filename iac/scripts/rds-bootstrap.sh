@@ -42,13 +42,16 @@ set -euo pipefail
 : "${RDS_PORT:=5432}"
 
 # dashed slug = Secrets Manager path / runtime service name; underscored = Postgres role/db.
-SERVICES=(
-  # DEFERRED (2026-07-14): email-registry not in the initial prod launch — see the
-  # runbook's "Re-enabling deferred services" section. account-service still needs
-  # its DB, so RDS stays. Re-add the line below to re-enable.
-  # "email-registry:email_registry"
-  "account-service:account_service"
-)
+SERVICES=("account-service:account_service")
+
+# The email-registry JWK cron reads its JWK table from this DB, so the tiers that
+# run the cron need it. DEFERRED (2026-07-14) on prod only, where the cron does
+# not ship yet — see the runbook's "Re-enabling deferred services" section.
+# Keying on TIER rather than commenting the line out: a tier-agnostic comment
+# silently withheld the DB from staging, whose cron does run.
+if [ "$TIER" != "prod" ]; then
+  SERVICES+=("email-registry:email_registry")
+fi
 
 log() { echo "[bootstrap] $*" >&2; }
 

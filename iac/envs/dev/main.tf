@@ -24,17 +24,10 @@ locals {
       OBSIDION_SECRETS_SOURCE    = "Set to `aws` so loader-aware services fetch from Parameter Store"
       OBSIDION_TIER              = "Set to `dev`"
       AWS_REGION                 = "Set to `eu-west-2`"
-      # Mailgun creds for the synchronous send-paylink route. Lives under /compose/ because
-      # email-registry HTTP doesn't call loadSecretsIntoEnv() — values must reach docker-compose
-      # env interpolation via .env.dev.
-      MAILGUN_API_KEY = "Mailgun API key"
-      MAILGUN_DOMAIN  = "Mailgun sending domain (e.g. mg.obsidion.xyz)"
-      MAILGUN_FROM    = "Mailgun From: header (e.g. Obsidion <postmaster@mg.obsidion.xyz>)"
-      # Empty value falls back to email-registry's bundled defaults.
-      ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the dev tier (e.g. dev.zk.money,localhost)"
-      # Self-reference URL embedded in paylink claim emails + wired into EmailRegistry contract.
-      # @obsidion/core default points at the testnet host, so dev sets explicitly.
-      EMAIL_REGISTRY_URL = "Public email-registry URL for the dev tier (e.g. https://email.dev.zk.money/email)"
+      # Read from /compose/ by deploy-contracts-dev: deploy.ts refuses to deploy
+      # OidcKeyRegistry without it. Presence is all that is checked — nothing
+      # dereferences the URL, and no host answers it.
+      EMAIL_REGISTRY_URL = "Any non-empty URL — satisfies deploy.ts's OidcKeyRegistry presence check"
       # Public address-registry URL — points at the dedicated S3+CloudFront below.
       # ContractService.fetchAddressesForRegistry() resolves /latest.json → /<version>.json.
       ADDRESS_REGISTRY_URL = "Public address-registry URL for the dev tier (e.g. https://addresses.dev.zk.money/addresses/latest.json)"
@@ -49,16 +42,11 @@ locals {
       # EMAIL_REGISTRY_URL is read from /compose/ by the deploy workflow (same
       # value used at runtime — no point duplicating).
     }
-    email-registry-jwk = {
-      # ADMIN_SECRET_KEY comes from /common/. Service-specific values would
-      # land here if any get added later.
-    }
   }
 
   # Subdomain → { origin_id, port } for public services.
   # The address-registry is served by its own S3+CloudFront distribution below.
   cf_routes = {
-    email   = { origin_id = "email-registry", port = 5010 }
     zkmoney = { origin_id = "zkmoney-api", port = 5070 }
   }
 }
@@ -86,7 +74,6 @@ module "secrets" {
 locals {
   compose_log_services = [
     "postgres",
-    "email-registry",
     "email-registry-jwk-cron",
     "zkmoney-api",
   ]

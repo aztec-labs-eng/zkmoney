@@ -39,7 +39,7 @@ jobs:
   # Split out of the image build because a matrix job cannot own job outputs
   # (last writer wins). Holds no AWS credentials, so it adds no `environment`
   # approval gate — the reviewer prompts stay on build-images and roll-services.
-  # DEFERRED (2026-07-14): email-registry (and its jwk-cron) is not yet wired into the
+  # DEFERRED (2026-07-14): the email-registry JWK cron is not yet wired into the
   # prod pipeline — only account-service ships. Its entries are commented out
   # below; see the runbook's "Re-enabling deferred services" section.
   preflight:
@@ -63,12 +63,11 @@ jobs:
         run: |
           set -euo pipefail
           ALL=$(jq -nc '[
-            # {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
+            # {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"jwk-cron.ts"},
             {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
           ]')
           declare -A SERVICE_TO_IMAGE=(
             # DEFERRED (2026-07-14): re-add to re-enable — see runbook.
-            # [email-registry]=email-registry
             # [email-registry-jwk-cron]=email-registry
             [account-service]=account-service
           )
@@ -316,10 +315,9 @@ jobs:
           set -euo pipefail
           # kind: service = register + update-service + wait; scheduled = register
           # only (the EventBridge Scheduler resolves the family to LATEST each fire).
-          # DEFERRED (2026-07-14): email-registry (+ jwk-cron) not yet in the
+          # DEFERRED (2026-07-14): the email-registry JWK cron is not yet in the
           # prod pipeline — see the runbook. jq ignores the #-commented lines.
           ALL=$(jq -nc '[
-            # {"name":"email-registry", "image":"email-registry", "kind":"service"},
             # {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
             {"name":"account-service", "image":"account-service", "kind":"service"}
           ]')
@@ -332,7 +330,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (email-registry deferred — see runbook)"
+            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (email-registry-jwk-cron deferred — see runbook)"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"

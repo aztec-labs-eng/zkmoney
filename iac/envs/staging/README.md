@@ -11,8 +11,7 @@ does not live in this directory.
 ## Status
 
 Partial. Address-registry S3+CloudFront, secret shells, ECS cluster, RDS, ALB, and SQS are wired in
-`main.tf`. `email-registry-jwk-cron` runs `node-cron` in-container rather than as an EventBridge
-Scheduled Task — functional, future-shape is a proper EventBridge cron.
+`main.tf`. `email-registry-jwk-cron` runs as an EventBridge-scheduled one-shot Fargate task.
 
 ## What this manages today
 
@@ -29,9 +28,6 @@ Scheduled Task — functional, future-shape is a proper EventBridge cron.
 VPC, RDS Postgres, ECS cluster + services, ALB, and SQS queues are now wired in `main.tf`. Still
 pending:
 
-- `eventbridge-cron/` — would replace the in-process `node-cron` driving `email-registry-jwk-cron`
-  with an EventBridge Scheduled Tasks rule that fires a one-shot ECS task. Deferred for now; the
-  worker-with-cron pattern is functional and the scheduler swap is mechanical.
 
 ## Apply
 
@@ -61,7 +57,7 @@ is no per-service image build/push workflow yet (only `deploy-contracts-{dev,sta
 under `.github/workflows/`).
 
 A naive single `terraform apply` therefore creates ECS services that try to pull
-`obsidion-staging:email-registry-latest` etc. from a repo that has no images yet — pulls fail, services never
+`obsidion-staging:account-service-latest` etc. from a repo that has no images yet — pulls fail, services never
 reach steady state.
 
 Bring-up sequence on first apply:

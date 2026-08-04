@@ -24,16 +24,17 @@ locals {
       ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
       FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars"
     }
-    # DEFERRED (2026-07-14): email-registry is not yet wired into the prod
-    # tier (see iac/envs/prod/email-registry.tf and the runbook's "Re-enabling
-    # deferred services" section). Its secret bundle is commented out so no
-    # unseeded REPLACE shells are created for a service that won't run.
+    # DEFERRED (2026-07-14): the email-registry JWK cron is not yet wired into
+    # the prod tier (see iac/envs/prod/email-registry.tf and the runbook's
+    # "Re-enabling deferred services" section). Its secret bundle is commented
+    # out so no unseeded REPLACE shells are created for a service that won't run.
     # email-registry = {
     #   # DATABASE_URL is patched in post-bootstrap by rds-bootstrap.sh (placeholder
     #   # until then); the JWK cron reads it from this same bundle.
-    #   DATABASE_URL            = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
-    #   ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the prod tier (e.g. zk.money)"
-    #   EMAIL_REGISTRY_URL      = "Public email-registry URL for the prod tier (e.g. https://email-registry.zk.money/email)"
+    #   DATABASE_URL = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
+    #   # Presence-only: deploy.ts refuses to deploy OidcKeyRegistry without it and
+    #   # never dereferences it. No host answers it.
+    #   EMAIL_REGISTRY_URL = "Any non-empty URL — satisfies deploy.ts's OidcKeyRegistry presence check"
     # }
     account-service = {
       # Deployment-specific L1 wiring — operator-seeded, rotatable without a TF apply.

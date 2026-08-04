@@ -56,39 +56,8 @@ services:
   # set on consumer services via ADDRESS_REGISTRY_URL (sourced from
   # /obsidion/dev/compose/ADDRESS_REGISTRY_URL).
 
-  email-registry:
-    <<: *common
-    build:
-      context: ../..
-      dockerfile: iac/backend-compose/Dockerfile.service
-      args:
-        SERVICE_DIR: packages/backend/email-registry
-    environment:
-      NETWORK: ${NETWORK:-testnet}
-      PORT: 5010
-      DATABASE_URL: postgresql://email_registry:${EMAIL_REGISTRY_DB_PASSWORD:?required}@postgres:5432/email_registry
-      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
-      AWS_REGION: ${AWS_REGION:-eu-west-2}
-      # Mailgun creds for the synchronous send-paylink route — loaded via .env, not the
-      # per-service runtime secrets loader.
-      MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
-      MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-}
-      MAILGUN_FROM: ${MAILGUN_FROM:-}
-      # Empty falls back to DEFAULT_ALLOWED_PAYLINK_DOMAINS (sandbox-friendly).
-      ALLOWED_PAYLINK_DOMAINS: ${ALLOWED_PAYLINK_DOMAINS:-}
-      # Self-reference URL embedded in paylink claim emails — per tier.
-      EMAIL_REGISTRY_URL: ${EMAIL_REGISTRY_URL:-}
-    ports: ["5010:5010"]
-    depends_on:
-      postgres: { condition: service_healthy }
-      postgres-multidb-init: { condition: service_completed_successfully }
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5010/health >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  # JWK sync cron — separate process so it (and not the HTTP service) holds ADMIN_SECRET_KEY.
+  # JWK sync cron — the only email-registry process. Clients read the
+  # OidcKeyRegistry contract directly, so nothing serves HTTP.
   # Initial sync at boot, hourly thereafter (sandbox exits at boot).
   email-registry-jwk-cron:
     <<: *common

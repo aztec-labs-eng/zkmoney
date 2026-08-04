@@ -185,10 +185,10 @@ prompt "account-service/OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID" "OXIDE_ACCO
 
 echo
 echo "==> Hardcode (from --domain $DOMAIN)"
-# DEFERRED (2026-07-14): email-registry is not in the initial prod launch — see
-# the runbook's "Re-enabling deferred services" section. Uncomment to re-enable.
-# hardcode "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN" "paylink domain allowlist"
-# hardcode "email-registry/EMAIL_REGISTRY_URL" "https://email-registry.$DOMAIN/email" "self-reference URL"
+# DEFERRED (2026-07-14): the email-registry JWK cron is not in the initial prod
+# launch — see the runbook's "Re-enabling deferred services" section. Uncomment
+# to re-enable. The URL is a presence check only; nothing dereferences it.
+# hardcode "email-registry/EMAIL_REGISTRY_URL" "https://email-registry.$DOMAIN/email" "presence-only, unrouted"
 
 # ── 4. Report ─────────────────────────────────────────────────────────────────
 

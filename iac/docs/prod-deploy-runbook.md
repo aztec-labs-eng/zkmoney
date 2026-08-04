@@ -168,36 +168,40 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 - **Rollback** — each ECS service has a `deployment_circuit_breaker` (auto-rollback on a failed
   deploy); to roll back manually, re-point the service at an earlier task-def revision.
 
-## Re-enabling deferred services (email-registry)
+## Re-enabling deferred services (email-registry JWK cron)
 
-`email-registry` (+ its `email-registry-jwk-cron`) is **deferred from the initial prod
-launch (2026-07-14)** — only `account-service` ships first. It is commented out (not deleted), so
-re-enabling is uncommenting the blocks below and re-running the relevant phases. `account-service`
-and all shared infra (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected — **RDS stays regardless**
-because account-service needs it.
+The `email-registry-jwk-cron` is **deferred from the initial prod launch (2026-07-14)** — only
+`account-service` ships first. It is commented out (not deleted), so re-enabling is uncommenting the
+blocks below and re-running the relevant phases. `account-service` and all shared infra
+(VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected — **RDS stays regardless** because
+account-service needs it.
+
+There is no HTTP service to re-enable. It served three callerless routes and was deleted from every
+tier; clients read `OidcKeyRegistry` on-chain. Standing one up in prod is a net-new build, not a
+reversal — so the cron below is the whole of it, and it needs no ALB rule, CloudFront distribution
+or DNS record.
 
 Reverse the deferral in this order:
 
 1. **Terraform** — uncomment the whole of `iac/envs/prod/email-registry.tf` (wrapped in a
    `/* … */` block under a `DEFERRED` header — delete the header + the `/*`/`*/` fences). In
-   `iac/envs/prod/secrets.tf`, uncomment the `email-registry = { … }` entry in `local.secrets`.
+   `iac/envs/prod/secrets.tf`, uncomment the `email-registry = { … }` entry in `local.secrets`,
+   which needs `DATABASE_URL` and `EMAIL_REGISTRY_URL` only.
    (Optionally re-tidy the `core.tf` "ECS foundation" / "Bastion" comments.)
-2. **DB** — add `"email-registry:email_registry"` back to `SERVICES` in
+2. **DB** — drop the `TIER != prod` guard around `email-registry:email_registry` in
    `iac/scripts/rds-bootstrap.sh`, and re-run it from the bastion (Phase 4) to create the
    email-registry DB + `DATABASE_URL`.
-3. **Secrets** — uncomment the two `email-registry/*` `hardcode` lines in
-   `iac/scripts/seed-prod-secrets.sh`, then re-run the seeder (Phase 3) to seed
-   `ALLOWED_PAYLINK_DOMAINS` + `EMAIL_REGISTRY_URL`.
-4. **CI workflow** — in `.github/workflows/deploy-backend-prod.yml`, uncomment: the
-   `email-registry` / `email-registry-jwk-cron` entries in `SERVICE_TO_IMAGE`; restore
-   `NEED=([email-registry]=1 [account-service]=1)` as the default and the `email_registry`
-   `$GITHUB_OUTPUT` echo; the `Build + push (email-registry)` step; and the two `plan-roll` matrix
-   entries. Restore the error-message "Valid:" list. Update DESIGN.md §4.3's
-   `deploy-backend-prod.yml` row so it no longer describes email-registry as deferred.
-5. **Apply + roll** — `terraform apply` (creates the service, its CloudFront distribution,
-   and the `x-origin-verify`-gated ALB listener rule), then a `build_only` dispatch to push the
-   image, then the normal `v*`-tag roll. Flip `publish_dns` records + smoke `email-registry`
-   as in Phase 7.
+3. **Secrets** — uncomment the `email-registry/EMAIL_REGISTRY_URL` `hardcode` line in
+   `iac/scripts/seed-prod-secrets.sh`, then re-run the seeder (Phase 3). Any non-empty URL will do —
+   `deploy.ts` checks that it is set and never dereferences it.
+4. **CI workflow** — in `.github/workflows/deploy-backend-prod.yml`, uncomment the
+   `email-registry-jwk-cron` entry in `SERVICE_TO_IMAGE`, the `email-registry` image build entry,
+   and the `plan-roll` matrix entry (`"kind":"scheduled"` — register-only, no service to roll).
+   Restore the error-message "Valid:" list. Update DESIGN.md §4.3's `deploy-backend-prod.yml` row so
+   it no longer describes the cron as deferred.
+5. **Apply + roll** — `terraform apply` (creates the task definition + EventBridge schedule), then a
+   `build_only` dispatch to push the image, then the normal `v*`-tag roll. Confirm the first fire
+   in `output email_registry_jwk_cron_log_group`; there is no endpoint to smoke.
 
 Sanity check before applying: `terraform -chdir=iac/envs/prod state list | grep -i email`
 shows what will be created (or, if any shells linger from an earlier apply, were destroyed by the

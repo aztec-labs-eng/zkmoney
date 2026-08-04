@@ -11,7 +11,7 @@ variable "name_prefix" {
 # ─── Image / runtime ─────────────────────────────────────────────────────────
 
 variable "image" {
-  description = "Full image URI with tag. Typically shares the image with a long-lived companion (e.g. email-registry's HTTP service), with `command` selecting the cron entry point."
+  description = "Full image URI with tag. `command` selects the cron entry point, so one service image can carry both a long-lived process and its cron."
   type        = string
 }
 

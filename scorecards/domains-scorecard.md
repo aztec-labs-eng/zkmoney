@@ -27,9 +27,8 @@ In scope:
 - **`paylink.zk.money`** and **`paylink.test.zk.money`** — a second Vercel static origin. It serves
   the file that makes a paylink open the app instead of the browser, plus the fallback page for a
   browser with no app installed.
-- **The [CloudFront](glossary.md#s3-and-cloudfront) service hostnames** — `account.zk.money`,
-  `addresses.zk.money`, and `email-registry.zk.money` (not created yet; its service is in the
-  launch).
+- **The [CloudFront](glossary.md#s3-and-cloudfront) service hostnames** — `account.zk.money` and
+  `addresses.zk.money`.
 - **The apex and `www` CloudFront aliases.**
 - **The wildcard certificates** — one in us-east-1 for CloudFront, one in eu-west-2 for the load
   balancer.

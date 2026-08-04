@@ -58,15 +58,11 @@ locals {
     }
     email-registry = {
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
-      # No admin key on email-registry HTTP — that lives in email-registry-jwk.
-      DATABASE_URL            = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
-      ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the staging tier (e.g. staging.zk.money,zk.money)"
-      # Self-reference URL embedded in paylink claim emails + wired into EmailRegistry contract.
-      EMAIL_REGISTRY_URL = "Public email-registry URL for the staging tier (e.g. https://email-registry.staging.zk.money/email)"
-    }
-    email-registry-jwk = {
-      # ADMIN_SECRET_KEY comes from /common/. Service-specific keys would
-      # land here if any are added later.
+      DATABASE_URL = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
+      # Read from SSM by deploy-contracts-staging.yml: deploy.ts refuses to deploy
+      # OidcKeyRegistry without it. Presence is all that is checked — nothing
+      # dereferences the URL, and no host answers it.
+      EMAIL_REGISTRY_URL = "Any non-empty URL — satisfies deploy.ts's OidcKeyRegistry presence check"
     }
     mailgun-deliver = {
       MAILGUN_API_KEY = "Mailgun API key"
@@ -86,7 +82,7 @@ locals {
       # Pimlico serves the paymaster + bundler. The API key's presence is ALSO the
       # boot-time mode switch — unset, the service demands the self-mode dev keys
       # and refuses to boot on a deployed tier, so seed it before rolling.
-      OXIDE_ACCOUNT_PIMLICO_API_KEY = "Pimlico API key (pim_…) — sponsors + bundles every onboarding op; spend capped by the sponsorship policy"
+      OXIDE_ACCOUNT_PIMLICO_API_KEY               = "Pimlico API key (pim_…) — sponsors + bundles every onboarding op; spend capped by the sponsorship policy"
       OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = "Pimlico sponsorship policy id (sp_…) — the dashboard-configured spend cap"
       # Raw secp256k1 domainOwner key (0x-prefixed, 32-byte) — reuses the existing
       # staging key already wired into the deployed Registry. ALLOW_RAW_KEYS=true
@@ -181,24 +177,6 @@ resource "aws_vpc_security_group_ingress_rule" "rds_ingress_from_bastion" {
 
 # ─── Services ────────────────────────────────────────────────────────────────
 
-module "email_registry_cloudfront" {
-  source = "../../modules/cloudfront-origin"
-
-  name               = "${local.name_prefix}-email-registry"
-  comment            = "email-registry edge (TTL=0, mutating)"
-  origin_domain_name = module.core.alb_dns_name
-
-  aliases             = ["email-registry.${var.service_domain_suffix}"]
-  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-  web_acl_arn         = module.waf_cloudfront.web_acl_arn
-
-  forward_headers = ["Host", "Authorization", "Origin"]
-
-  cache_ttl       = { min = 0, default = 0, max = 0 }
-  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
-  cached_methods  = ["GET", "HEAD"]
-}
-
 # ─── WAF ─────────────────────────────────────────────────────────────────────
 # Single CloudFront WAF covers all public services. ALB SG restricts ingress
 # to the CloudFront prefix list; direct ALB hits get RST. The regional
@@ -213,57 +191,18 @@ module "waf_cloudfront" {
   name = "${local.name_prefix}-cloudfront"
   # No parentheses: WAFv2 validates `description` against
   # ^[\w+=:#@/\-,\.][\w+=:#@/\-,\.\s]+[\w+=:#@/\-,\.]$ on update, which excludes them.
-  description = "CloudFront WAF - covers every public service: email-registry, paylink, account-service"
+  description = "CloudFront WAF - covers every public service: paylink, account-service"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
   block_anonymous_ips = false
 }
 
-# ── email-registry (HTTP) + JWK cron ────────────────────────────────────────
-# Privilege split: HTTP serves public traffic, JWK cron holds ADMIN_SECRET_KEY in
-# a separate process. Same image, different CMD.
+# ── email-registry JWK cron ──────────────────────────────────────────────────
+# The only email-registry process on this tier. Pushes Google's + Apple's
+# current JWK sets into the OidcKeyRegistry contract; clients read that contract
+# directly, so nothing serves HTTP.
 
-module "email_registry" {
-  source = "../../modules/ecs-service"
-
-  name        = "email-registry"
-  name_prefix = local.name_prefix
-
-  image = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
-
-  # track_deployed_image: CI roll jobs own the image; *_image_tag vars are
-  # bootstrap-only. Flip false only when recreating the tier from scratch.
-  track_deployed_image = true
-  container_port       = 5010
-
-  env = {
-    NETWORK                 = "testnet"
-    PORT                    = "5010"
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = local.env
-    AWS_REGION              = var.aws_region
-    ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-  }
-
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry"].arn_pattern, module.secrets["email-registry"].path_arn]
-
-  listener_rule = {
-    host_headers = ["email-registry.${var.service_domain_suffix}"]
-    priority     = 120
-  }
-
-  vpc_id                      = module.core.vpc_id
-  subnet_ids                  = module.core.private_subnet_ids
-  ecs_cluster_arn             = module.core.ecs_cluster_arn
-  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
-  alb_https_listener_arn      = module.core.alb_https_listener_arn
-}
-
-# JWK cron — same image, jwk-cron.ts entry. Holds ADMIN_SECRET_KEY via a
-# distinct runtime secret bundle; the HTTP service has no access to it because
-# its task role is granted only its own secret ARN.
 module "email_registry_jwk_cron" {
   source = "../../modules/eventbridge-cron-task"
 
@@ -282,7 +221,7 @@ module "email_registry_jwk_cron" {
   track_deployed_image = true
   command              = ["node", "--import", "tsx", "jwk-cron.ts"]
 
-  # Hourly on the hour, UTC. Matches the prior in-container `cron.schedule("0 * * * *")`.
+  # Hourly on the hour, UTC.
   schedule_expression = "cron(0 * * * ? *)"
 
   env = {
@@ -294,7 +233,7 @@ module "email_registry_jwk_cron" {
     ONE_SHOT                = "true"
   }
 
-  # Reads the email-registry bundle for DATABASE_URL (shared EmailRegistry DB).
+  # Reads the email-registry bundle for DATABASE_URL, /common/ for ADMIN_SECRET_KEY.
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry"].arn_pattern, module.secrets["email-registry"].path_arn]
 
   vpc_id                      = module.core.vpc_id
@@ -623,8 +562,8 @@ module "paylink_cloudfront" {
 # ─── Public DNS records ──────────────────────────────────────────────────────
 # Hosted zone is provisioned out-of-band (NS delegation from the parent
 # account); Terraform discovers its zone ID via data source. One ALIAS per
-# public hostname: CloudFront in front of the ALB for email-registry/
-# paylink/account-service, plus the address-registry CloudFront.
+# public hostname: CloudFront in front of the ALB for paylink/account-service,
+# plus the address-registry CloudFront.
 
 data "aws_route53_zone" "service" {
   name = var.service_domain_zone
@@ -698,18 +637,6 @@ resource "aws_acm_certificate_validation" "edge" {
   provider                = aws.us_east_1
   certificate_arn         = aws_acm_certificate.edge.arn
   validation_record_fqdns = [for r in aws_route53_record.edge_validation : r.fqdn]
-}
-
-resource "aws_route53_record" "email_registry" {
-  zone_id = data.aws_route53_zone.service.zone_id
-  name    = "email-registry.${var.service_domain_suffix}"
-  type    = "A"
-
-  alias {
-    name                   = module.email_registry_cloudfront.distribution_domain
-    zone_id                = module.email_registry_cloudfront.hosted_zone_id
-    evaluate_target_health = false
-  }
 }
 
 resource "aws_route53_record" "paylink" {
@@ -920,15 +847,9 @@ output "waf_cloudfront_acl_arn" {
   value       = module.waf_cloudfront.web_acl_arn
 }
 
-output "email_registry_cloudfront_domain" {
-  description = "Public CDN domain for email-registry. The email-registry.<service_domain_suffix> Route53 ALIAS points here automatically."
-  value       = module.email_registry_cloudfront.distribution_domain
-}
-
 output "service_cloudfront_distribution_ids" {
   description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
   value = {
-    "email-registry"  = module.email_registry_cloudfront.distribution_id
     "paylink"         = module.paylink_cloudfront.distribution_id
     "addresses"       = module.address_registry.distribution_id
     "account-service" = module.account_service_cloudfront.distribution_id

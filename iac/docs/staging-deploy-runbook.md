@@ -18,7 +18,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 > been removed from the staging tier (Terraform, images, DNS, KMS keys, and
 > their databases), and their bring-up steps have been pruned from this runbook
 > — Step 8 (ENS resolver) is now a decommission stub. The live tier is
-> `email-registry` (+ its JWK cron), `paylink`, `address-registry`, and
+> the `email-registry` JWK cron, `paylink`, `address-registry`, and
 > `account-service` (see "Adding account-service" below).
 
 ## Where you are (Steps 0–4, already done)
@@ -29,7 +29,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | 1 | OIDC role + SSM secret shells (`/obsidion/staging/*` = `REPLACE`). `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. | `terraform apply -target=module.oidc -target=module.secrets` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, dev-copied shared values, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH) and `DEPLOYER_PRIVATE_KEY` (≥0.05). | `iac/scripts/seed-staging-secrets.sh` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed the `email-registry` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `email-registry` (the JWK cron's image) + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
@@ -91,9 +91,9 @@ export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
 
-Covers `email-registry` and `account-service` (the current `SERVICES` list).
-Idempotent; passwords are generated only on first creation and never rotated by
-re-runs.
+Covers `account-service` and — on every tier but prod — `email-registry`, whose
+DB the JWK cron reads. Idempotent; passwords are generated only on first creation
+and never rotated by re-runs.
 
 ### 5c — Re-roll the DB-dependent services
 
@@ -103,11 +103,14 @@ now that `DATABASE_URL` is written:
 ```sh
 CLUSTER=obsidion-staging-cluster
 aws ecs update-service --region eu-west-2 \
-  --cluster "$CLUSTER" --service obsidion-staging-email-registry \
+  --cluster "$CLUSTER" --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
 aws ecs wait services-stable --region eu-west-2 \
-  --cluster "$CLUSTER" --services obsidion-staging-email-registry
+  --cluster "$CLUSTER" --services obsidion-staging-account-service
 ```
+
+The JWK cron needs nothing here — EventBridge launches a fresh task each hour,
+so the next fire picks up the written `DATABASE_URL` on its own.
 
 ---
 
@@ -152,7 +155,7 @@ one that is still crashlooping from Step 5a:
 
 ```sh
 aws ecs update-service --region eu-west-2 \
-  --cluster obsidion-staging-cluster --service obsidion-staging-email-registry \
+  --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
 ```
 
@@ -196,7 +199,7 @@ on-chain directly (see DESIGN.md).
 
 ```sh
 ZONE=staging.zk.money
-for sub in email-registry account-service; do
+for sub in account-service; do
   printf '%-26s' "$sub.$ZONE: "
   curl -fsS -o /dev/null -w '%{http_code}\n' "https://$sub.$ZONE/health" \
     || echo "(no /health — check the ECS service + CloudWatch)"
@@ -208,10 +211,10 @@ curl -fsS "$(terraform -chdir=iac/envs/staging output -raw paylink_api_endpoint)
 
 ### Seed initial state
 
-- **JWK rotation.** `email-registry-jwk-cron` (in-container `node-cron` on
-  staging) pushes the current Google JWK set into the EmailRegistry contract on
-  a schedule. The first fire publishes the initial set; if paylink claims fail
-  with "JWK not found," check the cron task's CloudWatch logs
+- **JWK rotation.** `email-registry-jwk-cron` (an EventBridge-scheduled one-shot
+  Fargate task, hourly) pushes the current Google + Apple JWK sets into the
+  OidcKeyRegistry contract. The first fire publishes the initial set; if paylink
+  claims fail with "JWK not found," check the cron task's CloudWatch logs
   (`output email_registry_jwk_cron_log_group`).
 
 ---
@@ -467,7 +470,7 @@ Every ECS service ships stdout/stderr to CloudWatch under `/ecs/obsidion-staging
 aws logs tail /ecs/obsidion-staging-account-service --follow --region eu-west-2
 
 # last 1h of errors across services
-for svc in email-registry account-service; do
+for svc in account-service; do
   aws logs tail "/ecs/obsidion-staging-$svc" --since 1h --region eu-west-2 \
     --format short 2>/dev/null | grep -iE "error|fatal" | sed "s/^/[$svc] /"
 done

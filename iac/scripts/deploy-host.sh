@@ -144,7 +144,9 @@ compose() {
     --env-file "$REPO_PATH/iac/backend-compose/.env.dev" "$@"
 }
 
-MIGRATE_SERVICES="email-registry zkmoney-api"
+# The cron is the only container carrying the email_registry schema's migration
+# runner, so it applies the schema it then reads.
+MIGRATE_SERVICES="email-registry-jwk-cron zkmoney-api"
 
 migrate_for() {
   for svc in "$@"; do

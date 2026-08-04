@@ -4,8 +4,8 @@
 (`core.tf` — zk.money zone + edge/ALB certs, VPC, ALB, RDS, ECS cluster, ECR,
 CloudFront WAF), the operator key material + SSM shells (`secrets.tf`), the
 bastion for DB bootstrap (in `core.tf`), the address registry (`address-registry.tf`),
-and the two ECS services: **email-registry** + its JWK
-cron (`email-registry.tf`) and **account-service** (`account-service.tf`). The
+and the workloads: the **email-registry JWK cron**
+(`email-registry.tf`) and the **account-service** ECS service (`account-service.tf`). The
 zk.money zone lives in the prod account (managed by `iac/dns`), so DNS is
 in-account — no cross-account plays like the dev/staging delegated subzones.
 (Staging's serverless paylink stack is not mirrored here.) **Nothing is applied
@@ -24,15 +24,13 @@ zk.money zone to exist in the prod account (the `core.tf` data source resolves i
 
 ## email-registry (`email-registry.tf`)
 
-Email-verification service (port 5010, DB-backed) plus an hourly **JWK cron**
-(EventBridge → Fargate, same image / different entrypoint) that publishes
-Google's JWK set into the EmailRegistry contract. `DATABASE_URL` is bootstrapped
-out-of-band (see Database bootstrap below). Served at `email-registry.zk.money`.
+An hourly **JWK cron** only (EventBridge → Fargate) that publishes Google's and
+Apple's JWK sets into the OidcKeyRegistry contract. `DATABASE_URL` is bootstrapped
+out-of-band (see Database bootstrap below). No public hostname, no ALB rule.
 
-**Not built:** the Mailgun async-delivery path (SQS queue + consumer). Staging
-declares a `mailgun-deliver` secret bundle but never wires the SQS modules to any
-service (they're unused repo-wide), so prod mirrors that — HTTP + cron only. If
-prod needs outbound email via the async path, that's a net-new build.
+**Not built:** the HTTP service (its routes had no callers on any tier; clients read
+OidcKeyRegistry on-chain) and the Mailgun async-delivery path (SQS queue + consumer,
+wired to nothing repo-wide). Either would be a net-new build.
 
 ## account-service (`account-service.tf`)
 
@@ -154,8 +152,8 @@ the ECS service is built out.
 `core.tf` creates RDS, the **bastion**, and the bastion→RDS ingress rule.
 Per-service databases, LOGIN roles, and the `DATABASE_URL` SSM
 values are created **out-of-band** by `iac/scripts/rds-bootstrap.sh` (run on the
-bastion via SSM Session Manager with `TIER=prod`) — its SERVICES list already
-covers email-registry + account-service. Terraform never creates the per-service
+bastion via SSM Session Manager with `TIER=prod`) — whose SERVICES list covers
+account-service, and email-registry on the tiers that run its cron (not prod yet). Terraform never creates the per-service
 DB or the `DATABASE_URL` parameter (that's why `DATABASE_URL` is only a
 placeholder shell in `secrets.tf`, and account-service doesn't declare it at all).
 

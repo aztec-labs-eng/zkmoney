@@ -33,14 +33,6 @@ services:
     logging:
       <<: *awslogs-postgres
 
-  email-registry:
-    logging:
-      driver: awslogs
-      options:
-        awslogs-region: ${AWS_REGION:-eu-west-2}
-        awslogs-group: /obsidion/dev/email-registry
-        awslogs-create-group: "false"
-
   email-registry-jwk-cron:
     logging:
       driver: awslogs

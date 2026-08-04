@@ -44,8 +44,7 @@ External values:
 | Env var | How to obtain |
 | --- | --- |
 | `L1_RPC_URL` | Alchemy/Infura Sepolia HTTPS endpoint. |
-| `GOOGLE_CLIENT_ID` | Google OAuth web client ID for `https://email.dev.zk.money`. |
-| `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_FROM` | Mailgun account/domain values for dev email sends. |
+| `GOOGLE_CLIENT_ID` | Google OAuth web client ID, baked into the OidcKeyRegistry contract at deploy time. |
 
 Fixed config:
 
@@ -55,8 +54,7 @@ Fixed config:
 | `OBSIDION_SECRETS_SOURCE` | `aws` |
 | `OBSIDION_TIER` | `dev` |
 | `AWS_REGION` | `eu-west-2` |
-| `ALLOWED_PAYLINK_DOMAINS` | `dev.zk.money,localhost` |
-| `EMAIL_REGISTRY_URL` | `https://email.dev.zk.money/email` |
+| `EMAIL_REGISTRY_URL` | any non-empty URL — a presence check in `deploy.ts`, never dereferenced |
 | `ADDRESS_REGISTRY_URL` | `https://addresses.dev.zk.money/addresses/latest.json` |
 
 ## Step 2 — Paste values into SSM
@@ -83,10 +81,6 @@ put /obsidion/dev/compose/ OBSIDION_TIER              'dev'
 put /obsidion/dev/compose/ AWS_REGION                 'eu-west-2'
 put /obsidion/dev/compose/ POSTGRES_PASSWORD          '...'
 put /obsidion/dev/compose/ EMAIL_REGISTRY_DB_PASSWORD '...'
-put /obsidion/dev/compose/ MAILGUN_API_KEY            '...'
-put /obsidion/dev/compose/ MAILGUN_DOMAIN             'mg.dev.zk.money'
-put /obsidion/dev/compose/ MAILGUN_FROM               'Obsidion Dev <postmaster@mg.dev.zk.money>'
-put /obsidion/dev/compose/ ALLOWED_PAYLINK_DOMAINS    'dev.zk.money,localhost'
 put /obsidion/dev/compose/ EMAIL_REGISTRY_URL         'https://email.dev.zk.money/email'
 put /obsidion/dev/compose/ ADDRESS_REGISTRY_URL       'https://addresses.dev.zk.money/addresses/latest.json'
 
@@ -135,20 +129,18 @@ The workflow compiles Noir, builds the SDK and vendored oxide L1 artifacts, runs
 
 ## Step 5 — Deploy backend
 
-Trigger `deploy-backend-dev`. On first run it clones/fetches the repo on the dev host, materializes `.env.dev` from `/obsidion/dev/compose/`, fetches or builds Noir artifacts, builds compose images via `iac/backend-compose/Dockerfile.service`, runs `db:migrate` for `email-registry`, and starts the compose stack.
+Trigger `deploy-backend-dev`. On first run it clones/fetches the repo on the dev host, materializes `.env.dev` from `/obsidion/dev/compose/`, fetches or builds Noir artifacts, builds compose images via `iac/backend-compose/Dockerfile.service`, runs `db:migrate` via `email-registry-jwk-cron`, and starts the compose stack.
 
 Final smoke:
 
 ```sh
 ZONE=dev.zk.money
 curl https://addresses.$ZONE/addresses/latest.json
-curl https://email.$ZONE/health
 ```
 
 ## Step 6 — Seed initial state
 
-- Confirm Mailgun SPF/DKIM/MX records for `MAILGUN_DOMAIN` are live and Mailgun reports the domain as verified.
-- Confirm `email-registry-jwk-cron` has pushed the current Google JWK set. Tail `/obsidion/dev/email-registry-jwk-cron` in CloudWatch if email paylink claims fail with "JWK not found."
+- Confirm `email-registry-jwk-cron` has pushed the current Google + Apple JWK sets. Tail `/obsidion/dev/email-registry-jwk-cron` in CloudWatch if email paylink claims fail with "JWK not found."
 
 ## Rollback
 
@@ -178,9 +170,9 @@ The EBS data volume has `prevent_destroy = true` and reattaches; pgdata survives
 Every compose container ships stdout/stderr to CloudWatch Logs under `/obsidion/dev/<service>`. Use the AWS console or:
 
 ```sh
-aws logs tail /obsidion/dev/email-registry --follow --region eu-west-2
+aws logs tail /obsidion/dev/email-registry-jwk-cron --follow --region eu-west-2
 
-for svc in postgres email-registry email-registry-jwk-cron; do
+for svc in postgres email-registry-jwk-cron; do
   aws logs tail "/obsidion/dev/$svc" --since 1h --region eu-west-2 \
     --format short 2>/dev/null | grep -iE "error|fatal" \
     | sed "s/^/[$svc] /"
