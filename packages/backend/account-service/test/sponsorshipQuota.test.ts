@@ -21,6 +21,7 @@ import {
   PgSponsorshipQuotaStore,
   SETTLE_WINDOW_MS,
 } from "../src/stores/PgSponsorshipQuotaStore.js"
+import { IdentityHasher } from "../src/stores/identityHash.js"
 import {
   PAYMASTER_SPONSOR_PREIMAGE,
   SPONSOR_DEADLINE_MS,
@@ -45,7 +46,7 @@ const X_SUBJECT = subjectForXUser("42")
 const LEDGER_SUBJECT = `x-session:${X_SUBJECT}`
 
 const pool = createPool()
-const quotaStore = new PgSponsorshipQuotaStore(pool)
+const quotaStore = new PgSponsorshipQuotaStore(pool, new IdentityHasher("test-pepper"))
 
 const SPONSORED: Sponsorship = {
   accountGasLimits: `0x${"11".repeat(32)}` as Hex,

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 
@@ -7,26 +10,33 @@ import {
   SETTLE_WINDOW_MS,
   type ClaimSlotParams,
 } from "../src/stores/PgSponsorshipQuotaStore.js"
+import { IdentityHasher } from "../src/stores/identityHash.js"
+
+const WINDOW = 86_400
 
 const pool = createPool()
-const store = new PgSponsorshipQuotaStore(pool)
+const hasher = new IdentityHasher("test-pepper")
+const store = new PgSponsorshipQuotaStore(pool, hasher)
 
 const SUBJECT = "app-attest:device-1"
 const OTHER_SUBJECT = "x-session:x_abc"
 const ACCOUNT_A = ("0x" + "aa".repeat(20)) as Address
 const ACCOUNT_B = ("0x" + "bb".repeat(20)) as Address
-const WINDOW = 86_400
 
 function params(over: Partial<ClaimSlotParams> = {}): ClaimSlotParams {
   return { subject: SUBJECT, account: ACCOUNT_A, nonce: 0n, windowSeconds: WINDOW, max: 5, ...over }
 }
+
+// Raw SQL bypasses the store, so it must address rows by the digest the store writes.
+const accountDigest = (account: string): Buffer =>
+  hasher.hash("sponsorship-quota:account", Buffer.from(account.slice(2), "hex"))
 
 /** Age a slot by rewriting its granted_at — the store reads DB time, so timers can't move it. */
 async function backdate(p: Pick<ClaimSlotParams, "subject" | "account" | "nonce">, ms: number) {
   await pool.query(
     `UPDATE sponsorship_quota SET granted_at = granted_at - make_interval(secs => $4)
       WHERE subject = $1 AND account = $2 AND nonce = $3`,
-    [p.subject, Buffer.from(p.account.slice(2), "hex"), p.nonce.toString(), ms / 1000],
+    [p.subject, accountDigest(p.account), p.nonce.toString(), ms / 1000],
   )
 }
 
@@ -210,5 +220,73 @@ describe("PgSponsorshipQuotaStore — concurrency", () => {
     // A's op was never sponsored, so nothing restores its slot and C keeps the cap.
     expect(await countRows()).toBe(1)
     expect((await store.claimSlot(params({ account: ACCOUNT_A, max: 1 }))).kind).toBe("denied")
+  })
+})
+
+describe("PgSponsorshipQuotaStore — column shape", () => {
+  it("stores account as a 32-byte digest; distinct accounts stay distinct slots", async () => {
+    expect((await store.claimSlot(params({ account: ACCOUNT_A }))).kind).toBe("new")
+    expect((await store.claimSlot(params({ account: ACCOUNT_B }))).kind).toBe("new")
+    const rows = await pool.query(
+      "SELECT DISTINCT octet_length(account) AS len FROM sponsorship_quota",
+    )
+    expect(rows.rows).toEqual([{ len: 32 }])
+    expect(await countRows()).toBe(2)
+  })
+})
+
+describe("migration 008 predicate — sponsorship_quota", () => {
+  const sql = readFileSync(
+    resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../src/db/migrations/008_purge_plaintext_identity.sql",
+    ),
+    "utf-8",
+  )
+
+  it("deletes 20-byte plaintext accounts, never 32-byte digests, on every re-run", async () => {
+    const insert = (account: Buffer, nonce: string) =>
+      pool.query(
+        `INSERT INTO sponsorship_quota (subject, account, nonce, lease_id, granted_at)
+         VALUES ($1, $2, $3, gen_random_uuid(), clock_timestamp())`,
+        [SUBJECT, account, nonce],
+      )
+    await insert(Buffer.from(ACCOUNT_A.slice(2), "hex"), "1")
+    await insert(accountDigest(ACCOUNT_A), "2")
+
+    await pool.query(sql)
+    const first = await pool.query("SELECT nonce FROM sponsorship_quota")
+    expect(first.rows.map((r) => String(r.nonce))).toEqual(["2"])
+
+    await pool.query(sql)
+    const second = await pool.query("SELECT nonce FROM sponsorship_quota")
+    expect(second.rows.map((r) => String(r.nonce))).toEqual(["2"])
+  })
+})
+
+describe("PgSponsorshipQuotaStore.cleanupExpired", () => {
+  it("deletes rows past window + grace, keeps in-window rows, respects the batch bound", async () => {
+    for (let nonce = 0; nonce < 3; nonce++) {
+      await store.claimSlot(params({ nonce: BigInt(nonce) }))
+      await backdate(params({ nonce: BigInt(nonce) }), (WINDOW + 7200) * 1000)
+    }
+    await store.claimSlot(params({ nonce: 9n })) // in-window survivor
+
+    expect(await store.cleanupExpired(WINDOW, 2)).toBe(2)
+    expect(await store.cleanupExpired(WINDOW, 10)).toBe(1)
+    const rows = await pool.query("SELECT nonce FROM sponsorship_quota")
+    expect(rows.rows.map((r) => String(r.nonce))).toEqual(["9"])
+  })
+
+  it("a retry of a swept slot opens a fresh slot — post-window spend is new spend", async () => {
+    const first = await store.claimSlot(params({ max: 1 }))
+    expect(first.kind).toBe("new")
+    await store.markSponsored(params())
+    await backdate(params(), (WINDOW + 7200) * 1000)
+    expect(await store.cleanupExpired(WINDOW)).toBe(1)
+
+    // The same (subject, account, nonce) no longer replays: the spend record is gone.
+    const again = await store.claimSlot(params({ max: 1 }))
+    expect(again.kind).toBe("new")
   })
 })

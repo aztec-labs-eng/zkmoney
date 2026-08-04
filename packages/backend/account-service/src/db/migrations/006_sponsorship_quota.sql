@@ -21,7 +21,8 @@
 --
 -- lease_id is the release right: only the request that created (or redrove) a slot
 -- may delete it, so a straggling release cannot free a slot another request now owns.
--- sponsored_at marks spend that actually happened — such a row is never deletable.
+-- sponsored_at marks spend that actually happened — releaseSlot never deletes such a
+-- row, though the retention sweep drops it once its window has lapsed.
 CREATE TABLE IF NOT EXISTS sponsorship_quota (
   subject      TEXT        NOT NULL,  -- "<credential kind>:<verified subject>"
   account      BYTEA       NOT NULL,  -- the L1 OxideAccount being sponsored
