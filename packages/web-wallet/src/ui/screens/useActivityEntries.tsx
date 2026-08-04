@@ -1,21 +1,34 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useNavigate } from "react-router-dom"
 import { ActivityListRow, GradientInitialAvatar, avatarColors } from "@obsidion/web-ds"
 import {
   ActivityFeed,
   SIPADepositStore,
   TransactionStorage,
+  buildRequestRows,
+  formatDateLabel,
+  formatTimeLabel,
   globalEventEmitter,
   isWithdrawalDelayed,
+  useAssetContext,
   useContactsDirectory,
   type ActivityItem,
   type BridgeActivityItem,
+  type PaymentRequest,
+  type RequestRowView,
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import {
+  cancelRequestById,
+  declineRequestById,
+  remindRequestById,
+} from "../../features/contacts/requestActions"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { buildActivityRows } from "./activityView"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
@@ -90,6 +103,60 @@ function bridgeItemTime(item: BridgeActivityItem): number {
   return item.record.endTime ?? item.record.startTime
 }
 
+/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
+function RequestRow({
+  row,
+  reminded,
+  onDecline,
+  onSend,
+  onCancel,
+  onRemind,
+}: {
+  row: RequestRowView
+  reminded: boolean
+  onDecline: (id: string) => void
+  onSend: (row: RequestRowView) => void
+  onCancel: (id: string) => void
+  onRemind: (id: string) => void
+}) {
+  const actions =
+    row.kind === "incoming"
+      ? [
+          { title: "Decline", onClick: () => onDecline(row.id) },
+          { title: "Send", actionStyle: "gradient" as const, onClick: () => onSend(row) },
+        ]
+      : row.kind === "outgoingContact"
+      ? [
+          { title: "Cancel", onClick: () => onCancel(row.id) },
+          {
+            title: reminded ? "Reminder sent" : "Remind",
+            actionStyle: "gradient" as const,
+            onClick: () => !reminded && onRemind(row.id),
+          },
+        ]
+      : [{ title: "Cancel", onClick: () => onCancel(row.id) }]
+  return (
+    <ActivityListRow
+      counterparty={row.counterparty}
+      counterpartyBadge="Requested"
+      timestamp={`${formatDateLabel(row.timestampMs)}, ${formatTimeLabel(row.timestampMs)}`}
+      amount={row.amount}
+      statusLabel={row.statusLabel}
+      avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
+      avatar={
+        row.contactTag ? (
+          <GradientInitialAvatar
+            name={row.contactTag}
+            colors={avatarColors(row.contactTag)}
+            size={44}
+          />
+        ) : undefined
+      }
+      actions={actions}
+    />
+  )
+}
+
 export interface ActivityEntry {
   ts: number
   direction: "in" | "out"
@@ -104,11 +171,15 @@ export interface ActivityEntry {
  * closed tab resume advancing wherever the feed renders.
  */
 export function useActivityEntries(): ActivityEntry[] {
+  const navigate = useNavigate()
   const directory = useContactsDirectory()
+  const { tokenService } = useAssetContext()
   const { checkAgain } = useWithdrawals()
   const feed = useMemo(getActivityFeed, [])
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [requests, setRequests] = useState<PaymentRequest[]>([])
+  const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -125,13 +196,61 @@ export function useActivityEntries(): ActivityEntry[] {
     return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
   }, [])
 
+  useEffect(() => {
+    const store = getRequestStorage(new WebStorageAdapter())
+    const load = () =>
+      store
+        .list()
+        .then(setRequests)
+        .catch(() => setRequests([]))
+    void load()
+    return store.subscribe(() => void load())
+  }, [])
+
+  const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
+  const onCancel = useCallback((id: string) => void cancelRequestById(id).catch(console.warn), [])
+  const onSend = useCallback(
+    (row: RequestRowView) =>
+      // Request context rides router state: ContactPayScreen prefills the amount, works for an
+      // unsaved requester tag, and fulfills the request after the send lands.
+      navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
+        state: { request: { id: row.id, tag: row.contactTag, amount: row.amountValue } },
+      }),
+    [navigate],
+  )
+  const onRemind = useCallback(
+    (id: string) => {
+      void remindRequestById(id, tokenService?.tokenAddress?.toString())
+        .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
+        .catch(console.warn)
+    },
+    [tokenService],
+  )
+
   const rows = useMemo(
     () => buildActivityRows(transactions, directory),
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
     [transactions, directory.contacts],
   )
+  const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
 
   return [
+    ...requestRows.map((row) => ({
+      ts: row.timestampMs,
+      direction: row.direction,
+      pending: true,
+      node: (
+        <RequestRow
+          key={row.id}
+          row={row}
+          reminded={remindedIds.has(row.id)}
+          onDecline={onDecline}
+          onSend={onSend}
+          onCancel={onCancel}
+          onRemind={onRemind}
+        />
+      ),
+    })),
     ...rows.map((row) => ({
       ts: row.timestampMs,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",

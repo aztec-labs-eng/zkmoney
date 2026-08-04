@@ -31,6 +31,10 @@ export {
   RequestDecodeError,
   RequestEncodeError,
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+
+// Shared payment-request feed projection (pure transform, no runtime deps).
+export { buildRequestRows } from "../../../../front-core/src/utils/requestRows"
+export type { RequestRowView } from "../../../../front-core/src/utils/requestRows"
 export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
 // Serverless connect-back retry outbox (pure storage + flusher).
