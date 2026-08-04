@@ -1,10 +1,19 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useContactsDirectory } from "@obsidion/front-core"
-import { ContactRow, Icon, TopNavIconButton, avatarColors } from "@obsidion/web-ds"
+import {
+  ContactRow,
+  Icon,
+  SearchResultRow,
+  Toast,
+  TopNavIconButton,
+  avatarColors,
+} from "@obsidion/web-ds"
 import { filterContacts } from "../features/contacts/contactsView"
+import { useInlineContactSearch } from "../features/contacts/useInlineContactSearch"
 
-/** Recipient picker for the Send / Request quick actions; routes into the contact pay flow. */
+/** Recipient picker for the Send / Request quick actions; routes into the contact pay flow, adding
+ *  an unsaved @tag from the registry first. */
 export function PickRecipientModal({
   mode,
   onClose,
@@ -13,9 +22,21 @@ export function PickRecipientModal({
   onClose: () => void
 }) {
   const navigate = useNavigate()
-  const { contacts } = useContactsDirectory()
+  const { contacts, refresh } = useContactsDirectory()
   const [query, setQuery] = useState("")
   const filtered = filterContacts(contacts, query)
+  const inline = useInlineContactSearch(contacts, query, refresh)
+  const panel = inline.panel
+
+  const openContact = (id: string) => {
+    onClose()
+    navigate(`/contacts/${encodeURIComponent(id)}/${mode}`)
+  }
+
+  const addAndOpen = async (tag: string) => {
+    const added = await inline.save(tag)
+    if (added) openContact(added.tag)
+  }
 
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
@@ -53,7 +74,7 @@ export function PickRecipientModal({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search contacts"
+              placeholder="Search or type a @tag"
               autoFocus
               style={{
                 flex: 1,
@@ -66,6 +87,28 @@ export function PickRecipientModal({
               }}
             />
           </div>
+
+          {inline.saveError && <Toast kind="error" message={inline.saveError} />}
+
+          {panel.kind === "looking-up" && (
+            <span
+              className="zkm-type-body-sm"
+              style={{ color: "var(--text-secondary)" }}
+            >{`Looking up @${panel.tag}.zk.money…`}</span>
+          )}
+          {panel.kind === "add-offer" && (
+            <SearchResultRow
+              title={`@${panel.tag}`}
+              subtitle={inline.isSaving ? "Adding…" : `zk.money — tap to add and ${mode}`}
+              onClick={() => void addAndOpen(panel.tag)}
+            />
+          )}
+          {panel.kind === "no-user-found" && (
+            <span
+              className="zkm-type-body-sm"
+              style={{ color: "var(--text-secondary)" }}
+            >{`No user found for @${panel.tag}.zk.money`}</span>
+          )}
 
           <span
             className="zkm-type-caption"
@@ -86,19 +129,16 @@ export function PickRecipientModal({
                 name={c.name}
                 isL1={c.addressKind === "ethereum-l1"}
                 colors={avatarColors(c.tag)}
-                onClick={() => {
-                  onClose()
-                  navigate(`/contacts/${encodeURIComponent(c.id)}/${mode}`)
-                }}
+                onClick={() => openContact(c.id)}
               />
             ))}
-            {filtered.length === 0 && (
+            {filtered.length === 0 && panel.kind === "none" && (
               <span
                 className="zkm-type-body-sm"
                 style={{ color: "var(--text-secondary)", padding: "8px 0" }}
               >
                 {contacts.length === 0
-                  ? "No contacts yet — add one from the Contacts page first."
+                  ? "No contacts yet — type a @tag to find someone."
                   : "No contact matches that search."}
               </span>
             )}
