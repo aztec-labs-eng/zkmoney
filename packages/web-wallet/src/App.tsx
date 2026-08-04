@@ -15,6 +15,7 @@ import {
 import { PrimaryGradientButton, Toast } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { getConfig } from "./config/env"
+import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { UnlockGate } from "./features/identity/UnlockGate"
@@ -247,6 +248,8 @@ export function App() {
               </Route>
             </Routes>
           </BrowserRouter>
+          {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
+          <ErrorModalHost />
         </PxeBootProvider>
       </ObsidionCoreProvider>
     </ConfigProvider>

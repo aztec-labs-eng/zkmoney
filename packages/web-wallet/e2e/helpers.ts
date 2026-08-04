@@ -51,6 +51,9 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)
+  // Analytics consent is a <dialog showModal()> — until dismissed the landing is inert
+  // and Sign up never becomes clickable.
+  await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
   // Test-mode X session adopts the handle; claim status is a real Registry read.
   await page.getByRole("button", { name: /Sign up with/ }).click()
