@@ -12,4 +12,4 @@ Deploys to Vercel with zero config (framework auto-detected as Vite, output dir 
 
 ## Basic auth
 
-The whole site is gated behind HTTP basic auth (`middleware.ts` on Vercel, the `devAuth` Vite plugin locally). Credentials default to `aztec` / `4zt3c`; override with `BASIC_AUTH_USER` / `BASIC_AUTH_PASS`, or disable by setting `BASIC_AUTH_USER` to an empty string.
+Optional site-wide HTTP basic auth (`middleware.ts` on Vercel, the `devAuth` Vite plugin locally). Off by default; enable by setting the `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` envs (on Vercel, or in `.env.local` for dev). Unset or empty `BASIC_AUTH_USER` disables the gate.

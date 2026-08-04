@@ -1,7 +1,6 @@
-// Site-wide HTTP basic auth. Credentials default to aztec/4zt3c; override via
-// BASIC_AUTH_USER / BASIC_AUTH_PASS, disable by setting BASIC_AUTH_USER to an
-// empty string. Shared by the Vercel edge middleware and the dev server, so no
-// Node APIs here.
+// Optional site-wide HTTP basic auth, on when BASIC_AUTH_USER is set (empty
+// counts as unset). Shared by the Vercel edge middleware and the dev server,
+// so no Node APIs here.
 
 export type BasicAuthVerdict = "off" | "ok" | "challenge"
 
@@ -18,9 +17,9 @@ export function checkBasicAuth(
   authorizationHeader: string | null | undefined,
   env: Record<string, string | undefined> = process.env,
 ): BasicAuthVerdict {
-  const user = env.BASIC_AUTH_USER ?? "aztec"
+  const user = env.BASIC_AUTH_USER
   if (!user) return "off"
-  const pass = env.BASIC_AUTH_PASS ?? "4zt3c"
+  const pass = env.BASIC_AUTH_PASS ?? ""
 
   if (authorizationHeader?.startsWith("Basic ")) {
     try {
