@@ -14,6 +14,7 @@ packages:
   - packages/web-wallet
   - packages/paylink-web
   - packages/auth-web
+  - packages/launch-campaign-web
   - packages/recovery-kit-web
   - packages/design-system
   # Mobile packages are managed by nested monorepo at packages/mobile/
