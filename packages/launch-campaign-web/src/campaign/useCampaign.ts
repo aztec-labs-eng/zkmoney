@@ -42,9 +42,14 @@ export interface Campaign extends CampaignState {
   setEmail: (email: string) => void
 }
 
+/** The one-time notifications prompt is spent once shown, unless the dev harness pins the flag. */
+function notificationsPromptSeen(dev: DevOverrides): boolean {
+  return dev.notificationsPromptSeen ?? hasSeenNotificationsPrompt()
+}
+
 function initialState(dev: DevOverrides): CampaignState {
   const screen = dev.screen ?? "landing"
-  const promptSeen = dev.notificationsPromptSeen ?? hasSeenNotificationsPrompt()
+  const promptSeen = notificationsPromptSeen(dev)
   const overlay: Overlay = dev.overlay
     ? devOverlay(dev.overlay)
     : // Booting straight onto Queue Actions still owes the user the one-time prompt.
@@ -91,14 +96,18 @@ export function useCampaign(dev: DevOverrides): Campaign {
     if (state.overlay.kind === "notifications" && state.overlay.auto) markNotificationsPromptSeen()
   }, [state.overlay])
 
-  const leaveOnTheList = useCallback((via: "share" | "skip") => {
-    setState((current) => ({
-      ...current,
-      screen: "queue",
-      overlay: { kind: "notifications", auto: true },
-      tagShared: current.tagShared || via === "share",
-    }))
-  }, [])
+  const leaveOnTheList = useCallback(
+    (via: "share" | "skip") => {
+      const owed = !notificationsPromptSeen(dev)
+      setState((current) => ({
+        ...current,
+        screen: "queue",
+        overlay: owed ? { kind: "notifications", auto: true } : { kind: "none" },
+        tagShared: current.tagShared || via === "share",
+      }))
+    },
+    [dev],
+  )
 
   const markVerified = useCallback((roles: readonly RoleId[]) => {
     setState((current) => ({

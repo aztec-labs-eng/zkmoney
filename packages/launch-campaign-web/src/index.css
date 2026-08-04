@@ -882,20 +882,28 @@ body {
   cursor: default;
 }
 
-/* ---- Email field ---- */
+.lc-notify__row-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+}
 
-/* The design system's TextField, sized down to the modal's scale. */
-.lc-emailfield {
-  width: 100%;
+.lc-notify__row-input::placeholder {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.lc-notify__error {
+  margin: 6px 0 0;
+  font-size: 11px;
   text-align: left;
-}
-
-.lc-emailfield .zkm-field__label {
-  font-size: 10px;
-}
-
-.lc-emailfield .zkm-field__input {
-  font-size: 12px;
+  color: var(--accent-pink);
 }
 
 .lc-address__label,
@@ -917,7 +925,6 @@ body {
   background: rgba(255, 255, 255, 0.04);
 }
 
-.lc-emailfield__clear,
 .lc-address__clear,
 .lc-referral__copy {
   display: inline-flex;
