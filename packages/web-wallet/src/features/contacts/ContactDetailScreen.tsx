@@ -37,12 +37,8 @@ import {
 import { ChatBubble } from "./ChatBubble"
 import { buildContactChat, l2TxUrlFor, selectedContactOf } from "./contactChat"
 import { addressKindLabel, findContactEntry, removeIdentityOf } from "./contactsView"
-import { verifyTag } from "./registryResolution"
-import { announceOutgoingRequest, declineIncomingRequest, newOutgoingRequest } from "./requestFlow"
-
-async function resolveXmtpAddress(tag: string): Promise<string | null> {
-  return (await verifyTag(tag))?.xmtpAddress ?? null
-}
+import { declineRequestById, resolveXmtpAddress } from "./requestActions"
+import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits) between the user and this contact — plus
@@ -148,13 +144,7 @@ export function ContactDetailScreen() {
   }
 
   const declineRequest = (id: string) => {
-    const sender = getXmtpSender()
-    void declineIncomingRequest(id, {
-      store: getRequestStorage(new WebStorageAdapter()),
-      broadcaster: sender ? new RequestBroadcaster(sender) : null,
-      resolveXmtpAddress,
-      networkId: getConfig().network,
-    }).catch(console.warn)
+    void declineRequestById(id).catch(console.warn)
   }
 
   if (entry === undefined) return null
