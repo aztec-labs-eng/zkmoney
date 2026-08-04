@@ -815,25 +815,12 @@ body {
   box-shadow: 0 14px 34px rgba(120, 40, 220, 0.4);
 }
 
-.lc-notify__heading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 .lc-notify__title {
   margin: 0;
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 600;
   line-height: 1.35;
-}
-
-.lc-notify__body {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
 }
 
 .lc-notify__rows {
