@@ -1,18 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { AddressField, type AddressFieldStatus } from "../components/AddressField"
 import { Confetti } from "../components/Confetti"
 import { DiamondIcon } from "../components/icons"
 import { Modal, ModalBack } from "../components/Modal"
 import { PrivacyBanner } from "../components/PrivacyBanner"
-import type { DevOverrides } from "../campaign/devHarness"
-import { QUEUE, SIGNATURE_HELPER, VERIFY_AZTEC, VERIFY_SHARED, VERIFY_ZK_MONEY } from "../copy"
+import { SIGNATURE_HELPER, VERIFY_FLOWS, VERIFY_SHARED } from "../copy"
 import { isAddressLike } from "../lib/address"
 import { fetchRoleLookup, submitSignature } from "../mocks/hooks"
-import type { RoleId } from "../mocks"
+import { ROLES_BY_PRIORITY, type RoleId } from "../mocks"
 import zkMoneyIcon from "../assets/zkMoneyIcon.png"
 
 const WALLETS = ["Rainbow", "MetaMask", "Coinbase", "Wallet Connect"] as const
+
+const FLOW_ART: Record<RoleId, ReactNode> = {
+  pastZkMoney: <img src={zkMoneyIcon} alt="" width={64} height={64} />,
+  aztecSale: (
+    <span className="lc-verify__diamond">
+      <DiamondIcon size={44} />
+    </span>
+  ),
+}
 
 /** Where "Close" on the signature error returns to. */
 type Step = "entry" | "walletList" | "signing" | "success" | "errorSignature" | "errorClaimed"
@@ -20,7 +28,6 @@ type Step = "entry" | "walletList" | "signing" | "success" | "errorSignature" | 
 export interface VerifyModalProps {
   /** Which row the user entered from. Only affects the copy, never the outcome. */
   flow: RoleId
-  dev: DevOverrides
   /** Records every role the signature covered. A dual-role address flips both rows. */
   onVerified: (roles: readonly RoleId[]) => void
   onClose: () => void
@@ -30,8 +37,8 @@ export interface VerifyModalProps {
  * The verify flow for both roles. Two ways in — connect a wallet, or look up an address first —
  * and both converge on the same signing step.
  */
-export function VerifyModal({ flow, dev, onVerified, onClose }: VerifyModalProps) {
-  const copy = flow === "pastZkMoney" ? VERIFY_ZK_MONEY : VERIFY_AZTEC
+export function VerifyModal({ flow, onVerified, onClose }: VerifyModalProps) {
+  const copy = VERIFY_FLOWS[flow]
   const [step, setStep] = useState<Step>("entry")
   const [returnTo, setReturnTo] = useState<"entry" | "walletList">("entry")
   const [bannerVisible, setBannerVisible] = useState(true)
@@ -44,6 +51,9 @@ export function VerifyModal({ flow, dev, onVerified, onClose }: VerifyModalProps
   useEffect(() => {
     const value = address.trim()
     if (!isAddressLike(value)) {
+      // Abandon any lookup still in flight, so editing a complete address back into a partial one
+      // cannot let the old result land on the new value.
+      lookupToken.current++
       // Keep the residual claimed warning until the field is actually cleared.
       setStatus((current) =>
         current.kind === "claimed" && value.length > 0 ? current : { kind: "empty" },
@@ -52,32 +62,31 @@ export function VerifyModal({ flow, dev, onVerified, onClose }: VerifyModalProps
     }
     const token = ++lookupToken.current
     setStatus({ kind: "loading" })
-    void fetchRoleLookup(value, dev).then((result) => {
+    void fetchRoleLookup(value).then((result) => {
       if (token !== lookupToken.current) return
       setStatus(
         result.kind === "found" ? { kind: "found", roles: result.roles } : { kind: "notFound" },
       )
     })
-  }, [address, dev])
+  }, [address])
 
   const sign = useCallback(
     async (from: "entry" | "walletList") => {
       setReturnTo(from)
       setStep("signing")
-      const roles =
-        status.kind === "found"
-          ? status.roles
-          : // The connect-wallet path skips lookup, so the wallet's roles are only known at
-            // signing. The entered flow's role is the floor.
-            [flow]
-      const outcome = await submitSignature(address, dev)
+      // The connect-wallet path skips the lookup entirely, so any address typed on the other path
+      // must not leak into it: the only role attributable to a connected wallet is the one whose
+      // row the user came in from.
+      const viaWallet = from === "walletList"
+      const roles = !viaWallet && status.kind === "found" ? status.roles : [flow]
+      const outcome = await submitSignature(viaWallet ? "" : address)
       if (outcome === "signatureFailed") return setStep("errorSignature")
       if (outcome === "alreadyClaimed") return setStep("errorClaimed")
       setVerifiedRoles(roles)
       onVerified(roles)
       setStep("success")
     },
-    [address, dev, flow, onVerified, status],
+    [address, flow, onVerified, status],
   )
 
   const clearAddress = () => {
@@ -85,15 +94,6 @@ export function VerifyModal({ flow, dev, onVerified, onClose }: VerifyModalProps
     setAddress("")
     setStatus({ kind: "empty" })
   }
-
-  const art =
-    flow === "pastZkMoney" ? (
-      <img src={zkMoneyIcon} alt="" width={64} height={64} />
-    ) : (
-      <span className="lc-verify__diamond">
-        <DiamondIcon size={44} />
-      </span>
-    )
 
   if (step === "signing") {
     return (
@@ -108,9 +108,9 @@ export function VerifyModal({ flow, dev, onVerified, onClose }: VerifyModalProps
   }
 
   if (step === "success") {
-    // A dual-role address always lands on the zk.money screen: it is the higher-priority role,
-    // whichever row the user came in from.
-    const success = verifiedRoles.includes("pastZkMoney") ? VERIFY_ZK_MONEY : VERIFY_AZTEC
+    // The highest-priority role verified wins the screen, so a dual-role address always lands on
+    // the zk.money one whichever row the user came in from.
+    const success = VERIFY_FLOWS[ROLES_BY_PRIORITY.find((r) => verifiedRoles.includes(r)) ?? flow]
     return (
       <Modal title={success.successTitle} onClose={onClose} width={330}>
         <Confetti />
@@ -145,9 +145,8 @@ export function VerifyModal({ flow, dev, onVerified, onClose }: VerifyModalProps
 
   if (step === "errorClaimed") {
     return (
-      // Blocking: the only way out is the CTA, which is also the first time the user learns of
-      // the conflict. Claim status comes from a nullifier check against the signature, so no
-      // lookup could have surfaced it earlier.
+      // Blocking: the only way out is the CTA, and this is the first time the user learns of
+      // the conflict.
       <Modal title={VERIFY_SHARED.claimedTitle} dismissOnScrim={false} width={310}>
         <div className="lc-verify lc-verify--status">
           <span className="lc-verify__warnMark" aria-hidden="true">
@@ -217,14 +216,12 @@ export function VerifyModal({ flow, dev, onVerified, onClose }: VerifyModalProps
         {!roleFound && (
           <>
             <span className="lc-verify__art" aria-hidden="true">
-              {art}
+              {FLOW_ART[flow]}
             </span>
-            {flow === "aztecSale" && (
-              <span className="lc-verify__chip">
-                <span className="lc-invite__chip-title">{VERIFY_AZTEC.roleTag}</span>
-                <span className="lc-invite__chip-reward">{VERIFY_AZTEC.chipReward}</span>
-              </span>
-            )}
+            <span className="lc-verify__chip">
+              <span className="lc-invite__chip-title">{copy.roleTag}</span>
+              <span className="lc-invite__chip-reward">{copy.chipReward ?? copy.reward}</span>
+            </span>
           </>
         )}
 
@@ -267,10 +264,6 @@ export function VerifyModal({ flow, dev, onVerified, onClose }: VerifyModalProps
               {SIGNATURE_HELPER.signActive}
             </p>
           </>
-        )}
-
-        {flow === "pastZkMoney" && !roleFound && (
-          <p className="lc-verify__reward">{QUEUE.rewardEarlyAccess}</p>
         )}
       </div>
     </Modal>

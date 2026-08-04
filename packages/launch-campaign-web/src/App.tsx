@@ -40,6 +40,7 @@ export function App() {
       {overlay.kind === "notifications" && (
         <NotificationsModal
           pushEnabled={campaign.pushEnabled}
+          email={campaign.email}
           onEnablePush={() => campaign.setPushEnabled(true)}
           onAddEmail={campaign.setEmail}
           onClose={closeOverlay}
@@ -52,7 +53,6 @@ export function App() {
       {overlay.kind === "verify" && (
         <VerifyModal
           flow={overlay.flow}
-          dev={dev}
           onVerified={campaign.markVerified}
           onClose={closeOverlay}
         />

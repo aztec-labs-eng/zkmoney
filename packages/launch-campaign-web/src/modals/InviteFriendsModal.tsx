@@ -3,7 +3,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { GiftIcon, PlatformIcon } from "../components/icons"
 import { Modal } from "../components/Modal"
 import { ReferralLinkField } from "../components/ReferralLinkField"
-import { referralLink } from "../config"
+import { referralLink, referralLinkLabel } from "../config"
 import { INVITE } from "../copy"
 import { copyToClipboard, inviteMessage, openCompose, SHARE_TARGETS } from "../lib/share"
 
@@ -15,17 +15,23 @@ const COPIED_RESET_MS = 2000
  * success screen, matching the frames.
  */
 export function InviteFriendsModal({ handle, onClose }: { handle: string; onClose: () => void }) {
-  const [copied, setCopied] = useState(false)
+  // A counter rather than a flag: copying again while the confirmation is still up re-arms the
+  // timer instead of inheriting the first click's deadline.
+  const [copyCount, setCopyCount] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const copied = copyCount > 0
   const link = referralLink(handle)
+  const label = referralLinkLabel(handle)
 
   useEffect(() => {
-    if (!copied) return
-    const id = window.setTimeout(() => setCopied(false), COPIED_RESET_MS)
+    if (!copyCount) return
+    const id = window.setTimeout(() => setCopyCount(0), COPIED_RESET_MS)
     return () => window.clearTimeout(id)
-  }, [copied])
+  }, [copyCount])
 
-  const copy = async () => setCopied(await copyToClipboard(link))
+  const copy = async () => {
+    if (await copyToClipboard(link)) setCopyCount((count) => count + 1)
+  }
 
   if (sheetOpen) {
     return (
@@ -58,7 +64,7 @@ export function InviteFriendsModal({ handle, onClose }: { handle: string; onClos
               </li>
             ))}
           </ul>
-          <ReferralLinkField link={link} copied={copied} onCopy={copy} />
+          <ReferralLinkField label={label} copied={copied} onCopy={copy} />
         </div>
       </Modal>
     )
@@ -81,7 +87,7 @@ export function InviteFriendsModal({ handle, onClose }: { handle: string; onClos
           </span>
         </div>
 
-        <ReferralLinkField link={link} copied={copied} onCopy={copy} />
+        <ReferralLinkField label={label} copied={copied} onCopy={copy} />
 
         <div className="lc-invite__buttons">
           <button type="button" className="lc-secondarybutton" onClick={copy}>

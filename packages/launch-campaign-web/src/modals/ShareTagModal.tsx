@@ -4,7 +4,7 @@ import { Confetti } from "../components/Confetti"
 import { Modal } from "../components/Modal"
 import { ShareCard } from "../components/ShareCard"
 import { referralLink } from "../config"
-import { CTA_BEFORE_X_LOGO, QUEUE, SHARE_TAG } from "../copy"
+import { ctaBeforeXLogo, QUEUE, SHARE_TAG } from "../copy"
 import { openCompose, xComposeUrl } from "../lib/share"
 
 export interface ShareTagModalProps {
@@ -59,7 +59,7 @@ export function ShareTagModal({ handle, onShared, onClose }: ShareTagModalProps)
         <ShareCard handle={handle} />
 
         <PrimaryGradientButton
-          title={CTA_BEFORE_X_LOGO.share}
+          title={ctaBeforeXLogo(SHARE_TAG.cta)}
           trailingIcon="x-logo"
           onClick={share}
         />

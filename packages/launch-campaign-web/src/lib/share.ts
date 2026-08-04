@@ -27,8 +27,9 @@ export const SHARE_TARGETS: readonly ShareTarget[] = [
   {
     id: "whatsapp",
     label: "WhatsApp",
-    composeUrl: (message, link) =>
-      `https://wa.me/?text=${encodeURIComponent(`${message}\n\n${link}`)}`,
+    // No separate url param, so the body carries the link line too.
+    composeUrl: (_message, link) =>
+      `https://wa.me/?text=${encodeURIComponent(inviteMessage(link))}`,
   },
   { id: "signal", label: "Signal", composeUrl: null },
   { id: "discord", label: "Discord", composeUrl: null },
@@ -51,7 +52,7 @@ export function xComposeUrl(text: string, link: string): string {
   return `https://x.com/intent/post?${params.toString()}`
 }
 
-/** The invite message shared outside X, i.e. from the share sheet. */
+/** The invite body for targets that cannot take the link as a separate parameter. */
 export function inviteMessage(link: string): string {
   return `${INVITE.message}\n\n${INVITE.messageLinkPrefix} ${link}`
 }

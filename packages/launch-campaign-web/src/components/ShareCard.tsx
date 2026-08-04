@@ -1,6 +1,6 @@
 import { GradientInitialAvatar } from "@obsidion/web-ds"
-import { referralLink, TAG_SUFFIX } from "../config"
-import { SHARE_CARD } from "../copy"
+import { referralLinkLabel, TAG_SUFFIX } from "../config"
+import { fill, SHARE_CARD } from "../copy"
 
 export interface ShareCardProps {
   handle: string
@@ -14,7 +14,6 @@ export interface ShareCardProps {
  * handle is substituted here.
  */
 export function ShareCard({ handle }: ShareCardProps) {
-  const link = referralLink(handle).replace(/^https:\/\//, "")
   return (
     <figure className="lc-sharecard">
       <div className="lc-sharecard__art">
@@ -26,7 +25,9 @@ export function ShareCard({ handle }: ShareCardProps) {
         </div>
         <span className="lc-sharecard__pill">{SHARE_CARD.pill}</span>
       </div>
-      <figcaption className="lc-sharecard__caption">From {link}</figcaption>
+      <figcaption className="lc-sharecard__caption">
+        {fill(SHARE_CARD.caption, { username: handle })}
+      </figcaption>
     </figure>
   )
 }

@@ -2,9 +2,11 @@
  * User-facing strings, transcribed verbatim from the ULT-560 specs.
  *
  * Kept together so copy can be diffed against the ticket without reading the components.
- * The privacy claims (`PRIVACY`, `SIGNATURE_HELPER`, `SHARE_TAG.helper`) are pending
- * Niall/Martin sign-off (ULT-461) and are expected to be swapped wholesale.
+ * The privacy claims (`VERIFY_SHARED.privacyBanner`, `SIGNATURE_HELPER`, `SHARE_TAG.helper`) are
+ * pending Niall/Martin sign-off (ULT-461) and are expected to be swapped wholesale.
  */
+
+import type { RoleId } from "./mocks"
 
 export const BADGE_EARLY_ACCESS = { label: "Early access", state: "Open" } as const
 
@@ -13,7 +15,7 @@ export const LANDING = {
   subhead: "Send and receive funds onchain without getting exposed.",
   /** Renders as "1,200 joined in the last 24 hours" with the live count substituted. */
   joinedSuffix: "joined in the last 24 hours",
-  cta: "Join waitlist with",
+  cta: "Join waitlist with X",
   microcopy: "We only collect your X handle and no other data",
   callouts: [
     { title: "Claim your @tag", body: "Your X handle becomes your payment address" },
@@ -33,10 +35,12 @@ export const ON_THE_LIST = {
 } as const
 
 /**
- * "Share on X" and "Join waitlist with X" render their trailing X as the logo glyph, as in the
- * frames, so the button label itself stops short of the word.
+ * Drops the trailing "X" from a CTA whose button renders it as the logo glyph, as in the frames —
+ * so "Join waitlist with X" is labelled "Join waitlist with" beside an X mark.
  */
-export const CTA_BEFORE_X_LOGO = { share: "Share on", join: "Join waitlist with" } as const
+export function ctaBeforeXLogo(cta: string): string {
+  return cta.replace(/\s+X$/, "")
+}
 
 export const QUEUE = {
   positionLabel: "Queue position",
@@ -46,19 +50,21 @@ export const QUEUE = {
   estimatedWait: "Estimated wait: ~{n} days",
   sectionHeader: "Additional ways to earn early access",
   notificationsLink: "Get notified when you're off the waitlist",
-  rewardEarlyAccess: "Early access",
   rewardQueueJump: "Queue jump",
   statusVerified: "Verified",
   statusCompleted: "Completed",
   /** `{n}` is replaced with the referral join count. */
   statusJoined: "{n} joined",
+  ctaVerify: "Verify",
+  ctaShare: "Share X",
+  ctaInvite: "Invite",
 } as const
 
 export const SHARE_CARD = {
   heading: "I joined zk.money",
   pill: "Join the zk.money waitlist",
   /** `{username}` is replaced with the user's handle. */
-  caption: "From invite.zk.money/?username",
+  caption: "From invite.zk.money/?{username}",
 } as const
 
 export const SHARE_TAG = {
@@ -100,6 +106,8 @@ export const NOTIFICATIONS = {
   pushEnabled: "Enabled",
   emailLabel: "Email",
   emailCta: "Add",
+  /** Not in the frames: the row's CTA once an address is on file. */
+  emailChange: "Change",
   skip: "I'll do this later",
   emailTitle: "Add your email",
   emailFieldLabel: "Email",
@@ -150,27 +158,51 @@ export const SIGNATURE_HELPER = {
     "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. The signature is checked in ZK, so your address is never linked to your handle and we never see it.",
 } as const
 
-export const VERIFY_ZK_MONEY = {
-  title: "Past zk.money user",
-  subtext: "Sign with the wallet address you used on zk.money",
-  roleTag: "Past zk.money user",
-  successTitle: "Welcome back zk.money friend!",
-  successBody: "You've unlocked Early access. Watch for your invitation soon.",
-} as const
+export interface VerifyFlowCopy {
+  title: string
+  subtext: string
+  /** How the role is named in a lookup result. */
+  roleTag: string
+  /** How the role is named on its Queue Actions row, which drops the "$". */
+  rowLabel: string
+  /** The row's status subtext. */
+  reward: string
+  /** Decorative chip beside the artwork; only one flow has one. */
+  chipReward?: string
+  successTitle: string
+  successBody: string
+}
 
-export const VERIFY_AZTEC = {
-  title: "$AZTEC sale participant",
-  subtext: "Sign with the wallet you used on the $AZTEC token sale",
-  roleTag: "$AZTEC sale participant",
-  chipReward: "Jump queue",
-  successTitle: "You verified as an Aztec contributor!",
-  successBody: "You've jumped the queue. Watch for your invitation soon.",
-} as const
+/**
+ * Everything that differs between the verify flows. Keyed by role, so adding one is a compile
+ * error here rather than a silently-wrong branch at each use site.
+ */
+export const VERIFY_FLOWS: Record<RoleId, VerifyFlowCopy> = {
+  pastZkMoney: {
+    title: "Past zk.money user",
+    subtext: "Sign with the wallet address you used on zk.money",
+    roleTag: "Past zk.money user",
+    rowLabel: "Past zk.money user",
+    // Past zk.money users are prioritised over the other verification type, so this row alone
+    // advertises early access rather than a queue jump.
+    reward: "Early access",
+    successTitle: "Welcome back zk.money friend!",
+    successBody: "You've unlocked Early access. Watch for your invitation soon.",
+  },
+  aztecSale: {
+    title: "$AZTEC sale participant",
+    subtext: "Sign with the wallet you used on the $AZTEC token sale",
+    roleTag: "$AZTEC sale participant",
+    rowLabel: "Aztec sale participant",
+    reward: "Queue jump",
+    chipReward: "Jump queue",
+    successTitle: "You verified as an Aztec contributor!",
+    successBody: "You've jumped the queue. Watch for your invitation soon.",
+  },
+}
 
-/** Row labels on Queue Actions. Note the Aztec row drops the "$" the modal title carries. */
+/** Labels for the two Queue Actions rows that are not role verifications. */
 export const ROW_LABELS = {
-  pastZkMoney: "Past zk.money user",
-  aztecSale: "Aztec sale participant",
   shareTag: "Share your @tag",
   invite: "Invite friends",
 } as const

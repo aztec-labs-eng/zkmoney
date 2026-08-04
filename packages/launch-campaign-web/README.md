@@ -40,12 +40,13 @@ the **states** button bottom-right lists them all as links. The underlying URL p
 | ----------- | ----------------------------------------------------------------------------- |
 | `screen`    | `landing` \| `onTheList` \| `queue`                                           |
 | `overlay`   | `notifications` \| `shareTag` \| `invite` \| `verifyZkMoney` \| `verifyAztec` |
-| `verified`  | comma-separated `pastZkMoney`, `aztecSale`                                    |
+| `verified`  | comma-separated `pastZkMoney`, `aztecSale`; empty (`verified=`) means none    |
 | `shared`    | `1` \| `0` — whether the tag has been shared                                  |
 | `joined`    | referral count on the invite row                                              |
 | `notifSeen` | `1` \| `0` — force or clear the first-arrival prompt                          |
 | `lookup`    | `notFound` \| `oneRole` \| `twoRoles` — forces every address lookup           |
 | `sign`      | `verified` \| `signatureFailed` \| `alreadyClaimed`                           |
+| `dev`       | `1` — show the states panel in a production build                             |
 
 Without a `lookup` override, the outcome comes from the address itself — see `ADDRESS_FIXTURES` in
 the mocks module (the dev panel copies them to the clipboard). Any address outside the fixtures

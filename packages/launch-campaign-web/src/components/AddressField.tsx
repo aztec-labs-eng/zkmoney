@@ -1,8 +1,7 @@
 import { Icon, Spinner } from "@obsidion/web-ds"
-import { VERIFY_SHARED } from "../copy"
+import { VERIFY_FLOWS, VERIFY_SHARED } from "../copy"
 import { truncateAddress } from "../lib/address"
 import { ROLES_BY_PRIORITY, type RoleId } from "../mocks"
-import { roleTag } from "./roles"
 
 /**
  * What the field is currently reporting. `claimed` is a residual state: it only appears after
@@ -132,7 +131,7 @@ function AddressFieldMessage({ status }: { status: AddressFieldStatus }) {
       </p>
       {roles.map((role) => (
         <p key={role} className="lc-roles__tag">
-          {roleTag(role)}
+          {VERIFY_FLOWS[role].roleTag}
         </p>
       ))}
     </div>
