@@ -61,6 +61,7 @@ import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall, type EventMetadataDefinition } from "@aztec/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
+import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
@@ -100,6 +101,7 @@ import {
   type InteractionWaitOptions,
   NO_WAIT,
   type SendReturn,
+  type WaitOpts,
   extractOffchainOutput,
 } from "@aztec/aztec.js/contracts"
 import { getGasLimits } from "@aztec/wallet-sdk/base-wallet"
@@ -341,6 +343,13 @@ export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsase
  */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
+  /**
+   * Merged under caller opts on every tx wait (sendTx, ProvenTx.send, ServiceBase). The product
+   * wallet resolves at PROPOSED; test/backend wallets override to `{}` (aztec.js' CHECKPOINTED) —
+   * sdk integration tests share anvil account #0 with the sandbox sequencer's L1 publisher, and
+   * only checkpointed waits keep their L1 writes out of the publisher's in-flight window.
+   */
+  public readonly defaultWaitOpts: WaitOpts = DEFAULT_WAIT_OPTS
   /**
    * Parallel-keyed map: address string -> account type. Populated alongside
    * `accounts` via `addAccount`. Used by `buildAccountOverrides` and
@@ -1726,7 +1735,10 @@ export class ObsidionWallet extends BaseWallet {
       }
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      const receipt = await waitForTx(this.aztecNode, txHash, {
+        ...this.defaultWaitOpts,
+        ...waitOpts,
+      })
       provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
       if (receipt.isMined() && receipt.debugLogs?.length) {
@@ -1943,6 +1955,7 @@ export class ObsidionWallet extends BaseWallet {
       tx,
       txProvingResult.getOffchainEffects(),
       txProvingResult.stats,
+      this.defaultWaitOpts,
     )
     return {
       provenCancelTx,
@@ -2074,6 +2087,7 @@ export class ObsidionWallet extends BaseWallet {
       tx,
       txProvingResult.getOffchainEffects(),
       txProvingResult.stats,
+      this.defaultWaitOpts,
     )
     return {
       provenSpeedUpTx,
@@ -2613,7 +2627,10 @@ export class ObsidionWallet extends BaseWallet {
       }
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      const receipt = await waitForTx(this.aztecNode, txHash, {
+        ...this.defaultWaitOpts,
+        ...waitOpts,
+      })
       provingProgress.emitStageComplete(ProvingStage.Mining, submitCtx?.operationId)
       if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))

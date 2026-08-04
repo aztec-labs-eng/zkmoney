@@ -397,6 +397,7 @@ export class ServiceBase extends EventEmitter {
           if (!options?.silent) this.emitMining()
           // Use waitForTx to wait for the transaction to be mined
           const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
+            ...this.wallet.defaultWaitOpts,
             timeout: TESTNET_TIMEOUT,
           })
           if (!options?.silent) {
