@@ -29,7 +29,7 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { buildActivityRows } from "./activityView"
+import { buildActivityRows, type ActivityRowView } from "./activityView"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -169,8 +169,11 @@ export interface ActivityEntry {
  * interleaved with SIPA deposits and L2→L1 withdrawals. Mounting also arms the
  * withdrawal chain watcher via useWithdrawals, so in-flight records left by a
  * closed tab resume advancing wherever the feed renders.
+ *
+ * `onRowDetail` makes the L2 transaction rows tappable — the caller owns the
+ * detail modal (mobile's row-tap → TxDetail sheet).
  */
-export function useActivityEntries(): ActivityEntry[] {
+export function useActivityEntries(onRowDetail?: (row: ActivityRowView) => void): ActivityEntry[] {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
@@ -246,13 +249,10 @@ export function useActivityEntries(): ActivityEntry[] {
         />
       ),
     })),
-    ...rows.map((row) => ({
-      ts: row.timestampMs,
-      direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
-      pending: row.statusLabel === "Pending",
-      node: (
+    ...rows.map((row) => {
+      const rowNode = (
         <ActivityListRow
-          key={row.id}
+          key={onRowDetail ? undefined : row.id}
           counterparty={row.counterparty}
           timestamp={row.timestamp}
           amount={row.amount}
@@ -268,8 +268,26 @@ export function useActivityEntries(): ActivityEntry[] {
             ) : undefined
           }
         />
-      ),
-    })),
+      )
+      return {
+        ts: row.timestampMs,
+        direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
+        pending: row.statusLabel === "Pending",
+        node: onRowDetail ? (
+          <button
+            key={row.id}
+            type="button"
+            className="zkm-btn-reset zkm-pressable"
+            style={{ width: "100%", display: "block", textAlign: "inherit" }}
+            onClick={() => onRowDetail(row)}
+          >
+            {rowNode}
+          </button>
+        ) : (
+          rowNode
+        ),
+      }
+    }),
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
         return [

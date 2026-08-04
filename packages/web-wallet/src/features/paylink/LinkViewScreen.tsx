@@ -9,6 +9,8 @@ import {
 import {
   Card,
   DoubleCheckIcon,
+  GlassRowCard,
+  Icon,
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
@@ -16,6 +18,7 @@ import {
   Toast,
 } from "@obsidion/web-ds"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import {
@@ -61,6 +64,7 @@ export function LinkViewScreen() {
   const [stage, setStage] = useState<CreateStage>()
   const [error, setError] = useState<string>()
   const [signingIn, setSigningIn] = useState(false)
+  const { copied, copy } = useCopy()
 
   useEffect(() => {
     if (!fragment) {
@@ -172,26 +176,63 @@ export function LinkViewScreen() {
               />
             </div>
           </div>
+          {link.status === "unclaimed" && (
+            <GlassRowCard>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                <Icon name="link" size={18} color="var(--text-secondary)" />
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    fontSize: 13,
+                  }}
+                >
+                  {link.url}
+                </span>
+                <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
+              </div>
+            </GlassRowCard>
+          )}
           {error && (
             <div style={{ marginTop: 8 }}>
               <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
             </div>
           )}
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
+          <div
+            style={{
+              marginTop: "auto",
+              padding: "24px 0",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
             {link.status !== "unclaimed" ? (
               <PrimaryGradientButton
                 title="Go to wallet"
                 buttonStyle="dark"
                 onClick={() => navigate("/")}
               />
-            ) : obsidionAccount ? (
-              <PrimaryGradientButton title="Claim privately" onClick={claim} />
             ) : (
-              <PrimaryGradientButton
-                title="Sign in with passkey"
-                isLoading={signingIn}
-                onClick={signIn}
-              />
+              <>
+                {obsidionAccount ? (
+                  <PrimaryGradientButton title="Claim privately" onClick={claim} />
+                ) : (
+                  <PrimaryGradientButton
+                    title="Sign in with passkey"
+                    isLoading={signingIn}
+                    onClick={signIn}
+                  />
+                )}
+                <PrimaryGradientButton
+                  title={copied ? "Copied!" : "Copy link"}
+                  buttonStyle="dark"
+                  onClick={() => copy(link.url)}
+                />
+              </>
             )}
           </div>
         </>
