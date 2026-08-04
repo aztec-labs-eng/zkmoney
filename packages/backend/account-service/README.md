@@ -269,11 +269,18 @@ op — otherwise it occupies one of the subject's slots until the window expires
 Support query — "why is this user being refused?":
 
 ```sql
-SELECT account, nonce, granted_at, sponsored_at
+SELECT nonce, granted_at, sponsored_at
   FROM sponsorship_quota
  WHERE subject = 'x-session:x_...'   -- or 'app-attest:<keyId>'
    AND granted_at > now() - interval '24 hours';
 ```
+
+`account` is an opaque keyed digest (`HMAC(pepper, label ‖ NUL ‖ addressBytes)` — the NUL byte
+separates the label from the address), so the query is subject/timing-only: it cannot be eyeballed
+against an L1 address. Correlating a candidate address requires computing the digest out-of-band
+with the tier's `ACCOUNT_RATE_LIMIT_PEPPER` and the `sponsorship-quota:account` label
+(`src/stores/identityHash.ts`). Rows are also transient: the retention sweep drops them once the
+quota window (plus an hour of grace) has lapsed.
 
 ## Run (domain-signer, local)
 
