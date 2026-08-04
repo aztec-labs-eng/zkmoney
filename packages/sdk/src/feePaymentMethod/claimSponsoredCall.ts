@@ -58,6 +58,9 @@ export interface ClaimFpcConfig {
   sipa_vkey_hash: Fr
   /** Refill window in seconds (86400 in production). */
   refill_period: bigint
+  /** Entrypoint-overhead fee budget, charged once per batch on top of the entries' marginal
+   * max_fees. Priced from `claimFpcOverheadGas()` (a code constant) at the deploy's fee-per-gas. */
+  overhead_max_fee: bigint
   entries: ClaimFpcWhitelistEntry[]
 }
 

@@ -197,7 +197,12 @@ export type ClaimFpcSipaConfig = Pick<
 /** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
 export function makeTestClaimFpcConfig(
   entries: ClaimFpcConfig["entries"],
-  opts?: { maxDailyTx?: number; sipa?: Partial<ClaimFpcSipaConfig>; refillPeriodSeconds?: bigint },
+  opts?: {
+    maxDailyTx?: number
+    sipa?: Partial<ClaimFpcSipaConfig>
+    refillPeriodSeconds?: bigint
+    overheadMaxFee?: bigint
+  },
 ): ClaimFpcConfig {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
@@ -222,6 +227,7 @@ export function makeTestClaimFpcConfig(
     sipa_vkey_hash: Fr.ZERO,
     ...opts?.sipa,
     refill_period: opts?.refillPeriodSeconds ?? 86400n,
+    overhead_max_fee: opts?.overheadMaxFee ?? 10n ** 21n,
     entries,
   })
 }

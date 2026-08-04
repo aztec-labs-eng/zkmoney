@@ -314,10 +314,10 @@ pub contract ClaimFPC {
     }
 
     /// Shared entrypoint gate: top-of-stack, every non-empty call whitelisted (including legs back
-    /// into this contract). Returns the config (one historical read) and the batch fee cap: the SUM
-    /// of the matched entries' max_fees -- each call brings its own budget, so batches compose.
-    /// Entry values are calibrated off-chain as the cost of a whole single-call tx (dispatch
-    /// overhead included), so a multi-call batch's summed cap always covers its real cost.
+    /// into this contract). Returns the config (one historical read) and the batch fee cap:
+    /// `overhead_max_fee` (the per-tx entrypoint overhead, once) plus the SUM of the matched entries'
+    /// marginal max_fees -- each call brings its own budget, batches compose, and no batch shape
+    /// pays the overhead more than once.
     #[internal("private")]
     fn _entrypoint_preamble(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
@@ -330,7 +330,7 @@ pub contract ClaimFPC {
         let config = self.storage.config.read();
         assert(!calls[0].target_address.is_zero(), "primary call must be set");
 
-        let mut batch_max_fee: u128 = 0;
+        let mut batch_max_fee: u128 = config.overhead_max_fee;
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {

@@ -176,7 +176,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         max_fee: MAX_FEE,
       },
     ]
-    const config = makeTestClaimFpcConfig(whitelistEntries, { maxDailyTx: 5 })
+    const config = makeTestClaimFpcConfig(whitelistEntries, { maxDailyTx: 8 })
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
   }, TIMEOUT)
@@ -360,6 +360,52 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       expect(Number(uses.result)).toBe(fpc2.config.max_daily_tx - 1)
     },
     TIMEOUT * 3,
+  )
+
+  it(
+    "sponsors a bare authorize_intents batch (the account call's standalone measurement)",
+    async () => {
+      // A minimal one-call batch: authorizes an intent nothing consumes. Real shape for
+      // pre-authorizing a later tx, and the gas recorder's standalone datum for
+      // authorize_intents (whole tx minus the computed base = the call's marginal).
+      const intentHash = Fr.random()
+      const combinedWitness = await userAuthProvider.createAuthWit(
+        await computeIntentsOnlySignatureHash([intentHash]),
+      )
+      const payload = await buildClaimSponsorPayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        user: user.getAddress(),
+        innerCalls: [await buildAuthorizeIntentsCall(intentHash)],
+        classWitnesses: [accountWitness],
+        intentHashes: [intentHash],
+        combinedAuthWitness: combinedWitness,
+      })
+      const usesBefore = Number(
+        (
+          await fpcContract.methods
+            .get_subscription_uses(user.getAddress())
+            .simulate({ from: user.getAddress() })
+        ).result,
+      )
+      await wallet.sendTx(
+        payload,
+        withClaimFpcGasRecord("sponsor[authorize_intents]", payload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [fpc.fpcAddress, user.getAddress()],
+        }),
+      )
+      const usesAfter = Number(
+        (
+          await fpcContract.methods
+            .get_subscription_uses(user.getAddress())
+            .simulate({ from: user.getAddress() })
+        ).result,
+      )
+      expect(usesBefore - usesAfter).toBe(1)
+    },
+    TIMEOUT,
   )
 
   it(

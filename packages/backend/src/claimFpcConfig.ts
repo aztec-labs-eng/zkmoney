@@ -18,6 +18,8 @@ import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import {
   CLAIM_FPC_GAS_TABLE,
+  claimFpcOverheadGas,
+  type ClaimFpcMeasuredTx,
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
   KIND_BY_SELF,
@@ -59,28 +61,112 @@ const MAX_DAILY_TX = 20
 const REFILL_PERIOD_SECONDS = 86400n
 
 /**
- * Fee budget for one whitelist entry, from the measured whole-tx gas of the named table entries:
- * the worst (most expensive) measured tx that carried this call, priced at the knob above. Using
- * whole-tx measurements makes summed batch caps always sufficient — each entry's value already
- * contains one full entrypoint overhead. Throws on a missing measurement: an unmeasured flavor
- * must be either measured (run the sdk fpc suites with CLAIMFPC_GAS_REPORT=1) or given an explicit
- * bound, never guessed silently.
+ * Whitelist fee derivation: the config's `overhead_max_fee` is the priced `claimFpcOverheadGas()` (the
+ * FPC's code-constant overhead: protocol per-tx gas + its fixed side effects), charged once per
+ * batch by the circuit; each entry carries the MARGINAL cost of its call, obtained by subtracting
+ * that base (and, for multi-call shapes, the companion calls' marginals) from measured whole txs
+ * in CLAIM_FPC_GAS_TABLE. Batch caps therefore reconstruct the measured txs exactly, times
+ * GAS_HEADROOM — no per-call overhead multiplication. A missing measurement or a negative
+ * marginal throws: measure (CLAIMFPC_GAS_REPORT=1, sdk fpc suites), never guess.
  */
-function measuredEntryFee(...tableKeys: string[]): bigint {
-  let fee = 0n
-  for (const key of tableKeys) {
-    const measured = CLAIM_FPC_GAS_TABLE[key]
-    if (!measured) {
-      throw new Error(
-        `ClaimFPC gas table has no measurement "${key}" — regenerate it with ` +
-          `CLAIMFPC_GAS_REPORT=1 (packages/sdk fpc test suites) before deploying`,
-      )
-    }
-    const priced =
-      BigInt(measured.daGas) * MAX_FEE_PER_DA_GAS + BigInt(measured.l2Gas) * MAX_FEE_PER_L2_GAS
-    if (priced > fee) fee = priced
+function measuredTx(key: string): ClaimFpcMeasuredTx {
+  const measured = CLAIM_FPC_GAS_TABLE[key]
+  if (!measured) {
+    throw new Error(
+      `ClaimFPC gas table has no measurement "${key}" — regenerate it with ` +
+        `CLAIMFPC_GAS_REPORT=1 (packages/sdk fpc test suites) before deploying`,
+    )
   }
-  return fee * GAS_HEADROOM
+  return measured
+}
+
+function gasSub(a: ClaimFpcMeasuredTx, b: ClaimFpcMeasuredTx, what: string): ClaimFpcMeasuredTx {
+  const daGas = a.daGas - b.daGas
+  const l2Gas = a.l2Gas - b.l2Gas
+  if (daGas < 0 || l2Gas < 0) {
+    throw new Error(
+      `ClaimFPC gas derivation: negative marginal for ${what} (da=${daGas}, l2=${l2Gas}) — ` +
+        `the gas table is inconsistent; re-measure it whole with CLAIMFPC_GAS_REPORT=1`,
+    )
+  }
+  return { daGas, l2Gas }
+}
+
+function pricedFee(gas: ClaimFpcMeasuredTx): bigint {
+  return (
+    (BigInt(gas.daGas) * MAX_FEE_PER_DA_GAS + BigInt(gas.l2Gas) * MAX_FEE_PER_L2_GAS) * GAS_HEADROOM
+  )
+}
+
+function gasMax(a: ClaimFpcMeasuredTx, b: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
+  return { daGas: Math.max(a.daGas, b.daGas), l2Gas: Math.max(a.l2Gas, b.l2Gas) }
+}
+
+/**
+ * The computed base cross-checked against the table: `sponsor[sipa]` and the subscribe pair give
+ * an independent, measurement-only value of the same constant. A mismatch means the protocol's
+ * metering constants moved (or the table is stale) — fail the deploy, re-measure.
+ */
+function verifiedOverheadGas(): ClaimFpcMeasuredTx {
+  const base = claimFpcOverheadGas()
+  const mSipa = gasSub(
+    measuredTx("subscribe[account_setup,fpc.broadcast_sipa_with_proof]"),
+    measuredTx("subscribe[account_setup]"),
+    "sipa (subscribe pair)",
+  )
+  const observed = gasSub(measuredTx("sponsor[fpc.broadcast_sipa_with_proof]"), mSipa, "base")
+  if (observed.daGas !== base.daGas || observed.l2Gas !== base.l2Gas) {
+    throw new Error(
+      `ClaimFPC overhead gas mismatch: computed da=${base.daGas} l2=${base.l2Gas}, ` +
+        `measured da=${observed.daGas} l2=${observed.l2Gas} — protocol metering constants ` +
+        `drifted or the gas table is stale; re-measure with CLAIMFPC_GAS_REPORT=1`,
+    )
+  }
+  return base
+}
+
+/**
+ * All gas budgets the whitelist derives from: the verified base plus every marginal, each
+ * guarded positive. Exported so a unit test exercises the same derivation (and its base
+ * cross-check) the deploy runs.
+ */
+export function deriveClaimFpcGasBudgets() {
+  const base = verifiedOverheadGas()
+  const mAuth = gasSub(measuredTx("sponsor[authorize_intents]"), base, "authorize_intents")
+  const mSipa = gasSub(measuredTx("sponsor[fpc.broadcast_sipa_with_proof]"), base, "sipa")
+  const mSetup = gasMax(
+    gasSub(measuredTx("subscribe[account_setup]"), base, "setup"),
+    gasSub(
+      gasSub(
+        measuredTx("subscribe[account_setup,fpc.broadcast_sipa_with_proof]"),
+        base,
+        "setup+sipa",
+      ),
+      mSipa,
+      "setup (sipa shape)",
+    ),
+  )
+  // TEE op marginals carry their publish_da leg's cost: publish_da never runs apart from the op
+  // feeding it, so the pair is measured (and budgeted) as one.
+  const teeOpMarginal = (key: string) => gasSub(gasSub(measuredTx(key), base, key), mAuth, key)
+  return {
+    base,
+    mAuth,
+    mSipa,
+    mSetup,
+    mTransfer: teeOpMarginal(
+      "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
+    ),
+    mWithdraw: teeOpMarginal(
+      "sponsor[authorize_intents,oxide_token.withdraw,oxide_token.publish_da]",
+    ),
+    mPaylinkDeposit: teeOpMarginal(
+      "sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]",
+    ),
+    mPaylinkClaim: teeOpMarginal(
+      "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
+    ),
+  }
 }
 
 const FACTORY_IMPLEMENTATION_ABI = [
@@ -207,6 +293,9 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 
   const resolverKey = sipa ? k1PointLimbs(sipa.resolverStealthPublicKey) : null
 
+  const { base, mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim } =
+    deriveClaimFpcGasBudgets()
+
   return makeClaimFpcConfig({
     domain_owner_pub_key_x_hi: xHi,
     domain_owner_pub_key_x_lo: xLo,
@@ -224,66 +313,54 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     sipa_resolver_pub_key_y_hi: resolverKey?.yHi ?? Fr.ZERO,
     sipa_vkey_hash: sipa ? await computeSipaResolutionVkeyHash() : Fr.ZERO,
     refill_period: REFILL_PERIOD_SECONDS,
+    overhead_max_fee: pricedFee(base),
     entries: [
       {
         kind: KIND_BY_ADDRESS,
         target: tokenField,
         selector: await selectorField(artifacts.token, "transfer"),
-        max_fee: measuredEntryFee(
-          "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
-        ),
+        max_fee: pricedFee(mTransfer),
       },
       {
         kind: KIND_BY_ADDRESS,
         target: tokenField,
         selector: await selectorField(artifacts.token, "withdraw"),
-        max_fee: measuredEntryFee(
-          "sponsor[authorize_intents,oxide_token.withdraw,oxide_token.publish_da]",
-        ),
+        max_fee: pricedFee(mWithdraw),
       },
       {
         kind: KIND_BY_ADDRESS,
         target: tokenField,
         selector: await selectorField(artifacts.token, "publish_da"),
-        max_fee: measuredEntryFee(
-          "sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]",
-          "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
-          "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
-          "sponsor[authorize_intents,oxide_token.withdraw,oxide_token.publish_da]",
-        ),
+        // Zero: publish_da only ever rides a batch beside the op whose DA it publishes (it cannot
+        // even simulate alone — the TEE metadata capsule is mandatory), and every op entry above
+        // already budgets its own publish_da leg. Padding a batch with publish_da adds nothing.
+        max_fee: 0n,
       },
       {
         kind: KIND_BY_CLASS,
         target: paylinkClassId,
         selector: await selectorField(artifacts.paylinkDirect, "deposit"),
-        max_fee: measuredEntryFee(
-          "sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]",
-        ),
+        max_fee: pricedFee(mPaylinkDeposit),
       },
       {
         kind: KIND_BY_CLASS,
         target: paylinkClassId,
         selector: await selectorField(artifacts.paylinkDirect, "claim"),
-        max_fee: measuredEntryFee(
-          "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
-        ),
+        max_fee: pricedFee(mPaylinkClaim),
       },
       {
         kind: KIND_BY_CLASS,
         target: accountClassId,
         selector: await selectorField(artifacts.account, "entrypoint_setup_intents_only"),
-        // The setup call only ever rides `subscribe`, so its entry carries the whole subscribe tx
-        // (keccak + double secp256k1 verify + claim nullifier + SubscriptionNote overheads).
-        max_fee: measuredEntryFee(
-          "subscribe[account_setup]",
-          "subscribe[account_setup,fpc.broadcast_sipa_with_proof]",
-        ),
+        // The setup call only ever rides `subscribe`, so its marginal also carries subscribe's
+        // eligibility overhead (keccaks + double secp256k1 verify + claim nullifier).
+        max_fee: pricedFee(mSetup),
       },
       {
         kind: KIND_BY_CLASS,
         target: accountClassId,
         selector: await selectorField(artifacts.account, "authorize_intents"),
-        max_fee: measuredEntryFee("sponsor[authorize_intents,test_token.transfer]"),
+        max_fee: pricedFee(mAuth),
       },
       // The SIPA broadcast rides a batch like any other call, so it needs an entry to be
       // dispatchable at all. Omitted when SIPA is unpinned, matching the zeroed config block.
@@ -293,7 +370,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
               kind: KIND_BY_SELF,
               target: Fr.ZERO,
               selector: await sipaBroadcastSelector(artifacts.claimFpc),
-              max_fee: measuredEntryFee("sponsor[fpc.broadcast_sipa_with_proof]"),
+              max_fee: pricedFee(mSipa),
             },
           ]
         : []),

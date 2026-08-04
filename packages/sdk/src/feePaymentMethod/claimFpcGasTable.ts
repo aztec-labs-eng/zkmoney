@@ -40,6 +40,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 3296,
     l2Gas: 633300,
   },
+  "sponsor[authorize_intents]": {
+    daGas: 1408,
+    l2Gas: 511400,
+  },
   "sponsor[fpc.broadcast_sipa_with_proof]": {
     daGas: 1632,
     l2Gas: 513900,
