@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { GiftIcon, MessageIcon } from "../components/icons"
 import { SiteHeader } from "../components/SiteHeader"
-import { BADGE_EARLY_ACCESS, CTA_BEFORE_X_LOGO, LANDING } from "../copy"
+import { BADGE_EARLY_ACCESS, ctaBeforeXLogo, LANDING } from "../copy"
 import { useWaitlistStats } from "../mocks/hooks"
 
 const CALLOUT_ICONS: readonly ReactNode[] = [
@@ -53,7 +53,7 @@ export function LandingScreen({ onJoin }: { onJoin: () => void }) {
 
           <div className="lc-landing__cta">
             <PrimaryGradientButton
-              title={CTA_BEFORE_X_LOGO.join}
+              title={ctaBeforeXLogo(LANDING.cta)}
               trailingIcon="x-logo"
               onClick={onJoin}
             />

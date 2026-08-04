@@ -107,13 +107,13 @@ export function DevPanel() {
       ))}
       <div className="lc-dev__group">
         <p className="lc-dev__groupTitle">Fixture addresses</p>
-        {Object.entries(ADDRESS_FIXTURES).map(([name, value]) => (
+        {Object.entries(ADDRESS_FIXTURES).map(([name, fixture]) => (
           <button
             key={name}
             type="button"
             className="lc-dev__link"
-            onClick={() => void navigator.clipboard?.writeText(value)}
-            title={value}
+            onClick={() => void navigator.clipboard?.writeText(fixture.address)}
+            title={fixture.address}
           >
             copy {name}
           </button>

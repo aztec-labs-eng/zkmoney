@@ -1,10 +1,12 @@
 import { useState } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { Modal, ModalBack } from "../components/Modal"
 import { NOTIFICATIONS } from "../copy"
 
 export interface NotificationsModalProps {
   pushEnabled: boolean
+  /** The address already on file, if the user has added one. */
+  email: string | null
   onEnablePush: () => void
   onAddEmail: (email: string) => void
   onClose: () => void
@@ -20,22 +22,25 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
  */
 export function NotificationsModal({
   pushEnabled,
+  email: savedEmail,
   onEnablePush,
   onAddEmail,
   onClose,
 }: NotificationsModalProps) {
   const [step, setStep] = useState<Step>("choose")
-  const [email, setEmail] = useState("")
+  const [email, setEmail] = useState(savedEmail ?? "")
   const [error, setError] = useState<string | null>(null)
 
   const enablePush = async () => {
+    if (!("Notification" in window)) return
     try {
-      // The native browser prompt, not a custom one. Permission may already be settled.
-      if ("Notification" in window) await Notification.requestPermission()
+      // The native browser prompt, not a custom one. Denying resolves rather than throwing, so
+      // only a granted permission counts as enabled — otherwise the row would claim a channel
+      // that cannot deliver.
+      if ((await Notification.requestPermission()) === "granted") onEnablePush()
     } catch {
-      // Unsupported or blocked by policy. The email path stays available either way.
+      // Blocked by policy. The email path stays available either way.
     }
-    onEnablePush()
   }
 
   const submitEmail = () => {
@@ -72,13 +77,15 @@ export function NotificationsModal({
               </div>
               <div className="lc-notify__row">
                 <Icon name="mail-line" size={14} />
-                <span className="lc-notify__row-label">{NOTIFICATIONS.emailLabel}</span>
+                <span className="lc-notify__row-label">
+                  {savedEmail ?? NOTIFICATIONS.emailLabel}
+                </span>
                 <button
                   type="button"
                   className="lc-notify__row-cta"
                   onClick={() => setStep("email")}
                 >
-                  {NOTIFICATIONS.emailCta}
+                  {savedEmail ? NOTIFICATIONS.emailChange : NOTIFICATIONS.emailCta}
                 </button>
               </div>
             </div>
@@ -99,26 +106,21 @@ export function NotificationsModal({
               />
               <h2 className="lc-notify__title">{NOTIFICATIONS.emailTitle}</h2>
             </div>
-            <div className={`lc-emailfield${error ? " lc-emailfield--error" : ""}`}>
-              <label className="lc-emailfield__label" htmlFor="lc-email-input">
-                {NOTIFICATIONS.emailFieldLabel}
-              </label>
-              <div className="lc-emailfield__box">
-                <input
-                  id="lc-email-input"
-                  className="lc-emailfield__input"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  placeholder={NOTIFICATIONS.emailPlaceholder}
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value)
-                    setError(null)
-                  }}
-                  onKeyDown={(event) => event.key === "Enter" && submitEmail()}
-                />
-                {email && (
+            <TextField
+              className="lc-emailfield"
+              label={NOTIFICATIONS.emailFieldLabel}
+              placeholder={NOTIFICATIONS.emailPlaceholder}
+              type="email"
+              inputMode="email"
+              value={email}
+              error={error ?? undefined}
+              onChange={(value) => {
+                setEmail(value)
+                setError(null)
+              }}
+              onSubmit={submitEmail}
+              trailing={
+                email && (
                   <button
                     type="button"
                     className="lc-emailfield__clear"
@@ -130,10 +132,9 @@ export function NotificationsModal({
                   >
                     <Icon name="x" size={9} />
                   </button>
-                )}
-              </div>
-              {error && <p className="lc-emailfield__error">{error}</p>}
-            </div>
+                )
+              }
+            />
             <PrimaryGradientButton title={NOTIFICATIONS.emailCtaSubmit} onClick={submitEmail} />
           </>
         )}

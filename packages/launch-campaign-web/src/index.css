@@ -884,12 +884,20 @@ body {
 
 /* ---- Email field ---- */
 
+/* The design system's TextField, sized down to the modal's scale. */
 .lc-emailfield {
   width: 100%;
   text-align: left;
 }
 
-.lc-emailfield__label,
+.lc-emailfield .zkm-field__label {
+  font-size: 10px;
+}
+
+.lc-emailfield .zkm-field__input {
+  font-size: 12px;
+}
+
 .lc-address__label,
 .lc-referral__label {
   display: block;
@@ -898,7 +906,6 @@ body {
   color: var(--text-secondary);
 }
 
-.lc-emailfield__box,
 .lc-referral__box {
   display: flex;
   align-items: center;
@@ -908,27 +915,6 @@ body {
   border: 1px solid var(--border-hairline);
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.04);
-}
-
-.lc-emailfield--error .lc-emailfield__box {
-  border-color: var(--accent-pink);
-}
-
-.lc-emailfield__input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: none;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12px;
-  outline: none;
-}
-
-.lc-emailfield__error {
-  margin: 6px 0 0;
-  font-size: 10px;
-  color: var(--accent-pink);
 }
 
 .lc-emailfield__clear,
@@ -1156,13 +1142,6 @@ body {
   color: var(--text-secondary);
 }
 
-.lc-verify__reward {
-  margin: 0;
-  font-family: var(--lc-font-mono);
-  font-size: 10px;
-  color: var(--accent-green);
-}
-
 .lc-connect {
   display: flex;
   align-items: center;
@@ -1232,8 +1211,16 @@ body {
   text-align: left;
 }
 
+.lc-verify__heading {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 10px;
+}
+
 .lc-verify--status,
-.lc-verify--success {
+.lc-verify--success,
+.lc-share--success {
   gap: 14px;
   padding: 16px 4px 6px;
 }
@@ -1435,11 +1422,11 @@ body {
 @keyframes lc-fall {
   0% {
     opacity: 1;
-    transform: translateY(0) rotate(0deg);
+    transform: translateY(0) rotate(var(--lc-spin, 0deg));
   }
   100% {
     opacity: 0;
-    transform: translateY(94vh) rotate(560deg);
+    transform: translateY(94vh) rotate(calc(var(--lc-spin, 0deg) + 560deg));
   }
 }
 

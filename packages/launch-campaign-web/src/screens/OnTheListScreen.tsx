@@ -3,7 +3,7 @@ import { Confetti } from "../components/Confetti"
 import { ShareCard } from "../components/ShareCard"
 import { SiteHeader } from "../components/SiteHeader"
 import { paymentTag, referralLink } from "../config"
-import { CTA_BEFORE_X_LOGO, fill, ON_THE_LIST, SHARE_TAG } from "../copy"
+import { ctaBeforeXLogo, fill, ON_THE_LIST, SHARE_TAG } from "../copy"
 import { openCompose, xComposeUrl } from "../lib/share"
 import { useQueueStatus } from "../mocks/hooks"
 
@@ -44,7 +44,7 @@ export function OnTheListScreen({ handle, onLeave }: OnTheListScreenProps) {
         <p className="lc-onlist__prompt">{ON_THE_LIST.prompt}</p>
         <div className="lc-onlist__cta">
           <PrimaryGradientButton
-            title={CTA_BEFORE_X_LOGO.share}
+            title={ctaBeforeXLogo(ON_THE_LIST.cta)}
             trailingIcon="x-logo"
             onClick={share}
           />

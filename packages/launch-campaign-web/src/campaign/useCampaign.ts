@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { MOCK_REFERRAL_STATUS, type RoleId } from "../mocks"
 import type { DevOverrides } from "./devHarness"
 import { hasSeenNotificationsPrompt, markNotificationsPromptSeen } from "./persistence"
@@ -85,8 +85,13 @@ export function useCampaign(dev: DevOverrides): Campaign {
     setState((current) => ({ ...current, ...next }))
   }, [])
 
+  // Showing the prompt is what spends it, wherever it was opened from — arriving off the
+  // post-verification screen, or booting straight onto Queue Actions.
+  useEffect(() => {
+    if (state.overlay.kind === "notifications" && state.overlay.auto) markNotificationsPromptSeen()
+  }, [state.overlay])
+
   const leaveOnTheList = useCallback((via: "share" | "skip") => {
-    markNotificationsPromptSeen()
     setState((current) => ({
       ...current,
       screen: "queue",
