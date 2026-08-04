@@ -1,6 +1,10 @@
 /* Desktop-first wallet shell: fixed sidebar + scrolling content column.
-   Breakpoints: ≤1024px stacks the home grid, ≤900px collapses the sidebar to an
-   icon rail, ≤640px swaps it for a bottom tab bar and modals become bottom sheets. */
+
+   Breakpoint ladder (desktop mockup down to phone):
+   >1080px    full mockup — 236px sidebar, 920px centered column, two-column Home
+   ≤1080px    Home card rail stacks under the activity feed
+   ≤900px     sidebar collapses to a 72px icon rail
+   ≤640px     phone — sidebar hidden, bottom tab bar, sheet-style modals */
 
 .ww-shell {
   display: flex;
@@ -100,6 +104,19 @@
   flex-direction: column;
 }
 
+/* Home dashboard: activity feed beside a 320px card rail; the rail stacks under the feed ≤1080px. */
+.ww-home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 32px;
+  align-items: start;
+}
+@media (max-width: 1080px) {
+  .ww-home-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
 .ww-flow {
   width: 100%;
@@ -107,14 +124,6 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-}
-
-/* Home: activity feed beside the get-paid / paylink cards; stacks to one column ≤1024px. */
-.ww-home-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 32px;
-  align-items: start;
 }
 
 .ww-chip-row {
@@ -167,11 +176,14 @@
     opacity: 1;
   }
 }
-
-/* The home side column no longer fits beside the feed. */
-@media (max-width: 1024px) {
-  .ww-home-grid {
-    grid-template-columns: minmax(0, 1fr);
+@keyframes ww-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
@@ -200,7 +212,7 @@
   }
 }
 
-/* Phones: the bottom tab bar navigates; modals present as bottom sheets. */
+/* Phones: the sidebar gives way to the bottom tab bar; modals present as bottom sheets. */
 @media (max-width: 640px) {
   .ww-sidebar {
     display: none;
@@ -219,6 +231,7 @@
     max-height: 92dvh;
     border-radius: var(--radius-32) var(--radius-32) 0 0;
     padding-bottom: calc(var(--space-24) + env(safe-area-inset-bottom));
+    animation: ww-sheet-in 0.26s ease;
   }
 }
 
