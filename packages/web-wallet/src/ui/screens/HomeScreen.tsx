@@ -94,14 +94,7 @@ export function HomeScreen() {
         />
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 1fr) 320px",
-          gap: 32,
-          alignItems: "start",
-        }}
-      >
+      <div className="ww-home-grid">
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-12)" }}>
           <div
             style={{

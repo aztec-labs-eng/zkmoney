@@ -4,6 +4,7 @@ import {
   GradientText,
   Icon,
   IconCircle,
+  TabBarShell,
   ZkMoneyRoot,
 } from "@obsidion/web-ds"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
@@ -155,6 +156,13 @@ export function SidebarLayout() {
           <Outlet />
         </div>
       </main>
+      <div className="ww-tabbar">
+        <TabBarShell
+          tabs={NAV_ITEMS.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
+          activeTab={active}
+          onTabChange={(path) => navigate(path)}
+        />
+      </div>
     </div>
   )
 }

@@ -33,7 +33,7 @@ export function ActivityScreen() {
         </span>
       </div>
 
-      <div style={{ display: "flex", gap: "var(--space-8)", marginBottom: 24 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-8)", marginBottom: 24 }}>
         {FILTERS.map((f) => {
           const active = filter === f
           return (
