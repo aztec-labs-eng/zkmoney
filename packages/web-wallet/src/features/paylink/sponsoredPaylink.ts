@@ -15,6 +15,9 @@ import {
   ContractService,
   encodePaylinkInline,
   decodePaylinkInline,
+  nextOperationId,
+  PaylinkActionEnum,
+  QueueStatus,
   type ObsidionAccount,
   type ObsidionWallet,
   type PaylinkSponsorContext,
@@ -22,7 +25,13 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { parseEscrowAmount } from "@obsidion/front-core"
+import {
+  parseEscrowAmount,
+  TransactionStorage,
+  TxLifecycleService,
+  type PaylinkTransaction,
+} from "@obsidion/front-core"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getConfig } from "../../config/env"
 import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import type { CreateStage, PaymentLink } from "./types"
@@ -114,6 +123,87 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
   localStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
 }
 
+/**
+ * Activity rows ride the same TxLifecycleService → TransactionStorage path as mobile: a
+ * Pending PaylinkTransaction row before sign/prove, txHash (+ paylink fields) patched after
+ * submit. No lifecycle poller runs on web, so the row is terminalized here as soon as the
+ * sponsored call resolves.
+ */
+export async function startPaylinkRow(
+  deps: SponsoredPaylinkDeps,
+  svc: PaylinkService,
+  kind: "paylink-create" | "paylink-claim",
+  action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM,
+  amountHuman: number,
+): Promise<string> {
+  TransactionStorage.get(new WebStorageAdapter())
+  const lifecycle = TxLifecycleService.getInstance()
+  const queueId = await lifecycle.startTrackingTx(action, 240_000, svc)
+  const token = await deps.tokenService.fetchTokenInformation()
+  await lifecycle.recordPreSubmitPaylinkRow(queueId, nextOperationId(kind), {
+    action,
+    flavor: "direct",
+    kind,
+    token: {
+      symbol: token.symbol,
+      name: token.name,
+      address: token.address,
+      logo: "",
+      amount: amountHuman,
+      decimals: token.decimals,
+      // Single USD-pegged asset; the activity feed multiplies amount × price.
+      price: 1,
+      hasUnknownAmount: false,
+    },
+    obsidionAccountAddress: deps.account.getAddress().toString(),
+    tokenAddress: token.address,
+  })
+  return queueId
+}
+
+export async function finishPaylinkRow(
+  queueId: string,
+  txHash: string,
+  paylinkFields?: Parameters<TxLifecycleService["patchPaylinkSynthRow"]>[1],
+): Promise<void> {
+  const lifecycle = TxLifecycleService.getInstance()
+  await lifecycle.patchTxHashForQueue(queueId, txHash)
+  if (paylinkFields) await lifecycle.patchPaylinkSynthRow(queueId, paylinkFields)
+  lifecycle.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+}
+
+export function failPaylinkRow(queueId: string, error: unknown): void {
+  TxLifecycleService.getInstance().completeTransaction(
+    queueId,
+    QueueStatus.FAILED,
+    undefined,
+    error instanceof Error ? error.message : String(error),
+  )
+}
+
+/** When this account created the link, flip its PAY row to claimed (mobile's markTransactionAsClaimed). */
+export async function markCreateRowClaimed(secret: string, account: string): Promise<void> {
+  try {
+    await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
+      (tx) => {
+        const ptx = tx as Partial<PaylinkTransaction>
+        return (
+          ptx.emailPaymentAction === PaylinkActionEnum.PAY &&
+          ptx.payToEmailSecret === secret &&
+          ptx.obsidionAccountAddress === account
+        )
+      },
+      (tx) => {
+        const ptx = tx as PaylinkTransaction
+        ptx.isClaimed = true
+        ptx.paylink = undefined
+      },
+    )
+  } catch (e) {
+    console.warn("marking own paylink row claimed failed:", e)
+  }
+}
+
 /** Create a ClaimFPC-sponsored DIRECT paylink; returns the self-contained share link. */
 export async function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
@@ -126,22 +216,38 @@ export async function createSponsoredLink(
   await redeemPendingDeposits(deps)
 
   const decimals = await tokenDecimals(deps)
-  const { atomic: amount } = parseEscrowAmount(amountDisplay, decimals)
+  const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   const block = await deps.wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
   const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
 
+  const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human)
   // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
   // proving marker around it (the fine-grained sheet is the passkey prompt itself).
   onStage?.("proving")
-  const params = await svc.createSponsoredPaylink(
-    { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
-    sponsor,
-  )
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-  onStage?.("submitting")
-  const fragment = encodePaylinkInline(params)
-  return { ...linkShape(fragment, amount, decimals), createdAt: Date.now() }
+  try {
+    const params = await svc.createSponsoredPaylink(
+      { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
+      sponsor,
+    )
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    onStage?.("submitting")
+    const fragment = encodePaylinkInline(params)
+    const link = { ...linkShape(fragment, amount, decimals), createdAt: Date.now() }
+    await finishPaylinkRow(queueId, params.txHash, {
+      payToEmailSecret: params.secret.toString(),
+      partialAddress: params.initHash.toString(),
+      taggingSecret: params.taggingSecret?.toString(),
+      // The sponsored deposit passes from_claimable = 0 (claimable immediately).
+      fromClaimable: 0,
+      untilClaimable: Number(until),
+      paylink: link.url,
+    })
+    return link
+  } catch (e) {
+    failPaylinkRow(queueId, e)
+    throw e
+  }
 }
 
 /** Sponsored claim of a DIRECT paylink, paying out to the active account. */
@@ -153,10 +259,26 @@ export async function claimSponsoredLink(
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await sponsorContext(deps)
+  const params = decodePaylinkInline(fragment)
+  const decimals = await tokenDecimals(deps)
+  const queueId = await startPaylinkRow(
+    deps,
+    svc,
+    "paylink-claim",
+    PaylinkActionEnum.CLAIM,
+    Number(formatUnits(params.amount, decimals)),
+  )
   onStage?.("proving")
-  await svc.claimSponsoredPaylink(decodePaylinkInline(fragment), sponsor)
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-  onStage?.("submitting")
+  try {
+    const txHash = await svc.claimSponsoredPaylink(params, sponsor)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    onStage?.("submitting")
+    await finishPaylinkRow(queueId, txHash)
+    await markCreateRowClaimed(params.secret.toString(), deps.account.getAddress().toString())
+  } catch (e) {
+    failPaylinkRow(queueId, e)
+    throw e
+  }
 }
 
 function linkShape(fragment: string, amount: bigint, decimals: number): PaymentLink {

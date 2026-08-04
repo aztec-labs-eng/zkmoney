@@ -937,12 +937,13 @@ export class PaylinkService extends ServiceBase {
   /**
    * ClaimFPC-sponsored, TEE-attested DIRECT paylink claim. The claim is
    * authorized BY the recipient (msg_sender is the FPC), so the escrow consumes
-   * the recipient's authwit over the fresh-nonce'd claim intent.
+   * the recipient's authwit over the fresh-nonce'd claim intent. Returns the
+   * claim tx hash.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
     sponsor: PaylinkSponsorContext,
-  ): Promise<void> {
+  ): Promise<string> {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -1013,11 +1014,16 @@ export class PaylinkService extends ServiceBase {
       },
     )
 
-    await this.wallet.sendTx(op.payload, {
+    const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
     })
+    const txHash = (
+      sent as { receipt?: { txHash?: { toString(): string } } }
+    ).receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored paylink claim returned no tx hash")
+    return txHash
   }
 }
