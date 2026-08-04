@@ -43,7 +43,7 @@ pub contract ClaimFPC {
             hash::poseidon2_hash_with_separator,
             traits::ToField,
         },
-        state_vars::{Owned, PrivateSet, PublicImmutable, StateVariable},
+        state_vars::{Owned, PrivateSet, PublicImmutable},
     };
     use fpc_lib::{assert_fresh_epoch_day, MAX_AUTHORIZATION_TTL_SECONDS};
     use oxide_lib::recipient_commitment::compute_recipient_commitment;
@@ -152,11 +152,10 @@ pub contract ClaimFPC {
             DOM_SEP__CLAIM_SUBSCRIPTION,
         ));
 
-        self.internal._assert_fee_within_max(batch_max_fee);
-        self.context.set_as_fee_payer();
-        self.context.end_setup();
-
-        // This tx is the first use of the first daily window.
+        // This tx is the first use of the first daily window. Inserted before end_setup so the
+        // note is non-revertible together with the claim nullifier above: if a future whitelisted
+        // call enqueues public work that reverts, the nullifier must not outlive the note -- that
+        // would burn the one-per-account claim with no subscription to show for it, permanently.
         self
             .storage
             .subscriptions
@@ -168,6 +167,10 @@ pub contract ClaimFPC {
                 },
             )
             .deliver(MessageDelivery::onchain_unconstrained());
+
+        self.internal._assert_fee_within_max(batch_max_fee);
+        self.context.set_as_fee_payer();
+        self.context.end_setup();
 
         self.internal._dispatch_calls(calls);
     }
@@ -311,8 +314,10 @@ pub contract ClaimFPC {
     }
 
     /// Shared entrypoint gate: top-of-stack, every non-empty call whitelisted (including legs back
-    /// into this contract). Returns the config (one historical read) and the batch fee cap (max over
-    /// matched entries -- the most expensive whitelisted call in the batch sets the tx ceiling).
+    /// into this contract). Returns the config (one historical read) and the batch fee cap: the SUM
+    /// of the matched entries' max_fees -- each call brings its own budget, so batches compose.
+    /// Entry values are calibrated off-chain as the cost of a whole single-call tx (dispatch
+    /// overhead included), so a multi-call batch's summed cap always covers its real cost.
     #[internal("private")]
     fn _entrypoint_preamble(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
@@ -337,9 +342,7 @@ pub contract ClaimFPC {
                     self.context.this_address(),
                     config,
                 );
-                if entry_max_fee > batch_max_fee {
-                    batch_max_fee = entry_max_fee;
-                }
+                batch_max_fee += entry_max_fee;
             }
         }
         (config, batch_max_fee)

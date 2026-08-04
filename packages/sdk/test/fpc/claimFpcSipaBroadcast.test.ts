@@ -83,6 +83,7 @@ import {
   generateSipaResolutionProof,
   type SipaResolutionProof,
 } from "../utils/sipaResolutionProof.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 
 const MAX_FEE = 10n ** 21n
 const NONCE = 4242
@@ -149,12 +150,16 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     })
   }
 
-  function sendBroadcast(payload: ExecutionPayload) {
-    return sandbox.wallet.sendTx(payload, {
+  function sendBroadcast(payload: ExecutionPayload, gasFlavor?: string) {
+    const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
       additionalScopes: [fpc.fpcAddress, user.getAddress(), broadcaster.address],
-    })
+    }
+    return sandbox.wallet.sendTx(
+      payload,
+      gasFlavor ? withClaimFpcGasRecord(gasFlavor, payload, opts) : opts,
+    )
   }
 
   function subscriptionUses() {
@@ -302,6 +307,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
           combinedAuthWitness: setupAuthWit,
           claim: claimWitness,
         }),
+        "subscribe[account_setup,fpc.broadcast_sipa_with_proof]",
       )
 
       expect(await user.getIsInitialized()).toBe(true)
@@ -326,7 +332,10 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
   it(
     "carries a later broadcast on `sponsor`, spending one subscription use",
     async () => {
-      await sendBroadcast(await sponsoredBroadcast(secondResolution, secondProof))
+      await sendBroadcast(
+        await sponsoredBroadcast(secondResolution, secondProof),
+        "sponsor[fpc.broadcast_sipa_with_proof]",
+      )
 
       const notes = await fetchSipaNotes(
         SIPABroadcasterContract.at(

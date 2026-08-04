@@ -17,6 +17,7 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import {
+  CLAIM_FPC_GAS_TABLE,
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
   KIND_BY_SELF,
@@ -34,11 +35,53 @@ import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
-/** Per-call fee ceiling on every whitelist entry. */
-const MAX_FEE = 10n ** 21n
+/**
+ * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. Everything else
+ * about entry fee ceilings comes from measured gas (CLAIM_FPC_GAS_TABLE). Reference
+ * (api.clustec.xyz/networks/{testnet,mainnet}/fees/stats, 2026-08-04): L2 base fee ~1.99e12 /
+ * ~1.85e12 fj per mana, DA base fee 0 on both. 1e13 = ~5x base: the sdk prices sponsored txs at
+ * base x FEE_MULTIPLIER(2) and never fee-bumps them, and observed wallet caps run 1.7-3.9x base,
+ * so 5x clears every real pricing while tolerating a ~2.5x base-fee rise. Above that, sponsorship
+ * pauses until the fee falls or a redeploy raises the knob — the config is immutable, and that
+ * pause IS the drain brake under a sustained spike. DA gets the same figure so a future nonzero
+ * DA price is pre-covered.
+ */
+const MAX_FEE_PER_DA_GAS = 10n ** 13n
+const MAX_FEE_PER_L2_GAS = 10n ** 13n
+/**
+ * Headroom multiplier over measured gas: absorbs shape variance the measured tx didn't exercise
+ * (input-note count on transfers, DA payload tiers) and estimation drift across aztec versions.
+ * The measured shapes ARE the production batches, so 2x is slack, not guesswork.
+ */
+const GAS_HEADROOM = 2n
 /** Per-user sponsored-tx allowance per refill window (the SubscriptionNote refills to this cap). */
 const MAX_DAILY_TX = 20
 const REFILL_PERIOD_SECONDS = 86400n
+
+/**
+ * Fee budget for one whitelist entry, from the measured whole-tx gas of the named table entries:
+ * the worst (most expensive) measured tx that carried this call, priced at the knob above. Using
+ * whole-tx measurements makes summed batch caps always sufficient — each entry's value already
+ * contains one full entrypoint overhead. Throws on a missing measurement: an unmeasured flavor
+ * must be either measured (run the sdk fpc suites with CLAIMFPC_GAS_REPORT=1) or given an explicit
+ * bound, never guessed silently.
+ */
+function measuredEntryFee(...tableKeys: string[]): bigint {
+  let fee = 0n
+  for (const key of tableKeys) {
+    const measured = CLAIM_FPC_GAS_TABLE[key]
+    if (!measured) {
+      throw new Error(
+        `ClaimFPC gas table has no measurement "${key}" — regenerate it with ` +
+          `CLAIMFPC_GAS_REPORT=1 (packages/sdk fpc test suites) before deploying`,
+      )
+    }
+    const priced =
+      BigInt(measured.daGas) * MAX_FEE_PER_DA_GAS + BigInt(measured.l2Gas) * MAX_FEE_PER_L2_GAS
+    if (priced > fee) fee = priced
+  }
+  return fee * GAS_HEADROOM
+}
 
 const FACTORY_IMPLEMENTATION_ABI = [
   {
@@ -186,43 +229,61 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
         kind: KIND_BY_ADDRESS,
         target: tokenField,
         selector: await selectorField(artifacts.token, "transfer"),
-        max_fee: MAX_FEE,
+        max_fee: measuredEntryFee(
+          "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
+        ),
       },
       {
         kind: KIND_BY_ADDRESS,
         target: tokenField,
         selector: await selectorField(artifacts.token, "withdraw"),
-        max_fee: MAX_FEE,
+        max_fee: measuredEntryFee(
+          "sponsor[authorize_intents,oxide_token.withdraw,oxide_token.publish_da]",
+        ),
       },
       {
         kind: KIND_BY_ADDRESS,
         target: tokenField,
         selector: await selectorField(artifacts.token, "publish_da"),
-        max_fee: MAX_FEE,
+        max_fee: measuredEntryFee(
+          "sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]",
+          "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
+          "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
+          "sponsor[authorize_intents,oxide_token.withdraw,oxide_token.publish_da]",
+        ),
       },
       {
         kind: KIND_BY_CLASS,
         target: paylinkClassId,
         selector: await selectorField(artifacts.paylinkDirect, "deposit"),
-        max_fee: MAX_FEE,
+        max_fee: measuredEntryFee(
+          "sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]",
+        ),
       },
       {
         kind: KIND_BY_CLASS,
         target: paylinkClassId,
         selector: await selectorField(artifacts.paylinkDirect, "claim"),
-        max_fee: MAX_FEE,
+        max_fee: measuredEntryFee(
+          "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
+        ),
       },
       {
         kind: KIND_BY_CLASS,
         target: accountClassId,
         selector: await selectorField(artifacts.account, "entrypoint_setup_intents_only"),
-        max_fee: MAX_FEE,
+        // The setup call only ever rides `subscribe`, so its entry carries the whole subscribe tx
+        // (keccak + double secp256k1 verify + claim nullifier + SubscriptionNote overheads).
+        max_fee: measuredEntryFee(
+          "subscribe[account_setup]",
+          "subscribe[account_setup,fpc.broadcast_sipa_with_proof]",
+        ),
       },
       {
         kind: KIND_BY_CLASS,
         target: accountClassId,
         selector: await selectorField(artifacts.account, "authorize_intents"),
-        max_fee: MAX_FEE,
+        max_fee: measuredEntryFee("sponsor[authorize_intents,test_token.transfer]"),
       },
       // The SIPA broadcast rides a batch like any other call, so it needs an entry to be
       // dispatchable at all. Omitted when SIPA is unpinned, matching the zeroed config block.
@@ -232,7 +293,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
               kind: KIND_BY_SELF,
               target: Fr.ZERO,
               selector: await sipaBroadcastSelector(artifacts.claimFpc),
-              max_fee: MAX_FEE,
+              max_fee: measuredEntryFee("sponsor[fpc.broadcast_sipa_with_proof]"),
             },
           ]
         : []),

@@ -54,6 +54,7 @@ import {
   makeTestClaimFpcConfig,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 
 const MAX_FEE = 10n ** 21n
 const TRANSFER_AMOUNT = 10n ** 18n
@@ -214,11 +215,14 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         claim: witness,
       })
 
-      await wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [fpc.fpcAddress, user.getAddress()],
-      })
+      await wallet.sendTx(
+        payload,
+        withClaimFpcGasRecord("subscribe[account_setup,test_token.transfer]", payload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [fpc.fpcAddress, user.getAddress()],
+        }),
+      )
 
       expect(await user.getIsInitialized()).toBe(true)
       const uses = await fpcContract.methods
@@ -247,11 +251,14 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         combinedAuthWitness: combinedWitness,
       })
 
-      await wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [fpc.fpcAddress, user.getAddress()],
-      })
+      await wallet.sendTx(
+        payload,
+        withClaimFpcGasRecord("sponsor[authorize_intents,test_token.transfer]", payload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [fpc.fpcAddress, user.getAddress()],
+        }),
+      )
 
       const uses = await fpcContract.methods
         .get_subscription_uses(user.getAddress())
@@ -477,11 +484,14 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         combinedAuthWitness: combinedWitness,
       })
 
-      await wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
-      })
+      await wallet.sendTx(
+        payload,
+        withClaimFpcGasRecord("sponsor[authorize_intents,paylink_direct.deposit]", payload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+        }),
+      )
 
       // The sponsored creation produced a REAL paylink. Claim it SPONSORED too: the batch
       // dispatches claim(recipient) ByClass, and the explicit recipient routes the payout to
@@ -518,11 +528,14 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         intentHashes: [claimIntentHash],
         combinedAuthWitness: claimWitness,
       })
-      await wallet.sendTx(claimPayload, {
-        from: NO_FROM,
-        sendMessagesAs: user.getAddress(),
-        additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
-      })
+      await wallet.sendTx(
+        claimPayload,
+        withClaimFpcGasRecord("sponsor[authorize_intents,paylink_direct.claim]", claimPayload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+        }),
+      )
 
       const balanceAfter = (
         await token.methods.balance_of(user.getAddress()).simulate({

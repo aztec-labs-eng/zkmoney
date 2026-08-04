@@ -17,6 +17,10 @@ pub global KIND_BY_SELF: u8 = 3;
 /// (BY_CLASS -- per-instance addresses like paylink escrows or fresh accounts are unknowable at
 /// deploy time, their class is not), or unused and zero (BY_SELF -- the FPC's own `#[only_self]`
 /// functions, where the target is the FPC address by definition).
+///
+/// `max_fee` is the call's fee budget; a batch's cap is the sum over its calls. Size each value as
+/// the measured cost of a whole single-call sponsored tx (entrypoint overhead included) times the
+/// fee-per-gas the deployer is willing to sponsor -- see the gas table in the deploy config.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 pub struct WhitelistEntry {
     pub kind: u8,
