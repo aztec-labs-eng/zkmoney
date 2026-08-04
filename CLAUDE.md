@@ -154,6 +154,7 @@ packages/
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool
   landing-page-web/  — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); serves the iOS apple-app-site-association for universal links
+  launch-campaign-web/ — zk.money waitlist campaign (React + Vite, desktop). Front end only: all dynamic values come from src/mocks/, the single integration swap point. Consumes @obsidion/web-ds from source.
 
 scripts/
   build_contracts.sh    — Compile Noir contracts (supports -contract/-exclude filters)
