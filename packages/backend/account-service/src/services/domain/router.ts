@@ -8,12 +8,16 @@
  * assertion to this exact (nameHash, userAddress) per plan §4.1.
  */
 
-import { Router, type RequestHandler } from "express"
+import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
-import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
+import {
+  requireCredential,
+  type CredentialContext,
+  type CredentialGateOptions,
+} from "../../gating/credential.js"
 import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import type { DomainService } from "./domain_service.js"
 
@@ -62,8 +66,16 @@ export function createDomainRouter(
     gate,
     async (req, res) => {
       try {
+        // Ledger key is namespaced by the gate-verified credential kind so the App-Attest and
+        // X-session subject spaces cannot collide. Only test mode, where the gate is a
+        // pass-through, may reach the handler unstamped — anywhere else it means the gate let an
+        // unverified caller through, and writing it under a guessable prefix would hide that.
+        const ctx = req as Request & CredentialContext
+        if (!ctx.credentialKind && !gateDeps.testMode) {
+          throw new Error("gated request reached the handler with no verified credential kind")
+        }
         const out = await service.signName({
-          keyId: req.body.keyId,
+          keyId: `${ctx.credentialKind ?? "test"}:${req.body.keyId}`,
           nameHash: req.body.nameHash,
           userAddress: req.body.userAddress,
         })

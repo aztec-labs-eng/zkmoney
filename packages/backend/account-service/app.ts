@@ -28,6 +28,7 @@ import { XAuthService } from "./src/services/xauth/x_auth_service.js"
 import { HttpXApi } from "./src/services/xauth/x_api.js"
 import { createXAuthRouter } from "./src/services/xauth/router.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
+import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.js"
 import { PgSponsorshipQuotaStore } from "./src/stores/PgSponsorshipQuotaStore.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
@@ -128,7 +129,12 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   rateLimitStore?.startCleanup()
   const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE)
   const appAttestStore = new PgAppAttestStore(pool)
-  const claimStore = new PgClaimStore(pool)
+  // Identity columns store keyed digests; test mode has no configured pepper, so a fixed one
+  // keeps dev hashes stable across restarts (in-window replay depends on it).
+  const identityHasher = new IdentityHasher(
+    config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
+  )
+  const claimStore = new PgClaimStore(pool, identityHasher)
 
   // Production assertion verifier (cert-chain / OID / P-256 assertion), ported
   // from ens-gateway. Under IS_TEST_MODE the gate is a pass-through; outside test
