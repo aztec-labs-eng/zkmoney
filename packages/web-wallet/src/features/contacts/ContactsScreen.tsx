@@ -9,9 +9,9 @@ import {
   PrimaryGradientButton,
   SearchResultRow,
   TextField,
-  Toast,
   avatarColors,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "./registryResolution"
@@ -55,6 +55,12 @@ export function ContactsScreen() {
 
   const filtered = filterContacts(contacts, query)
   const panel = inline.panel
+
+  useEffect(() => {
+    if (inline.saveError) {
+      showReportableError(new Error(inline.saveError), "contacts:add")
+    }
+  }, [inline.saveError])
 
   return (
     <div className="ww-flow" style={{ maxWidth: 560 }}>
@@ -122,12 +128,6 @@ export function ContactsScreen() {
             />
           </div>
         </Card>
-      )}
-
-      {inline.saveError && (
-        <div style={{ marginTop: 16 }}>
-          <Toast kind="error" message={inline.saveError} />
-        </div>
       )}
 
       {panel.kind === "looking-up" && (

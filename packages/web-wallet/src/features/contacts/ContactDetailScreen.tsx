@@ -19,11 +19,11 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
-  Toast,
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { showReportableError } from "../../errors/errorModal"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
@@ -52,7 +52,6 @@ export function ContactDetailScreen() {
   const [requesting, setRequesting] = useState(false)
   const [requestAmount, setRequestAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
-  const [requestError, setRequestError] = useState("")
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
 
@@ -120,10 +119,9 @@ export function ContactDetailScreen() {
       const bold = resolveAssetConstants(config.network).BOLD
       const row = newOutgoingRequest(entry.tag, requestAmount, bold.decimals)
       if (!row) {
-        setRequestError("Enter a valid amount")
+        showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
       }
-      setRequestError("")
       await getRequestStorage(new WebStorageAdapter()).add(row)
       setRequesting(false)
       setRequestAmount("")
@@ -304,7 +302,6 @@ export function ContactDetailScreen() {
               />
             }
           />
-          {requestError && <Toast kind="error" message={requestError} />}
           <PrimaryGradientButton
             title={submitting ? "Requesting…" : "Request"}
             isDisabled={!validRequestAmount || submitting}

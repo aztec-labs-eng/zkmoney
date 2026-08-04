@@ -1,13 +1,9 @@
 import { getConfig } from "../config/env"
 import type { ErrorModalPayload } from "./errorModal"
 
-/**
- * Builds a plain-text diagnostic report and hands it to the system share sheet
- * when the browser has one, else copies it to the clipboard. Returns which
- * path ran so the caller can show "Copied" feedback.
- */
-export async function shareErrorReport(payload: ErrorModalPayload): Promise<"shared" | "copied"> {
-  const lines = [
+/** Plain-text diagnostic blob for clipboard copy. */
+export function errorReportText(payload: ErrorModalPayload): string {
+  return [
     "zk.money error report",
     `Title: ${payload.title}`,
     `Message: ${payload.message}`,
@@ -15,12 +11,12 @@ export async function shareErrorReport(payload: ErrorModalPayload): Promise<"sha
     payload.context ? `Context: ${payload.context}` : null,
     `Time: ${new Date().toISOString()}`,
     `Network: ${getConfig().network}`,
-  ].filter((line): line is string => line !== null)
-  const text = lines.join("\n")
-  if (navigator.share) {
-    await navigator.share({ text })
-    return "shared"
-  }
-  await navigator.clipboard.writeText(text)
-  return "copied"
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n")
+}
+
+/** Writes the report to the clipboard. */
+export async function copyErrorReport(payload: ErrorModalPayload): Promise<void> {
+  await navigator.clipboard.writeText(errorReportText(payload))
 }

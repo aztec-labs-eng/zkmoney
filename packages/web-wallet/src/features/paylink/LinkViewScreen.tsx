@@ -15,8 +15,8 @@ import {
   ScreenNavBar,
   Spinner,
   StatusBadge,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
@@ -77,7 +77,6 @@ export function LinkViewScreen() {
   const [link, setLink] = useState<PaymentLink | null>()
   const [phase, setPhase] = useState<"view" | "claiming" | "claimed">("view")
   const [stage, setStage] = useState<CreateStage>()
-  const [error, setError] = useState<string>()
   const [checking, setChecking] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const { copied, copy } = useCopy()
@@ -100,13 +99,16 @@ export function LinkViewScreen() {
       setChecking(true)
       viewLink(viewDeps, fragment)
         .then((l) => !cancelled && setLink(l))
-        .catch(
-          (e: unknown) =>
-            !cancelled &&
-            setError(
-              `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
-            ),
-        )
+        // Transport failures keep the decoded view but tell the user the
+        // status is unverified (viewLink only maps note-gone to "claimed").
+        .catch((e: unknown) => {
+          if (cancelled) return
+          showReportableError(e, "paylink:status", {
+            message: `Could not check the link's status: ${
+              e instanceof Error ? e.message : String(e)
+            }`,
+          })
+        })
         .finally(() => !cancelled && setChecking(false))
     }
     return () => {
@@ -125,12 +127,11 @@ export function LinkViewScreen() {
       return
     }
     setSigningIn(true)
-    setError(undefined)
     try {
       await getAuthService().unlock()
       await retryUnlock()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "paylink:signin")
     } finally {
       setSigningIn(false)
     }
@@ -138,17 +139,19 @@ export function LinkViewScreen() {
 
   const claim = async () => {
     if (!claimDeps) {
-      setError("The wallet is still loading — try again in a moment")
+      showReportableError(
+        new Error("The wallet is still loading — try again in a moment"),
+        "paylink:claim",
+      )
       return
     }
     setPhase("claiming")
-    setError(undefined)
     try {
       await claimSponsoredLink(claimDeps, fragment, setStage)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "paylink:claim")
       setPhase("view")
     }
   }
@@ -232,11 +235,6 @@ export function LinkViewScreen() {
                 <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
               </div>
             </GlassRowCard>
-          )}
-          {error && (
-            <div style={{ marginTop: 8 }}>
-              <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-            </div>
           )}
           <div
             style={{
