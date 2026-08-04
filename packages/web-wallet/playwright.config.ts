@@ -25,6 +25,10 @@ export default defineConfig({
   },
   webServer: {
     command: `pnpm build && pnpm preview --port ${PORT} --strictPort`,
+    // Fake ingest origin baked into the build so analytics.spec.ts can observe
+    // fireEvent's POSTs via route interception. Nothing listens on it: specs
+    // that never grant consent send nothing, and a stray send fails silently.
+    env: { VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid" },
     port: PORT,
     timeout: 420_000,
     reuseExistingServer: !!process.env.PW_REUSE_SERVER,
