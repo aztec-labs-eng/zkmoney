@@ -15,6 +15,8 @@ import {
   StatusBadge,
   Toast,
 } from "@obsidion/web-ds"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import {
   claimSponsoredLink,
@@ -22,7 +24,6 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "./sponsoredPaylink"
-import { StageProgress } from "../../ui/StageProgress"
 
 const CLAIM_STAGES: { key: CreateStage; label: string }[] = [
   { key: "building", label: "Reconstructing the link's escrow" },
@@ -36,7 +37,7 @@ export function LinkViewScreen() {
   const navigate = useNavigate()
   const location = useLocation()
   const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, accountExists, retryUnlock } = useAccountContext()
   const { tokenService, teeSigner } = useAssetContext()
   const { contractService } = useContractServiceContext()
 
@@ -59,6 +60,7 @@ export function LinkViewScreen() {
   const [phase, setPhase] = useState<"view" | "claiming" | "claimed">("view")
   const [stage, setStage] = useState<CreateStage>()
   const [error, setError] = useState<string>()
+  const [signingIn, setSigningIn] = useState(false)
 
   useEffect(() => {
     if (!fragment) {
@@ -92,9 +94,31 @@ export function LinkViewScreen() {
     }
   }, [deps, fragment])
 
+  /**
+   * Claiming needs the account key, and /link sits outside the wallet's unlock gate on purpose so a
+   * visitor sees the amount first. A memory-lost MSK re-derives here from one passkey assertion; a
+   * browser holding no account record at all goes through /enter, which returns to this link.
+   */
+  const signIn = async () => {
+    if (accountExists === false) {
+      navigate("/enter", { state: { next: `/link#${fragment}` } })
+      return
+    }
+    setSigningIn(true)
+    setError(undefined)
+    try {
+      await getAuthService().unlock()
+      await retryUnlock()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSigningIn(false)
+    }
+  }
+
   const claim = async () => {
     if (!deps) {
-      setError("Enter with your passkey before claiming this link")
+      setError("The wallet is still loading — try again in a moment")
       return
     }
     setPhase("claiming")
@@ -154,13 +178,19 @@ export function LinkViewScreen() {
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            {link.status === "unclaimed" ? (
-              <PrimaryGradientButton title="Claim privately" onClick={claim} />
-            ) : (
+            {link.status !== "unclaimed" ? (
               <PrimaryGradientButton
                 title="Go to wallet"
                 buttonStyle="dark"
                 onClick={() => navigate("/")}
+              />
+            ) : obsidionAccount ? (
+              <PrimaryGradientButton title="Claim privately" onClick={claim} />
+            ) : (
+              <PrimaryGradientButton
+                title="Sign in with passkey"
+                isLoading={signingIn}
+                onClick={signIn}
               />
             )}
           </div>
