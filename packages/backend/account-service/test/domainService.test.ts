@@ -170,6 +170,8 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
       expect(await limited!.json()).not.toHaveProperty("reason")
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
+      // The budget is exhausted on purpose; counters are shared storage, so leave it clean.
+      await resetLimiterCounters(pool)
       await pool.end()
     }
   })
