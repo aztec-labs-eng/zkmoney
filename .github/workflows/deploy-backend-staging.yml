@@ -74,12 +74,14 @@ jobs:
           set -euo pipefail
           ALL=$(jq -nc '[
             {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
-            {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
+            {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"},
+            {"image":"zkmoney-api",     "dir":"packages/backend/zkmoney-api",     "entry":"app.ts"}
           ]')
           declare -A SERVICE_TO_IMAGE=(
             [email-registry]=email-registry
             [email-registry-jwk-cron]=email-registry
             [account-service]=account-service
+            [zkmoney-api]=zkmoney-api
           )
           if [ -z "${REQUESTED// /}" ]; then
             echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
@@ -343,7 +345,8 @@ jobs:
           ALL=$(jq -nc '[
             {"name":"email-registry", "image":"email-registry", "kind":"service"},
             {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
-            {"name":"account-service", "image":"account-service", "kind":"service"}
+            {"name":"account-service", "image":"account-service", "kind":"service"},
+            {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
           ]')
           if [ -z "${REQUESTED:-}" ]; then
             echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
@@ -354,7 +357,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: email-registry, email-registry-jwk-cron, account-service"
+            echo "::error::No matching services in '$REQUESTED'. Valid: email-registry, email-registry-jwk-cron, account-service, zkmoney-api"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
