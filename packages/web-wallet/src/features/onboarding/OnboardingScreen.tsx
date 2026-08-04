@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
+  NameClaimStore,
   useAccountContext,
   useAztecContext,
   useConfigValue,
