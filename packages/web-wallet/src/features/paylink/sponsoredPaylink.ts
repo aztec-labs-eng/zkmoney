@@ -24,7 +24,7 @@ import {
 import { DEFAULT_CONTRACTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { parseEscrowAmount } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { markSubscribed, pendingSubscribeContext } from "../onboarding/accountSetup"
+import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import type { CreateStage, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable. */
@@ -62,15 +62,23 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
 }
 
 /**
- * ClaimFPC address + artifact, plus the deferred first-tx subscribe when one is
- * pending — the sponsored leg then rides `subscribe_with_name_claim`, folding the
- * subscription (and account setup) into this very tx.
+ * ClaimFPC address + artifact, plus the subscribe leg when the live FPC has no subscription for
+ * this account — the sponsored leg then rides `subscribe_with_name_claim`, folding the subscription
+ * (and account setup) into this very tx.
  */
 async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponsorContext> {
+  const fpcAddress = (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
+  const fpcArtifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
   return {
-    fpcAddress: (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!,
-    fpcArtifact: await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-    subscribe: await pendingSubscribeContext({ account: deps.account, config: getConfig() }),
+    fpcAddress,
+    fpcArtifact,
+    subscribe: await subscribeContext({
+      wallet: deps.wallet,
+      account: deps.account,
+      config: getConfig(),
+      fpcAddress,
+      fpcArtifact,
+    }),
   }
 }
 
@@ -130,7 +138,7 @@ export async function createSponsoredLink(
     { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
     sponsor,
   )
-  if (sponsor.subscribe) markSubscribed()
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
   onStage?.("submitting")
   const fragment = encodePaylinkInline(params)
   return { ...linkShape(fragment, amount, decimals), createdAt: Date.now() }
@@ -147,7 +155,7 @@ export async function claimSponsoredLink(
   const sponsor = await sponsorContext(deps)
   onStage?.("proving")
   await svc.claimSponsoredPaylink(decodePaylinkInline(fragment), sponsor)
-  if (sponsor.subscribe) markSubscribed()
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
   onStage?.("submitting")
 }
 

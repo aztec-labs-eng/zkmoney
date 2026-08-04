@@ -6,6 +6,7 @@ import {
   ConfigService,
   ContactStorage,
   IssuedConnectStorage,
+  NameClaimStore,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
   createOxideTeeSignerSource,
@@ -58,6 +59,9 @@ function createAppServices() {
   IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
   PendingConnectBackStorage.get(storageAdapter, undefined, contactsWriteLock)
+  // Cache of the L1 NameClaim artifacts that gate ClaimFPC eligibility; recoverable from the
+  // Registry's log, so it is seeded here purely so later get() calls need no adapter.
+  NameClaimStore.get(storageAdapter)
   return {
     config,
     storageAdapter,

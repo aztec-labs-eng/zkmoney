@@ -33,7 +33,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { markSubscribed, pendingSubscribeContext } from "../onboarding/accountSetup"
+import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 
 /** Progress stages for the withdraw screen's StageProgress list. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -89,12 +89,20 @@ export interface WithdrawDeps {
   contractService: ContractService
 }
 
-/** ClaimFPC coordinates + the deferred first-tx subscribe when one is pending (see accountSetup.ts). */
+/** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
 async function sponsorContext(deps: WithdrawDeps): Promise<ClaimSponsorContext> {
+  const fpcAddress = (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
+  const fpcArtifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
   return {
-    fpcAddress: (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!,
-    fpcArtifact: await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-    subscribe: await pendingSubscribeContext({ account: deps.account, config: getConfig() }),
+    fpcAddress,
+    fpcArtifact,
+    subscribe: await subscribeContext({
+      wallet: deps.wallet,
+      account: deps.account,
+      config: getConfig(),
+      fpcAddress,
+      fpcArtifact,
+    }),
   }
 }
 
@@ -148,7 +156,7 @@ export async function submitSponsoredWithdrawal(
       sponsor,
       { operationId, userAccount: deps.account },
     )
-    if (sponsor.subscribe) markSubscribed()
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage("submitting")
     const mined = await store.markMined(
       localId,

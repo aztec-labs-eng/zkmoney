@@ -1,6 +1,11 @@
 import { useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useAccountContext, useAztecContext, type XSessionCredential } from "@obsidion/front-core"
+import {
+  NameClaimStore,
+  useAccountContext,
+  useAztecContext,
+  type XSessionCredential,
+} from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -14,7 +19,7 @@ import {
   signInWithX,
   type OnboardingKeys,
 } from "./oxideOnboarding"
-import { savePendingAccountSetup } from "./pendingSetup"
+
 import { EmailStep } from "./steps/EmailStep"
 import { LandingStep } from "./steps/LandingStep"
 import { PasskeyStep } from "./steps/PasskeyStep"
@@ -88,13 +93,16 @@ export function OnboardingScreen() {
     if (!keysRef.current || !claimRef.current) {
       throw new Error("onboarding state lost — start again")
     }
-    // The sponsored setup tx is deferred: the claim artifacts are stashed and the first
-    // transaction-submitting flow batches them into its own tx (pendingSubscribeContext). The
-    // identity record is what lets the wallet routes through (App.tsx gate).
-    savePendingAccountSetup({
-      handle,
+    // The sponsored setup tx is deferred: the first transaction-submitting flow batches the
+    // subscription into its own tx (subscribeContext). Caching the artifacts saves that flow an L1
+    // log scan; it is not the only copy — the Registry logged them. The identity record is what
+    // lets the wallet routes through (App.tsx gate).
+    await NameClaimStore.get().put({
       address: addressRef.current!,
-      claim: claimRef.current,
+      handle,
+      signature: claimRef.current.signature,
+      nonce: claimRef.current.nonce,
+      deadline: claimRef.current.deadline,
     })
     saveWalletIdentity({ handle, address: addressRef.current!, claimedAt: Date.now() })
     navigate("/")

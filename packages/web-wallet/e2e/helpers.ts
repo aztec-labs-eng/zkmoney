@@ -65,11 +65,21 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )
   expect(address).toMatch(/^0x/)
-  const pendingSetup = await page.evaluate(
-    () => localStorage.getItem("webwallet.pending-account-setup") !== null,
-  )
-  expect(pendingSetup).toBe(true)
+  expect(await hasCachedNameClaim(page, address)).toBe(true)
   return address
+}
+
+/**
+ * Whether the device cached this account's NameClaim artifacts. A CACHE, not a pending-work flag:
+ * `NameClaimStore` persists through `WebStorageAdapter`, hence the doubled prefix, and the same
+ * artifacts are recoverable from the Registry's `NameClaimed` log if it is ever missing.
+ */
+export async function hasCachedNameClaim(page: Page, address: string): Promise<boolean> {
+  return page.evaluate((addr) => {
+    const raw = localStorage.getItem("obsidion.obsidion_name_claims")
+    if (!raw) return false
+    return (JSON.parse(raw) as Record<string, unknown>)[addr.toLowerCase()] !== undefined
+  }, address)
 }
 
 // Benign console.errors during a heavy boot — not app failures. The ContractService

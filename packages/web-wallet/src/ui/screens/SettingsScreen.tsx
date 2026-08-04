@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   DestructiveActionButton,
@@ -10,7 +10,8 @@ import {
   StatusPill,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { accountSetupPending } from "../../features/onboarding/accountSetup"
+import { useAccountContext } from "@obsidion/front-core"
+import { accountNeedsInit } from "../../features/onboarding/accountSetup"
 import { clearWalletIdentity, loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { useCopy } from "../hooks"
 import { useHideBalances } from "../prefs"
@@ -31,7 +32,20 @@ export function SettingsScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const { copied, copy } = useCopy()
   const [confirmingLogout, setConfirmingLogout] = useState(false)
-  const setupPending = accountSetupPending()
+  // Chain-derived, so it also reads "Complete" for an account initialized by a rail that never
+  // touched ClaimFPC. Undefined until the read settles.
+  const [setupPending, setSetupPending] = useState<boolean>()
+  const { obsidionAccount } = useAccountContext()
+  useEffect(() => {
+    if (!obsidionAccount) return
+    let cancelled = false
+    accountNeedsInit(obsidionAccount).then((v) => {
+      if (!cancelled) setSetupPending(v)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [obsidionAccount])
 
   const logout = () => {
     // Local sign-out only: the passkey (and the on-chain claim) survive, so
@@ -120,7 +134,11 @@ export function SettingsScreen() {
               label="Account setup"
               trailing={
                 <TrailingText>
-                  {setupPending ? "Runs with your first transaction" : "Complete"}
+                  {setupPending === undefined
+                    ? "Checking…"
+                    : setupPending
+                    ? "Runs with your first transaction"
+                    : "Complete"}
                 </TrailingText>
               }
             />

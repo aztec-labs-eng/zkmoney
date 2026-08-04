@@ -94,6 +94,28 @@ export async function buildAccountBatchCall(
   return { call, classWitness: await contractClassWitness(instance) }
 }
 
+/**
+ * Whether `user` already holds a subscription in THIS ClaimFPC instance — the only correct input to
+ * the `subscribe_with_name_claim` vs `sponsor` choice. Subscription notes live in the deployed
+ * contract's storage, so a redeployed FPC answers false for every account that subscribed to the
+ * previous one, and any local "already subscribed" flag is wrong the moment the address moves.
+ *
+ * A utility (unconstrained) call: no transaction, no fee. Callers should memoize per
+ * (user, fpcAddress) rather than asking once per transaction.
+ */
+export async function hasClaimFpcSubscription(
+  wallet: ObsidionWallet,
+  fpcAddress: AztecAddress,
+  fpcArtifact: ContractArtifact,
+  user: AztecAddress,
+): Promise<boolean> {
+  const contract = Contract.at(fpcAddress, fpcArtifact, wallet)
+  // `from: user` scopes the utility's note view to the subscription's owner; without it PXE reads
+  // an empty set and every account looks unsubscribed.
+  const sim = await contract.methods.has_subscription!(user).simulate({ from: user })
+  return Boolean(sim.result)
+}
+
 /** Chain binding fields for authwit intent hashes. */
 export async function chainInfoFields(
   wallet: ObsidionWallet,

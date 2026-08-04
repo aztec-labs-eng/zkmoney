@@ -2,7 +2,7 @@ import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import { addVirtualAuthenticator, onboard } from "./helpers"
+import { addVirtualAuthenticator, hasCachedNameClaim, onboard } from "./helpers"
 
 // The DIRECT-paylink rail on the REAL (oxide/asserted) token, end to end:
 // onboard (ClaimFPC subscription) → fund via the bridge's stored-unclaimed-
@@ -49,10 +49,10 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await expect(page.getByText("Free — sponsored")).toBeVisible()
   await page.getByRole("button", { name: "Create link" }).click()
   await raceErrorToast(page, "Link created")
-  // The batched subscribe landed with the create tx and consumed the single-use claim.
-  expect(
-    await page.evaluate(() => localStorage.getItem("webwallet.pending-account-setup")),
-  ).toBeNull()
+  // The batched subscribe landed with the create tx — the sponsored CLAIM below is what proves it,
+  // since `sponsor` reverts without a subscription note. The artifacts are deliberately KEPT: the
+  // subscription nullifier is siloed per FPC instance, so they subscribe again on the next one.
+  expect(await hasCachedNameClaim(page, address)).toBe(true)
 
   // View: the link is self-contained in the fragment. Amounts render at the
   // token's real decimals (formatUnits), so 5 tokens display as "$5".
