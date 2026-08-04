@@ -12,6 +12,8 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
+import type { ActivityRowView } from "./activityView"
+import { TxDetailModal } from "./TxDetailModal"
 import { useActivityEntries } from "./useActivityEntries"
 
 function formatUsd(balance: string): string {
@@ -32,7 +34,8 @@ export function HomeScreen() {
   const { boldBalance, boldAsset } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
-  const entries = useActivityEntries()
+  const [detail, setDetail] = useState<ActivityRowView | null>(null)
+  const entries = useActivityEntries(setDetail)
   useSipaDeposits()
 
   return (
@@ -205,6 +208,7 @@ export function HomeScreen() {
       </div>
 
       {picker && <PickRecipientModal mode={picker} onClose={() => setPicker(null)} />}
+      {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
     </>
   )
 }

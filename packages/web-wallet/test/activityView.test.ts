@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { ContactRow, Transaction } from "@obsidion/front-core"
-import { buildActivityRows } from "../src/ui/screens/activityView"
+import {
+  buildActivityRows,
+  linkFragmentOf,
+  mergePaylinkLiveStatus,
+} from "../src/ui/screens/activityView"
 
 const L2_ADDR = "0x" + "0a".repeat(32)
 const OTHER_L2 = "0x" + "0c".repeat(32)
@@ -144,5 +148,70 @@ describe("buildActivityRows — row projection", () => {
     expect(pending.statusLabel).toBe("Pending")
     const [failed] = buildActivityRows([send(L2_ADDR, { status: "failed" })], directory([]))
     expect(failed.statusLabel).toBe("Failed")
+  })
+
+  it("exposes the claim URL and row-derived status on creator paylink rows only", () => {
+    const nowSec = 1_800_000_000
+    const rows = buildActivityRows(
+      [
+        send(L2_ADDR, {
+          action: PaylinkActionEnum.PAY,
+          emailPaymentAction: PaylinkActionEnum.PAY,
+          paylink: "https://wallet.example/link#frag",
+          untilClaimable: nowSec + 60,
+        } as never),
+        send(L2_ADDR, {
+          action: PaylinkActionEnum.CLAIM,
+          emailPaymentAction: PaylinkActionEnum.CLAIM,
+          txHash: "0x" + "3".repeat(64),
+        } as never),
+      ],
+      directory([]),
+      nowSec,
+    )
+    const pay = rows.find((r) => r.counterparty === "Sent via link")!
+    const claim = rows.find((r) => r.counterparty === "Received via link")!
+    expect(pay.paylink).toBe("https://wallet.example/link#frag")
+    expect(pay.paylinkStatus).toBe("awaitingClaim")
+    expect(pay.txHash).toBe("0x" + "1".repeat(64))
+    expect(claim.paylink).toBeUndefined()
+    expect(claim.paylinkStatus).toBeUndefined()
+  })
+
+  it("derives expired/claimed paylink status from row fields", () => {
+    const nowSec = 1_800_000_000
+    const pay = (over: object) =>
+      send(L2_ADDR, {
+        action: PaylinkActionEnum.PAY,
+        emailPaymentAction: PaylinkActionEnum.PAY,
+        paylink: "https://x/link#f",
+        ...over,
+      } as never)
+    const [expired] = buildActivityRows(
+      [pay({ untilClaimable: nowSec - 1 })],
+      directory([]),
+      nowSec,
+    )
+    expect(expired.paylinkStatus).toBe("expired")
+    const [claimed] = buildActivityRows([pay({ isClaimed: true })], directory([]), nowSec)
+    expect(claimed.paylinkStatus).toBe("claimed")
+  })
+})
+
+describe("paylink detail helpers", () => {
+  it("linkFragmentOf extracts the reconstruction fragment", () => {
+    expect(linkFragmentOf("https://x/link#abc")).toBe("abc")
+    expect(linkFragmentOf("https://x/link")).toBeNull()
+    expect(linkFragmentOf("https://x/link#")).toBeNull()
+  })
+
+  it("mergePaylinkLiveStatus folds the chain check into the row status", () => {
+    expect(mergePaylinkLiveStatus("awaitingClaim", "claimed")).toBe("claimed")
+    expect(mergePaylinkLiveStatus("awaitingClaim", "unclaimed")).toBe("awaitingClaim")
+    // A refund consumes the same note as a claim — note-gone must not read as Claimed.
+    expect(mergePaylinkLiveStatus("refunded", "claimed")).toBe("refunded")
+    expect(mergePaylinkLiveStatus("migrated", "claimed")).toBe("migrated")
+    expect(mergePaylinkLiveStatus("expired", "unclaimed")).toBe("expired")
+    expect(mergePaylinkLiveStatus("expired", "claimed")).toBe("claimed")
   })
 })
