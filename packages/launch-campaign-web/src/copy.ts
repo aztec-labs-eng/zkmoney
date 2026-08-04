@@ -103,21 +103,15 @@ export const NOTIFICATIONS = {
   title: "How should we reach out when you are off the waitlist?",
   pushLabel: "Push notifications",
   pushCta: "Enable",
+  /** Not in the frames: the push row's CTA once permission is granted. */
   pushEnabled: "Enabled",
+  /** Doubles as the email input's placeholder; the frames show the field empty. */
   emailLabel: "Email",
   emailCta: "Add",
-  /** Not in the frames: the row's CTA once an address is on file. */
-  emailChange: "Change",
   skip: "I'll do this later",
-  emailTitle: "Add your email",
-  emailFieldLabel: "Email",
-  emailPlaceholder: "you@email.com",
-  emailCtaSubmit: "Email me my invite",
+  /** Validation copy is undesigned (ULT-560) — minimal defaults, expect a design pass. */
   emailErrorMissing: "Almost! Just need your email",
   emailErrorInvalid: "That email doesn't look right",
-  successTitle: "Thanks for adding your email!",
-  successBody: "We'll send you an invitation as soon as your spot becomes available.",
-  successCta: "Back to dashboard",
 } as const
 
 /** Shared by both verify flows. */

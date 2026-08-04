@@ -11,7 +11,7 @@ import { fetchRoleLookup, submitSignature } from "../mocks/hooks"
 import { ROLES_BY_PRIORITY, type RoleId } from "../mocks"
 import zkMoneyIcon from "../assets/zkMoneyIcon.png"
 
-const WALLETS = ["Rainbow", "MetaMask", "Coinbase", "Wallet Connect"] as const
+const WALLETS = ["Rainbow", "MetaMask", "Coinbase", "WalletConnect"] as const
 
 const FLOW_ART: Record<RoleId, ReactNode> = {
   pastZkMoney: <img src={zkMoneyIcon} alt="" width={64} height={64} />,

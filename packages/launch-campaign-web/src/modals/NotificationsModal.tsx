@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
-import { Modal, ModalBack } from "../components/Modal"
+import { Icon } from "@obsidion/web-ds"
+import { Modal } from "../components/Modal"
 import { NOTIFICATIONS } from "../copy"
 
 export interface NotificationsModalProps {
@@ -11,8 +11,6 @@ export interface NotificationsModalProps {
   onAddEmail: (email: string) => void
   onClose: () => void
 }
-
-type Step = "choose" | "email" | "added"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -27,7 +25,6 @@ export function NotificationsModal({
   onAddEmail,
   onClose,
 }: NotificationsModalProps) {
-  const [step, setStep] = useState<Step>("choose")
   const [email, setEmail] = useState(savedEmail ?? "")
   const [error, setError] = useState<string | null>(null)
 
@@ -49,7 +46,6 @@ export function NotificationsModal({
     if (!EMAIL_PATTERN.test(value)) return setError(NOTIFICATIONS.emailErrorInvalid)
     setError(null)
     onAddEmail(value)
-    setStep("added")
   }
 
   return (
@@ -59,95 +55,55 @@ export function NotificationsModal({
           <Icon name="at" size={38} color="#fff" strokeWidth={2.2} />
         </span>
 
-        {step === "choose" && (
-          <>
-            <h2 className="lc-notify__title">{NOTIFICATIONS.title}</h2>
-            <div className="lc-notify__rows">
-              <div className="lc-notify__row">
-                <Icon name="bell" size={14} />
-                <span className="lc-notify__row-label">{NOTIFICATIONS.pushLabel}</span>
-                <button
-                  type="button"
-                  className="lc-notify__row-cta"
-                  onClick={enablePush}
-                  disabled={pushEnabled}
-                >
-                  {pushEnabled ? NOTIFICATIONS.pushEnabled : NOTIFICATIONS.pushCta}
-                </button>
-              </div>
-              <div className="lc-notify__row">
-                <Icon name="mail-line" size={14} />
-                <span className="lc-notify__row-label">
-                  {savedEmail ?? NOTIFICATIONS.emailLabel}
-                </span>
-                <button
-                  type="button"
-                  className="lc-notify__row-cta"
-                  onClick={() => setStep("email")}
-                >
-                  {savedEmail ? NOTIFICATIONS.emailChange : NOTIFICATIONS.emailCta}
-                </button>
-              </div>
-            </div>
-            <button type="button" className="lc-link" onClick={onClose}>
-              {NOTIFICATIONS.skip} <Icon name="arrow-right" size={10} />
+        <h2 className="lc-notify__title">{NOTIFICATIONS.title}</h2>
+        <div className="lc-notify__rows">
+          <div className="lc-notify__row">
+            <Icon name="bell" size={14} />
+            <span className="lc-notify__row-label">{NOTIFICATIONS.pushLabel}</span>
+            <button
+              type="button"
+              className="lc-notify__row-cta"
+              onClick={enablePush}
+              disabled={pushEnabled}
+            >
+              {pushEnabled ? NOTIFICATIONS.pushEnabled : NOTIFICATIONS.pushCta}
             </button>
-          </>
-        )}
+          </div>
 
-        {step === "email" && (
-          <>
-            <div className="lc-notify__heading">
-              <ModalBack
-                onClick={() => {
-                  setError(null)
-                  setStep("choose")
-                }}
-              />
-              <h2 className="lc-notify__title">{NOTIFICATIONS.emailTitle}</h2>
+          <div>
+            <div className="lc-notify__row">
+              <Icon name="mail-line" size={14} />
+              {savedEmail ? (
+                <span className="lc-notify__row-label">{savedEmail}</span>
+              ) : (
+                <input
+                  className="lc-notify__row-input"
+                  type="email"
+                  inputMode="email"
+                  placeholder={NOTIFICATIONS.emailLabel}
+                  aria-label={NOTIFICATIONS.emailLabel}
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value)
+                    setError(null)
+                  }}
+                  onKeyDown={(event) => event.key === "Enter" && submitEmail()}
+                />
+              )}
+              {savedEmail ? (
+                <Icon name="check" size={13} color="var(--accent-green)" />
+              ) : (
+                <button type="button" className="lc-notify__row-cta" onClick={submitEmail}>
+                  {NOTIFICATIONS.emailCta}
+                </button>
+              )}
             </div>
-            <TextField
-              className="lc-emailfield"
-              label={NOTIFICATIONS.emailFieldLabel}
-              placeholder={NOTIFICATIONS.emailPlaceholder}
-              type="email"
-              inputMode="email"
-              value={email}
-              error={error ?? undefined}
-              onChange={(value) => {
-                setEmail(value)
-                setError(null)
-              }}
-              onSubmit={submitEmail}
-              trailing={
-                email && (
-                  <button
-                    type="button"
-                    className="lc-emailfield__clear"
-                    onClick={() => {
-                      setEmail("")
-                      setError(null)
-                    }}
-                    aria-label="Clear email"
-                  >
-                    <Icon name="x" size={9} />
-                  </button>
-                )
-              }
-            />
-            <PrimaryGradientButton title={NOTIFICATIONS.emailCtaSubmit} onClick={submitEmail} />
-          </>
-        )}
-
-        {step === "added" && (
-          <>
-            <h2 className="lc-notify__title">{NOTIFICATIONS.successTitle}</h2>
-            <p className="lc-notify__body">{NOTIFICATIONS.successBody}</p>
-            <button type="button" className="lc-pillbutton" onClick={onClose}>
-              {NOTIFICATIONS.successCta} <Icon name="arrow-right" size={10} />
-            </button>
-          </>
-        )}
+            {error && <p className="lc-notify__error">{error}</p>}
+          </div>
+        </div>
+        <button type="button" className="lc-link" onClick={onClose}>
+          {NOTIFICATIONS.skip} <Icon name="arrow-right" size={10} />
+        </button>
       </div>
     </Modal>
   )
