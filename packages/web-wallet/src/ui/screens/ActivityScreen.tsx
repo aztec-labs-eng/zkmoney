@@ -1,4 +1,6 @@
 import { useState } from "react"
+import type { ActivityRowView } from "./activityView"
+import { TxDetailModal } from "./TxDetailModal"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 const FILTERS = ["All", "Sent", "Received", "Pending"] as const
@@ -13,7 +15,8 @@ function matches(entry: ActivityEntry, filter: Filter): boolean {
 
 /** Activity page: the unified feed with direction/pending filter chips. */
 export function ActivityScreen() {
-  const entries = useActivityEntries()
+  const [detail, setDetail] = useState<ActivityRowView | null>(null)
+  const entries = useActivityEntries(setDetail)
   const [filter, setFilter] = useState<Filter>("All")
   const visible = entries.filter((e) => matches(e, filter))
 
@@ -84,6 +87,7 @@ export function ActivityScreen() {
           </div>
         )}
       </div>
+      {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
     </>
   )
 }

@@ -46,9 +46,20 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DoubleCheckIcon: () => null,
+  GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button onClick={onClick}>{title}</button>
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+  }: {
+    title: string
+    onClick?: () => void
+    isDisabled?: boolean
+  }) => (
+    <button onClick={onClick} disabled={isDisabled}>
+      {title}
+    </button>
   ),
   ScreenNavBar: () => null,
   Spinner: () => null,

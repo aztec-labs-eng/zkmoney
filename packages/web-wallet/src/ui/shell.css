@@ -273,7 +273,9 @@
 }
 
 .ww-onboard__pane {
+  position: relative;
   flex: 1 1 50%;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -281,6 +283,8 @@
   box-sizing: border-box;
 }
 .ww-onboard-card {
+  position: relative;
+  z-index: 1;
   width: min(460px, 100%);
   min-height: 580px;
   max-height: calc(100dvh - 48px);

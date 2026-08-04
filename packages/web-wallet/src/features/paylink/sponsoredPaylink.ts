@@ -48,6 +48,15 @@ export interface SponsoredPaylinkDeps {
   teeSigner: TeeSigner
 }
 
+/** Wallet + contract service are enough for the nullifier status read (no passkey). */
+export interface ViewLinkDeps {
+  wallet: ObsidionWallet
+  contractService: ContractService
+  /** When present, refine the display amount from the escrow note. */
+  account?: ObsidionAccount
+  tokenService?: TokenService
+}
+
 interface PendingDeposit {
   leafIndex: string
   amount: string
@@ -295,8 +304,8 @@ function linkShape(fragment: string, amount: bigint, decimals: number): PaymentL
 /**
  * Decode a link fragment into its display shape — no wallet needed (a
  * not-yet-onboarded visitor can still see the amount, formatted with the
- * network token's decimals since no token service exists yet). Status is
- * unknown until `viewLink` checks the chain.
+ * network token's decimals since no token service exists yet). Status starts
+ * unclaimed until `viewLink` reads the paylink nullifier.
  */
 export function decodeLink(fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
@@ -304,26 +313,48 @@ export function decodeLink(fragment: string): PaymentLink {
 }
 
 /**
- * Decode a link + read its on-chain status. `sync_note` throws BOTH when the
- * escrow note is gone (claimed) and on transport failures — only the former
- * may render as "claimed", so transport-looking errors are rethrown for the
- * screen to surface.
+ * `PaylinkService` requires an Account/TokenService in its constructor, but
+ * `isPaylinkClaimed` only uses wallet.node + contractService. Placeholder keeps
+ * the status path runnable before passkey unlock.
  */
-export async function viewLink(deps: SponsoredPaylinkDeps, fragment: string): Promise<PaymentLink> {
+function statusService(deps: ViewLinkDeps): PaylinkService {
+  const sender =
+    deps.account ??
+    ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
+  const tokenService = deps.tokenService ?? ({} as TokenService)
+  return new PaylinkService(deps.wallet, sender, tokenService, deps.contractService)
+}
+
+/**
+ * Decode a link + read its on-chain status via the paylink nullifier tree
+ * (`PaylinkService.isPaylinkClaimed`). Needs only wallet + contractService — no
+ * passkey. When unlocked, refine the amount from the escrow note.
+ */
+export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
   const link = decodeLink(fragment)
-  try {
-    const note = await service(deps).sync_note(
-      params.paylinkType as never,
-      params.secret,
-      params.initHash,
-      params.taggingPublicKey,
-      deps.account,
-    )
-    return { ...link, amount: formatUnits(note.amount, await tokenDecimals(deps)) }
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    if (/fetch|network|timeout|ECONN|abort/i.test(msg)) throw e
-    return { ...link, status: "claimed" }
+  const svc = statusService(deps)
+  const claimed = await svc.isPaylinkClaimed(
+    params.paylinkType as never,
+    params.initHash,
+    params.secret,
+    params.taggingPublicKey,
+  )
+  if (claimed) return { ...link, status: "claimed" }
+  if (deps.account && deps.tokenService) {
+    try {
+      const note = await svc.sync_note(
+        params.paylinkType as never,
+        params.secret,
+        params.initHash,
+        params.taggingPublicKey,
+        deps.account,
+      )
+      const decimals = await deps.tokenService.fetchTokenInformation().then((t) => t.decimals)
+      return { ...link, status: "unclaimed", amount: formatUnits(note.amount, decimals) }
+    } catch {
+      // Note sync failed but nullifier says unclaimed — keep the decoded amount.
+    }
   }
+  return { ...link, status: "unclaimed" }
 }
