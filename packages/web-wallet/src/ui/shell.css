@@ -1,8 +1,11 @@
-/* Desktop-first wallet shell: fixed sidebar + scrolling content column. */
+/* Desktop-first wallet shell: fixed sidebar + scrolling content column.
+   Breakpoints: ≤1024px stacks the home grid, ≤900px collapses the sidebar to an
+   icon rail, ≤640px swaps it for a bottom tab bar and modals become bottom sheets. */
 
 .ww-shell {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
   font-family: var(--font-body);
 }
 
@@ -17,6 +20,7 @@
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   box-sizing: border-box;
 }
 
@@ -59,10 +63,29 @@
   min-width: 0;
 }
 
+/* Class (not inline style) so the icon-rail breakpoint can hide it. */
+.ww-sidebar__account-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ww-tabbar {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 .ww-main {
   flex: 1;
   min-width: 0;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
   box-sizing: border-box;
 }
@@ -86,6 +109,21 @@
   flex-direction: column;
 }
 
+/* Home: activity feed beside the get-paid / paylink cards; stacks to one column ≤1024px. */
+.ww-home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 32px;
+  align-items: start;
+}
+
+.ww-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-bottom: 24px;
+}
+
 .ww-modal-overlay {
   position: fixed;
   inset: 0;
@@ -99,8 +137,9 @@
   animation: ww-fade-in 0.18s ease;
 }
 .ww-modal {
-  width: 440px;
+  width: min(440px, calc(100vw - 32px));
   max-height: 86vh;
+  max-height: 86dvh;
   overflow-y: auto;
   box-sizing: border-box;
   background: var(--surface-sheet);
@@ -129,6 +168,13 @@
   }
 }
 
+/* The home side column no longer fits beside the feed. */
+@media (max-width: 1024px) {
+  .ww-home-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Narrow viewports collapse the sidebar to an icon rail. */
 @media (max-width: 900px) {
   .ww-sidebar {
@@ -151,6 +197,28 @@
   }
   .ww-content {
     padding: 24px 20px 48px;
+  }
+}
+
+/* Phones: the bottom tab bar navigates; modals present as bottom sheets. */
+@media (max-width: 640px) {
+  .ww-sidebar {
+    display: none;
+  }
+  .ww-tabbar {
+    display: block;
+  }
+  .ww-content {
+    padding: 20px 16px calc(112px + env(safe-area-inset-bottom));
+  }
+  .ww-modal-overlay {
+    align-items: flex-end;
+  }
+  .ww-modal {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: var(--radius-32) var(--radius-32) 0 0;
+    padding-bottom: calc(var(--space-24) + env(safe-area-inset-bottom));
   }
 }
 

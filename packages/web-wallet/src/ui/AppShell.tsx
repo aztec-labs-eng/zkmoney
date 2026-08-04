@@ -4,6 +4,7 @@ import {
   GradientText,
   Icon,
   IconCircle,
+  TabBarShell,
   ZkMoneyRoot,
 } from "@obsidion/web-ds"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
@@ -103,7 +104,11 @@ function activePath(pathname: string): string {
   return "/"
 }
 
-/** Desktop wallet layout: fixed sidebar (nav + account card) beside a scrolling content column. */
+/**
+ * Wallet layout: fixed sidebar (nav + account card) beside a scrolling content
+ * column. Phone widths hide the sidebar and navigate via the bottom tab bar
+ * instead (the swap is CSS-only — see shell.css breakpoints).
+ */
 export function SidebarLayout() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -139,7 +144,7 @@ export function SidebarLayout() {
         {identity && (
           <div className="ww-sidebar__account">
             <GradientInitialAvatar name={identity.handle} size={36} ringed />
-            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+            <div className="ww-sidebar__account-meta">
               <GradientText gradient="brand" size={13} weight={700}>
                 @{identity.handle}
               </GradientText>
@@ -155,6 +160,17 @@ export function SidebarLayout() {
           <Outlet />
         </div>
       </main>
+      <div className="ww-tabbar">
+        <TabBarShell
+          tabs={NAV_ITEMS.map((item) => ({
+            name: item.path,
+            label: item.label,
+            icon: item.icon,
+          }))}
+          activeTab={active}
+          onTabChange={(path) => navigate(path)}
+        />
+      </div>
     </div>
   )
 }
