@@ -51,7 +51,7 @@ export function Modal({ title, onClose, dismissOnScrim = true, width, children }
   )
 }
 
-/** Back chevron for modals with an inner step, e.g. the wallet picker or the email form. */
+/** Back chevron for modals with an inner step, e.g. the wallet picker. */
 export function ModalBack({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className="lc-modal__back" onClick={onClick} aria-label="Back">

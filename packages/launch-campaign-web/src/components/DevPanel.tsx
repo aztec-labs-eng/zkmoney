@@ -13,7 +13,9 @@ const PRESETS: readonly { group: string; items: readonly Preset[] }[] = [
     group: "Screens",
     items: [
       { label: "Landing", query: "screen=landing" },
-      { label: "You're on the list", query: "screen=onTheList" },
+      // notifSeen=0 so Share and Skip always land on the first-arrival prompt, whatever earlier
+      // clicks left in localStorage.
+      { label: "You're on the list", query: "screen=onTheList&notifSeen=0" },
       { label: "Queue Actions", query: "screen=queue&notifSeen=1" },
     ],
   },
