@@ -31,7 +31,6 @@ import { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 // import { PXE, PXECreationOptions, PXEConfig, getPXEConfig } from "@aztec/pxe/client/lazy"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/sponsored_fpc.js"
-import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
@@ -56,6 +55,10 @@ type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
  * - getNotes: Access internal note data (exposes contract internals)
  */
 export class ObsidionWalletTest extends ObsidionWallet {
+  // Integration tests share anvil account #0 with the sandbox sequencer's L1 publisher; waiting
+  // for CHECKPOINTED keeps test L1 writes out of the publisher's in-flight window.
+  public override readonly defaultWaitOpts: WaitOpts = {}
+
   constructor(pxe: PXE, node: AztecNode, walletOpts?: ObsidionWalletOptions) {
     super(pxe, node, walletOpts)
   }
@@ -363,7 +366,7 @@ export class ProvenTx extends Tx {
     }
 
     const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-    return await waitForTx(this.node, txHash, { ...DEFAULT_WAIT_OPTS, ...waitOpts })
+    return await waitForTx(this.node, txHash, waitOpts)
   }
 
   private contextualizeError(err: Error, ...context: string[]): Error {
