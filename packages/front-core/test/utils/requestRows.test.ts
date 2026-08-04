@@ -28,6 +28,7 @@ describe("buildRequestRows", () => {
       contactTag: "cyphergirl",
       statusLabel: "You owe",
       amount: "-$50.25",
+      amountValue: 50.25,
       direction: "out",
     })
   })

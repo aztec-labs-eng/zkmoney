@@ -10,7 +10,7 @@ import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
-import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
+import { announceOutgoingRequest, declineIncomingRequest, fulfillRequest } from "./requestFlow"
 
 export async function resolveXmtpAddress(tag: string): Promise<string | null> {
   return (await verifyTag(tag))?.xmtpAddress ?? null
@@ -29,6 +29,17 @@ export async function declineRequestById(id: string): Promise<boolean> {
 export async function cancelRequestById(id: string): Promise<boolean> {
   const { applied } = await getRequestStorage(new WebStorageAdapter()).applyStatus(id, "cancelled")
   return applied
+}
+
+/** Payer side after a fulfilling send lands: flip the local row and signal the requester. */
+export async function fulfillRequestById(id: string, txHash: string): Promise<boolean> {
+  const sender = getXmtpSender()
+  return fulfillRequest(id, txHash, {
+    store: getRequestStorage(new WebStorageAdapter()),
+    broadcaster: sender ? new RequestBroadcaster(sender) : null,
+    resolveXmtpAddress,
+    networkId: getConfig().network,
+  })
 }
 
 /** Re-announce a stored outgoing request over XMTP. `tokenAddress` comes from the asset context. */
