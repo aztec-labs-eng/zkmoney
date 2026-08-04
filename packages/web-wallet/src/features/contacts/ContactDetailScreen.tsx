@@ -323,7 +323,6 @@ export function ContactDetailScreen() {
             onClick={() => {
               setRequesting(false)
               setRequestAmount("")
-              setRequestError("")
             }}
           />
         </div>
