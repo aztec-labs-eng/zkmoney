@@ -49,9 +49,10 @@ data "aws_iam_policy_document" "trust" {
 }
 
 resource "aws_iam_role" "this" {
-  name               = "github-actions-${var.env}"
-  assume_role_policy = data.aws_iam_policy_document.trust.json
-  tags               = var.tags
+  name                 = var.role_name != null ? var.role_name : "github-actions-${var.env}"
+  assume_role_policy   = data.aws_iam_policy_document.trust.json
+  permissions_boundary = var.permissions_boundary_arn
+  tags                 = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "managed" {
@@ -60,10 +61,13 @@ resource "aws_iam_role_policy_attachment" "managed" {
   policy_arn = each.value
 }
 
+# Gating this on inline_policy_json == null is safe only because callers decide
+# null-or-not statically (a fixed per-env choice), not from a value that's itself
+# unknown until apply (e.g. computed from a resource this same root hasn't created
+# yet) — that would make the count expression unknown at plan time.
 resource "aws_iam_role_policy" "inline" {
+  count  = var.inline_policy_json == null ? 0 : 1
   name   = "github-actions-${var.env}-inline"
   role   = aws_iam_role.this.id
   policy = var.inline_policy_json
 }
-# No `count` gate on inline_policy_json — would fail at plan time when JSON references
-# resources that don't exist yet. Variable is required.

@@ -72,7 +72,7 @@ fails `AccessDenied`.
 Run with **prod-account** credentials.
 
 ```bash
-# state bucket (skip if iac/iam/prod already created it — same bucket):
+# state bucket (skip if it already exists):
 iac/scripts/bootstrap-tfstate.sh obsidion-tfstate-prod --account <PROD_ACCOUNT_ID>
 
 cd iac/envs/prod

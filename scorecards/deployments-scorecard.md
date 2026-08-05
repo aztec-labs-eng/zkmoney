@@ -23,7 +23,7 @@ In scope:
 - **The sixteen GitHub Actions workflows** — eight CI gates, three backend deploys, two release-tag
   cutters, two contract deploys, and the advisory Codex review.
 - **The `iac/` [Terraform](glossary.md#terraform-and-tfstate) ** — the dev single-VM compose root,
-  the staging and prod ECS/Fargate roots, the shared modules, and the `iac/iam` GitHub
+  the staging and prod ECS/Fargate roots, the shared modules, and the per-env GitHub
   [OIDC](glossary.md#oidc-openid-connect) roles.
 - **The release model** — trunk-to-promote, on `next` and `main`.
 - **Secrets** — seeding and validation.
@@ -40,7 +40,7 @@ Anything a user or developer can interact with, directly or indirectly.
 
    - `release-staging.yml` / `release-prod.yml` dispatches — the only path to an `rc*` or `v*` tag
    - `deploy-backend-{dev,staging,prod}.yml` and `deploy-contracts-{dev,staging}.yml`
-   - `terraform apply` against `iac/envs/{dev,staging,prod}`, `iac/dns`, `iac/iam/prod`
+   - `terraform apply` against `iac/envs/{dev,staging,prod}`, `iac/dns`
    - `iac/scripts/*` — tfstate bootstrap, secret seeders, `validate-secrets.sh`, `rds-bootstrap.sh`,
      the [KMS](glossary.md#kms-key-management-service) EOA helpers
    - `packages/backend/scripts/deploy.ts` (`pnpm run:deploy`) and the address-registry JSON it
