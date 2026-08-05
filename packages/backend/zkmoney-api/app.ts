@@ -1,6 +1,7 @@
 /**
- * zkmoney-api — self-hosted analytics ingest (the repo takes no third-party trackers). One append-only
- * events table; clients fire-and-forget POST /events, reads are plain SQL against the table.
+ * zkmoney-api — self-hosted analytics ingest (the repo takes no third-party trackers). Two append-only
+ * tables: clients fire-and-forget POST /events (allowlisted analytics), and the error modal's Report
+ * button POSTs full diagnostics to /error-reports. Reads are plain SQL against the tables.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -13,6 +14,7 @@ import { pathToFileURL } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 import { createPool } from "./src/db/pool.js"
+import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -26,6 +28,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
 
   const pool = createPool()
   app.use("/events", createEventsRouter(pool))
+  app.use("/error-reports", createErrorReportsRouter(pool))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {

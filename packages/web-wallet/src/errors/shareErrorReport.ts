@@ -1,4 +1,5 @@
 import { getConfig } from "../config/env"
+import { analyticsUrl, appVersion, sessionId } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
 /** Plain-text diagnostic blob for clipboard copy. */
@@ -19,4 +20,32 @@ export function errorReportText(payload: ErrorModalPayload): string {
 /** Writes the report to the clipboard. */
 export async function copyErrorReport(payload: ErrorModalPayload): Promise<void> {
   await navigator.clipboard.writeText(errorReportText(payload))
+}
+
+/**
+ * POSTs the report to zkmoney-api /error-reports. Consent is the user's Report click, NOT the
+ * analytics consent gate — during user testing we want the stack even from users who declined
+ * analytics. Returns whether the API accepted it.
+ */
+export async function sendErrorReport(payload: ErrorModalPayload): Promise<boolean> {
+  if (!analyticsUrl) return false
+  try {
+    const res = await fetch(`${analyticsUrl}/error-reports`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: payload.title,
+        message: payload.message.slice(0, 2_048),
+        // Server caps detail at 10k; keep the top of the stack, where the frames that matter are.
+        detail: payload.detail?.slice(0, 8_192),
+        context: payload.context,
+        session_id: sessionId(),
+        platform: "web",
+        app_version: appVersion,
+      }),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
 }
