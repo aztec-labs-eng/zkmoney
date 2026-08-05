@@ -1,7 +1,9 @@
 # GitHub Actions roles for "core" account-level infrastructure — iac/envs/core/dns
 # today, more roots (logs, etc.) as they're added. Same AWS account as envs/prod (the
 # zk.money zone lives there), but deliberately narrower than the prod admin role: no
-# AdministratorAccess and no iam:* anywhere in this file. Two roles, split by risk:
+# AdministratorAccess, and the only iam:* actions either policy grants are the two
+# read-only calls (below) needed to resolve the account's existing GitHub OIDC
+# provider by URL — nothing that manages roles or policies. Two roles, split by risk:
 #   - github-actions-infra-core: read-write, trust scoped to the infra-core GitHub
 #     Environment (its own reviewer gate, independent of production's) — used for apply.
 #   - github-actions-infra-core-plan: read-only, no environment gate — used for plan.
@@ -100,6 +102,16 @@ data "aws_iam_policy_document" "core_infra" {
     actions   = ["s3:ListBucket"]
     resources = ["arn:aws:s3:::obsidion-tfstate"]
   }
+
+  # Both roles resolve the account's existing GitHub OIDC provider by URL (this root
+  # never creates one — create_oidc_provider = false below) via
+  # data.aws_iam_openid_connect_provider.github, which needs List to find it and Get
+  # to read it. Read-only; neither call can create, modify, or delete anything IAM.
+  statement {
+    sid       = "OidcProviderLookup"
+    actions   = ["iam:ListOpenIDConnectProviders", "iam:GetOpenIDConnectProvider"]
+    resources = ["*"]
+  }
 }
 
 # Read-only counterpart for `terraform plan` (upgrade-core.yml's `plan` job). No
@@ -161,6 +173,13 @@ data "aws_iam_policy_document" "core_infra_read" {
     actions   = ["s3:ListBucket"]
     resources = ["arn:aws:s3:::obsidion-tfstate"]
   }
+
+  # See OidcProviderLookup above — same read-only lookup, needed here too.
+  statement {
+    sid       = "OidcProviderLookup"
+    actions   = ["iam:ListOpenIDConnectProviders", "iam:GetOpenIDConnectProvider"]
+    resources = ["*"]
+  }
 }
 
 locals {
@@ -198,7 +217,7 @@ module "oidc_plan" {
   #    token permissions — so this subject alone can never be reached by a fork.
   #  - "refs/heads/next": the merge-run context upgrade-core.yml's label-gated
   #    `pull_request_target` path uses to let a maintainer explicitly opt a fork
-  #    PR's diff into a plan (see upgrade-core.yml's `plan-external` label gate).
+  #    PR's diff into a plan (see upgrade-core.yml's `core-infra` label gate).
   #    Verify this subject shape against a real run before relying on it — GitHub's
   #    exact `sub` claim for `pull_request_target` wasn't confirmed against a live
   #    token here.
