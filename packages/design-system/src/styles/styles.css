@@ -867,8 +867,12 @@
   display: flex;
   align-items: center;
   gap: 16px;
+  /* border-box so the 63px capsule = 4px padding + 55px indicator/tabs + 4px.
+     Side padding is 4px + the lens overhang (TabBar.tsx LENS_OVERHANG) so an
+     edge-tab lens still clears the bar's rounded end by 4px. */
+  box-sizing: border-box;
   height: 63px;
-  padding: 4px;
+  padding: 4px 7px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.07);
 }
