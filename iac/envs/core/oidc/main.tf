@@ -130,7 +130,7 @@ data "aws_iam_policy_document" "core_infra" {
   # regardless of which role is running — see the header comment.
   statement {
     sid       = "SelfRoleRead"
-    actions   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRoleTags"]
+    actions   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListRoleTags"]
     resources = local.self_role_arns
   }
 }
@@ -204,7 +204,7 @@ data "aws_iam_policy_document" "core_infra_read" {
 
   statement {
     sid       = "SelfRoleRead"
-    actions   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRoleTags"]
+    actions   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListRoleTags"]
     resources = local.self_role_arns
   }
 }
