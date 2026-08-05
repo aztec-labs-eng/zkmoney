@@ -703,6 +703,15 @@ importers:
 
   packages/launch-campaign-web:
     dependencies:
+      '@fontsource-variable/outfit':
+        specifier: ^5.2.5
+        version: 5.3.0
+      '@fontsource/geist-mono':
+        specifier: ^5.2.5
+        version: 5.3.0
+      '@obsidion/web-ds':
+        specifier: workspace:*
+        version: link:../design-system
       react:
         specifier: 19.2.0
         version: 19.2.0
@@ -2764,6 +2773,12 @@ packages:
   '@fastify/busboy@2.1.1':
     resolution: {integrity: sha512-vBZP4NlzfOlerQTnba4aqZoMhE/a9HY7HRqoOPaETQcSQuWEIyZMHGfVu6w9wGtGK5fED5qRs2DteVCjOH60sA==}
     engines: {node: '>=14'}
+
+  '@fontsource-variable/outfit@5.3.0':
+    resolution: {integrity: sha512-fPb5XnYK0k7SbR++HEmm4+ZqDszmLKQ+sPRUr8oQ/KNC0vy6r6hazJFe8iYozv4cqlHbvJ/JECkJWrfDodUMVQ==}
+
+  '@fontsource/geist-mono@5.3.0':
+    resolution: {integrity: sha512-UtJ1BBBCVpMYdIcW7nEB45UAoAw5M53ZXs2t0ciPW+IokuAAIc56M8+kW5tXbRJCTpDw4XTtU7proT6NdQAHTg==}
 
   '@google-cloud/paginator@5.0.2':
     resolution: {integrity: sha512-DJS3s0OVH4zFDB1PzjxAsHqJT6sKVbRwwML0ZBP9PbU7Yebtu/7SWMRzvO2J3nUi9pRNITCfu4LJeooM2w4pjg==}
@@ -12292,6 +12307,10 @@ snapshots:
   '@eslint/js@9.39.4': {}
 
   '@fastify/busboy@2.1.1': {}
+
+  '@fontsource-variable/outfit@5.3.0': {}
+
+  '@fontsource/geist-mono@5.3.0': {}
 
   '@google-cloud/paginator@5.0.2':
     dependencies:

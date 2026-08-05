@@ -10,6 +10,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/outfit": "^5.2.5",
+    "@fontsource/geist-mono": "^5.2.5",
+    "@obsidion/web-ds": "workspace:*",
     "react": "19.1.0",
     "react-dom": "19.1.0"
   },

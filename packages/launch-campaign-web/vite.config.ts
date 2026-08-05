@@ -1,3 +1,4 @@
+import path from "node:path"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type Plugin } from "vite"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./lib/basicAuth.js"
@@ -28,4 +29,11 @@ function devAuth(): Plugin {
 
 export default defineConfig({
   plugins: [react(), devAuth()],
+  resolve: {
+    alias: {
+      // Consume the design system from source (same redirection web-wallet uses),
+      // so no build step is needed for @obsidion/web-ds.
+      "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
+    },
+  },
 })
