@@ -33,8 +33,8 @@ done
 
 # Default target: the prod domainOwner KMS key.
 if [ -z "$KEY_ID" ]; then
-  KEY_ID="$(terraform -chdir="$SCRIPT_DIR/../envs/prod" output -raw domain_owner_alias)" \
-    || { echo "error: couldn't read domain_owner_alias from iac/envs/prod (apply first, or pass --key-id)" >&2; exit 1; }
+  KEY_ID="$(terraform -chdir="$SCRIPT_DIR/../envs/prod/app" output -raw domain_owner_alias)" \
+    || { echo "error: couldn't read domain_owner_alias from iac/envs/prod/app (apply first, or pass --key-id)" >&2; exit 1; }
 fi
 
 # Read the raw hex: hidden prompt if interactive, else stdin.

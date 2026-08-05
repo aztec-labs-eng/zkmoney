@@ -54,7 +54,7 @@ That redirect URI must be this app's `/auth/x/callback`, registered byte-identic
 or the code exchange is refused. The service sends its own configured value, so it is single-valued
 in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
 app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
-`account_service_x_redirect_uri` tfvar (`iac/envs/staging/`) rather than an SSM secret — it is
+`account_service_x_redirect_uri` tfvar (`iac/envs/staging/app/`) rather than an SSM secret — it is
 public by nature, and holding the setting that must match byte-for-byte where nobody could read it
 was its own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override),
 so the tfvar is authoritative.
@@ -140,7 +140,7 @@ One-time Vercel dashboard setup:
   deploy if it is absent. A value that must stay out of the bundle belongs in the dashboard instead
   — it arrives in the pulled `.env.production.local`, which outranks `.env.production`.
 
-Custom domains (`wallet.zk.money` DNS in `iac/envs/core/dns/records.tf` + the auth-web related-origins/AASA
+Custom domains (`wallet.zk.money` DNS in `iac/envs/prod/core/dns.tf` + the auth-web related-origins/AASA
 ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the
 project holds.
 
