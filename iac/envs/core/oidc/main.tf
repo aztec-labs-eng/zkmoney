@@ -73,18 +73,17 @@ data "aws_iam_policy_document" "core_infra" {
   # of iac/envs/core/dns, so it has no reference to the real key's ARN to scope
   # the rest to either. A permissions boundary is the fallback if this needs
   # tightening later; for now Route53Zone/Route53Domains above and the state-object
-  # scoping below are what actually bound what this role can do.
+  # scoping below are what actually bound what this role can do. Read actions
+  # (Describe*/Get*/List*) are wildcarded rather than enumerated for the same reason
+  # KmsReadDnssecKey below is: an enumerated list already missed
+  # kms:GetKeyRotationStatus once, silently, until an apply run needed it.
   statement {
     sid = "KmsManageDnssecKey"
     actions = [
       "kms:CreateKey",
-      "kms:DescribeKey",
-      "kms:GetPublicKey",
-      "kms:GetKeyPolicy",
       "kms:PutKeyPolicy",
       "kms:TagResource",
       "kms:UntagResource",
-      "kms:ListResourceTags",
       "kms:EnableKey",
       "kms:DisableKey",
       "kms:EnableKeyRotation",
@@ -93,7 +92,9 @@ data "aws_iam_policy_document" "core_infra" {
       "kms:CreateAlias",
       "kms:DeleteAlias",
       "kms:UpdateAlias",
-      "kms:ListAliases",
+      "kms:Describe*",
+      "kms:Get*",
+      "kms:List*",
     ]
     resources = ["*"]
   }
