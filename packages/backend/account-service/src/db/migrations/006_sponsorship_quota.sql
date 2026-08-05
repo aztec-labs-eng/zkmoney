@@ -19,10 +19,13 @@
 -- subject is namespaced by credential kind ("app-attest:<keyId>" / "x-session:<id>")
 -- so the two subject spaces cannot collide.
 --
--- lease_id is the release right: only the request that created (or redrove) a slot
--- may delete it, so a straggling release cannot free a slot another request now owns.
+-- lease_id is the release right: only the current lease holder may delete a slot, so a
+-- straggling release cannot free one another request now owns. The router narrows that
+-- further and releases only slots it OPENED — a re-owned slot's predecessor may have been
+-- sponsored without the ledger recording it.
 -- sponsored_at marks spend that actually happened — releaseSlot never deletes such a
--- row, though the retention sweep drops it once its window has lapsed.
+-- row, though the retention sweep drops it once its window has lapsed. The same sweep
+-- stamps rows left unsettled past the settle window, so no slot stays re-ownable forever.
 CREATE TABLE IF NOT EXISTS sponsorship_quota (
   subject      TEXT        NOT NULL,  -- "<credential kind>:<verified subject>"
   account      BYTEA       NOT NULL,  -- the L1 OxideAccount being sponsored

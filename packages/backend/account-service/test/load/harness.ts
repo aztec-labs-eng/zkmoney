@@ -69,6 +69,10 @@ import {
   sponsorRequestFingerprint,
   type QuotaConfig,
 } from "../../src/services/paymaster/router.js"
+import {
+  createSettleRetryRunner,
+  type SettleRetryRunner,
+} from "../../src/services/paymaster/settleRetry.js"
 import { PimlicoBundlerService } from "../../src/services/bundler/pimlico_bundler_service.js"
 import { withReceiptCache } from "../../src/services/bundler/receiptCache.js"
 import { BUNDLER_BUNDLE_PREIMAGE, createBundlerRouter } from "../../src/services/bundler/router.js"
@@ -456,6 +460,8 @@ export interface LoadApp {
   }
   metrics: PoolMetrics
   l1Calls: L1Calls
+  /** Drained between files: a retry landing after a TRUNCATE would re-insert the row it settles. */
+  settleRetry: SettleRetryRunner
   shutdown(): Promise<void>
 }
 
@@ -539,9 +545,10 @@ export async function buildLoadApp(stub: PimlicoStub): Promise<LoadApp> {
   app.use(express.json())
   app.use("/attest", createAttestRouter(verifier, appAttestStore, config, limiters))
   app.use("/domain", createDomainRouter(domainService, gateDeps, limiters))
+  const settleRetry = createSettleRetryRunner()
   app.use(
     "/paymaster",
-    createPaymasterRouter(paymasterService, allowlist, gateDeps, quota, { limiters }),
+    createPaymasterRouter(paymasterService, allowlist, gateDeps, quota, { limiters, settleRetry }),
   )
   app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps, limiters))
 
@@ -553,8 +560,10 @@ export async function buildLoadApp(stub: PimlicoStub): Promise<LoadApp> {
     stores: { appAttest: appAttestStore, claim: claimStore, quota: quotaStore },
     metrics,
     l1Calls,
+    settleRetry,
     shutdown: async () => {
       metrics.stop()
+      await settleRetry.drain()
       await Promise.all([ledgerPool.end(), limiterPool.end()])
     },
   }
@@ -573,6 +582,8 @@ export async function withServer(app: Express, fn: (base: string) => Promise<voi
 
 /** Wipe every table a run writes, zero the shared limiter budgets, and clear the counters. */
 export async function resetLoadState(load: LoadApp): Promise<void> {
+  // Before the truncate: markSponsored upserts, so a straggler would resurrect a row it just wiped.
+  await load.settleRetry.drain()
   await load.ledgerPool.query("TRUNCATE app_attest_keys, domain_claims, sponsorship_quota")
   await resetLimiterCounters(load.limiterPool)
   limiterRefusals.count = 0

@@ -29,6 +29,8 @@ import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import { UserOpSchema, toPackedUserOp } from "../userOp.js"
 import { opAllowlist, type OpAllowlistConfig } from "../opAllowlist.js"
 import type { PgSponsorshipQuotaStore } from "../../stores/PgSponsorshipQuotaStore.js"
+import { DeadlineExceeded, withDeadline } from "./deadline.js"
+import type { SettleRetryRunner, SettleSlotRef } from "./settleRetry.js"
 import type { PaymasterService } from "./paymaster_service.js"
 
 /**
@@ -50,27 +52,7 @@ export type QuotaConfig = {
 export const SPONSOR_DEADLINE_MS = 20_000
 
 /** Bookkeeping writes are advisory, but a stalled one must not hold the earned response. */
-const SETTLE_WRITE_DEADLINE_MS = 2_000
-
-/** Raised when the wait elapsed — never proof that the work stopped. */
-class DeadlineExceeded extends Error {}
-
-async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
-  // The abandoned work outlives this race; swallow its late settlement so a rejection that
-  // arrives after we stopped listening is not an unhandled rejection.
-  work.catch(() => {})
-  let timer: NodeJS.Timeout | undefined
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new DeadlineExceeded()), ms)
-      }),
-    ])
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
-}
+export const SETTLE_WRITE_DEADLINE_MS = 2_000
 
 const SponsorSchema = z.object({
   keyId: z
@@ -114,10 +96,12 @@ export function createPaymasterRouter(
   opts: {
     sponsorDeadlineMs?: number
     limiters: Pick<AccountServiceLimiters, "onboardingGated" | "subject">
+    /** Owns the settle writes the inline attempt could not land; its owner must drain it. */
+    settleRetry: SettleRetryRunner
   },
 ): Router {
   const sponsorDeadlineMs = opts.sponsorDeadlineMs ?? SPONSOR_DEADLINE_MS
-  const { limiters } = opts
+  const { limiters, settleRetry } = opts
   const router = Router()
 
   router.get("/info", (_req, res) => {
@@ -147,11 +131,14 @@ export function createPaymasterRouter(
 
         if (slot && quota) {
           const decision = await claimOrRefuse(quota, slot)
-          if (decision.kind === "new" || decision.kind === "redrive") lease = decision.leaseId
+          // Only a slot this request opened may be handed back. A re-owned one carries no release
+          // right: its predecessor may have been sponsored without the ledger recording it, and
+          // deleting the row would turn that spend back into budget.
+          if (decision.kind === "new") lease = decision.leaseId
         }
 
         const s = await withDeadline(service.sponsor(userOp), sponsorDeadlineMs)
-        if (slot && quota) await settle(() => quota.store.markSponsored(slot), "markSponsored")
+        if (slot && quota) await settleSpend(quota, slot, settleRetry)
 
         res.json({
           accountGasLimits: s.accountGasLimits,
@@ -169,7 +156,7 @@ export function createPaymasterRouter(
             // be spendable. Charge the slot: over-counting costs the caller one slot (a retry
             // of the same op replays it for free), while releasing it would let a second op
             // through on a budget the first may already have spent.
-            await settle(() => quota.store.markSponsored(slot), "markSponsored")
+            await settleSpend(quota, slot, settleRetry)
           } else if (lease !== undefined) {
             // A definite refusal issues no grant, so the slot it reserved is given back.
             await settle(() => quota.store.releaseSlot({ ...slot, leaseId: lease! }), "releaseSlot")
@@ -244,10 +231,27 @@ async function claimOrRefuse(
  * Timeboxed as well as caught — a stalled write never rejects, and awaiting one forever would
  * withhold the response just as surely as throwing.
  */
-async function settle(write: () => Promise<void>, label: string): Promise<void> {
+async function settle(write: () => Promise<void>, label: string): Promise<boolean> {
   try {
     await withDeadline(write(), SETTLE_WRITE_DEADLINE_MS)
+    return true
   } catch (err) {
     console.error(`[paymaster/sponsor] ${label} failed:`, err)
+    return false
   }
+}
+
+/**
+ * Record spend that already happened. Unlike a release, this one cannot simply be dropped: an
+ * unrecorded spend leaves a row indistinguishable from an abandoned reservation, so the inline
+ * attempt hands off rather than gives up. A release that starves leaves the slot charged, which is
+ * the safe direction, so it stays plain best-effort.
+ */
+async function settleSpend(
+  quota: NonNullable<QuotaConfig>,
+  slot: SettleSlotRef & { subject: string; account: Address; nonce: bigint },
+  retry: SettleRetryRunner,
+): Promise<void> {
+  const write = () => quota.store.markSponsored(slot)
+  if (!(await settle(write, "markSponsored"))) retry.schedule(write, slot)
 }

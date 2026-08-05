@@ -13,9 +13,13 @@ import pg from "pg"
 
 const { Pool } = pg
 
-/** Long enough to ride out a brief burst, short enough that callers still get an answer. */
-const ACQUIRE_TIMEOUT_MS = 3_000
-const STATEMENT_TIMEOUT_MS = 5_000
+/**
+ * Long enough to ride out a brief burst, short enough that callers still get an answer. Exported
+ * because a caller that deadlines its own wait must sit above both, or it gives up before the thing
+ * blocking it is allowed to fail.
+ */
+export const ACQUIRE_TIMEOUT_MS = 3_000
+export const STATEMENT_TIMEOUT_MS = 5_000
 
 /**
  * Limiter writes land on their own pool. They run on nearly every request, far more often than

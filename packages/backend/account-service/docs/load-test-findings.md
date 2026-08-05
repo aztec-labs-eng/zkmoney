@@ -79,9 +79,26 @@ That is what moves this from a load-test artifact to a production hazard.
 Nothing on the wire reveals it: 200 to the client, one swallowed line in the logs. The assertion has
 to be a database query, which is why the harness makes it one.
 
-**Follow-up:** raise `SETTLE_WRITE_DEADLINE_MS` above `ACQUIRE_TIMEOUT_MS`, or settle out of band so
-the write is retried rather than abandoned. Not changed here — this branch measures the constants,
-it does not move them.
+### Resolved
+
+Only the second half of the obvious fix works. Raising `SETTLE_WRITE_DEADLINE_MS` above
+`ACQUIRE_TIMEOUT_MS` converts the failure rather than removing it: the harness holds the pool past
+the acquisition timeout, so a longer deadline just turns `DeadlineExceeded` into a pool-acquisition
+error and the row is stranded either way. Landing the write requires retrying it.
+
+The inline attempt keeps its short deadline, so the response is still not held. What it cannot land
+goes to a bounded background retry whose attempts sit above the acquisition plus statement budget,
+and whose total wall clock — plus the sponsor deadline and the inline attempt — stays under the
+settle window, since a write landing after the row was re-owned would stamp another request's slot.
+`loadConfig` refuses a quota window below that same bound.
+
+Two things cover what the retry cannot. A slot re-owned after its settle window no longer carries a
+release right, so a stranded row can never be deleted back into budget. And the retention pass
+stamps slots nothing is still settling, which makes the next claim a replay rather than a re-own —
+without that, each re-own refreshed `granted_at` and pushed the row's expiry out again.
+
+Case B now measures the settle landing rather than the row it stranded: 3.8 s from grant to record
+against a 60 s window, with the pool held for 3.75 s.
 
 ---
 
@@ -497,22 +514,25 @@ SELECT count(*) AS stranded,
 ```
 
 Alert on any row older than `SETTLE_WINDOW_MS` (60 s). In normal operation this is empty: an
-in-flight slot settles within the sponsor deadline, so anything past 60 s is either a crashed owner
-or the settle-write starvation. Both are worth a page — past 60 s the slot is redrivable and the
-spend is uncounted.
+in-flight slot settles within the sponsor deadline plus the settle retries, and the retention pass
+stamps anything older. A row that persists past a sweep interval therefore means the retries were
+exhausted or the process died holding them — the residual case, worth a page, since the spend is
+real and uncounted even though the slot can no longer be re-owned or deleted.
 
-### 2. Swallowed `markSponsored` / `releaseSlot` failures
+### 2. Failed `markSponsored` / `releaseSlot` writes
 
-`settle()` logs and discards (`router.ts:251`). Count these as a metric rather than leaving them in
-free text:
+Each failed attempt reports, and a settle abandoned for good reports once more under its own
+prefix. Count them rather than leaving them in free text:
 
 ```
 [paymaster/sponsor] markSponsored failed:
 [paymaster/sponsor] releaseSlot failed:
+[paymaster/sponsor] settle unrecorded,
 ```
 
-Any non-zero rate means bookkeeping is being lost. Pairs with #1 — #2 is the leading indicator, #1
-is the standing damage.
+The first two are the leading indicator: non-zero means bookkeeping is being retried, which is
+survivable. The third is the standing damage and should be flat zero — it is the same condition #1
+finds in the table, reported at the moment it happens.
 
 ### 3. Ledger pool `waitingCount`
 
@@ -545,11 +565,13 @@ client bug. Today they are one number and it means neither.
 
 | # | finding | suggested action |
 | --- | --- | --- |
-| 1 | Settle write abandons before the acquisition it waits on can fail; spend goes uncounted | Order `SETTLE_WRITE_DEADLINE_MS` above `ACQUIRE_TIMEOUT_MS`, or settle out of band with retry |
+| 1 | ~~Settle write abandons before the acquisition it waits on can fail; spend goes uncounted~~ | **Resolved.** Bounded background retry, no release right on a re-owned slot, and a retention pass that stamps what nothing is still settling — see §1 |
 | 2 | Credential-store outage returns 401 with no `Retry-After` | Separate store faults from verification faults; 503 + `Retry-After` for the former |
 | 3 | `ABSENT_TTL_MS` equals the client poll interval, so the pending phase is uncached — and receipt polling is what consumes the Pimlico budget | Decide the freshness/volume trade deliberately; it is the main lever on the binding external ceiling |
 | 4 | Unsettled-row age is unmonitored | Ship monitor #1 above |
 | 5 | Our Pimlico tier is unknown, and the free tier would be exceeded at the modelled peak | Confirm the tier in the dashboard; alert on Pimlico 429s |
 
-None are changed on this branch. Measuring a constant and moving it in the same change makes both
-untrustworthy.
+Row 1 is fixed; the rest are open. The measurements above were taken before that fix, and are kept
+as recorded — measuring a constant and moving it in the same pass makes both untrustworthy, which is
+why the fix landed separately and Case B's re-measured numbers appear in §1 rather than replacing
+the table.
