@@ -30,13 +30,13 @@ function buildApp(verifiers: CredentialVerifier[], testMode = false): Express {
       const ctx = req as express.Request & {
         credentialKind?: string
         credentialSubject?: string
-        credentialXHandle?: string
+        credentialHandle?: string
       }
       res.json({
         ok: true,
         kind: ctx.credentialKind,
         subject: ctx.credentialSubject,
-        xHandle: ctx.credentialXHandle,
+        handle: ctx.credentialHandle,
       })
     },
   )
@@ -145,11 +145,11 @@ describe("requireCredential", () => {
         body: JSON.stringify({ keyId: X_SUBJECT, nameHash: NAME_HASH }),
       })
       expect(res.status).toBe(200)
-      // xHandle rides the context so /domain/sign can bind the name to the verified handle.
+      // The verified handle rides the context so /domain/sign can bind the claimable name to it.
       expect(await res.json()).toMatchObject({
         kind: "x-session",
         subject: X_SUBJECT,
-        xHandle: "alice",
+        handle: "alice",
       })
       expect(sessions.counter).toBe(1)
     })

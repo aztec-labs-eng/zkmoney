@@ -1,7 +1,7 @@
 /**
- * /domain/sign x-session name binding (DESIGN.md §3.5): a NameClaim against an
- * x-session credential is only issued for the session's verified X handle. App Attest carries no
- * handle and keeps free-form tags.
+ * /domain/sign verified-handle name binding (DESIGN.md §3.5): a credential that vouches for a
+ * handle may only claim that handle. The binding travels with the handle, not the credential
+ * kind; App Attest resolves none and keeps free-form tags.
  */
 import { describe, expect, it, vi } from "vitest"
 import type { AddressInfo } from "node:net"
@@ -23,11 +23,11 @@ function fakeService() {
 }
 
 /** Possession is out of scope here — credentialGate.test.ts owns it. Always verifies. */
-function stubVerifier(kind: "x-session" | "app-attest", xHandle?: string): CredentialVerifier {
+function stubVerifier(kind: "x-session" | "app-attest", handle?: string): CredentialVerifier {
   return {
     kind,
     claims: () => true,
-    verifyAndConsume: async () => ({ subject: SUBJECT, xHandle }),
+    verifyAndConsume: async () => ({ subject: SUBJECT, handle }),
   }
 }
 
@@ -66,7 +66,7 @@ function sign(base: string, nameHash: string) {
   })
 }
 
-describe("/domain/sign x-session name binding", () => {
+describe("/domain/sign verified-handle name binding", () => {
   it("signs the session handle's own nameHash", async () => {
     const service = fakeService()
     await withApp(stubVerifier("x-session", "alice"), service, ENS_DOMAIN, async (base) => {
@@ -91,15 +91,6 @@ describe("/domain/sign x-session name binding", () => {
       const res = await sign(base, composeWireNameHash("bob", ENS_DOMAIN))
       expect(res.status).toBe(403)
       expect(((await res.json()) as { error: string }).error).toContain("@alice")
-      expect(service.signName).not.toHaveBeenCalled()
-    })
-  })
-
-  it("refuses an x-session credential that resolved no handle", async () => {
-    const service = fakeService()
-    await withApp(stubVerifier("x-session", undefined), service, ENS_DOMAIN, async (base) => {
-      const res = await sign(base, composeWireNameHash("alice", ENS_DOMAIN))
-      expect(res.status).toBe(403)
       expect(service.signName).not.toHaveBeenCalled()
     })
   })

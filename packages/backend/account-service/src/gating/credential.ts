@@ -45,10 +45,11 @@ export interface CredentialVerifier {
   claims(req: Request): boolean
   /**
    * Verify the credential against `clientDataHash` and consume its replay counter atomically.
-   * Resolves the subject keying the ledger + quota, and — for x-sessions — the verified X handle
-   * the /domain/sign name binding checks against. Throws on any failure — the gate answers 401.
+   * Resolves the subject keying the ledger + quota, and — when the credential vouches for a
+   * specific identity handle — that handle, which /domain/sign binds the claimable name to.
+   * Throws on any failure — the gate answers 401.
    */
-  verifyAndConsume(req: Request, clientDataHash: Buffer): Promise<{ subject: string; xHandle?: string }>
+  verifyAndConsume(req: Request, clientDataHash: Buffer): Promise<{ subject: string; handle?: string }>
 }
 
 export interface CredentialGateOptions {
@@ -65,8 +66,8 @@ export interface CredentialGateOptions {
 export interface CredentialContext {
   credentialKind?: CredentialKind
   credentialSubject?: string
-  /** The verified X handle (x-session only) — the only name /domain/sign will bind for it. */
-  credentialXHandle?: string
+  /** The credential's verified handle, when it vouches for one — the only name /domain/sign will bind for it. */
+  credentialHandle?: string
 }
 
 export function requireCredential(opts: CredentialGateOptions): RequestHandler {
@@ -94,7 +95,7 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
 
     try {
       const clientDataHash = createHash("sha256").update(opts.preimage(req)).digest()
-      const { subject, xHandle } = await verifier.verifyAndConsume(req, clientDataHash)
+      const { subject, handle } = await verifier.verifyAndConsume(req, clientDataHash)
       if (subject !== declared) {
         // The caller asked us to spend a subject its credential does not own.
         res.status(401).json({ error: "credential subject mismatch" })
@@ -103,7 +104,7 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
       const ctx = req as Request & CredentialContext
       ctx.credentialKind = verifier.kind
       ctx.credentialSubject = subject
-      ctx.credentialXHandle = xHandle
+      ctx.credentialHandle = handle
       next()
     } catch (err) {
       console.error(`[credential:${verifier.kind}] verification failed:`, err)

@@ -7,10 +7,11 @@
  * (CAS the counter) -> handler (name binding, then sign). The gate's clientDataHash binds the
  * assertion to this exact (nameHash, userAddress) per plan §4.1.
  *
- * An x-session credential may only claim its verified X handle: the handler recomputes the wire
- * nameHash from the session's handle + `ensDomain` and 403s a mismatch, so the domainOwner never
- * signs a browser claim for a name X didn't vouch for (DESIGN.md §3.5). App Attest
- * carries no handle and skips the binding.
+ * A credential that vouches for an identity handle may only claim that handle: the handler
+ * recomputes the wire nameHash from the verified handle + `ensDomain` and 403s a mismatch, so the
+ * domainOwner never signs a claim for a name the identity provider didn't vouch for (DESIGN.md
+ * §3.5). The binding travels with the handle, not the credential kind — a credential that resolves
+ * none (App Attest) claims free-form tags.
  */
 
 import { Router, type RequestHandler } from "express"
@@ -46,7 +47,7 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
-  /** Wire ENS domain for the x-session name binding; boot requires it whenever x-session is accepted. */
+  /** Wire ENS domain for the handle binding; boot requires it whenever a handle-vouching credential is accepted. */
   ensDomain?: string,
 ): Router {
   const router = Router()
@@ -74,14 +75,13 @@ export function createDomainRouter(
     async (req, res) => {
       try {
         const ctx = req as typeof req & CredentialContext
-        if (ctx.credentialKind === "x-session") {
-          const handle = ctx.credentialXHandle
-          if (!handle || !ensDomain) {
-            // Boot coupling makes both impossible on a configured tier; refuse rather than skip.
-            throw new HttpError(403, "session carries no verified X handle — sign in with X again")
-          }
+        const handle = ctx.credentialHandle
+        if (handle) {
+          // Boot coupling makes a missing ensDomain impossible on a configured tier; refuse
+          // rather than skip the binding.
+          if (!ensDomain) throw new HttpError(403, "name binding unavailable — try again later")
           if (req.body.nameHash.toLowerCase() !== composeWireNameHash(handle, ensDomain)) {
-            throw new HttpError(403, `an X sign-in may only claim its own handle (@${handle})`)
+            throw new HttpError(403, `this sign-in may only claim its verified handle (@${handle})`)
           }
         }
         const out = await service.signName({
