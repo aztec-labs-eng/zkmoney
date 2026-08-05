@@ -127,10 +127,15 @@ data "aws_iam_policy_document" "core_infra" {
   }
 
   # Terraform refreshes both roles' state before every plan/apply on this root,
-  # regardless of which role is running — see the header comment.
+  # regardless of which role is running — see the header comment. Wildcarded
+  # (Get*/List*) rather than enumerated: AWS's own read calls for a single IAM
+  # role read (GetRole, GetRolePolicy, ListRolePolicies, ListRoleTags, ...) aren't
+  # publicly documented as a fixed set and enumerating them was already wrong
+  # three times in a row. Resource-scoped to exactly these two roles is what
+  # keeps this from being "IAM read access to the whole account".
   statement {
     sid       = "SelfRoleRead"
-    actions   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListRoleTags"]
+    actions   = ["iam:Get*", "iam:List*"]
     resources = local.self_role_arns
   }
 }
@@ -204,7 +209,7 @@ data "aws_iam_policy_document" "core_infra_read" {
 
   statement {
     sid       = "SelfRoleRead"
-    actions   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListRoleTags"]
+    actions   = ["iam:Get*", "iam:List*"]
     resources = local.self_role_arns
   }
 }
