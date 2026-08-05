@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation } from "react-router-dom"
-import { fireEvent, scrub } from "../lib/analytics"
+import { failureCode, fireEvent } from "../lib/analytics"
 
 /**
  * Where to land once entry finishes, carried as router state by whoever sent the visitor to /enter
@@ -25,7 +25,7 @@ export function useAsyncAction() {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       setError(message)
-      if (actionName) fireEvent("action_failed", { action: actionName, message: scrub(message) })
+      if (actionName) fireEvent("action_failed", { action: actionName, code: failureCode(e) })
     } finally {
       setBusy(false)
     }
