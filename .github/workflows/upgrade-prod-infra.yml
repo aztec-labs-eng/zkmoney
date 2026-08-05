@@ -1,6 +1,6 @@
 name: Upgrade Prod Infra
 
-# Applies iac/envs/prod — also one monolithic root. No `detect` job.
+# Applies iac/envs/prod/app — also one monolithic root. No `detect` job.
 #
 # Two jobs, not one — `check` and a gated `plan-and-apply`. The gate ("gated
 # at all times", per the design doc) applies to the credentialed job only;
@@ -32,7 +32,7 @@ on:
     types: [synchronize, ready_for_review]
     branches: [next]
     paths:
-      - "iac/envs/prod/**"
+      - "iac/envs/prod/app/**"
       - "iac/modules/**"
   workflow_dispatch:
     inputs:
@@ -55,7 +55,7 @@ env:
   TF_VERSION: "1.10.5" # >= 1.10 for S3-native locking (use_lockfile)
   TF_INPUT: "false"
   TF_IN_AUTOMATION: "true"
-  ROOT: iac/envs/prod
+  ROOT: iac/envs/prod/app
 
 jobs:
   check:
@@ -133,9 +133,9 @@ jobs:
         if: always()
         run: |
           if [ "${{ inputs.plan_only }}" = "true" ]; then
-            echo "### 📋 \`iac/envs/prod\` planned only (plan_only=true)" >> "$GITHUB_STEP_SUMMARY"
+            echo "### 📋 \`iac/envs/prod/app\` planned only (plan_only=true)" >> "$GITHUB_STEP_SUMMARY"
           elif [ "${{ job.status }}" = "success" ]; then
-            echo "### ✅ \`iac/envs/prod\` applied" >> "$GITHUB_STEP_SUMMARY"
+            echo "### ✅ \`iac/envs/prod/app\` applied" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "### ❌ \`iac/envs/prod\` apply FAILED" >> "$GITHUB_STEP_SUMMARY"
+            echo "### ❌ \`iac/envs/prod/app\` apply FAILED" >> "$GITHUB_STEP_SUMMARY"
           fi

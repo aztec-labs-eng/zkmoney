@@ -237,7 +237,7 @@ stay deployable.
   The dispatch trigger doubles as the hotfix deploy path (above).
 - **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
-- **`upgrade-core.yml`** ("Upgrade Core Infra") — three jobs for `iac/envs/core/**` (`dns` today;
+- **`upgrade-core.yml`** ("Upgrade Core Infra") — three jobs for `iac/envs/prod/core/**` (`dns` today;
   more foundational roots land as siblings), each with its own trigger, deliberately outside this
   whole tag/promotion model: this infra doesn't ship with an app release, so nothing here waits
   on an `rc*`/`v*` cut. Two roles split by risk, both independent of `production` and the prod
@@ -268,7 +268,7 @@ stay deployable.
     family, ARN/prefix-scoped wherever `local.name_prefix` makes that mechanical — since
     CODEOWNERS + the branch policy + the OIDC trust (`environment:staging` only) already gate the
     merge before this role ever runs.
-- **`upgrade-prod-infra.yml`** ("Upgrade Prod Infra") — `iac/envs/prod`, gated at all times, no
+- **`upgrade-prod-infra.yml`** ("Upgrade Prod Infra") — `iac/envs/prod/app`, gated at all times, no
   exceptions: `check` (fmt + validate, no credentials) on PRs, plus a single `plan-and-apply` job
   that only ever fires on `workflow_dispatch`, under `environment: production`. A `plan_only`
   input previews without applying, but the environment gate applies either way. Verifies the

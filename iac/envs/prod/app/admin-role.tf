@@ -19,7 +19,7 @@ resource "aws_iam_policy" "admin_boundary" {
 }
 
 module "oidc" {
-  source = "../../modules/github-oidc-role"
+  source = "../../../modules/github-oidc-role"
 
   env       = local.env
   role_name = "github-actions-admin-${local.env}"

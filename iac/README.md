@@ -25,9 +25,13 @@ Staging and prod share a shape on purpose — that's the whole pitch of having a
 tier is its own thing because compose-on-a-VM is cheap and we want it for internal demos and
 hotfix-validation without spinning up the full cloud-native stack.
 
-`envs/core/` is not a fourth tier — it's account-level foundational infra (the zk.money DNS zone,
-its own narrowly-scoped OIDC role, and future pieces like log storage) that every tier depends on but
-none of them owns. See "Core infra" below for why it's applied differently from dev/staging/prod.
+The `prod` tier's own root lives at `envs/prod/app/` (`prod` isn't itself a root — see Layout below).
+`envs/prod/core/` is not a fourth tier — it's account-level foundational infra (the zk.money DNS
+zone, its own narrowly-scoped OIDC role, and future pieces like log storage) that every tier depends
+on but none of them owns. It's nested under `envs/prod/` on disk only because it happens to share
+prod's AWS account, not because prod owns it — own state, own OIDC roles, own CI
+(`upgrade-core.yml`), entirely separate from `envs/prod/app`'s `upgrade-prod-infra.yml`. See "Core
+infra" below for why it's applied differently from dev/staging/prod.
 
 ## Layout
 
@@ -42,41 +46,47 @@ iac/
     dev/                      # single-VM compose; SSM-driven deploys
     staging/                  # production-shape; today owns address-registry + secrets;
                               # ECS/RDS/ALB/EventBridge/SQS modules pending (see main.tf TODO)
-    prod/                     # same shape as staging, gated, mainnet
-    core/                     # account-level, not a tier — applied on its own cadence (see below)
-      dns/                    # zk.money hosted zone + DNSSEC + records
-      oidc/                   # github-actions-infra-core{,-plan} roles — scoped to the core/* roots only
+    prod/                     # not a root itself -- two flat sibling roots, same AWS account
+      app/                    # the prod tier's own root: same shape as staging, gated, mainnet
+      core/                   # account-level, not a tier — applied on its own cadence (see below).
+                              # One flat root: dns.tf (zk.money hosted zone + DNSSEC + records) +
+                              # oidc_roles.tf (github-actions-infra-core{,-plan} roles)
 ```
 
 ## Core infra
 
-`envs/core/*` roots (`dns` today) hold account-level infrastructure that isn't shaped like a
-deployment tier and doesn't ship on the release-tag cadence — a DNS record change has nothing to do
-with cutting an `rc*`/`v*` tag. `.github/workflows/upgrade-core.yml` ("Upgrade Core Infra") has three
-jobs, each with its own trigger shape, using two roles split by risk (both defined in
-`envs/core/oidc`, neither the prod admin role, neither `AdministratorAccess`):
+`envs/prod/core` (one flat root today, `dns.tf` + `oidc_roles.tf`) holds account-level infrastructure
+that isn't shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record
+change has nothing to do with cutting an `rc*`/`v*` tag. `.github/workflows/upgrade-core.yml`
+("Upgrade Core Infra") has three jobs, each with its own trigger shape, using two roles split by
+risk (both defined in `envs/prod/core/oidc_roles.tf`) but gated identically — same `infra-core` GitHub
+Environment for both:
 
 - **check** — `terraform fmt -check` + `validate` only, no AWS credentials, no OIDC, no
   environment. Runs when a PR goes `ready_for_review`, or gets a new commit while already
   non-draft — forks included, no label needed. (A PR opened directly as non-draft gets no check
-  until its first update; deliberate, not an oversight.)
-- **plan** — assumes `github-actions-infra-core-plan` (read-only — no Create/Put/Delete/Change/Tag
-  anywhere in its policy), no environment gate. Runs when a maintainer applies the `core-infra`
-  label to a non-draft PR, or a PR that already carries `core-infra` and is non-draft gets a new
-  commit — same-repo PRs included, so a plan run is always deliberate, never automatic on open or
-  on every push.
+  until its first update; deliberate, not an oversight.) The only job here that runs without a
+  human approving it.
+- **plan** — assumes `github-actions-infra-core-plan` (AWS-managed `ReadOnlyAccess`, narrowed by an
+  inline Deny layer that blocks `kms`/`secretsmanager`/`ssm` reads outside core's own resources).
+  Queued when a maintainer applies the `core-infra` label to a non-draft PR, or a PR that already
+  carries `core-infra` and is non-draft gets a new commit — same-repo PRs included, so a plan run is
+  always deliberate, never automatic on open or on every push. Still needs an `infra-core` reviewer
+  to approve the deployment before it actually gets a token.
   Same-repo PRs reach the role via plain `pull_request`; fork PRs need the workflow's
   `pull_request_target` path instead (different token context — GitHub downgrades a fork run's
   token permissions under plain `pull_request`, so it can never mint a usable OIDC token there
   regardless of labels). See the workflow's header comment before touching either path —
   `pull_request_target` still runs the PR's actual `.tf` code with live (read-only) credentials.
-- **apply** — assumes `github-actions-infra-core` (read-write: Route53, the DNSSEC KMS key, its own
-  state-bucket prefix), runs in the `infra-core` GitHub Environment (reviewer-gated). Fires only on
-  a merge to `next` (push) or a manual `workflow_dispatch` — nothing PR-shaped triggers it.
+- **apply** — assumes `github-actions-infra-core` (`AdministratorAccess` + a no-op permissions
+  boundary, same pattern as prod's admin role — an enumerated policy can't grant itself the IAM
+  write access needed to manage its own role), runs in the `infra-core` GitHub Environment
+  (reviewer-gated). Fires only on a merge to `next` (push) or a manual `workflow_dispatch` — nothing
+  PR-shaped triggers it.
 
-Adding a new core root (e.g. `logs/`) needs no workflow change — roots are discovered by directory,
-not hardcoded — but does need its required permissions added to both policies in
-`envs/core/oidc/main.tf`.
+Adding a new core root (e.g. `logs/`) needs no workflow change — roots are discovered by directory
+(the flat root itself, plus any subdirectory with a `*.tf` file), not hardcoded — but does need its
+required permissions added to both policies in `envs/prod/core/oidc_roles.tf`.
 
 ## Staging + prod infra CI
 
@@ -111,7 +121,7 @@ role be broader without chasing core's level of enumerated least-privilege.
 ## Why per-tier roots, not Terraform workspaces
 
 Each tier is a separate working directory with its own state file and its own OIDC role. A
-wrong-tier apply requires `cd iac/envs/prod`, not a workspace toggle — the foot-gun that has bitten
+wrong-tier apply requires `cd iac/envs/prod/app`, not a workspace toggle — the foot-gun that has bitten
 teams using workspaces for prod separation. Resource code is not duplicated; it lives once in
 `modules/` and is instantiated per tier with different inputs.
 

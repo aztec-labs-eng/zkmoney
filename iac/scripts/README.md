@@ -100,12 +100,12 @@ broadcast a real transaction.
 # AWS-generated key (usable right after apply)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(terraform -chdir=iac/envs/prod output -raw eoa_key_arn)" 0xRecipient 0.001
+  "$(terraform -chdir=iac/envs/prod/app output -raw eoa_key_arn)" 0xRecipient 0.001
 
 # BYOK key — import material FIRST (else KMSInvalidStateException)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(terraform -chdir=iac/envs/prod output -raw byok_eoa_key_arn)" 0xRecipient 0.001
+  "$(terraform -chdir=iac/envs/prod/app output -raw byok_eoa_key_arn)" 0xRecipient 0.001
 ```
 
 `SEPOLIA_RPC_URL` defaults to a public node; override for a paid endpoint. The script refuses to

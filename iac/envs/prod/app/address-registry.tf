@@ -14,7 +14,7 @@ variable "address_registry_bucket_name" {
 }
 
 module "address_registry" {
-  source = "../../modules/address-registry"
+  source = "../../../modules/address-registry"
 
   bucket_name         = var.address_registry_bucket_name
   aliases             = ["addresses.${var.service_domain_zone}"]

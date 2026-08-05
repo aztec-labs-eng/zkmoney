@@ -17,7 +17,7 @@ is triggered from a branch — the final prod roll runs from a `v*` tag via `dep
 
 - **done** — Prod AWS account + `obsidion-tfstate-prod` state bucket
   (`iac/scripts/bootstrap-tfstate.sh`; the Phase 1 apply already used it).
-- **done** — Prod OIDC admin role applied (`iac/envs/prod`, `module.oidc`): `terraform output
+- **done** — Prod OIDC admin role applied (`iac/envs/prod/app`, `module.oidc`): `terraform output
   oidc_role_arn` → GitHub secret `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
 - **todo** — `production` GitHub Environment created with **required reviewers** (repo Settings →
   Environments) — the deploy approval gate; the workflow assumes it exists.
@@ -33,10 +33,10 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
   `module.account_service_domain_owner` (BYOK).
 - **done** — domainOwner BYOK material imported (`iac/scripts/kms-import-hex.sh` /
   `kms-import-material.sh`; see
-  [prod env README, step 2](../envs/prod/README.md#2-import-the-domainowner-material-byok)). The key
+  [prod env README, step 2](../envs/prod/app/README.md#2-import-the-domainowner-material-byok)). The key
   is active — no longer `PendingImport`.
 - **done** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
-  `node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/envs/prod output -raw
+  `node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/envs/prod/app output -raw
   domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
   sponsorship + bundling are Pimlico-hosted, so neither is used): the next `terraform apply`
@@ -63,7 +63,7 @@ By default (`publish_dns = false`) the apply creates **no** public `<service>.zk
 services stand up on their `*.cloudfront.net` domains only, undiscoverable under zk.money until you
 publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible in CT logs).
 
-- **todo** — 2a. Apply the tier. `terraform apply` from `iac/envs/prod`. Stands up the foundation
+- **todo** — 2a. Apply the tier. `terraform apply` from `iac/envs/prod/app`. Stands up the foundation
   (incl. the `obsidion-prod` ECR + the SSM `REPLACE` shells), the address registry, and the ECS
   services. **Services will crashloop here** — no image tag exists yet (2b), DBs aren't bootstrapped
   (Phase 4), secrets are unseeded (Phase 3). Each service's `deployment_circuit_breaker`
@@ -120,7 +120,7 @@ Session Manager) with `TIER=prod`; it creates a DB + LOGIN role per service and 
 `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `account-service` for the initial
 launch (`email-registry` is commented out — deferred).
 
-- **todo** — `aws ssm start-session --target "$(terraform -chdir=iac/envs/prod output -raw
+- **todo** — `aws ssm start-session --target "$(terraform -chdir=iac/envs/prod/app output -raw
   bastion_instance_id)"`, then run the script with `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
   `RDS_ENDPOINT` / `RDS_PORT` from the terraform outputs.
 - **todo** — Apply account-service DB migrations through an RDS tunnel (the runtime image has no AWS
@@ -178,9 +178,9 @@ because account-service needs it.
 
 Reverse the deferral in this order:
 
-1. **Terraform** — uncomment the whole of `iac/envs/prod/email-registry.tf` (wrapped in a
+1. **Terraform** — uncomment the whole of `iac/envs/prod/app/email-registry.tf` (wrapped in a
    `/* … */` block under a `DEFERRED` header — delete the header + the `/*`/`*/` fences). In
-   `iac/envs/prod/secrets.tf`, uncomment the `email-registry = { … }` entry in `local.secrets`.
+   `iac/envs/prod/app/secrets.tf`, uncomment the `email-registry = { … }` entry in `local.secrets`.
    (Optionally re-tidy the `core.tf` "ECS foundation" / "Bastion" comments.)
 2. **DB** — add `"email-registry:email_registry"` back to `SERVICES` in
    `iac/scripts/rds-bootstrap.sh`, and re-run it from the bastion (Phase 4) to create the
@@ -199,6 +199,6 @@ Reverse the deferral in this order:
    image, then the normal `v*`-tag roll. Flip `publish_dns` records + smoke `email-registry`
    as in Phase 7.
 
-Sanity check before applying: `terraform -chdir=iac/envs/prod state list | grep -i email`
+Sanity check before applying: `terraform -chdir=iac/envs/prod/app state list | grep -i email`
 shows what will be created (or, if any shells linger from an earlier apply, were destroyed by the
 deferral and are now re-created).

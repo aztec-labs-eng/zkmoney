@@ -25,7 +25,7 @@ locals {
       FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars"
     }
     # DEFERRED (2026-07-14): email-registry is not yet wired into the prod
-    # tier (see iac/envs/prod/email-registry.tf and the runbook's "Re-enabling
+    # tier (see iac/envs/prod/app/email-registry.tf and the runbook's "Re-enabling
     # deferred services" section). Its secret bundle is commented out so no
     # unseeded REPLACE shells are created for a service that won't run.
     # email-registry = {
@@ -58,7 +58,7 @@ locals {
 # local.secrets as the rest of the tier is built out.
 module "secrets" {
   for_each = local.secrets
-  source   = "../../modules/service-secret"
+  source   = "../../../modules/service-secret"
 
   env               = local.env
   service           = each.key
@@ -81,7 +81,7 @@ module "secrets" {
 # the Registry before the service runs. Back the imported PEM up offline; import
 # with kms-import-material.sh.
 module "account_service_domain_owner" {
-  source = "../../modules/kms-signing-key"
+  source = "../../../modules/kms-signing-key"
 
   name        = "${local.name_prefix}-account-service-domain-owner"
   description = "account-service domainOwner — signs EIP-712 NameClaim. BYOK secp256k1; import via kms-import-material.sh, then Registry-authorize the derived address."

@@ -1,9 +1,11 @@
 name: Upgrade Core Infra
 
-# Applies iac/envs/core/* (dns today; more account-level foundational roots — logs,
-# etc. — land as siblings). Deliberately decoupled from the release-tag lifecycle: this
-# infra doesn't ship with an app release, so it merges straight to `next` instead of
-# waiting on promotion to `main` or a `v*`/`rc*` tag.
+# Applies iac/envs/prod/core — one flat root today (dns.tf + oidc_roles.tf, formerly two
+# separate roots with their own state, merged into one); more account-level
+# foundational roots — logs, etc. — land as subdirectory siblings, same as before.
+# Deliberately decoupled from the release-tag lifecycle: this infra doesn't ship with
+# an app release, so it merges straight to `next` instead of waiting on promotion to
+# `main` or a `v*`/`rc*` tag.
 #
 # Three jobs, three trigger shapes, deliberately not the same:
 #   - check  — the PR just went ready_for_review, or a ready (non-draft) PR got new
@@ -19,13 +21,13 @@ name: Upgrade Core Infra
 #     PR-shaped triggers apply; it never runs off a label, a review event, or anything
 #     else that happens before a merge.
 #
-# plan and apply assume two different roles (both defined in iac/envs/core/oidc), split
-# by risk, but share the same human gate:
+# plan and apply assume two different roles (both defined in iac/envs/prod/core/oidc_roles.tf),
+# split by risk, but share the same human gate:
 #   - apply assumes github-actions-infra-core (AdministratorAccess) and runs in the
 #     `infra-core` GitHub Environment — its own reviewer gate, independent of
 #     `production` and the prod admin role deploy-backend-prod.yml uses.
 #   - plan assumes github-actions-infra-core-plan (ReadOnlyAccess, narrowed by an inline
-#     Deny layer — see iac/envs/core/oidc/main.tf) and runs in the SAME `infra-core`
+#     Deny layer — see iac/envs/prod/core/oidc_roles.tf) and runs in the SAME `infra-core`
 #     environment. A plan run can only read AWS config, never mutate it, but it's
 #     gated identically to apply now: label queues it, an infra-core reviewer approves
 #     it, only then does it get a token.
@@ -43,32 +45,32 @@ name: Upgrade Core Infra
 #     does not stop a smuggled provisioner/`data "external"` from executing arbitrary
 #     shell on the runner. Label deliberately, not reflexively.
 #
-# Roots are discovered, not hardcoded, so adding iac/envs/core/logs/ later needs no
-# workflow change: any immediate subdirectory of iac/envs/core/ containing a *.tf file
-# is a root.
+# Roots are discovered, not hardcoded: iac/envs/prod/core itself (flat *.tf files directly
+# in it) is always a root, and so is any immediate subdirectory containing a *.tf file
+# — so adding iac/envs/prod/core/logs/ later needs no workflow change.
 
 on:
   pull_request:
     types: [synchronize, ready_for_review, labeled]
     branches: [next]
     paths:
-      - "iac/envs/core/**"
+      - "iac/envs/prod/core/**"
       - "iac/modules/**"
   pull_request_target:
     types: [labeled, synchronize]
     branches: [next]
     paths:
-      - "iac/envs/core/**"
+      - "iac/envs/prod/core/**"
       - "iac/modules/**"
   push:
     branches: [next]
     paths:
-      - "iac/envs/core/**"
+      - "iac/envs/prod/core/**"
       - "iac/modules/**"
   workflow_dispatch:
     inputs:
       roots:
-        description: "Comma-separated roots to apply (blank = all discovered). e.g. iac/envs/core/dns"
+        description: "Comma-separated roots to apply (blank = all discovered). e.g. iac/envs/prod/core"
         required: false
         default: ""
 
@@ -106,13 +108,13 @@ jobs:
           if [ -n "${DISPATCH_ROOTS:-}" ]; then
             json="$(echo "$DISPATCH_ROOTS" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | jq -R -s -c 'split("\n")|map(select(length>0))')"
           else
-            json="$(find iac/envs/core -mindepth 2 -maxdepth 2 -name '*.tf' -printf '%h\n' | sort -u | jq -R -s -c 'split("\n")|map(select(length>0))')"
+            json="$(find iac/envs/prod/core -mindepth 1 -maxdepth 2 -name '*.tf' -printf '%h\n' | sort -u | jq -R -s -c 'split("\n")|map(select(length>0))')"
           fi
           count="$(echo "$json" | jq 'length')"
           echo "roots=$json" >> "$GITHUB_OUTPUT"
           if [ "$count" -eq 0 ]; then
             echo "has_roots=false" >> "$GITHUB_OUTPUT"
-            echo "_No iac/envs/core roots found._" >> "$GITHUB_STEP_SUMMARY"
+            echo "_No iac/envs/prod/core roots found._" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "has_roots=true" >> "$GITHUB_OUTPUT"
             # The `$` below is sed's own end-of-line anchor, not a shell variable.

@@ -28,7 +28,7 @@ variable "oidc_provider_arn" {
 }
 
 variable "service_domain_zone" {
-  description = "Hosted-zone apex where prod service DNS records live (zk.money). The zone lives in the prod account (managed by iac/envs/core/dns — prod is the apex, not a delegated subzone); Terraform discovers its zone ID via data source."
+  description = "Hosted-zone apex where prod service DNS records live (zk.money). The zone lives in the prod account (managed by iac/envs/prod/core — prod is the apex, not a delegated subzone); Terraform discovers its zone ID via data source."
   type        = string
   default     = "zk.money"
 }

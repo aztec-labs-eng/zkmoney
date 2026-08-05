@@ -877,7 +877,7 @@ resource "aws_iam_role_policy" "oidc_address_registry" {
 # the VPC/RDS/ALB/ECS/etc this root also manages. These two roles are separate
 # and additive: github-actions-infra-staging (read-write, apply) and
 # github-actions-infra-staging-plan (read-only, plan). Same split as
-# iac/envs/core/oidc, applied to this tier's single monolithic root.
+# iac/envs/prod/core, applied to this tier's single monolithic root.
 #
 # Because this root's state holds EVERY staging resource — including the
 # pre-existing module.oidc deploy role itself — both new roles' self-role-read
@@ -1060,7 +1060,7 @@ data "aws_iam_policy_document" "staging_infra" {
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
   }
 
-  # Records only — staging doesn't own the zone (iac/envs/core/dns does). No
+  # Records only — staging doesn't own the zone (iac/envs/prod/core does). No
   # resource-level ARN support on these actions, same as core's Route53Zone.
   statement {
     sid = "Route53Records"
@@ -1073,7 +1073,7 @@ data "aws_iam_policy_document" "staging_infra" {
       "route53:ListTagsForResource",
       # dnssec.tf's aws_route53_key_signing_key/aws_route53_hosted_zone_dnssec —
       # missed on the first pass despite mirroring core's Route53Zone statement
-      # (iac/envs/core/oidc/main.tf) exactly for this reason.
+      # (iac/envs/prod/core/oidc_roles.tf) exactly for this reason.
       "route53:CreateKeySigningKey",
       "route53:DeleteKeySigningKey",
       "route53:ActivateKeySigningKey",

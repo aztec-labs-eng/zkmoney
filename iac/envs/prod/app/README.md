@@ -6,7 +6,7 @@ CloudFront WAF), the operator key material + SSM shells (`secrets.tf`), the
 bastion for DB bootstrap (in `core.tf`), the address registry (`address-registry.tf`),
 and the two ECS services: **email-registry** + its JWK
 cron (`email-registry.tf`) and **account-service** (`account-service.tf`). The
-zk.money zone lives in the prod account (managed by `iac/envs/core/dns`), so DNS is
+zk.money zone lives in the prod account (managed by `iac/envs/prod/core`), so DNS is
 in-account — no cross-account plays like the dev/staging delegated subzones.
 (Staging's serverless paylink stack is not mirrored here.) **Nothing is applied
 yet**; bring-up needs image builds, DB bootstrap, secret seeding, and on-chain
@@ -75,7 +75,7 @@ Run with **prod-account** credentials.
 # state bucket (skip if it already exists):
 iac/scripts/bootstrap-tfstate.sh obsidion-tfstate-prod --account <PROD_ACCOUNT_ID>
 
-cd iac/envs/prod
+cd iac/envs/prod/app
 terraform init
 terraform apply
 ```
@@ -110,7 +110,7 @@ iac/scripts/kms-import-hex.sh                 # prompts for the key
 
 ```bash
 iac/scripts/kms-import-material.sh \
-  --key-id "$(terraform -chdir=iac/envs/prod output -raw domain_owner_alias)" \
+  --key-id "$(terraform -chdir=iac/envs/prod/app output -raw domain_owner_alias)" \
   --priv-pem ./domain-owner.pem
 ```
 
@@ -124,7 +124,7 @@ remove the local copy after import and keep your offline backup as source of tru
 
 ```bash
 node iac/scripts/kms-eoa-address.mjs \
-  "$(terraform -chdir=iac/envs/prod output -raw domain_owner_key_arn)"
+  "$(terraform -chdir=iac/envs/prod/app output -raw domain_owner_key_arn)"
 ```
 
 Then, once the mainnet contracts are deployed: authorize the domainOwner's

@@ -4,7 +4,7 @@
 
 
 # ─── DNS + certs ─────────────────────────────────────────────────────────────
-# The zk.money zone lives in the prod account (managed by iac/envs/core/dns; prod is the
+# The zk.money zone lives in the prod account (managed by iac/envs/prod/core; prod is the
 # apex, not a delegated subzone), so we look it up and add records directly — no
 # cross-account plays. The wildcard cert exists twice: us-east-1 for CloudFront
 # (its hard requirement) and eu-west-2 for the ALB (regional). Both validate
@@ -91,7 +91,7 @@ data "aws_ec2_managed_prefix_list" "cloudfront_origins" {
 }
 
 module "core" {
-  source = "../../modules/core-backend"
+  source = "../../../modules/core-backend"
 
   name_prefix                 = local.name_prefix
   azs                         = ["${var.aws_region}a", "${var.aws_region}b"]
@@ -110,14 +110,14 @@ module "core" {
 
 # Shared image repo (IMMUTABLE). Per-service tags: account-service-<sha>, etc.
 module "ecr" {
-  source = "../../modules/ecr-repo"
+  source = "../../../modules/ecr-repo"
   name   = local.name_prefix
 }
 
 # CloudFront-scoped WAF (must be us-east-1). Attached by each service's
 # cloudfront-origin via web_acl_arn.
 module "waf_cloudfront" {
-  source = "../../modules/waf-managed"
+  source = "../../../modules/waf-managed"
   providers = {
     aws = aws.us_east_1
   }
@@ -154,7 +154,7 @@ resource "random_password" "origin_verify" {
 # — email-registry is deferred), NOT by Terraform.
 
 module "bastion" {
-  source = "../../modules/bastion"
+  source = "../../../modules/bastion"
 
   name_prefix = local.name_prefix
   vpc_id      = module.core.vpc_id

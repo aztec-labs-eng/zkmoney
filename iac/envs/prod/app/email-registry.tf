@@ -26,7 +26,7 @@ variable "email_registry_image_tag" {
 }
 
 module "email_registry" {
-  source = "../../modules/ecs-service"
+  source = "../../../modules/ecs-service"
 
   name        = "email-registry"
   name_prefix = local.name_prefix
@@ -67,7 +67,7 @@ module "email_registry" {
 # Same image as the HTTP service, different entrypoint. Reads DATABASE_URL from
 # the email-registry bundle + ADMIN_SECRET_KEY from /common/. No ALB.
 module "email_registry_jwk_cron" {
-  source = "../../modules/eventbridge-cron-task"
+  source = "../../../modules/eventbridge-cron-task"
 
   name        = "email-registry-jwk-cron"
   name_prefix = local.name_prefix
@@ -102,7 +102,7 @@ module "email_registry_jwk_cron" {
 }
 
 module "email_registry_cloudfront" {
-  source = "../../modules/cloudfront-origin"
+  source = "../../../modules/cloudfront-origin"
 
   name               = "${local.name_prefix}-email-registry"
   comment            = "email-registry edge (TTL=0, mutating)"

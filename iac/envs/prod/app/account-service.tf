@@ -24,7 +24,7 @@ variable "account_service_enabled_services" {
 }
 
 module "account_service" {
-  source = "../../modules/ecs-service"
+  source = "../../../modules/ecs-service"
 
   name        = "account-service"
   name_prefix = local.name_prefix
@@ -98,7 +98,7 @@ resource "aws_iam_role_policy" "account_service_kms_sign" {
 # the edge (whitelist origin-request policy) strips it and every device request
 # 401s permanently.
 module "account_service_cloudfront" {
-  source = "../../modules/cloudfront-origin"
+  source = "../../../modules/cloudfront-origin"
 
   name               = "${local.name_prefix}-account-service"
   comment            = "account-service edge (TTL=0, mutating)"
