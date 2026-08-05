@@ -74,16 +74,18 @@ export const isContractArtifact = (obj: any): obj is ContractArtifact => {
  * hashing needed — and falls through to full registration on any miss or on
  * a PXE that doesn't expose the getters.
  */
+// Loose shape: the two PXE generations disagree on registerContract's arg
+// and on which getters exist.
+export type CrossGenerationPXE = {
+  registerContractClass(artifact: ContractArtifact): Promise<unknown>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  registerContract(contract: any): Promise<unknown>
+  getContractArtifact?(classId: unknown): Promise<unknown>
+  getContractInstance?(address: unknown): Promise<unknown>
+}
+
 export const registerContractInPXE = async (
-  // Loose shape: the two PXE generations disagree on registerContract's arg
-  // and on which getters exist.
-  pxe: {
-    registerContractClass(artifact: ContractArtifact): Promise<unknown>
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    registerContract(contract: any): Promise<unknown>
-    getContractArtifact?(classId: unknown): Promise<unknown>
-    getContractInstance?(address: unknown): Promise<unknown>
-  },
+  pxe: CrossGenerationPXE,
   instance: unknown,
   artifact: ContractArtifact,
 ): Promise<void> => {
@@ -124,7 +126,7 @@ export const registerContractInPXE = async (
  * registering their FPC per transaction) pay nothing after the first call.
  */
 export const ensureContractRegisteredInPXE = async (
-  pxe: Parameters<typeof registerContractInPXE>[0],
+  pxe: CrossGenerationPXE,
   node: { getContract(address: AztecAddress): Promise<unknown> },
   address: AztecAddress,
   getArtifact: () => Promise<ContractArtifact>,
