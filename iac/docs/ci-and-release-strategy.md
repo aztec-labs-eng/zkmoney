@@ -237,11 +237,11 @@ stay deployable.
   The dispatch trigger doubles as the hotfix deploy path (above).
 - **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
-- **`iac-shared.yml`** — plans on PR / applies on push, both to `next`, for
-  `iac/envs/shared/**` (`dns` today; more foundational roots land as siblings). Deliberately
+- **`iac-core.yml`** ("Upgrade Core Infra") — plans on PR / applies on push, both to `next`, for
+  `iac/envs/core/**` (`dns` today; more foundational roots land as siblings). Deliberately
   outside this whole tag/promotion model: this infra doesn't ship with an app release, so it
-  never waits on an `rc*`/`v*` cut. `environment: infra-shared` — its own reviewer gate and its
-  own role (`github-actions-infra-shared`), independent of `production` and the prod admin role
+  never waits on an `rc*`/`v*` cut. `environment: infra-core` — its own reviewer gate and its
+  own role (`github-actions-infra-core`), independent of `production` and the prod admin role
   the two `deploy-backend-*` workflows above assume.
 - Both backend workflows share ~90% of their logic. The planned cleanup is to
   extract a reusable `deploy-backend.yml` (`on: workflow_call`) and reduce

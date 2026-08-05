@@ -140,7 +140,7 @@ One-time Vercel dashboard setup:
   deploy if it is absent. A value that must stay out of the bundle belongs in the dashboard instead
   — it arrives in the pulled `.env.production.local`, which outranks `.env.production`.
 
-Custom domains (`wallet.zk.money` DNS in `iac/envs/shared/dns/records.tf` + the auth-web related-origins/AASA
+Custom domains (`wallet.zk.money` DNS in `iac/envs/core/dns/records.tf` + the auth-web related-origins/AASA
 ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the
 project holds.
 

@@ -7,7 +7,7 @@
 # untiered account bucket rather than under any tier's state.
 #
 # Key intentionally still reads "iac/dns" — this root moved to
-# iac/envs/shared/dns but the state object didn't, to avoid a state-migration
+# iac/envs/core/dns but the state object didn't, to avoid a state-migration
 # step that would touch nothing but the key string.
 terraform {
   backend "s3" {

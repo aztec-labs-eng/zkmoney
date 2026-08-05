@@ -25,9 +25,9 @@ Staging and prod share a shape on purpose — that's the whole pitch of having a
 tier is its own thing because compose-on-a-VM is cheap and we want it for internal demos and
 hotfix-validation without spinning up the full cloud-native stack.
 
-`envs/shared/` is not a fourth tier — it's account-level foundational infra (the zk.money DNS zone,
+`envs/core/` is not a fourth tier — it's account-level foundational infra (the zk.money DNS zone,
 its own narrowly-scoped OIDC role, and future pieces like log storage) that every tier depends on but
-none of them owns. See "Shared infra" below for why it's applied differently from dev/staging/prod.
+none of them owns. See "Core infra" below for why it's applied differently from dev/staging/prod.
 
 ## Layout
 
@@ -43,22 +43,22 @@ iac/
     staging/                  # production-shape; today owns address-registry + secrets;
                               # ECS/RDS/ALB/EventBridge/SQS modules pending (see main.tf TODO)
     prod/                     # same shape as staging, gated, mainnet
-    shared/                   # account-level, not a tier — applied on its own cadence (see below)
+    core/                     # account-level, not a tier — applied on its own cadence (see below)
       dns/                    # zk.money hosted zone + DNSSEC + records
-      oidc/                   # github-actions-infra-shared role — scoped to the shared/* roots only
+      oidc/                   # github-actions-infra-core role — scoped to the core/* roots only
 ```
 
-## Shared infra
+## Core infra
 
-`envs/shared/*` roots (`dns` today) hold account-level infrastructure that isn't shaped like a
+`envs/core/*` roots (`dns` today) hold account-level infrastructure that isn't shaped like a
 deployment tier and doesn't ship on the release-tag cadence — a DNS record change has nothing to do
-with cutting an `rc*`/`v*` tag. `.github/workflows/iac-shared.yml` plans on PR and applies on merge to
-`next` directly, gated by its own `infra-shared` GitHub Environment and its own role
-(`github-actions-infra-shared`, defined in `envs/shared/oidc`) — deliberately not the prod admin role,
-and deliberately no `AdministratorAccess`: it holds only what the shared roots actually call
-(Route53, the DNSSEC KMS key, its own state-bucket prefix). Adding a new shared root (e.g. `logs/`)
+with cutting an `rc*`/`v*` tag. `.github/workflows/iac-core.yml` ("Upgrade Core Infra") plans on PR
+and applies on merge to `next` directly, gated by its own `infra-core` GitHub Environment and its own
+role (`github-actions-infra-core`, defined in `envs/core/oidc`) — deliberately not the prod admin
+role, and deliberately no `AdministratorAccess`: it holds only what the core roots actually call
+(Route53, the DNSSEC KMS key, its own state-bucket prefix). Adding a new core root (e.g. `logs/`)
 needs no workflow change — roots are discovered by directory, not hardcoded — but does need its
-required permissions added to `envs/shared/oidc/main.tf`.
+required permissions added to `envs/core/oidc/main.tf`.
 
 ## Why per-tier roots, not Terraform workspaces
 

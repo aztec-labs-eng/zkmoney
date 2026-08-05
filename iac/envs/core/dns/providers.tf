@@ -9,7 +9,7 @@ provider "aws" {
   region = var.aws_region
   default_tags {
     tags = {
-      env       = "shared"
+      env       = "core"
       project   = "obsidion-wallet"
       managedBy = "terraform"
     }
@@ -24,7 +24,7 @@ provider "aws" {
   region = "us-east-1"
   default_tags {
     tags = {
-      env       = "shared"
+      env       = "core"
       project   = "obsidion-wallet"
       managedBy = "terraform"
     }

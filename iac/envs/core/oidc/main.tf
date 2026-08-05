@@ -1,18 +1,18 @@
-# GitHub Actions role for "shared" account-level infrastructure — iac/envs/shared/dns
+# GitHub Actions role for "core" account-level infrastructure — iac/envs/core/dns
 # today, more roots (logs, etc.) as they're added. Same AWS account as envs/prod (the
 # zk.money zone lives there), but a deliberately different, narrower role: this is NOT
 # the prod admin role, and it holds no AdministratorAccess and no iam:* at all. Trust is
-# scoped to the infra-shared GitHub Environment — its own reviewer gate, independent of
-# production's, so a shared-infra change can never ride the prod admin role's privileges
-# and a compromised/careless shared-infra apply can't touch the prod tier's resources.
+# scoped to the infra-core GitHub Environment — its own reviewer gate, independent of
+# production's, so a core-infra change can never ride the prod admin role's privileges
+# and a compromised/careless core-infra apply can't touch the prod tier's resources.
 
 data "aws_iam_openid_connect_provider" "github" {
   count = var.oidc_provider_arn == null ? 1 : 0
   url   = "https://token.actions.githubusercontent.com"
 }
 
-data "aws_iam_policy_document" "shared_infra" {
-  # Route 53 zone + records (iac/envs/shared/dns). Most Route53 actions have no
+data "aws_iam_policy_document" "core_infra" {
+  # Route 53 zone + records (iac/envs/core/dns). Most Route53 actions have no
   # resource-level ARN support at all, hence Resource "*" — that's an AWS API
   # limitation, not a deliberate broadening here.
   statement {
@@ -54,7 +54,7 @@ data "aws_iam_policy_document" "shared_infra" {
 
   # DNSSEC KMS key (us-east-1). CreateKey can't be resource-scoped — there's no
   # ARN for a key that doesn't exist yet — and this root is defined independently
-  # of iac/envs/shared/dns, so it has no reference to the real key's ARN to scope
+  # of iac/envs/core/dns, so it has no reference to the real key's ARN to scope
   # the rest to either. A permissions boundary is the fallback if this needs
   # tightening later; for now Route53Zone/Route53Domains above and the state-object
   # scoping below are what actually bound what this role can do.
@@ -82,15 +82,15 @@ data "aws_iam_policy_document" "shared_infra" {
     resources = ["*"]
   }
 
-  # Terraform state: the untiered shared-account bucket, scoped to the keys the
-  # shared roots actually use (iac/dns/* is the pre-move key iac/envs/shared/dns
-  # still writes to; iac/envs/shared/* covers this root and future ones like logs).
+  # Terraform state: the untiered account bucket, scoped to the keys the core roots
+  # actually use (iac/dns/* is the pre-move key iac/envs/core/dns still writes to;
+  # iac/envs/core/* covers this root and future ones like logs).
   statement {
     sid     = "StateObjects"
     actions = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = [
       "arn:aws:s3:::obsidion-tfstate/iac/dns/*",
-      "arn:aws:s3:::obsidion-tfstate/iac/envs/shared/*",
+      "arn:aws:s3:::obsidion-tfstate/iac/envs/core/*",
     ]
   }
 
@@ -108,16 +108,16 @@ locals {
 module "oidc" {
   source = "../../../modules/github-oidc-role"
 
-  env       = "shared"
-  role_name = "github-actions-infra-shared"
+  env       = "core"
+  role_name = "github-actions-infra-core"
   repo      = var.github_repo
 
-  allowed_refs = ["environment:infra-shared"]
+  allowed_refs = ["environment:infra-core"]
 
   create_oidc_provider       = false
   existing_oidc_provider_arn = local.oidc_provider_arn
 
-  inline_policy_json = data.aws_iam_policy_document.shared_infra.json
+  inline_policy_json = data.aws_iam_policy_document.core_infra.json
 
   tags = { githubRepo = var.github_repo }
 }
