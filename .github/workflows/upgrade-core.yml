@@ -5,6 +5,10 @@ name: Upgrade Core Infra
 # infra doesn't ship with an app release, so it merges straight to `next` instead of
 # waiting on promotion to `main` or a `v*`/`rc*` tag.
 #
+# `check` is fmt + validate only — no AWS credentials, no OIDC, no environment — so it
+# runs on every PR touching iac/envs/core/**, forks included, and is the only signal a
+# fork PR gets without a maintainer applying the `plan-external` label (below).
+#
 # Plan and apply use two different roles (both defined in iac/envs/core/oidc), split by
 # risk, not just by job:
 #   - apply assumes github-actions-infra-core (read-write) and runs in the `infra-core`
@@ -99,6 +103,36 @@ jobs:
             echo "has_roots=true" >> "$GITHUB_OUTPUT"
             { echo "### Core-infra roots"; echo "$json" | jq -r '.[]' | sed 's/^/- `/;s/$/`/'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  check:
+    name: Check — ${{ matrix.root }}
+    needs: detect
+    if: github.event_name == 'pull_request' && needs.detect.outputs.has_roots == 'true'
+    runs-on: ubuntu-latest
+    # No AWS credentials, no OIDC, no environment — fmt/validate touch nothing but the
+    # checked-out files, so this runs safely on every PR including forks (which can't
+    # reach either infra-core role at all under a plain `pull_request` trigger).
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(needs.detect.outputs.roots) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: fmt
+        working-directory: ${{ matrix.root }}
+        run: terraform fmt -check -diff .
+      - name: Init (no backend)
+        working-directory: ${{ matrix.root }}
+        run: terraform init -backend=false -input=false
+      - name: Validate
+        working-directory: ${{ matrix.root }}
+        run: terraform validate
 
   plan:
     name: Plan — ${{ matrix.root }}

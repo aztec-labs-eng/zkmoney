@@ -56,6 +56,8 @@ with cutting an `rc*`/`v*` tag. `.github/workflows/upgrade-core.yml` ("Upgrade C
 and applies on merge to `next` directly, using two roles split by risk (both defined in
 `envs/core/oidc`, neither the prod admin role, neither `AdministratorAccess`):
 
+- **check** is `terraform fmt -check` + `validate` only — no AWS credentials, no OIDC, no
+  environment — so it runs on every PR touching `envs/core/**`, forks included.
 - **apply** assumes `github-actions-infra-core` (read-write: Route53, the DNSSEC KMS key, its own
   state-bucket prefix) and runs in the `infra-core` GitHub Environment — its own reviewer gate.
 - **plan** assumes `github-actions-infra-core-plan` (read-only — no Create/Put/Delete/Change/Tag

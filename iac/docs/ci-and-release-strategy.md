@@ -246,6 +246,8 @@ stay deployable.
   (read-write); plan assumes `github-actions-infra-core-plan` (read-only) with no environment
   gate, since a read-only run can't land an unreviewed change. Same-repo PRs reach plan for
   free; fork PRs need a maintainer to add the `plan-external` label (`pull_request_target`).
+  A third job, `check` (fmt + validate, no AWS credentials at all), runs on every PR
+  regardless of fork status — the only signal an unlabeled fork PR gets.
 - Both backend workflows share ~90% of their logic. The planned cleanup is to
   extract a reusable `deploy-backend.yml` (`on: workflow_call`) and reduce
   staging + prod to thin callers that differ only in inputs (tier, environment,
