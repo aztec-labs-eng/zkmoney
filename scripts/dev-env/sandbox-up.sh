@@ -160,11 +160,12 @@ REGISTRY_JSON="$BACKEND_DIR/address-registry/deployed-contracts.json"
 # from /addresses/latest.json and every ContractService stamps the same constant as its local version,
 # so a slot deployed under any other key is invisible to the wallet.
 DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
+# EMAIL_REGISTRY_URL_SANDBOX is a presence check: deploy.ts refuses to deploy
+# OidcKeyRegistry without it and never fetches it. Nothing serves that port.
 run_deploy() {
   (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
     USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
     GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
-    `# presence check only — deploy.ts refuses OidcKeyRegistry without it, and never fetches it` \
     EMAIL_REGISTRY_URL_SANDBOX="${EMAIL_REGISTRY_URL_SANDBOX:-http://localhost:5010/email}" \
     pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION")
 }
