@@ -186,7 +186,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     const setupSelector = await accountContract.methods.entrypoint_setup_intents_only!.selector()
 
     // L2: fresh SIPABroadcaster.
-    const broadcasterArtifact = getSipaBroadcasterArtifact()
+    const broadcasterArtifact = await getSipaBroadcasterArtifact()
     const deployed = await SIPABroadcasterContract.deploy(wallet, broadcasterArtifact).send({
       from: admin.getAddress(),
       fee: { paymentMethod: sponsoredFeePaymentMethod },
@@ -316,7 +316,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       const notes = await fetchSipaNotes(
         SIPABroadcasterContract.at(
           broadcaster.address,
-          getSipaBroadcasterArtifact(),
+          await getSipaBroadcasterArtifact(),
           sandbox.wallet,
         ),
         user.getAddress(),
@@ -339,7 +339,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       const notes = await fetchSipaNotes(
         SIPABroadcasterContract.at(
           broadcaster.address,
-          getSipaBroadcasterArtifact(),
+          await getSipaBroadcasterArtifact(),
           sandbox.wallet,
         ),
         user.getAddress(),
@@ -422,7 +422,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       const notes = await fetchSipaNotes(
         SIPABroadcasterContract.at(
           broadcaster.address,
-          getSipaBroadcasterArtifact(),
+          await getSipaBroadcasterArtifact(),
           sandbox.wallet,
         ),
         user.getAddress(),
