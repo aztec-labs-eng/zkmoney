@@ -29,6 +29,7 @@ import {
   resolveTagViaRegistry,
   runOxideRegistration,
   type NameClaimResponse,
+  type OxideRegistrationStage,
 } from "@obsidion/front-core"
 import type {
   ObsidionWallet,
@@ -286,6 +287,7 @@ export async function claimTag(
   keys: OnboardingKeys,
   config: WebWalletConfig,
   credential?: XSessionCredential,
+  onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<NameClaimResponse> {
   const tuple = await getOxideTuple(config)
   const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
@@ -310,6 +312,7 @@ export async function claimTag(
     attest: { ensureRegisteredKey: async () => credential?.subject ?? ensureKeyId() },
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
+    onStage,
   })
   if (result.status === "taken") throw new Error(`@${handle} is already taken`)
   if (!result.claim)

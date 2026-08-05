@@ -3,6 +3,7 @@ import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
+import { fireEvent, lapTimer, scrub } from "../lib/analytics"
 import { createPxeStore } from "../platform/storage/createPxeStore"
 
 type BootStatus = "booting" | "ready" | "error"
@@ -33,13 +34,21 @@ let bootPromise: Promise<void> | undefined
 
 function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
   bootPromise ??= (async () => {
-    const config = getConfig()
-    const store = await createPxeStore(config.nodeUrl)
-    await initializePXE({ proverEnabled: config.proverEnabled, store })
-  })().catch((e: unknown) => {
-    bootPromise = undefined
-    throw e
-  })
+    const elapsed = lapTimer()
+    try {
+      const config = getConfig()
+      const store = await createPxeStore(config.nodeUrl)
+      await initializePXE({ proverEnabled: config.proverEnabled, store })
+      fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
+    } catch (e) {
+      bootPromise = undefined
+      fireEvent("pxe_boot_failed", {
+        duration_ms: elapsed(),
+        message: scrub(e instanceof Error ? e.message : String(e)),
+      })
+      throw e
+    }
+  })()
   return bootPromise
 }
 

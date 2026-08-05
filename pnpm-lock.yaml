@@ -1044,6 +1044,9 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../front-core
+      '@obsidion/proving-progress':
+        specifier: workspace:*
+        version: link:../proving-progress
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk

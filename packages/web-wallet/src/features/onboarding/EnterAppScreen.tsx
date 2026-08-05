@@ -61,13 +61,13 @@ export function EnterAppScreen() {
       } else {
         setPhase("unclaimed")
       }
-    })
+    }, "enter")
 
   const confirm = () =>
     run(async () => {
       if (!claimRef.current || !accountRef.current) throw new Error("assert the passkey first")
       finish(accountRef.current, confirmTag(claimRef.current, handle))
-    })
+    }, "confirm")
 
   return (
     <OnboardingFrame
