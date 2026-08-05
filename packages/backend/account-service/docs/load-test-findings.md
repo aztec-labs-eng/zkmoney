@@ -118,17 +118,46 @@ so the request never reaches the quota ledger.
 [credential:app-attest] verification failed: Error(timeout exceeded when trying to connect)
 ```
 
-`requireCredential` maps a verifier fault and a store fault into the same catch and the same 401
-(`src/gating/credential.ts:104-107`). A store outage is therefore indistinguishable on the wire from
-a forged assertion, and carries **no `Retry-After`**. A client that treats 401 as terminal — the
-correct reading of "your credential is bad" — will re-enrol the device rather than back off, turning
-a transient database stall into a permanent-looking onboarding failure and a burst of re-enrolment
-traffic at exactly the wrong moment.
+`requireCredential` maps a verifier fault and a store fault into the same catch and the same 401. A
+store outage is therefore indistinguishable on the wire from a forged assertion, and carries **no
+`Retry-After`**.
 
 The 3005 ms wait is the pool's acquisition timeout, spent inside the gate.
 
-**Follow-up:** distinguish store faults from verification faults and answer the former 503 with a
-`Retry-After`.
+### What this does NOT cost
+
+An earlier draft of this section claimed a client would "re-enrol the device rather than back off",
+turning the stall into a burst of re-enrolment traffic. That was never verified and it is wrong:
+`AccountServiceAttestClient.ensureRegisteredKey` returns the persisted key id before generating
+anything, so an already-enrolled device does not re-enrol in response to a gate 401. The claim is
+recorded here only because it was load-bearing in deciding what to fix.
+
+What the defect actually costs is narrower and still real: an outage is reported in the wrong status
+class with no backoff signal, and its rate cannot be separated from a forgery rate — which is what
+makes monitor #5 below impossible to build.
+
+### Resolved
+
+The four reads the gate performs carry `CredentialStoreUnavailable`; the gate branches on that type
+and answers `503` + `Retry-After`, keeping `401` for every credential that genuinely failed. The two
+classes log under separate prefixes — `store unavailable:` and `verification failed:` — which is what
+makes monitor #5 buildable. Case A now asserts the 503 and the header.
+
+Deliberately unchanged: enrolment (`POST /attest/key`) still answers a generic `500`. It has no
+verification failure to be confused with, and the client regenerates its key and attestation on any
+failed registration, so the status makes no difference to what a retry costs.
+
+**Client follow-up.** A gate 503 lands three different ways in
+`packages/front-core/src/oxide/oxideRegistration.ts`, so the backoff benefit is only partly realised:
+
+| Path | What a 503 does |
+| --- | --- |
+| Foreground sign/sponsor — the synchronous flow and the optimistic session's `claimSponsorSign` | surfaces to the caller; every non-409 is rethrown |
+| Resume sign/sponsor | honours `Retry-After` — the only branch that reads it |
+| Bundle | `postBundle` classifies it as `ambiguous`, dropping `retryAfterSec`; both paths then use the fixed receipt-poll delay, which exceeds five seconds by accident rather than by reading the header |
+
+None of that is a regression — those requests surface today's 401 just as hard — but honouring the
+header on the foreground and bundle paths is client work this change does not do.
 
 ---
 
@@ -553,11 +582,18 @@ a second, which would mean the backlog is growing faster than `CLEANUP_BATCH = 1
 retires it — the sweeps hold ledger connections, so an unbounded backlog eventually feeds #3 and
 then #1.
 
-### 5. 401 rate on gated routes, split by cause
+### 5. Gate refusals on gated routes, split by cause
 
-Currently unsplittable — §2's finding. Once store faults are separated from verification faults, a
-rising store-fault rate is a database problem and a rising verification-fault rate is an attack or a
-client bug. Today they are one number and it means neither.
+Now splittable, which is most of why §2 was worth fixing. Count these two prefixes separately:
+
+```
+[credential:<kind>] store unavailable:
+[credential:<kind>] verification failed:
+```
+
+A rising store-unavailable rate is a database problem; a rising verification-failed rate is an attack
+or a client bug. They also differ on the wire now — 503 with `Retry-After` versus 401 — so either
+signal works, but the log prefixes are the ones that survive a client retrying.
 
 ---
 
@@ -566,12 +602,12 @@ client bug. Today they are one number and it means neither.
 | # | finding | suggested action |
 | --- | --- | --- |
 | 1 | ~~Settle write abandons before the acquisition it waits on can fail; spend goes uncounted~~ | **Resolved.** Bounded background retry, no release right on a re-owned slot, and a retention pass that stamps what nothing is still settling — see §1 |
-| 2 | Credential-store outage returns 401 with no `Retry-After` | Separate store faults from verification faults; 503 + `Retry-After` for the former |
+| 2 | ~~Credential-store outage returns 401 with no `Retry-After`~~ | **Resolved.** The gate's four store reads carry a typed unavailability error; it answers 503 + `Retry-After` and logs under a separate prefix — see §2. Client-side handling of that 503 remains open |
 | 3 | `ABSENT_TTL_MS` equals the client poll interval, so the pending phase is uncached — and receipt polling is what consumes the Pimlico budget | Decide the freshness/volume trade deliberately; it is the main lever on the binding external ceiling |
 | 4 | Unsettled-row age is unmonitored | Ship monitor #1 above |
 | 5 | Our Pimlico tier is unknown, and the free tier would be exceeded at the modelled peak | Confirm the tier in the dashboard; alert on Pimlico 429s |
 
-Row 1 is fixed; the rest are open. The measurements above were taken before that fix, and are kept
-as recorded — measuring a constant and moving it in the same pass makes both untrustworthy, which is
-why the fix landed separately and Case B's re-measured numbers appear in §1 rather than replacing
-the table.
+Rows 1 and 2 are fixed; the rest are open. Every measurement above was taken before those fixes and
+is kept as recorded — measuring a constant and moving it in the same pass makes both untrustworthy,
+which is why each fix landed separately and the re-measured numbers appear in §1 and §2 rather than
+replacing the tables.
