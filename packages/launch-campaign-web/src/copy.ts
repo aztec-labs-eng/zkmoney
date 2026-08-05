@@ -105,7 +105,7 @@ export const NOTIFICATIONS = {
   pushCta: "Enable",
   /** Not in the frames: the push row's CTA once permission is granted. */
   pushEnabled: "Enabled",
-  /** Doubles as the email input's placeholder; the frames show the field empty. */
+  /** Visible row label beside the inline email input. */
   emailLabel: "Email",
   emailCta: "Add",
   skip: "I'll do this later",

@@ -73,14 +73,16 @@ export function NotificationsModal({
           <div>
             <div className="lc-notify__row">
               <Icon name="mail-line" size={14} />
+              <span className="lc-notify__row-label lc-notify__row-label--fixed">
+                {NOTIFICATIONS.emailLabel}
+              </span>
               {savedEmail ? (
-                <span className="lc-notify__row-label">{savedEmail}</span>
+                <span className="lc-notify__row-value">{savedEmail}</span>
               ) : (
                 <input
                   className="lc-notify__row-input"
                   type="email"
                   inputMode="email"
-                  placeholder={NOTIFICATIONS.emailLabel}
                   aria-label={NOTIFICATIONS.emailLabel}
                   value={email}
                   onChange={(event) => {
