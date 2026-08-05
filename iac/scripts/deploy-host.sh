@@ -144,7 +144,7 @@ compose() {
     --env-file "$REPO_PATH/iac/backend-compose/.env.dev" "$@"
 }
 
-MIGRATE_SERVICES="email-registry"
+MIGRATE_SERVICES="email-registry zkmoney-api"
 
 migrate_for() {
   for svc in "$@"; do

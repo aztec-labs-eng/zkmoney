@@ -48,7 +48,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByRole("button", { name: "Continue" }).click()
   await expect(page.getByText("Free — sponsored")).toBeVisible()
   await page.getByRole("button", { name: "Create link" }).click()
-  await raceErrorToast(page, "Link created")
+  await raceErrorModal(page, "Link created")
   // The batched subscribe landed with the create tx — the sponsored CLAIM below is what proves it,
   // since `sponsor` reverts without a subscription note. The artifacts are deliberately KEPT: the
   // subscription nullifier is siloed per FPC instance, so they subscribe again on the next one.
@@ -62,15 +62,15 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
 
   // Claim: sponsored, payout to the active account.
   await page.getByRole("button", { name: "Claim privately" }).click()
-  await raceErrorToast(page, "Claimed to your account")
+  await raceErrorModal(page, "Claimed to your account")
 })
 
-/** Wait for `successText`, failing FAST with the toast message if an error surfaces instead. */
-async function raceErrorToast(page: import("@playwright/test").Page, successText: string) {
+/** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
+async function raceErrorModal(page: import("@playwright/test").Page, successText: string) {
   await Promise.race([
     page.getByText(successText).waitFor({ timeout: 600_000 }),
     page
-      .getByRole("button", { name: "Dismiss" })
+      .getByRole("alertdialog")
       .waitFor({ timeout: 600_000 })
       .then(async () => {
         const body = await page.locator("body").innerText()

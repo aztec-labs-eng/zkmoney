@@ -30,10 +30,15 @@ test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ cont
   // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
   // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
   await page.goto("/")
+  const retry = page.getByRole("button", { name: "Retry" })
+  const signUp = page.getByRole("button", { name: /Sign up with/ })
+  for (let i = 0; i < 5 && !(await signUp.isVisible()); i++) {
+    await expect(signUp.or(retry)).toBeVisible({ timeout: 120_000 })
+    if (await retry.isVisible()) await retry.click({ timeout: 5_000 }).catch(() => {})
+  }
   await expect(page).toHaveURL(/\/claim$/)
   await page.goto("/enter")
   const passkey = page.getByRole("button", { name: "Continue with passkey" })
-  const retry = page.getByRole("button", { name: "Retry" })
   // A clean store boots first time; the Retry lane stays for the ordinary flakes (a slow node, a
   // sequencer hiccup) that the app surfaces the same way.
   for (let i = 0; i < 5 && !(await passkey.isVisible()); i++) {

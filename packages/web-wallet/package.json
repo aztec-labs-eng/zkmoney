@@ -29,6 +29,7 @@
     "@noble/curves": "^1.7.0",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
+    "@obsidion/proving-progress": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/web-ds": "workspace:*",
     "@xmtp/browser-sdk": "7.0.0",

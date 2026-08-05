@@ -12,9 +12,11 @@ import {
   createOxideTeeSignerSource,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { PrimaryGradientButton, Toast } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { getConfig } from "./config/env"
+import { ErrorModalHost } from "./errors/ErrorModalHost"
+import { bindAnalyticsConsent } from "./lib/analytics"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -91,7 +93,7 @@ function createAppServices() {
  * AssetGate.
  */
 function AccountGate() {
-  const { bootStatus, bootError, retryBoot } = usePxeBoot()
+  const { bootStatus, retryBoot } = usePxeBoot()
   const { contractService } = useContractServiceContext()
 
   if (bootStatus === "error")
@@ -106,7 +108,6 @@ function AccountGate() {
           margin: "0 auto",
         }}
       >
-        <Toast kind="error" message={`PXE failed to start: ${bootError ?? "unknown error"}`} />
         <PrimaryGradientButton title="Retry" onClick={retryBoot} />
       </div>
     )
@@ -172,7 +173,11 @@ export function App() {
   // the future remote layer feeds endpoints into that very boot path.
   const [configReady, setConfigReady] = useState(false)
   useEffect(() => {
-    void services.configService.init().then(() => setConfigReady(true))
+    void services.configService.init().then(() => {
+      // Bound before first render so even pre-route events (PXE boot) are consent-gated.
+      bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
+      setConfigReady(true)
+    })
   }, [services])
   if (!configReady) return null
   return (
@@ -242,6 +247,8 @@ export function App() {
               </Route>
             </Routes>
           </BrowserRouter>
+          {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
+          <ErrorModalHost />
         </PxeBootProvider>
       </ObsidionCoreProvider>
     </ConfigProvider>

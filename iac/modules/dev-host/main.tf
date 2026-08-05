@@ -182,7 +182,7 @@ resource "aws_security_group" "this" {
   ingress {
     description     = "CloudFront to backend services"
     from_port       = 5010
-    to_port         = 5040
+    to_port         = 5070
     protocol        = "tcp"
     prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origin.id]
   }

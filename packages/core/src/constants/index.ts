@@ -199,9 +199,17 @@ export function tokenDecimalsForNetwork(network: Network): number {
 // declaration; ./types re-exports the type, mirroring the Network enum pattern.
 export interface LocalConfig {
   devMode: boolean
+  /** Opt-in analytics: false (the default) sends nothing. */
+  analyticsConsent: boolean
+  /** Whether the consent prompt has been answered — a decline is a persisted `false` consent. */
+  analyticsAsked: boolean
 }
 
-export const LOCAL_CONFIG_DEFAULTS: LocalConfig = { devMode: false }
+export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
+  devMode: false,
+  analyticsConsent: false,
+  analyticsAsked: false,
+}
 
 /** Every setting persists under its own storage key: `obsidion_config:<key>`. */
 export const CONFIG_STORAGE_KEY_PREFIX = "obsidion_config:"
@@ -348,6 +356,7 @@ export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
   senderDiscovery: 5050,
   accountService: 5060,
+  zkmoneyApi: 5070,
   addressRegistry: 8082,
 } as const
 

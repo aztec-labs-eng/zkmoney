@@ -42,8 +42,9 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_MULTIPLE_DATABASES: email_registry
+      POSTGRES_MULTIPLE_DATABASES: email_registry,zkmoney_api
       EMAIL_REGISTRY_DB_PASSWORD: ${EMAIL_REGISTRY_DB_PASSWORD:?required}
+      ZKMONEY_API_DB_PASSWORD: ${ZKMONEY_API_DB_PASSWORD:?required}
     volumes:
       - ./postgres-init.sh:/init/postgres-init.sh:ro
     entrypoint: ["/bin/sh", "-c"]
@@ -107,6 +108,27 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       postgres-multidb-init: { condition: service_completed_successfully }
+
+  # Analytics ingest — one append-only events table, POST /events from the web-wallet.
+  zkmoney-api:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: iac/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/zkmoney-api
+    environment:
+      PORT: 5070
+      DATABASE_URL: postgresql://zkmoney_api:${ZKMONEY_API_DB_PASSWORD:?required}@postgres:5432/zkmoney_api
+    ports: ["5070:5070"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5070/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 volumes:
   pgdata:
