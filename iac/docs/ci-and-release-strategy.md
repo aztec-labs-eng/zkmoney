@@ -240,9 +240,12 @@ stay deployable.
 - **`upgrade-core.yml`** ("Upgrade Core Infra") — plans on PR / applies on push, both to `next`, for
   `iac/envs/core/**` (`dns` today; more foundational roots land as siblings). Deliberately
   outside this whole tag/promotion model: this infra doesn't ship with an app release, so it
-  never waits on an `rc*`/`v*` cut. `environment: infra-core` — its own reviewer gate and its
-  own role (`github-actions-infra-core`), independent of `production` and the prod admin role
-  the two `deploy-backend-*` workflows above assume.
+  never waits on an `rc*`/`v*` cut. Two roles split by risk, both independent of `production`
+  and the prod admin role the two `deploy-backend-*` workflows above assume: apply runs in the
+  `infra-core` GitHub Environment (reviewer-gated) and assumes `github-actions-infra-core`
+  (read-write); plan assumes `github-actions-infra-core-plan` (read-only) with no environment
+  gate, since a read-only run can't land an unreviewed change. Same-repo PRs reach plan for
+  free; fork PRs need a maintainer to add the `plan-external` label (`pull_request_target`).
 - Both backend workflows share ~90% of their logic. The planned cleanup is to
   extract a reusable `deploy-backend.yml` (`on: workflow_call`) and reduce
   staging + prod to thin callers that differ only in inputs (tier, environment,

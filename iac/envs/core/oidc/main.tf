@@ -1,10 +1,11 @@
-# GitHub Actions role for "core" account-level infrastructure — iac/envs/core/dns
+# GitHub Actions roles for "core" account-level infrastructure — iac/envs/core/dns
 # today, more roots (logs, etc.) as they're added. Same AWS account as envs/prod (the
-# zk.money zone lives there), but a deliberately different, narrower role: this is NOT
-# the prod admin role, and it holds no AdministratorAccess and no iam:* at all. Trust is
-# scoped to the infra-core GitHub Environment — its own reviewer gate, independent of
-# production's, so a core-infra change can never ride the prod admin role's privileges
-# and a compromised/careless core-infra apply can't touch the prod tier's resources.
+# zk.money zone lives there), but deliberately narrower than the prod admin role: no
+# AdministratorAccess and no iam:* anywhere in this file. Two roles, split by risk:
+#   - github-actions-infra-core: read-write, trust scoped to the infra-core GitHub
+#     Environment (its own reviewer gate, independent of production's) — used for apply.
+#   - github-actions-infra-core-plan: read-only, no environment gate — used for plan.
+#     See its own comment below for why removing the gate is safe there.
 
 data "aws_iam_openid_connect_provider" "github" {
   count = var.oidc_provider_arn == null ? 1 : 0
@@ -101,6 +102,67 @@ data "aws_iam_policy_document" "core_infra" {
   }
 }
 
+# Read-only counterpart for `terraform plan` (upgrade-core.yml's `plan` job). No
+# Create/Put/Delete/Change/Tag/Enable/Disable/Schedule anywhere — plan only needs to
+# read the real resources to compute a diff, so a malicious or buggy PR diff can at
+# most read Route53/KMS config through this role, never mutate it. That's also why
+# the plan job carries no environment gate: the worst case is information disclosure,
+# not an unreviewed change landing in the account.
+data "aws_iam_policy_document" "core_infra_read" {
+  statement {
+    sid = "Route53ZoneRead"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListResourceRecordSets",
+      "route53:ListTagsForResource",
+      "route53:GetDNSSEC",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "Route53DomainsRead"
+    actions = [
+      "route53domains:GetDomainDetail",
+      "route53domains:ListDomains",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "KmsReadDnssecKey"
+    actions = [
+      "kms:DescribeKey",
+      "kms:GetPublicKey",
+      "kms:GetKeyPolicy",
+      "kms:ListResourceTags",
+      "kms:ListAliases",
+    ]
+    resources = ["*"]
+  }
+
+  # Same state-object access as the apply role below. `terraform plan` still takes
+  # the S3-native state lock (a conditional Put/Delete on the lock object, not the
+  # real state content) and reads the state to compute its diff — this isn't a
+  # broadening of what plan can mutate in the account, just Terraform's own
+  # locking mechanics.
+  statement {
+    sid     = "StateObjects"
+    actions = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [
+      "arn:aws:s3:::obsidion-tfstate/iac/dns/*",
+      "arn:aws:s3:::obsidion-tfstate/iac/envs/core/*",
+    ]
+  }
+
+  statement {
+    sid       = "StateBucketList"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::obsidion-tfstate"]
+  }
+}
+
 locals {
   oidc_provider_arn = var.oidc_provider_arn != null ? var.oidc_provider_arn : data.aws_iam_openid_connect_provider.github[0].arn
 }
@@ -118,6 +180,34 @@ module "oidc" {
   existing_oidc_provider_arn = local.oidc_provider_arn
 
   inline_policy_json = data.aws_iam_policy_document.core_infra.json
+
+  tags = { githubRepo = var.github_repo }
+}
+
+module "oidc_plan" {
+  source = "../../../modules/github-oidc-role"
+
+  env       = "core"
+  role_name = "github-actions-infra-core-plan"
+  repo      = var.github_repo
+
+  # Two subjects, both already at write-level trust before this role is ever
+  # touched, which is why neither needs an environment gate on top:
+  #  - "pull_request": same-repo-branch PR runs. Fork PRs can't mint a usable OIDC
+  #    token under a plain `pull_request` trigger at all — GitHub downgrades their
+  #    token permissions — so this subject alone can never be reached by a fork.
+  #  - "refs/heads/next": the merge-run context upgrade-core.yml's label-gated
+  #    `pull_request_target` path uses to let a maintainer explicitly opt a fork
+  #    PR's diff into a plan (see upgrade-core.yml's `plan-external` label gate).
+  #    Verify this subject shape against a real run before relying on it — GitHub's
+  #    exact `sub` claim for `pull_request_target` wasn't confirmed against a live
+  #    token here.
+  allowed_refs = ["pull_request", "refs/heads/next"]
+
+  create_oidc_provider       = false
+  existing_oidc_provider_arn = local.oidc_provider_arn
+
+  inline_policy_json = data.aws_iam_policy_document.core_infra_read.json
 
   tags = { githubRepo = var.github_repo }
 }

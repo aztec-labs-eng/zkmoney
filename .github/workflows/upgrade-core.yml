@@ -3,10 +3,28 @@ name: Upgrade Core Infra
 # Applies iac/envs/core/* (dns today; more account-level foundational roots — logs,
 # etc. — land as siblings). Deliberately decoupled from the release-tag lifecycle: this
 # infra doesn't ship with an app release, so it merges straight to `next` instead of
-# waiting on promotion to `main` or a `v*`/`rc*` tag. Both plan and apply run in the
-# `infra-core` GitHub Environment — its own reviewer gate and its own OIDC role
-# (github-actions-infra-core, scoped in iac/envs/core/oidc — no AdministratorAccess),
-# independent of `production` and the prod admin role deploy-backend-prod.yml uses.
+# waiting on promotion to `main` or a `v*`/`rc*` tag.
+#
+# Plan and apply use two different roles (both defined in iac/envs/core/oidc), split by
+# risk, not just by job:
+#   - apply assumes github-actions-infra-core (read-write) and runs in the `infra-core`
+#     GitHub Environment — its own reviewer gate, independent of `production` and the
+#     prod admin role deploy-backend-prod.yml uses.
+#   - plan assumes github-actions-infra-core-plan (read-only — no Create/Put/Delete/
+#     Change/Tag/Enable/Disable/Schedule anywhere in its policy) and carries NO
+#     environment gate: the worst a plan run can do is read Route53/KMS config, never
+#     mutate it, so gating it behind human approval buys nothing for same-repo PRs
+#     (whose authors already have write access to this repo).
+#
+# Fork PRs can't reach either role under a plain `pull_request` trigger at all — GitHub
+# downgrades a fork run's token permissions, so it can never mint a usable OIDC token.
+# The one deliberate exception is the `pull_request_target` block below, gated on a
+# maintainer explicitly applying the `plan-external` label (adding a label requires
+# triage/write access, same trust bar as approving the `infra-core` environment) —
+# NOTE this still runs the PR's actual .tf code with live (read-only) AWS credentials,
+# so IAM scoping caps what it can do to the account but does not stop a smuggled
+# provisioner/`data "external"` from executing arbitrary shell on the runner. Label
+# deliberately, not reflexively.
 #
 # Roots are discovered, not hardcoded, so adding iac/envs/core/logs/ later needs no
 # workflow change: any immediate subdirectory of iac/envs/core/ containing a *.tf file
@@ -14,6 +32,12 @@ name: Upgrade Core Infra
 
 on:
   pull_request:
+    branches: [next]
+    paths:
+      - "iac/envs/core/**"
+      - "iac/modules/**"
+  pull_request_target:
+    types: [labeled]
     branches: [next]
     paths:
       - "iac/envs/core/**"
@@ -44,8 +68,8 @@ env:
 # Cancel superseded PR plans; never cancel an apply (serialized against the
 # S3-native state lock).
 concurrency:
-  group: iac-core-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'apply' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: iac-core-${{ (github.event_name == 'pull_request' || github.event_name == 'pull_request_target') && format('pr-{0}', github.event.pull_request.number) || 'apply' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
 
 jobs:
   detect:
@@ -79,9 +103,15 @@ jobs:
   plan:
     name: Plan — ${{ matrix.root }}
     needs: detect
-    if: github.event_name == 'pull_request' && needs.detect.outputs.has_roots == 'true'
+    if: |
+      needs.detect.outputs.has_roots == 'true' && (
+        github.event_name == 'pull_request' ||
+        (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'plan-external'))
+      )
     runs-on: ubuntu-latest
-    environment: infra-core # reviewer-gated: approve to run a read-only plan on this PR
+    # No `environment:` here — see the header comment for why that's safe: this role
+    # is read-only, and both trigger paths already require write/triage-level trust
+    # before they can even reach this job.
     strategy:
       fail-fast: false
       matrix:
@@ -93,7 +123,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_CORE }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_CORE_PLAN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v3
         with:

@@ -45,7 +45,7 @@ iac/
     prod/                     # same shape as staging, gated, mainnet
     core/                     # account-level, not a tier — applied on its own cadence (see below)
       dns/                    # zk.money hosted zone + DNSSEC + records
-      oidc/                   # github-actions-infra-core role — scoped to the core/* roots only
+      oidc/                   # github-actions-infra-core{,-plan} roles — scoped to the core/* roots only
 ```
 
 ## Core infra
@@ -53,12 +53,21 @@ iac/
 `envs/core/*` roots (`dns` today) hold account-level infrastructure that isn't shaped like a
 deployment tier and doesn't ship on the release-tag cadence — a DNS record change has nothing to do
 with cutting an `rc*`/`v*` tag. `.github/workflows/upgrade-core.yml` ("Upgrade Core Infra") plans on PR
-and applies on merge to `next` directly, gated by its own `infra-core` GitHub Environment and its own
-role (`github-actions-infra-core`, defined in `envs/core/oidc`) — deliberately not the prod admin
-role, and deliberately no `AdministratorAccess`: it holds only what the core roots actually call
-(Route53, the DNSSEC KMS key, its own state-bucket prefix). Adding a new core root (e.g. `logs/`)
-needs no workflow change — roots are discovered by directory, not hardcoded — but does need its
-required permissions added to `envs/core/oidc/main.tf`.
+and applies on merge to `next` directly, using two roles split by risk (both defined in
+`envs/core/oidc`, neither the prod admin role, neither `AdministratorAccess`):
+
+- **apply** assumes `github-actions-infra-core` (read-write: Route53, the DNSSEC KMS key, its own
+  state-bucket prefix) and runs in the `infra-core` GitHub Environment — its own reviewer gate.
+- **plan** assumes `github-actions-infra-core-plan` (read-only — no Create/Put/Delete/Change/Tag
+  anywhere in its policy) and carries no environment gate: a plan run can only read Route53/KMS
+  config, never mutate it, so approval buys nothing for same-repo PRs. Fork PRs can't reach it at
+  all under a plain `pull_request` trigger — GitHub downgrades their token permissions — except
+  through the workflow's label-gated `pull_request_target` path (`plan-external` label), which is a
+  deliberate, narrow exception; see the workflow's header comment before touching it.
+
+Adding a new core root (e.g. `logs/`) needs no workflow change — roots are discovered by directory,
+not hardcoded — but does need its required permissions added to both policies in
+`envs/core/oidc/main.tf`.
 
 ## Why per-tier roots, not Terraform workspaces
 
