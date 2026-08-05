@@ -348,6 +348,7 @@ export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
   senderDiscovery: 5050,
   accountService: 5060,
+  zkmoneyApi: 5070,
   addressRegistry: 8082,
 } as const
 
