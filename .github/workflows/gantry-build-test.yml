@@ -1,0 +1,178 @@
+# Temporary experiment: rerun the staging image builds (deploy-backend-staging.yml
+# stages 2+3) with no ECR push, no registry cache, and no service roll, on both
+# ubuntu-latest and gantry-x64-8cpu, to compare build times on identical work.
+# Delete after the comparison is done.
+
+name: Gantry build test
+
+on:
+  pull_request:
+    paths: [".github/workflows/gantry-build-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gantry-build-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AZTEC_VERSION: 5.1.0
+
+jobs:
+  # Same contract compile as deploy-backend-staging.yml stage 2 — the images
+  # need packages/contracts/src/artifacts. Constant across both runner legs.
+  contracts:
+    name: Compile contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Restore Aztec installation
+        id: cache-aztec
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            aztec-installation-${{ env.AZTEC_VERSION }}-
+
+      - name: Install Foundry (pinned nightly)
+        run: |
+          set -euo pipefail
+          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+          sudo mkdir -p /opt/foundry/bin
+          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+          rm /tmp/foundry.tar.gz
+          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
+          /opt/foundry/bin/forge --version
+
+      - name: Install Aztec
+        id: install-aztec
+        run: |
+          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::notice::aztec install present from cache restore"
+            echo "did_install=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
+          echo "did_install=true" >> "$GITHUB_OUTPUT"
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Cache compiled Noir contracts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Install deps (no scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build Noir contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: pnpm build-contracts
+
+      - name: Codegen TS artifacts
+        run: pnpm codegen
+
+      - name: Upload contract artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+          retention-days: 1
+          if-no-files-found: error
+
+  # Stage 3 minus AWS: same context, same Dockerfile, same build-args, but
+  # push: false and no registry cache, so both legs do identical cold builds.
+  build-images:
+    name: Build ${{ matrix.image.image }} (${{ matrix.runner }})
+    needs: contracts
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - { image: "email-registry", dir: "packages/backend/email-registry", entry: "app.ts" }
+          - { image: "account-service", dir: "packages/backend/account-service", entry: "app.ts" }
+        runner: ["ubuntu-latest", "gantry-x64-8cpu"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Machine info
+        run: |
+          echo "::notice title=Machine::$(nproc) vCPU, $(free -h | awk '/^Mem:/{print $2}') RAM, $(df -h -P / | awk 'NR>1 {print $4}') free on /"
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      # Only the 14GB hosted runner needs the disk reclaim from the staging job.
+      - name: Reclaim root filesystem
+        if: matrix.runner == 'ubuntu-latest'
+        run: |
+          set -euo pipefail
+          avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
+          before=$(avail /)
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          after=$(avail /)
+          echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build (no push, no registry cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=${{ matrix.image.dir }}
+            ENTRY=${{ matrix.image.entry }}
+          tags: obsidion-staging:${{ matrix.image.image }}-gantry-test
+          push: false
+
+      - name: Disk after build
+        if: always()
+        run: |
+          echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
