@@ -25,8 +25,8 @@ certs regardless of the primary region).
   `s3:PutObject` + `cloudfront:CreateInvalidation` on the address-registry bucket and
   distribution.
 - An ACM cert in us-east-1 covering `*.<dev_zone>`, plus a per-public-service CloudFront
-  distribution and Route 53 alias record driven off `local.cf_routes` — currently empty, since no
-  compose service on this tier serves public traffic.
+  distribution and Route 53 alias record driven off `local.cf_routes` — currently `zkmoney-api`
+  only, since the jwk-cron serves no HTTP.
 - A second, **dedicated** CloudFront distribution + S3 bucket for the contract address registry.
   Reuses the same wildcard cert. Aliased at `addresses.<dev_zone>`. Written to by the
   `deploy-contracts-dev.yml` workflow.

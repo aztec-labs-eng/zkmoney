@@ -16,9 +16,9 @@ variable "oidc_provider_arn" {
 }
 
 variable "dev_host_instance_type" {
-  description = "EC2 instance type. t3.large is fine — the long build runs detached via iac/scripts/deploy-host.sh, so SSM's IPC heartbeat isn't held open for the duration."
+  description = "EC2 instance type. Fixed-performance, not burstable: the image build is a sustained 15-20min compile, and a t3's CPU credits run out partway through and throttle it to baseline. Must stay x86_64 — the ECS modules pin cpu_architecture = X86_64, so images built here on Graviton would be refused by Fargate."
   type        = string
-  default     = "t3.large"
+  default     = "m7i.xlarge"
 }
 
 variable "dev_host_root_volume_size" {
