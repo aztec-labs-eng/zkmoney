@@ -69,7 +69,7 @@ export interface PaylinkRefundResult {
  */
 export const usePaylink = () => {
   const { obsidionWallet, currentNetwork } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, getSecretKey } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
   const paylinkRegistry = useOidcKeyRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
@@ -274,6 +274,9 @@ export const usePaylink = () => {
           token: AztecAddress.fromStringUnsafe(selectedAsset.address),
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
+          // Binds the paylink's secrets to the creator, so a refund needs only the link and the
+          // passkey. Undefined falls back to random secrets that live only on the local row.
+          masterSecret: await getSecretKey(),
         }
 
         const usedToken = {

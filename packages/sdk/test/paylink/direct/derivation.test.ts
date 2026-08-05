@@ -11,10 +11,12 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { beforeAll, describe, expect, it } from "vitest"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   TokenService,
+  deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   reconstructPaylinkPublicKeys,
   type PaylinkKeyMaterial,
@@ -242,5 +244,71 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
+  }, 600_000)
+
+  // The content-addressed derivation rests on `initHash` not depending on the keys it feeds.
+  it("computes initHash independently of the public keys", async () => {
+    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
+    const opts = {
+      constructorArgs: [1000000n, 0n, 1n, token, senderAccount.getAddress()],
+      constructorArtifact: "deposit",
+      salt: new Fr(0n),
+    }
+
+    const withDefaults = await getContractInstanceFromInstantiationParams(artifact, opts)
+    const withDerived = await getContractInstanceFromInstantiationParams(artifact, {
+      ...opts,
+      publicKeys: (await deriveDeterministicPaylinkKeys(Fr.random(), Fr.random())).publicKeys,
+    })
+
+    expect(withDerived.initializationHash.toString()).toBe(
+      withDefaults.initializationHash.toString(),
+    )
+    // The keys still move the address — only the hash they are derived from is invariant.
+    expect(withDerived.address.equals(withDefaults.address)).toBe(false)
+  })
+
+  it("deposit -> refund from the master secret and the share link alone", async () => {
+    const masterSecret = Fr.random()
+    const now = await getChainTimestamp(node)
+    const paylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect),
+        token,
+        from_claimable: BigInt(now + 86400),
+        until_claimable: BigInt(now + 86500),
+        masterSecret,
+      },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata, resolveDepositSpendMetadata },
+    )
+
+    // Everything a creator still has after losing local state: the share link, and the passkey
+    // behind the master secret. `taggingSecret` never rides the link, so re-deriving it is the
+    // whole of the recovery path.
+    const fromLink = await PaylinkService.parsePaylinkUrl(
+      await paylinkService.generatePaymentLink(paylinkParams),
+    )
+    const recovered = await deriveDeterministicPaylinkKeys(masterSecret, fromLink.initHash)
+    expect(recovered.secretKey.toString()).toBe(paylinkParams.secret.toString())
+    expect(recovered.taggingSecret.toString()).toBe(paylinkParams.taggingSecret?.toString())
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
+    const balanceBefore = await tokenService.getBalance(senderAccount)
+    const refundResult = await paylinkService.refundPaylink(
+      DEFAULT_CONTRACTS.paylinkDirect,
+      recovered.secretKey,
+      fromLink.initHash,
+      recovered.taggingSecret,
+      new TxHash(Fr.fromString(fromLink.txHash)),
+      true,
+      undefined,
+    )
+    await refundResult.txHash
+    await refundResult.txPromise
+
+    expect(await tokenService.getBalance(senderAccount)).toBeGreaterThan(balanceBefore)
   }, 600_000)
 })

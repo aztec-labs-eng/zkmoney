@@ -21,6 +21,7 @@ export {
 } from "./paylinkNoteData.js"
 export {
   buildPaylinkCompleteAddress,
+  deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   derivePaylinkTaggingPublicKey,
   derivePaylinkTaggingSecretKey,

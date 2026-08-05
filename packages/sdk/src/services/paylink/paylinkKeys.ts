@@ -1,6 +1,7 @@
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { DomainSeparator } from "@aztec/constants"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -78,6 +79,33 @@ type PatchedKeyStore = KeyStoreMethods & {
 }
 
 const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
+
+// Frozen 4-byte ASCII selectors ("PLNK" / "PLTG"). Changing either orphans the refund path for
+// every paylink already created under it.
+const PAYLINK_SECRET_SEPARATOR = 0x504c4e4b
+const PAYLINK_TAGGING_SEPARATOR = 0x504c5447
+
+/**
+ * Paylink key material bound to the creator's master secret and the escrow's `initHash`.
+ *
+ * Content-addressed rather than indexed: distinct paylinks have distinct `initHash`, so no two can
+ * share a secret, and there is no counter to lose on a wipe or race between the web and mobile
+ * clients. `initHash` rides in the share link, so a creator holding the link and their passkey
+ * rebuilds both secrets with no local state — `taggingSecret` being the refund path's one input the
+ * link does not carry.
+ *
+ * A link holder knows `initHash` but not the master secret, so the tagging secret stays creator-only.
+ */
+export async function deriveDeterministicPaylinkKeys(
+  masterSecret: Fr,
+  initHash: Fr,
+): Promise<PaylinkDerivedKeyMaterial> {
+  const [secretKey, taggingSecret] = await Promise.all([
+    poseidon2HashWithSeparator([masterSecret, initHash], PAYLINK_SECRET_SEPARATOR),
+    poseidon2HashWithSeparator([masterSecret, initHash], PAYLINK_TAGGING_SEPARATOR),
+  ])
+  return derivePaylinkKeys({ secretKey, taggingSecret })
+}
 
 export async function derivePaylinkKeys(
   input: { secretKey?: Fr; taggingSecret?: Fr } = {},

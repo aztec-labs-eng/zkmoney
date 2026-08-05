@@ -19,12 +19,13 @@ import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCa
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
-import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
+import { ContractArtifact, FieldLike, getAllFunctionAbis } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
+  computeInitializationHash,
   ContractInstance,
   ContractInstanceWithAddress,
   getContractClassFromArtifact,
@@ -58,8 +59,10 @@ import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   registerPaylinkContractWithKeys,
   reconstructPaylinkPublicKeys,
+  deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   derivePaylinkTaggingPublicKey,
+  type PaylinkDerivedKeyMaterial,
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
@@ -89,6 +92,9 @@ export type PaylinkInitParams = {
   // contract that is needed to verify some of the data in the proof provided by the claimer.
   registry_address?: AztecAddress
   paylinkKeys?: PaylinkKeyMaterial
+  // Creator's master secret. Present ⇒ key material is derived from it and the escrow's `initHash`,
+  // so a refund needs only the share link plus the passkey. Absent ⇒ random, unrecoverable secrets.
+  masterSecret?: Fr
 }
 
 // These should match the contract name type
@@ -370,10 +376,10 @@ export class PaylinkService extends ServiceBase {
     gracePeriod: boolean,
     options?: MethodOptions,
   ) {
-    // The depositor refunds, so they hold the tagging secret (stored at create
-    // time). Rebuild the full key material from `secret` + `taggingSecret`: the
-    // reconstructed address matches the deposit's, and the spend carries the real
-    // master tagging secret key rather than a placeholder derived from `secret`.
+    // Only the depositor holds the tagging secret — off the local paylink row, or re-derived from
+    // their master secret and `initHash`. Rebuilding from `secret` + `taggingSecret` reproduces the
+    // deposit's address and gives the spend the real master tagging secret key rather than a
+    // placeholder derived from `secret`.
     const paylinkKeys = await derivePaylinkKeys({ secretKey: secret, taggingSecret })
 
     const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
@@ -440,11 +446,12 @@ export class PaylinkService extends ServiceBase {
       `paylink token ${args.token.toString()} does not match the wallet's token ${this.tokenService.tokenAddress.toString()}`,
     )
 
-    // Every paylink carries a separate tagging secret, so its address derives
-    // from a tagging key independent of `secret`. Auto-generate the key material
-    // when the caller doesn't supply it; the resulting `taggingPublicKey` rides
-    // the share link and is what claim/refund use to reconstruct the address.
-    const paylinkKeys = args.paylinkKeys ?? (await derivePaylinkKeys())
+    // Every paylink carries a separate tagging secret, so its address derives from a tagging key
+    // independent of `secret`. The resulting `taggingPublicKey` rides the share link and is what
+    // claim/refund use to reconstruct the address.
+    const paylinkKeys =
+      args.paylinkKeys ??
+      (await this.deriveDepositKeys(paylinkType, constructorArgs, args.masterSecret))
 
     const { instance, secret, artifact } = await this.getContractInstance(
       paylinkType,
@@ -604,6 +611,35 @@ export class PaylinkService extends ServiceBase {
     }
 
     return paylinkParams
+  }
+
+  /**
+   * Key material for a new escrow.
+   *
+   * Given a master secret the keys are content-addressed on the escrow's `initHash`, so a creator
+   * holding only the share link and their passkey can rebuild them — `taggingSecret` is the one
+   * refund input the link does not carry. Without one they are random and survive only on the local
+   * paylink row.
+   *
+   * `initHash` is a pure function of the initializer args, computed before `publicKeys` is read, so
+   * deriving the keys from it is not circular.
+   */
+  private async deriveDepositKeys(
+    paylinkType: ContractName,
+    constructorArgs: unknown[],
+    masterSecret?: Fr,
+  ): Promise<PaylinkDerivedKeyMaterial> {
+    // Random keys need no artifact — keep this path free of one.
+    if (!masterSecret) return derivePaylinkKeys()
+
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const depositAbi = getAllFunctionAbis(artifact).find((fn) => fn.name === "deposit")
+    assert(depositAbi, `paylink artifact ${artifact.name} has no \`deposit\` initializer`)
+
+    return deriveDeterministicPaylinkKeys(
+      masterSecret,
+      await computeInitializationHash(depositAbi, constructorArgs),
+    )
   }
 
   // For a paylink escrow contract, if we dont want to deploy the contract,
@@ -831,7 +867,12 @@ export class PaylinkService extends ServiceBase {
    * authwit. Returns the reconstruction params for the share link.
    */
   public async createSponsoredPaylink(
-    args: { amount: bigint; token: AztecAddress; until_claimable: bigint },
+    args: {
+      amount: bigint
+      token: AztecAddress
+      until_claimable: bigint
+      masterSecret?: Fr
+    },
     sponsor: PaylinkSponsorContext,
   ): Promise<PaylinkParams> {
     assert(
@@ -844,10 +885,14 @@ export class PaylinkService extends ServiceBase {
 
     // Counterfactual escrow — fixed salt/deployer so the link fragment alone
     // reconstructs the address.
-    const paylinkKeys = await derivePaylinkKeys()
     const depositArgs = [args.amount, 0n, args.until_claimable, args.token, user]
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.paylinkDirect,
+    )
+    const paylinkKeys = await this.deriveDepositKeys(
+      DEFAULT_CONTRACTS.paylinkDirect,
+      depositArgs,
+      args.masterSecret,
     )
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       constructorArgs: depositArgs,

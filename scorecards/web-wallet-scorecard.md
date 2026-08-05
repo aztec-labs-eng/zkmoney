@@ -181,15 +181,19 @@ expected peak.
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
    1. **Value:** silent permanent loss of local state
    2. **Status:** RED
-   3. **Justification:** If the user clears site data, the browser-local store is destroyed.
-      [Paylink](glossary.md#paylink) secrets are `Fr.random()` and persist locally only, so a
-      creator who loses local state cannot reconstruct or refund an unclaimed paylink. The shared
-      link stays claimable, because its payload is inline. The agreed fix derives the secret from
-      the master secret key by index, with the index scoped per product or issued by a server-side
-      counter, so web and mobile never derive the same index (tracked:
-      [ULT-489](https://linear.app/aztec-labs/issue/ULT-489)). The notes also describe sequential,
-      browser-local FPC transaction nonces that would desync across browsers. That code is not found
-      on the branch; verify with the owner.
+   3. **Justification:** If the user clears site data, the browser-local store is destroyed. A
+      [paylink](glossary.md#paylink) refund needs four inputs — `secret`, `initHash`, `txHash` and
+      `taggingSecret` — and the shared link carries the first three inline. Both secrets are derived
+      from the master secret key and the escrow's `initHash`
+      ([ULT-489](https://linear.app/aztec-labs/issue/ULT-489)), so a creator who still has the link
+      can refund from their passkey alone. A creator who has lost the link cannot: the escrow's
+      address folds in `initHash`, `initHash` folds in the amount and claim window, and neither is
+      recorded anywhere durable — so there is no way to enumerate past paylinks. Making the record
+      durable is the remaining work. The derivation is keyed on `initHash` rather than a counter
+      because every counter is device-local and restarts at zero on exactly this wipe, and because
+      a reused index would let a link holder grind a colliding escrow's address and claim it.
+      Sequential, browser-local FPC transaction nonces do exist and would desync across browsers:
+      `SponsorZkService.getAndIncrementTxIndex` over device-local `AppAttestStorage`.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED

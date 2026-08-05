@@ -488,9 +488,15 @@ pipeline:
    carries the plaintext recipient email (`email?`, ≤ `EMAIL_LEN` bytes) as a claimer-side display
    hint — the claim sheet shows which account to sign in with; enforcement stays with the on-chain
    commitment. Anyone holding the link can read the email, which is acceptable because the link is
-   already a bearer secret addressed to that recipient. Every paylink uses a separate tagging secret
-   (kept by the creator), so its tagging key is never derived from `secret`; `taggingPublicKey` is
-   therefore always carried and is the _only_ public key the link holds — the recipient derives the
+   already a bearer secret addressed to that recipient. Both of a paylink's secrets are derived from
+   the creator's master secret and the escrow's `initHash`
+   (`packages/sdk/src/services/paylink/paylinkKeys.ts`), under separate frozen domain separators.
+   The derivation is content-addressed rather than indexed: distinct paylinks have distinct
+   `initHash`, so no two can share a secret and there is no counter to lose on a storage wipe or race
+   between the web and mobile clients. `initHash` is a pure function of the deposit's initializer
+   args and is computed before the public keys are read, so the derivation is not circular. A link
+   holder knows `initHash` but not the master secret, so the tagging secret stays creator-only;
+   `taggingPublicKey` is therefore always carried and is the _only_ public key the link holds — the recipient derives the
    other three master public keys (nullifier, incoming-viewing, outgoing-viewing) from `secret`,
    combines them with `taggingPublicKey` to reconstruct the address, and never learns the tagging
    secret. In v5 `PublicKeys` exposes only `ivpkM` as a raw point and keeps the other master keys as
@@ -573,13 +579,15 @@ TODO rather than threaded through `PendingTxRecord`.
 
 **Refunds:** the constructor takes `from_claimable` and `until_claimable` timestamps. If the
 recipient never claims, the depositor can claim back. Refund is depositor-only and rebuilds the
-paylink key material from `secret` plus the **tagging secret** the depositor stored at create time
-(`createPaylinkContract` returns the tagging secret to the depositor; it is never placed in the
-share link), so the reconstructed address matches the deposit's and the spend carries the real
-master tagging secret key. A claimant instead reconstructs the address from `secret` + the
-`taggingPublicKey` carried in the link and never needs the tagging secret. On mobile the depositor's
-tagging secret is persisted on the stored paylink row (`PaylinkTransaction.taggingSecret`) so a
-refund works across sessions.
+paylink key material from `secret` plus the **tagging secret**, so the reconstructed address matches
+the deposit's and the spend carries the real master tagging secret key. A claimant instead
+reconstructs the address from `secret` + the `taggingPublicKey` carried in the link and never needs
+the tagging secret. Refund needs four inputs — `secret`, `initHash`, `txHash` and `taggingSecret` —
+of which the share link carries the first three; the tagging secret never rides the link. It reaches
+a refund by two routes: the stored paylink row (`PaylinkTransaction.taggingSecret`), or re-derivation
+from the depositor's master secret and `initHash`. The second route means a depositor who still has
+the link can refund from their passkey alone, with no local state. Enumerating paylinks without the
+link remains out of reach, because `initHash` is recorded nowhere durable.
 
 **Email commitment migration:** zkJWT email claims now hash bounded strings by packing bytes into
 31-byte little-endian field chunks and hashing the fixed max chunk count for each claim (`iss`: 2,
