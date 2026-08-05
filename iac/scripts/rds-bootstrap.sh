@@ -139,9 +139,19 @@ put_database_url_parameter() {
     --overwrite >/dev/null
 }
 
+# Absent is a decision; unreadable is not. Anything other than ParameterNotFound
+# stops the run, because the caller's only repair for "absent" is rotating a live
+# role's password — and a throttle or an expired credential must never look like
+# grounds for that.
 database_url_parameter_exists() {
-  aws ssm get-parameter --region "$AWS_REGION" \
-    --name "/obsidion/${TIER}/${1}/DATABASE_URL" >/dev/null 2>&1
+  local name="/obsidion/${TIER}/${1}/DATABASE_URL" err
+  if err=$(aws ssm get-parameter --region "$AWS_REGION" --name "$name" 2>&1 >/dev/null); then
+    return 0
+  fi
+  case "$err" in
+    *ParameterNotFound*) return 1 ;;
+    *) log "cannot read ${name}, refusing to touch ${1}: ${err}"; exit 1 ;;
+  esac
 }
 
 for entry in "${SERVICES[@]}"; do
