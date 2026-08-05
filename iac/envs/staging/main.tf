@@ -994,6 +994,18 @@ data "aws_iam_policy_document" "staging_infra" {
     ]
   }
 
+  # API Gateway v2 (aws_apigatewayv2_api/stage/integration/route.paylink) —
+  # missing entirely on the first pass. API Gateway's IAM model is verb-based
+  # (GET/POST/PUT/DELETE/PATCH map to specific API paths as the ARN resource),
+  # and the API's id is AWS-assigned at creation like a CloudFront distribution
+  # id — no way to know it ahead of time, so Resource "*" is the same class of
+  # exception as CloudfrontAcm below, not a broadening choice.
+  statement {
+    sid       = "Apigatewayv2"
+    actions   = ["apigateway:*"]
+    resources = ["*"]
+  }
+
   statement {
     sid       = "Wafv2"
     actions   = ["wafv2:*"]
@@ -1059,6 +1071,16 @@ data "aws_iam_policy_document" "staging_infra" {
       "route53:ListResourceRecordSets",
       "route53:GetChange",
       "route53:ListTagsForResource",
+      # dnssec.tf's aws_route53_key_signing_key/aws_route53_hosted_zone_dnssec —
+      # missed on the first pass despite mirroring core's Route53Zone statement
+      # (iac/envs/core/oidc/main.tf) exactly for this reason.
+      "route53:CreateKeySigningKey",
+      "route53:DeleteKeySigningKey",
+      "route53:ActivateKeySigningKey",
+      "route53:DeactivateKeySigningKey",
+      "route53:GetDNSSEC",
+      "route53:EnableHostedZoneDNSSEC",
+      "route53:DisableHostedZoneDNSSEC",
     ]
     resources = ["*"]
   }
@@ -1130,10 +1152,28 @@ data "aws_iam_policy_document" "staging_infra" {
     resources = ["*"]
   }
 
+  # Bastion's AMI lookup (data.aws_ssm_parameter.al2023_arm) reads an
+  # AWS-owned public parameter, not one of ours — a different ARN namespace
+  # (no account id segment) than /obsidion/staging/* above.
+  statement {
+    sid       = "SsmAwsPublicParameters"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.aws_region}::parameter/aws/service/*"]
+  }
+
   statement {
     sid       = "Logs"
     actions   = ["logs:*"]
     resources = ["arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*"]
+  }
+
+  # logs:DescribeLogGroups has no resource-level permission support — like
+  # ssm:DescribeParameters, it's a bulk list call over the whole account, not
+  # scoped per log group — so it needs its own Resource "*" statement.
+  statement {
+    sid       = "LogsDescribeLogGroups"
+    actions   = ["logs:DescribeLogGroups"]
+    resources = ["*"]
   }
 
   # email-registry-jwk-cron (eventbridge-cron-task module uses
@@ -1155,11 +1195,16 @@ data "aws_iam_policy_document" "staging_infra" {
   # Roles/inline-policies this root's modules create (ECS task + execution
   # roles, Lambda exec roles, bastion role) all follow `${name_prefix}-*`.
   # PassRole on the same set — Terraform needs it when registering task defs
-  # / functions that reference these roles.
+  # / functions that reference these roles. Also covers the bastion's
+  # instance-profile — a distinct ARN path (instance-profile/, not role/)
+  # under the same name.
   statement {
-    sid       = "IamManageOwnRoles"
-    actions   = ["iam:*"]
-    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name_prefix}-*"]
+    sid     = "IamManageOwnRoles"
+    actions = ["iam:*"]
+    resources = [
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name_prefix}-*",
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${local.name_prefix}-*",
+    ]
   }
 
   statement {
@@ -1222,6 +1267,14 @@ data "aws_iam_policy_document" "staging_infra_read" {
     ]
   }
 
+  # See Apigatewayv2 above — same "no resource-level support, AWS-assigned id"
+  # exception as CloudfrontAcmRead below.
+  statement {
+    sid       = "Apigatewayv2Read"
+    actions   = ["apigateway:GET"]
+    resources = ["*"]
+  }
+
   statement {
     sid       = "CloudfrontAcmRead"
     actions   = ["cloudfront:Get*", "cloudfront:List*", "acm:Describe*", "acm:List*", "acm:GetCertificate"]
@@ -1257,13 +1310,19 @@ data "aws_iam_policy_document" "staging_infra_read" {
     actions = [
       "route53:GetHostedZone", "route53:ListHostedZones",
       "route53:ListResourceRecordSets", "route53:ListTagsForResource",
+      "route53:GetDNSSEC",
     ]
     resources = ["*"]
   }
 
   statement {
-    sid     = "LambdaRead"
-    actions = ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:ListVersionsByFunction", "lambda:ListTags"]
+    sid = "LambdaRead"
+    actions = [
+      "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:ListVersionsByFunction", "lambda:ListTags",
+      # GetPolicy: refreshing the aws_lambda_permission grants (paylink API
+      # Gateway invoke) reads the function's resource-based policy back.
+      "lambda:GetPolicy",
+    ]
     resources = [
       "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-get",
       "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-store",
@@ -1271,8 +1330,13 @@ data "aws_iam_policy_document" "staging_infra_read" {
   }
 
   statement {
-    sid       = "DynamodbRead"
-    actions   = ["dynamodb:DescribeTable", "dynamodb:ListTagsOfResource"]
+    sid = "DynamodbRead"
+    actions = [
+      "dynamodb:DescribeTable", "dynamodb:ListTagsOfResource",
+      # point_in_time_recovery and the ttl block are each refreshed via their
+      # own Describe call, separate from DescribeTable.
+      "dynamodb:DescribeContinuousBackups", "dynamodb:DescribeTimeToLive",
+    ]
     resources = ["arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks"]
   }
 
@@ -1300,16 +1364,47 @@ data "aws_iam_policy_document" "staging_infra_read" {
     resources = ["*"]
   }
 
+  # Bastion's AMI lookup (data.aws_ssm_parameter.al2023_arm) reads an
+  # AWS-owned public parameter, not one of ours — a different ARN namespace
+  # (no account id segment) than /obsidion/staging/* above.
+  statement {
+    sid       = "SsmAwsPublicParameters"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.aws_region}::parameter/aws/service/*"]
+  }
+
   statement {
     sid       = "LogsRead"
-    actions   = ["logs:DescribeLogGroups", "logs:ListTagsForResource"]
+    actions   = ["logs:ListTagsForResource"]
     resources = ["arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*"]
+  }
+
+  # See LogsDescribeLogGroups above — no resource-level permission support.
+  statement {
+    sid       = "LogsDescribeLogGroups"
+    actions   = ["logs:DescribeLogGroups"]
+    resources = ["*"]
   }
 
   statement {
     sid       = "SchedulerRead"
     actions   = ["scheduler:GetSchedule", "scheduler:ListTagsForResource"]
     resources = ["arn:aws:scheduler:${var.aws_region}:${data.aws_caller_identity.current.account_id}:schedule/default/${local.name_prefix}-email-registry-jwk-cron"]
+  }
+
+  # Read counterpart of IamManageOwnRoles/IamPassRole above (staging_infra) —
+  # every role this root's modules create (ECS task/execution, Lambda exec,
+  # bastion, scheduler) gets refreshed on every plan regardless of which role
+  # is running, same reasoning as SelfRoleRead below but for roles other than
+  # this root's own three CI roles. No PassRole: plan never registers or
+  # launches anything, so it never needs to grant that action to proceed.
+  statement {
+    sid     = "IamReadOwnRoles"
+    actions = ["iam:Get*", "iam:List*"]
+    resources = [
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name_prefix}-*",
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${local.name_prefix}-*",
+    ]
   }
 
   statement {
