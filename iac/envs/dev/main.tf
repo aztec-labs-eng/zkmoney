@@ -20,6 +20,7 @@ locals {
       NETWORK                    = "L2 network slug: testnet | mainnet | sandbox"
       POSTGRES_PASSWORD          = "Postgres superuser password (compose-time only)"
       EMAIL_REGISTRY_DB_PASSWORD = "Per-service Postgres role password"
+      ZKMONEY_API_DB_PASSWORD    = "Per-service Postgres role password (zkmoney-api analytics ingest)"
       OBSIDION_SECRETS_SOURCE    = "Set to `aws` so loader-aware services fetch from Parameter Store"
       OBSIDION_TIER              = "Set to `dev`"
       AWS_REGION                 = "Set to `eu-west-2`"
@@ -57,7 +58,8 @@ locals {
   # Subdomain → { origin_id, port } for public services.
   # The address-registry is served by its own S3+CloudFront distribution below.
   cf_routes = {
-    email = { origin_id = "email-registry", port = 5010 }
+    email   = { origin_id = "email-registry", port = 5010 }
+    zkmoney = { origin_id = "zkmoney-api", port = 5070 }
   }
 }
 
@@ -86,6 +88,7 @@ locals {
     "postgres",
     "email-registry",
     "email-registry-jwk-cron",
+    "zkmoney-api",
   ]
 }
 
@@ -331,8 +334,10 @@ module "service_edge" {
   aliases                = ["${each.key}.${var.dev_zone}"]
   acm_certificate_arn    = aws_acm_certificate_validation.edge.certificate_arn
 
-  cache_ttl       = { min = 0, default = 0, max = 0 }
-  forward_headers = ["Host", "Authorization", "Origin", "X-Obsidion-Client"]
+  cache_ttl = { min = 0, default = 0, max = 0 }
+  # User-Agent: zkmoney-api stores it per event (browser/OS breakdowns); CloudFront would otherwise
+  # replace it with "Amazon CloudFront". Caching is disabled on these routes, so no cache-key impact.
+  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "X-Obsidion-Client"]
 
   tags = {
     env       = "dev"

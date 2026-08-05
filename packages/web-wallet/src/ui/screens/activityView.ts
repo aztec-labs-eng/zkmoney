@@ -8,12 +8,14 @@ import {
   formatDateLabel,
   formatTimeLabel,
   isZeroAddress,
+  paylinkStatusFor,
   resolveContactByCounterparty,
   resolveContactForTx,
   truncateMiddle,
   validateAddress,
   type ContactRow,
   type FaucetTransaction,
+  type PaylinkStatusKind,
   type PaylinkTransaction,
   type TokenTransaction,
   type Transaction,
@@ -34,6 +36,32 @@ export interface ActivityRowView {
   /** Signed fiat, e.g. "+$25.00" / "-$25.00". */
   amount: string
   statusLabel?: "Pending" | "Failed"
+  /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
+  txHash?: string
+  /** Stored claim URL — creator paylink rows only; drives the detail modal's share section. */
+  paylink?: string
+  /** Row-derived claim-lifecycle state for creator paylink rows (mobile's status pill). */
+  paylinkStatus?: PaylinkStatusKind
+}
+
+/** Reconstruction fragment of a stored claim URL; null when the URL carries none. */
+export function linkFragmentOf(paylink: string): string | null {
+  const i = paylink.indexOf("#")
+  return i >= 0 && i < paylink.length - 1 ? paylink.slice(i + 1) : null
+}
+
+/**
+ * Fold a live chain check (`viewLink`: nullifier spent) into the row-derived status.
+ * Refunded/migrated row flags win — a refund spends the same nullifier as a claim, so a spent
+ * nullifier must not read as "Claimed" on those rows. A live "unclaimed" keeps the row's expired label.
+ */
+export function mergePaylinkLiveStatus(
+  rowStatus: PaylinkStatusKind,
+  live: "claimed" | "unclaimed",
+): PaylinkStatusKind {
+  if (rowStatus === "refunded" || rowStatus === "migrated") return rowStatus
+  if (live === "claimed") return "claimed"
+  return rowStatus === "expired" ? "expired" : "awaitingClaim"
 }
 
 const VISIBLE_ACTIONS = new Set<string>([
@@ -79,6 +107,7 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
 export function buildActivityRows(
   transactions: Transaction[],
   directory: TxContactDirectory,
+  nowSec: number = Math.floor(Date.now() / 1000),
 ): ActivityRowView[] {
   return transactions
     .filter(isVisibleActivityRow)
@@ -90,6 +119,11 @@ export function buildActivityRows(
         tx.action === PaylinkActionEnum.PAY ||
         tx.action === PaylinkActionEnum.CLAIM ||
         tx.action === PaylinkActionEnum.CLAIM_BACK
+      const isPaylinkCreate = tx.action === PaylinkActionEnum.PAY
+      const paylink =
+        isPaylinkCreate && "paylink" in tx && typeof tx.paylink === "string"
+          ? tx.paylink
+          : undefined
       const to = "to" in tx && typeof tx.to === "string" ? tx.to : undefined
       const from = "from" in tx && typeof tx.from === "string" ? tx.from : undefined
       const senderL2 =
@@ -126,6 +160,11 @@ export function buildActivityRows(
           : formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, "+"),
         statusLabel:
           tx.status === "pending" ? "Pending" : tx.status === "failed" ? "Failed" : undefined,
+        txHash: tx.txHash || undefined,
+        paylink,
+        paylinkStatus: isPaylinkCreate
+          ? paylinkStatusFor(tx as PaylinkTransaction, nowSec)
+          : undefined,
       }
     })
 }

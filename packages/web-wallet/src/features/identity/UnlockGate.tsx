@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import { useAccountContext } from "@obsidion/front-core"
-import { PrimaryGradientButton, Toast } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { BootSplash } from "../../ui/PxeBoot"
 
@@ -15,7 +16,6 @@ import { BootSplash } from "../../ui/PxeBoot"
 export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
 
   if (obsidionAccount) return <>{children}</>
   if (accountExists === false) return <Navigate to="/enter" replace />
@@ -25,12 +25,11 @@ export function UnlockGate({ children }: { children: ReactNode }) {
 
   const unlock = async () => {
     setBusy(true)
-    setError(undefined)
     try {
       await getAuthService().unlock()
       await retryUnlock()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "identity:unlock")
     } finally {
       setBusy(false)
     }
@@ -55,11 +54,6 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           Your keys never leave this device — unlock with your passkey to open the wallet.
         </p>
       </div>
-      {error && (
-        <div style={{ marginTop: 16 }}>
-          <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-        </div>
-      )}
       <div style={{ marginTop: "auto", padding: "24px 0" }}>
         <PrimaryGradientButton title="Unlock with passkey" isLoading={busy} onClick={unlock} />
       </div>
