@@ -10,17 +10,16 @@ import {
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
 
 /**
- * The ClaimFPC entrypoint's contribution to any sponsored tx, computed from the kernel's metering
- * constants (the private-only branch of `meterGasUsed`). A code constant, not a deploy knob: both
- * entrypoints emit the same fixed side effects — one nullifier (claim push / note pop), one
- * SubscriptionNote hash, one fixed-length delivery log — on top of the protocol's per-tx overhead
- * (PRIVATE_TX_L2_GAS_OVERHEAD, the tx-request nullifier, the fee-payer public-data write, and
- * TX_DA_GAS_OVERHEAD). Only its fee conversion (x fee-per-gas) is instance policy.
+ * Prices the ClaimFPC entrypoint's contribution to a sponsored tx through the kernel's metering
+ * constants (the private-only branch of `meterGasUsed`): both entrypoints emit the same fixed side
+ * effects — one nullifier (claim push / note pop), one SubscriptionNote hash, one fixed-length
+ * delivery log — on top of the protocol's per-tx overhead (PRIVATE_TX_L2_GAS_OVERHEAD, the
+ * tx-request nullifier, the fee-payer public-data write, TX_DA_GAS_OVERHEAD).
  *
- * Whitelist derivation subtracts this from measured whole txs to get per-call marginals, and
- * prices it once per batch as the config's `overhead_max_fee`. The value is cross-checked against the
- * measured table at config build (see claimFpcConfig.ts), so a drifted protocol constant or a
- * stale table fails loudly.
+ * The circuit charges the contract's own `CLAIM_FPC_OVERHEAD_GAS` global (`claimFpcOverheadGas()`),
+ * and the config build asserts the two agree — and that both match the measured gas table — so a
+ * metering constant that moves under an aztec bump fails the deploy instead of silently mispricing
+ * every batch.
  *
  * Valid for the PRIVATE-ONLY pricing regime. If a whitelisted flavor ever enqueues a public call,
  * the whole tx reprices (PUBLIC_TX_L2_GAS_OVERHEAD + AVM per-side-effect rates, cf. aztec-kit's
@@ -28,11 +27,11 @@ import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
  * before whitelisting such a flavor.
  */
 
-/** Emitted length (in fields) of the SubscriptionNote delivery log. Pinned by the config-build
- * cross-check against the measured table. */
-const SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH = 16
+/** Emitted length (in fields) of the SubscriptionNote delivery log. Asserted against a real
+ * sponsored tx's effects in the sdk's ClaimFPC overhead test. */
+export const SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH = 16
 
-export function claimFpcOverheadGas(): ClaimFpcMeasuredTx {
+export function meterClaimFpcOverheadGas(): ClaimFpcMeasuredTx {
   // Tx-request nullifier + the FPC's own nullifier + the SubscriptionNote hash.
   const nullifiers = 2
   const noteHashes = 1

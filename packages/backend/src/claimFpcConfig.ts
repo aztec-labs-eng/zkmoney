@@ -19,6 +19,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import {
   CLAIM_FPC_GAS_TABLE,
   claimFpcOverheadGas,
+  meterClaimFpcOverheadGas,
   type ClaimFpcMeasuredTx,
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -38,8 +39,9 @@ import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 /**
- * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. Everything else
- * about entry fee ceilings comes from measured gas (CLAIM_FPC_GAS_TABLE). Reference
+ * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. Shipped in the
+ * config, so the circuit prices its own overhead gas with it; entry ceilings are measured gas
+ * (CLAIM_FPC_GAS_TABLE) priced at the same rate. Reference
  * (api.clustec.xyz/networks/{testnet,mainnet}/fees/stats, 2026-08-04): L2 base fee ~1.99e12 /
  * ~1.85e12 fj per mana, DA base fee 0 on both. 1e13 = ~5x base: the sdk prices sponsored txs at
  * base x FEE_MULTIPLIER(2) and never fee-bumps them, and observed wallet caps run 1.7-3.9x base,
@@ -51,9 +53,10 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const MAX_FEE_PER_DA_GAS = 10n ** 13n
 const MAX_FEE_PER_L2_GAS = 10n ** 13n
 /**
- * Headroom multiplier over measured gas: absorbs shape variance the measured tx didn't exercise
- * (input-note count on transfers, DA payload tiers) and estimation drift across aztec versions.
- * The measured shapes ARE the production batches, so 2x is slack, not guesswork.
+ * Headroom multiplier over the measured marginals: absorbs shape variance the measured tx didn't
+ * exercise (input-note count on transfers, DA payload tiers) and estimation drift across aztec
+ * versions. The measured shapes ARE the production batches, so 2x is slack, not guesswork. The
+ * entrypoint overhead gets none — the circuit charges its own exact figure, which has no variance.
  */
 const GAS_HEADROOM = 2n
 /** Per-user sponsored-tx allowance per refill window (the SubscriptionNote refills to this cap). */
@@ -61,13 +64,14 @@ const MAX_DAILY_TX = 20
 const REFILL_PERIOD_SECONDS = 86400n
 
 /**
- * Whitelist fee derivation: the config's `overhead_max_fee` is the priced `claimFpcOverheadGas()` (the
- * FPC's code-constant overhead: protocol per-tx gas + its fixed side effects), charged once per
- * batch by the circuit; each entry carries the MARGINAL cost of its call, obtained by subtracting
- * that base (and, for multi-call shapes, the companion calls' marginals) from measured whole txs
- * in CLAIM_FPC_GAS_TABLE. Batch caps therefore reconstruct the measured txs exactly, times
- * GAS_HEADROOM — no per-call overhead multiplication. A missing measurement or a negative
- * marginal throws: measure (CLAIMFPC_GAS_REPORT=1, sdk fpc suites), never guess.
+ * Whitelist fee derivation: the entrypoint's own overhead (protocol per-tx gas + the FPC's fixed
+ * side effects) is the contract's `CLAIM_FPC_OVERHEAD_GAS`, which the circuit prices at the config's
+ * fee-per-gas and charges once per batch — never a deploy input. Each entry carries only the
+ * MARGINAL cost of its call, obtained by subtracting that base (and, for multi-call shapes, the
+ * companion calls' marginals) from measured whole txs in CLAIM_FPC_GAS_TABLE. Batch caps therefore
+ * reconstruct the measured txs, with GAS_HEADROOM on the marginals — the overhead needs none, it has
+ * no shape variance. A missing measurement or a negative marginal throws: measure
+ * (CLAIMFPC_GAS_REPORT=1, sdk fpc suites), never guess.
  */
 function measuredTx(key: string): ClaimFpcMeasuredTx {
   const measured = CLAIM_FPC_GAS_TABLE[key]
@@ -103,12 +107,23 @@ function gasMax(a: ClaimFpcMeasuredTx, b: ClaimFpcMeasuredTx): ClaimFpcMeasuredT
 }
 
 /**
- * The computed base cross-checked against the table: `sponsor[sipa]` and the subscribe pair give
- * an independent, measurement-only value of the same constant. A mismatch means the protocol's
- * metering constants moved (or the table is stale) — fail the deploy, re-measure.
+ * The overhead the circuit charges (ClaimFPC's `CLAIM_FPC_OVERHEAD_GAS` global), verified two ways
+ * before anything is derived from it: against the metering constants TS computes the same value
+ * from — a mismatch is Noir/TS drift, usually an aztec bump the contract's literal hasn't followed —
+ * and against the table, where `sponsor[sipa]` and the subscribe pair give an independent,
+ * measurement-only value of the same constant.
  */
 function verifiedOverheadGas(): ClaimFpcMeasuredTx {
   const base = claimFpcOverheadGas()
+  const metered = meterClaimFpcOverheadGas()
+  if (base.daGas !== metered.daGas || base.l2Gas !== metered.l2Gas) {
+    throw new Error(
+      `ClaimFPC overhead gas drift: the contract's CLAIM_FPC_OVERHEAD_GAS charges da=${base.daGas} ` +
+        `l2=${base.l2Gas}, the kernel's metering constants give da=${metered.daGas} ` +
+        `l2=${metered.l2Gas} — update the global in claim_fpc/src/main.nr, rebuild the artifact, ` +
+        "and re-measure the gas table",
+    )
+  }
   const mSipa = gasSub(
     measuredTx("subscribe[account_setup,fpc.broadcast_sipa_with_proof]"),
     measuredTx("subscribe[account_setup]"),
@@ -117,7 +132,7 @@ function verifiedOverheadGas(): ClaimFpcMeasuredTx {
   const observed = gasSub(measuredTx("sponsor[fpc.broadcast_sipa_with_proof]"), mSipa, "base")
   if (observed.daGas !== base.daGas || observed.l2Gas !== base.l2Gas) {
     throw new Error(
-      `ClaimFPC overhead gas mismatch: computed da=${base.daGas} l2=${base.l2Gas}, ` +
+      `ClaimFPC overhead gas mismatch: the contract charges da=${base.daGas} l2=${base.l2Gas}, ` +
         `measured da=${observed.daGas} l2=${observed.l2Gas} — protocol metering constants ` +
         `drifted or the gas table is stale; re-measure with CLAIMFPC_GAS_REPORT=1`,
     )
@@ -293,7 +308,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 
   const resolverKey = sipa ? k1PointLimbs(sipa.resolverStealthPublicKey) : null
 
-  const { base, mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim } =
+  const { mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim } =
     deriveClaimFpcGasBudgets()
 
   return makeClaimFpcConfig({
@@ -313,7 +328,8 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     sipa_resolver_pub_key_y_hi: resolverKey?.yHi ?? Fr.ZERO,
     sipa_vkey_hash: sipa ? await computeSipaResolutionVkeyHash() : Fr.ZERO,
     refill_period: REFILL_PERIOD_SECONDS,
-    overhead_max_fee: pricedFee(base),
+    max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
+    max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
     entries: [
       {
         kind: KIND_BY_ADDRESS,

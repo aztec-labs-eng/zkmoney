@@ -18,6 +18,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
+import type { TxHash } from "@aztec/stdlib/tx"
 import {
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
@@ -27,11 +28,14 @@ import {
   TestTokenContract,
   ClaimFPCContract,
   DEFAULT_CONTRACTS,
+  claimFpcOverheadGas,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
+  SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
+  type ClaimFpcMeasuredTx,
   type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -54,7 +58,7 @@ import {
   makeTestClaimFpcConfig,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 
 const MAX_FEE = 10n ** 21n
 const TRANSFER_AMOUNT = 10n ** 18n
@@ -142,6 +146,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     const depositSelector = await paylinkSelector("deposit")
 
     const sampleCall = (await transferInteraction(user.getAddress(), 0).request()).calls[0]!
+    const noopSelector = await token.methods.noop.selector()
     // Allowance budget: subscribe burns 1, then the sponsor test, the sponsored paylink
     // creation, and the sponsored claim each burn one more.
     whitelistEntries = [
@@ -149,6 +154,13 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         kind: KIND_BY_ADDRESS,
         target: token.address.toField(),
         selector: sampleCall.selector.toField(),
+        max_fee: MAX_FEE,
+      },
+      {
+        // Side-effect-free call: a batch of just this one meters as the entrypoint overhead alone.
+        kind: KIND_BY_ADDRESS,
+        target: token.address.toField(),
+        selector: noopSelector.toField(),
         max_fee: MAX_FEE,
       },
       {
@@ -404,6 +416,62 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         ).result,
       )
       expect(usesBefore - usesAfter).toBe(1)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "charges exactly CLAIM_FPC_OVERHEAD_GAS for a batch that adds no side effects",
+    async () => {
+      // A private tx is metered on its side effects, and `noop` emits none — so this tx IS the
+      // entrypoint's own overhead: the number the circuit charges once per batch and the deploy
+      // config subtracts from measured txs to get per-call marginals. Two things are asserted
+      // against the live sandbox: the gas the wallet would cap this tx at, and the side effects
+      // that number is computed from.
+      const payload = await buildClaimSponsorPayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        user: user.getAddress(),
+        innerCalls: [(await token.methods.noop().request()).calls[0]!],
+      })
+      let simulated: ClaimFpcMeasuredTx | undefined
+      const sent = await wallet.sendTx(
+        payload,
+        withClaimFpcGasCapture(
+          payload,
+          {
+            from: NO_FROM,
+            sendMessagesAs: user.getAddress(),
+            additionalScopes: [fpc.fpcAddress, user.getAddress()],
+          },
+          (gas) => {
+            simulated = gas
+          },
+        ),
+      )
+      expect(simulated).toEqual(claimFpcOverheadGas())
+
+      const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
+      const effect = await wallet.node.getTxEffect(txHash)
+      expect(effect, "sponsored tx effect not indexed").toBeDefined()
+      const { nullifiers, noteHashes, privateLogs, publicDataWrites, l2ToL1Msgs } = effect!.data
+      expect({
+        // The tx-request nullifier plus the spent SubscriptionNote.
+        nullifiers: nullifiers.length,
+        // The refreshed SubscriptionNote and its delivery log.
+        noteHashes: noteHashes.length,
+        privateLogs: privateLogs.length,
+        // The fee payer's balance, written by the private tx base rollup.
+        publicDataWrites: publicDataWrites.length,
+        l2ToL1Msgs: l2ToL1Msgs.length,
+      }).toEqual({
+        nullifiers: 2,
+        noteHashes: 1,
+        privateLogs: 1,
+        publicDataWrites: 1,
+        l2ToL1Msgs: 0,
+      })
+      expect(privateLogs[0]!.emittedLength).toBe(SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH)
     },
     TIMEOUT,
   )

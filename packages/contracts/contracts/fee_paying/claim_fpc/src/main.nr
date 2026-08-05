@@ -1,5 +1,6 @@
 mod config;
 mod eligibility;
+mod gas;
 mod notes;
 
 use aztec::macros::aztec;
@@ -28,6 +29,7 @@ pub contract ClaimFPC {
         binding_digest, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
         field_to_eth_address, fields_to_bytes32, name_claim_digest,
     };
+    use crate::gas::{overhead_max_fee, OverheadGas};
     use crate::notes::{refresh_subscription_note, SubscriptionNote};
 
     use aztec::{
@@ -59,6 +61,23 @@ pub contract ClaimFPC {
     global VKEY_SIZE: u32 = 115;
     global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
+
+    /// What either entrypoint costs before any sponsored call -- protocol per-tx gas plus the fixed
+    /// side effects both emit: the tx-request nullifier and the entrypoint's own (claim push here,
+    /// note pop in `sponsor`), the SubscriptionNote's hash and delivery log, and the fee payer's
+    /// public data write. A property of this contract's code, so the circuit charges it from here and
+    /// a deploy supplies only the price: no FPC can be configured with a wrong idea of its own
+    /// overhead. The `#[abi(fpc_gas)]` export carries the numbers into the compiled artifact, where
+    /// the deploy config reads them to derive per-call marginals by subtraction
+    /// (packages/contracts/src/claimFpcGas.ts).
+    ///
+    /// Literals because `#[abi]` exports a global's expression as written. They are pinned by the
+    /// sdk's `test/fpc/claimFpc.test.ts`, which sponsors a batch of one side-effect-free call
+    /// (metered at zero, so the tx IS the overhead) and asserts the emitted side effects and the
+    /// simulated gas, plus the TS metering derivation and measured-table cross-checks in
+    /// `claimFpcConfig.ts`.
+    #[abi(fpc_gas)]
+    global CLAIM_FPC_OVERHEAD_GAS: OverheadGas = OverheadGas { da_gas: 800, l2_gas: 483700 };
 
     #[storage]
     struct Storage<Context> {
@@ -314,10 +333,10 @@ pub contract ClaimFPC {
     }
 
     /// Shared entrypoint gate: top-of-stack, every non-empty call whitelisted (including legs back
-    /// into this contract). Returns the config (one historical read) and the batch fee cap:
-    /// `overhead_max_fee` (the per-tx entrypoint overhead, once) plus the SUM of the matched entries'
-    /// marginal max_fees -- each call brings its own budget, batches compose, and no batch shape
-    /// pays the overhead more than once.
+    /// into this contract). Returns the config (one historical read) and the batch fee cap: this
+    /// contract's own `CLAIM_FPC_OVERHEAD_GAS` priced at the config's sponsored fee-per-gas (once,
+    /// whatever the batch shape) plus the SUM of the matched entries' marginal max_fees -- each call
+    /// brings its own budget and batches compose.
     #[internal("private")]
     fn _entrypoint_preamble(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
@@ -330,7 +349,11 @@ pub contract ClaimFPC {
         let config = self.storage.config.read();
         assert(!calls[0].target_address.is_zero(), "primary call must be set");
 
-        let mut batch_max_fee: u128 = config.overhead_max_fee;
+        let mut batch_max_fee: u128 = overhead_max_fee(
+            CLAIM_FPC_OVERHEAD_GAS,
+            config.max_fee_per_da_gas,
+            config.max_fee_per_l2_gas,
+        );
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {

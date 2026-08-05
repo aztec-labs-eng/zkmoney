@@ -201,7 +201,8 @@ export function makeTestClaimFpcConfig(
     maxDailyTx?: number
     sipa?: Partial<ClaimFpcSipaConfig>
     refillPeriodSeconds?: bigint
-    overheadMaxFee?: bigint
+    /** Sponsored fee-per-gas (both dimensions); the circuit prices the entrypoint overhead at it. */
+    maxFeePerGas?: bigint
   },
 ): ClaimFpcConfig {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
@@ -227,7 +228,8 @@ export function makeTestClaimFpcConfig(
     sipa_vkey_hash: Fr.ZERO,
     ...opts?.sipa,
     refill_period: opts?.refillPeriodSeconds ?? 86400n,
-    overhead_max_fee: opts?.overheadMaxFee ?? 10n ** 21n,
+    max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
+    max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     entries,
   })
 }

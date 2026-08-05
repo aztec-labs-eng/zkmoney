@@ -72,23 +72,32 @@ function record(flavor: string, measured: ClaimFpcMeasuredTx) {
 }
 
 /**
- * Wrap sendTx opts so the send's gas is recorded under `flavor`. Identity when the recorder is
- * disabled. `payload` must be the payload passed to sendTx (a plain send's pass-through finalizer
- * needs it).
+ * Wrap sendTx opts so the send's gas reaches `sink`. Always on — assertions use this; the table
+ * recorder below is the CLAIMFPC_GAS_REPORT-gated caller. `payload` must be the payload passed to
+ * sendTx (a plain send's pass-through finalizer needs it).
  */
+export function withClaimFpcGasCapture<T extends { finalize?: PayloadFinalizer }>(
+  payload: ExecutionPayload,
+  opts: T,
+  sink: (gas: ClaimFpcMeasuredTx) => void,
+): T {
+  const inner = opts.finalize
+  const finalize: PayloadFinalizer = async (simResult) => {
+    const finalized = inner ? await inner(simResult) : { payload }
+    const delta = finalized.gasDelta ?? Gas.empty()
+    const total = simResult.gasUsed.totalGas.add(simResult.gasUsed.teardownGas).add(delta)
+    sink({ daGas: total.daGas, l2Gas: total.l2Gas })
+    return finalized
+  }
+  return { ...opts, finalize }
+}
+
+/** Wrap sendTx opts so the send's gas is recorded under `flavor`. Identity when the recorder is off. */
 export function withClaimFpcGasRecord<T extends { finalize?: PayloadFinalizer }>(
   flavor: string,
   payload: ExecutionPayload,
   opts: T,
 ): T {
   if (!enabled()) return opts
-  const inner = opts.finalize
-  const finalize: PayloadFinalizer = async (simResult) => {
-    const finalized = inner ? await inner(simResult) : { payload }
-    const delta = finalized.gasDelta ?? Gas.empty()
-    const total = simResult.gasUsed.totalGas.add(simResult.gasUsed.teardownGas).add(delta)
-    record(flavor, { daGas: total.daGas, l2Gas: total.l2Gas })
-    return finalized
-  }
-  return { ...opts, finalize }
+  return withClaimFpcGasCapture(payload, opts, (gas) => record(flavor, gas))
 }

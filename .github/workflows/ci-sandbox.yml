@@ -531,6 +531,14 @@ jobs:
             sleep 1
           done
 
+      # Sandbox-free, but they need the contract artifacts and the built sdk this runner
+      # already has: the ClaimFPC config-fingerprint cases and the gas-derivation canary
+      # (contract's CLAIM_FPC_OVERHEAD_GAS == the TS metering derivation == the measured table).
+      - name: Run backend unit tests
+        env:
+          CI: true
+        run: cd packages/backend && pnpm test:unit
+
       - name: Run FPC helper tests
         env:
           CI: true
