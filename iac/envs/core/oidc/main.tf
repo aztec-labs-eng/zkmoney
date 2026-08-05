@@ -1,17 +1,30 @@
 # GitHub Actions roles for "core" account-level infrastructure — iac/envs/core/dns
 # today, more roots (logs, etc.) as they're added. Same AWS account as envs/prod (the
 # zk.money zone lives there), but deliberately narrower than the prod admin role: no
-# AdministratorAccess, and the only iam:* actions either policy grants are the two
-# read-only calls (below) needed to resolve the account's existing GitHub OIDC
-# provider by URL — nothing that manages roles or policies. Two roles, split by risk:
+# AdministratorAccess, and the only iam:* actions either policy grants are read-only —
+# resolving the account's existing GitHub OIDC provider by URL, and reading back these
+# two roles' own state (Terraform refreshes every resource in a state before planning,
+# including the sibling role, regardless of which role is doing the planning) — nothing
+# that manages roles or policies elsewhere in the account. Two roles, split by risk:
 #   - github-actions-infra-core: read-write, trust scoped to the infra-core GitHub
 #     Environment (its own reviewer gate, independent of production's) — used for apply.
 #   - github-actions-infra-core-plan: read-only, no environment gate — used for plan.
 #     See its own comment below for why removing the gate is safe there.
 
+data "aws_caller_identity" "current" {}
+
 data "aws_iam_openid_connect_provider" "github" {
   count = var.oidc_provider_arn == null ? 1 : 0
   url   = "https://token.actions.githubusercontent.com"
+}
+
+locals {
+  # Static names (module "oidc"/"oidc_plan" below set role_name explicitly), so these
+  # can be built before either role exists — needed for SelfRoleRead in both policies.
+  self_role_arns = [
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-actions-infra-core",
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-actions-infra-core-plan",
+  ]
 }
 
 data "aws_iam_policy_document" "core_infra" {
@@ -112,6 +125,14 @@ data "aws_iam_policy_document" "core_infra" {
     actions   = ["iam:ListOpenIDConnectProviders", "iam:GetOpenIDConnectProvider"]
     resources = ["*"]
   }
+
+  # Terraform refreshes both roles' state before every plan/apply on this root,
+  # regardless of which role is running — see the header comment.
+  statement {
+    sid       = "SelfRoleRead"
+    actions   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRoleTags"]
+    resources = local.self_role_arns
+  }
 }
 
 # Read-only counterpart for `terraform plan` (upgrade-core.yml's `plan` job). No
@@ -174,11 +195,17 @@ data "aws_iam_policy_document" "core_infra_read" {
     resources = ["arn:aws:s3:::obsidion-tfstate"]
   }
 
-  # See OidcProviderLookup above — same read-only lookup, needed here too.
+  # See OidcProviderLookup / SelfRoleRead above — same reasoning, needed here too.
   statement {
     sid       = "OidcProviderLookup"
     actions   = ["iam:ListOpenIDConnectProviders", "iam:GetOpenIDConnectProvider"]
     resources = ["*"]
+  }
+
+  statement {
+    sid       = "SelfRoleRead"
+    actions   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRoleTags"]
+    resources = local.self_role_arns
   }
 }
 
