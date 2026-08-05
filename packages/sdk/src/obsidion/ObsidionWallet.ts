@@ -2872,7 +2872,7 @@ export class ObsidionWallet extends BaseWallet {
       // Alpha (and alpha-test) share the same simulated artifact -- the
       // test variant only differs from production in signature scheme
       // (K256 vs WebAuthn), which the stub strips out anyway.
-      const alphaArtifact = getSimulatedAlphaAccountArtifact()
+      const alphaArtifact = await getSimulatedAlphaAccountArtifact()
       await this.pxe.registerContractClass(alphaArtifact)
       const { id: alphaId } = await getContractClassFromArtifact(alphaArtifact)
       this.stubArtifacts.set("alpha", alphaArtifact)

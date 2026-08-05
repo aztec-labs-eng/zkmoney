@@ -674,7 +674,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // every sync tick spams "Added contract SIPABroadcaster".
     this.broadcaster ??= SIPABroadcasterContract.at(
       AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
-      getSipaBroadcasterArtifact(),
+      await getSipaBroadcasterArtifact(),
       wallet as never,
     )
 

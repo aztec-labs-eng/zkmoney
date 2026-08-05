@@ -1,7 +1,7 @@
 import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import type { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions, TxSendResultMined } from "@aztec/aztec.js/contracts"
@@ -133,6 +133,8 @@ export const sendEmptyTx = async (
   console.log("sendEmptyTx...")
 
   if (!feeJuiceContract) {
+    // Lazy: keeps the ~1MB FeeJuice artifact out of the entry chunk.
+    const { FeeJuiceContract } = await import("@aztec/noir-contracts.js/FeeJuice")
     const feeJuiceAddr = (await wallet.node.getNodeInfo()).protocolContractAddresses.feeJuice
     feeJuiceContract = FeeJuiceContract.at(feeJuiceAddr, wallet)
   }

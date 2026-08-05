@@ -15,20 +15,24 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getSipaBroadcasterArtifact } from "@obsidion/sdk"
 import { canonicalGenerationStack, getRegisteredGenerationArtifact } from "src/core"
 
-let _cached: ContractArtifact | null = null
+let _cached: Promise<ContractArtifact> | null = null
 
-export function getGenerationSipaBroadcasterArtifact(): ContractArtifact {
-  if (_cached) return _cached
-  if (canonicalGenerationStack() === "v4") {
-    const v4 = getRegisteredGenerationArtifact("v4", "sipaBroadcaster")
-    if (!v4) {
-      throw new Error(
-        "No v4 SIPABroadcaster artifact registered; the platform must call registerGenerationArtifact at v4 boot",
-      )
+export function getGenerationSipaBroadcasterArtifact(): Promise<ContractArtifact> {
+  _cached ??= (async () => {
+    if (canonicalGenerationStack() === "v4") {
+      const v4 = getRegisteredGenerationArtifact("v4", "sipaBroadcaster")
+      if (!v4) {
+        throw new Error(
+          "No v4 SIPABroadcaster artifact registered; the platform must call registerGenerationArtifact at v4 boot",
+        )
+      }
+      return loadContractArtifact(v4)
     }
-    _cached = loadContractArtifact(v4)
-  } else {
-    _cached = getSipaBroadcasterArtifact()
-  }
+    return getSipaBroadcasterArtifact()
+  })().catch((e) => {
+    // Not cached: a v4 device that hasn't registered its blob yet may retry after boot completes.
+    _cached = null
+    throw e
+  })
   return _cached
 }
