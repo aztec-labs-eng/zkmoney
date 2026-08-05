@@ -12,9 +12,10 @@ export const PaylinkEventSchema = z.object({
   stage: z.enum(["created", "claimed", "refunded"]),
   flavor: z.enum(["direct", "email", "zk"]),
   amount_bucket: z.enum(["<5", "<10", "<50", "<100", "<500", "<1k", ">=1k"]),
+  // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
   app_version: z
     .string()
-    .regex(/^[0-9A-Za-z._-]{1,32}$/)
+    .regex(/^[0-9A-Za-z._-]{1,64}$/)
     .optional(),
 })
 

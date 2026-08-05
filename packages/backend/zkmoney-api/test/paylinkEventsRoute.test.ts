@@ -46,6 +46,15 @@ const post = (body: unknown) =>
   })
 
 describe("POST /paylink-events", () => {
+  // Deployed builds bake VITE_APP_VERSION=${{ github.sha }} — a 40-char SHA, not a semver.
+  // A cap below that silently 400s every real event, since the client never reads the status.
+  it("accepts the 40-char commit SHA deployed builds actually send", async () => {
+    const res = await post({ ...valid, app_version: "0".repeat(40) })
+    expect(res.status).toBe(204)
+    const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+    expect(params[4]).toBe("0".repeat(40))
+  })
+
   it("accepts a valid event with 204 and inserts the peppered pid", async () => {
     const res = await post({ ...valid, app_version: "1.2.3" })
     expect(res.status).toBe(204)
