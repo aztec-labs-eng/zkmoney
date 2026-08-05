@@ -64,11 +64,3 @@ teams using workspaces for prod separation. Resource code is not duplicated; it 
    are pasted in via the AWS console (one-time) or rotated by an operator.
 4. **Buckets / everything else** — `terraform apply`.
 
-## Compose stack (dev tier)
-
-`backend-compose/` is plain YAML, not Terraform — the dev deploy builds and rolls images on
-the host directly via SSM (see `.github/workflows/deploy-backend-dev.yml`). Terraform owns the host
-prerequisites (instance profile, secret entries, OIDC role); compose owns what runs on it.
-
-The staging and prod tiers do **not** use this stack. Their services run on ECS/Fargate; image
-builds go through ECR; deploys are `ecs:UpdateService` calls, not `git pull && docker compose up`.
