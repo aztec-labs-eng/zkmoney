@@ -86,7 +86,7 @@ locals {
       # Pimlico serves the paymaster + bundler. The API key's presence is ALSO the
       # boot-time mode switch — unset, the service demands the self-mode dev keys
       # and refuses to boot on a deployed tier, so seed it before rolling.
-      OXIDE_ACCOUNT_PIMLICO_API_KEY = "Pimlico API key (pim_…) — sponsors + bundles every onboarding op; spend capped by the sponsorship policy"
+      OXIDE_ACCOUNT_PIMLICO_API_KEY               = "Pimlico API key (pim_…) — sponsors + bundles every onboarding op; spend capped by the sponsorship policy"
       OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = "Pimlico sponsorship policy id (sp_…) — the dashboard-configured spend cap"
       # Raw secp256k1 domainOwner key (0x-prefixed, 32-byte) — reuses the existing
       # staging key already wired into the deployed Registry. ALLOW_RAW_KEYS=true
@@ -360,6 +360,10 @@ module "account_service" {
     # localhost:5173 for local testing takes the deployed wallet out of service, since
     # there is only one. `GET /xauth/info` reports whichever origin currently holds it.
     OXIDE_ACCOUNT_X_REDIRECT_URI = var.account_service_x_redirect_uri
+    # Wire ENS domain for the x-session name binding: /domain/sign only signs a browser claim
+    # for namehash(<session handle>.<this domain>). Fixed per network, like the chain id — the
+    # staging Registry serves *.oxidestaging.eth. Boot refuses xauth without it.
+    OXIDE_ACCOUNT_ENS_DOMAIN = "oxidestaging.eth"
     # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
     OXIDE_ACCOUNT_CHAIN_ID = "11155111"
     # The domainOwner signing key is supplied as a raw secp256k1 private key via
@@ -868,11 +872,484 @@ resource "aws_iam_role_policy" "oidc_address_registry" {
   policy = data.aws_iam_policy_document.oidc_address_registry.json
 }
 
+# ─── OIDC roles for infra-apply CI (Terraform plan/apply) ──────────────────
+# github-actions-staging (module.oidc above) is deploy-only — it cannot touch
+# the VPC/RDS/ALB/ECS/etc this root also manages. These two roles are separate
+# and additive: github-actions-infra-staging (read-write, apply) and
+# github-actions-infra-staging-plan (read-only, plan). Same split as
+# iac/envs/core/oidc, applied to this tier's single monolithic root.
+#
+# Because this root's state holds EVERY staging resource — including the
+# pre-existing module.oidc deploy role itself — both new roles' self-role-read
+# grant must cover all three CI roles in this state, not just the two defined
+# here: Terraform refreshes every resource before planning, regardless of
+# which role is running, and the deploy role's name (github-actions-staging)
+# doesn't match the `${local.name_prefix}-*` pattern the rest of this root's
+# module-created roles follow.
+locals {
+  infra_oidc_provider_arn = var.oidc_provider_arn != null ? var.oidc_provider_arn : data.aws_iam_openid_connect_provider.github[0].arn
+
+  # Static role name (module.oidc doesn't set role_name, so it defaults to
+  # "github-actions-${env}" = "github-actions-staging"), not module.oidc.role_arn
+  # — a static string here keeps these two new roles' own state decoupled from
+  # module.oidc (and its address-registry inline policy) for a -target-scoped
+  # apply/plan of just these two roles.
+  infra_self_role_arns = [
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-actions-staging",
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-actions-infra-staging",
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-actions-infra-staging-plan",
+  ]
+
+  # ARN patterns for resources this root creates whose names are chosen by us
+  # (via name_prefix) and therefore known before the resource exists — these
+  # are the "easy win" scoping targets. Resources whose AWS-assigned ID isn't
+  # ours to pick (CloudFront distribution IDs, ACM cert ARNs, ELB/ECS/RDS's
+  # own generated suffix, application-autoscaling's opaque target ID) fall
+  # back to Resource "*" further down, same exception pattern as core's
+  # Route53/KMS-create statements.
+  infra_elb_arns = [
+    "arn:aws:elasticloadbalancing:${var.aws_region}:${data.aws_caller_identity.current.account_id}:loadbalancer/app/${local.name_prefix}-*/*",
+    "arn:aws:elasticloadbalancing:${var.aws_region}:${data.aws_caller_identity.current.account_id}:targetgroup/${local.name_prefix}-*/*",
+    "arn:aws:elasticloadbalancing:${var.aws_region}:${data.aws_caller_identity.current.account_id}:listener/app/${local.name_prefix}-*/*/*",
+    "arn:aws:elasticloadbalancing:${var.aws_region}:${data.aws_caller_identity.current.account_id}:listener-rule/app/${local.name_prefix}-*/*/*/*",
+  ]
+  infra_rds_arns = [
+    "arn:aws:rds:${var.aws_region}:${data.aws_caller_identity.current.account_id}:db:${local.name_prefix}-*",
+    "arn:aws:rds:${var.aws_region}:${data.aws_caller_identity.current.account_id}:subgrp:${local.name_prefix}-*",
+    "arn:aws:rds:${var.aws_region}:${data.aws_caller_identity.current.account_id}:pg:${local.name_prefix}-*",
+  ]
+  infra_ecs_arns = [
+    "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:cluster/${local.name_prefix}-cluster",
+    "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:service/${local.name_prefix}-cluster/${local.name_prefix}-*",
+    "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:task-definition/${local.name_prefix}-*:*",
+  ]
+}
+
+# Read-write policy for `terraform apply` (upgrade-staging-infra.yml's `apply`
+# job). One statement per AWS service family this root's modules actually
+# touch — check the `module` blocks above before adding/removing a family.
+data "aws_iam_policy_document" "staging_infra" {
+  # VPC/subnets/SGs/NAT/IGW/route-tables/ENIs/VPC-endpoints. Most of these
+  # actions have no resource-level ARN support — Resource "*" is the AWS API
+  # limitation, not a deliberate broadening.
+  statement {
+    sid       = "Ec2"
+    actions   = ["ec2:*"]
+    resources = ["*"]
+  }
+
+  # ECS service autoscaling (aws_appautoscaling_target/policy in the
+  # ecs-service module). The scalable-target ARN's id is AWS-generated, not
+  # ours to name, so there's no prefix to scope against.
+  statement {
+    sid       = "ApplicationAutoscaling"
+    actions   = ["application-autoscaling:*"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "Elb"
+    actions   = ["elasticloadbalancing:*"]
+    resources = local.infra_elb_arns
+  }
+
+  # Some ELB/RDS/ECS Describe/List calls don't accept a resource ARN at all
+  # (they enumerate the whole account) — a separate read-only, Resource "*"
+  # statement for those verbs, kept apart from the scoped mutate statements
+  # above/below so a future tightening pass can find them easily.
+  statement {
+    sid = "ElbRdsEcsDiscover"
+    actions = [
+      "elasticloadbalancing:Describe*",
+      "rds:Describe*",
+      "rds:ListTagsForResource",
+      "ecs:Describe*",
+      "ecs:List*",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "Rds"
+    actions   = ["rds:*"]
+    resources = local.infra_rds_arns
+  }
+
+  statement {
+    sid       = "Ecs"
+    actions   = ["ecs:*"]
+    resources = local.infra_ecs_arns
+  }
+
+  # Repo management (create/configure/tag/delete repos) — distinct from the
+  # deploy role's push-only scope in staging_deploy above. ARN pattern (not
+  # module.ecr.arn/module.ecr_buildcache.arn) so a -target-scoped apply of just
+  # these two IAM roles doesn't pull the ecr-repo modules into the plan graph.
+  statement {
+    sid     = "Ecr"
+    actions = ["ecr:*"]
+    resources = [
+      "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${local.name_prefix}",
+      "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${local.name_prefix}-buildcache",
+    ]
+  }
+
+  statement {
+    sid       = "Wafv2"
+    actions   = ["wafv2:*"]
+    resources = [module.waf_cloudfront.web_acl_arn]
+  }
+
+  # WAF association calls (AssociateWebACL) take the associated resource
+  # (the CloudFront distribution) as their target, not just the web ACL — its
+  # ID is CloudFront-assigned, so this needs its own Resource "*" statement
+  # rather than folding into Wafv2 above.
+  statement {
+    sid       = "Wafv2Associate"
+    actions   = ["wafv2:AssociateWebACL", "wafv2:DisassociateWebACL", "wafv2:GetWebACLForResource"]
+    resources = ["*"]
+  }
+
+  # CloudFront distributions/OACs/cache-and-response-headers policies, and
+  # ACM edge certs — both assign opaque IDs at creation, not named by us.
+  statement {
+    sid       = "CloudfrontAcm"
+    actions   = ["cloudfront:*", "acm:*"]
+    resources = ["*"]
+  }
+
+  # tfstate: this root's own state object (monolithic root, single key) plus
+  # the address-registry bucket this root also manages.
+  statement {
+    sid = "StateObject"
+    actions = [
+      "s3:GetObject", "s3:PutObject", "s3:DeleteObject",
+    ]
+    resources = ["arn:aws:s3:::obsidion-tfstate-staging/iac/staging/terraform.tfstate"]
+  }
+
+  statement {
+    sid       = "StateBucketList"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::obsidion-tfstate-staging"]
+  }
+
+  # var.address_registry_bucket_name (not module.address_registry.bucket_arn)
+  # — S3 bucket ARNs are fully deterministic from the name we chose, so this
+  # avoids pulling module.address_registry's own ACM-cert/Route53-zone
+  # dependencies into a -target-scoped apply of just the two new IAM roles.
+  statement {
+    sid       = "AddressRegistryBucket"
+    actions   = ["s3:*"]
+    resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
+  }
+
+  # Records only — staging doesn't own the zone (iac/envs/core/dns does). No
+  # resource-level ARN support on these actions, same as core's Route53Zone.
+  statement {
+    sid = "Route53Records"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ChangeResourceRecordSets",
+      "route53:ListResourceRecordSets",
+      "route53:GetChange",
+      "route53:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  # Paylink Lambdas — Lambda ARNs are deterministic from the function name (no
+  # AWS-generated ID component), so an exact ARN built from the name we chose
+  # is just as precise as module.paylink_{get,store}.function_arn, without
+  # pulling those modules' zip_source_hash(local file) dependency into a
+  # -target-scoped apply of just the two new IAM roles.
+  statement {
+    sid     = "Lambda"
+    actions = ["lambda:*"]
+    resources = [
+      "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-get",
+      "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-store",
+    ]
+  }
+
+  # DynamoDB ARNs are likewise deterministic from the table name — same reason
+  # to avoid module.paylink_table.arn here.
+  statement {
+    sid       = "Dynamodb"
+    actions   = ["dynamodb:*"]
+    resources = ["arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks"]
+  }
+
+  # DNSSEC KSK (dnssec.tf). CreateKey can't be resource-scoped — no ARN exists
+  # for a key that doesn't exist yet — same exception core's KmsManageDnssecKey
+  # documents.
+  statement {
+    sid       = "KmsCreate"
+    actions   = ["kms:CreateKey"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "KmsManageDnssecKey"
+    actions = [
+      "kms:DescribeKey", "kms:GetPublicKey", "kms:GetKeyPolicy", "kms:PutKeyPolicy",
+      "kms:TagResource", "kms:UntagResource", "kms:ListResourceTags",
+      "kms:EnableKey", "kms:DisableKey", "kms:EnableKeyRotation",
+      "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion",
+      "kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias", "kms:ListAliases",
+    ]
+    resources = [aws_kms_key.dnssec.arn, "arn:aws:kms:us-east-1:${data.aws_caller_identity.current.account_id}:alias/dnssec/*"]
+  }
+
+  # This root *creates* the parameter shells (module.secrets); the deploy
+  # role in staging_deploy above only reads them, so don't copy its narrower
+  # SSM statement here.
+  statement {
+    sid = "Ssm"
+    actions = [
+      "ssm:PutParameter", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath",
+      "ssm:DeleteParameter", "ssm:DescribeParameters", "ssm:AddTagsToResource",
+      "ssm:RemoveTagsFromResource", "ssm:ListTagsForResource",
+    ]
+    resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/*"]
+  }
+
+  statement {
+    sid       = "Logs"
+    actions   = ["logs:*"]
+    resources = ["arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*"]
+  }
+
+  # email-registry-jwk-cron (eventbridge-cron-task module uses
+  # aws_scheduler_schedule — EventBridge Scheduler, NOT classic EventBridge
+  # rules, so this is `scheduler:*`, not `events:*`). ARN built from the
+  # schedule name (module sets no group_name, so it lands in the "default"
+  # group) rather than module.email_registry_jwk_cron.schedule_arn — that
+  # module transitively needs module.core (VPC/ECS/ACM cert chain), which a
+  # -target-scoped apply of just the two new IAM roles shouldn't have to
+  # resolve.
+  statement {
+    sid     = "Scheduler"
+    actions = ["scheduler:*"]
+    resources = [
+      "arn:aws:scheduler:${var.aws_region}:${data.aws_caller_identity.current.account_id}:schedule/default/${local.name_prefix}-email-registry-jwk-cron",
+    ]
+  }
+
+  # Roles/inline-policies this root's modules create (ECS task + execution
+  # roles, Lambda exec roles, bastion role) all follow `${name_prefix}-*`.
+  # PassRole on the same set — Terraform needs it when registering task defs
+  # / functions that reference these roles.
+  statement {
+    sid       = "IamManageOwnRoles"
+    actions   = ["iam:*"]
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name_prefix}-*"]
+  }
+
+  statement {
+    sid       = "IamPassRole"
+    actions   = ["iam:PassRole"]
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name_prefix}-*"]
+  }
+
+  # This root never creates the OIDC provider (create_oidc_provider = false
+  # everywhere) — List/Get only, needed to resolve it by URL. No ARN support.
+  statement {
+    sid       = "OidcProviderLookup"
+    actions   = ["iam:ListOpenIDConnectProviders", "iam:GetOpenIDConnectProvider"]
+    resources = ["*"]
+  }
+
+  # See the header comment above local.infra_self_role_arns for why this
+  # covers three roles, not two.
+  statement {
+    sid       = "SelfRoleRead"
+    actions   = ["iam:Get*", "iam:List*"]
+    resources = local.infra_self_role_arns
+  }
+}
+
+# Read-only counterpart for `terraform plan` (upgrade-staging-infra.yml's
+# `plan` job). Same resource scoping as staging_infra above; action sets
+# stripped to Get/List/Describe (plus the two state-lock Put/Delete Terraform
+# itself needs even to plan — see core's identical note on its plan role).
+data "aws_iam_policy_document" "staging_infra_read" {
+  statement {
+    sid       = "Ec2Read"
+    actions   = ["ec2:Describe*"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "ApplicationAutoscalingRead"
+    actions   = ["application-autoscaling:Describe*"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ElbRdsEcsWafRead"
+    actions = [
+      "elasticloadbalancing:Describe*",
+      "rds:Describe*", "rds:ListTagsForResource",
+      "ecs:Describe*", "ecs:List*",
+      "wafv2:Get*", "wafv2:List*",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "EcrRead"
+    actions = ["ecr:Describe*", "ecr:List*", "ecr:GetLifecyclePolicy", "ecr:GetRepositoryPolicy"]
+    resources = [
+      "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${local.name_prefix}",
+      "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${local.name_prefix}-buildcache",
+    ]
+  }
+
+  statement {
+    sid       = "CloudfrontAcmRead"
+    actions   = ["cloudfront:Get*", "cloudfront:List*", "acm:Describe*", "acm:List*", "acm:GetCertificate"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "StateObject"
+    actions = [
+      "s3:GetObject", "s3:PutObject", "s3:DeleteObject",
+    ]
+    resources = ["arn:aws:s3:::obsidion-tfstate-staging/iac/staging/terraform.tfstate"]
+  }
+
+  statement {
+    sid       = "StateBucketList"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::obsidion-tfstate-staging"]
+  }
+
+  statement {
+    sid       = "AddressRegistryBucketRead"
+    actions   = ["s3:GetObject", "s3:ListBucket", "s3:GetBucketPolicy", "s3:GetBucketCors", "s3:GetBucketVersioning", "s3:GetBucketPublicAccessBlock"]
+    resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
+  }
+
+  statement {
+    sid = "Route53RecordsRead"
+    actions = [
+      "route53:GetHostedZone", "route53:ListHostedZones",
+      "route53:ListResourceRecordSets", "route53:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "LambdaRead"
+    actions = ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:ListVersionsByFunction", "lambda:ListTags"]
+    resources = [
+      "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-get",
+      "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-store",
+    ]
+  }
+
+  statement {
+    sid       = "DynamodbRead"
+    actions   = ["dynamodb:DescribeTable", "dynamodb:ListTagsOfResource"]
+    resources = ["arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks"]
+  }
+
+  statement {
+    sid = "KmsRead"
+    actions = [
+      "kms:DescribeKey", "kms:GetPublicKey", "kms:GetKeyPolicy", "kms:ListResourceTags", "kms:ListAliases",
+    ]
+    resources = [aws_kms_key.dnssec.arn, "arn:aws:kms:us-east-1:${data.aws_caller_identity.current.account_id}:alias/dnssec/*"]
+  }
+
+  statement {
+    sid = "SsmRead"
+    actions = [
+      "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath",
+      "ssm:DescribeParameters", "ssm:ListTagsForResource",
+    ]
+    resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/*"]
+  }
+
+  statement {
+    sid       = "LogsRead"
+    actions   = ["logs:DescribeLogGroups", "logs:ListTagsForResource"]
+    resources = ["arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*"]
+  }
+
+  statement {
+    sid       = "SchedulerRead"
+    actions   = ["scheduler:GetSchedule", "scheduler:ListTagsForResource"]
+    resources = ["arn:aws:scheduler:${var.aws_region}:${data.aws_caller_identity.current.account_id}:schedule/default/${local.name_prefix}-email-registry-jwk-cron"]
+  }
+
+  statement {
+    sid       = "OidcProviderLookup"
+    actions   = ["iam:ListOpenIDConnectProviders", "iam:GetOpenIDConnectProvider"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "SelfRoleRead"
+    actions   = ["iam:Get*", "iam:List*"]
+    resources = local.infra_self_role_arns
+  }
+}
+
+module "oidc_infra" {
+  source = "../../modules/github-oidc-role"
+
+  env       = local.env
+  role_name = "github-actions-infra-staging"
+  repo      = var.github_repo
+
+  allowed_refs = ["environment:staging"]
+
+  create_oidc_provider       = false
+  existing_oidc_provider_arn = local.infra_oidc_provider_arn
+
+  inline_policy_json = data.aws_iam_policy_document.staging_infra.json
+
+  tags = { githubRepo = var.github_repo }
+}
+
+module "oidc_infra_plan" {
+  source = "../../modules/github-oidc-role"
+
+  env       = local.env
+  role_name = "github-actions-infra-staging-plan"
+  repo      = var.github_repo
+
+  # No fork-contributor scenario to design around yet (unlike core's labeled
+  # pull_request_target path) — plain "pull_request" is the only subject.
+  allowed_refs = ["pull_request"]
+
+  create_oidc_provider       = false
+  existing_oidc_provider_arn = local.infra_oidc_provider_arn
+
+  inline_policy_json = data.aws_iam_policy_document.staging_infra_read.json
+
+  tags = { githubRepo = var.github_repo }
+}
+
 # ─── Outputs ─────────────────────────────────────────────────────────────────
 
 output "oidc_role_arn" {
   description = "Paste into GitHub Actions secret AWS_DEPLOY_ROLE_STAGING."
   value       = module.oidc.role_arn
+}
+
+output "oidc_infra_role_arn" {
+  description = "Paste into GitHub Actions secret AWS_DEPLOY_ROLE_STAGING_INFRA (environment-scoped to `staging`)."
+  value       = module.oidc_infra.role_arn
+}
+
+output "oidc_infra_plan_role_arn" {
+  description = "Paste into GitHub Actions secret AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN (repo-level, not environment-scoped)."
+  value       = module.oidc_infra_plan.role_arn
 }
 
 output "address_registry_distribution_domain" {
