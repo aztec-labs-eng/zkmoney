@@ -6,8 +6,8 @@
  * credential gate — the gate reads the same pool — and never reaches the quota ledger. A pool
  * taken WHILE the sponsor RPC is parked is the case worth building a harness for: `claimSlot` has
  * already released its dedicated client, the sponsorship succeeds, and only the bookkeeping write
- * starves. `SETTLE_WRITE_DEADLINE_MS` (2 s) sits below the pool's `ACQUIRE_TIMEOUT_MS` (3 s), so
- * the write gives up before the acquisition it is waiting on can even fail.
+ * starves. The inline attempt gives up inside `SETTLE_WRITE_DEADLINE_MS` (2 s) so the caller is
+ * not held; the record is then the background retry's job, and Case B measures whether it lands.
  *
  * Attribution is read from server-side signals — acquisition wait, `pool.waitingCount`, statement
  * timings — never from client-observed latency, which carries the driver's own CPU. Event-loop
@@ -27,6 +27,7 @@ import {
   sponsorRequestFingerprint,
 } from "../../src/services/paymaster/router.js"
 import { serializeUserOp } from "../../src/services/userOp.js"
+import { ACQUIRE_TIMEOUT_MS } from "../../src/db/pool.js"
 import { SETTLE_WINDOW_MS } from "../../src/stores/PgSponsorshipQuotaStore.js"
 import { PgXSessionStore } from "../../src/stores/PgXSessionStore.js"
 import {
@@ -54,13 +55,9 @@ import {
 
 // ── Constants the service keeps module-private ──────────────────────────────
 
-/** `db/pool.ts:26`. Case A's 401 is the drift detector: a larger pool would answer 200 instead. */
+/** `db/pool.ts` keeps this private. Case A's 401 is the drift detector: a larger pool answers 200. */
 const LEDGER_POOL_MAX = 10
-/** `db/pool.ts:17`. */
-const ACQUIRE_TIMEOUT_MS = 3_000
-/** `router.ts:53` — below the acquisition timeout, which is the hazard Case B measures. */
-const SETTLE_WRITE_DEADLINE_MS = 2_000
-/** Long enough that the abandoned settle write's own acquisition has already timed out. */
+/** Long enough that the inline settle attempt has given up and a retry is waiting on the pool. */
 const POOL_HOLD_MS = ACQUIRE_TIMEOUT_MS + 750
 
 /** Concurrent distinct subjects per cohort, and how many cohorts. Interleaving, not throughput. */
@@ -276,7 +273,7 @@ interface SweepTally {
 }
 
 /**
- * All three sweeps fired together on the ledger pool, as `app.ts` does, repeated for as long as
+ * Every sweep fired together on the ledger pool, as `app.ts` does, repeated for as long as
  * load runs. `intervalMs` dials the pressure far above the deployed ten-minute cadence — the
  * scenarios want interleaving and contention, not a faithful timer.
  */
@@ -298,6 +295,7 @@ function startSweepLoop(intervalMs: number): { stop(): Promise<SweepTally> } {
           "sponsorship-quota",
           load.stores.quota.cleanupExpired(load.config.sponsorshipQuotaWindowSeconds),
         ),
+        track("sponsorship-settle", load.stores.quota.settleAbandoned()),
         track("x-session", xSessionStore.cleanupExpired()),
       ])
       tally.passes += 1
@@ -417,7 +415,7 @@ describe("onboarding under concurrency", () => {
     expect(limiterRefusals.count).toBe(0)
   })
 
-  it("Case B — a pool saturated after claimSlot answers 200 while the settle write starves", async () => {
+  it("Case B — a pool saturated after claimSlot answers 200 and the settle still lands", async () => {
     const [device] = await mintSubjects(1)
     let sponsor!: HttpResult
     let settleLines: string[] = []
@@ -446,8 +444,9 @@ describe("onboarding under concurrency", () => {
         errors.restore()
         await hold.release()
       }
-      // A late write would land here if the acquisition had merely been slow rather than failed.
-      await sleep(250)
+      // The retry is parked on the pool; once it frees, its write lands. Draining waits for exactly
+      // that and no longer — the row still has to be settled well inside the window.
+      await load.settleRetry.drain()
     })
 
     const rows = await quotaRows()
@@ -469,31 +468,31 @@ describe("onboarding under concurrency", () => {
         stranded ? "unsettled age, ms" : "granted -> sponsored, ms",
         `${f1(settleAgeMs)} (settle window ${SETTLE_WINDOW_MS})`,
       ),
-      line("swallowed errors", String(settleLines.length)),
+      line("reported settle failures", String(settleLines.length)),
       ...settleLines.map((l) => `      ${l}`),
       ``,
-      `  The sponsorship succeeded and the client was told so. SETTLE_WRITE_DEADLINE_MS is`,
-      `  ${SETTLE_WRITE_DEADLINE_MS} and the pool's acquisition timeout is ${ACQUIRE_TIMEOUT_MS}, so the settle write gives up a`,
-      `  full second before the acquisition it is waiting on can fail, and settle() then swallows the`,
-      `  error (router.ts:247). Nothing on the wire distinguishes this from a clean sponsor.`,
+      `  The sponsorship succeeded and the client was told so, off an inline attempt that gave up`,
+      `  inside its own deadline rather than holding the response for the ${ACQUIRE_TIMEOUT_MS} ms acquisition it`,
+      `  was waiting on. Recording it is the background retry's job: the pool stayed held for`,
+      `  ${f1(POOL_HOLD_MS)} ms in total, so the retry's first attempt spent its wait queued on the pool and`,
+      `  acquired the moment it freed — inside the acquisition timeout, without burning an attempt.`,
       ...(stranded
         ? [
-            `  REPRODUCED. The wire says 200; the ledger says sponsored_at IS NULL. That row is still`,
-            `  deletable by a lease-holding releaseSlot, and re-ownable as a 'redrive' — "the same rights`,
-            `  as new" — once ${SETTLE_WINDOW_MS} ms elapse, against spend that already happened. No later code path`,
-            `  settles it.`,
+            `  UNSETTLED. The wire says 200; the ledger says sponsored_at IS NULL. That row is now`,
+            `  un-deletable and, once the retention pass stamps it, un-re-ownable — but the retry was`,
+            `  supposed to record it here, so this is a regression rather than a survivable state.`,
           ]
         : [
-            `  NOT REPRODUCED — the write landed despite the saturation. The ordering hazard is still`,
-            `  real; a slower database narrows the same one-second margin.`,
+            `  SETTLED. The retry outlived the saturation and the spend is counted, so no slot is left`,
+            `  ambiguous and none of it depends on the terminalizing sweep.`,
           ]),
     ])
 
     expect(sponsor.status).toBe(200)
     expect(rows).toHaveLength(1)
     expect(limiterRefusals.count).toBe(0)
-    // Hard: an unsettled row whose spend already happened is releasable by lease and re-ownable
-    // as a redrive, which is exactly the over-admission the ledger exists to prevent.
+    // Hard: an unsettled row whose spend already happened is exactly the over-admission the ledger
+    // exists to prevent — and it must be recorded well inside the window, not merely eventually.
     expect(row.sponsored_at).not.toBeNull()
     expect(settleAgeMs).toBeLessThan(SETTLE_WINDOW_MS)
   })
@@ -670,7 +669,7 @@ describe("onboarding under concurrency", () => {
     const p99 = (xs: number[]) => percentile(xs, 99)
 
     log([
-      `=== Sweep contention — ${SWEEP_SEED_ROWS} back-dated rows per table, all three sweeps concurrent ===`,
+      `=== Sweep contention — ${SWEEP_SEED_ROWS} back-dated rows per table, every sweep concurrent ===`,
       ``,
       line("quiet sponsor, ms", spread(quiet)),
       line("contended sponsor, ms", spread(busy)),

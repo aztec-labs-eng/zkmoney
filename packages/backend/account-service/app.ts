@@ -39,6 +39,7 @@ import {
   type PaymasterService,
 } from "./src/services/paymaster/paymaster_service.js"
 import { createPaymasterRouter, type QuotaConfig } from "./src/services/paymaster/router.js"
+import { createSettleRetryRunner } from "./src/services/paymaster/settleRetry.js"
 import {
   createBundlerService,
   type BundlerService,
@@ -206,6 +207,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const allowlist: OpAllowlistConfig | null =
     needsL1 && config.factory ? { registry: config.registry, factory: config.factory } : null
 
+  const settleRetry = createSettleRetryRunner()
+
   let paymasterService: PaymasterService | null = null
   if (config.enabledServices.includes("paymaster")) {
     if (!publicClient || !allowlist) {
@@ -224,7 +227,10 @@ export async function createApp(config: AccountServiceConfig): Promise<{
         : null
     app.use(
       "/paymaster",
-      createPaymasterRouter(paymasterService, allowlist, gateDeps, quota, { limiters }),
+      createPaymasterRouter(paymasterService, allowlist, gateDeps, quota, {
+        limiters,
+        settleRetry,
+      }),
     )
   }
 
@@ -268,13 +274,18 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       void sweep("sponsorship-quota", () =>
         quotaStore.cleanupExpired(config.sponsorshipQuotaWindowSeconds),
       )
+      // Terminalizes slots nothing is still settling, so they stop being re-ownable.
+      void sweep("sponsorship-settle", () => quotaStore.settleAbandoned())
     }, RETENTION_SWEEP_INTERVAL_MS)
     retentionTimer.unref()
   }
 
   const shutdown = async () => {
-    // Timers first, pools last: a sweep firing after the pools end would reject on a closed pool.
+    // Timers first, then outstanding settle writes, pools last: anything still holding a client
+    // when the pools end would reject on a closed pool. The drain is capped, so a stalled write
+    // cannot hold SIGTERM past the container stop grace.
     if (retentionTimer) clearInterval(retentionTimer)
+    await settleRetry.drain()
     await rateLimitStore?.shutdown()
     await Promise.all([pool.end(), limiterPool.end()])
   }

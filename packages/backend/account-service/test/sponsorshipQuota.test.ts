@@ -24,11 +24,17 @@ import {
 import { IdentityHasher } from "../src/stores/identityHash.js"
 import {
   PAYMASTER_SPONSOR_PREIMAGE,
+  SETTLE_WRITE_DEADLINE_MS,
   SPONSOR_DEADLINE_MS,
   createPaymasterRouter,
   sponsorRequestFingerprint,
   type QuotaConfig,
 } from "../src/services/paymaster/router.js"
+import {
+  SETTLE_RETRY_BUDGET_MS,
+  createSettleRetryRunner,
+  type SettleRetryRunner,
+} from "../src/services/paymaster/settleRetry.js"
 import type { Sponsorship } from "../src/services/paymaster/paymaster_service.js"
 import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCredential.js"
 import type { OpAllowlistConfig } from "../src/services/opAllowlist.js"
@@ -94,10 +100,11 @@ function buildApp(opts: {
   quota: QuotaConfig
   sponsor?: () => Promise<Sponsorship>
   sponsorDeadlineMs?: number
-}): { app: Express; sponsor: ReturnType<typeof vi.fn> } {
+}): { app: Express; sponsor: ReturnType<typeof vi.fn>; settleRetry: SettleRetryRunner } {
   const sessions = fakeSessionStore(X_SUBJECT, keys.jwk)
   const sponsor = vi.fn(opts.sponsor ?? (async () => SPONSORED))
   const service = { getInfo: () => ({}), sponsor }
+  const settleRetry = createSettleRetryRunner()
   const app = express()
   app.use(express.json())
   app.use(
@@ -109,10 +116,53 @@ function buildApp(opts: {
       opts.quota,
       // Pass-throughs: this suite asserts on quota behavior, and its ~19 gate-passing requests
       // under one subject would otherwise spend the shared subject budget.
-      { sponsorDeadlineMs: opts.sponsorDeadlineMs, limiters: disabledLimiters() },
+      { sponsorDeadlineMs: opts.sponsorDeadlineMs, limiters: disabledLimiters(), settleRetry },
     ),
   )
-  return { app, sponsor }
+  return { app, sponsor, settleRetry }
+}
+
+/**
+ * A ledger whose `markSponsored` rejects its first `failures` calls. The three methods the router
+ * reaches for are named explicitly so a fourth would fail loudly rather than silently pass through.
+ */
+function settleFails(quota: NonNullable<QuotaConfig>, failures: number): NonNullable<QuotaConfig> {
+  let seen = 0
+  const store = {
+    claimSlot: quota.store.claimSlot.bind(quota.store),
+    releaseSlot: quota.store.releaseSlot.bind(quota.store),
+    markSponsored: async (p: Parameters<PgSponsorshipQuotaStore["markSponsored"]>[0]) => {
+      if (seen++ < failures) throw new Error("ledger unavailable")
+      await quota.store.markSponsored(p)
+    },
+  }
+  return { ...quota, store: store as unknown as PgSponsorshipQuotaStore }
+}
+
+/** Captures console.error so the settle logs can be counted. */
+function captureErrors(): { lines: string[]; restore: () => void } {
+  const lines: string[] = []
+  const original = console.error
+  console.error = (...args: unknown[]) => {
+    lines.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "))
+  }
+  return { lines, restore: () => (console.error = original) }
+}
+
+/** Age the slot by rewriting granted_at — the store reads DB time, so timers cannot move it. */
+async function backdate(ms: number): Promise<void> {
+  await pool.query(
+    `UPDATE sponsorship_quota SET granted_at = granted_at - make_interval(secs => $2)
+      WHERE subject = $1`,
+    [LEDGER_SUBJECT, ms / 1000],
+  )
+}
+
+async function sponsoredAt(): Promise<Date | null> {
+  const r = await pool.query(`SELECT sponsored_at FROM sponsorship_quota WHERE subject = $1`, [
+    LEDGER_SUBJECT,
+  ])
+  return (r.rows[0] as { sponsored_at: Date | null } | undefined)?.sponsored_at ?? null
 }
 
 async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
@@ -333,5 +383,123 @@ describe("POST /paymaster/sponsor — quota enforcement", () => {
       expect((await postSponsor(base, signupOp({ nonce: 1n }), 2)).status).toBe(200)
     })
     expect(await rowCount()).toBe(0)
+  })
+})
+
+describe("POST /paymaster/sponsor — a spend the ledger must end up counting", () => {
+  it("records the spend inline and schedules nothing when the ledger is healthy", async () => {
+    const { app, settleRetry } = buildApp({ quota: quotaOf(2) })
+    const errors = captureErrors()
+    try {
+      await withServer(app, async (base) => {
+        expect((await postSponsor(base, signupOp(), 1)).status).toBe(200)
+      })
+    } finally {
+      errors.restore()
+    }
+    await settleRetry.drain()
+    expect(await sponsoredAt()).not.toBeNull()
+    expect(errors.lines).toHaveLength(0)
+  })
+
+  it("retries a settle the inline attempt could not land, and the spend ends counted", async () => {
+    const { app, settleRetry } = buildApp({ quota: settleFails(quotaOf(2)!, 1) })
+    await withServer(app, async (base) => {
+      // The caller is answered off the inline attempt, which failed — the record is the retry's job.
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(200)
+    })
+    await settleRetry.drain()
+    expect(await sponsoredAt()).not.toBeNull()
+    expect(await rowCount()).toBe(1)
+  })
+
+  it("still answers 200 when every settle attempt fails, and says the slot went unrecorded", async () => {
+    // More failures than the runner has attempts, so the schedule is exhausted.
+    const { app, settleRetry } = buildApp({ quota: settleFails(quotaOf(2)!, 99) })
+    const errors = captureErrors()
+    try {
+      await withServer(app, async (base) => {
+        expect((await postSponsor(base, signupOp(), 1)).status).toBe(200)
+      })
+      await settleRetry.drain()
+    } finally {
+      errors.restore()
+    }
+    expect(await rowCount()).toBe(1)
+    expect(await sponsoredAt()).toBeNull()
+    const terminal = errors.lines.filter((l) => l.includes("settle unrecorded"))
+    expect(terminal).toHaveLength(1)
+    expect(terminal[0]).toContain(LEDGER_SUBJECT)
+    // Every attempt reports under the shape the settle monitor greps for: the inline one plus each
+    // background attempt.
+    expect(errors.lines.filter((l) => l.includes("markSponsored failed"))).not.toHaveLength(0)
+  })
+
+  it("retries the settle on the timeout path too, where the slot is charged", async () => {
+    const { app, settleRetry } = buildApp({
+      quota: settleFails(quotaOf(1)!, 1),
+      sponsor: () => new Promise<Sponsorship>(() => {}),
+      sponsorDeadlineMs: 50,
+    })
+    await withServer(app, async (base) => {
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(504)
+    })
+    await settleRetry.drain()
+    // Giving up on the wait is not proof the sponsor did not land, so the slot stays charged —
+    // and the charge has to survive a settle write that failed on its first try.
+    expect(await sponsoredAt()).not.toBeNull()
+  })
+
+  it("drains a route-scheduled retry, so shutdown cannot outrun it", async () => {
+    // The runner's own drain semantics are pinned in settleRetry.test.ts; what this adds is that the
+    // route hands its failed write to the SAME runner the caller can drain.
+    const { app, settleRetry } = buildApp({ quota: settleFails(quotaOf(2)!, 1) })
+    await withServer(app, async (base) => {
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(200)
+    })
+    await settleRetry.drain()
+    expect(await sponsoredAt()).not.toBeNull()
+  })
+
+  it("keeps a re-owned slot when its sponsor fails — the first spend may already have happened", async () => {
+    // A sponsor that succeeded and a ledger that never recorded it: the row is left unsettled.
+    const stranded = buildApp({ quota: settleFails(quotaOf(2)!, 99) })
+    const errors = captureErrors()
+    try {
+      await withServer(stranded.app, async (base) => {
+        expect((await postSponsor(base, signupOp(), 1)).status).toBe(200)
+      })
+      await stranded.settleRetry.drain()
+    } finally {
+      errors.restore()
+    }
+    expect(await sponsoredAt()).toBeNull()
+
+    // Past the settle window the slot is re-ownable. This attempt takes it, then fails.
+    await backdate(SETTLE_WINDOW_MS + 5_000)
+    const redriver = buildApp({
+      quota: quotaOf(2),
+      sponsor: async () => {
+        throw new Error("pimlico is down")
+      },
+    })
+    await withServer(redriver.app, async (base) => {
+      expect((await postSponsor(base, signupOp(), 1)).status).toBe(500)
+
+      // Releasing here would hand back budget the first attempt may have spent.
+      expect(await rowCount()).toBe(1)
+      // And the re-own refreshed the window, so an immediate repeat is the in-flight refusal.
+      expect((await postSponsor(base, signupOp(), 2)).status).toBe(503)
+    })
+  })
+
+  it("keeps the whole settle chain inside the window the ledger decides on", () => {
+    // The redrive clock starts at granted_at, which claimSlot stamps BEFORE the sponsor wait — so
+    // the sponsor deadline, the inline attempt and every retry must fit inside the settle window, or
+    // a late write stamps a slot another request now owns. settleRetry.test.ts pins the per-attempt
+    // half of the ordering.
+    expect(SPONSOR_DEADLINE_MS + SETTLE_WRITE_DEADLINE_MS + SETTLE_RETRY_BUDGET_MS).toBeLessThan(
+      SETTLE_WINDOW_MS,
+    )
   })
 })
