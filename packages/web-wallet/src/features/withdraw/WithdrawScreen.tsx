@@ -18,8 +18,8 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   TextField,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { getConfig } from "../../config/env"
 import { StageProgress } from "../../ui/StageProgress"
@@ -61,7 +61,6 @@ export function WithdrawScreen() {
   const [recipient, setRecipient] = useState("")
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<WithdrawStage>()
-  const [error, setError] = useState<string>()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -73,7 +72,6 @@ export function WithdrawScreen() {
 
   const submit = async () => {
     setPhase("proving")
-    setError(undefined)
     setStage(undefined)
     try {
       if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) {
@@ -92,7 +90,7 @@ export function WithdrawScreen() {
       )
       setPhase("success")
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "withdraw:submit")
       setPhase("confirm")
     }
   }
@@ -193,11 +191,6 @@ export function WithdrawScreen() {
             <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
             <ConfirmationSheetDetailRow label="Arrival" value="~1 hour after proving" />
           </Card>
-          {error && (
-            <div style={{ marginTop: 16 }}>
-              <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-            </div>
-          )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title={ready ? "Withdraw" : "Connecting…"}

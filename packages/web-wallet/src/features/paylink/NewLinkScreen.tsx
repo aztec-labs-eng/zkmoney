@@ -16,8 +16,8 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   TextField,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import type { CreateStage, PaymentLink } from "./types"
 import { createSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import { useCopy } from "../../ui/hooks"
@@ -44,7 +44,6 @@ export function NewLinkScreen() {
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
-  const [error, setError] = useState<string>()
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
@@ -60,7 +59,6 @@ export function NewLinkScreen() {
 
   const create = async () => {
     setPhase("proving")
-    setError(undefined)
     try {
       if (!obsidionWallet || !obsidionAccount || !tokenService || !teeSigner || !contractService) {
         throw new Error("Wallet not ready — try again in a moment")
@@ -77,7 +75,7 @@ export function NewLinkScreen() {
       setLink(await createSponsoredLink(deps, amount, setStage))
       setPhase("success")
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "paylink:create")
       setPhase("confirm")
     }
   }
@@ -134,11 +132,6 @@ export function NewLinkScreen() {
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
             <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
           </Card>
-          {error && (
-            <div style={{ marginTop: 16 }}>
-              <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-            </div>
-          )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title={ready ? "Create link" : "Connecting…"}

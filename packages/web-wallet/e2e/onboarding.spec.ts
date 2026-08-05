@@ -39,7 +39,6 @@ test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ cont
   await expect(page).toHaveURL(/\/claim$/)
   await page.goto("/enter")
   const passkey = page.getByRole("button", { name: "Continue with passkey" })
-  const retry = page.getByRole("button", { name: "Retry" })
   // A clean store boots first time; the Retry lane stays for the ordinary flakes (a slow node, a
   // sequencer hiccup) that the app surfaces the same way.
   for (let i = 0; i < 5 && !(await passkey.isVisible()); i++) {

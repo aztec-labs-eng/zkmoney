@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
+  NameClaimStore,
   useAccountContext,
   useAztecContext,
   useConfigValue,
   type XSessionCredential,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { Toast } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
@@ -20,7 +20,6 @@ import {
   signInWithX,
   type OnboardingKeys,
 } from "./oxideOnboarding"
-import { savePendingAccountSetup } from "./pendingSetup"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { EmailStep } from "./steps/EmailStep"
 import { LandingStep } from "./steps/LandingStep"
@@ -45,7 +44,7 @@ export function OnboardingScreen() {
 
   const [step, setStep] = useState<Step>("landing")
   const [handle, setHandle] = useState(routeHandle ?? "")
-  const { busy, error, setError, run } = useAsyncAction()
+  const { busy, run } = useAsyncAction()
   const addressRef = useRef<string | undefined>(undefined)
   // The claim/FPC steps run after the account exists — thread the derived key
   // material + the account-service claim between them.
@@ -185,11 +184,6 @@ export function OnboardingScreen() {
             run(finishOnboarding, "finish")
           }}
         />
-      )}
-      {error && (
-        <div style={{ position: "fixed", bottom: 28, left: "50%", transform: "translateX(-50%)" }}>
-          <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-        </div>
       )}
     </>
   )

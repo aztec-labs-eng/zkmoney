@@ -6,9 +6,9 @@ import {
   GradientInitialAvatar,
   PrimaryGradientButton,
   ScreenNavBar,
-  Toast,
   avatarColors,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { renderSVG } from "uqr"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -42,6 +42,9 @@ export function MyCodeScreen() {
       setPayload(link)
     } catch (e) {
       console.warn("[MyCodeScreen] mint failed", e)
+      showReportableError(e, "contacts:my-code", {
+        message: "Couldn't generate code — try again in a moment",
+      })
       setError("Couldn't generate code — try again in a moment")
     }
   }, [])
@@ -69,7 +72,6 @@ export function MyCodeScreen() {
 
       {error ? (
         <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 16 }}>
-          <Toast kind="error" message={error} />
           <PrimaryGradientButton title="Retry" onClick={() => void mint()} />
         </div>
       ) : payload ? (
