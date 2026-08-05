@@ -74,12 +74,6 @@ export interface ReceiptResponse {
   receipt: UserOpReceipt | null
 }
 
-/** Chain-derived registration progress from GET /bundler/status — advisory (short-TTL cached server-side). */
-export interface StatusResponse {
-  deployed: boolean
-  registered: boolean
-}
-
 // ── Attestation preimages (byte-identical to the account-service routers) ─────
 
 export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
@@ -237,11 +231,6 @@ export class AccountServiceClient {
   /** POST /bundler/receipt — open read; null while the op is still pending. */
   async receipt(req: { userOpHash: Hex }): Promise<ReceiptResponse> {
     return this.post("/bundler/receipt", req)
-  }
-
-  /** GET /bundler/status — open; chain-derived registration progress (the detection poll target). */
-  async status(req: { account: Hex; nameHash: Hex }): Promise<StatusResponse> {
-    return this.get(`/bundler/status?account=${req.account}&nameHash=${req.nameHash}`)
   }
 
   private async postGated<T>(
