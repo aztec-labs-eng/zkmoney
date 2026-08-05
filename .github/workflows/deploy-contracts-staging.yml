@@ -248,3 +248,13 @@ jobs:
             --cache-control "public,max-age=60"
         env:
           S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
+      - name: Invalidate /addresses/*
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          aws cloudfront create-invalidation \
+            --distribution-id "${DISTRIBUTION_ID}" \
+            --paths "/addresses/*"
+        env:
+          DISTRIBUTION_ID: ${{ vars.OBSIDION_REGISTRY_DISTRIBUTION_ID }}

@@ -6,7 +6,7 @@ CloudFront WAF), the operator key material + SSM shells (`secrets.tf`), the
 bastion for DB bootstrap (in `core.tf`), the address registry (`address-registry.tf`),
 and the two ECS services: **email-registry** + its JWK
 cron (`email-registry.tf`) and **account-service** (`account-service.tf`). The
-zk.money zone lives in the prod account (managed by `iac/dns`), so DNS is
+zk.money zone lives in the prod account (managed by `iac/envs/core/dns`), so DNS is
 in-account — no cross-account plays like the dev/staging delegated subzones.
 (Staging's serverless paylink stack is not mirrored here.) **Nothing is applied
 yet**; bring-up needs image builds, DB bootstrap, secret seeding, and on-chain
@@ -72,7 +72,7 @@ fails `AccessDenied`.
 Run with **prod-account** credentials.
 
 ```bash
-# state bucket (skip if iac/iam/prod already created it — same bucket):
+# state bucket (skip if it already exists):
 iac/scripts/bootstrap-tfstate.sh obsidion-tfstate-prod --account <PROD_ACCOUNT_ID>
 
 cd iac/envs/prod

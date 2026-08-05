@@ -1,6 +1,9 @@
 // Contract artifacts
 export * from "./artifacts/index.js"
 
+// ClaimFPC's overhead gas, read from its artifact's `#[abi(fpc_gas)]` global
+export * from "./claimFpcGas.js"
+
 // ContractService — the services barrel re-exports @obsidion/core/types and
 // /constants for backward compatibility, so ADDRESS_REGISTRY_URL,
 // ARTIFACT_REGISTRY_URL, Network, ContractName, FPCPaymentType,

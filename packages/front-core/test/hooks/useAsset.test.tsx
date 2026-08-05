@@ -150,6 +150,7 @@ describe("useAsset background-connect", () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -246,6 +247,85 @@ describe("useAsset background-connect", () => {
     await waitFor(() => expect((source as any).refresh).toHaveBeenCalledTimes(1))
     expect(result.current.teeSigner).toBeUndefined()
     unmount()
+  })
+
+  it("self-retries with backoff after a failed connect (subscribe never ticks on a static manifest)", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const load = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("enclave hiccup"))
+      .mockResolvedValue(FAKE_SIGNER)
+    const { source } = makeFakeSource({ load, subscribe: undefined })
+
+    const { result, unmount } = renderHook({ teeSignerSource: source })
+
+    // Flush tokenService init + the first (failing) connect.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(result.current.teeSigner).toBeUndefined()
+
+    // First backoff step is 4s; the retry connects successfully.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(result.current.teeSigner).toBe(FAKE_SIGNER)
+    expect(setTeeSignerMock).toHaveBeenCalledWith(FAKE_SIGNER)
+    unmount()
+  })
+
+  it("a hung load() is bounded by the watchdog and retried", async () => {
+    vi.useFakeTimers()
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const load = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise(() => {})) // never settles
+      .mockResolvedValue(FAKE_SIGNER)
+    const { source } = makeFakeSource({ load, subscribe: undefined })
+
+    const { result, unmount } = renderHook({ teeSignerSource: source })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(load).toHaveBeenCalledTimes(1)
+
+    // Watchdog fires at 60s, then the 4s backoff retry connects.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("TEE signer connect failed"),
+      expect.objectContaining({ message: expect.stringContaining("timed out after 60000ms") }),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(result.current.teeSigner).toBe(FAKE_SIGNER)
+    unmount()
+  })
+
+  it("a pending retry is cancelled by unmount", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const load = vi.fn().mockRejectedValue(new Error("down"))
+    const { source } = makeFakeSource({ load, subscribe: undefined })
+
+    const { unmount } = renderHook({ teeSignerSource: source })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(load).toHaveBeenCalledTimes(1)
+
+    unmount()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000)
+    })
+    expect(load).toHaveBeenCalledTimes(1)
   })
 
   it("clears the signer and unsubscribes on unmount", async () => {

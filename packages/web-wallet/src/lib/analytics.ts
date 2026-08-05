@@ -20,7 +20,7 @@ export type AnalyticsProps = Record<string, string | number | boolean | undefine
 export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
 
 /** Build identity, so a funnel regression can be pinned to a deploy. "dev" for un-baked builds. */
-const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev"
+export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev"
 
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
@@ -37,7 +37,7 @@ export function analyticsEnabled(): boolean {
 }
 
 /** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
-function sessionId(): string {
+export function sessionId(): string {
   let id = sessionStorage.getItem("zkm_sid")
   if (!id) {
     id = crypto.randomUUID()

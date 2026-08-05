@@ -6,10 +6,27 @@ import { showErrorModal } from "../src/errors/errorModal"
 import { useAsyncAction } from "../src/ui/hooks"
 
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+// Pin the API URL and session id; keep fireEvent/failureCode real (consent-gated off in tests).
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/analytics")>()),
+  analyticsUrl: "http://api.test",
+  sessionId: () => "test-session",
+  appVersion: "test",
+}))
 // The DS button drags in liquid-glass optics that jsdom can't render; the test is about behavior.
 vi.mock("@obsidion/web-ds", () => ({
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button onClick={onClick}>{title}</button>
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+  }: {
+    title: string
+    onClick?: () => void
+    isDisabled?: boolean
+  }) => (
+    <button disabled={isDisabled} onClick={onClick}>
+      {title}
+    </button>
   ),
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick?: () => void }) => (
     <button aria-label={ariaLabel} onClick={onClick}>
@@ -28,10 +45,12 @@ describe("ErrorModalHost", () => {
   let container: HTMLDivElement
   let root: Root
   const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+  const fetchMock = vi.fn(async () => ({ ok: true } as Response))
 
   beforeEach(() => {
     // jsdom has no navigator.clipboard.
     Object.assign(navigator, { clipboard: { writeText } })
+    vi.stubGlobal("fetch", fetchMock)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -42,12 +61,14 @@ describe("ErrorModalHost", () => {
     act(() => root.unmount())
     container.remove()
     writeText.mockClear()
+    fetchMock.mockClear()
+    vi.unstubAllGlobals()
   })
 
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === label)
 
-  it("shows a thrown error's stack; Copy writes the report, Report is a no-op", async () => {
+  it("shows a thrown error's stack; Copy writes the report, Report POSTs it to the API", async () => {
     // A flow throws; the catch block surfaces it with the stack as detail.
     try {
       throw new Error("Balance too low")
@@ -70,8 +91,20 @@ describe("ErrorModalHost", () => {
     expect(button("Copy")).toBeDefined()
     expect(button("Report")).toBeDefined()
 
+    // Report POSTs the full payload to /error-reports — no clipboard involved, no consent gate.
     await act(async () => button("Report")!.click())
     expect(writeText).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledOnce()
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe("http://api.test/error-reports")
+    const body = JSON.parse(init.body as string)
+    expect(body.title).toBe("Transaction error")
+    expect(body.message).toBe("Balance too low")
+    expect(body.detail).toContain("errorModalHost.test") // the stack made it to the API
+    expect(body.context).toBe("test:throw")
+    expect(body.session_id).toBe("test-session")
+    expect(body.platform).toBe("web")
+    expect(button("Sent")).toBeDefined()
 
     await act(async () => button("Copy")!.click())
 

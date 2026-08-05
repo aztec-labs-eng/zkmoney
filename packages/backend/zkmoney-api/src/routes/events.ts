@@ -15,7 +15,7 @@ export const EventSchema = z.object({
 
 // IPv6 callers rotate freely inside their delegated prefix, so key them by prefix, not address.
 // ponytail: /64 grouping; a /56-rotating attacker still gets 256 buckets — the global cap bounds that.
-function ipKey(ip: string): string {
+export function ipKey(ip: string): string {
   if (!ip.includes(":")) return ip
   const [head, tail = ""] = ip.split("::")
   const h = head ? head.split(":") : []

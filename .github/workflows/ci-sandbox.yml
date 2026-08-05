@@ -513,37 +513,6 @@ jobs:
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
-      # nargo resolves the circuit's git dependencies by cloning them into ~/nargo. `aztec` is
-      # pinned to the full aztec-packages monorepo (~12.7k files), whose clone has been measured
-      # between 36s and 181s on GitHub-hosted runners. Keyed on the dependency pins, so the clone
-      # happens once per pin set rather than once per run.
-      - name: Cache nargo git dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/nargo
-          key: nargo-deps-${{ hashFiles('packages/contracts/circuits/**/Nargo.toml') }}
-          restore-keys: nargo-deps-
-
-      - name: Cache sipa_user_resolution circuit build
-        uses: actions/cache@v4
-        with:
-          path: packages/contracts/circuits/sipa_user_resolution/target
-          # Sources + pins only. Prover.toml sits alongside them but is rewritten per proof, so
-          # hashing the whole directory would rotate the key on every run.
-          key:
-            sipa-circuit-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/circuits/sipa_user_resolution/src/**',
-            'packages/contracts/circuits/sipa_user_resolution/Nargo.toml') }}
-
-      # claimFpcSipaBroadcast's beforeAll compiles this circuit on demand when target/ is absent.
-      # That hook also stands up the sandbox accounts, the L1 SIPA periphery and two ~24s proofs, so
-      # a cold compile — dependency clones included — is what pushes it past its budget. Compiling
-      # here instead is untimed, overlaps the sandbox warm-up gated below, and leaves the test's
-      # existsSync check to short-circuit. build-contracts' uploaded artifact does not cover this:
-      # circuits skip codegen, so only the contract TS artifacts travel between jobs.
-      - name: Compile sipa_user_resolution circuit
-        run: cd packages/contracts/circuits/sipa_user_resolution && aztec-nargo compile
-
       - name: Wait for sandbox readiness
         run: |
           for i in $(seq 1 120); do
@@ -562,17 +531,25 @@ jobs:
             sleep 1
           done
 
+      # Sandbox-free, but they need the contract artifacts and the built sdk this runner
+      # already has: the ClaimFPC config-fingerprint cases and the gas-derivation canary
+      # (contract's CLAIM_FPC_OVERHEAD_GAS == the TS metering derivation == the measured table).
+      - name: Run backend unit tests
+        env:
+          CI: true
+        run: cd packages/backend && pnpm test:unit
+
       - name: Run FPC helper tests
         env:
           CI: true
         run: cd packages/backend && pnpm test:fpc
 
       # The sdk ClaimFPC suites (NameClaim sponsorship, AssertedToken TEE
-      # paylink, SIPA self-broadcast — the latter compiles the
-      # sipa_user_resolution circuit with aztec-nargo in-runner and proves via
-      # bb.js). They live here rather than in the sdk-tests matrix: same
-      # sandbox + sdk build, no Postgres/email-registry needed, and this
-      # runner otherwise runs a single suite.
+      # paylink, SIPA self-broadcast — the latter witnesses the
+      # sipa_user_resolution circuit from the downloaded artifact via noir_js and
+      # proves via bb.js, so no nargo runs here). They live here rather than in
+      # the sdk-tests matrix: same sandbox + sdk build, no Postgres/email-registry
+      # needed, and this runner otherwise runs a single suite.
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test -- fpc/
 

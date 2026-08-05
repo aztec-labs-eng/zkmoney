@@ -15,8 +15,20 @@ variable "aws_profile" {
   default     = null
 }
 
+variable "github_repo" {
+  description = "GitHub repo (owner/name) allowed to assume the admin OIDC role."
+  type        = string
+  default     = "aztec-labs-eng/obsidion-wallet"
+}
+
+variable "oidc_provider_arn" {
+  description = "Optional ARN override for the GitHub OIDC provider. Default (null) looks it up via data source — the right behavior since the provider already exists in the prod account."
+  type        = string
+  default     = null
+}
+
 variable "service_domain_zone" {
-  description = "Hosted-zone apex where prod service DNS records live (zk.money). The zone lives in the prod account (managed by iac/dns — prod is the apex, not a delegated subzone); Terraform discovers its zone ID via data source."
+  description = "Hosted-zone apex where prod service DNS records live (zk.money). The zone lives in the prod account (managed by iac/envs/core/dns — prod is the apex, not a delegated subzone); Terraform discovers its zone ID via data source."
   type        = string
   default     = "zk.money"
 }

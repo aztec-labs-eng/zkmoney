@@ -3,6 +3,12 @@ variable "env" {
   type        = string
 }
 
+variable "role_name" {
+  description = "IAM role name override. Defaults to `github-actions-<env>`. Set explicitly to adopt an existing role (e.g. import) whose name doesn't follow that pattern."
+  type        = string
+  default     = null
+}
+
 variable "repo" {
   description = "GitHub repo in owner/name form (e.g. obsidion-labs/obsidion-wallet)."
   type        = string
@@ -32,8 +38,15 @@ variable "managed_policy_arns" {
 }
 
 variable "inline_policy_json" {
-  description = "Inline IAM policy JSON. Required (not nullable). Use for env-specific scoping (e.g. SSM SendCommand on the staging instance only)."
+  description = "Inline IAM policy JSON, or null to skip it (e.g. a role whose permissions come entirely from managed_policy_arns). Use for env-specific scoping (e.g. SSM SendCommand on the staging instance only). Pass a literal null, not an expression that's only known after apply — see the count gate note in main.tf."
   type        = string
+  default     = null
+}
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary ARN, or null for none. Use on roles with broad managed_policy_arns (e.g. AdministratorAccess) so the boundary is the actual ceiling."
+  type        = string
+  default     = null
 }
 
 variable "tags" {

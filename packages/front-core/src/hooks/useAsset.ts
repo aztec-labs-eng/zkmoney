@@ -36,6 +36,21 @@ export type LoadAssetsOptions = {
 
 let bypassLoadingCheckCounter = 0
 
+// Bounds one TEE connect attempt (enclave attestation fetch + L1 binding
+// reads, possibly through proxies) so a hung fetch becomes a retryable
+// failure instead of a permanently disconnected signer.
+const TEE_CONNECT_TIMEOUT_MS = 60_000
+
+const withTimeout = <T>(promise: Promise<T>, ms: number, label: string): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    }),
+  ])
+}
+
 export type UseAssetOptions = {
   initialTokensToLoad?: string[]
   /** Bridge-relayer URL for fetching the relayer's L2 sender address */
@@ -181,9 +196,16 @@ export const useAsset = (options?: UseAssetOptions) => {
   //
   // The hook is environment-agnostic: it drives whatever `teeSignerSource`
   // is injected. `load()` returns `undefined` for a benign skip and throws
-  // for a real failure (which asks the source to `refresh()`). `subscribe`
-  // lets a source (e.g. the oxide manifest) request a reconnect; a
-  // `generation` token discards a connect superseded by a newer one.
+  // for a real failure. `subscribe` lets a source (e.g. the oxide manifest)
+  // request a reconnect; a `generation` token discards a connect superseded
+  // by a newer one.
+  //
+  // Failure recovery cannot lean on `subscribe` alone: the oxide client only
+  // ticks it when the manifest tuple CHANGES, so on a static manifest
+  // (sandbox, e2e) a single transient connect failure would otherwise leave
+  // the signer disconnected until app restart. A failed connect therefore
+  // self-retries with backoff (4s doubling to a 60s cap), and each attempt
+  // is bounded by a watchdog so a hung fetch also feeds the retry loop.
   //
   // Stale-clear: each connect clears state first, and the cleanup calls
   // `tokenService.setTeeSigner(undefined)` so a prior signer cannot linger
@@ -197,16 +219,27 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     let active = true
     let generation = 0
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    let retryAttempt = 0
     const connect = async () => {
       const gen = ++generation
+      if (retryTimer) {
+        clearTimeout(retryTimer)
+        retryTimer = null
+      }
       // Clear first so a prior signer cannot linger across a reconnect (a
       // manifest roll fires `subscribe` → `connect` without re-running the
       // effect, so the cleanup below does not run between attempts).
       setTeeSignerState(undefined)
       tokenService.setTeeSigner(undefined)
       try {
-        const signer = await teeSignerSource.load()
+        const signer = await withTimeout(
+          teeSignerSource.load(),
+          TEE_CONNECT_TIMEOUT_MS,
+          "TEE signer connect",
+        )
         if (!active || gen !== generation || !signer) return
+        retryAttempt = 0
         // Non-secret connect log for smoke debugging (the signer's eth
         // address is public via the on-chain portal binding).
         logger.log("[useAsset] TEE signer connected", {
@@ -217,11 +250,14 @@ export const useAsset = (options?: UseAssetOptions) => {
         tokenService.setTeeSigner(signer)
       } catch (err) {
         if (!active || gen !== generation) return
-        logger.warn("[useAsset] TEE signer connect failed:", err)
-        // teeSigner stays undefined; signing ops throw via getTeeSigner().
-        // Ask the source to re-fetch (single-flight) — if its `subscribe`
-        // then fires, this reconnects with the fresh snapshot.
+        const delay = Math.min(4000 * 2 ** retryAttempt, 60_000)
+        retryAttempt += 1
+        logger.warn(`[useAsset] TEE signer connect failed; retrying in ${delay / 1000}s:`, err)
+        // teeSigner stays undefined until a retry lands; signing ops throw
+        // via getTeeSigner(). Also ask the source to re-fetch (single-flight)
+        // so the retry connects against a fresh snapshot.
         teeSignerSource.refresh?.()
+        retryTimer = setTimeout(() => void connect(), delay)
       }
     }
 
@@ -229,6 +265,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     const unsubscribe = teeSignerSource.subscribe?.(() => void connect())
     return () => {
       active = false
+      if (retryTimer) clearTimeout(retryTimer)
       unsubscribe?.()
       // Supported clear path on ServiceBase — drop a stale signer if the
       // service instance is reused after a config switch.

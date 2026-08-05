@@ -102,3 +102,19 @@ export function collectPageErrors(page: Page): string[] {
   page.on("pageerror", (err) => errors.push(String(err).slice(0, 300)))
   return errors
 }
+
+/**
+ * Pipes browser console warnings/errors + uncaught exceptions to the test's
+ * stdout, so a long flow that stalls (e.g. a failed background TEE connect)
+ * is diagnosable from the CI log without a trace artifact.
+ */
+export function forwardBrowserProblems(page: Page): void {
+  page.on("console", (msg) => {
+    const type = msg.type()
+    if (type !== "error" && type !== "warning") return
+    const text = msg.text()
+    if (BENIGN_CONSOLE_ERROR.test(text)) return
+    console.log(`[browser:${type}] ${text.slice(0, 500)}`)
+  })
+  page.on("pageerror", (err) => console.log(`[browser:pageerror] ${String(err).slice(0, 500)}`))
+}
