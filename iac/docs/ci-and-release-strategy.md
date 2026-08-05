@@ -237,7 +237,7 @@ stay deployable.
   The dispatch trigger doubles as the hotfix deploy path (above).
 - **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
-- **`iac-core.yml`** ("Upgrade Core Infra") — plans on PR / applies on push, both to `next`, for
+- **`upgrade-core.yml`** ("Upgrade Core Infra") — plans on PR / applies on push, both to `next`, for
   `iac/envs/core/**` (`dns` today; more foundational roots land as siblings). Deliberately
   outside this whole tag/promotion model: this infra doesn't ship with an app release, so it
   never waits on an `rc*`/`v*` cut. `environment: infra-core` — its own reviewer gate and its

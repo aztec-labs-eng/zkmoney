@@ -52,7 +52,7 @@ iac/
 
 `envs/core/*` roots (`dns` today) hold account-level infrastructure that isn't shaped like a
 deployment tier and doesn't ship on the release-tag cadence — a DNS record change has nothing to do
-with cutting an `rc*`/`v*` tag. `.github/workflows/iac-core.yml` ("Upgrade Core Infra") plans on PR
+with cutting an `rc*`/`v*` tag. `.github/workflows/upgrade-core.yml` ("Upgrade Core Infra") plans on PR
 and applies on merge to `next` directly, gated by its own `infra-core` GitHub Environment and its own
 role (`github-actions-infra-core`, defined in `envs/core/oidc`) — deliberately not the prod admin
 role, and deliberately no `AdministratorAccess`: it holds only what the core roots actually call
