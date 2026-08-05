@@ -12,8 +12,22 @@ import { render, act, waitFor } from "@testing-library/react"
 // hook's orchestration contract against a fake source.
 // ---------------------------------------------------------------------------
 
-const { mockObsidionAccount, mockObsidionWallet, setTeeSignerMock, setAccountMock } = vi.hoisted(
-  () => ({
+const {
+  mockObsidionAccount,
+  mockObsidionWallet,
+  setTeeSignerMock,
+  setAccountMock,
+  mockAztecState,
+  mockStorageState,
+} = vi.hoisted(() => {
+  const mockObsidionWallet = {
+    getAccounts: vi.fn(async () => [
+      { item: { equals: (other: any) => other?.toString?.() === "0xobsidion-account" } },
+    ]),
+    pxe: { registerSender: vi.fn() },
+    _id: "wallet",
+  } as unknown
+  return {
     mockObsidionAccount: {
       getAddress: () => ({
         toString: () => "0xobsidion-account",
@@ -21,17 +35,18 @@ const { mockObsidionAccount, mockObsidionWallet, setTeeSignerMock, setAccountMoc
       }),
       getCompleteAddress: () => ({ toString: () => "0xcomplete" }),
     } as any,
-    mockObsidionWallet: {
-      getAccounts: vi.fn(async () => [
-        { item: { equals: (other: any) => other?.toString?.() === "0xobsidion-account" } },
-      ]),
-      pxe: { registerSender: vi.fn() },
-      _id: "wallet",
-    } as unknown,
+    mockObsidionWallet,
     setTeeSignerMock: vi.fn(),
     setAccountMock: vi.fn(),
-  }),
-)
+    // Mutable per-test knobs; reset in `beforeEach`.
+    mockAztecState: { obsidionWallet: mockObsidionWallet as any },
+    mockStorageState: {
+      tokens: [] as any[],
+      balances: {} as Record<string, bigint>,
+      contractAddress: undefined as { toString(): string } | undefined,
+    },
+  }
+})
 
 // Mock TokenService.create — returns a stub with `setTeeSigner` we can spy on.
 const tokenServiceStub = {
@@ -43,7 +58,7 @@ const tokenServiceStub = {
   },
   setAccount: setAccountMock,
   setTeeSigner: setTeeSignerMock,
-  tokenAddress: undefined,
+  tokenAddress: undefined as { toString(): string } | undefined,
   getBalance: vi.fn(async () => 0n),
 }
 
@@ -56,7 +71,7 @@ vi.mock("@obsidion/sdk", async () => {
     },
     ContractService: {
       getInstance: () => ({
-        getContractAddress: vi.fn(async () => undefined),
+        getContractAddress: vi.fn(async () => mockStorageState.contractAddress),
       }),
     },
   }
@@ -67,19 +82,36 @@ vi.mock("src/contexts/useAccountContext", () => ({
 }))
 
 vi.mock("src/contexts/useAztecContext", () => ({
-  useAztecContext: () => ({ obsidionWallet: mockObsidionWallet }),
+  useAztecContext: () => mockAztecState,
 }))
 
 vi.mock("src/core", async () => {
   const actual = await vi.importActual<typeof import("src/core")>("src/core")
   return {
     ...actual,
-    TokenStorage: { get: () => ({ getTokens: vi.fn(async () => []) }) },
+    TokenStorage: {
+      get: () => ({
+        getTokens: vi.fn(async () => mockStorageState.tokens),
+        addToken: vi.fn(async (t: any) => {
+          mockStorageState.tokens = [
+            ...mockStorageState.tokens.filter((x) => x.address !== t.address),
+            t,
+          ]
+        }),
+      }),
+    },
     BalanceStorage: {
-      get: () => ({ getBalance: vi.fn(async () => 0n), updateBalance: vi.fn(async () => {}) }),
+      get: () => ({
+        getBalance: vi.fn(async (addr: string) => mockStorageState.balances[addr]),
+        updateBalance: vi.fn(async (addr: string, balance: bigint) => {
+          mockStorageState.balances[addr] = balance
+        }),
+      }),
     },
     TransactionStorage: { get: () => ({ getTransactions: vi.fn(async () => []) }) },
-    WithdrawalStorage: { get: () => ({ list: vi.fn(() => []), onListChanged: vi.fn(() => () => {}) }) },
+    WithdrawalStorage: {
+      get: () => ({ list: vi.fn(() => []), onListChanged: vi.fn(() => () => {}) }),
+    },
     AccountStorage: {
       get: () => ({ getAccount: vi.fn(async () => ({ completeAddress: "0xcomplete" })) }),
     },
@@ -147,6 +179,11 @@ describe("useAsset background-connect", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setTeeSignerMock.mockReset()
+    mockAztecState.obsidionWallet = mockObsidionWallet
+    mockStorageState.tokens = []
+    mockStorageState.balances = {}
+    mockStorageState.contractAddress = undefined
+    tokenServiceStub.tokenAddress = undefined
   })
 
   afterEach(() => {
@@ -171,7 +208,10 @@ describe("useAsset background-connect", () => {
 
   it("loads the signer from the source and fans it into TokenService", async () => {
     const { source } = makeFakeSource()
-    const { result, unmount } = renderHook({ initialTokensToLoad: ["BOLD"], teeSignerSource: source })
+    const { result, unmount } = renderHook({
+      initialTokensToLoad: ["BOLD"],
+      teeSignerSource: source,
+    })
 
     await waitFor(() => expect(result.current.tokenService).toBeTruthy())
     await waitFor(() => expect(result.current.teeSigner).toBe(FAKE_SIGNER))
@@ -234,7 +274,9 @@ describe("useAsset background-connect", () => {
 
   it("asks the source to refresh on a load() failure; signer stays cleared", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const { source } = makeFakeSource({ load: vi.fn(async () => Promise.reject(new Error("PCR0 not approved"))) })
+    const { source } = makeFakeSource({
+      load: vi.fn(async () => Promise.reject(new Error("PCR0 not approved"))),
+    })
 
     const { result, unmount } = renderHook({ teeSignerSource: source })
 
@@ -340,6 +382,60 @@ describe("useAsset background-connect", () => {
 
     expect(setTeeSignerMock).toHaveBeenCalledWith(undefined)
     expect(unsubscribe).toHaveBeenCalled()
+  })
+
+  it("hydrates last-known balances from cache on mount, before any wallet/PXE init", async () => {
+    // No wallet yet — token service init never runs, mirroring app cold start.
+    mockAztecState.obsidionWallet = null
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
+    mockStorageState.balances = { "0xtok": 12345n }
+
+    const { result, unmount } = renderHook()
+
+    await waitFor(() => expect(result.current.assets).not.toBeNull())
+    expect(result.current.assets).toHaveLength(1)
+    expect(result.current.assets![0].balance).toBe(123.45)
+    await waitFor(() => expect(result.current.assetsLoading).toBe(false))
+    unmount()
+  })
+
+  it("leaves assets null when nothing is cached (fresh install shows loading, not $0)", async () => {
+    mockAztecState.obsidionWallet = null
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
+
+    const { result, unmount } = renderHook()
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(result.current.assets).toBeNull()
+    unmount()
+  })
+
+  it("persists the token row + balance on an on-chain fetch so the next launch can hydrate", async () => {
+    // First launch: nothing stored, wallet up, BOLD resolvable on-chain.
+    mockStorageState.contractAddress = { toString: () => "0xtok" }
+    tokenServiceStub.tokenAddress = { toString: () => "0xtok" }
+    tokenServiceStub.getBalance.mockResolvedValueOnce(777n)
+
+    const { result, unmount } = renderHook({ initialTokensToLoad: ["BOLD"] })
+
+    await waitFor(() => expect(mockStorageState.balances["0xtok"]).toBe(777n))
+    expect(mockStorageState.tokens.some((t) => t.address === "0xtok")).toBe(true)
+    expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0)
+    unmount()
+  })
+
+  it("leaves assets null when no tokens are stored", async () => {
+    mockAztecState.obsidionWallet = null
+
+    const { result, unmount } = renderHook()
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(result.current.assets).toBeNull()
+    unmount()
   })
 
   it("does not write state for a stale connect that resolves after unmount", async () => {
