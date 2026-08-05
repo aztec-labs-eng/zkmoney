@@ -1,7 +1,10 @@
-# Temporary experiment: rerun the staging image builds (deploy-backend-staging.yml
-# stages 2+3) with no ECR push, no registry cache, and no service roll, on both
-# ubuntu-latest and gantry-x64-8cpu, to compare build times on identical work.
-# Delete after the comparison is done.
+# Temporary experiment: rerun the staging pipeline's contract compile + image
+# builds (deploy-backend-staging.yml stages 2+3) on gantry-x64-8cpu spot
+# runners — no ECR push, no registry cache, no service roll. The
+# contract-artifacts cache restore is deliberately omitted so nargo compile
+# time is actually measured. ubuntu-latest baseline was captured in run
+# 31055685283 before this workflow went gantry-only. Delete after the
+# comparison is done.
 
 name: Gantry build test
 
@@ -21,14 +24,16 @@ env:
   AZTEC_VERSION: 5.1.0
 
 jobs:
-  # Same contract compile as deploy-backend-staging.yml stage 2 — the images
-  # need packages/contracts/src/artifacts. Constant across both runner legs.
   contracts:
-    name: Compile contracts
-    runs-on: ubuntu-latest
+    name: Compile contracts (gantry-x64-8cpu)
+    runs-on: gantry-x64-8cpu
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Machine info
+        run: |
+          echo "::notice title=Machine::$(nproc) vCPU, $(free -h | awk '/^Mem:/{print $2}') RAM, $(df -h -P / | awk 'NR>1 {print $4}') free on /"
 
       - name: Init oxide submodule
         env:
@@ -78,28 +83,19 @@ jobs:
           VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
           echo "did_install=true" >> "$GITHUB_OUTPUT"
 
+      # $HOME, not /home/runner: the staging job's hardcoded paths break on any
+      # runner whose user isn't `runner` (gantry runs as `ubuntu`).
       - name: Add Aztec binaries to PATH
         run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
-
-      - name: Cache compiled Noir contracts
-        id: cache-contracts
-        uses: actions/cache@v4
-        with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+          echo "$HOME/.aztec/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Install deps (no scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Build Noir contracts
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: pnpm build-contracts
 
       - name: Codegen TS artifacts
@@ -113,12 +109,10 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Stage 3 minus AWS: same context, same Dockerfile, same build-args, but
-  # push: false and no registry cache, so both legs do identical cold builds.
   build-images:
-    name: Build ${{ matrix.image.image }} (${{ matrix.runner }})
+    name: Build ${{ matrix.image.image }} (gantry-x64-8cpu)
     needs: contracts
-    runs-on: ${{ matrix.runner }}
+    runs-on: gantry-x64-8cpu
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -126,7 +120,6 @@ jobs:
         image:
           - { image: "email-registry", dir: "packages/backend/email-registry", entry: "app.ts" }
           - { image: "account-service", dir: "packages/backend/account-service", entry: "app.ts" }
-        runner: ["ubuntu-latest", "gantry-x64-8cpu"]
     steps:
       - uses: actions/checkout@v4
 
@@ -146,18 +139,6 @@ jobs:
         with:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
-
-      # Only the 14GB hosted runner needs the disk reclaim from the staging job.
-      - name: Reclaim root filesystem
-        if: matrix.runner == 'ubuntu-latest'
-        run: |
-          set -euo pipefail
-          avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
-          before=$(avail /)
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
-          after=$(avail /)
-          echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
 
       - uses: docker/setup-buildx-action@v3
 
