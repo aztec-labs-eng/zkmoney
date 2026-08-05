@@ -78,6 +78,36 @@ Adding a new core root (e.g. `logs/`) needs no workflow change — roots are dis
 not hardcoded — but does need its required permissions added to both policies in
 `envs/core/oidc/main.tf`.
 
+## Staging + prod infra CI
+
+Unlike `dev` (SSM-driven, applied by hand) and `core` (its own cadence above), `staging` and `prod`
+get the same plan/apply CI rigor as core, each via its own workflow — `upgrade-staging-infra.yml`
+and `upgrade-prod-infra.yml` — because their trigger shapes and blast radii differ too much for one
+shared workflow.
+
+- **`upgrade-staging-infra.yml`** — `check` (fmt/validate, no credentials) on PRs; `plan` assumes
+  `github-actions-infra-staging-plan` (read-only) via plain `pull_request`, no environment gate and
+  no label gate (there's no fork-contributor scenario to design around yet); `apply` assumes
+  `github-actions-infra-staging` (read-write, both roles defined inline in `envs/staging/main.tf`,
+  additive to the pre-existing deploy-only `github-actions-staging` role) under the `staging`
+  environment, firing on a merge to `next` or manual dispatch. The apply role is deliberately
+  broader than core's — wildcarded per AWS service family the root's modules touch, ARN/prefix-scoped
+  wherever `local.name_prefix` makes that mechanical, `Resource "*"` only where AWS gives no ARN
+  naming control — because CODEOWNERS approval on `/iac/`, the `staging` environment's
+  deployment-branch policy (scoped to `next` + `rc-*`), and the role's own OIDC trust
+  (`environment:staging` only) already gate the merge before this role ever runs.
+- **`upgrade-prod-infra.yml`** — `check` (fmt/validate, no credentials) on PRs; a single gated
+  `plan-and-apply` job, `workflow_dispatch`-only, under the existing `production` environment,
+  always. A `plan_only` input lets an approver preview without committing to apply in the same run,
+  but the environment gate applies either way. Before touching AWS it verifies the dispatched ref is
+  `main`'s current HEAD via the GitHub API — never trusting the dispatch ref picker alone — since
+  prod only ever applies from a staging-proven `next` commit fast-forwarded onto `main`. Reuses the
+  existing `github-actions-admin-prod` role and `production` environment; no new prod role.
+
+CODEOWNERS (`/iac/`, repo root `.github/CODEOWNERS`) requires one of a fixed set of reviewers to
+approve any `iac/**` PR before it can merge to `next` — the human gate that lets staging's apply
+role be broader without chasing core's level of enumerated least-privilege.
+
 ## Why per-tier roots, not Terraform workspaces
 
 Each tier is a separate working directory with its own state file and its own OIDC role. A
