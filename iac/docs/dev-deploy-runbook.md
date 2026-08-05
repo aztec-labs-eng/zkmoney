@@ -129,7 +129,7 @@ The workflow compiles Noir, builds the SDK and vendored oxide L1 artifacts, runs
 
 ## Step 5 — Deploy backend
 
-Trigger `deploy-backend-dev`. On first run it clones/fetches the repo on the dev host, materializes `.env.dev` from `/obsidion/dev/compose/`, fetches or builds Noir artifacts, builds compose images via `iac/backend-compose/Dockerfile.service`, runs `db:migrate` via `email-registry-jwk-cron`, and starts the compose stack.
+Trigger `deploy-backend-dev`. On first run it clones/fetches the repo on the dev host, materializes `.env.dev` from `/obsidion/dev/compose/`, fetches or builds Noir artifacts, builds compose images via `iac/backend-compose/Dockerfile.service`, runs `db:migrate` via `jwk-cron`, and starts the compose stack.
 
 Final smoke:
 
@@ -140,7 +140,7 @@ curl https://addresses.$ZONE/addresses/latest.json
 
 ## Step 6 — Seed initial state
 
-- Confirm `email-registry-jwk-cron` has pushed the current Google + Apple JWK sets. Tail `/obsidion/dev/email-registry-jwk-cron` in CloudWatch if email paylink claims fail with "JWK not found."
+- Confirm `jwk-cron` has pushed the current Google + Apple JWK sets. Tail `/obsidion/dev/jwk-cron` in CloudWatch if email paylink claims fail with "JWK not found."
 
 ## Rollback
 
@@ -170,9 +170,9 @@ The EBS data volume has `prevent_destroy = true` and reattaches; pgdata survives
 Every compose container ships stdout/stderr to CloudWatch Logs under `/obsidion/dev/<service>`. Use the AWS console or:
 
 ```sh
-aws logs tail /obsidion/dev/email-registry-jwk-cron --follow --region eu-west-2
+aws logs tail /obsidion/dev/jwk-cron --follow --region eu-west-2
 
-for svc in postgres email-registry-jwk-cron; do
+for svc in postgres jwk-cron; do
   aws logs tail "/obsidion/dev/$svc" --since 1h --region eu-west-2 \
     --format short 2>/dev/null | grep -iE "error|fatal" \
     | sed "s/^/[$svc] /"

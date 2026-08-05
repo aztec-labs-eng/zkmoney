@@ -139,13 +139,26 @@ put_database_url_parameter() {
     --overwrite >/dev/null
 }
 
+database_url_parameter_exists() {
+  aws ssm get-parameter --region "$AWS_REGION" \
+    --name "/obsidion/${TIER}/${1}/DATABASE_URL" >/dev/null 2>&1
+}
+
 for entry in "${SERVICES[@]}"; do
   service_dashed="${entry%%:*}"
   pg_name="${entry##*:}"
 
   ensure_database "$pg_name"
 
-  if role_exists "$pg_name"; then
+  # The generated password is only ever persisted in the DATABASE_URL parameter.
+  # If the role outlives that parameter, the password is unrecoverable — so the
+  # only repair is to rotate it. Without this branch a lost parameter is
+  # permanent, and re-running the script silently does nothing.
+  if role_exists "$pg_name" && ! database_url_parameter_exists "$service_dashed"; then
+    new_pass=$(openssl rand -hex 32)
+    log "role ${pg_name} exists but its DATABASE_URL is missing; rotating password to restore it"
+    psql_master -c "ALTER ROLE \"${pg_name}\" WITH PASSWORD '${new_pass}'"
+  elif role_exists "$pg_name"; then
     log "role ${pg_name} already exists; password unchanged"
     new_pass=""
   else

@@ -46,7 +46,7 @@ import {
   getChainTimestamp,
 } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
-import { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../backend/jwk-cron/src/services/OidcKeyRegistryServer.js"
 import { PublicKeyRegistry } from "../../src/email/index.js"
 import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
 

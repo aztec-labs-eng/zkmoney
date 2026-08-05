@@ -199,7 +199,7 @@ jobs:
       matrix:
         shard:
           # The seven test invocations are unchanged — same commands, same
-          # env, same services (sandbox + Postgres + email-registry) in every
+          # env, same services (sandbox) in every
           # shard — but distributed across four runners, balanced by measured
           # group duration, so wall time ≈ the slowest group instead of the
           # sum of all seven. Each `groups` token gates its step below via
@@ -210,19 +210,6 @@ jobs:
           - { name: "oidc + token", groups: "oidc token" }
           - { name: "paylink-email", groups: "paylink-email" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
-
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: email_registry
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s
-          --health-retries 10
 
     steps:
       - uses: actions/checkout@v4
@@ -329,19 +316,6 @@ jobs:
       - name: Build SDK (cache miss only)
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
-
-      - name: Initialize email-registry schema
-        env:
-          PGPASSWORD: postgres
-        run: |
-          psql -h localhost -p 5433 -U postgres -d email_registry \
-            -f packages/backend/email-registry/scripts/init-schema.sql
-
-      - name: Start email registry backend
-        run: |
-          cd packages/backend/email-registry
-          pnpm start &
-          sleep 5
 
       - name: Wait for sandbox readiness
         run: |
@@ -571,7 +545,7 @@ jobs:
       # paylink, SIPA self-broadcast — the latter compiles the
       # sipa_user_resolution circuit with aztec-nargo in-runner and proves via
       # bb.js). They live here rather than in the sdk-tests matrix: same
-      # sandbox + sdk build, no Postgres/email-registry needed, and this
+      # sandbox + sdk build, and this
       # runner otherwise runs a single suite.
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test -- fpc/

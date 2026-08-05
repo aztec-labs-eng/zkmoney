@@ -36,7 +36,7 @@ import {
   OidcKeyRegistryServer,
   GOOGLE_OIDC_ISSUER,
   APPLE_OIDC_ISSUER,
-} from "../../../backend/email-registry/src/services/OidcKeyRegistryServer"
+} from "../../../backend/jwk-cron/src/services/OidcKeyRegistryServer"
 
 // pnpm test test/email/oidcKeyRegistry.test.ts
 

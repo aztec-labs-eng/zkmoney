@@ -146,7 +146,7 @@ compose() {
 
 # The cron is the only container carrying the email_registry schema's migration
 # runner, so it applies the schema it then reads.
-MIGRATE_SERVICES="email-registry-jwk-cron zkmoney-api"
+MIGRATE_SERVICES="jwk-cron zkmoney-api"
 
 migrate_for() {
   for svc in "$@"; do

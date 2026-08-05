@@ -9,7 +9,7 @@
 import { execSync } from "node:child_process"
 import pg from "pg"
 
-const CONTAINER_NAME = "email-registry-test-db"
+const CONTAINER_NAME = "jwk-cron-test-db"
 const HOST_PORT = 5435
 const DB_USER = "postgres"
 const DB_PASS = "postgres"

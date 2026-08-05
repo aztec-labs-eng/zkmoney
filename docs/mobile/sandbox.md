@@ -98,7 +98,6 @@ scripts/dev-env/start-servers-sandbox.sh
 The launcher starts:
 
 - `address-registry` on `8082`
-- `email-registry` on `5010`
 - `account-service` on `5060`
 - `resolver-service` on `5070` (the CCIP deposit-address gateway + SIPA watcher)
 - `oxide-relayer` (sweeps funded SIPAs into the portal; deposits-only by default)

@@ -1,12 +1,9 @@
 #!/bin/bash
 set -e
 
-# Clean email-registry data
-rm -rf data
-
 # Build sdk
 cd ../../sdk && pnpm build
-cd ../backend/email-registry
+cd ../backend/jwk-cron
 
 # Start Postgres (docker-compose) and wait for it to accept connections
 docker-compose up -d postgres
@@ -24,6 +21,6 @@ for i in {1..60}; do
   sleep 1
 done
 
-# Install dependencies and start
+# Install dependencies and run one sync
 bun install
-bun start
+ONE_SHOT=true bun start

@@ -8,7 +8,7 @@
  * during a deploy-time migration step.
  *
  * Invoked by `pnpm db:migrate` and by the deploy workflow's
- * `docker compose run --rm email-registry-jwk-cron pnpm db:migrate` step before
+ * `docker compose run --rm jwk-cron pnpm db:migrate` step before
  * the cron reads the schema. Drizzle's own migration tooling
  * (`drizzle-kit migrate`) is unused — there's no drizzle.config in the
  * package, and init-schema.sql is the authoritative bootstrap.

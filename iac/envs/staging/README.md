@@ -11,7 +11,7 @@ does not live in this directory.
 ## Status
 
 Partial. Address-registry S3+CloudFront, secret shells, ECS cluster, RDS, ALB, and SQS are wired in
-`main.tf`. `email-registry-jwk-cron` runs as an EventBridge-scheduled one-shot Fargate task.
+`main.tf`. `jwk-cron` runs as an EventBridge-scheduled one-shot Fargate task.
 
 ## What this manages today
 
@@ -51,7 +51,7 @@ After apply:
 ## First-time apply: chicken-and-egg with ECR
 
 The ECR repo is created with `image_tag_mutability = "IMMUTABLE"` and the service modules consume
-per-service image tags (`email_registry_image_tag`,
+per-service image tags (`jwk_cron_image_tag`,
 `account_service_image_tag`). `terraform.tfvars.example` defaults each of those to `"latest"`. There
 is no per-service image build/push workflow yet (only `deploy-contracts-{dev,staging}.yml` exist
 under `.github/workflows/`).

@@ -14,8 +14,8 @@ env:
   AZTEC_VERSION: 5.1.0
 
 jobs:
-  email-registry:
-    name: Email Registry
+  jwk-cron:
+    name: JWK Cron
     runs-on: ubuntu-latest
 
     steps:
@@ -49,8 +49,8 @@ jobs:
       - name: Build @obsidion/core
         run: pnpm --filter @obsidion/core build
 
-      - name: Run email-registry tests
-        run: cd packages/backend/email-registry && pnpm test
+      - name: Run jwk-cron tests
+        run: cd packages/backend/jwk-cron && pnpm test
 
   account-service:
     name: Account Service

@@ -98,10 +98,6 @@ cleanup() {
     pkill -f "aztec start" || true
     pkill -f "aztec-nargo" || true
     
-    # Kill the email registry backend process
-    pkill -f "bun.*email-registry" || true
-    pkill -f "bun run app.ts" || true
-    pkill -f "tsx app.ts" || true
     
     # Kill the auto-shielder backend process
     pkill -f "bun.*auto-shielder" || true
@@ -247,7 +243,6 @@ check_requirements() {
     check_port 8080
     check_port 8081
     check_port 8082
-    check_port 5010
     check_port 3456  # Auto-shielder port
     
     print_success "All requirements met"
@@ -263,11 +258,6 @@ check_requirements
 # ===== Shutdown existing services =====
 print_status "Shutting down any existing services..."
 
-# Kill email registry processes
-pkill -f "bun.*email-registry" 2>/dev/null || true
-pkill -f "bun run app.ts" 2>/dev/null || true
-pkill -f "tsx app.ts" 2>/dev/null || true
-
 # Kill auto-shielder processes
 pkill -f "bun.*auto-shielder" 2>/dev/null || true
 
@@ -280,7 +270,7 @@ docker ps -q --filter "publish=8080" 2>/dev/null | xargs -r docker stop 2>/dev/n
 docker stop $(docker ps -q --filter "ancestor=aztecprotocol/aztec" 2>/dev/null) 2>/dev/null || true
 
 # Kill any remaining processes on the ports we need
-for port in 5010 3456 8080 8081 8082; do
+for port in 3456 8080 8081 8082; do
     pids=$(lsof -ti :"$port" 2>/dev/null || true)
     if [ -n "$pids" ]; then
         echo "$pids" | xargs kill -9 2>/dev/null || true
@@ -291,20 +281,6 @@ done
 sleep 3
 
 print_success "Existing services shutdown complete"
-
-# Start email registry backend first (needed for all tests)
-print_status "Starting email registry backend..."
-cd ../backend/email-registry
-chmod +x run.sh
-SILENT_MODE=true ./run.sh &
-EMAIL_REGISTRY_PID=$!
-print_status "Email registry backend started with PID: $EMAIL_REGISTRY_PID"
-
-# Navigate back to the sdk directory for running tests
-cd ../../sdk
-
-# Wait for email registry to be ready
-wait_for_port 5010 "Email Registry Backend" 120
 
 # ===== PHASE 1: Start Local Network =====
 print_status "=== PHASE 1: Starting Aztec Local Network ==="

@@ -55,7 +55,7 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
 
 The big apply — `core.tf` (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup + edge/ALB certs),
 `address-registry.tf`, `account-service` (the only service wired up so far —
-`email-registry` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
+the `jwk-cron` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
 images can't push before the ECR exists.
 
@@ -72,7 +72,7 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   reuses the CI-rolled image), but the track data source errors on a not-yet-existing task-def
   family, so override it for the cold apply only.
 - **todo** — 2b. Build + push images. Dispatch `deploy-backend-prod.yml` with
-  **`build_only: true`** (empty `services` = account-service only while email-registry is
+  **`build_only: true`** (empty `services` = account-service only while the jwk-cron is
   deferred) — builds + pushes to ECR as `obsidion-prod:<service>-<sha>` and **skips the roll** (the
   roll is the Phase-7 `v*`-tag run).
   Needs one reviewer approval (a prod-ECR write). Note the 8-char SHA.
@@ -102,8 +102,8 @@ existing). It:
   `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` — leave the contract addresses blank until Phase 5, then
   re-run to fill them — and the Pimlico credentials
   (`OXIDE_ACCOUNT_PIMLICO_API_KEY`, `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
-- **hardcodes** `email-registry/{ALLOWED_PAYLINK_DOMAINS,EMAIL_REGISTRY_URL}` from `--domain`
-  (default `zk.money`) — **currently commented out**, email-registry is deferred;
+- **hardcodes** `email-registry/EMAIL_REGISTRY_URL` from `--domain`
+  (default `zk.money`) — **currently commented out**, the jwk-cron is deferred;
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the
@@ -114,11 +114,11 @@ info, never block the gate).
 
 ## Phase 4 — Bootstrap the databases
 
-RDS exists after Phase 2 (account-service needs it — RDS is NOT email-registry infra, so it
-stays even with email-registry deferred). Run `iac/scripts/rds-bootstrap.sh` from the bastion (SSM
+RDS exists after Phase 2 (account-service needs it — RDS is NOT jwk-cron infra, so it
+stays even with the cron deferred). Run `iac/scripts/rds-bootstrap.sh` from the bastion (SSM
 Session Manager) with `TIER=prod`; it creates a DB + LOGIN role per service and writes
 `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `account-service` for the initial
-launch (`email-registry` is commented out — deferred).
+launch (the `email-registry` DB is commented out — its cron is deferred).
 
 - **todo** — `aws ssm start-session --target "$(terraform -chdir=iac/envs/prod output -raw
   bastion_instance_id)"`, then run the script with `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
@@ -157,7 +157,7 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
   `*.zk.money` A-alias records (just `account` for the initial launch; the addresses record is
   separate). Only once the services are healthy, so the hostnames resolve straight to working
   services.
-- **todo** — Smoke: `curl -fsS https://account.zk.money/health` (email-registry deferred).
+- **todo** — Smoke: `curl -fsS https://account.zk.money/health` (the jwk-cron has no endpoint).
 
 ## Incident controls
 
@@ -168,9 +168,9 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 - **Rollback** — each ECS service has a `deployment_circuit_breaker` (auto-rollback on a failed
   deploy); to roll back manually, re-point the service at an earlier task-def revision.
 
-## Re-enabling deferred services (email-registry JWK cron)
+## Re-enabling deferred services (the JWK cron)
 
-The `email-registry-jwk-cron` is **deferred from the initial prod launch (2026-07-14)** — only
+The `jwk-cron` is **deferred from the initial prod launch (2026-07-14)** — only
 `account-service` ships first. It is commented out (not deleted), so re-enabling is uncommenting the
 blocks below and re-running the relevant phases. `account-service` and all shared infra
 (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected — **RDS stays regardless** because
@@ -183,7 +183,7 @@ or DNS record.
 
 Reverse the deferral in this order:
 
-1. **Terraform** — uncomment the whole of `iac/envs/prod/email-registry.tf` (wrapped in a
+1. **Terraform** — uncomment the whole of `iac/envs/prod/jwk-cron.tf` (wrapped in a
    `/* … */` block under a `DEFERRED` header — delete the header + the `/*`/`*/` fences). In
    `iac/envs/prod/secrets.tf`, uncomment the `email-registry = { … }` entry in `local.secrets`,
    which needs `DATABASE_URL` and `EMAIL_REGISTRY_URL` only.
@@ -195,13 +195,13 @@ Reverse the deferral in this order:
    `iac/scripts/seed-prod-secrets.sh`, then re-run the seeder (Phase 3). Any non-empty URL will do —
    `deploy.ts` checks that it is set and never dereferences it.
 4. **CI workflow** — in `.github/workflows/deploy-backend-prod.yml`, uncomment the
-   `email-registry-jwk-cron` entry in `SERVICE_TO_IMAGE`, the `email-registry` image build entry,
+   `jwk-cron` entry in `SERVICE_TO_IMAGE`, the `jwk-cron` image build entry,
    and the `plan-roll` matrix entry (`"kind":"scheduled"` — register-only, no service to roll).
    Restore the error-message "Valid:" list. Update DESIGN.md §4.3's `deploy-backend-prod.yml` row so
    it no longer describes the cron as deferred.
 5. **Apply + roll** — `terraform apply` (creates the task definition + EventBridge schedule), then a
    `build_only` dispatch to push the image, then the normal `v*`-tag roll. Confirm the first fire
-   in `output email_registry_jwk_cron_log_group`; there is no endpoint to smoke.
+   in `output jwk_cron_log_group`; there is no endpoint to smoke.
 
 Sanity check before applying: `terraform -chdir=iac/envs/prod state list | grep -i email`
 shows what will be created (or, if any shells linger from an earlier apply, were destroyed by the

@@ -13,7 +13,7 @@ locals {
   secrets = {
     common = {
       L1_RPC_URL       = "L1 RPC URL — same endpoint for every service in this tier"
-      ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
+      ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and the JWK cron"
       FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
     }
     compose = {
@@ -35,9 +35,9 @@ locals {
     deploy = {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
       DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key"
-      # Wired into the email-registry contract at deploy time. deploy.ts:1581
-      # throws if either is unset when `oidcKeyRegistry` is in scope.
-      GOOGLE_CLIENT_ID = "Google OAuth client ID — wired into the deployed email-registry contract"
+      # Baked into the OidcKeyRegistry contract at deploy time; deploy.ts throws
+      # if either it or EMAIL_REGISTRY_URL is unset when `oidcKeyRegistry` is in scope.
+      GOOGLE_CLIENT_ID = "Google OAuth client ID — baked into the deployed OidcKeyRegistry contract"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       # EMAIL_REGISTRY_URL is read from /compose/ by the deploy workflow (same
       # value used at runtime — no point duplicating).
@@ -74,7 +74,7 @@ module "secrets" {
 locals {
   compose_log_services = [
     "postgres",
-    "email-registry-jwk-cron",
+    "jwk-cron",
     "zkmoney-api",
   ]
 }

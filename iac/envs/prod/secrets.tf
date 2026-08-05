@@ -21,11 +21,11 @@ locals {
     # common with each service's own path (service overrides common).
     common = {
       L1_RPC_URL       = "L1 RPC URL — same endpoint for every service in this tier"
-      ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
+      ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and the JWK cron"
       FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars"
     }
     # DEFERRED (2026-07-14): the email-registry JWK cron is not yet wired into
-    # the prod tier (see iac/envs/prod/email-registry.tf and the runbook's
+    # the prod tier (see iac/envs/prod/jwk-cron.tf and the runbook's
     # "Re-enabling deferred services" section). Its secret bundle is commented
     # out so no unseeded REPLACE shells are created for a service that won't run.
     # email-registry = {

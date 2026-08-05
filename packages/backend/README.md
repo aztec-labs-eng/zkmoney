@@ -5,8 +5,8 @@
 Start all services needed for wallet-mobile testing:
 
 ```bash
-# 1. Start PostgreSQL (required for email-registry)
-cd packages/backend/email-registry && docker compose up -d
+# 1. Start PostgreSQL (required for jwk-cron)
+cd packages/backend/jwk-cron && docker compose up -d
 
 # 2. Create tables (first time only)
 DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx src/scripts/create_tables.ts
@@ -19,7 +19,7 @@ Then start each service in a separate terminal:
 Stores email-to-address mappings, sub-hash lookups, and JWK IDs. On testnet, runs hourly JWK sync with Google.
 
 ```bash
-cd packages/backend/email-registry
+cd packages/backend/jwk-cron
 
 # Sandbox
 DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" pnpm start
@@ -39,7 +39,7 @@ NETWORK=testnet DATABASE_URL="postgresql://postgres:postgres@localhost:5433/emai
 ## Admin Scripts (Email Registry)
 
 ```bash
-cd packages/backend/email-registry
+cd packages/backend/jwk-cron
 
 pnpm script:deploy          # Deploy email registry contract
 pnpm script:update-jwk      # Sync JWK keys from Google
@@ -78,7 +78,7 @@ USE_HARDCODED_ARTIFACT=true
 ## Database
 
 ```bash
-cd packages/backend/email-registry
+cd packages/backend/jwk-cron
 docker compose up -d      # Start postgres
 docker compose down       # Stop postgres
 ```

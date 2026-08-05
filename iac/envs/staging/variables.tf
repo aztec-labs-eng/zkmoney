@@ -85,10 +85,16 @@ variable "ens_anchor_owner_address" {
 
 # ─── Service image tags ──────────────────────────────────────────────────────
 
-variable "email_registry_image_tag" {
-  description = "Container tag for the email-registry image, run by the JWK cron worker."
+variable "jwk_cron_image_tag" {
+  description = "Container tag for the JWK cron image. CI sets it to the commit SHA; used on first bring-up while jwk_cron_track_deployed_image is false."
   type        = string
   default     = "latest"
+}
+
+variable "jwk_cron_track_deployed_image" {
+  description = "Reuse the image already deployed to the task-def family instead of var.jwk_cron_image_tag. Must be false on any apply that creates the family — including one that RENAMES it, since the lookup resolves the new name and errors at plan time."
+  type        = bool
+  default     = true
 }
 
 variable "account_service_image_tag" {

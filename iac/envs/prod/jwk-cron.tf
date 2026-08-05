@@ -8,7 +8,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 /*
-# email-registry.tf — the JWK cron that maintains the OidcKeyRegistry contract.
+# jwk-cron.tf — the cron that maintains the OidcKeyRegistry contract's JWK sets.
 # Rides on core.tf's foundation. DATABASE_URL is bootstrapped out-of-band
 # (core.tf bastion / rds-bootstrap.sh), not by Terraform.
 #
@@ -18,8 +18,8 @@
 # async-delivery path (sqs-fifo-queue / lambda-sqs-consumer) is wired to nothing
 # repo-wide. Either would be a net-new build.
 
-variable "email_registry_image_tag" {
-  description = "Container tag for the email-registry image, run by the JWK cron. CI sets it to the commit SHA."
+variable "jwk_cron_image_tag" {
+  description = "Container tag for the JWK cron image. CI sets it to the commit SHA."
   type        = string
   default     = "latest"
 }
@@ -27,16 +27,16 @@ variable "email_registry_image_tag" {
 # Hourly cron: pushes Google's + Apple's current JWK sets into the
 # OidcKeyRegistry contract. Reads DATABASE_URL from the email-registry bundle +
 # ADMIN_SECRET_KEY from /common/. No ALB.
-module "email_registry_jwk_cron" {
+module "jwk_cron" {
   source = "../../modules/eventbridge-cron-task"
 
-  name        = "email-registry-jwk-cron"
+  name        = "jwk-cron"
   name_prefix = local.name_prefix
 
   cpu    = 512
   memory = 2048
 
-  image                = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
+  image                = "${module.ecr.url}:jwk-cron-${var.jwk_cron_image_tag}"
   track_deployed_image = true
   command              = ["node", "--import", "tsx", "jwk-cron.ts"]
   schedule_expression  = "cron(0 * * * ? *)" # hourly, on the hour, UTC

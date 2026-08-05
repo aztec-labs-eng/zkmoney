@@ -164,6 +164,7 @@ run_deploy() {
   (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
     USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
     GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
+    `# presence check only — deploy.ts refuses OidcKeyRegistry without it, and never fetches it` \
     EMAIL_REGISTRY_URL_SANDBOX="${EMAIL_REGISTRY_URL_SANDBOX:-http://localhost:5010/email}" \
     pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION")
 }
@@ -210,13 +211,12 @@ say "deploying ClaimFPC"
 say "ClaimFPC OK"
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
-if wait_http http://localhost:8082/health 1 && wait_http http://localhost:5010/health 2 && wait_http http://localhost:5060/health 2; then
+if wait_http http://localhost:8082/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
 else
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   wait_http http://localhost:8082/health 60 || { echo "address-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_http http://localhost:5010/health 30 || { echo "email-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
@@ -259,7 +259,7 @@ fi
 
 echo ""
 say "endpoint summary"
-for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5010/health" "5060/health" "5070/health" "5090/health"; do
+for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
   printf "  %-30s %s\n" "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p")"
 done
 echo ""

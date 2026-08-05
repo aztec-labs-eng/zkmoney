@@ -14,7 +14,7 @@ packages/
   front-core/        — Shared React hooks & services (@obsidion/front-core)
   backend/           — Express API services
                        (address-registry, account-service,
-                        email-registry)
+                        jwk-cron)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
 ```
@@ -130,7 +130,7 @@ Recovery proves master secret key knowledge via `ovsk`/`tsk` derivation — no s
 
 ```shell
 cd packages/backend/address-registry && pnpm start   # Address registry (localhost:8082)
-cd packages/backend/email-registry && pnpm start     # Email registry (localhost:5010)
+cd packages/backend/jwk-cron && pnpm start           # JWK cron (ONE_SHOT=true for a single sync)
 ```
 
 For local testnet wiring of all services together, see

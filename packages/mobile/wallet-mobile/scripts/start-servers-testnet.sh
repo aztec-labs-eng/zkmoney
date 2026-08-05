@@ -50,13 +50,13 @@ echo ""
 
 # 1. Start PostgreSQL
 echo "Starting PostgreSQL..."
-(cd "$BACKEND_DIR/email-registry" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
+(cd "$BACKEND_DIR/jwk-cron" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 (cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
 # 2. Create tables if needed
 echo "Ensuring DB tables exist..."
-(cd "$BACKEND_DIR/email-registry" && \
+(cd "$BACKEND_DIR/jwk-cron" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   npx tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) || echo "  account_service DB already exists"
@@ -64,12 +64,12 @@ echo "Ensuring DB tables exist..."
 echo ""
 echo "Starting services..."
 echo "  Address Registry    → localhost:8082"
-echo "  Email Registry     → localhost:5010 (with JWK sync)"
+echo "  JWK Cron           → one sync, then hourly"
 echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5060 8082; do
+for port in 5060 8082; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -104,12 +104,12 @@ else
 fi
 
 # 4. Start all other services in background
-(cd "$BACKEND_DIR/email-registry" && \
+(cd "$BACKEND_DIR/jwk-cron" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
   ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
-  npx tsx app.ts) &
+  npx tsx jwk-cron.ts) &
 PID_EMAIL=$!
 
 echo ""

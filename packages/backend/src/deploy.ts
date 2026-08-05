@@ -56,7 +56,7 @@ import {
 import { FPCDeployer } from "./fpc/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./fpc/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { OidcKeyRegistryServer } from "../email-registry/src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../jwk-cron/src/services/OidcKeyRegistryServer.js"
 import { FPCManager } from "./fpc/FPCManager.js"
 import {
   buildClaimFpcConfig,

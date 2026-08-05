@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Task slug, used in resource names. e.g. email-registry-jwk-cron."
+  description = "Task slug, used in resource names. e.g. jwk-cron."
   type        = string
 }
 

@@ -18,7 +18,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 > been removed from the staging tier (Terraform, images, DNS, KMS keys, and
 > their databases), and their bring-up steps have been pruned from this runbook
 > — Step 8 (ENS resolver) is now a decommission stub. The live tier is
-> the `email-registry` JWK cron, `paylink`, `address-registry`, and
+> the `jwk-cron`, `paylink`, `address-registry`, and
 > `account-service` (see "Adding account-service" below).
 
 ## Where you are (Steps 0–4, already done)
@@ -29,7 +29,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | 1 | OIDC role + SSM secret shells (`/obsidion/staging/*` = `REPLACE`). `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. | `terraform apply -target=module.oidc -target=module.secrets` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, dev-copied shared values, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH) and `DEPLOYER_PRIVATE_KEY` (≥0.05). | `iac/scripts/seed-staging-secrets.sh` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed the `email-registry` (the JWK cron's image) + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
@@ -51,13 +51,13 @@ RDS is bootstrapped.
 
 `main.tf` composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
 so the tfvars value is the **bare SHA**, not `<service>-<sha>`. The
-`terraform.tfvars.example` default of `"latest"` resolves to `:email-registry-latest`
+`terraform.tfvars.example` default of `"latest"` resolves to `:jwk-cron-latest`
 etc. — a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
 
 ```sh
 cd iac/envs/staging
 # in terraform.tfvars, set to the Step-4 short SHA (no service prefix):
-#   email_registry_image_tag   = "<sha>"
+#   jwk_cron_image_tag         = "<sha>"
 #   account_service_image_tag  = "<sha>"   # first bring-up also needs track=false — see "Adding account-service"
 terraform apply
 ```
@@ -70,6 +70,30 @@ paylink/mailgun Lambdas (still pointed at `lambda-stub.zip`).
 > Step 6. Each ECS service has a `deployment_circuit_breaker`, so failed
 > deployments auto-roll-back rather than wedge. You stabilize everything with the
 > re-roll in 5c.
+
+### 5a-bis — Applying the `email-registry-jwk-cron` → `jwk-cron` rename (one-off)
+
+`var.name` feeds the task-def family, the log group, both IAM roles and the
+EventBridge schedule, so renaming it replaces all five. Harmless for a cron —
+worst case one missed hourly fire — but two things bite:
+
+- `track_deployed_image` reads the **current** family to reuse the CI-rolled
+  image. After the rename that family does not exist yet, so the lookup fails at
+  plan time. Apply once with the tfvar false and the tag pinned, then drop both:
+
+  ```sh
+  # after deploy-backend-staging has pushed a jwk-cron-<sha> image
+  terraform apply -var 'jwk_cron_track_deployed_image=false' -var 'jwk_cron_image_tag=<sha>'
+  terraform apply          # back to defaults; CI owns the image again
+  ```
+
+- The old `/ecs/obsidion-staging-email-registry-jwk-cron` log group is destroyed
+  with its history. Export anything you still want first.
+
+The SSM bundle stays at `/obsidion/staging/email-registry/`. Renaming that path
+is a destroy/create of each parameter, and `DATABASE_URL` cannot be re-seeded by
+re-running `rds-bootstrap.sh` — it only writes that value when it *creates* the
+role. Defer it to the `create_parameters = false` migration.
 
 ### 5b — Bootstrap per-service databases (writes `DATABASE_URL`)
 
@@ -211,7 +235,7 @@ curl -fsS "$(terraform -chdir=iac/envs/staging output -raw paylink_api_endpoint)
 
 ### Seed initial state
 
-- **JWK rotation.** `email-registry-jwk-cron` (an EventBridge-scheduled one-shot
+- **JWK rotation.** `jwk-cron` (an EventBridge-scheduled one-shot
   Fargate task, hourly) pushes the current Google + Apple JWK sets into the
   OidcKeyRegistry contract. The first fire publishes the initial set; if paylink
   claims fail with "JWK not found," check the cron task's CloudWatch logs
@@ -477,7 +501,7 @@ done
 ```
 
 Worker/cron log groups are surfaced as Terraform outputs
-(`email_registry_jwk_cron_log_group`, `mailgun_consumer_log_group`).
+(`jwk_cron_log_group`).
 
 ---
 

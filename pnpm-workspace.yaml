@@ -7,7 +7,7 @@ packages:
   - packages/backend
   - packages/backend/account-service
   - packages/backend/address-registry
-  - packages/backend/email-registry
+  - packages/backend/jwk-cron
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
   - packages/web-bench

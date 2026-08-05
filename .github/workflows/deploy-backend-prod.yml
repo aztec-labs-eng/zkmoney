@@ -63,12 +63,12 @@ jobs:
         run: |
           set -euo pipefail
           ALL=$(jq -nc '[
-            # {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"jwk-cron.ts"},
+            # {"image":"jwk-cron",        "dir":"packages/backend/jwk-cron",        "entry":"jwk-cron.ts"},
             {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
           ]')
           declare -A SERVICE_TO_IMAGE=(
             # DEFERRED (2026-07-14): re-add to re-enable — see runbook.
-            # [email-registry-jwk-cron]=email-registry
+            # [jwk-cron]=jwk-cron
             [account-service]=account-service
           )
           if [ -z "${REQUESTED// /}" ]; then
@@ -318,7 +318,7 @@ jobs:
           # DEFERRED (2026-07-14): the email-registry JWK cron is not yet in the
           # prod pipeline — see the runbook. jq ignores the #-commented lines.
           ALL=$(jq -nc '[
-            # {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+            # {"name":"jwk-cron", "image":"jwk-cron", "kind":"scheduled"},
             {"name":"account-service", "image":"account-service", "kind":"service"}
           ]')
           if [ -z "${REQUESTED:-}" ]; then
@@ -330,7 +330,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (email-registry-jwk-cron deferred — see runbook)"
+            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (jwk-cron deferred — see runbook)"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"

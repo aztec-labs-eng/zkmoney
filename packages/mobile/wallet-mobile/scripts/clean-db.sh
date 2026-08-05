@@ -9,8 +9,8 @@ NETWORK="${1:-sandbox}"
 echo "Cleaning databases for network: $NETWORK"
 echo ""
 
-# 1. Clean PostgreSQL (email-registry)
-echo "Cleaning PostgreSQL (email-registry)..."
+# 1. Clean PostgreSQL (jwk-cron)
+echo "Cleaning PostgreSQL (jwk-cron)..."
 DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   npx tsx -e "
 import pg from 'pg';

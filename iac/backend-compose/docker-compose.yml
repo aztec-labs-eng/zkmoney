@@ -56,16 +56,15 @@ services:
   # set on consumer services via ADDRESS_REGISTRY_URL (sourced from
   # /obsidion/dev/compose/ADDRESS_REGISTRY_URL).
 
-  # JWK sync cron — the only email-registry process. Clients read the
-  # OidcKeyRegistry contract directly, so nothing serves HTTP.
-  # Initial sync at boot, hourly thereafter (sandbox exits at boot).
-  email-registry-jwk-cron:
+  # Maintains the OidcKeyRegistry contract's JWK sets. Initial sync at boot,
+  # hourly thereafter (sandbox exits at boot).
+  jwk-cron:
     <<: *common
     build:
       context: ../..
       dockerfile: iac/backend-compose/Dockerfile.service
       args:
-        SERVICE_DIR: packages/backend/email-registry
+        SERVICE_DIR: packages/backend/jwk-cron
         ENTRY: jwk-cron.ts
     environment:
       NETWORK: ${NETWORK:-testnet}

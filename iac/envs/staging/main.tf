@@ -40,14 +40,14 @@ locals {
   secrets = {
     common = {
       L1_RPC_URL           = "L1 RPC URL — same endpoint for every service in this tier"
-      ADMIN_SECRET_KEY     = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
+      ADMIN_SECRET_KEY     = "Aztec admin account secret key — used by deploy.ts and the JWK cron"
       ADDRESS_REGISTRY_URL = "Address-registry CloudFront URL ending in /addresses/latest.json"
       FPC_PASSWORD         = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
     }
     deploy = {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
       DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key"
-      GOOGLE_CLIENT_ID     = "Google OAuth client ID — wired into the deployed email-registry contract"
+      GOOGLE_CLIENT_ID     = "Google OAuth client ID — baked into the deployed OidcKeyRegistry contract"
       # ClaimFPC bakes the domain-owner pubkey immutably at deploy time. The live
       # account-services expose only `domainOwner` (an L1 address) via /domain/info,
       # so deploy.ts's resolveDomainOwnerPubKey fallback cannot supply it — a deploy
@@ -137,7 +137,7 @@ module "address_registry" {
 }
 
 # ─── Shared ECR repo (one per tier) ──────────────────────────────────────────
-# Per-service tags (`email-registry-<sha>`, `account-service-<sha>`, …) keep history
+# Per-service tags (`jwk-cron-<sha>`, `account-service-<sha>`, …) keep history
 # separate without paying the ceremony of one repo per service.
 
 module "ecr" {
@@ -198,15 +198,14 @@ module "waf_cloudfront" {
   block_anonymous_ips = false
 }
 
-# ── email-registry JWK cron ──────────────────────────────────────────────────
-# The only email-registry process on this tier. Pushes Google's + Apple's
-# current JWK sets into the OidcKeyRegistry contract; clients read that contract
-# directly, so nothing serves HTTP.
+# ── JWK cron ─────────────────────────────────────────────────────────────────
+# Pushes Google's + Apple's current JWK sets into the OidcKeyRegistry contract;
+# clients read that contract directly, so nothing serves HTTP.
 
-module "email_registry_jwk_cron" {
+module "jwk_cron" {
   source = "../../modules/eventbridge-cron-task"
 
-  name        = "email-registry-jwk-cron"
+  name        = "jwk-cron"
   name_prefix = local.name_prefix
 
   # SDK-loading service: tsx + @obsidion/sdk + artifacts need ~2GiB at boot;
@@ -214,11 +213,12 @@ module "email_registry_jwk_cron" {
   cpu    = 512
   memory = 2048
 
-  image = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
+  image = "${module.ecr.url}:jwk-cron-${var.jwk_cron_image_tag}"
 
   # track_deployed_image: CI roll jobs own the image; *_image_tag vars are
-  # bootstrap-only. Flip false only when recreating the tier from scratch.
-  track_deployed_image = true
+  # bootstrap-only. The data source it drives reads the CURRENT task-def family,
+  # so any apply that changes `name` must set the tfvar false for that run.
+  track_deployed_image = var.jwk_cron_track_deployed_image
   command              = ["node", "--import", "tsx", "jwk-cron.ts"]
 
   # Hourly on the hour, UTC.
@@ -234,6 +234,9 @@ module "email_registry_jwk_cron" {
   }
 
   # Reads the email-registry bundle for DATABASE_URL, /common/ for ADMIN_SECRET_KEY.
+  # The SSM path keeps the old service name deliberately — renaming it is a
+  # destroy/create that would strip DATABASE_URL. Deferred until the tier runs
+  # create_parameters = false.
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry"].arn_pattern, module.secrets["email-registry"].path_arn]
 
   vpc_id                      = module.core.vpc_id
@@ -837,9 +840,9 @@ output "rds_endpoint" {
   value       = module.core.rds_endpoint
 }
 
-output "email_registry_jwk_cron_log_group" {
+output "jwk_cron_log_group" {
   description = "CloudWatch log group for the JWK cron worker."
-  value       = module.email_registry_jwk_cron.log_group_name
+  value       = module.jwk_cron.log_group_name
 }
 
 output "waf_cloudfront_acl_arn" {
