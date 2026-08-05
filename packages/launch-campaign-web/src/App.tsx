@@ -1,4 +1,5 @@
 import { DevPanel } from "./dev/DevPanel"
+import { DEV_TOOLS_ENABLED } from "./mocks"
 import { InviteFlow } from "./flows/InviteFlow"
 import { NotificationsFlow } from "./flows/NotificationsFlow"
 import { ShareTagFlow } from "./flows/ShareTagFlow"
@@ -20,7 +21,7 @@ function Shell() {
       {flow === "share-tag" && <ShareTagFlow />}
       {flow === "invite" && <InviteFlow />}
       {flow === "notifications" && <NotificationsFlow />}
-      <DevPanel />
+      {DEV_TOOLS_ENABLED && <DevPanel />}
     </>
   )
 }

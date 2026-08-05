@@ -51,7 +51,12 @@ export const SHARE_POST_DRAFT =
 // Dev knobs: make every state reachable without editing code. Driven by the
 // dev panel (gear button) and by URL params, e.g.
 //   ?screen=queue  ?lookup=two-roles  ?sign=already-claimed  ?reset=1
+// Active in dev builds; production builds must opt in with VITE_ENABLE_DEV_TOOLS=true
+// (set on Vercel previews while the front end runs on mocks).
 // ---------------------------------------------------------------------------
+
+export const DEV_TOOLS_ENABLED =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_TOOLS === "true"
 
 export interface DevKnobs {
   /** Outcome of the next address lookup. "auto" resolves to one role. */
@@ -68,18 +73,6 @@ export const devKnobs: DevKnobs = {
   latencyMs: 900,
 }
 
-const params = new URLSearchParams(window.location.search)
-if (params.get("reset") === "1") localStorage.clear()
-{
-  const lookup = params.get("lookup")
-  if (lookup === "not-found" || lookup === "one-role" || lookup === "two-roles")
-    devKnobs.lookup = lookup
-  const sign = params.get("sign")
-  if (sign === "already-claimed" || sign === "failure" || sign === "success") devKnobs.sign = sign
-}
-
-export const initialScreenParam = params.get("screen") // "landing" | "verified" | "queue" | null
-
 // ---------------------------------------------------------------------------
 // Persistence. Client-side for now; each key is a stand-in for a field on the
 // server-side user record at integration time. NOTIF_SEEN in particular MUST
@@ -93,6 +86,19 @@ const KEYS = {
   TAG_SHARED: "lcw.tag-shared",
   EMAIL: "lcw.notification-email",
 }
+
+const params = new URLSearchParams(window.location.search)
+if (DEV_TOOLS_ENABLED) {
+  if (params.get("reset") === "1") resetAllPersistence()
+  const lookup = params.get("lookup")
+  if (lookup === "not-found" || lookup === "one-role" || lookup === "two-roles")
+    devKnobs.lookup = lookup
+  const sign = params.get("sign")
+  if (sign === "already-claimed" || sign === "failure" || sign === "success") devKnobs.sign = sign
+}
+
+// "landing" | "verified" | "queue" | null
+export const initialScreenParam = DEV_TOOLS_ENABLED ? params.get("screen") : null
 
 function readJson<T>(key: string, fallback: T): T {
   try {

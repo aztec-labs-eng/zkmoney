@@ -1153,6 +1153,16 @@ button {
   opacity: 0.5;
 }
 
+.lcw-field__edit {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+}
+
 .lcw-field__paste {
   display: flex;
   align-items: center;

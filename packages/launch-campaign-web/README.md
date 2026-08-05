@@ -26,11 +26,11 @@ Deploys to Vercel with zero config (framework auto-detected as Vite, output dir 
   Already-claimed surfaces only at signature time, and dismissing it returns to the form with the
   address kept plus the inline amber warning.
 - **Notifications** (`src/flows/NotificationsFlow.tsx`, ULT-562): auto-opens on first arrival at
-  Queue Actions, reopenable via the footer link. Push uses the real browser permission prompt;
-  email has empty/invalid error states and a thanks screen.
+  Queue Actions, reopenable via the footer link. Push uses the real browser permission prompt; email
+  has empty/invalid error states and a thanks screen.
 - **Share your tag** (`src/flows/ShareTagFlow.tsx`, ULT-565): Queue Actions entry point. Modal
-  first, compose from inside it, ends on the success screen. Either share path flips the row to
-  "✓ Completed".
+  first, compose from inside it, ends on the success screen. Either share path flips the row to "✓
+  Completed".
 - **Invite friends** (`src/flows/InviteFlow.tsx`, ULT-566): referral link + copy ("✓ Copied!", 2s
   revert pending eng confirmation) + 6-platform share sheet. The row keeps a running joined count
   and never locks.
@@ -48,12 +48,14 @@ integration has to fulfil (real definitions land with ULT-453):
   flag MUST move to a server-side field on the user record at integration, otherwise the modal
   reappears on a new device or after a cache clear.
 
-`src/share.ts` holds the X compose + per-platform share intents. The share card image is attached
-at integration time via the invite link's OG card; the intents only carry text.
+`src/share.ts` holds the X compose + per-platform share intents. The share card image is attached at
+integration time via the invite link's OG card; the intents only carry text.
 
 ## Reaching every state (no backend required)
 
-A dev panel (gear button, bottom left) plus URL params drive the mock outcomes:
+A dev panel (gear button, bottom left) plus URL params drive the mock outcomes. The tools are active
+in dev builds; production builds exclude them unless `VITE_ENABLE_DEV_TOOLS=true` is set at build
+time (set it on Vercel previews while the front end runs on mocks).
 
 - `?screen=landing|verified|queue` — jump to a screen
 - `?lookup=not-found|one-role|two-roles` — outcome of the next address lookup
@@ -61,15 +63,15 @@ A dev panel (gear button, bottom left) plus URL params drive the mock outcomes:
 - `?reset=1` — clear all client-side persistence
 
 The panel can also flip each row's verified/completed state, set the referral count, re-arm the
-notifications auto-open, and reset everything. Remove or gate the panel before launch.
+notifications auto-open, and reset everything.
 
 ## Design source
 
 Figma: "zk.money (waitlist user)" file, "Launch Campaign - Desktop" section. Static art under
 `src/assets/` is exported straight from the Figma nodes (coins hero, verify illustrations, envelope,
-gift, share-card backdrop, success badge). Fonts are self-hosted latin subsets (Sen, Outfit,
-Geist Mono, Roboto). Design tokens come from `@obsidion/web-ds` (`packages/design-system`), imported
-in `src/main.tsx`; campaign-specific values that differ (the `#9c04ff -> #0693ff` CTA gradient) are
+gift, share-card backdrop, success badge). Fonts are self-hosted latin subsets (Sen, Outfit, Geist
+Mono, Roboto). Design tokens come from `@obsidion/web-ds` (`packages/design-system`), imported in
+`src/main.tsx`; campaign-specific values that differ (the `#9c04ff -> #0693ff` CTA gradient) are
 defined in `src/app.css`.
 
 ## Basic auth

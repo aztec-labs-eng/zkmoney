@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useRef, useState } from "react"
 import { ROLE_LABELS, type RoleId } from "../mocks"
 import { CloseButton, Spinner } from "./Modal"
 
@@ -48,6 +48,7 @@ export function AddressInput({
   onClear: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const [editing, setEditing] = useState(false)
 
   const paste = async () => {
     try {
@@ -58,6 +59,10 @@ export function AddressInput({
       inputRef.current?.focus()
     }
   }
+
+  // The raw input stays mounted while empty or focused; the truncated display takes over on blur
+  // and hands editing back on click. The claimed residual state is clear-only (ULT-563).
+  const showRaw = !address || editing
 
   const inputMod =
     state.kind === "not-found"
@@ -72,17 +77,24 @@ export function AddressInput({
         {address ? "Which address did you use?" : "Find the address you used"}
       </p>
       <div className={"lcw-field__input" + inputMod}>
-        {address ? (
-          <FormattedAddress address={address} />
-        ) : (
+        {showRaw ? (
           <input
             ref={inputRef}
             className="lcw-field__raw"
             placeholder="Paste your wallet address"
             value={address}
+            autoFocus={editing}
+            onFocus={() => setEditing(true)}
+            onBlur={() => setEditing(false)}
             onChange={(e) => onAddress(e.target.value.trim())}
             spellCheck={false}
           />
+        ) : state.kind === "claimed" ? (
+          <FormattedAddress address={address} />
+        ) : (
+          <button className="lcw-field__edit" onClick={() => setEditing(true)} title="Edit address">
+            <FormattedAddress address={address} />
+          </button>
         )}
         {state.kind === "loading" && <Spinner size={18} />}
         {state.kind === "found" && (
