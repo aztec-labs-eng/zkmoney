@@ -1857,7 +1857,11 @@ is the constant `"BOLD"`), so speculation is not blocked by a slow balance fetch
 front-core `useAsset` retries a failed init with exponential backoff (4s doubling to a 60s cap) and
 re-drives the first asset load on retry, so one rejected init cannot leave `tokenService` or the
 balance empty for the rest of the session; a failed asset refresh keeps the last known assets
-instead of fabricating an empty list.
+instead of fabricating an empty list. The background TEE-signer connect gets the same treatment:
+each attempt is bounded by a 60s watchdog and a failure self-retries on the same backoff curve. The
+oxide manifest's `subscribe` tick only fires when the tuple CHANGES, so on a static manifest
+(sandbox, e2e) a single transient enclave/L1 hiccup would otherwise leave the signer — and every
+sponsored flow's CTA — stuck at "Connecting…" until app restart.
 
 The **transaction list** — the Home recent-activity card (`HomeTransactionsCard`) and the
 full-screen `ActivityView`, both rendering one shared `ActivityListRow` — was redesigned to the
