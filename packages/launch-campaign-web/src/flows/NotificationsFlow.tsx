@@ -1,0 +1,141 @@
+import { useState } from "react"
+import envelope from "../assets/envelope.png"
+import { GradientButton, GlassPill } from "../components/Chrome"
+import { BackButton, Modal } from "../components/Modal"
+import { addNotificationEmail, enablePushNotifications } from "../mocks"
+import { useApp } from "../state/app"
+
+type Step = "main" | "email" | "thanks"
+type EmailError = null | "empty" | "invalid"
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/**
+ * ULT-562: how to reach the user once they are off the waitlist. Auto-opens on first arrival at
+ * Queue Actions (client-side persistence for now, see mocks), reopenable via the footer link.
+ */
+export function NotificationsFlow() {
+  const { closeFlow } = useApp()
+  const [step, setStep] = useState<Step>("main")
+  const [email, setEmail] = useState("")
+  const [error, setError] = useState<EmailError>(null)
+  const [pushState, setPushState] = useState<"idle" | "enabled" | "denied">("idle")
+  const [saving, setSaving] = useState(false)
+
+  const enablePush = async () => {
+    const permission = await enablePushNotifications()
+    setPushState(permission === "granted" ? "enabled" : "denied")
+  }
+
+  const submitEmail = async () => {
+    if (saving) return
+    if (!email.trim()) {
+      setError("empty")
+      return
+    }
+    if (!EMAIL_RE.test(email.trim())) {
+      setError("invalid")
+      return
+    }
+    setSaving(true)
+    try {
+      await addNotificationEmail(email.trim())
+      setStep("thanks")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (step === "thanks") {
+    return (
+      <Modal className="lcw-sheet--result" onClose={closeFlow}>
+        <div className="lcw-result">
+          <img className="lcw-notif__art" src={envelope} alt="" />
+          <h2>Thanks for adding your email!</h2>
+          <p>We&rsquo;ll send you an invitation as soon as your spot becomes available.</p>
+          <GlassPill onClick={closeFlow}>
+            Back to dashboard
+            <span aria-hidden> →</span>
+          </GlassPill>
+        </div>
+      </Modal>
+    )
+  }
+
+  if (step === "email") {
+    return (
+      <Modal onClose={closeFlow}>
+        <div className="lcw-notif">
+          <img className="lcw-notif__art" src={envelope} alt="" />
+          <div className="lcw-notif__email-title">
+            <BackButton onClick={() => setStep("main")} />
+            <h2>Add your email</h2>
+          </div>
+          <div className="lcw-field">
+            <p className="lcw-field__label">Email</p>
+            <div className={"lcw-field__input" + (error ? " lcw-field__input--error" : "")}>
+              <input
+                className="lcw-field__raw"
+                type="email"
+                placeholder="you@email.com"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value)
+                  setError(null)
+                }}
+                onKeyDown={(e) => e.key === "Enter" && void submitEmail()}
+              />
+            </div>
+            {error === "empty" && <p className="lcw-field__error">Almost! Just need your email</p>}
+            {error === "invalid" && (
+              <p className="lcw-field__error">That email doesn&rsquo;t look right</p>
+            )}
+          </div>
+          <GradientButton onClick={() => void submitEmail()} disabled={saving}>
+            Email me my invite
+          </GradientButton>
+        </div>
+      </Modal>
+    )
+  }
+
+  return (
+    <Modal onClose={closeFlow}>
+      <div className="lcw-notif">
+        <img className="lcw-notif__art" src={envelope} alt="" />
+        <h2 className="lcw-notif__title">How should we reach out when you are off the waitlist?</h2>
+        <div className="lcw-notif__option">
+          <span className="lcw-notif__option-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>
+              <path d="M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0v7Zm-2 0v-7a6 6 0 1 0-12 0v7h12Zm-9 4h6v2H9v-2Z" />
+            </svg>
+          </span>
+          <b>Push notifications</b>
+          {/* "Enable" triggers the native browser push permission prompt. */}
+          <GlassPill
+            className="lcw-notif__cta"
+            onClick={() => void enablePush()}
+            disabled={pushState === "enabled"}
+          >
+            {pushState === "enabled" ? "✓ Enabled" : "Enable"}
+          </GlassPill>
+        </div>
+        <div className="lcw-notif__option">
+          <span className="lcw-notif__option-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>
+              <path d="M3 3h18a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm17 4.24-7.9 7.08L4 7.2V19h16V7.24ZM4.5 5l7.57 6.7L19.57 5H4.5Z" />
+            </svg>
+          </span>
+          <b>Email</b>
+          <GlassPill className="lcw-notif__cta" onClick={() => setStep("email")}>
+            Add
+          </GlassPill>
+        </div>
+        <button className="lcw-textlink" onClick={closeFlow}>
+          I&rsquo;ll do this later
+          <span aria-hidden> →</span>
+        </button>
+      </div>
+    </Modal>
+  )
+}

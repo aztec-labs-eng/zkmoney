@@ -1,7 +1,7 @@
 # @obsidion/launch-campaign-web
 
-Launch Campaign web app (React + Vite). Currently a blank scaffold; the actual Launch Campaign
-implementation lands in a later PR.
+zk.money waitlist flow front end (ULT-560 and sub-issues ULT-562..566). React + Vite, desktop-first
+(designed at 1280x832). Front end only: every dynamic value is mocked, no backend calls.
 
 ```shell
 pnpm dev        # Vite dev server
@@ -10,6 +10,67 @@ pnpm typecheck  # tsc --noEmit
 ```
 
 Deploys to Vercel with zero config (framework auto-detected as Vite, output dir `dist/`).
+
+## Screens and flows
+
+- **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
+  24h join counter. The CTA simulates the native X OAuth round-trip via `mocks.joinWithX()`.
+- **Verified** (`src/screens/Verified.tsx`): one-time post-verification prompt. Confetti on entry,
+  live queue position, dynamically generated share card. "Share on X" opens X compose AND hands off
+  to Queue Actions with the Notifications modal open; "Skip" does the same minus the compose.
+- **Queue Actions** (`src/screens/QueueActions.tsx`): live position/delta/wait + four action rows.
+  "Past zk.money user" reads "Early access"; the other rows read "Queue jump".
+- **Verify flows** (`src/flows/VerifyFlow.tsx`, ULT-563/564): one component, two flavors. Connect
+  wallet skips address search; pasting an address triggers the lookup automatically. One signature
+  verifies every role on the address; dual-role always lands on the zk-flavored success screen.
+  Already-claimed surfaces only at signature time, and dismissing it returns to the form with the
+  address kept plus the inline amber warning.
+- **Notifications** (`src/flows/NotificationsFlow.tsx`, ULT-562): auto-opens on first arrival at
+  Queue Actions, reopenable via the footer link. Push uses the real browser permission prompt;
+  email has empty/invalid error states and a thanks screen.
+- **Share your tag** (`src/flows/ShareTagFlow.tsx`, ULT-565): Queue Actions entry point. Modal
+  first, compose from inside it, ends on the success screen. Either share path flips the row to
+  "✓ Completed".
+- **Invite friends** (`src/flows/InviteFlow.tsx`, ULT-566): referral link + copy ("✓ Copied!", 2s
+  revert pending eng confirmation) + 6-platform share sheet. The row keeps a running joined count
+  and never locks.
+
+## Mocks: the single swap point
+
+Everything dynamic lives in `src/mocks/index.ts`; its exported shapes are the contract the backend
+integration has to fulfil (real definitions land with ULT-453):
+
+- `WaitlistUser`, `QueueStats` (live feed via `subscribeQueueStats`), `RoleLookupResult`,
+  `SignOutcome`, `ReferralStats`
+- `joinWithX()`, `lookupRoles(address, flavor)`, `signToVerify(roles)`, `enablePushNotifications()`,
+  `addNotificationEmail(email)`
+- Completed-action persistence is client-side localStorage for now. The notifications-modal-seen
+  flag MUST move to a server-side field on the user record at integration, otherwise the modal
+  reappears on a new device or after a cache clear.
+
+`src/share.ts` holds the X compose + per-platform share intents. The share card image is attached
+at integration time via the invite link's OG card; the intents only carry text.
+
+## Reaching every state (no backend required)
+
+A dev panel (gear button, bottom left) plus URL params drive the mock outcomes:
+
+- `?screen=landing|verified|queue` — jump to a screen
+- `?lookup=not-found|one-role|two-roles` — outcome of the next address lookup
+- `?sign=success|already-claimed|failure` — outcome of the next signature attempt
+- `?reset=1` — clear all client-side persistence
+
+The panel can also flip each row's verified/completed state, set the referral count, re-arm the
+notifications auto-open, and reset everything. Remove or gate the panel before launch.
+
+## Design source
+
+Figma: "zk.money (waitlist user)" file, "Launch Campaign - Desktop" section. Static art under
+`src/assets/` is exported straight from the Figma nodes (coins hero, verify illustrations, envelope,
+gift, share-card backdrop, success badge). Fonts are self-hosted latin subsets (Sen, Outfit,
+Geist Mono, Roboto). Design tokens come from `@obsidion/web-ds` (`packages/design-system`), imported
+in `src/main.tsx`; campaign-specific values that differ (the `#9c04ff -> #0693ff` CTA gradient) are
+defined in `src/app.css`.
 
 ## Basic auth
 

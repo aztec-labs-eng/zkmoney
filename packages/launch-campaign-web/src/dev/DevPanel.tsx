@@ -1,0 +1,133 @@
+import { useState } from "react"
+import {
+  devKnobs,
+  resetAllPersistence,
+  setNotificationsModalSeen,
+  setReferralJoined,
+  type DevKnobs,
+} from "../mocks"
+import { useApp } from "../state/app"
+
+/**
+ * Dev-only controls so every UI state is reachable without editing code (ULT-560 requirement).
+ * Not part of the design; remove or gate behind an env flag before launch.
+ */
+export function DevPanel() {
+  const app = useApp()
+  const [open, setOpen] = useState(false)
+  const [, bump] = useState(0)
+  const rerender = () => bump((n) => n + 1)
+
+  if (!open) {
+    return (
+      <button className="lcw-dev__toggle" onClick={() => setOpen(true)} title="Dev panel">
+        ⚙
+      </button>
+    )
+  }
+
+  const knob = <K extends keyof DevKnobs>(key: K, value: DevKnobs[K]) => {
+    devKnobs[key] = value
+    rerender()
+  }
+
+  return (
+    <div className="lcw-dev">
+      <div className="lcw-dev__head">
+        <b>Dev panel</b>
+        <button onClick={() => setOpen(false)}>×</button>
+      </div>
+
+      <label>Screen</label>
+      <div className="lcw-dev__row">
+        {(["landing", "verified", "queue"] as const).map((screen) => (
+          <button
+            key={screen}
+            className={app.screen === screen ? "is-active" : ""}
+            onClick={() => {
+              if (screen !== "landing" && !app.user) window.location.search = `?screen=${screen}`
+              else app.setScreen(screen)
+            }}
+          >
+            {screen}
+          </button>
+        ))}
+      </div>
+
+      <label>Next address lookup</label>
+      <div className="lcw-dev__row">
+        {(["auto", "not-found", "one-role", "two-roles"] as const).map((value) => (
+          <button
+            key={value}
+            className={devKnobs.lookup === value ? "is-active" : ""}
+            onClick={() => knob("lookup", value)}
+          >
+            {value}
+          </button>
+        ))}
+      </div>
+
+      <label>Next signature outcome</label>
+      <div className="lcw-dev__row">
+        {(["success", "already-claimed", "failure"] as const).map((value) => (
+          <button
+            key={value}
+            className={devKnobs.sign === value ? "is-active" : ""}
+            onClick={() => knob("sign", value)}
+          >
+            {value}
+          </button>
+        ))}
+      </div>
+
+      <label>Row states</label>
+      <div className="lcw-dev__row">
+        <button onClick={() => app.markRolesVerified(["past-zk-user"])}>zk verified</button>
+        <button onClick={() => app.markRolesVerified(["aztec-sale"])}>aztec verified</button>
+        <button onClick={app.markTagShared}>tag shared</button>
+      </div>
+      <div className="lcw-dev__row">
+        <button
+          onClick={() => {
+            setReferralJoined(0)
+            rerender()
+          }}
+        >
+          0 referrals
+        </button>
+        <button
+          onClick={() => {
+            setReferralJoined(3)
+            rerender()
+          }}
+        >
+          3 referrals
+        </button>
+      </div>
+
+      <label>Notifications modal</label>
+      <div className="lcw-dev__row">
+        <button
+          onClick={() => {
+            setNotificationsModalSeen(false)
+            rerender()
+          }}
+        >
+          re-arm auto-open
+        </button>
+        <button onClick={() => app.openFlow("notifications")}>open now</button>
+      </div>
+
+      <div className="lcw-dev__row">
+        <button
+          onClick={() => {
+            resetAllPersistence()
+            window.location.search = ""
+          }}
+        >
+          reset everything
+        </button>
+      </div>
+    </div>
+  )
+}

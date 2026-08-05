@@ -1,0 +1,84 @@
+import type { ReactNode } from "react"
+
+export function CloseButton({ onClick, className }: { onClick: () => void; className?: string }) {
+  return (
+    <button
+      className={"lcw-close" + (className ? ` ${className}` : "")}
+      onClick={onClick}
+      aria-label="Close"
+    >
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+        <path
+          d="M1 1l10 10M11 1L1 11"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  )
+}
+
+export function BackButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button className="lcw-close lcw-back" onClick={onClick} aria-label="Back">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+        <path
+          d="M7.5 2 4 6l3.5 4"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          fill="none"
+        />
+      </svg>
+    </button>
+  )
+}
+
+/** Centered 500px sheet over a dimming overlay; every sub-flow renders inside one of these. */
+export function Modal({
+  onClose,
+  children,
+  className,
+}: {
+  onClose?: () => void
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <div className="lcw-overlay" role="dialog" aria-modal="true">
+      <div className={"lcw-sheet" + (className ? ` ${className}` : "")}>
+        {children}
+        {onClose && <CloseButton onClick={onClose} className="lcw-sheet__close" />}
+      </div>
+    </div>
+  )
+}
+
+/** Dismissible privacy banner pinned to the top of the verify sheets. */
+export function PrivacyBanner({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <div className="lcw-privacy">
+      <svg
+        className="lcw-privacy__shield"
+        width="24"
+        height="24"
+        viewBox="0 0 24 24"
+        fill="#56e79d"
+        aria-hidden
+      >
+        <path d="M12 1l8.22 1.83a1 1 0 0 1 .78.97v9.99a6 6 0 0 1-2.67 4.99L12 23l-6.33-4.22A6 6 0 0 1 3 13.79V3.8a1 1 0 0 1 .78-.97L12 1Zm4.45 7.4-5.36 5.36-2.83-2.83-1.41 1.41 4.24 4.25 6.78-6.78-1.42-1.41Z" />
+      </svg>
+      <p className="lcw-privacy__text">
+        Your wallet address remains only on your device.
+        <br />
+        We cannot access it or connect it to your X handle.
+      </p>
+      <CloseButton onClick={onDismiss} className="lcw-privacy__close" />
+    </div>
+  )
+}
+
+export function Spinner({ size = 40 }: { size?: number }) {
+  return <span className="lcw-spinner" style={{ width: size, height: size }} aria-label="Loading" />
+}
