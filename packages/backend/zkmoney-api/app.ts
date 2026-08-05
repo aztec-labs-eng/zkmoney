@@ -16,6 +16,7 @@ import { pathToFileURL } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 
+import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { createPool } from "./src/db/pool.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
@@ -24,12 +25,9 @@ import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
 dotenv.config({ path: [".env", "../.env"] })
 
 export async function createApp(): Promise<{ app: Express; shutdown: () => Promise<void> }> {
-  // Fail closed: paylink pids must never be derived from a missing, sentinel, or low-entropy
-  // pepper — a guessable one lets anyone recompute every pid from the on-chain initHash.
-  const pepper = process.env.ANALYTICS_PEPPER
-  if (!pepper || pepper === "REPLACE" || pepper.length < 32) {
-    throw new Error("ANALYTICS_PEPPER is required, must not be the seeding sentinel, and must be at least 32 chars")
-  }
+  // Throws before anything is served: pids must never be derived from a weak or absent pepper.
+  const pepper = resolveAnalyticsPepper()
+  const pepperVersion = resolvePepperVersion()
 
   const app: Express = express()
   // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
@@ -40,7 +38,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   const pool = createPool()
   app.use("/events", createEventsRouter(pool))
   app.use("/error-reports", createErrorReportsRouter(pool))
-  app.use("/paylink-events", createPaylinkEventsRouter(pool))
+  app.use("/paylink-events", createPaylinkEventsRouter(pool, pepper, pepperVersion))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {

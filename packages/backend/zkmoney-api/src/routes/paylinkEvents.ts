@@ -37,7 +37,8 @@ const globalLimiter = rateLimit({
   message: { error: "Ingest at capacity" },
 })
 
-export function createPaylinkEventsRouter(pool: Pool): Router {
+/** Pepper is injected, not read per request: the router is unusable without a validated one. */
+export function createPaylinkEventsRouter(pool: Pool, pepper: string, pepperVersion = 1): Router {
   const router = Router()
 
   router.post("/", globalLimiter, paylinkLimiter, async (req, res) => {
@@ -53,12 +54,7 @@ export function createPaylinkEventsRouter(pool: Pool): Router {
     }
     const { paylink_ph, stage, flavor, amount_bucket, app_version } = parsed.data
     // Server-side pepper: the stored pid is unlinkable to the on-chain paylink without the pepper.
-    const pid = createHmac("sha256", process.env.ANALYTICS_PEPPER!)
-      .update(paylink_ph)
-      .digest("hex")
-      .slice(0, 16)
-    // `||` not `??`: an empty env var must fall back to 1, not parse to NaN.
-    const pepperVersion = parseInt(process.env.ANALYTICS_PEPPER_VERSION || "1", 10)
+    const pid = createHmac("sha256", pepper).update(paylink_ph).digest("hex").slice(0, 16)
     try {
       await pool.query(
         `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, app_version, pepper_version, ts_hour)

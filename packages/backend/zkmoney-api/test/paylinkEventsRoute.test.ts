@@ -5,6 +5,7 @@ import { createHmac } from "node:crypto"
 import express from "express"
 
 import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
+import { resolveAnalyticsPepper, resolvePepperVersion } from "../src/analyticsPepper.js"
 import type { Pool } from "../src/db/pool.js"
 
 // 32+ chars: the boot gate rejects a low-entropy pepper, so the fixture must be realistic.
@@ -18,7 +19,7 @@ const pool = { query } as unknown as Pool
 
 const app = express()
 app.use(express.json({ limit: "16kb" }))
-app.use("/paylink-events", createPaylinkEventsRouter(pool))
+app.use("/paylink-events", createPaylinkEventsRouter(pool, PEPPER))
 
 let server: Server
 let baseUrl: string
@@ -139,33 +140,36 @@ describe("POST /paylink-events", () => {
   })
 })
 
-describe("createApp pepper gate", () => {
-  beforeEach(() => {
-    process.env.DATABASE_URL = "postgres://user:pass@localhost:5432/db"
-    process.env.ANALYTICS_PEPPER = PEPPER
+// Tested through the resolver rather than createApp: app.ts imports @obsidion/core, whose dist
+// only exists after a workspace build, and CI runs `pnpm test` straight after install.
+describe("analytics pepper gate", () => {
+  it("rejects an absent pepper", () => {
+    expect(() => resolveAnalyticsPepper({})).toThrow(/ANALYTICS_PEPPER/)
   })
 
-  it("refuses to start when ANALYTICS_PEPPER is unset", async () => {
-    delete process.env.ANALYTICS_PEPPER
-    const { createApp } = await import("../app.js")
-    await expect(createApp()).rejects.toThrow(/ANALYTICS_PEPPER/)
+  it("rejects the SSM seeding sentinel", () => {
+    expect(() => resolveAnalyticsPepper({ ANALYTICS_PEPPER: "REPLACE" })).toThrow(/ANALYTICS_PEPPER/)
   })
 
-  it("refuses to start when ANALYTICS_PEPPER is the seeding sentinel", async () => {
-    process.env.ANALYTICS_PEPPER = "REPLACE"
-    const { createApp } = await import("../app.js")
-    await expect(createApp()).rejects.toThrow(/ANALYTICS_PEPPER/)
+  it("rejects a low-entropy pepper", () => {
+    expect(() => resolveAnalyticsPepper({ ANALYTICS_PEPPER: "short-pepper" })).toThrow(
+      /ANALYTICS_PEPPER/,
+    )
   })
 
-  it("refuses to start on a low-entropy pepper", async () => {
-    process.env.ANALYTICS_PEPPER = "short-pepper"
-    const { createApp } = await import("../app.js")
-    await expect(createApp()).rejects.toThrow(/ANALYTICS_PEPPER/)
+  it("returns a strong pepper unchanged", () => {
+    expect(resolveAnalyticsPepper({ ANALYTICS_PEPPER: PEPPER })).toBe(PEPPER)
+  })
+})
+
+describe("pepper version", () => {
+  it("defaults to 1 when unset, empty, or malformed", () => {
+    expect(resolvePepperVersion({})).toBe(1)
+    expect(resolvePepperVersion({ ANALYTICS_PEPPER_VERSION: "" })).toBe(1)
+    expect(resolvePepperVersion({ ANALYTICS_PEPPER_VERSION: "not-a-number" })).toBe(1)
   })
 
-  it("boots when the pepper is set", async () => {
-    const { createApp } = await import("../app.js")
-    const { shutdown } = await createApp()
-    await shutdown()
+  it("uses a configured version so a rotation can partition history", () => {
+    expect(resolvePepperVersion({ ANALYTICS_PEPPER_VERSION: "2" })).toBe(2)
   })
 })

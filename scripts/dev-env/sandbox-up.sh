@@ -239,7 +239,11 @@ else
     [ "$i" = 5 ] && { echo "zkmoney-api migrate failed (see $LOG_DIR/zkmoney-db.log)"; exit 1; }
     sleep 2
   done
-  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
+  # ANALYTICS_PEPPER is required at boot (paylink funnel join key) and must be 32+ chars; a fixed
+  # sandbox value keeps pids stable across restarts. Never use this off a local machine.
+  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" \
+    ANALYTICS_PEPPER="sandbox-pepper-0000000000000000000000000000000000" \
+    nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
   wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up (see $LOG_DIR/zkmoney-api.log)"; exit 1; }
 fi
 say "zkmoney-api OK"
