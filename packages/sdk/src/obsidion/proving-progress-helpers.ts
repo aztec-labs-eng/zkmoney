@@ -160,12 +160,13 @@ export function readPerfLogFlag(): boolean {
 }
 
 /**
- * Runtime override for {@link readTimingBenchFlag}, for hosts without a build-time env
- * (the browser wallet enables capture at boot and sinks samples into analytics).
+ * Runtime override for {@link readTimingBenchFlag}, for hosts without a build-time env.
+ * A predicate is re-evaluated on every read — the browser wallet passes its live
+ * analytics-consent gate, so capture follows the user's consent toggle.
  */
-let timingBenchOverride: boolean | undefined
+let timingBenchOverride: boolean | (() => boolean) | undefined
 
-export function setTimingBenchFlag(on: boolean | undefined): void {
+export function setTimingBenchFlag(on: boolean | (() => boolean) | undefined): void {
   timingBenchOverride = on
 }
 
@@ -182,6 +183,13 @@ export function setTimingBenchFlag(on: boolean | undefined): void {
  * non-benchmark production build.
  */
 export function readTimingBenchFlag(): boolean {
+  if (typeof timingBenchOverride === "function") {
+    try {
+      return timingBenchOverride()
+    } catch {
+      return false
+    }
+  }
   if (timingBenchOverride !== undefined) return timingBenchOverride
   if (typeof process !== "undefined" && process.env) {
     if (process.env.OBSIDION_TX_TIMING_BENCH === "true") return true

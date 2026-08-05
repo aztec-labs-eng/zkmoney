@@ -22,12 +22,6 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ VITE_NETWORK: "stagenet" })).toThrow(/Unknown VITE_NETWORK/)
   })
 
-  it("txTimingBench is off unless explicitly enabled", () => {
-    expect(loadConfig({}).txTimingBench).toBe(false)
-    expect(loadConfig({ VITE_TX_TIMING_BENCH: "false" }).txTimingBench).toBe(false)
-    expect(loadConfig({ VITE_TX_TIMING_BENCH: "true" }).txTimingBench).toBe(true)
-  })
-
   describe("accountServiceTestMode fails closed", () => {
     it("defaults ON only for sandbox", () => {
       expect(loadConfig({}).accountServiceTestMode).toBe(true)

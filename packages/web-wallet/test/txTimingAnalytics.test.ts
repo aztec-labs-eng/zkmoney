@@ -42,9 +42,18 @@ describe("txTimingProps", () => {
 })
 
 describe("wireTxTimingAnalytics", () => {
-  it("turns on benchmark capture", () => {
-    expect(readTimingBenchFlag()).toBe(false)
+  it("binds capture to the analytics consent gate (off without consent)", () => {
     wireTxTimingAnalytics()
+    // No VITE_ZKMONEY_API_URL and no consent bound in tests → analyticsEnabled()
+    // is false, so capture stays off too.
+    expect(readTimingBenchFlag()).toBe(false)
+  })
+
+  it("a predicate override is re-evaluated on every read", () => {
+    let on = false
+    setTimingBenchFlag(() => on)
+    expect(readTimingBenchFlag()).toBe(false)
+    on = true
     expect(readTimingBenchFlag()).toBe(true)
   })
 })

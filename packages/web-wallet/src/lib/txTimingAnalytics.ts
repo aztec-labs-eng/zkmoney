@@ -1,6 +1,6 @@
 import { benchmarkRegistry, setTimingBenchFlag } from "@obsidion/sdk"
 import type { BenchmarkSample } from "@obsidion/core/types"
-import { fireEvent, type AnalyticsProps } from "./analytics"
+import { analyticsEnabled, fireEvent, type AnalyticsProps } from "./analytics"
 
 /** Flatten a benchmark sample to tx_timing props: flow kind, status, note count, rounded phase durations. */
 export function txTimingProps(s: BenchmarkSample): AnalyticsProps {
@@ -21,14 +21,15 @@ export function txTimingProps(s: BenchmarkSample): AnalyticsProps {
 /**
  * Sink per-tx phase timings into analytics as `tx_timing` events: one event per
  * completed tx, with the full lifecycle breakdown — sync, simulation, enclave
- * (oxide/TEE sign), userWitgen, kernelWitgen, proving. Called at boot only when
- * the `txTimingBench` config flag is on (VITE_TX_TIMING_BENCH); without it no
- * timing spans run at all. Emission additionally stays behind the consent gate
- * in `fireEvent`. Durations and flow kind only — no payment data. Separate
- * module from `analytics.ts` so that file stays sdk-free (its tests run in
- * node without the wallet stack).
+ * (oxide/TEE sign), userWitgen, kernelWitgen, proving. The sdk capture flag is
+ * bound to the live analytics consent gate, so a user with analytics off runs
+ * no timing spans at all — and flipping consent in Settings takes effect on the
+ * next tx, both ways. Emission re-checks the same gate inside `fireEvent`.
+ * Durations and flow kind only — no payment data. Separate module from
+ * `analytics.ts` so that file stays sdk-free (its tests run in node without
+ * the wallet stack).
  */
 export function wireTxTimingAnalytics(): void {
-  setTimingBenchFlag(true)
+  setTimingBenchFlag(analyticsEnabled)
   benchmarkRegistry.setSampleSink((s) => fireEvent("tx_timing", txTimingProps(s)))
 }

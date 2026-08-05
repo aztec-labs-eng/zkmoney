@@ -41,12 +41,6 @@ export type WebWalletConfig = {
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /**
-   * Per-tx timing benchmark capture + the consent-gated `tx_timing` analytics
-   * events. Off unless VITE_TX_TIMING_BENCH=true — a build without the flag
-   * runs no timing spans at all.
-   */
-  txTimingBench: boolean
-  /**
    * XMTP network. Matches mobile's mapping — `XmtpClientManager.getInstance` defaults every build
    * to `"dev"` — so web and mobile land on the same messaging network for the same account.
    * `VITE_XMTP_ENV` overrides.
@@ -165,7 +159,6 @@ export function loadConfig(
     // Same-origin proxy (vite.config.ts) to the enclave.
     enclaveUrl: env.VITE_ENCLAVE_URL ?? "/svc/enclave",
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
-    txTimingBench: env.VITE_TX_TIMING_BENCH === "true",
     xmtpEnv: resolveXmtpEnv(env),
   }
 }
