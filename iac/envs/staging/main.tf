@@ -1162,9 +1162,15 @@ data "aws_iam_policy_document" "staging_infra" {
   }
 
   statement {
-    sid       = "Logs"
-    actions   = ["logs:*"]
-    resources = ["arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*"]
+    sid     = "Logs"
+    actions = ["logs:*"]
+    # Both ARN forms: some logs actions (e.g. ListTagsForResource) use the
+    # bare log-group ARN, others the log-stream-wildcarded form — AWS is
+    # inconsistent about the trailing `:*` across its own logs API surface.
+    resources = [
+      "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*",
+      "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*",
+    ]
   }
 
   # logs:DescribeLogGroups has no resource-level permission support — like
@@ -1374,9 +1380,15 @@ data "aws_iam_policy_document" "staging_infra_read" {
   }
 
   statement {
-    sid       = "LogsRead"
-    actions   = ["logs:ListTagsForResource"]
-    resources = ["arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*"]
+    sid     = "LogsRead"
+    actions = ["logs:ListTagsForResource"]
+    # Both ARN forms: some logs actions (e.g. ListTagsForResource) use the
+    # bare log-group ARN, others the log-stream-wildcarded form — AWS is
+    # inconsistent about the trailing `:*` across its own logs API surface.
+    resources = [
+      "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*",
+      "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*",
+    ]
   }
 
   # See LogsDescribeLogGroups above — no resource-level permission support.
