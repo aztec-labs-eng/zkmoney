@@ -55,7 +55,7 @@ import {
 
 // ── Constants the service keeps module-private ──────────────────────────────
 
-/** `db/pool.ts` keeps this private. Case A's 401 is the drift detector: a larger pool answers 200. */
+/** `db/pool.ts` keeps this private. Case A's 503 is the drift detector: a larger pool answers 200. */
 const LEDGER_POOL_MAX = 10
 /** Long enough that the inline settle attempt has given up and a retry is waiting on the pool. */
 const POOL_HOLD_MS = ACQUIRE_TIMEOUT_MS + 750
@@ -199,9 +199,9 @@ async function sponsorRequest(
 // ── Failure capture ─────────────────────────────────────────────────────────
 
 /**
- * Store-level faults never reach the wire: `settle` swallows its error and the retention sweeps
- * log theirs, so `console.error` is the only place a primary-key violation or a starved write
- * announces itself.
+ * Settle and sweep faults never reach the wire: `settle` hands its error to the retry runner and the
+ * sweeps log theirs, so `console.error` is the only place a primary-key violation or a starved write
+ * announces itself. A credential-store fault is the exception — that one the gate reports as a 503.
  */
 function captureErrors(): { lines: string[]; restore(): void } {
   const lines: string[] = []
@@ -401,15 +401,16 @@ describe("onboarding under concurrency", () => {
       ...logged.map((l) => `      ${l}`),
       ``,
       `  The credential gate reads the same pool the ledgers use (AppAttestVerifier -> getByKeyId,`,
-      `  then the counter CAS), so the request dies there and never reaches claimSlot. requireCredential`,
-      `  maps a verifier fault and a store fault alike to 401 (credential.ts:92,104), so a credential-`,
-      `  store outage is indistinguishable on the wire from a forged assertion — no 503, no retry hint,`,
-      `  and a client that treats 401 as terminal will re-enroll the device instead of backing off.`,
+      `  then the counter CAS), so the request dies there and never reaches claimSlot. The store's`,
+      `  rejected query carries CredentialStoreUnavailable, which the gate answers as 503 + Retry-After`,
+      `  rather than the 401 it reserves for a credential that actually failed — so an outage and a`,
+      `  forgery are separable both on the wire and in the logs.`,
       `  The wait is the pool's ${ACQUIRE_TIMEOUT_MS} ms acquisition timeout, spent inside the gate.`,
     ])
 
-    expect(sponsor.status).toBe(401)
-    expect(sponsor.body.error).toBe("credential verification failed")
+    expect(sponsor.status).toBe(503)
+    expect(sponsor.body.error).toBe("credential store unavailable")
+    expect(Number(sponsor.headers.get("retry-after"))).toBeGreaterThan(0)
     // Nothing was claimed, so nothing is owed back — the failure is entirely ahead of the ledger.
     expect(rows).toHaveLength(0)
     expect(limiterRefusals.count).toBe(0)

@@ -4,9 +4,15 @@
  * for the same reason the App-Attest store is: it runs in front of an identity-signing op.
  *
  * Expired rows are filtered on read AND swept, so a session cannot be resurrected by a clock skew.
+ *
+ * The two methods the credential gate reads carry `CredentialStoreUnavailable` on a rejected query,
+ * so the gate can answer 503 rather than reporting an outage as a bad credential. The handshake and
+ * session-mint methods do not: `/xauth/*` has no verification failure to be confused with.
  */
 
 import type { Pool } from "pg"
+
+import { credentialStoreRead } from "./storeUnavailable.js"
 
 export interface XSessionRecord {
   subject: string
@@ -33,10 +39,12 @@ export class PgXSessionStore {
 
   /** Unexpired session only — an expired one reads as absent. */
   async getSession(sessionId: string): Promise<XSessionRecord | undefined> {
-    const result = await this.pool.query(
-      `SELECT subject, public_key, counter, expires_at
+    const result = await credentialStoreRead("x-session lookup", () =>
+      this.pool.query(
+        `SELECT subject, public_key, counter, expires_at
        FROM x_sessions WHERE session_id = $1 AND expires_at > now()`,
-      [sessionId],
+        [sessionId],
+      ),
     )
     if (result.rows.length === 0) return undefined
     const row = result.rows[0]
@@ -53,10 +61,12 @@ export class PgXSessionStore {
    * Returns true iff advanced; false means replay, expiry, or no such session.
    */
   async advanceCounter(sessionId: string, counter: number): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE x_sessions SET counter = $2
+    const result = await credentialStoreRead("x-session counter CAS", () =>
+      this.pool.query(
+        `UPDATE x_sessions SET counter = $2
        WHERE session_id = $1 AND counter < $2 AND expires_at > now()`,
-      [sessionId, counter],
+        [sessionId, counter],
+      ),
     )
     return (result.rowCount ?? 0) > 0
   }
