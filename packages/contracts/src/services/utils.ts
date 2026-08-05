@@ -5,55 +5,27 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 
-// Artifacts are multi-MB JSON blobs. Dynamic imports keep them out of the consumer's
-// entry chunk (each becomes its own lazily-fetched chunk under Vite) and load only the
-// contracts a session actually touches.
-//
-// Bundler interop: Vite/Node resolve a JSON module to a namespace with `default`;
-// Metro's async require resolves to the raw parsed object. `unwrapJsonModule`
-// accepts both.
-const unwrapJsonModule = (m: unknown): unknown => (m as { default?: unknown })?.default ?? m
-
-const HARDCODED_ARTIFACT_IMPORTS: Partial<Record<ContractName, () => Promise<unknown>>> = {
-  [DEFAULT_CONTRACTS.oidcKeyRegistry]: () =>
-    import("../artifacts/target/oidc_key_registry/oidc_key_registry-OidcKeyRegistry.json", {
-      with: { type: "json" },
-    }),
-  [DEFAULT_CONTRACTS.sponsorFPC]: () =>
-    import("../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json", {
-      with: { type: "json" },
-    }),
-  [DEFAULT_CONTRACTS.assertedToken]: () =>
-    import("../artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json", {
-      with: { type: "json" },
-    }),
-  [DEFAULT_CONTRACTS.obsidionFPC]: () =>
-    import("../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json", {
-      with: { type: "json" },
-    }),
-  [DEFAULT_CONTRACTS.obsidionAccountAlpha]: () =>
-    import("../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json", {
-      with: { type: "json" },
-    }),
+// Artifacts are multi-MB JSON blobs, loaded through the wrapper modules in
+// ../artifacts/lazy/ so each becomes its own lazily-fetched chunk under Vite and only
+// the contracts a session touches ever load. The indirection is load-bearing: bundlers
+// rewrite a plain dynamic import of a JS module, but leave a dynamic import that
+// carries `with { type: "json" }` untouched — and Node requires that attribute for
+// JSON. The wrapper holds the attribute on a STATIC import (fine everywhere) and the
+// table imports the wrapper without attributes.
+const HARDCODED_ARTIFACT_IMPORTS: Partial<
+  Record<ContractName, () => Promise<{ default: unknown }>>
+> = {
+  [DEFAULT_CONTRACTS.oidcKeyRegistry]: () => import("../artifacts/lazy/oidc_key_registry.js"),
+  [DEFAULT_CONTRACTS.sponsorFPC]: () => import("../artifacts/lazy/sponsor_fpc.js"),
+  [DEFAULT_CONTRACTS.assertedToken]: () => import("../artifacts/lazy/oxide_token_contract.js"),
+  [DEFAULT_CONTRACTS.obsidionFPC]: () => import("../artifacts/lazy/obsidion_fpc.js"),
+  [DEFAULT_CONTRACTS.obsidionAccountAlpha]: () => import("../artifacts/lazy/alpha_account.js"),
   [DEFAULT_CONTRACTS.obsidionAccountAlphaTest]: () =>
-    import(
-      "../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json",
-      { with: { type: "json" } }
-    ),
-  [DEFAULT_CONTRACTS.paylinkDirect]: () =>
-    import("../artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json", {
-      with: { type: "json" },
-    }),
-  [DEFAULT_CONTRACTS.paylinkEmail]: () =>
-    import("../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json", {
-      with: { type: "json" },
-    }),
-  [DEFAULT_CONTRACTS.passwordFPC]: () =>
-    import("../artifacts/target/password_fpc/password_fpc-PasswordFPC.json", {
-      with: { type: "json" },
-    }),
-  [DEFAULT_CONTRACTS.claimFpc]: () =>
-    import("../artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json", { with: { type: "json" } }),
+    import("../artifacts/lazy/alpha_account_test.js"),
+  [DEFAULT_CONTRACTS.paylinkDirect]: () => import("../artifacts/lazy/paylink_direct.js"),
+  [DEFAULT_CONTRACTS.paylinkEmail]: () => import("../artifacts/lazy/paylink_email.js"),
+  [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
+  [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
@@ -171,7 +143,7 @@ export const getHardcodedArtifact = async (
       `No hardcoded artifact for contract "${contract}" — is it a valid ContractName?`,
     )
   }
-  return loadContractArtifact(unwrapJsonModule(await importArtifact()) as NoirCompiledContract)
+  return loadContractArtifact((await importArtifact()).default as NoirCompiledContract)
 }
 
 /**
@@ -188,9 +160,8 @@ let _cachedSimulatedAlphaAccountArtifact: Promise<ContractArtifact> | null = nul
 
 export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> => {
   _cachedSimulatedAlphaAccountArtifact ??= import(
-    "../artifacts/target/alpha_account_simulated/obsidion_alpha_account_simulated-ObsidionAccountAlphaSimulated.json",
-    { with: { type: "json" } }
-  ).then((m) => loadContractArtifact(unwrapJsonModule(m) as NoirCompiledContract))
+    "../artifacts/lazy/alpha_account_simulated.js"
+  ).then((m) => loadContractArtifact(m.default as unknown as NoirCompiledContract))
   return _cachedSimulatedAlphaAccountArtifact
 }
 
@@ -207,9 +178,8 @@ export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> =>
 let _cachedSipaBroadcasterArtifact: Promise<ContractArtifact> | null = null
 
 export const getSipaBroadcasterArtifact = (): Promise<ContractArtifact> => {
-  _cachedSipaBroadcasterArtifact ??= import(
-    "../artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json",
-    { with: { type: "json" } }
-  ).then((m) => loadContractArtifact(unwrapJsonModule(m) as NoirCompiledContract))
+  _cachedSipaBroadcasterArtifact ??= import("../artifacts/lazy/sipa_broadcaster_contract.js").then(
+    (m) => loadContractArtifact(m.default as unknown as NoirCompiledContract),
+  )
   return _cachedSipaBroadcasterArtifact
 }
