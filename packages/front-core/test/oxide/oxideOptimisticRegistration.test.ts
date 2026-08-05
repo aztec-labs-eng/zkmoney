@@ -138,7 +138,6 @@ function makeTick(seed?: Partial<PendingRegistrationRecord>, adapter?: InMemoryS
   const store = freshStore(adapter)
   const l1 = makeL1()
   const readClient = {
-    status: vi.fn(async () => ({ deployed: false, registered: false })),
     receipt: vi.fn(async (): Promise<ReceiptResponse> => ({ receipt: null })),
   }
   const signRoutes = makeRoutes()
@@ -452,10 +451,12 @@ describe("resumeOxideRegistration — detection", () => {
     expect(await resumeOxideRegistration(world.deps)).toBe("confirmed")
   })
 
-  it("a status-route failure never blocks the direct reads — a lost race still closes failed_taken", async () => {
+  it("an account-service failure never blocks the direct reads — a lost race still closes failed_taken", async () => {
+    // Detection decides on the chain, not on the service: the registry read is what closes this
+    // record, so a refused account-service call must not short-circuit the tick before it runs.
     const world = makeTick({})
     await world.seedRecord()
-    world.readClient.status.mockRejectedValue(new AccountServiceError(429, "limited"))
+    world.readClient.receipt.mockRejectedValue(new AccountServiceError(429, "limited"))
     world.l1.readUserAddress.mockResolvedValue(OTHER_ACCOUNT)
     expect(await resumeOxideRegistration(world.deps)).toBe("taken")
     expect(world.store.get(OXIDE_ACCOUNT)?.phase).toBe("failed_taken")
@@ -521,7 +522,7 @@ describe("resumeOxideRegistration — detection", () => {
     const world = makeTick({ l1ChainId: 1 })
     await world.seedRecord()
     expect(await resumeOxideRegistration(world.deps)).toBe("pending")
-    expect(world.readClient.status).not.toHaveBeenCalled()
+    expect(world.readClient.receipt).not.toHaveBeenCalled()
 
     const world2 = makeTick({})
     await world2.seedRecord()
@@ -530,7 +531,7 @@ describe("resumeOxideRegistration — detection", () => {
         expectedRecord: { account: OTHER_ACCOUNT, nameHash: `0x${"77".repeat(32)}` },
       }),
     ).toBe("pending")
-    expect(world2.readClient.status).not.toHaveBeenCalled()
+    expect(world2.readClient.receipt).not.toHaveBeenCalled()
   })
 
   it("returns idle with no record", async () => {
@@ -814,12 +815,13 @@ describe("resumeOxideRegistration — re-sign", () => {
     const world = makeTick({ nextAttemptAt: 1_700_000_000_000 + 60_000 })
     await world.seedRecord()
     expect(await resumeOxideRegistration(world.deps)).toBe("pending")
-    expect(world.readClient.status).not.toHaveBeenCalled()
+    expect(world.l1.readUserAddress).not.toHaveBeenCalled()
 
+    // The registry read is the tick's first I/O, so it doubles as the ordering probe.
     const order: string[] = []
-    world.readClient.status.mockImplementation(async () => {
+    world.l1.readUserAddress.mockImplementation(async () => {
       order.push("tick")
-      return { deployed: false, registered: false }
+      return zeroAddress as Address
     })
     const first = resumeOxideRegistration(world.deps, { force: true })
     const second = resumeOxideRegistration(world.deps, { force: true }).then((r) => {
@@ -850,12 +852,12 @@ describe("read-only client construction", () => {
     ).rejects.toBeInstanceOf(ReadOnlyClientError)
   })
 
-  it("actually reaches the open routes — detection is credential-free end to end", async () => {
-    // The load-bearing half of R10: a refactor routing status/receipt through the gate would
-    // otherwise still pass the construction-only assertions above.
+  it("actually reaches the open route — detection is credential-free end to end", async () => {
+    // The load-bearing half of R10: a refactor routing receipt through the gate would otherwise
+    // still pass the construction-only assertions above.
     const fetchMock = vi.fn(
       async () =>
-        new Response(JSON.stringify({ deployed: false, registered: true }), {
+        new Response(JSON.stringify({ receipt: null }), {
           status: 200,
           headers: { "content-type": "application/json" },
         }),
@@ -863,13 +865,9 @@ describe("read-only client construction", () => {
     vi.stubGlobal("fetch", fetchMock)
     try {
       const client = new AccountServiceClient("http://localhost:1", { readOnly: true })
-      expect(await client.status({ account: OXIDE_ACCOUNT, nameHash: ZERO_NAME_HASH })).toEqual({
-        deployed: false,
-        registered: true,
-      })
       await client.receipt({ userOpHash: USER_OP_HASH })
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-      // No credential headers on either call.
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      // No credential headers on the call.
       for (const [, init] of fetchMock.mock.calls as unknown as [string, RequestInit][]) {
         const headers = (init?.headers ?? {}) as Record<string, string>
         expect(headers["x-app-attest-assertion"]).toBeUndefined()
