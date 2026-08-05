@@ -47,19 +47,27 @@ button {
   flex-shrink: 0;
 }
 
+/* Full-bleed glow. The exported SVG canvas (2374x1322) carries the ellipses' blur bleed around the
+   1901x948 tight box the frames position; sizing must use the canvas box or the blur gets squeezed
+   and shows hard edges. Scales with vw above the 1280 design width so wide viewports stay covered. */
 .lc-glow {
   position: absolute;
-  inset: 83px 0 0 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100vw;
+  top: 0;
+  bottom: 0;
   overflow: hidden;
   pointer-events: none;
 }
 
 .lc-glow img {
   position: absolute;
-  left: -233px;
-  top: 246px;
-  width: 1901px;
-  height: 948px;
+  left: calc(50% + 77px);
+  bottom: -644px;
+  transform: translateX(-50%);
+  width: max(2374px, 100vw);
+  height: auto;
   max-width: none;
 }
 
@@ -501,10 +509,10 @@ button {
 
 .lc-share-card__glow img {
   position: absolute;
-  left: -75px;
-  top: 79px;
-  width: 611px;
-  height: 303px;
+  left: -163px;
+  top: 23px;
+  width: 763px;
+  height: auto;
   max-width: none;
 }
 
