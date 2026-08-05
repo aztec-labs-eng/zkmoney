@@ -19,6 +19,20 @@ export type AnalyticsProps = Record<string, string | number | boolean | undefine
 /** Absent URL (dev/e2e) disables analytics entirely: fireEvent no-ops. */
 export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
 
+/**
+ * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
+ * granted consent (local config `analyticsConsent`), no event leaves the device.
+ */
+let consentGranted: () => boolean = () => false
+
+export function bindAnalyticsConsent(getter: () => boolean) {
+  consentGranted = getter
+}
+
+export function analyticsEnabled(): boolean {
+  return !!analyticsUrl && consentGranted()
+}
+
 /** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
 function sessionId(): string {
   let id = sessionStorage.getItem("zkm_sid")
@@ -34,7 +48,7 @@ function sessionId(): string {
  * Explicit allowlisted events only — no autocapture, no identify.
  */
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
-  if (!analyticsUrl) return
+  if (!analyticsEnabled()) return
   try {
     void fetch(`${analyticsUrl}/events`, {
       method: "POST",
