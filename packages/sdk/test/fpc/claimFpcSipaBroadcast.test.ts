@@ -393,7 +393,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       const total = steps.reduce((acc, s) => acc + s.gates, 0)
       console.log(
         `[sipa-profile] resolution proof: witness ${proofBundle.timings.witnessMs}ms, ` +
-          `vk ${proofBundle.timings.vkMs}ms, prove ${proofBundle.timings.proveMs}ms`,
+          `prove ${proofBundle.timings.proveMs}ms`,
       )
       console.table(steps)
       console.log(`[sipa-profile] total gates: ${total}`)

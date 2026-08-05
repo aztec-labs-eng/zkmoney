@@ -545,11 +545,11 @@ jobs:
         run: cd packages/backend && pnpm test:fpc
 
       # The sdk ClaimFPC suites (NameClaim sponsorship, AssertedToken TEE
-      # paylink, SIPA self-broadcast — the latter compiles the
-      # sipa_user_resolution circuit with aztec-nargo in-runner and proves via
-      # bb.js). They live here rather than in the sdk-tests matrix: same
-      # sandbox + sdk build, no Postgres/email-registry needed, and this
-      # runner otherwise runs a single suite.
+      # paylink, SIPA self-broadcast — the latter witnesses the
+      # sipa_user_resolution circuit from the downloaded artifact via noir_js and
+      # proves via bb.js, so no nargo runs here). They live here rather than in
+      # the sdk-tests matrix: same sandbox + sdk build, no Postgres/email-registry
+      # needed, and this runner otherwise runs a single suite.
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test -- fpc/
 
