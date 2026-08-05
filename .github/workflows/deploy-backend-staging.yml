@@ -294,7 +294,7 @@ jobs:
 
       # ECR rejects buildkit's default cache manifest, hence image-manifest +
       # oci-mediatypes. One tag per image, so parallel jobs never race on it;
-      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging).
+      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging/app).
       - name: Build + push
         uses: docker/build-push-action@v6
         with:
@@ -398,7 +398,7 @@ jobs:
           # task def exists, every later run rolls it.
           if ! aws ecs describe-task-definition \
                 --task-definition "$SERVICE" >/dev/null 2>&1; then
-            echo "::warning::$SERVICE task definition not found — skipping roll. Run 'terraform apply' from iac/envs/staging to create it, then re-run this workflow."
+            echo "::warning::$SERVICE task definition not found — skipping roll. Run 'terraform apply' from iac/envs/staging/app to create it, then re-run this workflow."
             exit 0
           fi
 

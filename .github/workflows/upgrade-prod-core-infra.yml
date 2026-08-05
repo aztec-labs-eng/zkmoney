@@ -1,4 +1,4 @@
-name: Upgrade Core Infra
+name: Upgrade Core Infra (Prod)
 
 # Applies iac/envs/prod/core — one flat root today (dns.tf + oidc_roles.tf, formerly two
 # separate roots with their own state, merged into one); more account-level

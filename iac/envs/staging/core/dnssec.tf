@@ -15,7 +15,7 @@
 # Signing this zone before the parent publishes our DS is safe — validating
 # resolvers treat an unsigned delegation as insecure (not bogus) until the DS
 # appears. Apply order:
-#   1. terraform apply iac/envs/staging  → zone signed, read ds output
+#   1. terraform apply iac/envs/staging/core → zone signed, read ds output
 #   2. set staging_subzone_ds_record in iac/envs/prod/core tfvars
 #   3. terraform apply iac/envs/prod/core → DS published in parent
 #
@@ -27,7 +27,13 @@
 # Teardown: remove DS at parent → wait parent DS TTL → NOT_SIGNING →
 # deactivate KSK → only then schedule key deletion.
 
-data "aws_caller_identity" "current" {}
+# Own lookup — app/main.tf has its own copy of this same data source for its
+# ACM-validation + service records; no cross-root reference (each root's zone
+# lookup is cheap and self-contained, same pattern iac/envs/prod/{core,app}
+# already use).
+data "aws_route53_zone" "service" {
+  name = var.service_domain_zone
+}
 
 resource "aws_kms_key" "dnssec" {
   provider = aws.us_east_1

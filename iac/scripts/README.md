@@ -22,7 +22,7 @@ bastion instead.
 
 ```sh
 # Get the bastion ID and connect via SSM Session Manager
-aws ssm start-session --target $(terraform -chdir=iac/envs/staging output -raw bastion_instance_id)
+aws ssm start-session --target $(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)
 
 # Inside the session
 export TIER=staging

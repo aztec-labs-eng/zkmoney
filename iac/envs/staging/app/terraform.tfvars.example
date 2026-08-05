@@ -1,5 +1,4 @@
-aws_region   = "eu-west-2"
-github_repo  = "aztec-labs-eng/obsidion-wallet"
+aws_region = "eu-west-2"
 
 # Address registry
 address_registry_bucket_name = "obsidion-address-registry-staging"
@@ -9,13 +8,7 @@ azs                   = ["eu-west-2a", "eu-west-2b"]
 service_domain_suffix = "staging.zk.money"
 service_domain_zone   = "staging.zk.money"
 
-# ENS DNS-import anchor — staging deployer address for _ens.staging.zk.money TXT.
-# Derive (never expose the key itself):
-#   cast wallet address "$(aws ssm get-parameter --name /obsidion/staging/deploy/DEPLOYER_PRIVATE_KEY --with-decryption --query Parameter.Value --output text)"
-# After apply, read ens_anchor_zone_ds_record output and set staging_subzone_ds_record in iac/dns tfvars.
-# ens_anchor_owner_address = "0x..."
-
-# ACM certificates are now provisioned in iac/envs/staging/main.tf
+# ACM certificates are provisioned in iac/envs/staging/app/main.tf
 # (aws_acm_certificate.alb in eu-west-2, aws_acm_certificate.edge in
 # us-east-1). The hosted zone for service_domain_zone must exist for
 # DNS validation to succeed.
@@ -34,7 +27,5 @@ account_service_track_deployed_image = false
 account_service_enabled_services = "domain,paymaster,bundler"
 # Lambda zip paths. CI builds each from packages/backend/<service>/src/lambda/
 # and writes to a known location. For first-bring-up point at the stub:
-paylink_get_lambda_zip_path   = "../../scripts/lambda-stub.zip"
-paylink_store_lambda_zip_path = "../../scripts/lambda-stub.zip"
-
-# oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+paylink_get_lambda_zip_path   = "../../../scripts/lambda-stub.zip"
+paylink_store_lambda_zip_path = "../../../scripts/lambda-stub.zip"

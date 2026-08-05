@@ -1,4 +1,4 @@
-name: Upgrade Prod Infra
+name: Upgrade App Infra (Prod)
 
 # Applies iac/envs/prod/app — also one monolithic root. No `detect` job.
 #

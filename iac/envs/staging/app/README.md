@@ -1,4 +1,4 @@
-# envs/staging
+# envs/staging/app
 
 **Production-shape, on testnet.** This is where the cloud-native deployment lives — ECS/Fargate,
 ALB, RDS, EventBridge, SQS, SSM Parameter Store. The point of staging in this repo is to be a
@@ -7,6 +7,12 @@ account, and required-reviewer policy.
 
 If staging works, prod works. That promise is why the dev tier (`envs/dev/`) — single-VM compose —
 does not live in this directory.
+
+Split out of the former `iac/envs/staging` monolithic root into this `app` root (services) and the
+sibling `../core` root (DNSSEC signing + the three CI OIDC roles) — same core/app rationale as
+`iac/envs/prod/{core,app}`, reversed direction. `../core` must exist and be applied (its OIDC roles
+are what CI assumes to apply this root) before this root can be applied by CI; a first-time human
+bootstrap can apply directly with local credentials, same as always.
 
 ## Status
 
@@ -21,13 +27,15 @@ Scheduled Task — functional, future-shape is a proper EventBridge cron.
   contracts-deploy CI workflow.
 - `address-registry` module — S3 + CloudFront for `addresses/<version>.json` and
   `addresses/latest.json`. OAC-locked; only CloudFront can read.
-- GitHub Actions OIDC role (`github-actions-staging`) — read on the secret prefix, write on the
-  address-registry bucket, CloudFront invalidations on the distribution.
+- VPC, RDS Postgres, ECS cluster + services, ALB, SQS queues, the serverless paylink stack
+  (DynamoDB + 2 Lambdas + API Gateway + CloudFront), and the public DNS/ACM-cert wiring for every
+  service hostname.
+
+The GitHub Actions OIDC roles (`github-actions-staging` deploy role, plus the
+`github-actions-infra-staging{,-plan}` pair this root's own CI assumes) are defined in `../core`, not
+here — see `../core/README.md`.
 
 ## What this will manage (planned)
-
-VPC, RDS Postgres, ECS cluster + services, ALB, and SQS queues are now wired in `main.tf`. Still
-pending:
 
 - `eventbridge-cron/` — would replace the in-process `node-cron` driving `email-registry-jwk-cron`
   with an EventBridge Scheduled Tasks rule that fires a one-shot ECS task. Deferred for now; the
@@ -36,21 +44,22 @@ pending:
 ## Apply
 
 ```sh
-cd iac/envs/staging
+cd iac/envs/staging/app
 cp terraform.tfvars.example terraform.tfvars
 # Edit terraform.tfvars
 
 terraform init
-terraform apply -target=module.oidc
 terraform apply -target=module.secrets
 terraform apply
 ```
 
 After apply:
 
-- Paste `terraform output oidc_role_arn` into GitHub Actions secret `AWS_DEPLOY_ROLE_STAGING`.
 - Point the wallet's address-registry URL at
   `terraform output address_registry_distribution_domain`.
+
+(The deploy-role ARN for `AWS_DEPLOY_ROLE_STAGING` comes from `../core`'s `oidc_role_arn` output, not
+from this root.)
 
 ## First-time apply: chicken-and-egg with ECR
 
@@ -66,7 +75,7 @@ reach steady state.
 
 Bring-up sequence on first apply:
 
-1. `terraform apply -target=module.oidc -target=module.secrets` (existing bootstrap step above).
+1. `terraform apply -target=module.secrets` (existing bootstrap step above).
 2. `terraform apply -target=module.ecr` to create the ECR repos without instantiating any ECS
    service that would try to pull from them.
 3. Build and push real images for each service into the new ECR repo under tags matching the
