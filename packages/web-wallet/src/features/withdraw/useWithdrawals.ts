@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { useAztecContext } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { ensureWithdrawalTracker, getWithdrawalStore } from "./withdrawGateway"
+import { reportWithdrawFunnel } from "./withdrawFunnel"
 
 export interface WithdrawalsState {
   records: WithdrawalRecord[]
@@ -23,8 +24,14 @@ export function useWithdrawals(): WithdrawalsState {
     let cancelled = false
     void store.load().then(() => {
       if (!cancelled) setRecords(store.list())
+      // Post-load, not per change alone: an L1 leg that completed while no tab was open is
+      // reported here from the record's own timestamps.
+      reportWithdrawFunnel(store.list())
     })
-    const unsubscribe = store.onListChanged(() => setRecords(store.list()))
+    const unsubscribe = store.onListChanged(() => {
+      setRecords(store.list())
+      reportWithdrawFunnel(store.list())
+    })
     return () => {
       cancelled = true
       unsubscribe()

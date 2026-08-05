@@ -1,4 +1,9 @@
-export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT | ACTION_EVENT | DEPOSIT_EVENT
+export type AnalyticsEvent =
+  | PXE_BOOT_EVENT
+  | ONBOARDING_EVENT
+  | ACTION_EVENT
+  | DEPOSIT_EVENT
+  | WITHDRAW_EVENT
 
 export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
 
@@ -19,6 +24,20 @@ export type ACTION_EVENT = "action_failed"
  * times the ZK resolution proof + sponsored broadcast behind it (the headline number). Stage laps
  * ride deposit_resolve_stage like onboarding_oxide_stage. No event ever carries the address.
  */
+/**
+ * Withdraw funnel (ULT-503). The screen emits the first four; the last two ride the persisted
+ * record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1 wait that
+ * outlives the tab still reports on the next mount. `l1_wait_ms` (finalization-ready → finalized)
+ * is the headline number.
+ */
+export type WITHDRAW_EVENT =
+  | "withdraw_opened"
+  | "withdraw_amount_entered"
+  | "withdraw_confirmed"
+  | "withdraw_submitted"
+  | "withdraw_finalization_ready"
+  | "withdraw_finalized"
+
 export type DEPOSIT_EVENT =
   | "deposit_sheet_opened"
   | "address_resolve_started"

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress } from "viem"
 import {
@@ -22,6 +22,7 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { getConfig } from "../../config/env"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { StageProgress } from "../../ui/StageProgress"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
@@ -70,9 +71,25 @@ export function WithdrawScreen() {
     ? `${recipient.slice(0, 6)}…${recipient.slice(-4)}`
     : recipient
 
+  useEffect(() => {
+    fireEvent("withdraw_opened")
+  }, [])
+
+  // Funnel step: form → confirm. Once per mount — going back and re-continuing is not a new entry.
+  const amountEntered = useRef(false)
+  const toConfirm = () => {
+    if (!amountEntered.current) {
+      amountEntered.current = true
+      fireEvent("withdraw_amount_entered")
+    }
+    setPhase("confirm")
+  }
+
   const submit = async () => {
     setPhase("proving")
     setStage(undefined)
+    fireEvent("withdraw_confirmed")
+    const elapsed = lapTimer()
     try {
       if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) {
         throw new Error("Wallet not ready — try again in a moment")
@@ -88,8 +105,15 @@ export function WithdrawScreen() {
         amount,
         setStage,
       )
+      // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
+      // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
+      fireEvent("withdraw_submitted", {
+        duration_ms: elapsed(),
+        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      })
       setPhase("success")
     } catch (e) {
+      fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
       setPhase("confirm")
     }
@@ -159,7 +183,7 @@ export function WithdrawScreen() {
               inputMode="decimal"
               value={amount}
               onChange={setAmount}
-              onSubmit={() => validAmount && validRecipient && setPhase("confirm")}
+              onSubmit={() => validAmount && validRecipient && toConfirm()}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -171,7 +195,7 @@ export function WithdrawScreen() {
             <PrimaryGradientButton
               title="Continue"
               isDisabled={!validAmount || !validRecipient}
-              onClick={() => setPhase("confirm")}
+              onClick={toConfirm}
             />
           </div>
         </>
