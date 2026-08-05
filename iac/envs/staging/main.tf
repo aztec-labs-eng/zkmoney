@@ -76,6 +76,10 @@ locals {
     zkmoney-api = {
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
       DATABASE_URL = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
+      # HMAC pepper for the paylink-analytics join key. The service refuses to
+      # boot while this is unset or still "REPLACE" — seed before rolling an
+      # image that carries the /paylink-events route.
+      ANALYTICS_PEPPER = "Random 32+ byte secret peppering paylink_pid derivation; rotation orphans in-flight funnel joins (see DESIGN.md)"
     }
     account-service = merge({
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap

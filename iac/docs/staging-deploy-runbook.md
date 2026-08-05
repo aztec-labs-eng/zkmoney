@@ -461,9 +461,9 @@ A `/health` 200 means all three passed. A crash-loop past AS-8 means one didn't
 
 ## Adding zkmoney-api (analytics ingest)
 
-Same incremental-add shape as account-service, with no operator keys — the only
-secret is `DATABASE_URL`, which `rds-bootstrap.sh` writes. Steps mirror AS-1 →
-AS-8:
+Same incremental-add shape as account-service. `rds-bootstrap.sh` writes
+`DATABASE_URL`; the one operator-seeded secret is `ANALYTICS_PEPPER` (paylink
+analytics join-key pepper). Steps mirror AS-1 → AS-8:
 
 1. **Build the image** — dispatch `deploy-backend-staging` with
    `services: zkmoney-api`; the roll step skips green (no service yet). Note the
@@ -474,10 +474,27 @@ AS-8:
 3. **Bootstrap the DB** — re-run `rds-bootstrap.sh` from the bastion (Step 5b);
    idempotent, adds the `zkmoney_api` DB + role and writes
    `/obsidion/staging/zkmoney-api/DATABASE_URL`.
+3b. **Seed the pepper** — the apply creates
+   `/obsidion/staging/zkmoney-api/ANALYTICS_PEPPER` as a `REPLACE` shell;
+   `validate-staging-secrets.sh` blocks every staging deploy (and the service
+   refuses to boot) until it's set. Seed before rolling an image that carries
+   `/paylink-events`:
+
+   ```sh
+   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
+     --name /obsidion/staging/zkmoney-api/ANALYTICS_PEPPER \
+     --value "$(openssl rand -hex 32)"
+   ```
+
+   Do NOT rotate casually: rotation orphans every in-flight created↔claimed
+   join for a full 30-day claim window (see DESIGN.md).
 4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
    tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
    `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
-   migrations are idempotent `CREATE … IF NOT EXISTS`.
+   migrations are idempotent `CREATE … IF NOT EXISTS`. Migrations 003/004
+   (paylink_events + views/role) must land here before the first web-wallet
+   deploy that emits paylink events — until then client events are silently
+   dropped by design (fire-and-forget), not queued.
 5. **Re-roll + flip** — re-dispatch with `services: zkmoney-api`, then set
    `zkmoney_api_track_deployed_image = true` and apply. Smoke:
    `curl https://zkmoney.staging.zk.money/health` (DB-backed — a 200 proves

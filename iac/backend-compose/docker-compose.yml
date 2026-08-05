@@ -120,6 +120,7 @@ services:
     environment:
       PORT: 5070
       DATABASE_URL: postgresql://zkmoney_api:${ZKMONEY_API_DB_PASSWORD:?required}@postgres:5432/zkmoney_api
+      ANALYTICS_PEPPER: ${ANALYTICS_PEPPER:?required}
     ports: ["5070:5070"]
     depends_on:
       postgres: { condition: service_healthy }
