@@ -232,7 +232,13 @@ else
   say "starting zkmoney-api (postgres + migrate + serve)"
   (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 || {
     echo "zkmoney-api postgres did not come up (see $LOG_DIR/zkmoney-db.log)"; exit 1; }
-  (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1
+  # Retry: a fresh postgres container reports healthy during initdb's temp server, then
+  # restarts — the first connection can land in that gap (ECONNRESET).
+  for i in 1 2 3 4 5; do
+    (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1 && break
+    [ "$i" = 5 ] && { echo "zkmoney-api migrate failed (see $LOG_DIR/zkmoney-db.log)"; exit 1; }
+    sleep 2
+  done
   (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
   wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up (see $LOG_DIR/zkmoney-api.log)"; exit 1; }
 fi
