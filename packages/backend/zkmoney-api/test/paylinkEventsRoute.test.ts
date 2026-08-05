@@ -1,0 +1,155 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AddressInfo } from "node:net"
+import type { Server } from "node:http"
+import { createHmac } from "node:crypto"
+import express from "express"
+
+import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
+import type { Pool } from "../src/db/pool.js"
+
+const PEPPER = "test-pepper"
+process.env.ANALYTICS_PEPPER = PEPPER
+delete process.env.ANALYTICS_PEPPER_VERSION
+
+// Route-level coverage without a live Postgres: a stub pool captures the INSERT.
+const query = vi.fn(async () => ({ rows: [] }))
+const pool = { query } as unknown as Pool
+
+const app = express()
+app.use(express.json({ limit: "16kb" }))
+app.use("/paylink-events", createPaylinkEventsRouter(pool))
+
+let server: Server
+let baseUrl: string
+
+beforeAll(async () => {
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, () => resolve())
+  })
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+
+afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())))
+
+beforeEach(() => {
+  query.mockClear()
+})
+
+const ph = "a".repeat(64)
+const valid = { paylink_ph: ph, stage: "created", flavor: "direct", amount_bucket: "<50" }
+
+const post = (body: unknown) =>
+  fetch(`${baseUrl}/paylink-events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+
+describe("POST /paylink-events", () => {
+  it("accepts a valid event with 204 and inserts the peppered pid", async () => {
+    const res = await post({ ...valid, app_version: "1.2.3" })
+    expect(res.status).toBe(204)
+    expect(query).toHaveBeenCalledOnce()
+    const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+    expect(sql).toContain("INSERT INTO paylink_events")
+    const pid = params[0] as string
+    expect(pid).toMatch(/^[0-9a-f]{16}$/)
+    expect(pid).not.toBe(ph)
+    expect(pid).toBe(createHmac("sha256", PEPPER).update(ph).digest("hex").slice(0, 16))
+    expect(params).toEqual([pid, "created", "direct", "<50", "1.2.3", 1])
+  })
+
+  it("gives the same pid for the same ph, append-only (no ON CONFLICT)", async () => {
+    await post(valid)
+    await post(valid)
+    expect(query).toHaveBeenCalledTimes(2)
+    const [sql1, params1] = query.mock.calls[0] as unknown as [string, unknown[]]
+    const [, params2] = query.mock.calls[1] as unknown as [string, unknown[]]
+    expect(params1[0]).toBe(params2[0])
+    expect(sql1.toUpperCase()).not.toContain("ON CONFLICT")
+  })
+
+  it("truncates time server-side and sends no client timestamp", async () => {
+    await post(valid)
+    const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+    expect(sql).toContain("date_trunc('hour', now())")
+    for (const p of params) {
+      expect(p).not.toBeInstanceOf(Date)
+      if (typeof p === "string") expect(p).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+    }
+  })
+
+  it("rejects out-of-enum and malformed fields with 400 and no insert", async () => {
+    for (const body of [
+      { ...valid, stage: "opened" },
+      { ...valid, flavor: "carrier-pigeon" },
+      { ...valid, amount_bucket: "<1000" },
+      { stage: "created", flavor: "direct", amount_bucket: "<50" }, // missing ph
+      { ...valid, paylink_ph: "zz".repeat(32) }, // non-hex
+      { ...valid, paylink_ph: "a".repeat(63) }, // wrong length
+      { ...valid, app_version: "1.2.3!!" }, // outside token grammar
+    ]) {
+      const res = await post(body)
+      expect(res.status).toBe(400)
+    }
+    expect(query).not.toHaveBeenCalled()
+  })
+
+  it("does not log the request body on 400", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const marker = "f".repeat(64)
+    await post({ ...valid, paylink_ph: marker, stage: "bogus" })
+    for (const call of [...errSpy.mock.calls, ...warnSpy.mock.calls]) {
+      expect(JSON.stringify(call)).not.toContain(marker)
+    }
+    errSpy.mockRestore()
+    warnSpy.mockRestore()
+  })
+
+  it("maps an insert failure to a generic 500 logging only the pg error code", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    query.mockRejectedValueOnce(
+      Object.assign(new Error("connect ECONNREFUSED password=hunter2"), { code: "57P01" }),
+    )
+    const res = await post(valid)
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: "internal error" })
+    expect(JSON.stringify(errSpy.mock.calls)).not.toContain("hunter2")
+    errSpy.mockRestore()
+  })
+
+  // Last: the limiter counts every request this file has sent from 127.0.0.1.
+  it("rate limits past the per-IP threshold", async () => {
+    let last = 0
+    for (let i = 0; i < 125; i++) {
+      last = (await post(valid)).status
+    }
+    expect(last).toBe(429)
+  })
+})
+
+describe("createApp pepper gate", () => {
+  beforeEach(() => {
+    process.env.DATABASE_URL = "postgres://user:pass@localhost:5432/db"
+    process.env.ANALYTICS_PEPPER = PEPPER
+  })
+
+  it("refuses to start when ANALYTICS_PEPPER is unset", async () => {
+    delete process.env.ANALYTICS_PEPPER
+    const { createApp } = await import("../app.js")
+    await expect(createApp()).rejects.toThrow(/ANALYTICS_PEPPER/)
+  })
+
+  it("refuses to start when ANALYTICS_PEPPER is the seeding sentinel", async () => {
+    process.env.ANALYTICS_PEPPER = "REPLACE"
+    const { createApp } = await import("../app.js")
+    await expect(createApp()).rejects.toThrow(/ANALYTICS_PEPPER/)
+  })
+
+  it("boots when the pepper is set", async () => {
+    const { createApp } = await import("../app.js")
+    const { shutdown } = await createApp()
+    await shutdown()
+  })
+})

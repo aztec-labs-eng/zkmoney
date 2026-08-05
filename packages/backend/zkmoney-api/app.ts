@@ -17,10 +17,17 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/inde
 import { createPool } from "./src/db/pool.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
+import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
 
 dotenv.config({ path: [".env", "../.env"] })
 
 export async function createApp(): Promise<{ app: Express; shutdown: () => Promise<void> }> {
+  // Fail closed: paylink pids must never be derived from a missing or SSM-sentinel pepper.
+  const pepper = process.env.ANALYTICS_PEPPER
+  if (!pepper || pepper === "REPLACE") {
+    throw new Error("ANALYTICS_PEPPER is required and must not be the seeding sentinel")
+  }
+
   const app: Express = express()
   // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
   app.set("trust proxy", 1)
@@ -30,6 +37,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   const pool = createPool()
   app.use("/events", createEventsRouter(pool))
   app.use("/error-reports", createErrorReportsRouter(pool))
+  app.use("/paylink-events", createPaylinkEventsRouter(pool))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {
