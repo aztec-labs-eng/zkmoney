@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import { failureCode } from "../src/lib/analytics"
-import { newlyClaimedRecords } from "../src/features/deposit/useSipaDeposits"
+import {
+  createClaimSweepReporter,
+  newlyClaimedRecords,
+} from "../src/features/deposit/useSipaDeposits"
 
 function record(over: Partial<SIPADepositRecord>): SIPADepositRecord {
   return {
@@ -37,6 +40,39 @@ describe("newlyClaimedRecords", () => {
     ]
     const fresh = newlyClaimedRecords(snapshot, seen)
     expect(fresh.map((r) => r.sipaAddress)).toEqual(["0xnew"])
+  })
+})
+
+describe("createClaimSweepReporter", () => {
+  const SINCE = 100_000
+  // record() settles at endTime 61_000 — before SINCE, so it is history.
+  const history = record({ sipaAddress: "0xhistory" })
+  const settledNow = record({ sipaAddress: "0xnew", startTime: SINCE, endTime: SINCE + 5_000 })
+
+  // The gateway delivers an empty list first and the loaded history second, so the second
+  // delivery must not read as live claims.
+  it("ignores history whenever it arrives", () => {
+    const report = createClaimSweepReporter(SINCE)
+    expect(report([])).toEqual([])
+    expect(report([history])).toEqual([])
+  })
+
+  it("reports a claim that settles after `since`, exactly once", () => {
+    const report = createClaimSweepReporter(SINCE)
+    report([history])
+    expect(report([history, settledNow]).map((r) => r.sipaAddress)).toEqual(["0xnew"])
+    expect(report([history, settledNow])).toEqual([])
+  })
+
+  it("re-reports nothing on a remount", () => {
+    createClaimSweepReporter(SINCE)([history, settledNow])
+    // A later mount sees both as already settled.
+    expect(createClaimSweepReporter(SINCE + 10_000)([history, settledNow])).toEqual([])
+  })
+
+  it("treats a claimed record with no endTime as history", () => {
+    const report = createClaimSweepReporter(SINCE)
+    expect(report([record({ sipaAddress: "0xnoend", endTime: undefined })])).toEqual([])
   })
 })
 

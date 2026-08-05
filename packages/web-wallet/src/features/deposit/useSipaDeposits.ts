@@ -36,6 +36,24 @@ export function newlyClaimedRecords(
 }
 
 /**
+ * Reports the claims that settle from `since` onward, deduped by address. The gateway loads its
+ * records asynchronously and delivers an empty list first, so delivery order can't separate
+ * history from a live claim — `endTime` can: a record that settled before this session started is
+ * history whenever it shows up. A claimed record with no `endTime` is treated as history, since a
+ * duplicate funnel entry costs more than a missing one.
+ *
+ * ponytail: in-memory dedupe. A reload re-derives everything from `since`, so it can't
+ * double-count; persist `seen` only if a sweep ever needs to survive one.
+ */
+export function createClaimSweepReporter(
+  since: number = Date.now(),
+): (records: SIPADepositRecord[]) => SIPADepositRecord[] {
+  const seen = new Set<string>()
+  return (records) =>
+    newlyClaimedRecords(records, seen).filter((r) => r.endTime !== undefined && r.endTime >= since)
+}
+
+/**
  * Drives the browser SIPA deposit loop: discovery (once) + a claim sync pass
  * on an interval. Balance is NOT read here — a claim credits the shared asset
  * layer, so this hook triggers front-core's `loadAssets` and `useBalance`
@@ -52,20 +70,15 @@ export function useSipaDeposits(): SipaDepositsState {
   const [syncing, setSyncing] = useState(false)
   const [tick, setTick] = useState(0)
 
-  // Seeded with history at first render so only claims that land during this mount emit.
-  const claimedSeen = useRef<Set<string> | null>(null)
-  claimedSeen.current ??= new Set(
-    gateway
-      .records()
-      .filter((r) => r.phase === "claimed")
-      .map((r) => r.sipaAddress),
-  )
+  // Per-mount, so a StrictMode re-subscribe reuses the same reporter and re-reports nothing.
+  const reportSweeps = useRef<ReturnType<typeof createClaimSweepReporter> | null>(null)
+  reportSweeps.current ??= createClaimSweepReporter()
 
   useEffect(
     () =>
       gateway.subscribe((next) => {
         setRecords(next)
-        for (const r of newlyClaimedRecords(next, claimedSeen.current!)) {
+        for (const r of reportSweeps.current!(next)) {
           fireEvent("deposit_swept", {
             duration_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
           })
