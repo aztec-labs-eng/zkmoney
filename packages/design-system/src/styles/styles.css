@@ -39,7 +39,7 @@
 
   /* ---- Gradients ---- */
   --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
-  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #cacaca 69.5%); /* titleTextGradient */
+  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%); /* titleTextGradient, tail softened from SwiftUI's #cacaca */
   --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%); /* iconGradient */
   --gradient-bg: linear-gradient(
     to top,
