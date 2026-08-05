@@ -1116,16 +1116,26 @@ data "aws_iam_policy_document" "staging_infra" {
     resources = ["*"]
   }
 
+  # Wildcarded, not enumerated (same fix as KmsRead below and core/oidc's
+  # identical statement): apply refreshes state before applying, same as
+  # plan, so this needs every read verb refresh calls for, not just the
+  # create/update/delete actions this statement is actually for. Resource is
+  # already scoped to this one key + its alias, so kms:* here changes
+  # nothing about what this role can reach.
   statement {
-    sid = "KmsManageDnssecKey"
-    actions = [
-      "kms:DescribeKey", "kms:GetPublicKey", "kms:GetKeyPolicy", "kms:PutKeyPolicy",
-      "kms:TagResource", "kms:UntagResource", "kms:ListResourceTags",
-      "kms:EnableKey", "kms:DisableKey", "kms:EnableKeyRotation",
-      "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion",
-      "kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias", "kms:ListAliases",
-    ]
+    sid       = "KmsManageDnssecKey"
+    actions   = ["kms:*"]
     resources = [aws_kms_key.dnssec.arn, "arn:aws:kms:us-east-1:${data.aws_caller_identity.current.account_id}:alias/dnssec/*"]
+  }
+
+  # kms:ListAliases has no resource-level permission support at all — like
+  # ssm:DescribeParameters and logs:DescribeLogGroups, it's a bulk list call
+  # over every alias in the account/region, not scoped per alias — so it
+  # needs Resource "*" regardless of any ARN pattern, including kms:* above.
+  statement {
+    sid       = "KmsListAliases"
+    actions   = ["kms:ListAliases"]
+    resources = ["*"]
   }
 
   # This root *creates* the parameter shells (module.secrets); the deploy
@@ -1243,13 +1253,13 @@ data "aws_iam_policy_document" "staging_infra" {
 data "aws_iam_policy_document" "staging_infra_read" {
   statement {
     sid       = "Ec2Read"
-    actions   = ["ec2:Describe*"]
+    actions   = ["ec2:Describe*", "ec2:Get*", "ec2:List*"]
     resources = ["*"]
   }
 
   statement {
     sid       = "ApplicationAutoscalingRead"
-    actions   = ["application-autoscaling:Describe*"]
+    actions   = ["application-autoscaling:Describe*", "application-autoscaling:List*"]
     resources = ["*"]
   }
 
@@ -1266,7 +1276,7 @@ data "aws_iam_policy_document" "staging_infra_read" {
 
   statement {
     sid     = "EcrRead"
-    actions = ["ecr:Describe*", "ecr:List*", "ecr:GetLifecyclePolicy", "ecr:GetRepositoryPolicy"]
+    actions = ["ecr:Describe*", "ecr:Get*", "ecr:List*"]
     resources = [
       "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${local.name_prefix}",
       "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${local.name_prefix}-buildcache",
@@ -1307,7 +1317,7 @@ data "aws_iam_policy_document" "staging_infra_read" {
 
   statement {
     sid       = "AddressRegistryBucketRead"
-    actions   = ["s3:GetObject", "s3:ListBucket", "s3:GetBucketPolicy", "s3:GetBucketCors", "s3:GetBucketVersioning", "s3:GetBucketPublicAccessBlock"]
+    actions   = ["s3:Get*", "s3:List*"]
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
   }
 
@@ -1322,13 +1332,8 @@ data "aws_iam_policy_document" "staging_infra_read" {
   }
 
   statement {
-    sid = "LambdaRead"
-    actions = [
-      "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:ListVersionsByFunction", "lambda:ListTags",
-      # GetPolicy: refreshing the aws_lambda_permission grants (paylink API
-      # Gateway invoke) reads the function's resource-based policy back.
-      "lambda:GetPolicy",
-    ]
+    sid     = "LambdaRead"
+    actions = ["lambda:Get*", "lambda:List*"]
     resources = [
       "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-get",
       "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-store",
@@ -1336,22 +1341,22 @@ data "aws_iam_policy_document" "staging_infra_read" {
   }
 
   statement {
-    sid = "DynamodbRead"
-    actions = [
-      "dynamodb:DescribeTable", "dynamodb:ListTagsOfResource",
-      # point_in_time_recovery and the ttl block are each refreshed via their
-      # own Describe call, separate from DescribeTable.
-      "dynamodb:DescribeContinuousBackups", "dynamodb:DescribeTimeToLive",
-    ]
+    sid       = "DynamodbRead"
+    actions   = ["dynamodb:Describe*", "dynamodb:List*"]
     resources = ["arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks"]
   }
 
   statement {
-    sid = "KmsRead"
-    actions = [
-      "kms:DescribeKey", "kms:GetPublicKey", "kms:GetKeyPolicy", "kms:ListResourceTags", "kms:ListAliases",
-    ]
+    sid       = "KmsRead"
+    actions   = ["kms:Describe*", "kms:Get*", "kms:List*"]
     resources = [aws_kms_key.dnssec.arn, "arn:aws:kms:us-east-1:${data.aws_caller_identity.current.account_id}:alias/dnssec/*"]
+  }
+
+  # See KmsListAliases above — no resource-level permission support.
+  statement {
+    sid       = "KmsListAliases"
+    actions   = ["kms:ListAliases"]
+    resources = ["*"]
   }
 
   statement {
