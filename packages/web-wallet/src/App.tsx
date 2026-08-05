@@ -177,7 +177,7 @@ export function App() {
     void services.configService.init().then(() => {
       // Bound before first render so even pre-route events (PXE boot) are consent-gated.
       bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
-      wireTxTimingAnalytics()
+      if (services.config.txTimingBench) wireTxTimingAnalytics()
       setConfigReady(true)
     })
   }, [services])

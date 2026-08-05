@@ -21,10 +21,12 @@ export function txTimingProps(s: BenchmarkSample): AnalyticsProps {
 /**
  * Sink per-tx phase timings into analytics as `tx_timing` events: one event per
  * completed tx, with the full lifecycle breakdown — sync, simulation, enclave
- * (oxide/TEE sign), userWitgen, kernelWitgen, proving. Capture is enabled at
- * boot; emission stays behind the consent gate in `fireEvent`. Durations and
- * flow kind only — no payment data. Separate module from `analytics.ts` so
- * that file stays sdk-free (its tests run in node without the wallet stack).
+ * (oxide/TEE sign), userWitgen, kernelWitgen, proving. Called at boot only when
+ * the `txTimingBench` config flag is on (VITE_TX_TIMING_BENCH); without it no
+ * timing spans run at all. Emission additionally stays behind the consent gate
+ * in `fireEvent`. Durations and flow kind only — no payment data. Separate
+ * module from `analytics.ts` so that file stays sdk-free (its tests run in
+ * node without the wallet stack).
  */
 export function wireTxTimingAnalytics(): void {
   setTimingBenchFlag(true)
