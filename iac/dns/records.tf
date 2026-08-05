@@ -16,10 +16,9 @@ locals {
     # in rua/ruf is a pre-existing typo there (aggregate/forensic reports
     # won't deliver). Fix in a follow-up PR once the cutover is verified.
     "_dmarc" = ["v=DMARC1;p=reject;sp=reject;pct=100;adkim=s;aspf=s;rua=mailto:mailto:hello@aztecprotocol.com;ruf=mailto:mailto:hello@aztecprotocol.com;fo=0:1:d:s"]
-    # ENS DNSSEC import anchor. Assigns ENS ownership of zk.money to the
-    # staging deployer on Sepolia (proveAndClaimWithResolver). Update to the
-    # mainnet Safe address before running the mainnet ENS claim.
-    "_ens" = ["a=0x14b03bd5380c68658bc66962c793eb3aee9fc59b"]
+    # ENS DNSSEC import anchor. Current value is the old-account deployer address.
+    # Update to the mainnet Safe address before running the mainnet ENS claim.
+    "_ens" = ["a=0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601"]
   }
 }
 
@@ -35,11 +34,12 @@ locals {
     }
     # Paylink landing page (@obsidion/paylink-web) on Vercel. "test" is not
     # a delegated subzone (only dev/staging are), so both are apex-zone CNAMEs.
-    "paylink"      = { ttl = 300, records = ["cname.vercel-dns.com."] }
-    "paylink.test" = { ttl = 300, records = ["cname.vercel-dns.com."] }
+    # Values are Vercel project-specific targets — not the generic cname.vercel-dns.com.
+    "paylink"      = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
+    "paylink.test" = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
     # WebAuthn RP origin (@obsidion/auth-web) on Vercel — serves the passkey
     # AASA (webcredentials) + .well-known/webauthn related origins.
-    "auth" = { ttl = 300, records = ["cname.vercel-dns.com."] }
+    "auth" = { ttl = 300, records = ["28cc64c9d0e55255.vercel-dns-016.com."] }
   }
 }
 
@@ -69,15 +69,6 @@ locals {
 
 locals {
   ns_records = {
-    "dev" = {
-      ttl = 300
-      records = [
-        "ns-1998.awsdns-57.co.uk.",
-        "ns-432.awsdns-54.com.",
-        "ns-1134.awsdns-13.org.",
-        "ns-985.awsdns-59.net.",
-      ]
-    }
     "staging" = {
       ttl = 300
       records = [
@@ -154,4 +145,3 @@ resource "aws_route53_record" "staging_ds" {
   ttl     = 300
   records = ["52356 13 2 1CFA1E56321CDC7D84D7BBE38F6D996372ADF8D155AEFFA7A13B23A587DFA036"]
 }
-
