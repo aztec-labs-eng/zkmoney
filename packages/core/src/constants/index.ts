@@ -237,6 +237,18 @@ export const ADDRESS_REGISTRY_URL =
   _env("ADDRESS_REGISTRY_URL") || "https://addresses.zk.money/addresses/latest.json"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 
+// Predicate L1-address compliance screening (called directly from the client).
+// The API key + managed-policy verification hash + chain are injected at DEPLOY
+// time via env and are never committed. Because the client calls Predicate
+// directly, the key is present in the client runtime — scope/rotate it as a
+// public-ish credential. Empty apiKey / verificationHash / chain = screening
+// disabled: `AddressScreeningService` treats every address as compliant, mirroring
+// the "screener is optional, only wired when configured" shape of the oxide relayer.
+export const PREDICATE_API_KEY = _env("PREDICATE_API_KEY") || ""
+export const PREDICATE_VERIFICATION_HASH = _env("PREDICATE_VERIFICATION_HASH") || ""
+export const PREDICATE_CHAIN = _env("PREDICATE_CHAIN") || ""
+export const PREDICATE_BASE_URL = _env("PREDICATE_BASE_URL") || "https://api.predicate.io"
+
 // ── Oxide env-registry ───────────────────────────────────────────────
 // Builds bake ONLY this pointer (manifest URL + pinned version key); the
 // oxide-owned values behind it (enclaveUrl, portal, token, l2Token) roll at
