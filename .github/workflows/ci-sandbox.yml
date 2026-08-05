@@ -513,6 +513,37 @@ jobs:
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
+      # nargo resolves the circuit's git dependencies by cloning them into ~/nargo. `aztec` is
+      # pinned to the full aztec-packages monorepo (~12.7k files), whose clone has been measured
+      # between 36s and 181s on GitHub-hosted runners. Keyed on the dependency pins, so the clone
+      # happens once per pin set rather than once per run.
+      - name: Cache nargo git dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/nargo
+          key: nargo-deps-${{ hashFiles('packages/contracts/circuits/**/Nargo.toml') }}
+          restore-keys: nargo-deps-
+
+      - name: Cache sipa_user_resolution circuit build
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/circuits/sipa_user_resolution/target
+          # Sources + pins only. Prover.toml sits alongside them but is rewritten per proof, so
+          # hashing the whole directory would rotate the key on every run.
+          key:
+            sipa-circuit-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/circuits/sipa_user_resolution/src/**',
+            'packages/contracts/circuits/sipa_user_resolution/Nargo.toml') }}
+
+      # claimFpcSipaBroadcast's beforeAll compiles this circuit on demand when target/ is absent.
+      # That hook also stands up the sandbox accounts, the L1 SIPA periphery and two ~24s proofs, so
+      # a cold compile — dependency clones included — is what pushes it past its budget. Compiling
+      # here instead is untimed, overlaps the sandbox warm-up gated below, and leaves the test's
+      # existsSync check to short-circuit. build-contracts' uploaded artifact does not cover this:
+      # circuits skip codegen, so only the contract TS artifacts travel between jobs.
+      - name: Compile sipa_user_resolution circuit
+        run: cd packages/contracts/circuits/sipa_user_resolution && aztec-nargo compile
+
       - name: Wait for sandbox readiness
         run: |
           for i in $(seq 1 120); do

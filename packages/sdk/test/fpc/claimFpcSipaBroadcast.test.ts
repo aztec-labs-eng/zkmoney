@@ -90,6 +90,14 @@ const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n
 const BOOTSTRAP_PK = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("sipa-broadcast")))
+/**
+ * Setup needs its own budget, well above the shared per-test `TIMEOUT`: the sandbox accounts, the
+ * L1 SIPA periphery and two resolution proofs all land in one hook, and on a cold nargo cache the
+ * circuit compile in front of them fetches the pinned aztec-packages tree first. CI pre-compiles
+ * the circuit in a separate step, so this only bites local and first-run-on-a-new-pin. It must
+ * exceed the compile's own 600s `execSync` cap, or the hook dies before the compile can.
+ */
+const SETUP_TIMEOUT = 900_000
 
 describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
   let sandbox: AssertedTokenSandbox
@@ -284,7 +292,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       ).request()
     ).calls[0]!
     setupAuthWit = await userAuthProvider.createAuthWit(await computeIntentsOnlySignatureHash([]))
-  }, TIMEOUT)
+  }, SETUP_TIMEOUT)
 
   it(
     "subscribes, initializes the account and broadcasts a self-resolved SIPA in ONE tx",
