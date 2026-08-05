@@ -1,4 +1,4 @@
-export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT | ACTION_EVENT
+export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT | ACTION_EVENT | DEPOSIT_EVENT
 
 export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
 
@@ -13,6 +13,22 @@ export type ONBOARDING_EVENT =
 
 /** Screen-action failures, reported by useAsyncAction for any named action. */
 export type ACTION_EVENT = "action_failed"
+
+/**
+ * SIPA deposit funnel (ULT-502). The resolve pair times the address derivation; the publish pair
+ * times the ZK resolution proof + sponsored broadcast behind it (the headline number). Stage laps
+ * ride deposit_resolve_stage like onboarding_oxide_stage. No event ever carries the address.
+ */
+export type DEPOSIT_EVENT =
+  | "deposit_sheet_opened"
+  | "address_resolve_started"
+  | "deposit_resolve_stage"
+  | "address_resolve_succeeded"
+  | "address_resolve_failed"
+  | "address_published"
+  | "address_publish_failed"
+  | "deposit_funded"
+  | "deposit_swept"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -175,6 +191,7 @@ export type FailureCode =
   | "registry_mismatch"
   | "key_not_installed"
   | "contract_missing"
+  | "user_not_registered"
   | "unknown"
 
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
@@ -193,6 +210,8 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/Registry resolves/, "registry_mismatch"],
   [/no r1 key was installed/, "key_not_installed"],
   [/not found on-chain|not registered in PXE/, "contract_missing"],
+  [/UserNotFound|User not found/, "user_not_registered"],
+  [/no account for this session/, "wallet_locked"],
 ]
 
 export function failureCode(error: unknown): FailureCode {

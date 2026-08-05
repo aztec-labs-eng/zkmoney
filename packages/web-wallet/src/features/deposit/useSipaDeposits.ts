@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useAssetContext, useAztecContext } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
+import { fireEvent } from "../../lib/analytics"
 import { getSipaDepositGateway } from "./sipaGateway"
 
 /** Poll cadence while a deposit is in flight. */
@@ -13,6 +14,25 @@ export interface SipaDepositsState {
   syncing: boolean
   /** Force a discovery/claim pass now. */
   refresh: () => void
+}
+
+/**
+ * Records that just reached the terminal `claimed` phase (balance-visible), against `seen` —
+ * which it mutates, so each claim reports exactly once. Seed `seen` with the already-claimed
+ * records at mount or history re-fires. Addresses stay in-memory dedup keys; only durations
+ * are ever emitted.
+ */
+export function newlyClaimedRecords(
+  records: SIPADepositRecord[],
+  seen: Set<string>,
+): SIPADepositRecord[] {
+  const fresh: SIPADepositRecord[] = []
+  for (const r of records) {
+    if (r.phase !== "claimed" || seen.has(r.sipaAddress)) continue
+    seen.add(r.sipaAddress)
+    fresh.push(r)
+  }
+  return fresh
 }
 
 /**
@@ -32,7 +52,27 @@ export function useSipaDeposits(): SipaDepositsState {
   const [syncing, setSyncing] = useState(false)
   const [tick, setTick] = useState(0)
 
-  useEffect(() => gateway.subscribe(setRecords), [gateway])
+  // Seeded with history at first render so only claims that land during this mount emit.
+  const claimedSeen = useRef<Set<string> | null>(null)
+  claimedSeen.current ??= new Set(
+    gateway
+      .records()
+      .filter((r) => r.phase === "claimed")
+      .map((r) => r.sipaAddress),
+  )
+
+  useEffect(
+    () =>
+      gateway.subscribe((next) => {
+        setRecords(next)
+        for (const r of newlyClaimedRecords(next, claimedSeen.current!)) {
+          fireEvent("deposit_swept", {
+            duration_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
+          })
+        }
+      }),
+    [gateway],
+  )
 
   useEffect(() => {
     if (!obsidionWallet || !tokenService) return
