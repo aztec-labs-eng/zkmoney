@@ -1113,10 +1113,21 @@ data "aws_iam_policy_document" "staging_infra" {
     sid = "Ssm"
     actions = [
       "ssm:PutParameter", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath",
-      "ssm:DeleteParameter", "ssm:DescribeParameters", "ssm:AddTagsToResource",
+      "ssm:DeleteParameter", "ssm:AddTagsToResource",
       "ssm:RemoveTagsFromResource", "ssm:ListTagsForResource",
     ]
     resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/*"]
+  }
+
+  # ssm:DescribeParameters has no resource-level permission support at all —
+  # it's a bulk list/filter call over the whole account's parameters, not a
+  # per-parameter read — so it must be Resource "*" regardless of any ARN
+  # pattern written here. Every module.secrets read (the service-secret
+  # module's aws_ssm_parameter data lookups) calls this before GetParameter.
+  statement {
+    sid       = "SsmDescribeParameters"
+    actions   = ["ssm:DescribeParameters"]
+    resources = ["*"]
   }
 
   statement {
@@ -1277,9 +1288,16 @@ data "aws_iam_policy_document" "staging_infra_read" {
     sid = "SsmRead"
     actions = [
       "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath",
-      "ssm:DescribeParameters", "ssm:ListTagsForResource",
+      "ssm:ListTagsForResource",
     ]
     resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/*"]
+  }
+
+  # See SsmDescribeParameters above — no resource-level permission support.
+  statement {
+    sid       = "SsmDescribeParameters"
+    actions   = ["ssm:DescribeParameters"]
+    resources = ["*"]
   }
 
   statement {
