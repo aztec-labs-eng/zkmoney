@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
+import { ANALYTICS_CONSENT_COPY } from "../../lib/analytics"
 
 /**
  * One-time opt-in prompt for anonymous usage analytics. Choice persists in local config.
@@ -44,8 +45,7 @@ export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolea
           className="zkm-type-body"
           style={{ margin: "0 0 20px", color: "var(--text-secondary)", lineHeight: 1.5 }}
         >
-          Share anonymous usage events — onboarding progress and timings only. Never addresses,
-          tags, amounts, or anything on-chain. You can change this any time in Settings.
+          {ANALYTICS_CONSENT_COPY}
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <PrimaryGradientButton title="Share anonymous data" onClick={() => onChoose(true)} />

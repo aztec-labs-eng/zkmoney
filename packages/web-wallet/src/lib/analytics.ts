@@ -36,6 +36,16 @@ export function analyticsEnabled(): boolean {
   return !!analyticsUrl && consentGranted()
 }
 
+/**
+ * Consent disclosure, shared by the onboarding modal and the Settings caption so the two can't
+ * drift. Paylink events carry amount ranges, so neither may promise that amounts are never sent.
+ */
+export const ANALYTICS_CONSENT_COPY =
+  "Share anonymous usage events — onboarding progress, timings, and payment-link activity as amount ranges (like “under $50”). Never exact amounts, addresses, tags, or anything on-chain. You can change this any time in Settings."
+
+export const ANALYTICS_SETTINGS_COPY =
+  "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges. Never exact amounts, addresses, tags, or anything on-chain."
+
 /** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
 export function sessionId(): string {
   let id = sessionStorage.getItem("zkm_sid")
@@ -64,6 +74,67 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
         app_version: appVersion,
         props,
       }),
+    }).catch(() => {})
+  } catch {
+    // Analytics must never break the app.
+  }
+}
+
+/** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
+const AMOUNT_BUCKETS: [bigint, string][] = [
+  [5n, "<5"],
+  [10n, "<10"],
+  [50n, "<50"],
+  [100n, "<100"],
+  [500n, "<500"],
+  [1000n, "<1k"],
+]
+
+/** Compares in atomic units — an exact amount never becomes a float and never leaves the device. */
+export function amountBucket(amount: bigint, decimals: number): string {
+  const scale = 10n ** BigInt(decimals)
+  for (const [threshold, label] of AMOUNT_BUCKETS) if (amount < threshold * scale) return label
+  return ">=1k"
+}
+
+const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v1"
+
+/**
+ * Funnel join key, client stage. Creator and claimant both hold initHash, so both derive the same
+ * value — but initHash is on-chain public, so this hash is chain-recomputable on its own. The
+ * server's pepper is what actually breaks the join back to the paylink; this stage only keeps the
+ * raw field off the wire.
+ */
+export async function paylinkPh(initHash: { toBuffer(): Uint8Array }): Promise<string> {
+  const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
+  const bytes = initHash.toBuffer()
+  const input = new Uint8Array(prefix.length + bytes.length)
+  input.set(prefix)
+  input.set(bytes, prefix.length)
+  const digest = await crypto.subtle.digest("SHA-256", input)
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+export interface PaylinkEvent {
+  stage: "created" | "claimed"
+  flavor: "direct" | "email" | "zk"
+  amount_bucket: string
+  paylink_ph: string
+}
+
+/**
+ * Paylink events take their own route: fireEvent posts to /events, whose lenient table has no
+ * peppered pid column, so a paylink hash landing there would be chain-joinable. No session id —
+ * the pid is the only join, deliberately.
+ */
+export function firePaylinkEvent(event: PaylinkEvent) {
+  if (!analyticsEnabled()) return
+  try {
+    void fetch(`${analyticsUrl}/paylink-events`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...event, app_version: appVersion }),
     }).catch(() => {})
   } catch {
     // Analytics must never break the app.

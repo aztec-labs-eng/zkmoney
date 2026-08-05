@@ -32,6 +32,7 @@ import {
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { amountBucket, firePaylinkEvent, paylinkPh } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import type { CreateStage, PaymentLink } from "./types"
@@ -213,6 +214,28 @@ export async function markCreateRowClaimed(secret: string, account: string): Pro
   }
 }
 
+/**
+ * Funnel event for a settled lifecycle stage. Never awaited and never throws: the payment has
+ * already succeeded by the time this runs, so nothing here may fail it.
+ */
+function emitPaylinkStage(
+  stage: "created" | "claimed",
+  initHash: { toBuffer(): Uint8Array },
+  amount: bigint,
+  decimals: number,
+): void {
+  void paylinkPh(initHash)
+    .then((ph) =>
+      firePaylinkEvent({
+        stage,
+        flavor: "direct",
+        amount_bucket: amountBucket(amount, decimals),
+        paylink_ph: ph,
+      }),
+    )
+    .catch(() => {})
+}
+
 /** Create a ClaimFPC-sponsored DIRECT paylink; returns the self-contained share link. */
 export async function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
@@ -234,15 +257,17 @@ export async function createSponsoredLink(
   // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
   // proving marker around it (the fine-grained sheet is the passkey prompt itself).
   onStage?.("proving")
+  let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
+  let link: PaymentLink
   try {
-    const params = await svc.createSponsoredPaylink(
+    params = await svc.createSponsoredPaylink(
       { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
       sponsor,
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
-    const link = { ...linkShape(fragment, amount, decimals), createdAt: Date.now() }
+    link = { ...linkShape(fragment, amount, decimals), createdAt: Date.now() }
     await finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
@@ -252,11 +277,12 @@ export async function createSponsoredLink(
       untilClaimable: Number(until),
       paylink: link.url,
     })
-    return link
   } catch (e) {
     failPaylinkRow(queueId, e)
     throw e
   }
+  emitPaylinkStage("created", params.initHash, amount, decimals)
+  return link
 }
 
 /** Sponsored claim of a DIRECT paylink, paying out to the active account. */
@@ -288,6 +314,7 @@ export async function claimSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
+  emitPaylinkStage("claimed", params.initHash, params.amount, decimals)
 }
 
 function linkShape(fragment: string, amount: bigint, decimals: number): PaymentLink {
