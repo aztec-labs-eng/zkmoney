@@ -111,13 +111,20 @@ export function NotificationsFlow() {
             </svg>
           </span>
           <b>Push notifications</b>
-          {/* "Enable" triggers the native browser push permission prompt. */}
+          {/* "Enable" triggers the native browser push permission prompt. A denied permission
+              cannot be re-prompted, so that state is a disabled "Blocked" (undesigned; minimal
+              per ULT-560), leaving email as the alternative. */}
           <GlassPill
             className="lcw-notif__cta"
             onClick={() => void enablePush()}
-            disabled={pushState === "enabled"}
+            disabled={pushState !== "idle"}
+            title={
+              pushState === "denied"
+                ? "Notifications are blocked in your browser settings"
+                : undefined
+            }
           >
-            {pushState === "enabled" ? "✓ Enabled" : "Enable"}
+            {pushState === "enabled" ? "✓ Enabled" : pushState === "denied" ? "Blocked" : "Enable"}
           </GlassPill>
         </div>
         <div className="lcw-notif__option">

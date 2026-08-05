@@ -85,17 +85,20 @@ export function GlassPill({
   onClick,
   disabled,
   className,
+  title,
 }: {
   children: ReactNode
   onClick?: () => void
   disabled?: boolean
   className?: string
+  title?: string
 }) {
   return (
     <button
       className={"lcw-btn-glass" + (className ? ` ${className}` : "")}
       onClick={onClick}
       disabled={disabled}
+      title={title}
     >
       {children}
     </button>

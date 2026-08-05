@@ -109,11 +109,16 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" })
   const lookupSeq = useRef(0)
 
-  // Paste or typing triggers the role lookup automatically, no submit step.
+  // Paste or typing triggers the role lookup automatically, no submit step. Bumping the sequence
+  // invalidates any in-flight lookup, which the timer cleanup alone cannot cancel.
   useEffect(() => {
     if (step.id !== "entry") return
-    if (lookup.kind === "claimed") return
+    if (lookup.kind === "claimed") {
+      lookupSeq.current++
+      return
+    }
     if (!address) {
+      lookupSeq.current++
       setLookup({ kind: "idle" })
       return
     }
