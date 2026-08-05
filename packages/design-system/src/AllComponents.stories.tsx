@@ -8,6 +8,8 @@ import {
   AuroraBackground,
   CancelConfirmSheet,
   Card,
+  Callout,
+  ChoiceCardGroup,
   ComingSoonPill,
   ConfirmationSheetDetailRow,
   ConfirmationSheetHeader,
@@ -15,8 +17,10 @@ import {
   ConfirmationSheetSectionLabel,
   ConfirmationSheetShell,
   ContactRow,
+  DataTable,
   DestructiveActionButton,
   DoubleCheckIcon,
+  EmptyState,
   GlassCircleButton,
   GlassRowCard,
   GradientInitialAvatar,
@@ -27,11 +31,13 @@ import {
   IconCircle,
   LiquidGlassPill,
   ListRow,
+  Modal,
   ModalBackground,
   OnchainPrivacyBanner,
   PaymentMethodGrid,
   PrimaryGradientButton,
   ProfileBackground,
+  ProgressBar,
   PromoBanner,
   PurpleBlueGradientBackground,
   RadialPurpleBackground,
@@ -42,6 +48,7 @@ import {
   SheetDragHandle,
   SheetSurface,
   Shimmer,
+  SideNav,
   Spinner,
   StatusBadge,
   StatusPill,
@@ -171,6 +178,89 @@ function InteractiveChips() {
     <AmountChipRow values={[10, 25, 50, 100]} selectedValue={selected} onSelect={setSelected} />
   )
 }
+
+function InteractiveModal() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        className="zkm-btn-reset"
+        style={{
+          padding: "10px 16px",
+          borderRadius: "var(--radius-full)",
+          background: "var(--surface-card)",
+          boxShadow: "inset 0 0 0 1px var(--border-hairline)",
+          color: "var(--text-primary)",
+          fontSize: 13,
+        }}
+        onClick={() => setOpen(true)}
+      >
+        Open modal
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title="Pick a network" width={420}>
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <SettingsRow label="v6 (current)" onClick={() => setOpen(false)} />
+          <SettingsRow label="v5 (frozen 3 Mar)" onClick={() => setOpen(false)} />
+        </div>
+      </Modal>
+    </>
+  )
+}
+
+function InteractiveChoice() {
+  const [value, setValue] = useState<string | null>("self")
+  return (
+    <ChoiceCardGroup
+      columns={2}
+      value={value}
+      onChange={setValue}
+      options={[
+        {
+          value: "self",
+          title: "Self-submit",
+          description: "From your own wallet.",
+          meta: "You pay gas",
+        },
+        {
+          value: "relayer",
+          title: "Relayer",
+          description: "Submitted for a tip.",
+          meta: "Tip: 0.35",
+        },
+      ]}
+    />
+  )
+}
+
+function InteractiveSideNav({ collapsed }: { collapsed?: boolean }) {
+  const [active, setActive] = useState("overview")
+  return (
+    <div style={{ height: 360, display: "flex" }}>
+      <SideNav
+        brand={
+          <GradientText size={16} weight={700}>
+            zk.money
+          </GradientText>
+        }
+        items={[
+          { key: "overview", label: "Overview", icon: "home" },
+          { key: "deposits", label: "Deposits", icon: "tray-deposit", badge: "3" },
+          { key: "withdrawals", label: "Withdrawals", icon: "tray-withdraw" },
+        ]}
+        activeKey={active}
+        onSelect={setActive}
+        collapsed={collapsed}
+      />
+    </div>
+  )
+}
+
+const DEMO_TABLE_ROWS = [
+  { id: "1", version: "v5", portal: "before 12 Jan", amount: "900.00 BOLD" },
+  { id: "2", version: "v5", portal: "after 12 Jan", amount: "75.00 BOLD" },
+  { id: "3", version: "v6", portal: "current", amount: "120.00 GILD" },
+]
 
 /* ---- shared fixtures (same data as the per-component stories) ---- */
 
@@ -448,6 +538,28 @@ export const AllComponents: Story = {
             <TxRaceTerminalPill variant="stillPending" />
           </div>
         </Specimen>
+        <Specimen name="Callout" width={360}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <Callout tone="info" title="Heavier requirements">
+              Finding notes needs a snapshot endpoint and a longer sync.
+            </Callout>
+            <Callout tone="danger" title="This burn can never finalize">
+              It happened after the freeze checkpoint.
+            </Callout>
+          </div>
+        </Specimen>
+        <Specimen name="EmptyState" width={340}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <EmptyState title="No deposits found" body="Run a scan from Overview first." />
+            <EmptyState compact title="Nothing found on v4, v6" />
+          </div>
+        </Specimen>
+        <Specimen name="ProgressBar" width={340}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <ProgressBar value={0.66} label="Scanning v5" sublabel="2 of 3 networks" />
+            <ProgressBar indeterminate label="Proving in browser" />
+          </div>
+        </Specimen>
       </Section>
 
       <Section title="Rows & Lists">
@@ -512,6 +624,18 @@ export const AllComponents: Story = {
             <DetailRow label="Total" value="$50.12" />
           </TitledGlassRowCard>
         </Specimen>
+        <Specimen name="DataTable" width={460}>
+          <DataTable
+            columns={[
+              { key: "version", header: "Version", width: "80px", render: (r) => r.version },
+              { key: "portal", header: "Portal", width: "130px", render: (r) => r.portal },
+              { key: "amount", header: "Amount", align: "right", render: (r) => r.amount },
+            ]}
+            rows={DEMO_TABLE_ROWS}
+            rowKey={(r) => r.id}
+            onRowClick={() => {}}
+          />
+        </Specimen>
       </Section>
 
       <Section title="Navigation">
@@ -535,6 +659,18 @@ export const AllComponents: Story = {
         </Specimen>
         <Specimen name="TabBarShell (interactive)" width={390}>
           <InteractiveShell />
+        </Specimen>
+        <Specimen name="SideNav (interactive)">
+          <InteractiveSideNav />
+        </Specimen>
+        <Specimen name="SideNav (collapsed)">
+          <InteractiveSideNav collapsed />
+        </Specimen>
+      </Section>
+
+      <Section title="Forms">
+        <Specimen name="ChoiceCardGroup (interactive)" width={460}>
+          <InteractiveChoice />
         </Specimen>
       </Section>
 
@@ -600,6 +736,9 @@ export const AllComponents: Story = {
       </Section>
 
       <Section title="Sheets & Modals">
+        <Specimen name="Modal (interactive — opens an overlay)">
+          <InteractiveModal />
+        </Specimen>
         <Specimen name="SheetSurface" width={340}>
           <SheetSurface corners="all">
             <div

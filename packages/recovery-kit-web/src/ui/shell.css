@@ -1,0 +1,279 @@
+/* Desktop-first Recovery Kit shell: DS SideNav + sticky header + centered scrolling column.
+   Breakpoints: <=900px collapses the sidebar to the DS icon rail, <=640px tightens padding. */
+
+.rk-shell {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: var(--font-body);
+}
+
+.rk-shell > .zkm-sidenav {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  flex: none;
+}
+
+.rk-main {
+  flex: 1;
+  min-width: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.rk-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  padding: 14px 48px;
+  border-bottom: 1px solid var(--border-hairline);
+  /* Solid: a backdrop-filter here would become the containing block for fixed-position
+     descendants (dropdown scrim, modals) and break their viewport positioning. */
+  background: var(--surface-canvas);
+}
+
+.rk-header__group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.rk-content {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 28px 48px 72px;
+  box-sizing: border-box;
+}
+
+/* Flow screens render as a narrower column inside the content area. */
+.rk-flow {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.rk-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-16);
+  margin: 4px 0 20px;
+}
+
+.rk-linkbtn {
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+}
+.rk-linkbtn:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+/* Anchored dropdown for the header's environments button. */
+.rk-popover-anchor {
+  position: relative;
+}
+.rk-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  /* Sized to content so rows never need to wrap. */
+  width: max-content;
+  min-width: 320px;
+  max-width: calc(100vw - 32px);
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: var(--surface-sheet);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-16);
+  padding: var(--space-16);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+.rk-popover__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+}
+.rk-popover__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-24);
+  padding: 12px 0;
+}
+.rk-popover__row + .rk-popover__row {
+  border-top: 1px solid var(--border-hairline);
+}
+.rk-popover__row:first-child {
+  padding-top: 2px;
+}
+.rk-popover__row:last-child {
+  padding-bottom: 2px;
+}
+
+.rk-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+/* Found -> Provable -> Authorized -> Submitted -> Confirmed chip strip. */
+.rk-trail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rk-trail__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rk-trail__chip--done {
+  color: var(--accent-green);
+  border-color: color-mix(in srgb, var(--accent-green) 35%, transparent);
+}
+.rk-trail__chip--current {
+  color: var(--text-primary);
+  background: var(--surface-card);
+  border-color: color-mix(in srgb, #fff 20%, transparent);
+}
+.rk-trail__sep {
+  color: var(--text-secondary);
+  opacity: 0.45;
+  font-size: 12px;
+}
+
+/* Overview environment group card internals. */
+.rk-envcard__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+.rk-envcard__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+/* Filter chips + small in-table action buttons. */
+.rk-chip {
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+}
+.rk-chip:hover {
+  color: var(--text-primary);
+}
+.rk-chip--active {
+  color: var(--text-primary);
+  background: var(--surface-card);
+  border-color: color-mix(in srgb, #fff 24%, transparent);
+}
+
+.rk-smallbtn {
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rk-smallbtn:hover {
+  background: var(--surface-strong);
+}
+
+/* Connect gate: brand panel beside a centered card (brand panel drops out <=900px). */
+.rk-onboard {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: var(--font-body);
+}
+.rk-onboard__brand {
+  position: relative;
+  flex: 1 1 50%;
+  overflow: hidden;
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+}
+.rk-onboard__brand-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  padding: 64px;
+  max-width: 560px;
+  box-sizing: border-box;
+}
+.rk-onboard__pane {
+  flex: 1 1 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px;
+  box-sizing: border-box;
+}
+.rk-onboard-card {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+@media (max-width: 900px) {
+  .rk-header {
+    padding: 12px 20px;
+  }
+  .rk-content {
+    padding: 20px 20px 56px;
+  }
+  .rk-onboard__brand {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .rk-header {
+    flex-wrap: wrap;
+  }
+  .rk-content {
+    padding: 16px 12px 48px;
+  }
+}

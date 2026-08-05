@@ -12,7 +12,11 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
-    "types": ["node"]
+    "types": ["node", "vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "@obsidion/web-ds": ["../design-system/src/index.ts"]
+    }
   },
   "include": ["src", "lib", "middleware.ts", "vite.config.ts"],
   "exclude": ["node_modules", "dist"]

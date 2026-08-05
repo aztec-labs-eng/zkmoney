@@ -1,0 +1,67 @@
+import type { DepositAsset } from "../../../domain"
+
+/** Every deposit stuck state, including the wrong-chain honest dead end (no exits). */
+export const DEPOSITS: DepositAsset[] = [
+  {
+    kind: "deposit",
+    id: "dep-sipa",
+    envId: "v5-portal2",
+    tokenSymbol: "BOLD",
+    amount: "500",
+    lifecycle: "found",
+    discoveredAt: "2026-07-28",
+    stuckState: "sipa-approved",
+    exits: [
+      { kind: "back-to-l1", method: "sipa-recover" },
+      { kind: "forward", method: "sweep" },
+    ],
+  },
+  {
+    kind: "deposit",
+    id: "dep-escrow",
+    envId: "v6",
+    tokenSymbol: "GILD",
+    amount: "120",
+    lifecycle: "found",
+    discoveredAt: "2026-08-01",
+    stuckState: "escrow-message-pending",
+    exits: [
+      { kind: "forward", method: "claim" },
+      { kind: "forward", method: "top-up-and-sweep" },
+    ],
+  },
+  {
+    kind: "deposit",
+    id: "dep-absorbed",
+    envId: "v5-portal2",
+    tokenSymbol: "BOLD",
+    amount: "75",
+    lifecycle: "found",
+    discoveredAt: "2026-06-14",
+    stuckState: "absorbed-unclaimed",
+    exits: [{ kind: "forward", method: "claim" }],
+  },
+  {
+    kind: "deposit",
+    id: "dep-frozen",
+    envId: "v5-portal1",
+    tokenSymbol: "BOLD",
+    amount: "900",
+    lifecycle: "found",
+    discoveredAt: "2026-03-04",
+    stuckState: "frozen-in-escrow",
+    exits: [{ kind: "refund", method: "refund-bundle" }],
+  },
+  {
+    kind: "deposit",
+    id: "dep-wrongchain",
+    envId: "v5-portal1",
+    tokenSymbol: "BOLD",
+    amount: "300",
+    lifecycle: "found",
+    discoveredAt: "2026-05-19",
+    stuckState: "wrong-chain",
+    wrongChainId: 8453,
+    exits: [],
+  },
+]

@@ -1,0 +1,40 @@
+import type { NoteBalanceAsset } from "../../../domain"
+
+export const BALANCES: NoteBalanceAsset[] = [
+  {
+    kind: "balance",
+    id: "bal-spend-v5p2",
+    envId: "v5-portal2",
+    tokenSymbol: "BOLD",
+    amount: "1250",
+    lifecycle: "found",
+    discoveredAt: "2026-08-02",
+    noteStatus: "spendable",
+    noteCount: 3,
+  },
+  {
+    kind: "balance",
+    id: "bal-frozen-v5p1",
+    envId: "v5-portal1",
+    tokenSymbol: "BOLD",
+    amount: "3400",
+    lifecycle: "found",
+    discoveredAt: "2026-08-02",
+    noteStatus: "frozen",
+    noteCount: 7,
+    refundCapPerBatch: "1000",
+    batchesRefunded: 1,
+    batchesTotal: 4,
+  },
+  {
+    kind: "balance",
+    id: "bal-spend-v6",
+    envId: "v6",
+    tokenSymbol: "GILD",
+    amount: "88",
+    lifecycle: "found",
+    discoveredAt: "2026-08-02",
+    noteStatus: "spendable",
+    noteCount: 2,
+  },
+]

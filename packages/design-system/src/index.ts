@@ -115,3 +115,14 @@ export {
 export { TextField, type TextFieldProps } from "./components/TextField"
 export { GradientHeroCard, type GradientHeroCardProps } from "./components/GradientHeroCard"
 export { NumberedStepRow, type NumberedStepRowProps } from "./components/NumberedStepRow"
+export { Modal, type ModalProps } from "./components/Modal"
+export { SideNav, type SideNavProps, type SideNavItem } from "./components/SideNav"
+export { DataTable, type DataTableProps, type DataTableColumn } from "./components/DataTable"
+export { Callout, type CalloutProps, type CalloutTone } from "./components/Callout"
+export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
+export { ProgressBar, type ProgressBarProps, type ProgressBarTone } from "./components/ProgressBar"
+export {
+  ChoiceCardGroup,
+  type ChoiceCardGroupProps,
+  type ChoiceCardOption,
+} from "./components/ChoiceCardGroup"

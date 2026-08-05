@@ -472,6 +472,7 @@
   font-family: var(--font-body);
   font-size: 14px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .zkm-status-badge {
@@ -1179,4 +1180,355 @@
   line-height: 1.45;
   color: var(--text-primary);
   padding-top: 6px;
+}
+
+/* ============================================================
+   Callout
+   ============================================================ */
+
+.zkm-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: var(--space-16);
+  border-radius: var(--radius-12);
+  background: color-mix(in srgb, var(--zkm-callout-accent) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zkm-callout-accent) 25%, transparent);
+}
+.zkm-callout--info {
+  --zkm-callout-accent: var(--accent-bluegrey);
+}
+.zkm-callout--success {
+  --zkm-callout-accent: var(--accent-green);
+}
+.zkm-callout--warning {
+  --zkm-callout-accent: var(--accent-amber);
+}
+.zkm-callout--danger {
+  --zkm-callout-accent: var(--accent-pink);
+}
+.zkm-callout__icon {
+  display: flex;
+  flex: none;
+  padding-top: 1px;
+  color: var(--zkm-callout-accent);
+}
+.zkm-callout__content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.zkm-callout__title {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.zkm-callout__body {
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.zkm-callout__action {
+  margin-top: var(--space-8);
+}
+
+/* ============================================================
+   Empty state
+   ============================================================ */
+
+.zkm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-32) var(--space-16);
+  text-align: center;
+}
+.zkm-empty__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  margin-bottom: 4px;
+}
+.zkm-empty__title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.zkm-empty__body {
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  max-width: 380px;
+}
+.zkm-empty__action {
+  margin-top: var(--space-8);
+}
+.zkm-empty--compact {
+  flex-direction: row;
+  padding: var(--space-8) 0;
+  text-align: left;
+}
+.zkm-empty__compact-title {
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* ============================================================
+   Progress bar
+   ============================================================ */
+
+.zkm-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.zkm-progress__labels {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+.zkm-progress__label {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.zkm-progress__sublabel {
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.zkm-progress__track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-track);
+  overflow: hidden;
+}
+.zkm-progress__fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  transition: width 0.3s ease;
+}
+.zkm-progress__fill--brand {
+  background: var(--gradient-brand);
+}
+.zkm-progress__fill--green {
+  background: var(--accent-green);
+}
+.zkm-progress__fill--amber {
+  background: var(--accent-amber);
+}
+.zkm-progress__fill--indeterminate {
+  width: 40%;
+  animation: zkm-progress-slide 1.2s ease-in-out infinite;
+}
+@keyframes zkm-progress-slide {
+  from {
+    margin-left: -40%;
+  }
+  to {
+    margin-left: 100%;
+  }
+}
+
+/* ============================================================
+   Choice card group (radio cards)
+   ============================================================ */
+
+.zkm-choice-group {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-12);
+}
+.zkm-choice-group--two-up {
+  grid-template-columns: 1fr 1fr;
+}
+@media (max-width: 640px) {
+  .zkm-choice-group--two-up {
+    grid-template-columns: 1fr;
+  }
+}
+.zkm-choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: var(--space-16);
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  text-align: left;
+}
+.zkm-choice-card:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.zkm-choice-card--selected {
+  box-shadow: inset 0 0 0 1px var(--purple-500);
+  background: color-mix(in srgb, var(--purple-500) 8%, transparent);
+}
+.zkm-choice-card--disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.zkm-choice-card__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.zkm-choice-card__title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.zkm-choice-card__meta {
+  margin-left: auto;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  flex: none;
+}
+.zkm-choice-card__description {
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* ============================================================
+   Data table
+   ============================================================ */
+
+.zkm-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.zkm-table__th {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-hairline);
+  white-space: nowrap;
+}
+.zkm-table__td {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--text-primary);
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--border-hairline);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zkm-table--clickable .zkm-table__row {
+  cursor: pointer;
+}
+.zkm-table--clickable .zkm-table__row:hover {
+  background: var(--surface-faint);
+}
+.zkm-table__row--selected,
+.zkm-table--clickable .zkm-table__row--selected:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.zkm-table__empty {
+  padding: var(--space-16) 12px;
+}
+
+/* ============================================================
+   Side nav rail
+   ============================================================ */
+
+.zkm-sidenav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: 236px;
+  padding: var(--space-24) var(--space-16);
+  border-right: 1px solid var(--border-hairline);
+  box-sizing: border-box;
+  min-height: 100%;
+}
+.zkm-sidenav__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 22px;
+}
+.zkm-sidenav__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: var(--radius-12);
+  color: var(--text-tab-inactive);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+}
+.zkm-sidenav__item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.zkm-sidenav__item--active {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+.zkm-sidenav__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zkm-sidenav__badge {
+  margin-left: auto;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--surface-strong);
+  border-radius: var(--radius-full);
+  padding: 2px 8px;
+  flex: none;
+}
+.zkm-sidenav__spacer {
+  flex: 1;
+}
+.zkm-sidenav__footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.zkm-sidenav--collapsed {
+  width: 72px;
+  padding: var(--space-24) var(--space-12);
+  align-items: center;
+}
+.zkm-sidenav--collapsed .zkm-sidenav__label,
+.zkm-sidenav--collapsed .zkm-sidenav__badge,
+.zkm-sidenav--collapsed .zkm-sidenav__brand > :not(:first-child),
+.zkm-sidenav--collapsed .zkm-sidenav__footer > :not(:first-child) {
+  display: none;
+}
+.zkm-sidenav--collapsed .zkm-sidenav__brand {
+  padding: 6px 0 22px;
+}
+.zkm-sidenav--collapsed .zkm-sidenav__item {
+  padding: 11px;
 }

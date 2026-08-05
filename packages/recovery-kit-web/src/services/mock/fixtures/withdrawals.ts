@@ -1,0 +1,40 @@
+import type { WithdrawalAsset } from "../../../domain"
+
+export const WITHDRAWALS: WithdrawalAsset[] = [
+  {
+    kind: "withdrawal",
+    id: "wd-ready",
+    envId: "v5-portal2",
+    tokenSymbol: "BOLD",
+    amount: "1000",
+    lifecycle: "found",
+    discoveredAt: "2026-07-30",
+    state: "ready-to-submit",
+    burnTxHash: "0x7e91c4a2d5f8b03e6c91a4d7f2b5e80c3f6a9d21b4e7c0a3d6f92b5e8c1a4d70",
+    processorTip: "0.35",
+  },
+  {
+    kind: "withdrawal",
+    id: "wd-pending",
+    envId: "v6",
+    tokenSymbol: "GILD",
+    amount: "40",
+    lifecycle: "submitted",
+    discoveredAt: "2026-08-03",
+    state: "submitted-pending",
+    burnTxHash: "0x8fa2d5b3e6c90f14a7d2b5e83c60f94a1d7b2e58c30f6a94d1b7e2c58f30a6d9",
+    processorTip: "0.02",
+  },
+  {
+    kind: "withdrawal",
+    id: "wd-void",
+    envId: "v5-portal1",
+    tokenSymbol: "BOLD",
+    amount: "210",
+    lifecycle: "found",
+    discoveredAt: "2026-03-05",
+    state: "void-post-freeze",
+    burnTxHash: "0x9ab3e6c41f7d20a5b8e3c61f9d40a7b2e5c81f30d6a9b4e7c21f5d80a3b6e9c4",
+    processorTip: "0",
+  },
+]

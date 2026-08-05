@@ -39,6 +39,13 @@
     "ConfirmationSheetSectionLabel": { "cardMode": "column" },
     "SheetSurface": { "cardMode": "column" },
     "ComingSoonPill": { "cardMode": "column" },
-    "Shimmer": { "cardMode": "column" }
+    "Shimmer": { "cardMode": "column" },
+    "Modal": { "cardMode": "column" },
+    "SideNav": { "cardMode": "column" },
+    "DataTable": { "cardMode": "column" },
+    "Callout": { "cardMode": "column" },
+    "EmptyState": { "cardMode": "column" },
+    "ProgressBar": { "cardMode": "column" },
+    "ChoiceCardGroup": { "cardMode": "column" }
   }
 }
