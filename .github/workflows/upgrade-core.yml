@@ -8,25 +8,27 @@ name: Upgrade Core Infra
 # Three jobs, three trigger shapes, deliberately not the same:
 #   - check  — the PR just went ready_for_review, or a ready (non-draft) PR got new
 #     commits. fmt + validate only, no AWS credentials, no OIDC, no environment, so
-#     this runs on every qualifying PR, forks included, with no label needed.
+#     this runs on every qualifying PR, forks included, with no label needed. The
+#     only job in this workflow that runs without a human approving it.
 #   - plan   — a maintainer just applied the `core-infra` label to a non-draft PR, or a
 #     PR that already carries the `core-infra` label and is non-draft got new commits.
-#     Adding a label requires triage/write access — same trust bar as approving the
-#     `infra-core` environment — which is what lets plan skip an environment gate
-#     despite touching real AWS credentials: it's already a deliberate, human-gated
-#     action.
+#     The label queues the job; it still needs an `infra-core` reviewer to approve the
+#     deployment before it can assume a role and touch AWS (same environment apply
+#     uses — see below).
 #   - apply  — a merge landed on `next` (push), or a manual workflow_dispatch. Nothing
 #     PR-shaped triggers apply; it never runs off a label, a review event, or anything
 #     else that happens before a merge.
 #
 # plan and apply assume two different roles (both defined in iac/envs/core/oidc), split
-# by risk:
-#   - apply assumes github-actions-infra-core (read-write) and runs in the `infra-core`
-#     GitHub Environment — its own reviewer gate, independent of `production` and the
-#     prod admin role deploy-backend-prod.yml uses.
-#   - plan assumes github-actions-infra-core-plan (read-only — no Create/Put/Delete/
-#     Change/Tag/Enable/Disable/Schedule anywhere in its policy) and carries NO
-#     environment gate: a plan run can only read Route53/KMS config, never mutate it.
+# by risk, but share the same human gate:
+#   - apply assumes github-actions-infra-core (AdministratorAccess) and runs in the
+#     `infra-core` GitHub Environment — its own reviewer gate, independent of
+#     `production` and the prod admin role deploy-backend-prod.yml uses.
+#   - plan assumes github-actions-infra-core-plan (ReadOnlyAccess, narrowed by an inline
+#     Deny layer — see iac/envs/core/oidc/main.tf) and runs in the SAME `infra-core`
+#     environment. A plan run can only read AWS config, never mutate it, but it's
+#     gated identically to apply now: label queues it, an infra-core reviewer approves
+#     it, only then does it get a token.
 #
 # plan's label check needs two trigger paths because same-repo and fork PRs need
 # different token contexts to reach the role at all — GitHub downgrades a fork run's
@@ -171,9 +173,11 @@ jobs:
         (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository)
       )
     runs-on: ubuntu-latest
-    # No `environment:` here — see the header comment for why that's safe: this role
-    # is read-only, and the `core-infra` label already requires write/triage-level trust
-    # before this job is even reachable.
+    environment: infra-core # reviewer-gated, same environment apply uses — the `core-infra`
+    # label queues this job; an infra-core reviewer approving the deployment is what
+    # actually lets it assume a role and touch AWS. Nothing in this workflow runs
+    # against real credentials without that approval — check is the only credential-less,
+    # ungated job.
     strategy:
       fail-fast: false
       matrix:
