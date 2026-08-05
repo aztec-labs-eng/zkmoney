@@ -169,14 +169,15 @@ data "aws_iam_policy_document" "core_infra_read" {
   }
 
   statement {
-    sid = "KmsReadDnssecKey"
-    actions = [
-      "kms:DescribeKey",
-      "kms:GetPublicKey",
-      "kms:GetKeyPolicy",
-      "kms:ListResourceTags",
-      "kms:ListAliases",
-    ]
+    # Wildcarded, not enumerated: the exact-action approach already burned
+    # SelfRoleRead three times in a row before switching (see its comment
+    # below) — this statement missed kms:GetKeyRotationStatus the same way,
+    # silently, because a `| tee` exit-code bug in upgrade-core.yml's plan
+    # job masked the failure until that got fixed. Resource is already "*"
+    # (see KmsManageDnssecKey above), so widening the action set changes
+    # nothing about what this role can reach, only what it can read about it.
+    sid       = "KmsReadDnssecKey"
+    actions   = ["kms:Describe*", "kms:Get*", "kms:List*"]
     resources = ["*"]
   }
 
