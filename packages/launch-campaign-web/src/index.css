@@ -605,56 +605,46 @@ button {
   pointer-events: none;
   overflow: hidden;
   z-index: 0;
+  --lc-fall: 58vh;
 }
 
-.lc-confetti--screen .lc-confetti__static {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  transform: translateX(-50%);
-  width: 636px;
-  height: 636px;
-}
-
-.lc-confetti--modal .lc-confetti__static {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0.9;
+.lc-confetti--modal {
+  --lc-fall: 300px;
 }
 
 .lc-confetti__piece {
   position: absolute;
-  top: -12px;
-  border-radius: 1px;
-  animation: lc-fall ease-in forwards;
+  display: block;
+  animation: lc-fall cubic-bezier(0.3, 0.35, 0.6, 1) both;
+}
+
+.lc-confetti__spin {
+  display: block;
+  animation: lc-spin linear infinite;
+}
+
+.lc-confetti__quad {
+  display: block;
+  border-radius: 1.5px;
 }
 
 @keyframes lc-fall {
   0% {
-    transform: translateY(0) rotate(0deg);
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  70% {
     opacity: 1;
   }
   100% {
-    transform: translateY(105vh) rotate(540deg);
+    transform: translate3d(var(--lc-sway, 0px), var(--lc-fall), 0);
     opacity: 0;
   }
 }
 
-.lc-confetti--modal .lc-confetti__piece {
-  animation-name: lc-fall-modal;
-}
-
-@keyframes lc-fall-modal {
-  0% {
-    transform: translateY(0) rotate(0deg);
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(420px) rotate(540deg);
-    opacity: 0;
+@keyframes lc-spin {
+  to {
+    transform: rotate3d(var(--lc-rx, 0), var(--lc-ry, 1), 1, 360deg);
   }
 }
 
