@@ -52,20 +52,26 @@ iac/
 
 `envs/core/*` roots (`dns` today) hold account-level infrastructure that isn't shaped like a
 deployment tier and doesn't ship on the release-tag cadence — a DNS record change has nothing to do
-with cutting an `rc*`/`v*` tag. `.github/workflows/upgrade-core.yml` ("Upgrade Core Infra") plans on PR
-and applies on merge to `next` directly, using two roles split by risk (both defined in
+with cutting an `rc*`/`v*` tag. `.github/workflows/upgrade-core.yml` ("Upgrade Core Infra") has three
+jobs, each with its own trigger shape, using two roles split by risk (both defined in
 `envs/core/oidc`, neither the prod admin role, neither `AdministratorAccess`):
 
-- **check** is `terraform fmt -check` + `validate` only — no AWS credentials, no OIDC, no
-  environment — so it runs on every PR touching `envs/core/**`, forks included.
-- **apply** assumes `github-actions-infra-core` (read-write: Route53, the DNSSEC KMS key, its own
-  state-bucket prefix) and runs in the `infra-core` GitHub Environment — its own reviewer gate.
-- **plan** assumes `github-actions-infra-core-plan` (read-only — no Create/Put/Delete/Change/Tag
-  anywhere in its policy) and carries no environment gate: a plan run can only read Route53/KMS
-  config, never mutate it, so approval buys nothing for same-repo PRs. Fork PRs can't reach it at
-  all under a plain `pull_request` trigger — GitHub downgrades their token permissions — except
-  through the workflow's label-gated `pull_request_target` path (`plan-external` label), which is a
-  deliberate, narrow exception; see the workflow's header comment before touching it.
+- **check** — `terraform fmt -check` + `validate` only, no AWS credentials, no OIDC, no
+  environment. Runs when a PR goes `ready_for_review`, or gets a new commit while already
+  non-draft — forks included, no label needed. (A PR opened directly as non-draft gets no check
+  until its first update; deliberate, not an oversight.)
+- **plan** — assumes `github-actions-infra-core-plan` (read-only — no Create/Put/Delete/Change/Tag
+  anywhere in its policy), no environment gate. Runs when a maintainer applies the `plan` label to
+  a non-draft PR, or a PR that already carries `plan` and is non-draft gets a new commit — same-repo
+  PRs included, so a plan run is always deliberate, never automatic on open or on every push.
+  Same-repo PRs reach the role via plain `pull_request`; fork PRs need the workflow's
+  `pull_request_target` path instead (different token context — GitHub downgrades a fork run's
+  token permissions under plain `pull_request`, so it can never mint a usable OIDC token there
+  regardless of labels). See the workflow's header comment before touching either path —
+  `pull_request_target` still runs the PR's actual `.tf` code with live (read-only) credentials.
+- **apply** — assumes `github-actions-infra-core` (read-write: Route53, the DNSSEC KMS key, its own
+  state-bucket prefix), runs in the `infra-core` GitHub Environment (reviewer-gated). Fires only on
+  a merge to `next` (push) or a manual `workflow_dispatch` — nothing PR-shaped triggers it.
 
 Adding a new core root (e.g. `logs/`) needs no workflow change — roots are discovered by directory,
 not hardcoded — but does need its required permissions added to both policies in

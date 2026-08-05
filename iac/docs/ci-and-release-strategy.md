@@ -237,17 +237,22 @@ stay deployable.
   The dispatch trigger doubles as the hotfix deploy path (above).
 - **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
-- **`upgrade-core.yml`** ("Upgrade Core Infra") — plans on PR / applies on push, both to `next`, for
-  `iac/envs/core/**` (`dns` today; more foundational roots land as siblings). Deliberately
-  outside this whole tag/promotion model: this infra doesn't ship with an app release, so it
-  never waits on an `rc*`/`v*` cut. Two roles split by risk, both independent of `production`
-  and the prod admin role the two `deploy-backend-*` workflows above assume: apply runs in the
-  `infra-core` GitHub Environment (reviewer-gated) and assumes `github-actions-infra-core`
-  (read-write); plan assumes `github-actions-infra-core-plan` (read-only) with no environment
-  gate, since a read-only run can't land an unreviewed change. Same-repo PRs reach plan for
-  free; fork PRs need a maintainer to add the `plan-external` label (`pull_request_target`).
-  A third job, `check` (fmt + validate, no AWS credentials at all), runs on every PR
-  regardless of fork status — the only signal an unlabeled fork PR gets.
+- **`upgrade-core.yml`** ("Upgrade Core Infra") — three jobs for `iac/envs/core/**` (`dns` today;
+  more foundational roots land as siblings), each with its own trigger, deliberately outside this
+  whole tag/promotion model: this infra doesn't ship with an app release, so nothing here waits
+  on an `rc*`/`v*` cut. Two roles split by risk, both independent of `production` and the prod
+  admin role the two `deploy-backend-*` workflows above assume:
+  - `check` (fmt + validate, no AWS credentials at all) fires when a PR goes `ready_for_review`
+    or an already-non-draft PR gets a new commit — forks included, no label needed.
+  - `plan` assumes `github-actions-infra-core-plan` (read-only) with no environment gate, but
+    fires only when a maintainer applies the `plan` label to a non-draft PR, or a PR already
+    carrying `plan` (non-draft) gets a new commit — same-repo PRs included, so it's always a
+    deliberate action, never automatic on open or on every push. Same-repo PRs reach the role via
+    plain `pull_request`; fork PRs need the `pull_request_target` path instead (fork runs can't
+    mint a usable OIDC token under plain `pull_request` regardless of labels).
+  - `apply` assumes `github-actions-infra-core` (read-write) and runs in the `infra-core` GitHub
+    Environment (reviewer-gated). Fires only on a merge to `next` (push) or a manual
+    `workflow_dispatch` — nothing PR-shaped triggers it.
 - Both backend workflows share ~90% of their logic. The planned cleanup is to
   extract a reusable `deploy-backend.yml` (`on: workflow_call`) and reduce
   staging + prod to thin callers that differ only in inputs (tier, environment,

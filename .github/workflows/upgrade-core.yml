@@ -5,30 +5,40 @@ name: Upgrade Core Infra
 # infra doesn't ship with an app release, so it merges straight to `next` instead of
 # waiting on promotion to `main` or a `v*`/`rc*` tag.
 #
-# `check` is fmt + validate only — no AWS credentials, no OIDC, no environment — so it
-# runs on every PR touching iac/envs/core/**, forks included, and is the only signal a
-# fork PR gets without a maintainer applying the `plan-external` label (below).
+# Three jobs, three trigger shapes, deliberately not the same:
+#   - check  — the PR just went ready_for_review, or a ready (non-draft) PR got new
+#     commits. fmt + validate only, no AWS credentials, no OIDC, no environment, so
+#     this runs on every qualifying PR, forks included, with no label needed.
+#   - plan   — a maintainer just applied the `plan` label to a non-draft PR, or a PR
+#     that already carries the `plan` label and is non-draft got new commits. Adding a
+#     label requires triage/write access — same trust bar as approving the `infra-core`
+#     environment — which is what lets plan skip an environment gate despite touching
+#     real AWS credentials: it's already a deliberate, human-gated action.
+#   - apply  — a merge landed on `next` (push), or a manual workflow_dispatch. Nothing
+#     PR-shaped triggers apply; it never runs off a label, a review event, or anything
+#     else that happens before a merge.
 #
-# Plan and apply use two different roles (both defined in iac/envs/core/oidc), split by
-# risk, not just by job:
+# plan and apply assume two different roles (both defined in iac/envs/core/oidc), split
+# by risk:
 #   - apply assumes github-actions-infra-core (read-write) and runs in the `infra-core`
 #     GitHub Environment — its own reviewer gate, independent of `production` and the
 #     prod admin role deploy-backend-prod.yml uses.
 #   - plan assumes github-actions-infra-core-plan (read-only — no Create/Put/Delete/
 #     Change/Tag/Enable/Disable/Schedule anywhere in its policy) and carries NO
-#     environment gate: the worst a plan run can do is read Route53/KMS config, never
-#     mutate it, so gating it behind human approval buys nothing for same-repo PRs
-#     (whose authors already have write access to this repo).
+#     environment gate: a plan run can only read Route53/KMS config, never mutate it.
 #
-# Fork PRs can't reach either role under a plain `pull_request` trigger at all — GitHub
-# downgrades a fork run's token permissions, so it can never mint a usable OIDC token.
-# The one deliberate exception is the `pull_request_target` block below, gated on a
-# maintainer explicitly applying the `plan-external` label (adding a label requires
-# triage/write access, same trust bar as approving the `infra-core` environment) —
-# NOTE this still runs the PR's actual .tf code with live (read-only) AWS credentials,
-# so IAM scoping caps what it can do to the account but does not stop a smuggled
-# provisioner/`data "external"` from executing arbitrary shell on the runner. Label
-# deliberately, not reflexively.
+# plan's label check needs two trigger paths because same-repo and fork PRs need
+# different token contexts to reach the role at all — GitHub downgrades a fork run's
+# token permissions under plain `pull_request`, so it can never mint a usable OIDC token
+# there regardless of labels:
+#   - `pull_request` (same-repo PRs) — the `if:` below restricts this path to
+#     head.repo == base repo so a fork PR's (secret-less) pull_request event doesn't
+#     also try and fail.
+#   - `pull_request_target` (fork PRs) — runs in the base repo's token context so it
+#     CAN reach the role. NOTE this still runs the PR's actual .tf code with live
+#     (read-only) AWS credentials, so IAM scoping caps what it can do to the account but
+#     does not stop a smuggled provisioner/`data "external"` from executing arbitrary
+#     shell on the runner. Label deliberately, not reflexively.
 #
 # Roots are discovered, not hardcoded, so adding iac/envs/core/logs/ later needs no
 # workflow change: any immediate subdirectory of iac/envs/core/ containing a *.tf file
@@ -36,12 +46,13 @@ name: Upgrade Core Infra
 
 on:
   pull_request:
+    types: [synchronize, ready_for_review, labeled]
     branches: [next]
     paths:
       - "iac/envs/core/**"
       - "iac/modules/**"
   pull_request_target:
-    types: [labeled]
+    types: [labeled, synchronize]
     branches: [next]
     paths:
       - "iac/envs/core/**"
@@ -107,11 +118,21 @@ jobs:
   check:
     name: Check — ${{ matrix.root }}
     needs: detect
-    if: github.event_name == 'pull_request' && needs.detect.outputs.has_roots == 'true'
+    if: |
+      github.event_name == 'pull_request' && needs.detect.outputs.has_roots == 'true' && (
+        github.event.action == 'ready_for_review' ||
+        (github.event.action == 'synchronize' && github.event.pull_request.draft == false)
+      )
     runs-on: ubuntu-latest
     # No AWS credentials, no OIDC, no environment — fmt/validate touch nothing but the
     # checked-out files, so this runs safely on every PR including forks (which can't
     # reach either infra-core role at all under a plain `pull_request` trigger).
+    #
+    # Exactly two triggers: the draft -> ready_for_review transition itself, and any
+    # synchronize (new commit) on a PR that's already out of draft. A synchronize while
+    # still draft is excluded — nothing to check yet if the author isn't asking for
+    # review. A PR opened directly as non-draft gets no check until its first
+    # synchronize; that's a deliberate simplification, not an oversight.
     strategy:
       fail-fast: false
       matrix:
@@ -138,14 +159,18 @@ jobs:
     name: Plan — ${{ matrix.root }}
     needs: detect
     if: |
-      needs.detect.outputs.has_roots == 'true' && (
-        github.event_name == 'pull_request' ||
-        (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'plan-external'))
+      needs.detect.outputs.has_roots == 'true' &&
+      github.event.pull_request.draft == false && (
+        (github.event.action == 'labeled' && github.event.label.name == 'plan') ||
+        (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'plan'))
+      ) && (
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+        (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository)
       )
     runs-on: ubuntu-latest
     # No `environment:` here — see the header comment for why that's safe: this role
-    # is read-only, and both trigger paths already require write/triage-level trust
-    # before they can even reach this job.
+    # is read-only, and the `plan` label already requires write/triage-level trust
+    # before this job is even reachable.
     strategy:
       fail-fast: false
       matrix:
