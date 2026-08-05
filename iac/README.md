@@ -61,9 +61,10 @@ jobs, each with its own trigger shape, using two roles split by risk (both defin
   non-draft — forks included, no label needed. (A PR opened directly as non-draft gets no check
   until its first update; deliberate, not an oversight.)
 - **plan** — assumes `github-actions-infra-core-plan` (read-only — no Create/Put/Delete/Change/Tag
-  anywhere in its policy), no environment gate. Runs when a maintainer applies the `plan` label to
-  a non-draft PR, or a PR that already carries `plan` and is non-draft gets a new commit — same-repo
-  PRs included, so a plan run is always deliberate, never automatic on open or on every push.
+  anywhere in its policy), no environment gate. Runs when a maintainer applies the `core-infra`
+  label to a non-draft PR, or a PR that already carries `core-infra` and is non-draft gets a new
+  commit — same-repo PRs included, so a plan run is always deliberate, never automatic on open or
+  on every push.
   Same-repo PRs reach the role via plain `pull_request`; fork PRs need the workflow's
   `pull_request_target` path instead (different token context — GitHub downgrades a fork run's
   token permissions under plain `pull_request`, so it can never mint a usable OIDC token there

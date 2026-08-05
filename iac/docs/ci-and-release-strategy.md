@@ -245,8 +245,8 @@ stay deployable.
   - `check` (fmt + validate, no AWS credentials at all) fires when a PR goes `ready_for_review`
     or an already-non-draft PR gets a new commit — forks included, no label needed.
   - `plan` assumes `github-actions-infra-core-plan` (read-only) with no environment gate, but
-    fires only when a maintainer applies the `plan` label to a non-draft PR, or a PR already
-    carrying `plan` (non-draft) gets a new commit — same-repo PRs included, so it's always a
+    fires only when a maintainer applies the `core-infra` label to a non-draft PR, or a PR already
+    carrying `core-infra` (non-draft) gets a new commit — same-repo PRs included, so it's always a
     deliberate action, never automatic on open or on every push. Same-repo PRs reach the role via
     plain `pull_request`; fork PRs need the `pull_request_target` path instead (fork runs can't
     mint a usable OIDC token under plain `pull_request` regardless of labels).

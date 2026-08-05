@@ -9,11 +9,12 @@ name: Upgrade Core Infra
 #   - check  — the PR just went ready_for_review, or a ready (non-draft) PR got new
 #     commits. fmt + validate only, no AWS credentials, no OIDC, no environment, so
 #     this runs on every qualifying PR, forks included, with no label needed.
-#   - plan   — a maintainer just applied the `plan` label to a non-draft PR, or a PR
-#     that already carries the `plan` label and is non-draft got new commits. Adding a
-#     label requires triage/write access — same trust bar as approving the `infra-core`
-#     environment — which is what lets plan skip an environment gate despite touching
-#     real AWS credentials: it's already a deliberate, human-gated action.
+#   - plan   — a maintainer just applied the `core-infra` label to a non-draft PR, or a
+#     PR that already carries the `core-infra` label and is non-draft got new commits.
+#     Adding a label requires triage/write access — same trust bar as approving the
+#     `infra-core` environment — which is what lets plan skip an environment gate
+#     despite touching real AWS credentials: it's already a deliberate, human-gated
+#     action.
 #   - apply  — a merge landed on `next` (push), or a manual workflow_dispatch. Nothing
 #     PR-shaped triggers apply; it never runs off a label, a review event, or anything
 #     else that happens before a merge.
@@ -161,15 +162,15 @@ jobs:
     if: |
       needs.detect.outputs.has_roots == 'true' &&
       github.event.pull_request.draft == false && (
-        (github.event.action == 'labeled' && github.event.label.name == 'plan') ||
-        (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'plan'))
+        (github.event.action == 'labeled' && github.event.label.name == 'core-infra') ||
+        (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'core-infra'))
       ) && (
         (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
         (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository)
       )
     runs-on: ubuntu-latest
     # No `environment:` here — see the header comment for why that's safe: this role
-    # is read-only, and the `plan` label already requires write/triage-level trust
+    # is read-only, and the `core-infra` label already requires write/triage-level trust
     # before this job is even reachable.
     strategy:
       fail-fast: false
