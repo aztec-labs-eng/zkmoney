@@ -17,6 +17,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "rea
 import { getConfig } from "./config/env"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
+import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -176,6 +177,7 @@ export function App() {
     void services.configService.init().then(() => {
       // Bound before first render so even pre-route events (PXE boot) are consent-gated.
       bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
+      wireTxTimingAnalytics()
       setConfigReady(true)
     })
   }, [services])

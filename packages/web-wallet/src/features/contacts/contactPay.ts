@@ -10,6 +10,7 @@ import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import {
   ContractService,
   ObsidionFeeJuicePaymentMethod,
+  nextOperationId,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
@@ -91,6 +92,8 @@ export async function sendToContact(
     args.amountDisplay,
     {
       resolveSpendMetadata,
+      // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
+      operationId: nextOperationId("send"),
       sendOptions: { from: deps.account.getAddress(), fee: { paymentMethod: fee } },
     },
   )

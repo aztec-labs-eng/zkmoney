@@ -833,6 +833,7 @@ export class PaylinkService extends ServiceBase {
   public async createSponsoredPaylink(
     args: { amount: bigint; token: AztecAddress; until_claimable: bigint },
     sponsor: PaylinkSponsorContext,
+    options?: { operationId?: string },
   ): Promise<PaylinkParams> {
     assert(
       args.token.equals(this.tokenService.tokenAddress),
@@ -886,7 +887,12 @@ export class PaylinkService extends ServiceBase {
       sponsor.subscribe?.setupPubkey,
     )
     const op = await buildSponsoredTeeOperation(
-      { wallet: this.wallet, node: this.wallet.node as never },
+      {
+        wallet: this.wallet,
+        node: this.wallet.node as never,
+        operationId: options?.operationId,
+        benchmarkFlow: "paylink-create",
+      },
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
@@ -917,6 +923,8 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      operationId: options?.operationId,
+      kind: "paylink-create",
     })
     const txHash = (
       sent as { receipt?: { txHash?: { toString(): string } } }
@@ -943,6 +951,7 @@ export class PaylinkService extends ServiceBase {
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
     sponsor: PaylinkSponsorContext,
+    options?: { operationId?: string },
   ): Promise<string> {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
@@ -983,7 +992,12 @@ export class PaylinkService extends ServiceBase {
       sponsor.subscribe?.setupPubkey,
     )
     const op = await buildSponsoredTeeOperation(
-      { wallet: this.wallet, node: this.wallet.node as never },
+      {
+        wallet: this.wallet,
+        node: this.wallet.node as never,
+        operationId: options?.operationId,
+        benchmarkFlow: "paylink-claim",
+      },
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
@@ -1019,6 +1033,8 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      operationId: options?.operationId,
+      kind: "paylink-claim",
     })
     const txHash = (
       sent as { receipt?: { txHash?: { toString(): string } } }

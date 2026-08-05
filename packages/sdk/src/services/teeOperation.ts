@@ -625,6 +625,7 @@ export async function buildTeeOperation(
       benchmarkRegistry.contributeTee(ctx.operationId, {
         flow: ctx.benchmarkFlow ?? "send",
         enclave: enclaveMs,
+        notesUsed: collected.nullifiedNotes.length,
       })
     }
 

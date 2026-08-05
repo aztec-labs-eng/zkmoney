@@ -160,9 +160,20 @@ export function readPerfLogFlag(): boolean {
 }
 
 /**
+ * Runtime override for {@link readTimingBenchFlag}, for hosts without a build-time env
+ * (the browser wallet enables capture at boot and sinks samples into analytics).
+ */
+let timingBenchOverride: boolean | undefined
+
+export function setTimingBenchFlag(on: boolean | undefined): void {
+  timingBenchOverride = on
+}
+
+/**
  * Reads the dedicated time-performance benchmark flag (docs/plans/2026-06-03-001):
- *   1. process.env.OBSIDION_TX_TIMING_BENCH  (Node / tests)
- *   2. process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH  (Expo public env, inlined at build time)
+ *   1. the {@link setTimingBenchFlag} runtime override, when set
+ *   2. process.env.OBSIDION_TX_TIMING_BENCH  (Node / tests)
+ *   3. process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH  (Expo public env, inlined at build time)
  *
  * Independent of {@link readPerfLogFlag}. Default: false. When off, the
  * benchmark instrumentation in `ObsidionWallet.sendTx` / `buildTeeOperation`
@@ -171,6 +182,7 @@ export function readPerfLogFlag(): boolean {
  * non-benchmark production build.
  */
 export function readTimingBenchFlag(): boolean {
+  if (timingBenchOverride !== undefined) return timingBenchOverride
   if (typeof process !== "undefined" && process.env) {
     if (process.env.OBSIDION_TX_TIMING_BENCH === "true") return true
     if (process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH === "true") return true

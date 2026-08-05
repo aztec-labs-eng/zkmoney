@@ -56,6 +56,10 @@ import {
 } from "../feePaymentMethod/index.js"
 import { computePublishDaLogEmittedLengths, dedupeByAddressString } from "./teeOperation.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { BenchmarkFlow } from "@obsidion/core/types"
+import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
+import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
+import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
 const log = createLogger("wallet-sdk:sponsored-tee-operation")
 
@@ -99,10 +103,19 @@ export interface SponsoredTeeOperationResult {
 }
 
 export async function buildSponsoredTeeOperation(
-  ctx: { wallet: ObsidionWallet; node: AztecNode },
+  ctx: {
+    wallet: ObsidionWallet
+    node: AztecNode
+    /** Benchmark correlation id; when set (and the flag is on) the finalizer contributes the TEE leg. */
+    operationId?: string
+    benchmarkFlow?: BenchmarkFlow
+  },
   args: SponsoredTeeOperationArgs,
 ): Promise<SponsoredTeeOperationResult> {
   const { node } = ctx
+  // Time-perf benchmark TEE-leg span, same gate as `buildTeeOperation`: flag on
+  // AND a caller-threaded operationId. `contributeTee` never throws into the flow.
+  const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
   const {
     fpcAddress,
     fpcArtifact,
@@ -251,7 +264,9 @@ export async function buildSponsoredTeeOperation(
       nullifiedNotes: collected.nullifiedNotes.length,
       deposits: deposits.length,
     })
+    const t_enclave = timingBench ? benchNow() : 0
     const signOutput = await signer.signTokenOperation(tokenOperation)
+    const enclaveMs = timingBench ? benchNow() - t_enclave : 0
     const {
       signatures,
       requiredNullifiers,
@@ -329,6 +344,16 @@ export async function buildSponsoredTeeOperation(
       dummyCapsules: dummyCapsules.length,
       gasDelta: { daGas: gasDelta.daGas, l2Gas: gasDelta.l2Gas },
     })
+
+    // Benchmark TEE-leg contribution, at the END of the finalizer so a throw
+    // anywhere above leaves no partial in the registry (same as `buildTeeOperation`).
+    if (timingBench && ctx.operationId) {
+      benchmarkRegistry.contributeTee(ctx.operationId, {
+        flow: ctx.benchmarkFlow ?? "send",
+        enclave: enclaveMs,
+        notesUsed: collected.nullifiedNotes.length,
+      })
+    }
 
     return { payload: finalizedPayload, gasDelta }
   }
