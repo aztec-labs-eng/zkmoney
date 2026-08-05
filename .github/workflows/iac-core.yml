@@ -1,4 +1,4 @@
-name: Upgrade Core Infra — plan (PR) & apply (next)
+name: Upgrade Core Infra
 
 # Applies iac/envs/core/* (dns today; more account-level foundational roots — logs,
 # etc. — land as siblings). Deliberately decoupled from the release-tag lifecycle: this
