@@ -40,7 +40,7 @@ Anything a user or developer can interact with, directly or indirectly.
 
    - `release-staging.yml` / `release-prod.yml` dispatches — the only path to an `rc*` or `v*` tag
    - `deploy-backend-{dev,staging,prod}.yml` and `deploy-contracts-{dev,staging}.yml`
-   - `terraform apply` against `iac/envs/{dev,staging,prod}`, `iac/dns`
+   - `terraform apply` against `iac/envs/{dev,staging,prod,shared}`
    - `iac/scripts/*` — tfstate bootstrap, secret seeders, `validate-secrets.sh`, `rds-bootstrap.sh`,
      the [KMS](glossary.md#kms-key-management-service) EOA helpers
    - `packages/backend/scripts/deploy.ts` (`pnpm run:deploy`) and the address-registry JSON it

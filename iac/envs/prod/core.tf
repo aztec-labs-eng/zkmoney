@@ -4,7 +4,7 @@
 
 
 # ─── DNS + certs ─────────────────────────────────────────────────────────────
-# The zk.money zone lives in the prod account (managed by iac/dns; prod is the
+# The zk.money zone lives in the prod account (managed by iac/envs/shared/dns; prod is the
 # apex, not a delegated subzone), so we look it up and add records directly — no
 # cross-account plays. The wildcard cert exists twice: us-east-1 for CloudFront
 # (its hard requirement) and eu-west-2 for the ALB (regional). Both validate

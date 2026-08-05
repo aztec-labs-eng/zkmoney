@@ -5,8 +5,8 @@
 # oracle verifies from the ICANN root trust anchor down, so the full chain
 # must be signed at every cut:
 #
-#   root → .money → zk.money (iac/dns, already signed)
-#     → DS for staging.zk.money in zk.money (iac/dns/records.tf, gated on
+#   root → .money → zk.money (iac/envs/shared/dns, already signed)
+#     → DS for staging.zk.money in zk.money (iac/envs/shared/dns/records.tf, gated on
 #       var.staging_subzone_ds_record — set after applying THIS root and
 #       reading the ens_anchor_zone_ds_record output)
 #     → THIS zone signed (below)
@@ -16,8 +16,8 @@
 # resolvers treat an unsigned delegation as insecure (not bogus) until the DS
 # appears. Apply order:
 #   1. terraform apply iac/envs/staging  → zone signed, read ds output
-#   2. set staging_subzone_ds_record in iac/dns tfvars
-#   3. terraform apply iac/dns           → DS published in parent
+#   2. set staging_subzone_ds_record in iac/envs/shared/dns tfvars
+#   3. terraform apply iac/envs/shared/dns → DS published in parent
 #
 # KMS constraint: Route 53 DNSSEC requires a us-east-1 ECC_NIST_P256
 # SIGN_VERIFY key (algorithm 13 — supported by the ENS DNSSEC oracle on both

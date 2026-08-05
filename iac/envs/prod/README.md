@@ -6,7 +6,7 @@ CloudFront WAF), the operator key material + SSM shells (`secrets.tf`), the
 bastion for DB bootstrap (in `core.tf`), the address registry (`address-registry.tf`),
 and the two ECS services: **email-registry** + its JWK
 cron (`email-registry.tf`) and **account-service** (`account-service.tf`). The
-zk.money zone lives in the prod account (managed by `iac/dns`), so DNS is
+zk.money zone lives in the prod account (managed by `iac/envs/shared/dns`), so DNS is
 in-account — no cross-account plays like the dev/staging delegated subzones.
 (Staging's serverless paylink stack is not mirrored here.) **Nothing is applied
 yet**; bring-up needs image builds, DB bootstrap, secret seeding, and on-chain

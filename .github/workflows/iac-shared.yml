@@ -1,0 +1,210 @@
+name: IaC Shared — plan (PR) & apply (next)
+
+# Applies iac/envs/shared/* (dns today; more account-level foundational roots — logs,
+# etc. — land as siblings). Deliberately decoupled from the release-tag lifecycle: this
+# infra doesn't ship with an app release, so it merges straight to `next` instead of
+# waiting on promotion to `main` or a `v*`/`rc*` tag. Both plan and apply run in the
+# `infra-shared` GitHub Environment — its own reviewer gate and its own OIDC role
+# (github-actions-infra-shared, scoped in iac/envs/shared/oidc — no AdministratorAccess),
+# independent of `production` and the prod admin role deploy-backend-prod.yml uses.
+#
+# Roots are discovered, not hardcoded, so adding iac/envs/shared/logs/ later needs no
+# workflow change: any immediate subdirectory of iac/envs/shared/ containing a *.tf file
+# is a root.
+
+on:
+  pull_request:
+    branches: [next]
+    paths:
+      - "iac/envs/shared/**"
+      - "iac/modules/**"
+  push:
+    branches: [next]
+    paths:
+      - "iac/envs/shared/**"
+      - "iac/modules/**"
+  workflow_dispatch:
+    inputs:
+      roots:
+        description: "Comma-separated roots to apply (blank = all discovered). e.g. iac/envs/shared/dns"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write # OIDC -> AWS
+  contents: read
+  pull-requests: write # comment the plan on PRs
+
+env:
+  AWS_REGION: eu-west-2
+  TF_VERSION: "1.10.5" # >= 1.10 for S3-native locking (use_lockfile)
+  TF_INPUT: "false"
+  TF_IN_AUTOMATION: "true"
+
+# Cancel superseded PR plans; never cancel an apply (serialized against the
+# S3-native state lock).
+concurrency:
+  group: iac-shared-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'apply' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect:
+    name: Detect roots
+    runs-on: ubuntu-latest
+    outputs:
+      roots: ${{ steps.discover.outputs.roots }}
+      has_roots: ${{ steps.discover.outputs.has_roots }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: discover
+        env:
+          DISPATCH_ROOTS: ${{ github.event.inputs.roots }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DISPATCH_ROOTS:-}" ]; then
+            json="$(echo "$DISPATCH_ROOTS" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | jq -R -s -c 'split("\n")|map(select(length>0))')"
+          else
+            json="$(find iac/envs/shared -mindepth 2 -maxdepth 2 -name '*.tf' -printf '%h\n' | sort -u | jq -R -s -c 'split("\n")|map(select(length>0))')"
+          fi
+          count="$(echo "$json" | jq 'length')"
+          echo "roots=$json" >> "$GITHUB_OUTPUT"
+          if [ "$count" -eq 0 ]; then
+            echo "has_roots=false" >> "$GITHUB_OUTPUT"
+            echo "_No iac/envs/shared roots found._" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "has_roots=true" >> "$GITHUB_OUTPUT"
+            { echo "### Shared-infra roots"; echo "$json" | jq -r '.[]' | sed 's/^/- `/;s/$/`/'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  plan:
+    name: Plan — ${{ matrix.root }}
+    needs: detect
+    if: github.event_name == 'pull_request' && needs.detect.outputs.has_roots == 'true'
+    runs-on: ubuntu-latest
+    environment: infra-shared # reviewer-gated: approve to run a read-only plan on this PR
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(needs.detect.outputs.roots) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_SHARED }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Init
+        working-directory: ${{ matrix.root }}
+        run: terraform init -input=false
+      - name: Validate
+        working-directory: ${{ matrix.root }}
+        run: terraform validate
+      - name: Plan
+        id: plan
+        working-directory: ${{ matrix.root }}
+        continue-on-error: true
+        run: terraform plan -input=false -lock-timeout=120s -no-color -out=tfplan 2>&1 | tee plan_output.txt
+      - name: Build plan summary
+        working-directory: ${{ matrix.root }}
+        env:
+          OUTCOME: ${{ steps.plan.outcome }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Terraform plan — \`${{ matrix.root }}\` ($OUTCOME)"
+            echo ""
+            if [ -f tfplan ]; then
+              terraform show -json tfplan > plan.json
+              sel() { jq "[.resource_changes[]|select(.change.actions==$1)]|length" plan.json; }
+              create=$(sel '["create"]'); update=$(sel '["update"]'); destroy=$(sel '["delete"]')
+              replace=$(jq '[.resource_changes[]|select(.change.actions|(.==["delete","create"] or .==["create","delete"]))]|length' plan.json)
+              echo "🟢 create **$create** · 🟡 update **$update** · 🟠 replace **$replace** · 🔴 destroy **$destroy**"
+              echo ""
+              echo "| Action | Resource |"
+              echo "|--------|----------|"
+              jq -r '.resource_changes[]|select(.change.actions!=["no-op"] and .change.actions!=["read"])|"| \(.change.actions|join("+")) | `\(.address)` |"' plan.json
+              echo ""
+            else
+              echo "> ⚠️ plan did not produce a plan file — see the error below."
+              echo ""
+            fi
+            echo "<details><summary>Full plan output</summary>"
+            echo ""
+            echo '```'
+            head -c 50000 plan_output.txt
+            echo '```'
+            echo "</details>"
+          } > plan-comment.md
+          cat plan-comment.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment plan on PR
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          ROOT: ${{ matrix.root }}
+        with:
+          script: |
+            const fs = require('fs')
+            const root = process.env.ROOT
+            const marker = `<!-- iac-shared-plan:${root} -->`
+            let body = marker + '\n'
+            try { body += fs.readFileSync(`${root}/plan-comment.md`, 'utf8') }
+            catch { body += `_No plan output generated for \`${root}\`._` }
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+            })
+            const existing = comments.find(c => c.body?.includes(marker))
+            if (existing) {
+              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body })
+            } else {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body })
+            }
+      - name: Fail if plan errored
+        if: steps.plan.outcome == 'failure'
+        run: exit 1
+
+  apply:
+    name: Apply — ${{ matrix.root }}
+    needs: detect
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.detect.outputs.has_roots == 'true'
+    runs-on: ubuntu-latest
+    environment: infra-shared # reviewer-gated: approve to apply
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(needs.detect.outputs.roots) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_SHARED }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Init
+        working-directory: ${{ matrix.root }}
+        run: terraform init -input=false
+      # Re-plan at merge time and apply that exact plan atomically — the PR comment
+      # above was only ever an advisory preview against the pre-merge tree.
+      - name: Plan
+        working-directory: ${{ matrix.root }}
+        run: terraform plan -input=false -lock-timeout=120s -out=tfplan
+      - name: Apply
+        working-directory: ${{ matrix.root }}
+        run: terraform apply -input=false -lock-timeout=120s tfplan
+      - name: Summary
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "### ✅ \`${{ matrix.root }}\` applied" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### ❌ \`${{ matrix.root }}\` apply FAILED" >> "$GITHUB_STEP_SUMMARY"
+          fi

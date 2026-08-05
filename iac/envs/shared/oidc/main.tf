@@ -1,0 +1,123 @@
+# GitHub Actions role for "shared" account-level infrastructure — iac/envs/shared/dns
+# today, more roots (logs, etc.) as they're added. Same AWS account as envs/prod (the
+# zk.money zone lives there), but a deliberately different, narrower role: this is NOT
+# the prod admin role, and it holds no AdministratorAccess and no iam:* at all. Trust is
+# scoped to the infra-shared GitHub Environment — its own reviewer gate, independent of
+# production's, so a shared-infra change can never ride the prod admin role's privileges
+# and a compromised/careless shared-infra apply can't touch the prod tier's resources.
+
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.oidc_provider_arn == null ? 1 : 0
+  url   = "https://token.actions.githubusercontent.com"
+}
+
+data "aws_iam_policy_document" "shared_infra" {
+  # Route 53 zone + records (iac/envs/shared/dns). Most Route53 actions have no
+  # resource-level ARN support at all, hence Resource "*" — that's an AWS API
+  # limitation, not a deliberate broadening here.
+  statement {
+    sid = "Route53Zone"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:CreateHostedZone",
+      "route53:DeleteHostedZone",
+      "route53:UpdateHostedZoneComment",
+      "route53:ChangeResourceRecordSets",
+      "route53:ListResourceRecordSets",
+      "route53:GetChange",
+      "route53:ChangeTagsForResource",
+      "route53:ListTagsForResource",
+      "route53:CreateKeySigningKey",
+      "route53:DeleteKeySigningKey",
+      "route53:ActivateKeySigningKey",
+      "route53:DeactivateKeySigningKey",
+      "route53:GetDNSSEC",
+      "route53:EnableHostedZoneDNSSEC",
+      "route53:DisableHostedZoneDNSSEC",
+    ]
+    resources = ["*"]
+  }
+
+  # Route53 Domains: the DS-record-at-registrar resource in records.tf, currently
+  # commented out pending the GoDaddy -> Route53 Domains transfer. Also global-only.
+  statement {
+    sid = "Route53Domains"
+    actions = [
+      "route53domains:GetDomainDetail",
+      "route53domains:ListDomains",
+      "route53domains:AssociateDelegationSignerToDomain",
+      "route53domains:DisassociateDelegationSignerFromDomain",
+    ]
+    resources = ["*"]
+  }
+
+  # DNSSEC KMS key (us-east-1). CreateKey can't be resource-scoped — there's no
+  # ARN for a key that doesn't exist yet — and this root is defined independently
+  # of iac/envs/shared/dns, so it has no reference to the real key's ARN to scope
+  # the rest to either. A permissions boundary is the fallback if this needs
+  # tightening later; for now Route53Zone/Route53Domains above and the state-object
+  # scoping below are what actually bound what this role can do.
+  statement {
+    sid = "KmsManageDnssecKey"
+    actions = [
+      "kms:CreateKey",
+      "kms:DescribeKey",
+      "kms:GetPublicKey",
+      "kms:GetKeyPolicy",
+      "kms:PutKeyPolicy",
+      "kms:TagResource",
+      "kms:UntagResource",
+      "kms:ListResourceTags",
+      "kms:EnableKey",
+      "kms:DisableKey",
+      "kms:EnableKeyRotation",
+      "kms:ScheduleKeyDeletion",
+      "kms:CancelKeyDeletion",
+      "kms:CreateAlias",
+      "kms:DeleteAlias",
+      "kms:UpdateAlias",
+      "kms:ListAliases",
+    ]
+    resources = ["*"]
+  }
+
+  # Terraform state: the untiered shared-account bucket, scoped to the keys the
+  # shared roots actually use (iac/dns/* is the pre-move key iac/envs/shared/dns
+  # still writes to; iac/envs/shared/* covers this root and future ones like logs).
+  statement {
+    sid     = "StateObjects"
+    actions = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [
+      "arn:aws:s3:::obsidion-tfstate/iac/dns/*",
+      "arn:aws:s3:::obsidion-tfstate/iac/envs/shared/*",
+    ]
+  }
+
+  statement {
+    sid       = "StateBucketList"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::obsidion-tfstate"]
+  }
+}
+
+locals {
+  oidc_provider_arn = var.oidc_provider_arn != null ? var.oidc_provider_arn : data.aws_iam_openid_connect_provider.github[0].arn
+}
+
+module "oidc" {
+  source = "../../../modules/github-oidc-role"
+
+  env       = "shared"
+  role_name = "github-actions-infra-shared"
+  repo      = var.github_repo
+
+  allowed_refs = ["environment:infra-shared"]
+
+  create_oidc_provider       = false
+  existing_oidc_provider_arn = local.oidc_provider_arn
+
+  inline_policy_json = data.aws_iam_policy_document.shared_infra.json
+
+  tags = { githubRepo = var.github_repo }
+}
