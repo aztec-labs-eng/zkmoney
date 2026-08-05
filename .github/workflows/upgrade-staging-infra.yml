@@ -149,7 +149,13 @@ jobs:
         id: plan
         working-directory: ${{ env.ROOT }}
         continue-on-error: true
-        run: terraform plan -input=false -lock-timeout=120s -no-color -out=tfplan 2>&1 | tee plan_output.txt
+        # set -o pipefail: without it, `| tee`'s own exit code (always 0)
+        # masks a failing `terraform plan`, and steps.plan.outcome below
+        # never sees the failure — the default bash shell here does not
+        # have pipefail on.
+        run: |
+          set -o pipefail
+          terraform plan -input=false -lock-timeout=120s -no-color -out=tfplan 2>&1 | tee plan_output.txt
       - name: Build plan summary
         working-directory: ${{ env.ROOT }}
         env:

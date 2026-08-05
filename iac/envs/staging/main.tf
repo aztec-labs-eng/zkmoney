@@ -1025,7 +1025,11 @@ data "aws_iam_policy_document" "staging_infra" {
     actions = [
       "s3:GetObject", "s3:PutObject", "s3:DeleteObject",
     ]
-    resources = ["arn:aws:s3:::obsidion-tfstate-staging/iac/staging/terraform.tfstate"]
+    # Wildcard, not the exact key: use_lockfile's S3-native locking (backend.tf)
+    # writes a sibling `terraform.tfstate.tflock` object alongside the state
+    # file itself — an exact-key resource misses it and plan can't even
+    # acquire the lock.
+    resources = ["arn:aws:s3:::obsidion-tfstate-staging/iac/staging/terraform.tfstate*"]
   }
 
   statement {
@@ -1218,7 +1222,11 @@ data "aws_iam_policy_document" "staging_infra_read" {
     actions = [
       "s3:GetObject", "s3:PutObject", "s3:DeleteObject",
     ]
-    resources = ["arn:aws:s3:::obsidion-tfstate-staging/iac/staging/terraform.tfstate"]
+    # Wildcard, not the exact key: use_lockfile's S3-native locking (backend.tf)
+    # writes a sibling `terraform.tfstate.tflock` object alongside the state
+    # file itself — an exact-key resource misses it and plan can't even
+    # acquire the lock.
+    resources = ["arn:aws:s3:::obsidion-tfstate-staging/iac/staging/terraform.tfstate*"]
   }
 
   statement {
