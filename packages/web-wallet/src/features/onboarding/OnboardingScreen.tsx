@@ -31,8 +31,8 @@ type Step = "landing" | "passkey" | "email"
  * Claim wizard (/claim/:handle?). Step order follows the key-derivation chain:
  * the X session gates the NameClaim, but the passkey must exist BEFORE the
  * claim — the claimed OxideAccount is CREATE2-derived from the bootstrap key,
- * which derives from the passkey's PRF (docs/01 §1, docs/10 §1). An
- * already-claimed handle short-circuits to /enter.
+ * which derives from the passkey's PRF. An already-claimed handle
+ * short-circuits to /enter.
  */
 export function OnboardingScreen() {
   const { handle: routeHandle } = useParams()

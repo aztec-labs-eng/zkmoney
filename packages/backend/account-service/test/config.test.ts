@@ -62,12 +62,24 @@ describe("loadConfig — accepted credentials", () => {
     process.env.OXIDE_ACCOUNT_X_CLIENT_ID = "cid"
     process.env.OXIDE_ACCOUNT_X_CLIENT_SECRET = "secret"
     process.env.OXIDE_ACCOUNT_X_REDIRECT_URI = "https://wallet.example/auth/x/callback"
+    process.env.OXIDE_ACCOUNT_ENS_DOMAIN = "oxidestaging.eth"
 
     const config = loadConfig()
     expect(config.acceptedCredentials).toEqual(["app-attest", "x-session"])
     expect(config.xAuth?.clientId).toBe("cid")
     // Sized to outlive one onboarding burst plus a retry, not to persist.
     expect(config.xAuth?.sessionTtlSeconds).toBe(900)
+    expect(config.ensDomain).toBe("oxidestaging.eth")
+  })
+
+  it("refuses a domain signer that accepts x-session without the wire ENS domain", () => {
+    setDevLivePimlicoEnv()
+    process.env.ENABLED_SERVICES = "domain,paymaster,bundler,xauth"
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
+    process.env.OXIDE_ACCOUNT_X_CLIENT_ID = "cid"
+    process.env.OXIDE_ACCOUNT_X_CLIENT_SECRET = "secret"
+    process.env.OXIDE_ACCOUNT_X_REDIRECT_URI = "https://wallet.example/auth/x/callback"
+    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_ENS_DOMAIN is required/)
   })
 
   it("refuses accepting x-session without the service that mints it (browsers would only see 401s)", () => {

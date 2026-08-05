@@ -27,8 +27,17 @@ function buildApp(verifiers: CredentialVerifier[], testMode = false): Express {
     "/sign",
     requireCredential({ testMode, verifiers, preimage: PREIMAGE }),
     (req, res) => {
-      const ctx = req as express.Request & { credentialKind?: string; credentialSubject?: string }
-      res.json({ ok: true, kind: ctx.credentialKind, subject: ctx.credentialSubject })
+      const ctx = req as express.Request & {
+        credentialKind?: string
+        credentialSubject?: string
+        credentialXHandle?: string
+      }
+      res.json({
+        ok: true,
+        kind: ctx.credentialKind,
+        subject: ctx.credentialSubject,
+        xHandle: ctx.credentialXHandle,
+      })
     },
   )
   return app
@@ -57,7 +66,9 @@ function fakeSessionStore(subject: string, publicKey: JsonWebKey) {
   return {
     store: {
       getSession: vi.fn(async (id: string) =>
-        id === "sess-1" ? { subject, publicKey, counter, expiresAt: Date.now() + 60_000 } : undefined,
+        id === "sess-1"
+          ? { subject, handle: "alice", publicKey, counter, expiresAt: Date.now() + 60_000 }
+          : undefined,
       ),
       advanceCounter: vi.fn(async (id: string, next: number) => {
         if (id !== "sess-1" || next <= counter) return false
@@ -134,7 +145,12 @@ describe("requireCredential", () => {
         body: JSON.stringify({ keyId: X_SUBJECT, nameHash: NAME_HASH }),
       })
       expect(res.status).toBe(200)
-      expect(await res.json()).toMatchObject({ kind: "x-session", subject: X_SUBJECT })
+      // xHandle rides the context so /domain/sign can bind the name to the verified handle.
+      expect(await res.json()).toMatchObject({
+        kind: "x-session",
+        subject: X_SUBJECT,
+        xHandle: "alice",
+      })
       expect(sessions.counter).toBe(1)
     })
   })

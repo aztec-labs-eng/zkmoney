@@ -166,7 +166,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       ? async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)
       : undefined
     domainService = new DomainService(domainConfigFrom(config), signer, claimStore, chainNow)
-    app.use("/domain", createDomainRouter(domainService, gateDeps))
+    app.use("/domain", createDomainRouter(domainService, gateDeps, config.ensDomain))
   }
 
   // The op allowlist both a1 routers enforce: only onboarding-shaped ops get sponsored,

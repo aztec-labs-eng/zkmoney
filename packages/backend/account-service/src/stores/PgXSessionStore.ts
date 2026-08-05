@@ -10,6 +10,8 @@ import type { Pool } from "pg"
 
 export interface XSessionRecord {
   subject: string
+  /** Verified X handle, lowercased — the only name /domain/sign will bind this session to. */
+  handle: string
   publicKey: JsonWebKey
   counter: number
   expiresAt: number
@@ -21,20 +23,21 @@ export class PgXSessionStore {
   async createSession(p: {
     sessionId: string
     subject: string
+    handle: string
     publicKey: JsonWebKey
     expiresAtSeconds: number
   }): Promise<void> {
     await this.pool.query(
-      `INSERT INTO x_sessions (session_id, subject, public_key, expires_at)
-       VALUES ($1, $2, $3::jsonb, to_timestamp($4))`,
-      [p.sessionId, p.subject, JSON.stringify(p.publicKey), p.expiresAtSeconds],
+      `INSERT INTO x_sessions (session_id, subject, handle, public_key, expires_at)
+       VALUES ($1, $2, $3, $4::jsonb, to_timestamp($5))`,
+      [p.sessionId, p.subject, p.handle, JSON.stringify(p.publicKey), p.expiresAtSeconds],
     )
   }
 
   /** Unexpired session only — an expired one reads as absent. */
   async getSession(sessionId: string): Promise<XSessionRecord | undefined> {
     const result = await this.pool.query(
-      `SELECT subject, public_key, counter, expires_at
+      `SELECT subject, handle, public_key, counter, expires_at
        FROM x_sessions WHERE session_id = $1 AND expires_at > now()`,
       [sessionId],
     )
@@ -42,6 +45,7 @@ export class PgXSessionStore {
     const row = result.rows[0]
     return {
       subject: row.subject,
+      handle: row.handle as string,
       publicKey: row.public_key as JsonWebKey,
       counter: Number(row.counter),
       expiresAt: new Date(row.expires_at).getTime(),

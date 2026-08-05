@@ -148,8 +148,9 @@ export async function collectOnboardingKeys(account: ObsidionAccount): Promise<O
 /**
  * The onboarding credential. Browsers have no App Attest, so a real deployment proves personhood
  * with an X session instead; a test-mode account-service gates on nothing, so sandbox and the e2e
- * keep the synthetic keyId. X supplies IDENTITY, never the tag — the tag stays the user's own input,
- * checked on-chain.
+ * keep the synthetic keyId. X supplies identity AND the tag: `handle` is the server-verified X
+ * username, and /domain/sign refuses to sign a claim for anything else (DESIGN.md §3.5) — the typed
+ * input is only a prefill hint.
  */
 export interface XSession {
   handle: string
@@ -241,10 +242,9 @@ export async function signInWithX(
 
   const { authorizeUrl, state } = await startXSignIn(config.accountServiceUrl)
   const code = await awaitXAuthorization(authorizeUrl, state, signal)
-  return {
-    handle: prefillHandle.toLowerCase(),
-    credential: await createXSession(config.accountServiceUrl, { code, state }),
-  }
+  const credential = await createXSession(config.accountServiceUrl, { code, state })
+  // The verified handle wins over the typed one — /domain/sign only ever signs the verified one.
+  return { handle: credential.handle, credential }
 }
 
 export async function getClaimStatus(

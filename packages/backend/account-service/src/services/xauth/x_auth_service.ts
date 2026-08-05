@@ -83,6 +83,7 @@ export class XAuthService {
   async createSession(p: { code: string; state: string; publicKey: PublicKeyJwk }): Promise<{
     sessionId: string
     subject: string
+    handle: string
     expiresInSeconds: number
   }> {
     assertP256Jwk(p.publicKey)
@@ -92,10 +93,14 @@ export class XAuthService {
     if (!codeVerifier) throw new HttpError(400, "unknown or expired sign-in state")
 
     let subject: string
+    let handle: string
     try {
       const { accessToken } = await this.api.exchangeCode(p.code, codeVerifier)
       const identity = await this.api.identify(accessToken)
       subject = subjectForXUser(identity.id)
+      // Lowercased once here; every consumer (the /domain/sign binding, the client's tag) reads
+      // the canonical form. X handles are [A-Za-z0-9_], so lowercasing is the whole normalization.
+      handle = identity.handle.toLowerCase()
     } catch (err) {
       console.error("[xauth] code exchange failed:", err)
       throw new HttpError(401, "X sign-in failed")
@@ -106,10 +111,11 @@ export class XAuthService {
     await this.sessions.createSession({
       sessionId,
       subject,
+      handle,
       publicKey: p.publicKey as JsonWebKey,
       expiresAtSeconds: expiresAt,
     })
 
-    return { sessionId, subject, expiresInSeconds: this.config.sessionTtlSeconds }
+    return { sessionId, subject, handle, expiresInSeconds: this.config.sessionTtlSeconds }
   }
 }

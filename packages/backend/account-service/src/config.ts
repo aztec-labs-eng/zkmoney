@@ -90,6 +90,11 @@ export interface AccountServiceConfig {
   acceptedCredentials: AcceptedCredential[]
   /** X sign-in config; required when "xauth" is enabled or "x-session" is accepted. */
   xAuth?: XAuthConfig
+  /**
+   * Wire ENS domain (`oxidestaging.eth` staging, `zk.money` mainnet) for the x-session name
+   * binding on /domain/sign. Required when "x-session" is accepted alongside "domain".
+   */
+  ensDomain?: string
 }
 
 function requireEnv(name: string): string {
@@ -233,6 +238,18 @@ export function loadConfig(): AccountServiceConfig {
     }
   }
 
+  // The x-session name binding needs the wire ENS domain to recompute a handle's nameHash. Fail
+  // closed at boot: a domain signer that accepts x-sessions without it would silently skip the
+  // binding and sign any name for any signed-in X account.
+  const ensDomain = process.env.OXIDE_ACCOUNT_ENS_DOMAIN?.trim() || undefined
+  if (acceptsXSession && enabledServices.includes("domain") && !ensDomain) {
+    throw new Error(
+      'OXIDE_ACCOUNT_ENS_DOMAIN is required when "x-session" is accepted alongside "domain" — ' +
+        "/domain/sign binds an X sign-in to its own handle by recomputing " +
+        "namehash(<handle>.<ensDomain>)",
+    )
+  }
+
   const domainOwnerPrivateKey = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY as
     | Hex
     | undefined
@@ -333,5 +350,6 @@ export function loadConfig(): AccountServiceConfig {
     ),
     acceptedCredentials,
     xAuth,
+    ensDomain,
   }
 }

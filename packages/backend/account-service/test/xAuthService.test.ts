@@ -21,7 +21,12 @@ const PUBLIC_JWK = publicKey.export({ format: "jwk" }) as { kty: string; crv: st
 
 function fakeStore() {
   const handshakes = new Map<string, string>()
-  const sessions: Array<{ sessionId: string; subject: string; publicKey: JsonWebKey }> = []
+  const sessions: Array<{
+    sessionId: string
+    subject: string
+    handle: string
+    publicKey: JsonWebKey
+  }> = []
   return {
     sessions,
     handshakes,
@@ -34,16 +39,18 @@ function fakeStore() {
       handshakes.delete(state)
       return v
     }),
-    createSession: vi.fn(async (p: { sessionId: string; subject: string; publicKey: JsonWebKey }) => {
-      sessions.push(p)
-    }),
+    createSession: vi.fn(
+      async (p: { sessionId: string; subject: string; handle: string; publicKey: JsonWebKey }) => {
+        sessions.push(p)
+      },
+    ),
   }
 }
 
-function fakeApi(id = "9876") {
+function fakeApi(id = "9876", handle = "Alice_X") {
   return {
     exchangeCode: vi.fn(async () => ({ accessToken: "token" })),
-    identify: vi.fn(async () => ({ id })),
+    identify: vi.fn(async () => ({ id, handle })),
   }
 }
 
@@ -91,6 +98,17 @@ describe("XAuthService.createSession", () => {
     expect(store.sessions).toHaveLength(1)
     expect(store.sessions[0].publicKey).toEqual(PUBLIC_JWK)
     expect(api.exchangeCode).toHaveBeenCalledWith("code", expect.any(String))
+  })
+
+  it("stores and returns the verified handle, lowercased", async () => {
+    const store = fakeStore()
+    const service = new XAuthService(fakeApi("9876", "Alice_X"), store as never, CONFIG)
+    const { state } = await service.start()
+
+    const session = await service.createSession({ code: "code", state, publicKey: PUBLIC_JWK })
+
+    expect(session.handle).toBe("alice_x")
+    expect(store.sessions[0].handle).toBe("alice_x")
   })
 
   it("refuses a replayed state — the handshake is one-shot", async () => {

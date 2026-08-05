@@ -42,7 +42,10 @@ export class XSessionCredential implements CredentialVerifier {
     return Boolean(req.header(SESSION_HEADER))
   }
 
-  async verifyAndConsume(req: Request, clientDataHash: Buffer): Promise<{ subject: string }> {
+  async verifyAndConsume(
+    req: Request,
+    clientDataHash: Buffer,
+  ): Promise<{ subject: string; xHandle?: string }> {
     const sessionId = req.header(SESSION_HEADER)?.trim()
     const signature = req.header(SESSION_SIGNATURE_HEADER)?.trim()
     const counterRaw = req.header(SESSION_COUNTER_HEADER)?.trim()
@@ -65,6 +68,6 @@ export class XSessionCredential implements CredentialVerifier {
 
     // CAS before the handler signs; a stale counter is a replay.
     if (!(await this.sessions.advanceCounter(sessionId, counter))) throw new Error("session replay")
-    return { subject: session.subject }
+    return { subject: session.subject, xHandle: session.handle }
   }
 }

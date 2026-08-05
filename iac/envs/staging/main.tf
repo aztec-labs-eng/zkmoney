@@ -360,6 +360,10 @@ module "account_service" {
     # localhost:5173 for local testing takes the deployed wallet out of service, since
     # there is only one. `GET /xauth/info` reports whichever origin currently holds it.
     OXIDE_ACCOUNT_X_REDIRECT_URI = var.account_service_x_redirect_uri
+    # Wire ENS domain for the x-session name binding: /domain/sign only signs a browser claim
+    # for namehash(<session handle>.<this domain>). Fixed per network, like the chain id — the
+    # staging Registry serves *.oxidestaging.eth. Boot refuses xauth without it.
+    OXIDE_ACCOUNT_ENS_DOMAIN = "oxidestaging.eth"
     # Sepolia. Unset, config.ts defaults to 31337 (which would also bypass auth).
     OXIDE_ACCOUNT_CHAIN_ID = "11155111"
     # The domainOwner signing key is supplied as a raw secp256k1 private key via

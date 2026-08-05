@@ -3,9 +3,14 @@
  *   GET  /domain/info   - open; reports registry + chainId + domainOwner
  *   POST /domain/sign   - gated; returns the EIP-712 NameClaim {signature, nonce, deadline}
  *
- * Middleware order matters: rate-limit (by IP) -> validate -> App-Attest gate
- * (CAS the counter) -> handler (sign). The gate's clientDataHash binds the
+ * Middleware order matters: rate-limit (by IP) -> validate -> credential gate
+ * (CAS the counter) -> handler (name binding, then sign). The gate's clientDataHash binds the
  * assertion to this exact (nameHash, userAddress) per plan §4.1.
+ *
+ * An x-session credential may only claim its verified X handle: the handler recomputes the wire
+ * nameHash from the session's handle + `ensDomain` and 403s a mismatch, so the domainOwner never
+ * signs a browser claim for a name X didn't vouch for (DESIGN.md §3.5). App Attest
+ * carries no handle and skips the binding.
  */
 
 import { Router, type RequestHandler } from "express"
@@ -13,8 +18,13 @@ import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { HttpError } from "../../httpError.js"
-import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
+import {
+  requireCredential,
+  type CredentialContext,
+  type CredentialGateOptions,
+} from "../../gating/credential.js"
 import { onboardingLimiter } from "../../gating/rateLimiting.js"
+import { composeWireNameHash } from "./wireNameHash.js"
 import type { DomainService } from "./domain_service.js"
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
@@ -36,6 +46,8 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
+  /** Wire ENS domain for the x-session name binding; boot requires it whenever x-session is accepted. */
+  ensDomain?: string,
 ): Router {
   const router = Router()
 
@@ -61,6 +73,17 @@ export function createDomainRouter(
     gate,
     async (req, res) => {
       try {
+        const ctx = req as typeof req & CredentialContext
+        if (ctx.credentialKind === "x-session") {
+          const handle = ctx.credentialXHandle
+          if (!handle || !ensDomain) {
+            // Boot coupling makes both impossible on a configured tier; refuse rather than skip.
+            throw new HttpError(403, "session carries no verified X handle — sign in with X again")
+          }
+          if (req.body.nameHash.toLowerCase() !== composeWireNameHash(handle, ensDomain)) {
+            throw new HttpError(403, `an X sign-in may only claim its own handle (@${handle})`)
+          }
+        }
         const out = await service.signName({
           keyId: req.body.keyId,
           nameHash: req.body.nameHash,
