@@ -7,7 +7,8 @@ import express from "express"
 import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
 import type { Pool } from "../src/db/pool.js"
 
-const PEPPER = "test-pepper"
+// 32+ chars: the boot gate rejects a low-entropy pepper, so the fixture must be realistic.
+const PEPPER = "test-pepper-0123456789abcdef0123456789"
 process.env.ANALYTICS_PEPPER = PEPPER
 delete process.env.ANALYTICS_PEPPER_VERSION
 
@@ -152,6 +153,12 @@ describe("createApp pepper gate", () => {
 
   it("refuses to start when ANALYTICS_PEPPER is the seeding sentinel", async () => {
     process.env.ANALYTICS_PEPPER = "REPLACE"
+    const { createApp } = await import("../app.js")
+    await expect(createApp()).rejects.toThrow(/ANALYTICS_PEPPER/)
+  })
+
+  it("refuses to start on a low-entropy pepper", async () => {
+    process.env.ANALYTICS_PEPPER = "short-pepper"
     const { createApp } = await import("../app.js")
     await expect(createApp()).rejects.toThrow(/ANALYTICS_PEPPER/)
   })

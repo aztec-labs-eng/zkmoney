@@ -1,7 +1,9 @@
 /**
- * zkmoney-api — self-hosted analytics ingest (the repo takes no third-party trackers). Two append-only
- * tables: clients fire-and-forget POST /events (allowlisted analytics), and the error modal's Report
- * button POSTs full diagnostics to /error-reports. Reads are plain SQL against the tables.
+ * zkmoney-api — self-hosted analytics ingest (the repo takes no third-party trackers). Three
+ * append-only tables: clients fire-and-forget POST /events (allowlisted analytics), the error
+ * modal's Report button POSTs full diagnostics to /error-reports, and the paylink lifecycle funnel
+ * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
+ * its k-anonymous views.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -22,10 +24,11 @@ import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
 dotenv.config({ path: [".env", "../.env"] })
 
 export async function createApp(): Promise<{ app: Express; shutdown: () => Promise<void> }> {
-  // Fail closed: paylink pids must never be derived from a missing or SSM-sentinel pepper.
+  // Fail closed: paylink pids must never be derived from a missing, sentinel, or low-entropy
+  // pepper — a guessable one lets anyone recompute every pid from the on-chain initHash.
   const pepper = process.env.ANALYTICS_PEPPER
-  if (!pepper || pepper === "REPLACE") {
-    throw new Error("ANALYTICS_PEPPER is required and must not be the seeding sentinel")
+  if (!pepper || pepper === "REPLACE" || pepper.length < 32) {
+    throw new Error("ANALYTICS_PEPPER is required, must not be the seeding sentinel, and must be at least 32 chars")
   }
 
   const app: Express = express()

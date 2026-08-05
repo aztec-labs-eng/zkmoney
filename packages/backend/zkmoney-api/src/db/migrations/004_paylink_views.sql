@@ -3,17 +3,19 @@
 -- reporting view aggregates by ISO week with a k-anonymity floor. The zkmoney_reporting role
 -- can read the four weekly views only — never the table or the deduped base.
 
--- Duplicates collapse to the earliest hour per (pid, stage). min(amount_bucket) is an arbitrary
--- but deterministic pick when fabricated duplicates disagree.
+-- Duplicates collapse to the earliest row per (pid, stage). DISTINCT ON keeps ts_hour and
+-- amount_bucket from that SAME row — independent min()s would mix columns across rows, and
+-- min(amount_bucket) on TEXT sorts lexicographically ('<10' < '<5'), not by value.
+-- No pepper_version filter: pids from different peppers never collide, so filtering buys no
+-- dedup correctness and a rotation would silently empty every view until this file was edited.
 CREATE OR REPLACE VIEW paylink_events_deduped AS
-SELECT
+SELECT DISTINCT ON (paylink_pid, stage)
   paylink_pid,
   stage,
-  min(amount_bucket) AS amount_bucket,
-  min(ts_hour) AS ts_hour
+  amount_bucket,
+  ts_hour
 FROM paylink_events
-WHERE pepper_version = 1 -- bump alongside ANALYTICS_PEPPER_VERSION on pepper rotation
-GROUP BY paylink_pid, stage;
+ORDER BY paylink_pid, stage, ts_hour, amount_bucket;
 
 CREATE OR REPLACE VIEW paylink_funnel_weekly AS
 SELECT
@@ -86,16 +88,19 @@ WHERE cl.stage = 'claimed'
 GROUP BY 1
 HAVING count(DISTINCT cl.paylink_pid) >= 5; -- k-anonymity, k=5
 
--- CREATE ROLE has no IF NOT EXISTS; guard for idempotent re-runs.
+-- The reporting group role is created master-side (rds-bootstrap.sh ensure_roles,
+-- postgres-init.sh locally): the per-service LOGIN role running this migration has no
+-- CREATEROLE, so creating it here would abort the whole file with 42501. Grant only when it
+-- exists, so a database provisioned without it still gets the views.
+-- Views execute with their owner's privileges, so the role needs no table access.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'zkmoney_reporting') THEN
-    CREATE ROLE zkmoney_reporting;
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'zkmoney_reporting') THEN
+    EXECUTE 'GRANT SELECT ON paylink_funnel_weekly, paylink_time_to_claim_weekly,
+      paylink_expired_weekly, paylink_orphan_claims_weekly TO zkmoney_reporting';
+    EXECUTE 'REVOKE ALL ON paylink_events, paylink_events_deduped FROM zkmoney_reporting';
+  ELSE
+    RAISE WARNING 'zkmoney_reporting role absent; views created without grants. Create it as master, then re-run.';
   END IF;
 END
 $$;
-
--- Views execute with their owner's privileges, so the role needs no table access.
-GRANT SELECT ON paylink_funnel_weekly, paylink_time_to_claim_weekly, paylink_expired_weekly,
-  paylink_orphan_claims_weekly TO zkmoney_reporting;
-REVOKE ALL ON paylink_events, paylink_events_deduped FROM zkmoney_reporting;

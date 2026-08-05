@@ -57,7 +57,8 @@ export function createPaylinkEventsRouter(pool: Pool): Router {
       .update(paylink_ph)
       .digest("hex")
       .slice(0, 16)
-    const pepperVersion = parseInt(process.env.ANALYTICS_PEPPER_VERSION ?? "1", 10)
+    // `||` not `??`: an empty env var must fall back to 1, not parse to NaN.
+    const pepperVersion = parseInt(process.env.ANALYTICS_PEPPER_VERSION || "1", 10)
     try {
       await pool.query(
         `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, app_version, pepper_version, ts_hour)

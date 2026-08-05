@@ -1,12 +1,15 @@
 -- Paylink lifecycle events — append-only (no unique constraint: fabricated rows must never displace
 -- genuine ones; duplicates collapse at read time). Coarsening is schema-enforced: only the peppered
 -- pid, closed enums, a bucketed amount, and an hour-truncated timestamp ever land here.
+-- CHECKs mirror the route's zod enums so the closed sets hold even for a writer that bypasses it.
 CREATE TABLE IF NOT EXISTS paylink_events (
   id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   paylink_pid    TEXT NOT NULL,
-  stage          TEXT NOT NULL,
-  flavor         TEXT NOT NULL,
-  amount_bucket  TEXT NOT NULL,
+  stage          TEXT NOT NULL CHECK (stage IN ('created', 'claimed', 'refunded')),
+  flavor         TEXT NOT NULL CHECK (flavor IN ('direct', 'email', 'zk')),
+  amount_bucket  TEXT NOT NULL CHECK (
+                   amount_bucket IN ('<5', '<10', '<50', '<100', '<500', '<1k', '>=1k')
+                 ),
   app_version    TEXT,
   pepper_version SMALLINT NOT NULL DEFAULT 1,
   ts_hour        TIMESTAMPTZ NOT NULL
