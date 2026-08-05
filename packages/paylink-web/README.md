@@ -25,7 +25,7 @@ The app side declares these domains in the Associated Domains entitlement
 ## Hosting
 
 One Vercel project serves this package with both domains attached (the same AASA works for both —
-same appID). DNS CNAMEs live in `iac/dns/records.tf`. Split into per-env deployments later when
+same appID). DNS CNAMEs live in `iac/envs/core/dns/records.tf`. Split into per-env deployments later when
 this package needs env-specific config.
 
 > **Prod host co-habitation:** the staging IaC (`iac/envs/staging/main.tf`) reserves

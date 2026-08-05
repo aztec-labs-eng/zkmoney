@@ -5,17 +5,13 @@ terraform {
   }
 }
 
-# Run with prod-account credentials (AWS_PROFILE or var.aws_profile).
 provider "aws" {
-  region  = var.aws_region
-  profile = var.aws_profile
-
+  region = var.aws_region
   default_tags {
     tags = {
-      env       = "prod"
+      env       = "core"
       project   = "obsidion-wallet"
       managedBy = "terraform"
-      component = "iam"
     }
   }
 }

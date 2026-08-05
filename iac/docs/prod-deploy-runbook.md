@@ -17,8 +17,8 @@ is triggered from a branch — the final prod roll runs from a `v*` tag via `dep
 
 - **done** — Prod AWS account + `obsidion-tfstate-prod` state bucket
   (`iac/scripts/bootstrap-tfstate.sh`; the Phase 1 apply already used it).
-- **todo** — Prod OIDC admin role applied (`iac/iam/prod`): `terraform output oidc_role_arn` →
-  GitHub secret `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
+- **done** — Prod OIDC admin role applied (`iac/envs/prod`, `module.oidc`): `terraform output
+  oidc_role_arn` → GitHub secret `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
 - **todo** — `production` GitHub Environment created with **required reviewers** (repo Settings →
   Environments) — the deploy approval gate; the workflow assumes it exists.
 - **todo** — `zk.money` hosted zone exists in the prod account (`core.tf`'s `aws_route53_zone` data

@@ -10,7 +10,7 @@ data "aws_caller_identity" "current" {}
 
 resource "aws_route53_zone" "zk_money" {
   name    = var.domain_name
-  comment = "zk.money apex — managed by terraform (iac/dns)"
+  comment = "zk.money apex — managed by terraform (iac/envs/core/dns)"
 }
 
 # ─── DNSSEC ──────────────────────────────────────────────────────────────────
