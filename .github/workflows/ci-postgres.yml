@@ -16,7 +16,7 @@ env:
 jobs:
   email-registry:
     name: Email Registry
-    runs-on: ubuntu-latest
+    runs-on: gantry-x64-8cpu
 
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
 
   account-service:
     name: Account Service
-    runs-on: ubuntu-latest
+    runs-on: gantry-x64-8cpu
 
     steps:
       - uses: actions/checkout@v4

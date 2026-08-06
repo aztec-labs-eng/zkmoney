@@ -17,7 +17,7 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
 
     steps:
       - uses: actions/checkout@v4
@@ -37,35 +37,28 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-
-      - name: Install Foundry (needed by Aztec installer)
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          # Use the authenticated GitHub API rate limit (1000 req/h) instead
-          # of anonymous 60 req/h. Without this, foundryup's "fetch latest
-          # release tag" curl returns HTTP 403 once the shared runner IP
-          # has spent its anonymous quota.
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install Aztec
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run:
-          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
-          env.AZTEC_VERSION }})
+      # gantry-aztec AMI bakes ~/.aztec at the repo pin; mismatch or a plain
+      # runner falls through to a fresh install (same escape hatch as #846).
+      - name: Ensure Aztec toolchain
+        run: |
+          set -euo pipefail
+          baked="$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)" 2>/dev/null || true)"
+          if [ "$baked" = "$AZTEC_VERSION" ]; then
+            echo "::notice::aztec $AZTEC_VERSION baked into the runner AMI"
+          elif [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::warning::runner has aztec ${baked:-none}, repo pins $AZTEC_VERSION — installing"
+            "$HOME/.aztec/bin/aztec-up" install "$AZTEC_VERSION"
+          else
+            echo "::warning::no aztec toolchain on this runner — full install"
+            VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+          fi
 
       - name: Add Aztec binaries to PATH
         run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Cache contract artifacts
         id: cache-contracts
@@ -131,7 +124,7 @@ jobs:
   contracts-unit:
     name: Contracts Unit Tests
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-x64-8cpu
 
     steps:
       - uses: actions/checkout@v4
@@ -192,7 +185,7 @@ jobs:
   sdk-tests:
     name: SDK Integration Tests (${{ matrix.shard.name }})
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
 
     strategy:
       fail-fast: false
@@ -243,19 +236,28 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
+      # gantry-aztec AMI bakes ~/.aztec at the repo pin; mismatch or a plain
+      # runner falls through to a fresh install (same escape hatch as #846).
+      - name: Ensure Aztec toolchain
+        run: |
+          set -euo pipefail
+          baked="$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)" 2>/dev/null || true)"
+          if [ "$baked" = "$AZTEC_VERSION" ]; then
+            echo "::notice::aztec $AZTEC_VERSION baked into the runner AMI"
+          elif [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::warning::runner has aztec ${baked:-none}, repo pins $AZTEC_VERSION — installing"
+            "$HOME/.aztec/bin/aztec-up" install "$AZTEC_VERSION"
+          else
+            echo "::warning::no aztec toolchain on this runner — full install"
+            VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+          fi
 
       - name: Add Aztec binaries to PATH
         run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -334,6 +336,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
+          command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
           psql -h localhost -p 5433 -U postgres -d email_registry \
             -f packages/backend/email-registry/scripts/init-schema.sql
 
@@ -405,7 +408,7 @@ jobs:
   fpc-helpers:
     name: FPC Deploy Helpers + Claim FPC
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
 
     steps:
       - uses: actions/checkout@v4
@@ -426,19 +429,28 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
+      # gantry-aztec AMI bakes ~/.aztec at the repo pin; mismatch or a plain
+      # runner falls through to a fresh install (same escape hatch as #846).
+      - name: Ensure Aztec toolchain
+        run: |
+          set -euo pipefail
+          baked="$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)" 2>/dev/null || true)"
+          if [ "$baked" = "$AZTEC_VERSION" ]; then
+            echo "::notice::aztec $AZTEC_VERSION baked into the runner AMI"
+          elif [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::warning::runner has aztec ${baked:-none}, repo pins $AZTEC_VERSION — installing"
+            "$HOME/.aztec/bin/aztec-up" install "$AZTEC_VERSION"
+          else
+            echo "::warning::no aztec toolchain on this runner — full install"
+            VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+          fi
 
       - name: Add Aztec binaries to PATH
         run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -562,7 +574,7 @@ jobs:
   front-core:
     name: Front Core
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
 
     steps:
       - uses: actions/checkout@v4
@@ -583,19 +595,28 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
+      # gantry-aztec AMI bakes ~/.aztec at the repo pin; mismatch or a plain
+      # runner falls through to a fresh install (same escape hatch as #846).
+      - name: Ensure Aztec toolchain
+        run: |
+          set -euo pipefail
+          baked="$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)" 2>/dev/null || true)"
+          if [ "$baked" = "$AZTEC_VERSION" ]; then
+            echo "::notice::aztec $AZTEC_VERSION baked into the runner AMI"
+          elif [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::warning::runner has aztec ${baked:-none}, repo pins $AZTEC_VERSION — installing"
+            "$HOME/.aztec/bin/aztec-up" install "$AZTEC_VERSION"
+          else
+            echo "::warning::no aztec toolchain on this runner — full install"
+            VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+          fi
 
       - name: Add Aztec binaries to PATH
         run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -669,7 +690,7 @@ jobs:
   web-wallet:
     name: Web Wallet
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
 
     steps:
       - uses: actions/checkout@v4
@@ -689,19 +710,28 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
+      # gantry-aztec AMI bakes ~/.aztec at the repo pin; mismatch or a plain
+      # runner falls through to a fresh install (same escape hatch as #846).
+      - name: Ensure Aztec toolchain
+        run: |
+          set -euo pipefail
+          baked="$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)" 2>/dev/null || true)"
+          if [ "$baked" = "$AZTEC_VERSION" ]; then
+            echo "::notice::aztec $AZTEC_VERSION baked into the runner AMI"
+          elif [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::warning::runner has aztec ${baked:-none}, repo pins $AZTEC_VERSION — installing"
+            "$HOME/.aztec/bin/aztec-up" install "$AZTEC_VERSION"
+          else
+            echo "::warning::no aztec toolchain on this runner — full install"
+            VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+          fi
 
       - name: Add Aztec binaries to PATH
         run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -741,7 +771,7 @@ jobs:
   web-wallet-e2e:
     name: Web Wallet E2E
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
     # Full local stack (anvil+P256, aztec, oxide/obsidion/ClaimFPC deploys, backend
     # services + mock TEE) via sandbox-up.sh, then Playwright against a prod build.
     # In-browser proving is OFF (VITE_PROVER_ENABLED=false): the sandbox sequencer
@@ -767,30 +797,33 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
+      # gantry-aztec AMI bakes ~/.aztec at the repo pin; mismatch or a plain
+      # runner falls through to a fresh install (same escape hatch as #846).
+      - name: Ensure Aztec toolchain
+        run: |
+          set -euo pipefail
+          baked="$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)" 2>/dev/null || true)"
+          if [ "$baked" = "$AZTEC_VERSION" ]; then
+            echo "::notice::aztec $AZTEC_VERSION baked into the runner AMI"
+          elif [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::warning::runner has aztec ${baked:-none}, repo pins $AZTEC_VERSION — installing"
+            "$HOME/.aztec/bin/aztec-up" install "$AZTEC_VERSION"
+          else
+            echo "::warning::no aztec toolchain on this runner — full install"
+            VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+          fi
 
       - name: Install Foundry (Aztec installer + anvil P256 precompile)
         uses: foundry-rs/foundry-toolchain@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install Aztec
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run:
-          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
-          env.AZTEC_VERSION }})
-
       - name: Add Aztec binaries to PATH
         run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4

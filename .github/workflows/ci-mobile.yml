@@ -13,7 +13,7 @@ concurrency:
 jobs:
   test:
     name: zkmoney (vitest)
-    runs-on: ubuntu-latest
+    runs-on: gantry-x64-8cpu
 
     steps:
       - uses: actions/checkout@v4

@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verify-core-isolation:
     name: Verify @obsidion/core isolation
-    runs-on: ubuntu-latest
+    runs-on: gantry-x64-8cpu
 
     steps:
       - uses: actions/checkout@v4

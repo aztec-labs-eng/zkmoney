@@ -13,7 +13,7 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.package.name }}
-    runs-on: ubuntu-latest
+    runs-on: gantry-x64-8cpu
 
     strategy:
       fail-fast: false
