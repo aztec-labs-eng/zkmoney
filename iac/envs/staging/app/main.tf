@@ -433,7 +433,7 @@ module "account_service_cloudfront" {
 # Postgres, no SDK — the module's default cpu/memory fit.
 
 module "zkmoney_api" {
-  source = "../../modules/ecs-service"
+  source = "../../../modules/ecs-service"
 
   name        = "zkmoney-api"
   name_prefix = local.name_prefix
