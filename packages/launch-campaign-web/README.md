@@ -77,6 +77,13 @@ Mono, Roboto). Design tokens come from `@obsidion/web-ds` (`packages/design-syst
 `src/main.tsx`; campaign-specific values that differ (the `#9c04ff -> #0693ff` CTA gradient) are
 defined in `src/app.css`.
 
+## Do not expose publicly while mocked
+
+Every build of this package runs fully on mocks: joining, verification, and email capture create no
+server-side records, so a public deployment would tell users they joined the waitlist when nothing
+was recorded. Until the real services land (ULT-453), keep every deployment behind the basic auth
+gate below or Vercel access protection.
+
 ## Basic auth
 
 Optional site-wide HTTP basic auth (`middleware.ts` on Vercel, the `devAuth` Vite plugin locally).

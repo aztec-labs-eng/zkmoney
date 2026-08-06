@@ -22,9 +22,13 @@ export function NotificationsFlow() {
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied">("idle")
   const [saving, setSaving] = useState(false)
 
+  // Dismissing the prompt returns "default", which stays retryable; only an explicit denial locks
+  // the button.
   const enablePush = async () => {
     const permission = await enablePushNotifications()
-    setPushState(permission === "granted" ? "enabled" : "denied")
+    if (permission === "granted") setPushState("enabled")
+    else if (permission === "denied") setPushState("denied")
+    else setPushState("idle")
   }
 
   const submitEmail = async () => {
