@@ -532,12 +532,20 @@ jobs:
           done
 
       # Sandbox-free, but they need the contract artifacts and the built sdk this runner
-      # already has: the ClaimFPC config-fingerprint cases and the gas-derivation canary
-      # (contract's CLAIM_FPC_OVERHEAD_GAS == the TS metering derivation == the measured table).
+      # already has: the ClaimFPC config-fingerprint cases.
       - name: Run backend unit tests
         env:
           CI: true
         run: cd packages/backend && pnpm test:unit
+
+      # The ClaimFPC gas inventory: the derivation canary (contract's CLAIM_FPC_OVERHEAD_GAS == the
+      # TS metering derivation == the measured table) plus the declared-limits arithmetic, which the
+      # sandbox suites below CANNOT catch — sandbox fees are ~200,000x under testnet's, so a limit
+      # that overshoots a whitelist ceiling still sails through there.
+      - name: Run ClaimFPC gas inventory tests
+        env:
+          CI: true
+        run: cd packages/sdk && pnpm test -- feePaymentMethod/
 
       - name: Run FPC helper tests
         env:
