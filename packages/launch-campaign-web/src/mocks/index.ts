@@ -34,6 +34,12 @@ export type RoleLookupResult = { kind: "not-found" } | { kind: "found"; roles: R
 
 export type SignOutcome = "success" | "already-claimed" | "failure"
 
+/** Signature verification result; success carries the verifier-granted roles. */
+export type SignResult =
+  | { outcome: "success"; roles: RoleId[] }
+  | { outcome: "already-claimed" }
+  | { outcome: "failure" }
+
 export interface ReferralStats {
   /** Referral link shown and copied everywhere it is user-facing. */
   link: string
@@ -153,10 +159,22 @@ export async function lookupRoles(_address: string, flavor: RoleId): Promise<Rol
   }
 }
 
-/** One signature verifies every role the address holds. Already-claimed only surfaces here. */
-export async function signToVerify(_roles: RoleId[]): Promise<SignOutcome> {
+/**
+ * One signature verifies every role the address holds; already-claimed only surfaces here.
+ *
+ * Integration constraint (ULT-453): the real request carries a signed challenge / unlinkable proof
+ * binding wallet ownership, eligible-set membership, and the claim nullifier. Granted roles come
+ * from the verified proof outputs, never from client-supplied role IDs or the raw address.
+ * `flavor` is mock plumbing standing in for those outputs, like the `lookupRoles` single-role
+ * result.
+ */
+export async function signToVerify(flavor: RoleId): Promise<SignResult> {
   await delay(devKnobs.latencyMs * 2)
-  return devKnobs.sign
+  if (devKnobs.sign !== "success") return { outcome: devKnobs.sign }
+  return {
+    outcome: "success",
+    roles: devKnobs.lookup === "two-roles" ? [...ROLE_ORDER] : [flavor],
+  }
 }
 
 export async function enablePushNotifications(): Promise<NotificationPermission> {

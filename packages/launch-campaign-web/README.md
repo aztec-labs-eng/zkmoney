@@ -42,8 +42,8 @@ integration has to fulfil (real definitions land with ULT-453):
 
 - `WaitlistUser`, `QueueStats` (live feed via `subscribeQueueStats`), `RoleLookupResult`,
   `SignOutcome`, `ReferralStats`
-- `joinWithX()`, `lookupRoles(address, flavor)`, `signToVerify(roles)`, `enablePushNotifications()`,
-  `addNotificationEmail(email)`
+- `joinWithX()`, `lookupRoles(address, flavor)`, `signToVerify(flavor)` (granted roles come from the
+  sign response, never from the client), `enablePushNotifications()`, `addNotificationEmail(email)`
 - Completed-action persistence is client-side localStorage for now. The notifications-modal-seen
   flag MUST move to a server-side field on the user record at integration, otherwise the modal
   reappears on a new device or after a cache clear.

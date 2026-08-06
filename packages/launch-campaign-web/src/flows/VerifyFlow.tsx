@@ -12,14 +12,7 @@ import walletRainbow from "../assets/wallet-rainbow.png"
 import walletMetamask from "../assets/wallet-metamask.png"
 import walletCoinbase from "../assets/wallet-coinbase.png"
 import walletWalletconnect from "../assets/wallet-walletconnect.png"
-import {
-  devKnobs,
-  lookupRoles,
-  ROLE_ORDER,
-  signToVerify,
-  type RoleId,
-  type WalletId,
-} from "../mocks"
+import { lookupRoles, ROLE_ORDER, signToVerify, type RoleId, type WalletId } from "../mocks"
 import { useApp } from "../state/app"
 
 // The two signature helper strings are intentionally different (ULT-563); do not unify.
@@ -64,7 +57,7 @@ const FLAVOR: Record<
 type Step =
   | { id: "entry" }
   | { id: "wallets" }
-  | { id: "signing"; roles: RoleId[]; from: "address" | "wallet" }
+  | { id: "signing"; from: "address" | "wallet" }
   | { id: "success"; roles: RoleId[] }
   | { id: "error"; from: "address" | "wallet" }
   | { id: "claimed"; from: "address" | "wallet" }
@@ -142,13 +135,14 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
     setLookup({ kind: "idle" })
   }
 
-  const sign = async (roles: RoleId[], from: "address" | "wallet") => {
-    setStep({ id: "signing", roles, from })
-    const outcome = await signToVerify(roles)
-    if (outcome === "success") {
-      markRolesVerified(roles)
-      setStep({ id: "success", roles })
-    } else if (outcome === "already-claimed") {
+  // Granted roles come from the sign response, not from the lookup panel or the entry flavor.
+  const sign = async (from: "address" | "wallet") => {
+    setStep({ id: "signing", from })
+    const result = await signToVerify(f.role)
+    if (result.outcome === "success") {
+      markRolesVerified(result.roles)
+      setStep({ id: "success", roles: result.roles })
+    } else if (result.outcome === "already-claimed") {
       setStep({ id: "claimed", from })
     } else {
       setStep({ id: "error", from })
@@ -156,13 +150,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   }
 
   // Connect-wallet path skips address search; roles resolve at signature time.
-  const signWithWallet = () => {
-    const roles =
-      devKnobs.lookup === "two-roles"
-        ? sortRoles([f.role, flavor === "zk" ? "aztec-sale" : "past-zk-user"])
-        : [f.role]
-    void sign(roles, "wallet")
-  }
+  const signWithWallet = () => void sign("wallet")
 
   const dismissClaimed = () => {
     if (step.id !== "claimed") return
@@ -319,9 +307,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
         />
         {roles && (
           <div className="lcw-verify__sign">
-            <GradientButton onClick={() => void sign(roles, "address")}>
-              Sign to verify
-            </GradientButton>
+            <GradientButton onClick={() => void sign("address")}>Sign to verify</GradientButton>
             <p className="lcw-helper">
               <InfoGlyph />
               {HELPER_SIGN_ACTIVE}
