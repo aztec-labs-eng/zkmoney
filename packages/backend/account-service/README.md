@@ -32,7 +32,7 @@ Design: DESIGN.md §3.5 (backend services).
   narrow string match on the Pimlico path (nonce errors, replacement-underpriced, and policy
   refusals keep the generic mapping: a false duplicate would report custody the bundler never
   took). `/bundler/receipt` has its own per-IP limiter (`receiptLimiter`) budgeted above the
-  sync client's 2s/180s poll cadence times several users behind one NAT, so the default flow can
+  sync client's 1s/180s poll cadence times several users behind one NAT, so the default flow can
   never rate-limit itself.
 
   CORS exposes `Retry-After` so browsers can read the backoff the limiters, the credential gate's
@@ -100,7 +100,7 @@ sequenceDiagram
   PIM-->>AS: userOpHash
   AS-->>App: userOpHash
 
-  loop every ~2s until receipt or 180s timeout
+  loop every ~1s until receipt or 180s timeout
     App->>AS: POST bundler receipt with userOpHash
     AS->>PIM: getUserOperationReceipt
     AS-->>App: receipt null while pending

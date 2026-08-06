@@ -59,10 +59,12 @@ const SUBJECT_WINDOW_MS = 15 * 60 * 1000
 export const SUBJECT_MAX = 12
 
 // The receipt route fronts a metered Pimlico call, but the default sync path legitimately
-// polls it every 2s for up to 180s (~90 requests per registration) and several users can
-// share one IP/NAT — the budget must clear a handful of concurrent registrations.
+// polls it every 1s for up to 180s (~180 requests per registration) and several users can
+// share one IP/NAT — the budget must clear a handful of concurrent registrations. Repeat polls
+// on one hash cost nothing upstream (the receipt cache absorbs them), so what this still bounds
+// is a caller spraying distinct hashes, which misses every time.
 const RECEIPT_WINDOW_MS = 60 * 1000
-const RECEIPT_MAX = 300
+const RECEIPT_MAX = 600
 
 const byIp = (req: Request): string => req.ip || "unknown"
 

@@ -11,7 +11,10 @@ import type { Hex } from "viem"
 
 import type { BundlerService, UserOpReceipt } from "./bundler_service.js"
 
-/** How long "not included yet" is reused. Sized at the client's own poll interval. */
+/**
+ * How long "not included yet" is reused. Above the client's poll interval, so this is what sets a
+ * pending op's upstream rate — polling faster buys no fresher answer and no extra spend.
+ */
 const ABSENT_TTL_MS = 2_000
 
 /**

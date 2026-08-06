@@ -142,7 +142,9 @@ const POST_VERIFY_RETRY_DELAY_MS = 2000
 
 // Bundling is async: /bundler/bundle returns a userOpHash and the client polls /bundler/receipt
 // until the op lands (Pimlico bundles within a block or two; the timeout covers L1 congestion).
-const RECEIPT_POLL_MS = 2000
+// Under the service's receipt-cache TTL, so repeat polls are absorbed there and the upstream
+// cadence is the server's to set rather than this constant's.
+const RECEIPT_POLL_MS = 1000
 const RECEIPT_TIMEOUT_MS = 180_000
 
 // The onboarding batch always carries a setData publishing the 86-byte XMTP binding (cold

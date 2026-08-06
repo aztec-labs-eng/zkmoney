@@ -330,6 +330,25 @@ hash collapse to one upstream call.
 pending phase is uncached by construction. Raising it trades receipt freshness for upstream volume;
 worth a decision rather than an accident.
 
+### Resolved
+
+`RECEIPT_POLL_MS` moved to 1 s, under the unchanged `ABSENT_TTL_MS = 2 000`, so every other poll is
+answered from memory:
+
+| phase | polls | upstream calls | ratio |
+| --- | --- | --- | --- |
+| pending | 158 | 79 | **2.0 : 1** |
+
+Upstream volume per registration is unchanged — ~80 calls either way — because the TTL rather than
+the client now sets the cadence, and the TTL did not move. What changed is who decides it. A client
+polling faster than the TTL (an old build, a retry storm, a bug) can no longer raise the bill, and
+the honest path no longer sits exactly on the miss boundary, where jitter or a fixed-rate timer
+would flip the hit rate unpredictably.
+
+The freshness/volume trade is still unexercised: raising `ABSENT_TTL_MS` is what reduces the bill,
+and it costs receipt staleness. Polling faster than the TTL buys no fresher answer — a cached
+"absent" carries no new information — so the client interval is a UI knob, not a latency one.
+
 ---
 
 ## 6. Safety factor against 1k signups/day (R3)
@@ -459,8 +478,9 @@ Two things follow:
 
 - The receipt cache's fan-out collapse does not help here. Fan-out only collapses concurrent callers
   on *one* hash; distinct users have distinct hashes, so N registrations cost N × polls regardless.
-  This is what makes §5's `ABSENT_TTL_MS` observation a cost item and not just a curiosity — raising
-  it reduces this bill close to linearly.
+  This is what makes §5's `ABSENT_TTL_MS` observation a cost item and not just a curiosity — it, and
+  no longer the client's cadence, sets the per-registration upstream count, and raising it reduces
+  this bill close to linearly.
 - The exposure scales with how long ops stay pending, which is Pimlico's inclusion latency and not
   under our control. Slow chain conditions raise our request rate at exactly the moment they raise
   everyone's.
@@ -603,11 +623,11 @@ signal works, but the log prefixes are the ones that survive a client retrying.
 | --- | --- | --- |
 | 1 | ~~Settle write abandons before the acquisition it waits on can fail; spend goes uncounted~~ | **Resolved.** Bounded background retry, no release right on a re-owned slot, and a retention pass that stamps what nothing is still settling — see §1 |
 | 2 | ~~Credential-store outage returns 401 with no `Retry-After`~~ | **Resolved.** The gate's four store reads carry a typed unavailability error; it answers 503 + `Retry-After` and logs under a separate prefix — see §2. Client-side handling of that 503 remains open |
-| 3 | `ABSENT_TTL_MS` equals the client poll interval, so the pending phase is uncached — and receipt polling is what consumes the Pimlico budget | Decide the freshness/volume trade deliberately; it is the main lever on the binding external ceiling |
+| 3 | ~~`ABSENT_TTL_MS` equals the client poll interval, so the pending phase is uncached~~ — receipt polling is still what consumes the Pimlico budget | **Partly resolved.** The client polls at 1 s under the 2 s TTL, so the cache is load-bearing and the upstream rate is the server's to set rather than the client population's — see §5. Volume is unchanged; raising the TTL remains the lever on the binding external ceiling |
 | 4 | Unsettled-row age is unmonitored | Ship monitor #1 above |
 | 5 | Our Pimlico tier is unknown, and the free tier would be exceeded at the modelled peak | Confirm the tier in the dashboard; alert on Pimlico 429s |
 
-Rows 1 and 2 are fixed; the rest are open. Every measurement above was taken before those fixes and
+Rows 1 and 2 are fixed, row 3 partly so; the rest are open. Every measurement above was taken before those fixes and
 is kept as recorded — measuring a constant and moving it in the same pass makes both untrustworthy,
 which is why each fix landed separately and the re-measured numbers appear in §1 and §2 rather than
 replacing the tables.

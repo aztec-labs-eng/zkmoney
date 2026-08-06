@@ -43,11 +43,15 @@ const WARMUP = 1
 const SAMPLES = 5
 
 /** The default sync client's own cadence — front-core `oxideRegistration.ts` RECEIPT_POLL_MS. */
-const POLL_INTERVAL_MS = 2_000
+const POLL_INTERVAL_MS = 1_000
 const POLL_WINDOW_MS = 180_000
 const POLLS = POLL_WINDOW_MS / POLL_INTERVAL_MS
-/** Pimlico bundles within a block or two; the production shape is pending for most of the window. */
-const LAND_AT_POLL = 80
+/**
+ * Pimlico bundles within a block or two; the production shape is pending for most of the window.
+ * Odd, so the op lands on a poll that reaches upstream — landing behind a warm absent entry is
+ * seen one poll later, which is the TTL's own staleness rather than anything to measure here.
+ */
+const LAND_AT_POLL = 159
 /** Concurrent pollers on one hash — the fan-out the cache exists to collapse. */
 const FANOUT = 25
 
@@ -290,7 +294,7 @@ describe("onboarding profile", () => {
       const hash = result.bundle!.body.userOpHash as Hex
 
       // Only Date is faked: the loopback server, both pg pools and the step timers keep running on
-      // real time, while the cache's TTL sees the client's 2s cadence across a 180s window.
+      // real time, while the cache's TTL sees the client's 1s cadence across a 180s window.
       vi.useFakeTimers({ toFake: ["Date"] })
       try {
         for (let n = 1; n <= POLLS; n++) {
@@ -319,10 +323,10 @@ describe("onboarding profile", () => {
       expect(burst.every((r) => r.body.receipt === null)).toBe(true)
     })
 
-    // A 2s cadence against a 2s absent-TTL collapses nothing: every repeat poll is a fresh upstream
-    // call. That is what ABSENT_TTL_MS is sized to do, not a harness artifact.
+    // The client polls inside the absent-TTL, so every other poll is answered from memory and a
+    // pending op reaches Pimlico once per TTL however fast the client asks.
     expect(phases.pending.polls).toBe(LAND_AT_POLL - 1)
-    expect(phases.pending.upstream).toBe(phases.pending.polls)
+    expect(phases.pending.upstream).toBe(Math.ceil(phases.pending.polls / 2))
     // A landed receipt is terminal, so the whole tail of the window is answered from memory.
     expect(phases.landed.polls).toBe(POLLS - LAND_AT_POLL + 1)
     expect(phases.landed.upstream).toBe(1)
@@ -345,10 +349,10 @@ describe("onboarding profile", () => {
         row("landed", [phases.landed.polls, phases.landed.upstream, ratio(phases.landed)]),
         row("fan-out, one hash", [fanout.polls, fanout.upstream, ratio(fanout)]),
         ``,
-        `  ABSENT_TTL_MS is 2000 (receiptCache.ts) — the client's own poll interval — so one client`,
-        `  polling one pending op reaches Pimlico on every poll and the cache saves nothing until the`,
-        `  op lands. Its leverage while pending is fan-out: N callers on one hash collapse to one`,
-        `  upstream call. Once the op lands the receipt is final and the rest of the window is free.`,
+        `  ABSENT_TTL_MS is 2000 (receiptCache.ts), above the client's ${POLL_INTERVAL_MS}ms cadence, so`,
+        `  one client polling one pending op reaches Pimlico once per TTL rather than once per poll —`,
+        `  the upstream rate is the server's to set. Fan-out collapses too: N callers on one hash cost`,
+        `  one upstream call. Once the op lands the receipt is final and the rest of the window is free.`,
         `  A registration polling the full window costs ${upstreamTotal} upstream receipt calls, not ${POLLS}.`,
         ``,
       ].join("\n"),
