@@ -218,7 +218,10 @@ jobs:
         # ARCHS=arm64 is load-bearing: against a generic simulator destination there is no
         # active device, so Xcode also builds x86_64 and fails to link against the
         # arm64-only BBRN.xcframework.
-        run: .github/scripts/bbrn-build-tester.sh
+        #
+        # Absolute path because working-directory moves the cwd off the repo root.
+        run: |
+          "$GITHUB_WORKSPACE/.github/scripts/bbrn-build-tester.sh"
       - name: Verify CRS resources are bundled in the .app
         run: |
           set -euo pipefail
