@@ -4,7 +4,9 @@ import {
   NameClaimStore,
   PendingRegistrationStore,
   type OxideResumeDeps,
+  type OxideSignDeps,
   type PendingRegistrationRecord,
+  type XSessionCredential,
 } from "@obsidion/front-core"
 
 const { readNameClaimLog, fireEvent } = vi.hoisted(() => ({
@@ -32,6 +34,7 @@ import {
   startDetectionLoop,
 } from "../src/features/onboarding/webRegistration"
 import type { WebWalletConfig } from "../src/config/env"
+import { buildRetrySignDeps, type OnboardingKeys } from "../src/features/onboarding/oxideOnboarding"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
   clearWalletIdentity,
@@ -451,12 +454,12 @@ describe("lost-race notice", () => {
     resetStore()
     saveWalletIdentity(pending)
     applyIdentityOutcome("needs_recovery")
-    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "alice" })
+    expect(lostRegistrationNotice()).toEqual({ kind: "recovery", tag: "alice" })
 
     // Marked once: a second outcome must not overwrite the tag that actually lost the name.
     saveWalletIdentity({ ...pending, handle: "bob" })
     applyIdentityOutcome("needs_recovery")
-    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "alice" })
+    expect(lostRegistrationNotice()).toEqual({ kind: "recovery", tag: "alice" })
 
     acknowledgeLostRegistration()
     expect(lostRegistrationNotice()).toBeNull()
@@ -528,7 +531,7 @@ describe("lost-race notice", () => {
     saveWalletIdentity(pending)
     applyIdentityOutcome("needs_recovery")
 
-    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "alice" })
+    expect(lostRegistrationNotice()).toEqual({ kind: "recovery", tag: "alice" })
     acknowledgeLostRegistration()
     // The taken record was never shown, so it is still owed.
     expect(lostRegistrationNotice()).toEqual({ kind: "taken", tag: "alice" })
@@ -738,5 +741,171 @@ describe("startDetectionLoop", () => {
     expect(tick.mock.calls.length).toBeGreaterThanOrEqual(2)
     expect(buildDeps).toHaveBeenCalledTimes(2)
     stop()
+  })
+})
+
+describe("forced resume tick — sign-deps wiring (the pending step's retry path)", () => {
+  const OLD_HASH = `0x${"ab".repeat(32)}` as Hex
+  const NEW_HASH = `0x${"1a".repeat(32)}` as Hex
+  const MASTER_SECRET = `0x${"11".repeat(32)}`
+  const PIN = { account: ACCOUNT, nameHash: NAME_HASH }
+
+  function makeSignDeps() {
+    return {
+      masterSecret: MASTER_SECRET,
+      accountService: {
+        signDomain: vi.fn(async () => ({
+          signature: `0x${"cd".repeat(65)}` as Hex,
+          nonce: "1",
+          deadline: "9999999999",
+        })),
+        sponsor: vi.fn(async () => ({
+          accountGasLimits: `0x${"00".repeat(32)}` as Hex,
+          preVerificationGas: "21000",
+          gasFees: `0x${"00".repeat(32)}` as Hex,
+          paymasterAndData: "0x" as Hex,
+          validUntil: "0",
+          validAfter: "0",
+        })),
+        bundle: vi.fn(async () => ({ userOpHash: NEW_HASH })),
+        receipt: vi.fn(async () => ({ receipt: null })),
+      },
+      attest: { ensureRegisteredKey: vi.fn(async () => "attest-key") },
+    }
+  }
+
+  function signingDeps(store: PendingRegistrationStore, sign: ReturnType<typeof makeSignDeps>) {
+    const getSignDeps = vi.fn(async () => sign as unknown as OxideSignDeps)
+    return {
+      deps: {
+        ...detectionDeps(store, { getUserOpHash: vi.fn(async () => NEW_HASH) }),
+        getSignDeps,
+      } as OxideResumeDeps,
+      getSignDeps,
+    }
+  }
+
+  it("a live in-window attempt polls only — bookmarks intact, sign half untouched", async () => {
+    const store = resetStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ attempt: { userOpHash: OLD_HASH, attemptedAt: Date.now() } }),
+    )
+    const { deps, getSignDeps } = signingDeps(store, makeSignDeps())
+
+    expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
+    expect(getSignDeps).not.toHaveBeenCalled()
+    const rec = store.get(ACCOUNT)!
+    expect(rec.attempt?.userOpHash).toBe(OLD_HASH)
+    expect(rec.retries).toBe(0)
+  })
+
+  it("an expired submit window re-signs and promotes on acceptance, never blanking the old hash", async () => {
+    const store = resetStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({
+        userOpHash: OLD_HASH,
+        submittedAt: Date.now() - 200_000,
+        startTime: Date.now() - 200_000,
+      }),
+    )
+    const sign = makeSignDeps()
+    const { deps } = signingDeps(store, sign)
+    const upsertSpy = vi.spyOn(store, "upsert")
+
+    expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
+    expect(sign.accountService.signDomain).toHaveBeenCalledTimes(1)
+    const rec = store.get(ACCOUNT)!
+    expect(rec.userOpHash).toBe(NEW_HASH)
+    expect(rec.retries).toBe(1)
+    expect(rec.attempt).toBeUndefined()
+    expect(rec.submittedAt).toBeDefined()
+    // The promoted hash is only ever replaced by a promotion — no patch blanks it.
+    for (const [, patch] of upsertSpy.mock.calls) {
+      expect("userOpHash" in patch && patch.userOpHash === undefined).toBe(false)
+    }
+  })
+
+  it("an escalated record reaches the re-sign branch only on a forced tick", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record({ retries: 3, startTime: Date.now() - 60_000 }))
+    const sign = makeSignDeps()
+    const { deps } = signingDeps(store, sign)
+
+    expect(await runDetectionTick(deps)).toBe("pending")
+    expect(sign.accountService.signDomain).not.toHaveBeenCalled()
+
+    expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
+    expect(sign.accountService.signDomain).toHaveBeenCalledTimes(1)
+    expect(store.get(ACCOUNT)?.userOpHash).toBe(NEW_HASH)
+  })
+
+  it("the receipt-confirming window stays detection-only even when forced", async () => {
+    const store = resetStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({
+        userOpHash: OLD_HASH,
+        submittedAt: Date.now() - 10_000,
+        receiptConfirmedAt: Date.now() - 1_000,
+      }),
+    )
+    const { deps, getSignDeps } = signingDeps(store, makeSignDeps())
+
+    expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
+    expect(getSignDeps).not.toHaveBeenCalled()
+    expect(store.get(ACCOUNT)?.nextAttemptAt).toBeDefined()
+  })
+
+  it("a credential that expires between deps build and the tick blocks the cycle — zero budget", async () => {
+    const store = resetStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({
+        userOpHash: OLD_HASH,
+        submittedAt: Date.now() - 200_000,
+        startTime: Date.now() - 200_000,
+      }),
+    )
+    const credential = { valid: true, subject: "subj" }
+    const keys = {
+      secretKey: { toString: () => `0x${"11".repeat(32)}` },
+    } as unknown as OnboardingKeys
+    const config = {
+      accountServiceUrl: "http://127.0.0.1:1",
+      accountServiceTestMode: false,
+    } as WebWalletConfig
+    const deps: OxideResumeDeps = {
+      ...detectionDeps(store),
+      getSignDeps: async () =>
+        buildRetrySignDeps(keys, config, credential as unknown as XSessionCredential),
+    }
+    credential.valid = false
+
+    expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
+    // Blocked at the sign-deps gate: no cycle armed, no budget spent, the old hash untouched.
+    expect(store.get(ACCOUNT)?.retries).toBe(0)
+    expect(store.get(ACCOUNT)?.userOpHash).toBe(OLD_HASH)
+  })
+
+  it("a stale expectedRecord pin makes the queued tick a no-op for the new record", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record())
+    const readUserAddress = vi.fn(async () => zeroAddress)
+    const deps = detectionDeps(store, { readUserAddress })
+
+    expect(
+      await runDetectionTick(deps, {
+        force: true,
+        expectedRecord: { account: OTHER, nameHash: NAME_HASH },
+      }),
+    ).toBe("pending")
+    expect(readUserAddress).not.toHaveBeenCalled()
+    expect(store.get(ACCOUNT)?.nextAttemptAt).toBeUndefined()
   })
 })
