@@ -25,8 +25,8 @@ env:
 
 jobs:
   contracts:
-    name: Compile contracts (gantry-x64-8cpu)
-    runs-on: gantry-x64-8cpu
+    name: Compile contracts (gantry-aztec-8cpu)
+    runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -54,36 +54,28 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Restore Aztec installation
-        id: cache-aztec
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
-          restore-keys: |
-            aztec-installation-${{ env.AZTEC_VERSION }}-
-
+      # The gantry-aztec AMI bakes /opt/foundry and ~/.aztec at the repo's
+      # pins; both steps fall through to a fresh install on any other runner.
       - name: Install Foundry (pinned nightly)
         run: |
           set -euo pipefail
-          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
-          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
-          sudo mkdir -p /opt/foundry/bin
-          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
-          rm /tmp/foundry.tar.gz
+          if [ ! -x /opt/foundry/bin/forge ]; then
+            FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+            curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+            sudo mkdir -p /opt/foundry/bin
+            sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+            rm /tmp/foundry.tar.gz
+          fi
           echo "/opt/foundry/bin" >> "$GITHUB_PATH"
           /opt/foundry/bin/forge --version
 
       - name: Install Aztec
-        id: install-aztec
         run: |
           if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
-            echo "::notice::aztec install present from cache restore"
-            echo "did_install=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::aztec toolchain present (baked AMI)"
             exit 0
           fi
           VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
-          echo "did_install=true" >> "$GITHUB_OUTPUT"
 
       # $HOME, not /home/runner: the staging job's hardcoded paths break on any
       # runner whose user isn't `runner` (gantry runs as `ubuntu`).
