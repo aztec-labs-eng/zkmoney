@@ -89,8 +89,10 @@ export async function runLegacyInstallReset(
     const result = await deps.claimFreshTag(
       deps.localTag ? normalizeTag(deps.localTag) || null : null,
     )
-    if (result.status === "exhausted") {
-      return { status: "failed", error: new Error("fresh-tag claim exhausted") }
+    // `already_registered` here means the unregistered read above was stale — retry next launch
+    // rather than persisting a tag the claim never produced.
+    if (result.status !== "registered" && result.status !== "submitted") {
+      return { status: "failed", error: new Error(`fresh-tag claim ${result.status}`) }
     }
     await deps.persistTag(result.tag)
     return { status: "claimed", tag: result.tag }

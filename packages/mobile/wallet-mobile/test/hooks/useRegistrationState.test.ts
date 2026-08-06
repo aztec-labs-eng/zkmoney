@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The badge projection the home top bar and profile render. Covers the boot window (no store
- * yet), each phase's UI state, the failed-record fallback once the open record closes, and the
- * live re-projection on a store write.
+ * The badge projection the home top bar and profile render. Covers each phase's UI state, the
+ * failed-record fallback once the open record closes, and the live re-projection on a store write.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -29,7 +28,8 @@ afterEach(() => {
 })
 
 describe("useRegistrationState", () => {
-  it("stays none while the store is unregistered", () => {
+  it("projects none over an empty store", () => {
+    freshPendingRegistrationStore()
     const { result } = renderHook(() => useRegistrationState())
     expect(result.current).toEqual({ state: "none", record: null })
   })

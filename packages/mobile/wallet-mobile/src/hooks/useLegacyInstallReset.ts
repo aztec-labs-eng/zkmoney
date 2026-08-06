@@ -22,7 +22,6 @@ import {
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
-import { generate } from "random-words"
 
 import {
   ACCOUNT_SERVICE_TEST_MODE,
@@ -42,7 +41,11 @@ import {
   appAttestAssertionProvider,
 } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
-import { claimRandomTag, toOnboardingTagResult } from "../onboarding/claimRandomTag"
+import {
+  claimRandomTag,
+  generateRandomTag as generateSharedRandomTag,
+  toOnboardingTagResult,
+} from "../onboarding/claimRandomTag"
 import {
   runLegacyInstallReset,
   type LegacyInstallResetOutcome,
@@ -59,9 +62,9 @@ const MARKER_PREFIX = "oxide.legacyInstallReset.v1:"
 
 const ZERO_NAMEHASH = "0x" + "00".repeat(32)
 
-function generateRandomTag(): string {
-  return (generate({ exactly: 2, minLength: 4 }) as string[]).join("-")
-}
+// Historical shape for this flow only — longer floor, no ceiling — kept so a dedup cannot
+// silently narrow the candidate pool of the caller with the smallest retry budget.
+const generateRandomTag = () => generateSharedRandomTag({ minLength: 4, maxLength: undefined })
 
 export function useLegacyInstallReset(): void {
   const { obsidionAccount, getSecretKey } = useAccountContext()
