@@ -1,5 +1,7 @@
 export * from "./OidcKeyRegistry.js"
-export * from "./Token.js"
+// Class-only: TestToken's `Transfer` event type is structurally identical to OxideToken's, which
+// owns the exported name.
+export { TestTokenContract } from "./TestToken.js"
 export * from "./Deposit.js"
 export * from "./SponsorFPC.js"
 export * from "./ObsidionFPC.js"

@@ -14,10 +14,10 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 > runs its OIDC session in `us-east-1` (see the gotcha in Step 6). KMS signing
 > keys, RDS, ECS, SSM all live in `eu-west-2`.
 
-> **Decommissioned services.** `ens-gateway` and `bridge-relayer` have been
-> removed from the staging tier (Terraform, images, DNS, KMS keys, and their
-> databases), and their bring-up steps have been pruned from this runbook — Step
-> 8 (ENS resolver) is now a decommission stub. The live tier is `fees`,
+> **Decommissioned services.** `ens-gateway`, `bridge-relayer`, and `fees` have
+> been removed from the staging tier (Terraform, images, DNS, KMS keys, and
+> their databases), and their bring-up steps have been pruned from this runbook
+> — Step 8 (ENS resolver) is now a decommission stub. The live tier is
 > `email-registry` (+ its JWK cron), `paylink`, `address-registry`, and
 > `account-service` (see "Adding account-service" below).
 
@@ -29,7 +29,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | 1 | OIDC role + SSM secret shells (`/obsidion/staging/*` = `REPLACE`). `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. | `terraform apply -target=module.oidc -target=module.secrets` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, dev-copied shared values, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH) and `DEPLOYER_PRIVATE_KEY` (≥0.05). | `iac/scripts/seed-staging-secrets.sh` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed `fees` + `email-registry` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `email-registry` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
@@ -51,14 +51,14 @@ RDS is bootstrapped.
 
 `main.tf` composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
 so the tfvars value is the **bare SHA**, not `<service>-<sha>`. The
-`terraform.tfvars.example` default of `"latest"` resolves to `:fees-latest` etc.
-— a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
+`terraform.tfvars.example` default of `"latest"` resolves to `:email-registry-latest`
+etc. — a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
 
 ```sh
-cd iac/envs/staging
-# in terraform.tfvars, set both to the Step-4 short SHA (no service prefix):
-#   fees_image_tag           = "<sha>"
-#   email_registry_image_tag = "<sha>"
+cd iac/envs/staging/app
+# in terraform.tfvars, set to the Step-4 short SHA (no service prefix):
+#   email_registry_image_tag   = "<sha>"
+#   account_service_image_tag  = "<sha>"   # first bring-up also needs track=false — see "Adding account-service"
 terraform apply
 ```
 
@@ -80,13 +80,13 @@ It creates a database + LOGIN role per service and writes
 
 ```sh
 aws ssm start-session \
-  --target $(terraform -chdir=iac/envs/staging output -raw bastion_instance_id)
+  --target $(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)
 
 # inside the session:
 export TIER=staging
 export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(terraform -chdir=iac/envs/staging output -raw rds_master_secret_arn)
-export RDS_ENDPOINT=$(terraform -chdir=iac/envs/staging output -raw rds_endpoint)
+export RDS_MASTER_SECRET_ARN=$(terraform -chdir=iac/envs/staging/app output -raw rds_master_secret_arn)
+export RDS_ENDPOINT=$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)
 export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
@@ -109,16 +109,16 @@ aws ecs wait services-stable --region eu-west-2 \
   --cluster "$CLUSTER" --services obsidion-staging-email-registry
 ```
 
-`fees` doesn't need a DB and will go healthy on its own once the registry is
-published (Step 6). Don't chase its stability before then.
-
 ---
 
 ## Step 6 — Deploy contracts (`deploy-contracts-staging`)
 
 Trigger from the GitHub Actions UI (`workflow_dispatch`):
 
-- `version`: e.g. `0.9.0`
+- `version`: the registry slot, **`0.0.3`** on v5 — not a release number. It must
+  equal the clients' compiled-in `CONTRACT_SERVICE_VERSION`; any other value
+  deploys fine and is then invisible to them (DESIGN.md §3.1). Re-run the same
+  slot to add or replace a contract.
 - `includes`: empty (deploys all)
 - `dry_run`: false
 
@@ -135,25 +135,24 @@ the registry S3 bucket. The deployer pays L1 gas from
 > the `Fetch deploy parameters` step fails with an empty-parameter error. (If
 > you hit this, it's a workflow-region mismatch, not a missing secret.)
 
-> **Pin watching.** `AZTEC_VERSION` in the workflow YAML
-> (`4.3.0-nightly.20260513`) must match the `@aztec/*` deps in `pnpm-lock.yaml`
-> and `iac/scripts/deploy-host.sh`. Bumping requires a coordinated change across
-> all three.
+> **Pin watching.** `AZTEC_VERSION` in the workflow YAML (`5.1.0`) must match the
+> `@aztec/*` deps in `pnpm-lock.yaml` and `iac/scripts/deploy-host.sh`. Bumping
+> requires a coordinated change across all three.
 
 Smoke-verify the registry published:
 
 ```sh
 ZONE=staging.zk.money
-curl -fsS https://addresses.$ZONE/addresses/latest.json          # {"version":"0.9.0"}
-curl -fsS https://addresses.$ZONE/addresses/0.9.0.json | jq 'keys'
+curl -fsS https://addresses.$ZONE/addresses/latest.json          # {"version":"0.0.3"}
+curl -fsS https://addresses.$ZONE/addresses/0.0.3.json | jq 'keys'
 ```
 
-Once the registry is live, the `fees` service (and any other registry reader)
-goes healthy. Re-roll if it's still crashlooping from Step 5a:
+Once the registry is live, any registry-reading service goes healthy. Re-roll
+one that is still crashlooping from Step 5a:
 
 ```sh
 aws ecs update-service --region eu-west-2 \
-  --cluster obsidion-staging-cluster --service obsidion-staging-fees \
+  --cluster obsidion-staging-cluster --service obsidion-staging-email-registry \
   --force-new-deployment >/dev/null
 ```
 
@@ -162,7 +161,7 @@ aws ecs update-service --region eu-west-2 \
 If `deploy.ts` crashes after some contracts deployed but before
 `process.exit(0)`, the registry is never published and a naive re-run redeploys
 everything. Reconstruct `deployed-contracts.json` from the prior run's
-`✅ … deployed at: 0x…` log lines, upload as `addresses/0.9.0.json` +
+`✅ … deployed at: 0x…` log lines, upload as `addresses/0.0.3.json` +
 `addresses/latest.json`, then re-run — the script's idempotency picks up
 existing contracts via the registry. (The admin account is detected
 independently, via init-nullifier.)
@@ -197,14 +196,14 @@ on-chain directly (see DESIGN.md).
 
 ```sh
 ZONE=staging.zk.money
-for sub in fees email-registry account-service; do
+for sub in email-registry account-service; do
   printf '%-26s' "$sub.$ZONE: "
   curl -fsS -o /dev/null -w '%{http_code}\n' "https://$sub.$ZONE/health" \
     || echo "(no /health — check the ECS service + CloudWatch)"
 done
 
 # Paylink API (HTTP-API v2 — must NOT return the stub shape after Step 7)
-curl -fsS "$(terraform -chdir=iac/envs/staging output -raw paylink_api_endpoint)/paylink/health" || true
+curl -fsS "$(terraform -chdir=iac/envs/staging/app output -raw paylink_api_endpoint)/paylink/health" || true
 ```
 
 ### Seed initial state
@@ -220,19 +219,16 @@ curl -fsS "$(terraform -chdir=iac/envs/staging output -raw paylink_api_endpoint)
 ## Adding account-service (a1 gasless onboarding)
 
 `account-service` is the ERC-4337 onboarding operator: a domain `NameClaim`
-signer + a funded `OxidePaymaster` sponsor + a single-EOA bundler. Unlike
-Steps 5–9 this is an **incremental add to an already-running tier**, so it has
-its own bring-up sequence. It is a **singleton** (the bundler serializes its
-shared L1 EOA nonce in-process only) and **funded + security-sensitive**, so
-several steps are operator-supplied.
+signer + a Pimlico-hosted paymaster and bundler. Unlike Steps 5–9 this is an
+**incremental add to an already-running tier**, so it has its own bring-up
+sequence. It is **security-sensitive**, so several steps are operator-supplied.
 
-> **Staging reuses the existing operator keys.** The three secp256k1 signers
-> (domainOwner / paymaster-signer / bundler EOA) are supplied as **raw private
-> keys via SSM** (`ALLOW_RAW_KEYS=true`), reusing the keys already wired into
-> the deployed contracts. So the on-chain wiring — Registry authorization,
-> `OxidePaymaster.signer`, the bundler allowlist — and the funding are already
-> in place; **AS-4/AS-5 are verification, not setup.** (For a from-scratch tier,
-> or to keep a key unextractable, import it into KMS with `kms-import-material.sh`
+> **Staging reuses the existing domainOwner key.** The one secp256k1 signer
+> (domainOwner) is supplied as a **raw private key via SSM**
+> (`ALLOW_RAW_KEYS=true`), matching the address the deployed Registry trusts —
+> so the on-chain wiring is already in place; **AS-4 is verification, not
+> setup.** (For a from-scratch tier,
+> or to keep the key unextractable, import it into KMS with `kms-import-material.sh`
 > + a `byok=true` key module and set `OXIDE_ACCOUNT_*_KMS_KEY_ARN` instead of the
 > matching raw key — recommended for the non-rotatable domainOwner in prod.)
 
@@ -240,10 +236,10 @@ several steps are operator-supplied.
 > fail-closed design, not a defect.** The three startup preflights refuse to
 > serve until every input is correct; the final re-roll (AS-8) turns it healthy.
 
-**Operator inputs you need first:** the deployed Sepolia `Registry`,
-`OxideAccountFactory`, and `OxidePaymaster` addresses + a paid Sepolia RPC URL,
-and the three raw operator private keys — all seeded in AS-3; plus confirmation
-that the bundler EOA + paymaster deposit are funded (AS-5).
+**Operator inputs you need first:** the deployed Sepolia `Registry` and
+`OxideAccountFactory` addresses + a paid Sepolia RPC URL, the domainOwner raw
+private key, and the Pimlico API key + sponsorship-policy id (create the policy
+in the Pimlico dashboard — it is the spend cap) — all seeded in AS-3.
 
 ### AS-1 — Build the image
 
@@ -254,12 +250,11 @@ with a warning (no ECS service yet) — still a green run.
 ### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
-cd iac/envs/staging
+cd iac/envs/staging/app
 # in terraform.tfvars:
 #   account_service_image_tag            = "<sha>"
 #   account_service_track_deployed_image = false   # brand-new family; flip true in AS-8
 #   account_service_enabled_services     = "domain,paymaster,bundler"  # or "domain" for a phased first deploy
-#   account_service_per_op_max_cost_wei  = "<real per-op wei>"         # "0" leaves the funding monitor inert
 terraform apply
 ```
 
@@ -280,17 +275,16 @@ store into the shell, never paste them inline or into a shared log.
 for kv in \
   OXIDE_ACCOUNT_REGISTRY=0x... \
   OXIDE_ACCOUNT_FACTORY=0x... \
-  OXIDE_ACCOUNT_PAYMASTER=0x... \
   OXIDE_ACCOUNT_L1_RPC_URL=https://sepolia.example/rpc ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
 
-# raw operator keys — prompt for each so the value never lands in shell history
+# secret values — prompt for each so the value never lands in shell history
 for name in OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY \
-            OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY \
-            OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY ; do
-  read -rs -p "$name: " pk; echo
+            OXIDE_ACCOUNT_PIMLICO_API_KEY \
+            OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID ; do
+  printf "%s: " "$name"; read -rs pk; echo  # printf+read -rs: zsh's read has no -p prompt flag
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/$name" --value "$pk"
 done
@@ -298,30 +292,22 @@ done
 
 (`DATABASE_URL` stays `REPLACE` — the validator auto-defers it; it's written in AS-6.)
 
-### AS-4 — Verify the reused keys match the on-chain state (read-only)
+### AS-4 — Verify the domainOwner key + Pimlico credentials (read-only)
 
-Because these are the keys already wired into the deployed contracts, the three
-conditions the preflights check should **already hold** — confirm, don't
-re-configure:
+- **domainOwner** — is Registry-authorized to sign `NameClaim` (the key seeded
+  in AS-3 must derive the address the Registry trusts).
+- **Pimlico** — the API key resolves and the sponsorship policy is active:
+  check the Pimlico dashboard (or a `pimlico_getUserOperationGasPrice` call
+  against `https://api.pimlico.io/v2/11155111/rpc?apikey=<key>`), and confirm
+  the policy's spend limits are sized to expected onboarding volume.
 
-- **paymaster-signer** — `OxidePaymaster.signer` equals the paymaster-signer
-  key's address: `cast call <OxidePaymaster> 'signer()(address)' --rpc-url <sepolia>`.
-- **bundler EOA** — is on the `OxidePaymaster` bundler allowlist.
-- **domainOwner** — is Registry-authorized to sign `NameClaim`.
+If the domainOwner is not authorized, do the Registry authorization from the
+domain owner, then re-check.
 
-If any is *not* satisfied (a different key got seeded), do the matching on-chain
-action from the owner — `OxidePaymaster.setSigner(<addr>)`,
-`OxidePaymaster.setBundlerAllowed(<bundlerEOA>, true)`
-(`packages/backend/account-service/scripts/allowlist-bundler.ts`), or Registry
-authorization — then re-check. The paymaster/bundler preflights hard-fail on
-mismatch.
+### AS-5 — (removed)
 
-### AS-5 — Confirm bundler + paymaster funding
-
-Verify the reused bundler EOA still holds Sepolia gas and the `OxidePaymaster`
-EntryPoint deposit is sized to expected volume; top up if either has drained. A
-brand-new key would also need the AS-4 allowlist tx, but the reused bundler is
-already allowlisted.
+There is nothing to fund: sponsorship gas is Pimlico's, capped by the
+sponsorship policy.
 
 ### AS-6 — Bootstrap the account-service database (writes `DATABASE_URL`)
 
@@ -340,9 +326,9 @@ Instead tunnel RDS to a local checkout and run the real `migrate.ts`:
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
 aws ssm start-session --region eu-west-2 \
-  --target "$(terraform -chdir=iac/envs/staging output -raw bastion_instance_id)" \
+  --target "$(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "{\"host\":[\"$(terraform -chdir=iac/envs/staging output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
+  --parameters "{\"host\":[\"$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
 
 # 2) in another shell, from a local oxide-bump checkout — take the SSM DATABASE_URL,
 #    rewrite the host to localhost:5432, and KEEP the ?sslmode=no-verify query:
@@ -362,7 +348,7 @@ heredocs into a bastion `psql` session.
 
 ```sh
 # in terraform.tfvars: account_service_track_deployed_image = true
-cd iac/envs/staging && terraform apply
+cd iac/envs/staging/app && terraform apply
 aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
@@ -375,6 +361,59 @@ Do the re-roll in a **low-traffic window (or FREEZE first — below)**: a roll
 briefly runs two tasks, and two bundler `NonceLock`s can collide on the shared
 EOA (usually a retryable `nonce too low`, but `bundle()` can leave the paymaster
 charged on an execution failure).
+
+### AS-9 — Enable X sign-in (browser onboarding)
+
+Only needed to serve the **web wallet**: browsers cannot do App Attest, so their
+credential is an X-bound session instead. iOS keeps working on the same instance —
+`app-attest` stays accepted alongside `x-session`.
+
+Prerequisite: an X OAuth 2.0 app whose redirect URI is the wallet origin's
+`/auth/x/callback` (`http://localhost:5173/auth/x/callback` for local dev). It
+must match **byte-for-byte** or X refuses the code exchange.
+
+Adding `xauth` to the tfvar is the whole switch — it also flips
+`OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS` to `app-attest,x-session` and declares the
+three `OXIDE_ACCOUNT_X_*` shells. Never set that env var by hand: `config.ts`
+refuses to boot when the two disagree, which is exactly why it is derived.
+
+```sh
+# in terraform.tfvars:
+#   account_service_enabled_services = "domain,paymaster,bundler,xauth"
+cd iac/envs/staging/app && terraform apply
+```
+
+Apply creates the three shells holding `REPLACE`, and
+`validate-staging-secrets.sh` gates **every** staging deploy on there being none
+— so seed them in the same window, exactly as in AS-3:
+
+```sh
+put() { aws ssm put-parameter --region eu-west-2 --name "/obsidion/staging/account-service/$1" \
+  --type SecureString --value "$2" --overwrite >/dev/null && echo "ok $1"; }
+
+put OXIDE_ACCOUNT_X_CLIENT_ID    '<x app client id>'
+# zsh has no `read -p` (there it means "from coprocess"); this works in both shells.
+printf 'X client secret: ' >&2; read -rs V; echo
+put OXIDE_ACCOUNT_X_CLIENT_SECRET "$V"; unset V
+put OXIDE_ACCOUNT_X_REDIRECT_URI '<wallet origin>/auth/x/callback'
+
+iac/scripts/validate-staging-secrets.sh   # must print ✓ before re-rolling
+```
+
+Then re-roll per AS-8 and smoke the endpoint the wallet actually calls — it 404s
+until `xauth` is mounted:
+
+```sh
+curl -fsS -o /dev/null -w '%{http_code}\n' \
+  -X POST https://account.staging.zk.money/xauth/start \
+  -H 'content-type: application/json' -d '{}'
+```
+
+`/health` also echoes `enabledServices`, so it should now list `xauth`.
+
+To back it out, drop `xauth` from the tfvar and apply — the shells stop being
+declared and `ACCEPTED_CREDENTIALS` reverts to `app-attest`. Terraform leaves the
+SSM parameters behind; delete them by hand.
 
 ### Startup preflights (all three must pass for `/health`)
 
@@ -428,7 +467,7 @@ Every ECS service ships stdout/stderr to CloudWatch under `/ecs/obsidion-staging
 aws logs tail /ecs/obsidion-staging-account-service --follow --region eu-west-2
 
 # last 1h of errors across services
-for svc in fees email-registry account-service; do
+for svc in email-registry account-service; do
   aws logs tail "/ecs/obsidion-staging-$svc" --since 1h --region eu-west-2 \
     --format short 2>/dev/null | grep -iE "error|fatal" | sed "s/^/[$svc] /"
 done
@@ -457,7 +496,7 @@ aws cloudfront create-invalidation \
   --paths "/addresses/latest.json"
 ```
 
-Then re-roll readers (`fees`, and any service that caches the registry) with
+Then re-roll any service that caches the registry with
 `--force-new-deployment`.
 
 ### A service deploy went bad
@@ -501,9 +540,8 @@ account-service's runtime L1 signers are the **raw operator keys** seeded at
   and ad-hoc `psql`.
 - **No re-tagging `latest` in ECR** — the repo is IMMUTABLE; every deploy pushes
   a new `<service>-<sha>` tag and pins it in `terraform.tfvars`.
-- **No KMS keys for account-service.** Its three operator signers are raw
-  private keys in SSM (AS-3), reusing the existing staging keys — no
-  `kms-import-material.sh`, no `byok = true`. Moving a key into KMS (recommended
+- **No KMS keys for account-service.** Its one operator signer (domainOwner) is
+  a raw private key in SSM (AS-3), reusing the existing staging key — no
+  `kms-import-material.sh`, no `byok = true`. Moving it into KMS (recommended
   for the non-rotatable domainOwner in prod) is optional hardening, not part of
-  staging bring-up. The reused bundler EOA + paymaster deposit are already
-  funded; just confirm balances (AS-5).
+  staging bring-up. Sponsorship gas is Pimlico's — nothing on-chain to fund.

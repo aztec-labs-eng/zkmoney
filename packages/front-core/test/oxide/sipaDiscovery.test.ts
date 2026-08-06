@@ -15,6 +15,10 @@ const { fetchRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(() =>
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaResolverRecords: fetchRecordsMock,
   selectManifestSipaResolver: selectResolverMock,
+  resolverSelectionPolicy: (network: string) =>
+    network === "mainnet"
+      ? { failOnAmbiguousMatch: true }
+      : { preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30", failOnAmbiguousMatch: false },
   Network: { TESTNET: "testnet", SANDBOX: "sandbox", MAINNET: "mainnet" },
 }))
 vi.mock("@aztec/aztec.js/addresses", () => ({
@@ -32,13 +36,6 @@ vi.mock("src/core", () => ({
 vi.mock("../../src/oxide/generationSipaBroadcasterArtifact", () => ({
   getGenerationSipaBroadcasterArtifact: () => FAKE_ARTIFACT,
 }))
-vi.mock("../../src/oxide/oxideRegistrationDeps", () => ({
-  resolverSelectionPolicy: (network: string) =>
-    network === "mainnet"
-      ? { failOnAmbiguousMatch: true }
-      : { preferredOwner: "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30", failOnAmbiguousMatch: false },
-}))
-
 import { Network } from "@obsidion/sdk"
 import { setupSipaDiscovery } from "../../src/oxide/sipaDiscovery"
 

@@ -2,6 +2,7 @@
  * PaylinkEmail failure cases (zkJWT claim flow):
  *   - Wrong email hash on claim (deposit committed to wrong email, fixture pre_email_hash mismatches)
  *   - Claim outside window (too early / too late)
+ *   - Stale zkJWT proof (iat older than IAT_ALLOWED_DELAY) is rejected
  *   - Double claim (nullifier already exists)
  *   - Refund by wrong sender (wrong sender_hash)
  *   - Refund in wrong time window
@@ -28,13 +29,17 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
-import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
+import {
+  ensureZkJwtFixtureForCaller,
+  generateZkJwtFixtureForCaller,
+} from "../../utils/generateZkJwtFixture"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -71,6 +76,7 @@ describe("PaylinkEmail: failure cases", () => {
   let emailRegistryArtifact: ContractArtifact
   let fixture: ZkJwtFixture
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   // The fixture's pre_email_hash corresponds to this email; any deposit that
@@ -90,6 +96,7 @@ describe("PaylinkEmail: failure cases", () => {
     contractService = sandbox.contractService
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     teeSigner = sandbox.teeSigner
     node = sandbox.node
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
@@ -196,7 +203,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -230,7 +237,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 172800),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -264,7 +271,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -277,6 +284,54 @@ describe("PaylinkEmail: failure cases", () => {
     )
     await expect(claimResult.txPromise).rejects.toThrow()
   })
+
+  // =============================================
+  // Stale zkJWT proof (iat older than IAT_ALLOWED_DELAY)
+  // =============================================
+
+  it("claim fails when the proof's iat is older than the freshness window", async () => {
+    // Prove a genuinely valid zkJWT whose token was issued 3 weeks ago - past
+    // PaylinkEmail's 2-week IAT_ALLOWED_DELAY. Same caller + email as the happy
+    // path, so caller-binding and pre_email_hash still match: the iat freshness
+    // gate is the only reason this claim can revert. `persist: false` keeps the
+    // stale proof out of the shared happy-path fixture.
+    const THREE_WEEKS_S = 21 * 24 * 60 * 60
+    const staleIat = Math.floor(Date.now() / 1000) - THREE_WEEKS_S
+    const staleFixture = await generateZkJwtFixtureForCaller(
+      recipientAccount.getAddress().toString(),
+      { iatSeconds: staleIat, persist: false },
+    )
+
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
+
+    // Deposit with an open claim window so the paylink window check passes and
+    // only the iat gate can fail the claim.
+    const paylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: commitment,
+        token: token,
+        registry_address: oidcKeyRegistryAddress,
+        vkey_hash: fixtureVkeyHash(staleFixture),
+        from_claimable: 0n,
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+      },
+      DEFAULT_CONTRACTS.paylinkEmail,
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
+    )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
+    const claimResult = await receiverPaylinkService.claimPaylink(
+      DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams,
+      toZkProofClaimInput(staleFixture),
+      { profile },
+    )
+    await expect(claimResult.txPromise).rejects.toThrow()
+  }, 600_000)
 
   // =============================================
   // Double claim (nullifier already exists)
@@ -298,7 +353,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -355,7 +410,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -392,7 +447,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -425,7 +480,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)

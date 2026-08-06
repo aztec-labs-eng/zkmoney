@@ -100,4 +100,76 @@ describe("SIPADepositStore", () => {
     expect(snapshots.at(-1)).toHaveLength(1)
     expect(snapshots.at(-1)?.[0]?.phase).toBe("broadcast")
   })
+
+  describe("demote (reorg)", () => {
+    it("claimed (L2-derived) demotes to pendingClaim: endTime cleared, epoch bumped, claim anchor kept", async () => {
+      await store.upsert(
+        SIPA_ADDR,
+        { phase: "claimed", claimTxHash: "0x" + "aa".repeat(32) },
+        makeFallback(),
+      )
+
+      const demoted = await store.demote(SIPA_ADDR, "pendingClaim")
+
+      expect(demoted?.phase).toBe("pendingClaim")
+      expect(demoted?.endTime).toBeUndefined()
+      expect(demoted?.reorgEpoch).toBe(1)
+      expect(demoted?.claimTxHash).toBe("0x" + "aa".repeat(32))
+    })
+
+    it("L1-derived terminals (recovered, failed) refuse demote", async () => {
+      await store.upsert(SIPA_ADDR, { phase: "recovered" }, makeFallback())
+      const unchanged = await store.demote(SIPA_ADDR, "recoverable")
+      expect(unchanged?.phase).toBe("recovered")
+      expect(unchanged?.reorgEpoch).toBeUndefined()
+
+      const addr2 = ("0x" + "bb".repeat(20)) as Address
+      await store.upsert(addr2, { phase: "failed" }, makeFallback())
+      expect((await store.demote(addr2, "pendingClaim"))?.phase).toBe("failed")
+    })
+
+    it("L1-derived non-terminal phases refuse demote", async () => {
+      await store.upsert(SIPA_ADDR, { phase: "pendingClaim" }, makeFallback())
+      expect((await store.demote(SIPA_ADDR, "sweeping"))?.phase).toBe("pendingClaim")
+    })
+
+    it("returns null for an unknown record", async () => {
+      expect(await store.demote(SIPA_ADDR, "pendingClaim")).toBeNull()
+    })
+
+    it("drops the demoted inbox index from the dedup set so a rescan re-claims", async () => {
+      await store.upsert(
+        SIPA_ADDR,
+        { phase: "claimed", inboxIndex: "7", claimedInboxIndexes: ["3", "7"] },
+        makeFallback(),
+      )
+
+      const demoted = await store.demote(SIPA_ADDR, "pendingClaim")
+      expect(demoted?.claimedInboxIndexes).toEqual(["3"])
+
+      // Scan seam: dedup no longer skips index 7, and the re-claim upsert
+      // carries the record's fresh epoch (what markClaimed now threads).
+      await store.upsert(SIPA_ADDR, {
+        phase: "claimed",
+        inboxIndex: "7",
+        claimedInboxIndexes: ["3", "7"],
+        reorgEpoch: demoted?.reorgEpoch,
+      })
+      const reclaimed = store.get(SIPA_ADDR)
+      expect(reclaimed?.phase).toBe("claimed")
+      expect(reclaimed?.claimedInboxIndexes).toEqual(["3", "7"])
+    })
+
+    it("stale forward upsert (no epoch) after demote is a no-op; matching epoch re-advances", async () => {
+      await store.upsert(SIPA_ADDR, { phase: "claimed" }, makeFallback())
+      await store.demote(SIPA_ADDR, "pendingClaim") // epoch 1
+
+      await store.upsert(SIPA_ADDR, { phase: "claimed" })
+      expect(store.get(SIPA_ADDR)?.phase).toBe("pendingClaim")
+
+      await store.upsert(SIPA_ADDR, { phase: "claimed", reorgEpoch: 1 })
+      expect(store.get(SIPA_ADDR)?.phase).toBe("claimed")
+      expect(store.get(SIPA_ADDR)?.endTime).toBeGreaterThan(0)
+    })
+  })
 })

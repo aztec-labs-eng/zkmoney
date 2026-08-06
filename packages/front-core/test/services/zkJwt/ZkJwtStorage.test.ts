@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest"
 
 import { ZkJwtStorage } from "../../../src/core/services/zkJwt/ZkJwtStorage"
+import { EncryptedStorageAdapter } from "../../../src/core/storages/EncryptedStorageAdapter"
+import type { CryptoProvider } from "../../../src/core/storages/CryptoProvider"
+import { maskingProvider, passThroughProvider } from "../../__test-helpers__/cryptoProviders"
 import { InMemoryStorageAdapter, makeMetadata } from "./fixtures/proofBundles"
 
 const KEY_STATE = "@obsidion/zkjwt/state"
@@ -11,8 +14,58 @@ describe("ZkJwtStorage", () => {
   let storage: ZkJwtStorage
 
   beforeEach(() => {
+    // Wrap the InMemory inner in an identity-cipher EncryptedStorageAdapter so
+    // ZkJwtStorage's brand check passes while `adapter._seed`/reads stay valid.
     adapter = new InMemoryStorageAdapter()
-    storage = new ZkJwtStorage(adapter)
+    storage = new ZkJwtStorage(new EncryptedStorageAdapter(adapter, passThroughProvider()))
+  })
+
+  it("rejects a plain (unencrypted) IStorageAdapter", () => {
+    expect(() => new ZkJwtStorage(new InMemoryStorageAdapter())).toThrow(
+      /EncryptedStorageAdapter/,
+    )
+  })
+
+  it("stores the proof cache encrypted at rest — no plaintext email/address on disk", async () => {
+    const inner = new InMemoryStorageAdapter()
+    const encStorage = new ZkJwtStorage(new EncryptedStorageAdapter(inner, maskingProvider()))
+    await encStorage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ commitment: "0xA" }))
+
+    const raw = await inner.getItem(KEY_PROOF_CACHE)
+    expect(raw).not.toBeNull()
+    expect(raw).not.toContain("alice@example.com") // DEFAULTS.email
+    expect(raw).not.toContain("0xCALLER") // DEFAULTS.caller
+    // still round-trips back to plaintext through the adapter
+    expect((await encStorage.getProof("0xA"))!.metadata.email).toBe("alice@example.com")
+  })
+
+  it("falls back to defaults and scrubs a value it cannot decrypt", async () => {
+    const inner = new InMemoryStorageAdapter()
+    // Provider whose decrypt always throws — a rotated MSK or a pre-encryption
+    // plaintext blob left by an older build.
+    const throwing: CryptoProvider = {
+      async encrypt(p) {
+        return p
+      },
+      async decrypt(): Promise<string> {
+        throw new Error("cannot decrypt")
+      },
+      keyAvailable() {
+        return true
+      },
+      onKeyChanged() {
+        return () => {}
+      },
+    }
+    const encStorage = new ZkJwtStorage(new EncryptedStorageAdapter(inner, throwing))
+    inner._seed(KEY_STATE, "cached")
+    inner._seed(KEY_PROOF_CACHE, "old-plaintext-blob")
+
+    expect(await encStorage.getState()).toBe("idle")
+    expect(await encStorage.listProofs()).toEqual([])
+    // unreadable keys are scrubbed so stale plaintext doesn't linger
+    expect(await inner.getItem(KEY_STATE)).toBeNull()
+    expect(await inner.getItem(KEY_PROOF_CACHE)).toBeNull()
   })
 
   describe("state", () => {

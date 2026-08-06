@@ -10,7 +10,7 @@
 #
 # Usage:
 #   ./iac/scripts/kms-import-material.sh \
-#       --key-id alias/obsidion-prod-account-service-bundler-eoa \
+#       --key-id alias/obsidion-prod-account-service-domain-owner \
 #       --priv-pem ./my-l1-eoa.pem
 #
 # Where my-l1-eoa.pem is a PKCS#8-formatted secp256k1 private key:

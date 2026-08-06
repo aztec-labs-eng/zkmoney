@@ -33,11 +33,11 @@ import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 // enclave URL, which this script therefore no longer writes (and actively
 // removes if a pre-demotion file still carries an `enclave` section).
 //
-// oxide publishes an env-registry manifest (schema v2) at OXIDE_ENV_REGISTRY_URL.
-// `versions.<vN>.current` is the live per-version tuple; schema-v2 `dev.json`
-// additionally relocated the deployment-wide `token` into a top-level `shared`
-// block (sibling of `versions`). The fields lifted here are:
-//   { "schemaVersion": "2",
+// oxide publishes an env-registry manifest (schema v2 or v3) at
+// OXIDE_ENV_REGISTRY_URL. `versions.<vN>.current` is the live per-version
+// tuple; the deployment-wide `token` lives in a top-level `shared` block
+// (sibling of `versions`). The fields lifted here are:
+//   { "schemaVersion": "2" | "3",
 //     "shared": { "token" },
 //     "versions": { "v4": { "current": { portal, l2Token, ... } } } }
 // `token` is sourced `shared ?? current` (the `current` fallback covers
@@ -142,8 +142,8 @@ export function extractOxideAddresses(manifest: unknown, version: string): Oxide
   if (!isRecord(manifest)) {
     throw new Error("oxide env registry: manifest is not an object")
   }
-  if (manifest.schemaVersion !== "2") {
-    throw new Error(`oxide env registry: unsupported schemaVersion ${JSON.stringify(manifest.schemaVersion)} (expected "2")`)
+  if (manifest.schemaVersion !== "2" && manifest.schemaVersion !== "3") {
+    throw new Error(`oxide env registry: unsupported schemaVersion ${JSON.stringify(manifest.schemaVersion)} (expected "2" or "3")`)
   }
   if (!isRecord(manifest.versions)) {
     throw new Error("oxide env registry: missing versions map")

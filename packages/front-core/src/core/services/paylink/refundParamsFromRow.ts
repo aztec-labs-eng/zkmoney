@@ -70,6 +70,8 @@ export function paylinkRefundEligibility(
   nowSec: number,
 ): PaylinkRefundEligibility {
   if (row.emailPaymentAction !== "Pay To Email") return { eligible: false, reason: "unavailable" }
+  // A failed create never escrowed funds — there is nothing to refund.
+  if (row.status === "failed") return { eligible: false, reason: "unavailable" }
   if (row.isRefunded) return { eligible: false, reason: "refunded" }
   if (row.isClaimed) return { eligible: false, reason: "claimed" }
   if (row.isMigrated) return { eligible: false, reason: "migrated" }

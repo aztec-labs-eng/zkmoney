@@ -1,15 +1,14 @@
 // Vendored from `@oxide/oxide-client/token_operations_collector.ts`
 // (upstream `vendor/oxide/yarn-project/oxide-client/src/token_operations_collector.ts`),
 // with a single local edit:
-//   - `collectTokenEffects` filters offchain effects by BOTH the
-//     `OFFCHAIN_MESSAGE_IDENTIFIER` discriminator AND the per-effect-type
-//     serialized length. Mirrors the colleague's upstream PR
-//     (`ch/paylinkInterface`, commit `300e8ac`). The upstream filter
-//     rejected only the identifier discriminator — that worked when token
-//     contracts didn't emit private events, but paylink's
-//     `transfer_private_to_private` inner call now emits TransferEvent
-//     receipts via `self.emit(...).deliver_to(_, OFFCHAIN)`, which the
-//     collector tried to parse as token-accounting effects and crashed.
+//   - `collectTokenEffects` filters offchain effects by the
+//     `OFFCHAIN_MESSAGE_IDENTIFIER` discriminator, the call-authwit request
+//     selector (upstream parity), AND the per-effect-type serialized length.
+//     The length filter is the local addition: token contracts emit private
+//     events via `self.emit(...).deliver_to(_, OFFCHAIN)` (e.g. paylink's
+//     inner `transfer` emits Transfer receipts), which the upstream
+//     discriminator-only filter would try to parse as token-accounting
+//     effects and crash on.
 //
 // Withdrawals are parsed from the offchain `WithdrawalEffect` stream (typ 3,
 // 6 fields: typ, recipient, amount, processor_tip, prover_tip, randomness)
@@ -24,6 +23,7 @@
 // upstream module so that test code (which constructs resolvers via
 // upstream `buildSpendMetadata`) and SDK code reference the same nominal
 // type and don't drift apart.
+import { CallAuthorizationRequest } from "@aztec/aztec.js/authorization"
 import { ARCHIVE_HEIGHT } from "@aztec/constants"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
@@ -39,14 +39,14 @@ import {
 
 import { extractMetadata } from "@oxide/oxide-lib/da_extractors.js"
 import type {
-  DepositClaim,
+  SpentDeposit,
   NoteData,
   OutboxWithdrawal,
   SpendValidationData,
   TokenOperation,
 } from "@oxide/oxide-lib/types.js"
 
-import { produceAncestorEffectsHints } from "@oxide/oxide-client/produce_ancestor_effects_hints.js"
+import { produceTxEffectsAtAnchorHints } from "@oxide/oxide-client/produce_tx_effects_hints.js"
 import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.js"
 
 // Re-export — see file header. The patched collector below imports and
@@ -55,22 +55,24 @@ import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.
 export {
   type SpendMetadata,
   type SpendMetadataResolver,
+  type DepositSpendMetadata,
+  type DepositSpendMetadataResolver,
   type NullificationEffectData,
   type InsertionEffectData,
-  type ClaimEffectData,
+  type DepositEffectData,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 import type {
   NullificationEffectData,
   InsertionEffectData,
-  ClaimEffectData,
+  DepositEffectData,
   SpendMetadata,
 } from "@oxide/oxide-client/token_operations_collector.js"
 
 const NULLIFICATION_EFFECT_TYPE = 1
 const INSERTION_EFFECT_TYPE = 2
 const WITHDRAWAL_EFFECT_TYPE = 3
-const CLAIM_EFFECT_TYPE = 4
+const DEPOSIT_EFFECT_TYPE = 4
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -107,10 +109,10 @@ const INSERTION_EFFECT_LEN = 5
 //   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
 const WITHDRAWAL_EFFECT_LEN = 6
 
-// ClaimEffect serialization layout (from effects.nr):
+// DepositEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
-//   [3] message_secret (Field), [4] inbox_index (Field), [5] message_hash (Field)
-const CLAIM_EFFECT_LEN = 6
+//   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
+const DEPOSIT_EFFECT_LEN = 6
 
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[]
@@ -122,11 +124,11 @@ export interface CollectedTokenEffects {
    */
   withdrawals: OutboxWithdrawal[]
   /**
-   * Lazy-claimed L1 deposits the spend consumed, parsed from the contract's `CLAIM_EFFECT`
-   * stream. `buildTeeOperation` turns each into a `DepositClaim` (fetching the L1->L2 inbox
-   * membership witness) so the TEE operation balances created notes against claimed deposits.
+   * L1 deposits the spend consumed lazily, parsed from the contract's `DEPOSIT_EFFECT`
+   * stream. `buildTeeOperation` turns each into a `SpentDeposit` (fetching the L1->L2 inbox
+   * membership witness) so the TEE operation balances created notes against spent deposits.
    */
-  claims: ClaimEffectData[]
+  deposits: DepositEffectData[]
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -153,22 +155,26 @@ export interface CollectedTokenEffects {
  * The result has matching pairs cancelled out, which makes downstream hydration safe (no
  * attempt to look up creation effects for a `TxHash.ZERO` note that never landed).
  */
-export function collectTokenEffects(
+export async function collectTokenEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
-): CollectedTokenEffects {
+): Promise<CollectedTokenEffects> {
   const localEffects = offchainEffects.map((e) => ({
     ...e,
     data: e.data.map((f) => Fr.fromString(f.toString())),
   }))
 
-  // Offchain messages (notes delivered via `deliver_offchain_message`) and private events
-  // (`self.emit(...).deliver_to(_, OFFCHAIN)`, e.g. TransferEvent receipts) go through the
+  // Offchain messages (notes delivered via `deliver_offchain_message`), private events
+  // (`self.emit(...).deliver_to(_, OFFCHAIN)`, e.g. Transfer receipts), and call-authwit
+  // authorization requests (`#[authorize_once]` on delegated transfer/withdraw) go through the
   // same offchain-effects stream as the TEE accounting records. The TEE only signs the
-  // accounting records defined in oxide_token_contract/src/effects.nr, so filter by both
-  // discriminator and serialized length before parsing.
+  // accounting records defined in oxide_token_contract/src/effects.nr, so filter by
+  // discriminator, authwit selector, and serialized length before parsing.
+  const callAuthwitSelector = (await CallAuthorizationRequest.getSelector()).toField()
   const tokenOffchainEffects = localEffects.filter(
-    (e) => e.contractAddress.equals(tokenAddress) && isTokenAccountingEffect(e.data),
+    (e) =>
+      e.contractAddress.equals(tokenAddress) &&
+      isTokenAccountingEffect(e.data, callAuthwitSelector),
   )
   if (tokenOffchainEffects.length === 0) {
     throw new Error(`No offchain effects found for contract ${tokenAddress}`)
@@ -177,7 +183,7 @@ export function collectTokenEffects(
   const nullifiedNotes: NullificationEffectData[] = []
   const createdNotes: NoteData[] = []
   const withdrawals: OutboxWithdrawal[] = []
-  const claims: ClaimEffectData[] = []
+  const deposits: DepositEffectData[] = []
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -201,15 +207,15 @@ export function collectTokenEffects(
       case WITHDRAWAL_EFFECT_TYPE:
         withdrawals.push(parseWithdrawalEffect(effect.data))
         break
-      case CLAIM_EFFECT_TYPE:
-        claims.push(parseClaimEffect(effect.data))
+      case DEPOSIT_EFFECT_TYPE:
+        deposits.push(parseDepositEffect(effect.data))
         break
       default:
         throw new Error(`Unknown effect type ${typ}`)
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals, claims)
+  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals, deposits)
 }
 
 /**
@@ -223,7 +229,7 @@ export function collectTokenEffects(
  * `spendMetadata` MUST be in the same order and have the same length as `collected.nullifiedNotes`.
  */
 export interface BridgeAssertions {
-  deposits: DepositClaim[]
+  deposits: SpentDeposit[]
 }
 
 export async function buildTokenOperation(
@@ -245,13 +251,13 @@ export async function buildTokenOperation(
   const spentNotes: SpendValidationData[] = await Promise.all(
     collected.nullifiedNotes.map(async (nullified, i) => {
       const metadata = spendMetadata[i]!
-      const { effects: creationEffects, hints } = await produceAncestorEffectsHints(
+      const { effects: creationEffects, hints } = await produceTxEffectsAtAnchorHints(
         node,
         metadata.creationTxHash,
         anchorBlockHash,
       )
 
-      const creationMetadata = extractMetadata(creationEffects)
+      const creationMetadata = await extractMetadata(creationEffects, tokenAddress)
 
       // A block's own hash isn't in its own archive, so when the creation's anchor equals the
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
@@ -305,8 +311,12 @@ export async function buildTokenOperation(
 
 // -- Helper functions ------------------------------------------------------------
 
-function isTokenAccountingEffect(data: Fr[]): boolean {
-  if (data.length === 0 || data[0]!.equals(OFFCHAIN_MESSAGE_IDENTIFIER)) {
+function isTokenAccountingEffect(data: Fr[], callAuthwitSelector: Fr): boolean {
+  if (
+    data.length === 0 ||
+    data[0]!.equals(OFFCHAIN_MESSAGE_IDENTIFIER) ||
+    data[0]!.equals(callAuthwitSelector)
+  ) {
     return false
   }
 
@@ -315,7 +325,7 @@ function isTokenAccountingEffect(data: Fr[]): boolean {
     (typ === NULLIFICATION_EFFECT_TYPE && data.length === NULLIFICATION_EFFECT_LEN) ||
     (typ === INSERTION_EFFECT_TYPE && data.length === INSERTION_EFFECT_LEN) ||
     (typ === WITHDRAWAL_EFFECT_TYPE && data.length === WITHDRAWAL_EFFECT_LEN) ||
-    (typ === CLAIM_EFFECT_TYPE && data.length === CLAIM_EFFECT_LEN)
+    (typ === DEPOSIT_EFFECT_TYPE && data.length === DEPOSIT_EFFECT_LEN)
   )
 }
 
@@ -372,14 +382,14 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   }
 }
 
-function parseClaimEffect(data: Fr[]): ClaimEffectData {
-  if (data.length !== CLAIM_EFFECT_LEN) {
-    throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`)
+function parseDepositEffect(data: Fr[]): DepositEffectData {
+  if (data.length !== DEPOSIT_EFFECT_LEN) {
+    throw new Error(`Expected ${DEPOSIT_EFFECT_LEN} fields for DepositEffect, got ${data.length}`)
   }
   return {
     recipient: AztecAddress.fromFieldUnsafe(data[1]!),
     amount: data[2]!.toBigInt(),
-    messageSecret: data[3]!,
+    sharedSecretSalt: data[3]!,
     inboxIndex: data[4]!.toBigInt(),
     messageHash: data[5]!,
   }
@@ -397,7 +407,7 @@ function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
   withdrawals: OutboxWithdrawal[],
-  claims: ClaimEffectData[],
+  deposits: DepositEffectData[],
 ): CollectedTokenEffects {
   const insertionsByKey = new Map<string, number[]>()
   createdNotes.forEach((note, i) => {
@@ -445,7 +455,7 @@ function squashTransientPairs(
     nullifiedNotes: remainingNullified,
     createdNotes: remainingCreated,
     withdrawals,
-    claims,
+    deposits,
     squashedTransientNotes,
   }
 }

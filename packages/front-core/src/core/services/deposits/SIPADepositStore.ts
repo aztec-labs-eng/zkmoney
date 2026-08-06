@@ -14,6 +14,7 @@
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { Address, Hash } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
+import { getActiveNetworkId } from "../../activeNetworkId"
 
 export type SIPADepositPhase =
   | "resolved" // self-initiated flow only: the name was resolved to a SIPA address
@@ -22,7 +23,7 @@ export type SIPADepositPhase =
   | "broadcast" // the resolver's SIPANote was discovered (primary-flow creation phase)
   | "sweeping" // a relayer is deploying the SIPA + sweeping into the pool
   | "pendingClaim" // Sweep log read; waiting for the L1→L2 message to settle
-  | "claimed" // store_unclaimed_deposit succeeded — balance-visible. Terminal.
+  | "claimed" // store_deposit succeeded — balance-visible. Terminal.
   | "failed" // Terminal.
   | "recoverable" // sweep cannot proceed (e.g. sub-fee funding) — recoverERC20 is the exit
   | "recovered" // recoverERC20 completed. Terminal.
@@ -45,6 +46,8 @@ export interface SIPADepositRecord {
   recoveryAddress: string
   /** L1 chain the SIPA lives on. */
   l1ChainId: number
+  /** L2 network the record was created on (rollup L1 address). Unset only pre-boot. */
+  networkId?: string
   /** Decimal display amount (gross before the sweep, net once known). */
   amount: string
   /** Token ticker for display ("BOLD"). */
@@ -55,6 +58,8 @@ export interface SIPADepositRecord {
   startTime: number
   /** ms epoch when the record reached a terminal phase. */
   endTime?: number
+  /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
+  reorgEpoch?: number
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /** L1 token address of the funding transfer. */
@@ -73,12 +78,20 @@ export interface SIPADepositRecord {
   fee?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
-  /** L2 claim (store_unclaimed_deposit consumer) tx hash, once one exists. */
+  /** L2 claim (store_deposit consumer) tx hash, once one exists. */
   claimTxHash?: string
   /** L1 recoverERC20/recoverETH tx hash. */
   recoveryTxHash?: Hash
   /** Error message when phase === "failed". */
   error?: string
+  /**
+   * L1 block height through which this SIPA's `Sweep` logs have been read (decimal
+   * string, JSON-safe bigint). The next sync resumes just below it rather than
+   * re-walking the whole look-back.
+   */
+  lastScannedBlock?: string
+  /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
+  lastScanAt?: number
   /**
    * Sender-wallet display identity, present only on self-initiated deposits
    * (the device is also the sender, via a connected wallet). Third-party
@@ -96,11 +109,16 @@ const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
 type UpdatedListener = (record: SIPADepositRecord) => void
 type ListChangedListener = (records: SIPADepositRecord[]) => void
 
-const TERMINAL_ENDTIME_PHASES: ReadonlySet<SIPADepositPhase> = new Set([
-  "claimed",
-  "failed",
-  "recovered",
-])
+/**
+ * Phases with nothing left to observe: the deposit is credited (`claimed`),
+ * abandoned (`failed`), or pulled back out on L1 (`recovered`). Stamps
+ * `endTime`, and tells the sync loop this SIPA needs no per-tick log scan.
+ */
+const SETTLED_PHASES: ReadonlySet<SIPADepositPhase> = new Set(["claimed", "failed", "recovered"])
+
+export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
+  return SETTLED_PHASES.has(phase)
+}
 
 export class SIPADepositStore {
   private static instance: SIPADepositStore | null = null
@@ -155,6 +173,10 @@ export class SIPADepositStore {
 
     let next: SIPADepositRecord
     if (existing) {
+      // Reorg-epoch guard: a demoted record (epoch > 0) ignores forward writes
+      // that don't carry the matching epoch.
+      const epoch = existing.reorgEpoch ?? 0
+      if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return existing
       next = { ...existing, ...patch, sipaAddress }
     } else {
       if (!fallback) {
@@ -163,12 +185,39 @@ export class SIPADepositStore {
         )
       }
       next = { ...fallback, ...patch, sipaAddress }
+      next.networkId ??= getActiveNetworkId()
     }
 
-    if (TERMINAL_ENDTIME_PHASES.has(next.phase) && !next.endTime) {
+    if (SETTLED_PHASES.has(next.phase) && !next.endTime) {
       next.endTime = Date.now()
     }
 
+    return this.store.setRecord(key, next)
+  }
+
+  /**
+   * Reorg demote. Only `claimed` is demotable — it is the sole phase advanced
+   * by an L2 tx (the store_unclaimed_deposit claim); every other phase is
+   * L1-derived (funding/funded/sweeping/pendingClaim/recoverable/recovered) or
+   * has no upstream (broadcast) and refuses (returned unchanged). Clears
+   * `endTime`, bumps `reorgEpoch`, keeps `claimTxHash` as the re-check anchor.
+   * Returns null when no record exists.
+   */
+  async demote(sipaAddress: Address, toPhase: SIPADepositPhase): Promise<SIPADepositRecord | null> {
+    await this.store.load()
+    const key = sipaAddress.toLowerCase()
+    const existing = this.store.getByKey(key)
+    if (!existing) return null
+    if (existing.phase !== "claimed" || SETTLED_PHASES.has(toPhase)) return existing
+    const next: SIPADepositRecord = {
+      ...existing,
+      phase: toPhase,
+      endTime: undefined,
+      reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
+      // The reorged-out claim is the record's latest (`inboxIndex`); drop it
+      // from the dedup set so the next scan re-attempts the claim.
+      claimedInboxIndexes: existing.claimedInboxIndexes?.filter((i) => i !== existing.inboxIndex),
+    }
     return this.store.setRecord(key, next)
   }
 

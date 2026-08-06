@@ -115,16 +115,20 @@ export interface DepositRefundInputs {
   l1Recipient: EthAddress
   /** The deposit's escrowed amount — the sweep's NET amount, not the gross funding amount. */
   amount: bigint
-  messageSecret: Fr
+  sharedSecretSalt: Fr
   l2Recipient: AztecAddress
   l2RecipientAddressPreimage: CompleteAddress
   l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+  l2RecipientMasterNullifierHidingKey: GrumpkinScalar
   messageLeafIndex: bigint
   advanceChain?: () => Promise<void>
 }
 
 /** Per-deposit inputs for the frozen→unprocessed fallback (superset of both flavors' builds). */
-export type DepositExitFallbackArgs = DepositRefundInputs & { messageKey: Fr; inboxSiblingPath: Fr[] }
+export type DepositExitFallbackArgs = DepositRefundInputs & {
+  messageKey: Fr
+  inboxSiblingPath: Fr[]
+}
 
 /**
  * Inputs shared by every frozen-NOTE exit flavor. `advanceChain` (optional) produces L2 blocks —
@@ -185,12 +189,14 @@ export class MigrationService {
    */
   async getExitableNotes(): Promise<{ notes: NullificationEffectData[]; amount: bigint }> {
     const { portal, owner, resolveSpendMetadata } = this.exit
-    const { token } = this.params
+    const { node, token } = this.params
     const api = frozenNotesApi as any
 
     let notes: NullificationEffectData[]
     if (api.getRefundableFrozenNotes) {
-      notes = await api.getRefundableFrozenNotes(portal, token, owner, resolveSpendMetadata)
+      // Judges candidates against the portal's freeze archive (the caller has already frozen it),
+      // so it needs the node to check archive membership and pre-freeze spentness.
+      notes = await api.getRefundableFrozenNotes(portal, token, node, owner, resolveSpendMetadata)
     } else {
       // Alpha-pinned oxide: candidates include notes already withdrawn on L1; filter them out.
       const candidates: NullificationEffectData[] = await api.getFrozenNotesEscapeDoorCandidates(
@@ -242,7 +248,9 @@ export class MigrationService {
    * {@link getExitableNotes}; per-deposit inputs are injected — enumeration lives in front-core.
    * Returns the escrowed amount, released in full to the recipient.
    */
-  async exitFrozenDeposit(args: DepositRefundInputs & { messageKey: Fr }): Promise<{ amount: bigint }> {
+  async exitFrozenDeposit(
+    args: DepositRefundInputs & { messageKey: Fr },
+  ): Promise<{ amount: bigint }> {
     let proof: Buffer
     let finalization: { siloedNullifier: Fr; signature: { toString(): string } }
     try {
@@ -288,10 +296,11 @@ export class MigrationService {
         amount: args.amount,
         // The direct portal entrypoint enforces a zero tip, so the proof binds it as zero too.
         processorTip: 0n,
-        messageSecret: args.messageSecret,
+        sharedSecretSalt: args.sharedSecretSalt,
         l2Recipient: args.l2Recipient,
         l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
         l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
         messageKey: args.messageKey,
         messageLeafIndex: args.messageLeafIndex,
       },
@@ -307,31 +316,36 @@ export class MigrationService {
    */
   private async claimNullifierIsInFrozenTree(args: {
     amount: bigint
-    messageSecret: Fr
+    sharedSecretSalt: Fr
     l2Recipient: AztecAddress
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar
     messageLeafIndex: bigint
     advanceChain?: () => Promise<void>
   }): Promise<boolean> {
     const portal = this.exit.portal as any
     const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
     const anchorBlockHash = await (archive as any).checkpointEndBlock.hash()
-    const { computeClaimMessageHash, computeClaimMessageNullifier } = await import(
-      "@oxide/oxide-lib/hash.js"
+    const { computeDepositMessageHash, computeSiloedDepositMessageNullifier } = await import(
+      "@oxide/oxide-lib/deposit_message_hashing.js"
     )
     const [l2Portal, rollupVersion] = await Promise.all([
       portal.getL2Portal(),
       portal.getRollupVersion(),
     ])
-    const messageHash = computeClaimMessageHash(
+    const messageHash = await computeDepositMessageHash(
       { l1Portal: portal.address, l1ChainId: portal.getChainId(), l2Portal, rollupVersion },
       {
-        messageSecret: args.messageSecret,
+        sharedSecretSalt: args.sharedSecretSalt,
         recipient: args.l2Recipient,
         amount: args.amount,
         messageLeafIndex: new Fr(args.messageLeafIndex),
       },
     )
-    const claimNullifier = await computeClaimMessageNullifier(l2Portal, messageHash)
+    const claimNullifier = await computeSiloedDepositMessageNullifier(
+      l2Portal,
+      messageHash,
+      args.l2RecipientMasterNullifierHidingKey,
+    )
     return Boolean(
       await this.params.node.getNullifierMembershipWitness(anchorBlockHash, claimNullifier),
     )
@@ -475,10 +489,11 @@ export class MigrationService {
         amount: args.amount,
         // The direct portal entrypoint enforces a zero tip, so the proof binds it as zero too.
         processorTip: 0n,
-        messageSecret: args.messageSecret,
+        sharedSecretSalt: args.sharedSecretSalt,
         l2Recipient: args.l2Recipient,
         l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
         l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+        l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
         messageLeafIndex: args.messageLeafIndex,
       },
     )
@@ -701,7 +716,7 @@ export class MigrationService {
   /**
    * Bring an exited (or otherwise held) ERC20 balance onto the new rollup: approve + deposit
    * `amount` from `depositorKey`'s L1 wallet into the portal (no mint), wait for the L1→L2
-   * message, then materialize the private balance via `store_unclaimed_deposit` (PXE-side
+   * message, then materialize the private balance via `store_deposit` (PXE-side
    * simulate — the on-chain claim is consumed lazily by the next spend).
    *
    * `advanceChain` produces L2 blocks while waiting for the message (sandbox/harness chains
@@ -710,7 +725,7 @@ export class MigrationService {
   async reclaimDeposit(args: {
     recipient: AztecAddress
     amount: bigint
-    messageSecret: Fr
+    sharedSecretSalt: Fr
     depositorKey: Hex
     l1RpcUrl: string
     l1Chain: Chain
@@ -749,13 +764,11 @@ export class MigrationService {
     )
     const { event } = await l1Deposit(
       depositorPortal as Parameters<typeof l1Deposit>[0],
-      // ponytail: `as any` — the alpha-pinned oxide types this arg with `sharedSecret`, keeping
-      // the file typecheckable in both trees; this method only ever runs against this tree.
       {
         recipient: args.recipient,
         amount: args.amount,
-        messageSecret: args.messageSecret,
-      } as any,
+        sharedSecretSalt: args.sharedSecretSalt,
+      },
       { waitForReceipt: true },
     )
     if (!event) {
@@ -776,9 +789,7 @@ export class MigrationService {
     }
 
     await (token.methods as any)
-      .store_unclaimed_deposit(new Fr(event.leafIndex), args.amount, args.recipient, {
-        message_secret: args.messageSecret,
-      })
+      .store_deposit(new Fr(event.leafIndex), args.amount, args.recipient, args.sharedSecretSalt)
       .simulate({ from: args.recipient })
   }
 }

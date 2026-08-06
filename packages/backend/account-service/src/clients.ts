@@ -1,9 +1,7 @@
 /**
- * viem L1 clients for the a1 stack (plan U2). a2 needed no RPC; a1's paymaster
- * reads `getPaymasterHash`/`getPaymasterDeposit` and the bundler relays
- * `handleOps`, so both need a public client and the bundler needs a wallet client.
- * The bundler EOA's nonce is serialized in BundlerService (see NonceLock), not by
- * a viem account-level nonce manager.
+ * viem L1 clients for the a1 stack (plan U2). a2 needs no RPC; a1 computes
+ * `getUserOpHash` through a public client, and the self-mode dev services
+ * additionally sign sponsorships / relay `handleOps` (wallet client).
  */
 
 import {

@@ -1,0 +1,180 @@
+import { Network } from "@obsidion/sdk"
+import { l1ChainIdForNetwork, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import type { OxideEnvProfile } from "@obsidion/core/types"
+import { http } from "viem"
+import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
+
+export type WebWalletConfig = {
+  network: Network
+  nodeUrl: string
+  /** address-registry base URL — `/addresses/*` and, on sandbox, `/oxide/sandbox.json`. */
+  registryUrl: string
+  /** The pointer URL ContractService resolves to the versioned address document. */
+  addressRegistryUrl: string
+  /**
+   * The oxide env-registry profile EVERY consumer must use — ContractService's
+   * address overlay, tag resolution, a1 onboarding and the SIPA rail alike.
+   * Resolved once here so no call site re-derives a manifest URL.
+   */
+  oxideProfile: OxideEnvProfile
+  /** L1 chain the accounts and the Registry live on. */
+  l1ChainId: number
+  /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
+  l1Chain: Chain
+  rpId: string
+  rpName: string
+  l1RpcUrl: string
+  accountServiceUrl: string
+  /**
+   * Skip the account-service attestation gate. Only valid against an
+   * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
+   * without it cannot satisfy a live gate. Defaults ON only for sandbox —
+   * every other network runs the real X-session credential unless the flag
+   * is explicitly set, and mainnet refuses it outright.
+   */
+  accountServiceTestMode: boolean
+  /**
+   * TEE enclave base URL (co-signer for asserted-token operations); `/rpc` is
+   * appended. Empty means "use the manifest's own enclaveUrl verbatim".
+   */
+  enclaveUrl: string
+  /** Real WASM proving in the browser (overrides the per-network default). */
+  proverEnabled: boolean
+  /**
+   * XMTP network. Matches mobile's mapping — `XmtpClientManager.getInstance` defaults every build
+   * to `"dev"` — so web and mobile land on the same messaging network for the same account.
+   * `VITE_XMTP_ENV` overrides.
+   */
+  xmtpEnv: "local" | "dev" | "production"
+}
+
+const XMTP_ENVS = ["local", "dev", "production"] as const
+
+function resolveXmtpEnv(env: Record<string, string | undefined>): WebWalletConfig["xmtpEnv"] {
+  const raw = env.VITE_XMTP_ENV ?? "dev"
+  if (!(XMTP_ENVS as readonly string[]).includes(raw)) {
+    throw new Error(`Unknown VITE_XMTP_ENV "${raw}" (expected ${XMTP_ENVS.join("|")})`)
+  }
+  return raw as WebWalletConfig["xmtpEnv"]
+}
+
+const NETWORKS: Record<string, Network> = {
+  sandbox: Network.SANDBOX,
+  testnet: Network.TESTNET,
+  mainnet: Network.MAINNET,
+}
+
+/** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
+export function l1ChainFor(chainId: number): Chain {
+  switch (chainId) {
+    case mainnet.id:
+      return mainnet
+    case sepolia.id:
+      return sepolia
+    case foundry.id:
+      return foundry
+    default:
+      return { ...foundry, id: chainId, name: `Chain ${chainId}` }
+  }
+}
+
+/**
+ * Sandbox has no baked profile — its manifest is whatever the local
+ * address-registry serves. Every other network takes the shipped
+ * `OXIDE_ENV_PROFILES` entry, and `VITE_OXIDE_*` overrides any of it (a
+ * locally-served manifest copy, or a different oxide stream, without a rebuild).
+ */
+function resolveOxideProfile(
+  env: Record<string, string | undefined>,
+  network: Network,
+  registryUrl: string,
+): OxideEnvProfile {
+  const baked =
+    network === Network.SANDBOX
+      ? // "v4" is the key `deploySandboxOxide.ts` writes into the local manifest's
+        // `versions` map — an oxide stream label, unrelated to the aztec version.
+        { manifestUrl: `${registryUrl}/oxide/sandbox.json`, version: "v4" }
+      : OXIDE_ENV_PROFILES[network]
+  const manifestUrl = env.VITE_OXIDE_MANIFEST_URL || baked?.manifestUrl
+  const version = env.VITE_OXIDE_VERSION || baked?.version
+  if (!manifestUrl || !version) {
+    throw new Error(
+      `No oxide manifest profile for network "${network}" — set VITE_OXIDE_MANIFEST_URL ` +
+        `and VITE_OXIDE_VERSION. Tag resolution, onboarding and the token address all read it.`,
+    )
+  }
+  return {
+    manifestUrl,
+    version,
+    expectedGitSha: env.VITE_OXIDE_EXPECTED_GIT_SHA || baked?.expectedGitSha,
+  }
+}
+
+/**
+ * Fail closed: the bypass defaults on only where the account-service itself is
+ * a test-mode instance (sandbox). A testnet/mainnet build that never sets the
+ * flag gets the real gate; mainnet refuses an explicit bypass.
+ */
+function resolveAccountServiceTestMode(
+  env: Record<string, string | undefined>,
+  network: Network,
+): boolean {
+  const raw = env.VITE_ACCOUNT_SERVICE_TEST_MODE
+  const testMode = raw === undefined ? network === Network.SANDBOX : raw === "true"
+  if (testMode && network === Network.MAINNET) {
+    throw new Error(
+      "VITE_ACCOUNT_SERVICE_TEST_MODE=true bypasses the personhood gate — not valid on mainnet",
+    )
+  }
+  return testMode
+}
+
+/** Fail fast on unknown values — a typo'd network must never fall through to a default. */
+export function loadConfig(
+  env: Record<string, string | undefined> = import.meta.env,
+): WebWalletConfig {
+  const rawNetwork = env.VITE_NETWORK ?? "sandbox"
+  const network = NETWORKS[rawNetwork]
+  if (network === undefined) {
+    throw new Error(`Unknown VITE_NETWORK "${rawNetwork}" (expected sandbox|testnet|mainnet)`)
+  }
+  const registryUrl = env.VITE_REGISTRY_URL ?? "http://localhost:8082"
+  const l1ChainId = l1ChainIdForNetwork(network)
+  return {
+    network,
+    nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
+    registryUrl,
+    addressRegistryUrl: env.VITE_ADDRESS_REGISTRY_URL ?? `${registryUrl}/addresses/latest.json`,
+    oxideProfile: resolveOxideProfile(env, network, registryUrl),
+    l1ChainId,
+    l1Chain: l1ChainFor(l1ChainId),
+    // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
+    rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
+    rpName: env.VITE_PASSKEY_RP_NAME ?? "zk.money",
+    l1RpcUrl: env.VITE_L1_RPC_URL ?? "http://localhost:8545",
+    // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
+    // 5060 port (SIP, restricted).
+    accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
+    accountServiceTestMode: resolveAccountServiceTestMode(env, network),
+    // Same-origin proxy (vite.config.ts) to the enclave.
+    enclaveUrl: env.VITE_ENCLAVE_URL ?? "/svc/enclave",
+    proverEnabled: env.VITE_PROVER_ENABLED !== "false",
+    xmtpEnv: resolveXmtpEnv(env),
+  }
+}
+
+let cached: WebWalletConfig | undefined
+
+/**
+ * The process-wide config, resolved once. Every runtime consumer goes through
+ * here — `loadConfig` stays pure for tests, and a future config service swaps
+ * in behind this accessor without touching call sites.
+ */
+export function getConfig(): WebWalletConfig {
+  return (cached ??= loadConfig())
+}
+
+/** The L1 transport every browser-side public client shares — one seam for endpoint policy. */
+export function l1Transport(config: WebWalletConfig) {
+  return http(config.l1RpcUrl, { timeout: 15_000 })
+}

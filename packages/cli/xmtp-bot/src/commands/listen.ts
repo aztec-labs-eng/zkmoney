@@ -1,22 +1,25 @@
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadOrCreateIdentity } from "../identity.ts"
-import { getOrCreateWallet, type AztecWallet } from "../aztec.ts"
-import { resolveTag } from "../ens.ts"
+import { getOrCreateWallet } from "../aztec.ts"
 import { createXmtpClient, streamAllMessages } from "../xmtp.ts"
+import { NodeXmtpClient } from "../pipeline/nodeXmtpClient.ts"
+import { buildInboxPipeline } from "../pipeline/mount.ts"
+import { botStorage } from "../pipeline/fileStorage.ts"
+import { handleIncomingRequest } from "../autoRespond.ts"
 
 export interface ListenOptions {
   tag: string
   config: ResolvedConfig
+  /** Max atomic units auto-paid per incoming request; 0 disables, undefined = 1000 tokens. */
+  autoPayMax?: bigint
 }
 
 /**
- * Subscribe to the bot's XMTP inbox and print incoming messages. For each
- * `AztecSendTransfer` payload (codec 2.0: carries `txHash` at the top
- * level, no offchain envelope), resolve the sender's tag → L2 address
- * and drive `TokenService.verifyTransferClaims` against the local PXE.
- * Logs `kind: "payment-verify"` with `{ verified, ... }` so a single bot
- * instance can act as a fully-functional receiver for end-to-end tests.
+ * Run the bot as a full counterparty: mount front-core's inbox pipeline
+ * (verified transfer receive with spendable notes, connect-back contacts,
+ * payment requests) over the node adapters, auto-pay capped requests, and
+ * print every event as a JSON line.
  */
 export async function runListen(opts: ListenOptions): Promise<void> {
   const identity = await loadOrCreateIdentity({
@@ -26,53 +29,93 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     home: opts.config.home,
   })
 
-  log.info("bootstrapping aztec wallet for on-chain transfer verification")
+  log.info("bootstrapping aztec wallet")
   const wallet = await getOrCreateWallet({
     identity,
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
     addressRegistryUrl: opts.config.addressRegistryUrl,
+    l1RpcUrl: opts.config.l1RpcUrl,
+    oxideManifestUrl: opts.config.oxideManifestUrl,
+    oxideManifestVersion: opts.config.oxideManifestVersion,
   })
-  log.info("wallet ready", { l2Address: wallet.l2Address })
 
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
+  const xmtp = new NodeXmtpClient(client, identity.persisted.xmtpAddress)
+  const storage = botStorage(opts.config, opts.tag)
+  const networkId = `aztec-${opts.config.network}`
+  // Default cap is decimals-aware: 1000 whole tokens of whatever the deployment uses.
+  const autoPayMax = opts.autoPayMax ?? 1000n * 10n ** BigInt(wallet.tokenDecimals)
+
+  const status = async (event: string) => {
+    try {
+      const [balance, contacts, pending] = await Promise.all([
+        wallet.getBalance(),
+        pipeline.contacts.getEntries().then((e) => e.length),
+        pipeline.requests
+          .list()
+          .then((rows) => rows.filter((r) => r.status === "pending").length)
+          .catch(() => 0),
+      ])
+      log.raw({ kind: "status", event, balance: balance.toString(), contacts, pendingRequests: pending })
+    } catch (err) {
+      log.warn("status probe failed", { message: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  const pipeline = buildInboxPipeline({
+    wallet,
+    xmtp,
+    storage,
+    config: opts.config,
+    tag: identity.persisted.tag,
+    hooks: {
+      onTransferStored: (input) => {
+        log.raw({ kind: "transfer-verified", ...input })
+        void status("transfer-verified")
+      },
+      onIncomingRequest: (input) => {
+        log.raw({ kind: "request-received", ...input })
+        void handleIncomingRequest(
+          {
+            wallet,
+            xmtp,
+            pipeline,
+            storage,
+            requests: pipeline.requests,
+            tag: identity.persisted.tag,
+            networkId,
+            autoPayMax,
+          },
+          input,
+        ).catch((err) =>
+          log.error("auto-pay failed", {
+            requestId: input.requestId,
+            message: err instanceof Error ? err.message : String(err),
+          }),
+        )
+      },
+      onRequestStatus: (requestId, requestStatus, txHash) => {
+        log.raw({ kind: "request-status", requestId, status: requestStatus, txHash: txHash ?? null })
+        void status("request-status")
+      },
+    },
+  })
 
   log.info("listening", {
     tag: identity.persisted.tag,
     inboxId: client.inboxId,
     env: opts.config.xmtpEnv,
+    autoPayMax: autoPayMax.toString(),
   })
 
-  // Diagnostic: dump conversations after initial sync, then only log when the
-  // set actually changes (a new DM appears, or one disappears). The periodic
-  // sync still runs so node-sdk picks up new conversations — we just don't
-  // spam the log when nothing's different.
-  let lastSnapshotKey = ""
-  const dumpConvos = async (label: string, force: boolean) => {
-    try {
-      await client.conversations.sync()
-      const all = await client.conversations.list()
-      const ids = all.map((c) => c.id)
-      const key = `${ids.length}:${ids.slice().sort().join(",")}`
-      if (!force && key === lastSnapshotKey) return
-      lastSnapshotKey = key
-      log.raw({
-        kind: "conversation-snapshot",
-        when: label,
-        count: ids.length,
-        ids,
-      })
-    } catch (err) {
-      log.error("convo dump failed", {
-        message: err instanceof Error ? err.message : String(err),
-      })
-    }
-  }
-  await dumpConvos("after-initial-sync", true)
-  const dumpInterval = setInterval(() => {
-    void dumpConvos("change-detected", false)
-  }, 10_000)
+  await pipeline.driver.start()
+  void pipeline.driver.startStream()
+  await pipeline.driver.pollNow()
+  await status("ready")
 
+  // Parallel raw stream for terminal chat visibility only — the driver owns all
+  // typed-content processing and state; this logs text and unknown types.
   const dispose = await streamAllMessages(client, {
     onText: (m) =>
       log.raw({
@@ -81,37 +124,8 @@ export async function runListen(opts: ListenOptions): Promise<void> {
         body: m.body,
         sentAt: m.sentAt.toISOString(),
       }),
-    onPayment: (m) => {
-      log.raw({
-        kind: "payment",
-        senderInboxId: m.senderInboxId,
-        senderTag: m.content.senderTag,
-        amount: m.content.amount,
-        decimals: m.content.decimals,
-        token: m.content.token,
-        tokenSymbol: m.content.tokenSymbol,
-        txHash: m.content.txHash,
-        memo: m.content.memo,
-        sentAt: m.sentAt.toISOString(),
-      })
-      // Fire-and-forget verification — don't block the stream. Each
-      // verification round-trips through ens-gateway + PXE so it can take
-      // a few seconds; serializing the stream behind it would mask real
-      // delivery throughput.
-      void verifyPayment(wallet, m.content, opts.config).catch((err) => {
-        log.error("verify-payment failed", {
-          message: err instanceof Error ? err.message : String(err),
-        })
-      })
-    },
-    onConnectBack: (m) =>
-      log.raw({
-        kind: "connect-back",
-        senderInboxId: m.senderInboxId,
-        uuid: m.content.uuid,
-        version: m.content.version,
-        sentAt: m.sentAt.toISOString(),
-      }),
+    onPayment: () => {},
+    onConnectBack: () => {},
     onUnknown: (m) =>
       log.raw({
         kind: "unknown",
@@ -125,78 +139,11 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   await new Promise<void>((resolve) => {
     const shutdown = async () => {
       log.info("shutting down")
-      clearInterval(dumpInterval)
       await dispose()
+      pipeline.driver.stop?.()
       resolve()
     }
     process.once("SIGINT", shutdown)
     process.once("SIGTERM", shutdown)
-  })
-}
-
-/**
- * Resolve the sender tag → L2 address and call the wallet's
- * `verifyTransferByClaims`. Logs a single `kind: "payment-verify"` line
- * summarizing the outcome.
- *
- * The bot doesn't have direct access to the receipt's `blockNumber`
- * here (the receiver pipeline in front-core does receipt-probing
- * itself; the bot is a lightweight diagnostic listener). We pass
- * `blockNumber: 0` and let the verifier's scoped query handle PXE-sync
- * lag transparently — if the event isn't visible yet, the call returns
- * false and the operator can retry by sending again. A future
- * enhancement could add a receipt probe here for stricter parity with
- * the mobile receiver.
- */
-async function verifyPayment(
-  wallet: AztecWallet,
-  content: {
-    senderTag: string
-    amount: string
-    txHash: string
-  } & Record<string, unknown>,
-  config: ResolvedConfig,
-): Promise<void> {
-  if (!content.txHash) {
-    log.raw({
-      kind: "payment-verify",
-      verified: false,
-      reason: "no-tx-hash",
-      senderTag: content.senderTag,
-    })
-    return
-  }
-
-  const sender = await resolveTag({
-    tag: content.senderTag,
-    rollupId: config.rollupId,
-    gatewayUrl: config.ensGatewayUrl,
-  })
-  if (!sender) {
-    log.raw({
-      kind: "payment-verify",
-      verified: false,
-      reason: "sender-tag-unresolvable",
-      senderTag: content.senderTag,
-      txHash: content.txHash,
-    })
-    return
-  }
-
-  const verified = await wallet.verifyTransferByClaims({
-    senderL2Address: sender.l2Address,
-    amountAtomic: content.amount,
-    txHash: content.txHash,
-    blockNumber: 0,
-  })
-
-  log.raw({
-    kind: "payment-verify",
-    verified,
-    senderTag: content.senderTag,
-    senderL2Address: sender.l2Address,
-    recipientL2Address: wallet.l2Address,
-    amountAtomic: content.amount,
-    txHash: content.txHash,
   })
 }

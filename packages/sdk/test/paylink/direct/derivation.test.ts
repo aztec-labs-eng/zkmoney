@@ -30,6 +30,7 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
 describe("PaylinkDirect: custom tagging-secret derivation", () => {
   let wallet: ObsidionWalletTest
@@ -46,6 +47,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   beforeAll(async () => {
     const sandbox = await setupAssertedTokenSandbox({
@@ -57,6 +59,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     contractService = sandbox.contractService
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     node = sandbox.node
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
@@ -141,7 +144,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
         paylinkKeys: creatorPaylinkKeys,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata },
+      { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     expect(
@@ -211,7 +214,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
         paylinkKeys: creatorPaylinkKeys,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata },
+      { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     expect(

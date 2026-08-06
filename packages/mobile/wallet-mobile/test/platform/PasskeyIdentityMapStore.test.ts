@@ -138,7 +138,7 @@ describe("PasskeyIdentityMapStore", () => {
     expect(entry?.usertag).toBe("alice")
   })
 
-  it("round-trips authenticatorType and preserves it across a later partial upsert (R4/R11)", async () => {
+  it("round-trips authenticatorType and preserves it across a later partial upsert", async () => {
     const backend = new FakeBackend()
     const store = new PasskeyIdentityMapStore(backend)
 

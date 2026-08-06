@@ -1,9 +1,12 @@
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { buildAztecSendTransfer } from "@obsidion/sdk"
+import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
-import { resolveTag } from "../ens.ts"
+import { resolveRecipient } from "../contacts.ts"
+import { botStorage } from "../pipeline/fileStorage.ts"
+import { makeResolveTag } from "../pipeline/mount.ts"
 
 /** Default token used when --token is not supplied. Matches the BOLD fixture
  * the wallet seeds in sandbox. Exception to the per-network decimals rule: this
@@ -39,16 +42,15 @@ export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<
     throw new Error(`amountAtomic must be a positive integer, got "${opts.amountAtomic}"`)
   }
 
-  const recipient = await resolveTag({
-    tag: opts.recipient,
-    rollupId: opts.config.rollupId,
-    gatewayUrl: opts.config.ensGatewayUrl,
+  const storage = botStorage(opts.config, opts.tag)
+  const recipient = await resolveRecipient({
+    recipient: opts.recipient,
+    contacts: ContactStorage.get(storage),
+    storage,
+    resolveTag: makeResolveTag(opts.config),
   })
-  if (!recipient) {
-    throw new Error(`Recipient tag "${opts.recipient}" not found in ens-gateway`)
-  }
   if (!recipient.xmtpAddress) {
-    throw new Error(`Recipient tag "${opts.recipient}" has no xmtp binding`)
+    throw new Error(`Recipient "${opts.recipient}" has no known XMTP handle`)
   }
 
   const identity = await loadOrCreateIdentity({

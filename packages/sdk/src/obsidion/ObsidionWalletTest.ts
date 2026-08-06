@@ -55,6 +55,10 @@ type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
  * - getNotes: Access internal note data (exposes contract internals)
  */
 export class ObsidionWalletTest extends ObsidionWallet {
+  // Integration tests share anvil account #0 with the sandbox sequencer's L1 publisher; waiting
+  // for CHECKPOINTED keeps test L1 writes out of the publisher's in-flight window.
+  public override readonly defaultWaitOpts: WaitOpts = {}
+
   constructor(pxe: PXE, node: AztecNode, walletOpts?: ObsidionWalletOptions) {
     super(pxe, node, walletOpts)
   }
@@ -283,7 +287,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
       this.pxe,
       txRequest,
       {
-        scopes: this.scopesFrom(opts.from),
+        scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
         senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
       },
       { sync: true },

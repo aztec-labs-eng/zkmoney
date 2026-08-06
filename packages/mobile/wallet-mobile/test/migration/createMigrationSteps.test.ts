@@ -194,9 +194,9 @@ describe("createMigrationSteps", () => {
     expect(() => getGenerationStack(424242)).toThrow(/No GenerationStack registered/)
   })
 
-  // AE1: the submit seam checks chain spentness and returns no payload for a landed refund, then
+  // the submit seam checks chain spentness and returns no payload for a landed refund, then
   // the aggregate reconcile advances the flow. No operation reaches the broadcaster.
-  it("landed refund → submit seam yields no payload before aggregate reconcile (AE1)", async () => {
+  it("landed refund → submit seam yields no payload before aggregate reconcile", async () => {
     const unitLanded = vi.fn(async () => true)
     const nextExitPayload = vi.fn(async () => ((await unitLanded()) ? null : PAYLOAD))
     const broadcastOperations = vi.fn(defaultBroadcast)
@@ -374,7 +374,12 @@ describe("createMigrationSteps", () => {
     await expect(s.reconcileOperations(stale)).resolves.toMatchObject({
       account: { 0: { state: "executed" } },
     })
-    const final = await advanceMigration(stale, s, async () => {}, () => 0)
+    const final = await advanceMigration(
+      stale,
+      s,
+      async () => {},
+      () => 0,
+    )
 
     expect(final.phase).toBe("done")
     expect(nullifiersSpent).toHaveBeenCalledWith(staleNullifiers)
@@ -583,15 +588,15 @@ describe("createMigrationSteps — escrow exit units", () => {
     expect(final.depositAttempts).toEqual({ "0xa": 1 })
   })
 
-  // AE1: account 100 + two escrows of 10 — record amount is the raw aggregate "120".
-  it("aggregates account + escrow amounts into the record total (AE1)", async () => {
+  // account 100 + two escrows of 10 — record amount is the raw aggregate "120".
+  it("aggregates account + escrow amounts into the record total", async () => {
     const { prover } = unitProver([accountOutcome({ amount: "100" }), escrow("0xa"), escrow("0xb")])
     const s = steps({ prover })
     expect((await s.buildExit(rec())).amount).toBe("120")
   })
 
-  // AE2/F2: zero account notes + one escrow unit — the run walks to done on the escrow alone.
-  it("escrow-only migration reaches done with the escrow amount (AE2)", async () => {
+  // zero account notes + one escrow unit — the run walks to done on the escrow alone.
+  it("escrow-only migration reaches done with the escrow amount", async () => {
     const markMigrated = vi.fn(async () => true)
     const { prover, broadcastOperations } = unitProver([
       accountOutcome({ outcome: "empty", amount: "0" }),
@@ -610,9 +615,9 @@ describe("createMigrationSteps — escrow exit units", () => {
     expect(markMigrated).toHaveBeenCalledWith("0xa")
   })
 
-  // AE7: nothing exitable anywhere — done with amount 0, no submit.
-  it("zero-exitable run completes done with amount 0 and no L1 tx (AE7)", async () => {
-    const { prover, broadcastOperations } = unitProver([
+  // nothing exitable anywhere — done with amount 0, no submit.
+  it("zero-exitable run completes done with amount 0 and no L1 tx", async () => {
+    const { prover, broadcastOperation } = unitProver([
       accountOutcome({ outcome: "empty", amount: "0" }),
       escrow("0xa", { outcome: "empty", amount: "0" }),
     ])
@@ -628,8 +633,8 @@ describe("createMigrationSteps — escrow exit units", () => {
     expect(broadcastOperations).not.toHaveBeenCalled()
   })
 
-  // AE4/AE6: resume with everything landed — no re-submit, and the landed escrow rows flip.
-  it("landed resume skips submit and re-asserts migrated flips (AE4/AE6)", async () => {
+  // resume with everything landed — no re-submit, and the landed escrow rows flip.
+  it("landed resume skips submit and re-asserts migrated flips", async () => {
     const markMigrated = vi.fn(async () => true)
     const { prover, broadcastOperations } = unitProver([
       accountOutcome({ landed: true }),
@@ -644,8 +649,8 @@ describe("createMigrationSteps — escrow exit units", () => {
       () => 0,
     )
     expect(final.phase).toBe("done")
-    expect(broadcastOperations).not.toHaveBeenCalled()
-    // R15: only the exited-and-landed escrow is ever flipped — never the empty unit, never
+    expect(broadcastOperation).not.toHaveBeenCalled()
+    // only the exited-and-landed escrow is ever flipped — never the empty unit, never
     // the account. The row is flipped on every landed pass (withdrawing + the reclaim
     // re-assert); markMigrated is monotonic so the repeats are harmless no-ops.
     const flipped = new Set(markMigrated.mock.calls.map((c) => c[0]))
@@ -665,10 +670,10 @@ describe("createMigrationSteps — escrow exit units", () => {
     await expect(s.withdrawalLanded(rec())).resolves.toMatchObject({ landed: true })
   })
 
-  // Flip-liveness (review finding): a landed escrow row flips even when a sibling unit is
+  // a landed escrow row flips even when a sibling unit is
   // still un-landed (aggregate withdrawalLanded false). Prior behavior gated the flip on the
   // aggregate, so the landed row's isMigrated was starved on every retry while the sibling failed.
-  it("flips a landed row on a partial-landing pass (aggregate not landed)", async () => {
+  it("flips a landed row on a partial-landing pass", async () => {
     const markMigrated = vi.fn(async () => true)
     const prover = mockProver({
       unitOutcomes: async () => [
@@ -843,7 +848,7 @@ describe("createMigrationSteps — deposit exit units", () => {
     expect(final.phase).toBe("failed")
   })
 
-  // R7 escape: at the bound the deposit converts to a named record residual and the run proceeds.
+  // at the bound the deposit converts to a named record residual and the run proceeds.
   it("deposit at MAX attempts → converts to residual, run completes done-with-residual", async () => {
     const { prover, broadcastOperations } = unitProver([
       accountOutcome({ amount: "100" }),
@@ -913,8 +918,8 @@ describe("createMigrationSteps — deposit exit units", () => {
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("70")
     expect(buildProof).toHaveBeenCalled()
-    expect(broadcastOperations).toHaveBeenCalledTimes(1)
-    // R15 regression: deposit units have no row — only escrow units ever flip.
+    expect(broadcastOperation).toHaveBeenCalledTimes(1)
+    // regression: deposit units have no row — only escrow units ever flip.
     expect(markMigrated).not.toHaveBeenCalled()
   })
 

@@ -13,7 +13,11 @@ import { buildTeeOperation } from "../../src/index.js"
 import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers.js"
 import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
+import type {
+  DepositSpendMetadataResolver,
+  Operation,
+  SpendMetadataResolver,
+} from "../../src/oxide/index.js"
 import type { AssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { profileExecutionPayload } from "../utils/profiler.js"
 
@@ -75,6 +79,7 @@ export async function buildAssertedTokenTeeCall(
   from: AztecAddress,
   op: Operation,
   resolveSpendMetadata: SpendMetadataResolver,
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
 ): Promise<TeeCallResult> {
   const { batchCall, sendOpts } = await buildTeeOperation(
     { wallet: ctx.wallet, node: ctx.wallet.node, paymentMethod: ctx.paymentMethod },
@@ -87,7 +92,7 @@ export async function buildAssertedTokenTeeCall(
         switch (o.kind) {
           case "transfer":
             return ctx.tokenContract.methods
-              .transfer_private_to_private!(o.from, o.to, o.amount, 0)
+              .transfer!(o.from, o.to, o.amount, 0)
               .with({ capsules })
           case "outerCall":
             return o.interaction.with({ capsules, authWitnesses: o.authwits ?? [] })
@@ -96,6 +101,7 @@ export async function buildAssertedTokenTeeCall(
         }
       },
       resolveSpendMetadata,
+      resolveDepositSpendMetadata,
     },
   )
   return {
@@ -119,6 +125,7 @@ export async function buildAlphaTeeCall(
     account.getAddress(),
     op,
     await account.makeSpendMetadataResolver(),
+    await account.makeDepositSpendMetadataResolver(),
   )
 }
 
@@ -128,12 +135,14 @@ export async function sendAssertedTokenTransferViaTee(
   to: AztecAddress,
   amount: bigint,
   resolveSpendMetadata: SpendMetadataResolver,
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
 ) {
   const { batchCall, sendOptions } = await buildAssertedTokenTeeCall(
     ctx,
     from,
     { kind: "transfer", from, to, amount },
     resolveSpendMetadata,
+    resolveDepositSpendMetadata,
   )
   return batchCall.send(sendOptions as any)
 }
@@ -173,15 +182,16 @@ export function createAlphaTeeHelpers(ctx: AssertedTokenTeeTestContext) {
   }
 }
 
-/** Schnorr-fixture callers (e.g. recovery priming): use the sandbox spend-metadata resolver. */
+/** Schnorr-fixture callers (e.g. recovery priming): use the sandbox metadata resolvers. */
 export function createAssertedTokenTeeHelpers(
   ctx: AssertedTokenTeeTestContext,
   resolveSpendMetadata: SpendMetadataResolver,
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver,
 ) {
   return {
     buildTeeCall: (from: AztecAddress, op: Operation) =>
-      buildAssertedTokenTeeCall(ctx, from, op, resolveSpendMetadata),
+      buildAssertedTokenTeeCall(ctx, from, op, resolveSpendMetadata, resolveDepositSpendMetadata),
     sendTransferViaTee: (from: AztecAddress, to: AztecAddress, amount: bigint) =>
-      sendAssertedTokenTransferViaTee(ctx, from, to, amount, resolveSpendMetadata),
+      sendAssertedTokenTransferViaTee(ctx, from, to, amount, resolveSpendMetadata, resolveDepositSpendMetadata),
   }
 }

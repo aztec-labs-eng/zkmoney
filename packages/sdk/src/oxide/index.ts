@@ -17,6 +17,8 @@ export type {
   BridgeAssertions,
   SpendMetadata,
   SpendMetadataResolver,
+  DepositSpendMetadata,
+  DepositSpendMetadataResolver,
   NullificationEffectData,
   InsertionEffectData,
 } from "./token_operations_collector.js"

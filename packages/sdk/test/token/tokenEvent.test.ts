@@ -3,6 +3,7 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import { BlockNumber } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import {
   AssertedTokenContract,
@@ -23,6 +24,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
    */
   let tokenService: TokenService
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   /** Human amount string sent each transfer (`parseAmount` uses deployed token decimals). */
   const transferHuman = "25"
@@ -32,6 +34,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
     wallet = sandbox.wallet
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     alice = sandbox.accounts[0]!
     bob = sandbox.accounts[1]!
   }, TIMEOUT)
@@ -40,6 +43,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
     const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
       userAccount: alice,
       resolveSpendMetadata,
+      resolveDepositSpendMetadata,
     })
     const result = await transfer.txPromise
     if (result.receipt.blockNumber === undefined) {
@@ -90,7 +94,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
       // verifyTransferClaims wraps, and asserting it independently guards
       // against the verifier returning `true` for the wrong reason.
       const events = await wallet.getPrivateEvents<TransferEvent>(
-        AssertedTokenContract.events.TransferEvent,
+        AssertedTokenContract.events.Transfer,
         {
           contractAddress: tokenService.tokenAddress,
           txHash,

@@ -7,7 +7,7 @@ import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { MockNitroValidatorAbi, type OxidePortalContract } from "@oxide/l1-contracts"
-import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
+import { fetchUnverifiedAttestation } from "@oxide/oxide-client/enclave_transport.js"
 import { getContract, type Address } from "viem"
 
 /**
@@ -56,7 +56,9 @@ async function waitForMessageConsumable(
   const deadline = Date.now() + timeoutSeconds * 1000
   while (Date.now() < deadline) {
     if (await isL1ToL2MessageReady(node, messageHash)) return
-    await feeJuiceContract.methods.check_balance(0n).send({ from: sender, fee: { paymentMethod } } as never)
+    await feeJuiceContract.methods
+      .check_balance(0n)
+      .send({ from: sender, fee: { paymentMethod } } as never)
   }
   throw new Error(
     `Timed out after ${timeoutSeconds}s waiting for L1->L2 message ${messageHash.toString()} to become consumable`,
@@ -71,7 +73,9 @@ export interface L2TokenHandle {
       pubKeyYHi: Fr,
       pubKeyYLo: Fr,
       messageLeafIndex: Fr,
-    ): { send(opts: { from: unknown; fee: { paymentMethod: unknown } }): Promise<{ receipt: unknown }> }
+    ): {
+      send(opts: { from: never; fee: { paymentMethod: never } }): Promise<{ receipt: unknown }>
+    }
   }
 }
 
@@ -89,7 +93,7 @@ export interface RegisterLiveEnclaveParams {
 }
 
 export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Promise<void> {
-  const { attestation, userData } = await RemoteTeeSigner.getAttestation(params.enclaveUrl)
+  const { attestation, userData } = await fetchUnverifiedAttestation(params.enclaveUrl)
   const ethAddress = ethAddressFromSecpPublicKey(userData.publicKeyX, userData.publicKeyY)
 
   const existingBinding = await params.portal.getTeeBinding(ethAddress)
@@ -141,6 +145,12 @@ export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Pr
   )
 
   await params.l2Token.methods
-    .consume_signer_registration(xCoords.hi, xCoords.lo, yCoords.hi, yCoords.lo, new Fr(event.leafIndex))
-    .send({ from: params.l2Sender, fee: { paymentMethod: params.paymentMethod } })
+    .consume_signer_registration(
+      xCoords.hi,
+      xCoords.lo,
+      yCoords.hi,
+      yCoords.lo,
+      new Fr(event.leafIndex),
+    )
+    .send({ from: params.l2Sender, fee: { paymentMethod: params.paymentMethod } } as never)
 }

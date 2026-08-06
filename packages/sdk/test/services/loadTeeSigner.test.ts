@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-// Mock the vendor modules. `RemoteTeeSigner.connect` is what does the real
+// Mock the vendor modules. `FleetSigner.connect` is what does the real
 // work (HTTP roundtrip + attestation cross-check); the vendor already tests
 // that behaviour. Our wrapper's responsibility is: build the portal, plumb
-// the URL + timeout, and propagate errors. Test the boundary, not the
+// the URL + options, and propagate errors. Test the boundary, not the
 // upstream business logic.
 
-vi.mock("@oxide/oxide-client/remote_signer.js", () => ({
-  RemoteTeeSigner: {
+vi.mock("@oxide/oxide-client/fleet_signer.js", () => ({
+  FleetSigner: {
     connect: vi.fn(),
   },
 }))
@@ -16,7 +16,7 @@ vi.mock("@oxide/l1-contracts/oxide_portal.js", () => ({
   OxidePortalContract: vi.fn(),
 }))
 
-import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
+import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { loadTeeSigner } from "../../src/services/teeOperation.js"
 import { ServiceBase } from "../../src/services/ServiceBase.js"
@@ -41,7 +41,7 @@ function makeFakeSigner(overrides: Partial<TeeSigner> = {}): TeeSigner {
 
 describe("loadTeeSigner (SDK helper)", () => {
   beforeEach(() => {
-    vi.mocked(RemoteTeeSigner.connect).mockReset()
+    vi.mocked(FleetSigner.connect).mockReset()
     vi.mocked(OxidePortalContract).mockReset()
   })
 
@@ -50,11 +50,11 @@ describe("loadTeeSigner (SDK helper)", () => {
   })
 
   describe("loadTeeSigner", () => {
-    it("constructs OxidePortalContract from the viem client + portal address, then delegates to connect with default 20s timeout", async () => {
+    it("constructs OxidePortalContract from the viem client + portal address, then delegates to connect with oxide's default timeouts", async () => {
       const fakePortal = { __tag: "portal" } as any
       vi.mocked(OxidePortalContract).mockImplementationOnce(() => fakePortal)
       const fakeSigner = makeFakeSigner()
-      vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(fakeSigner as any)
+      vi.mocked(FleetSigner.connect).mockResolvedValueOnce(fakeSigner as any)
 
       const result = await loadTeeSigner(
         "http://enclave/rpc",
@@ -65,32 +65,31 @@ describe("loadTeeSigner (SDK helper)", () => {
       expect(result).toBe(fakeSigner)
       expect(OxidePortalContract).toHaveBeenCalledTimes(1)
       expect(OxidePortalContract).toHaveBeenCalledWith(FAKE_VIEM_CLIENT, FAKE_PORTAL_ADDRESS)
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledTimes(1)
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledWith("http://enclave/rpc", fakePortal, {
-        timeoutMs: 20_000,
-      })
+      expect(FleetSigner.connect).toHaveBeenCalledTimes(1)
+      expect(FleetSigner.connect).toHaveBeenCalledWith("http://enclave/rpc", fakePortal, {})
     })
 
-    it("honours an explicit timeoutMs override", async () => {
+    it("forwards explicit timeouts + maxAttempts overrides", async () => {
       vi.mocked(OxidePortalContract).mockImplementationOnce(() => ({}) as any)
-      vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(makeFakeSigner() as any)
+      vi.mocked(FleetSigner.connect).mockResolvedValueOnce(makeFakeSigner() as any)
 
       await loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT, {
-        timeoutMs: 50,
+        timeouts: { operationMs: 50 },
+        maxAttempts: 1,
       })
 
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledTimes(1)
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledWith(
+      expect(FleetSigner.connect).toHaveBeenCalledTimes(1)
+      expect(FleetSigner.connect).toHaveBeenCalledWith(
         "http://enclave/rpc",
         expect.any(Object),
-        { timeoutMs: 50 },
+        { timeouts: { operationMs: 50 }, maxAttempts: 1 },
       )
     })
 
-    it("propagates errors from RemoteTeeSigner.connect (does not swallow)", async () => {
+    it("propagates errors from FleetSigner.connect (does not swallow)", async () => {
       vi.mocked(OxidePortalContract).mockImplementationOnce(() => ({}) as any)
       const bindingMissing = new Error("TEE 0xabcd not registered in portal")
-      vi.mocked(RemoteTeeSigner.connect).mockRejectedValueOnce(bindingMissing)
+      vi.mocked(FleetSigner.connect).mockRejectedValueOnce(bindingMissing)
 
       await expect(
         loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT),
@@ -99,7 +98,7 @@ describe("loadTeeSigner (SDK helper)", () => {
 
     it("propagates PCR0 / attestation mismatch errors", async () => {
       vi.mocked(OxidePortalContract).mockImplementationOnce(() => ({}) as any)
-      vi.mocked(RemoteTeeSigner.connect).mockRejectedValueOnce(
+      vi.mocked(FleetSigner.connect).mockRejectedValueOnce(
         new Error("TEE 0xdead PCR0 not approved in portal"),
       )
 
@@ -110,13 +109,13 @@ describe("loadTeeSigner (SDK helper)", () => {
 
     it("propagates timeout / abort errors", async () => {
       vi.mocked(OxidePortalContract).mockImplementationOnce(() => ({}) as any)
-      vi.mocked(RemoteTeeSigner.connect).mockRejectedValueOnce(
+      vi.mocked(FleetSigner.connect).mockRejectedValueOnce(
         new Error("Enclave RPC timed out after 50ms"),
       )
 
       await expect(
         loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT, {
-          timeoutMs: 50,
+          timeouts: { operationMs: 50 },
         }),
       ).rejects.toThrow("Enclave RPC timed out after 50ms")
     })

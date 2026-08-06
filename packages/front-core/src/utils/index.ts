@@ -1,14 +1,17 @@
 import { logger } from "./logger"
 
 export * from "./shortenAddr"
+export * from "./explorer"
 export * from "./constants"
 export * from "./compAddrToAztecAddr"
 export * from "./completeAddressWireFormat"
 export * from "./environment"
 export * from "./validate"
 export * from "./normalizeTag"
+export * from "./requestRows"
 export * from "./escrowAmount"
 export * from "./logger"
+export * from "./makeLimiter"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   if (value === undefined || value === null) {

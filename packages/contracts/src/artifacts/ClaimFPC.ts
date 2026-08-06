@@ -36,7 +36,7 @@ export class ClaimFPCContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, default_uses: (bigint | number), max_daily_tx: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }, instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), sipa_broadcaster: AztecAddressLike, sipa_resolver_pub_key_x_lo: FieldLike, sipa_resolver_pub_key_x_hi: FieldLike, sipa_resolver_pub_key_y_lo: FieldLike, sipa_resolver_pub_key_y_hi: FieldLike, sipa_vkey_hash: FieldLike, refill_period: (bigint | number), max_fee_per_da_gas: (bigint | number), max_fee_per_l2_gas: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }, instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<ClaimFPCContract>(
       wallet,
       {
@@ -74,7 +74,7 @@ export class ClaimFPCContract extends ContractBase {
       slot: new Fr(1n),
     },
 subscriptions: {
-      slot: new Fr(44n),
+      slot: new Fr(52n),
     }
       } as ContractStorageLayout<'config' | 'subscriptions'>;
     }
@@ -84,7 +84,7 @@ subscriptions: {
   public declare methods: {
     
     /** constructor(config: struct) */
-    constructor: ((config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, default_uses: (bigint | number), max_daily_tx: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    constructor: ((config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), sipa_broadcaster: AztecAddressLike, sipa_resolver_pub_key_x_lo: FieldLike, sipa_resolver_pub_key_x_hi: FieldLike, sipa_resolver_pub_key_y_lo: FieldLike, sipa_resolver_pub_key_y_hi: FieldLike, sipa_vkey_hash: FieldLike, refill_period: (bigint | number), max_fee_per_da_gas: (bigint | number), max_fee_per_l2_gas: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_config() */
     get_config: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -92,14 +92,17 @@ subscriptions: {
     /** get_subscription_uses(user: struct) */
     get_subscription_uses: ((user: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** has_subscription(user: struct) */
+    has_subscription: ((user: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** sponsor(calls: array, class_witnesses: array, user: struct, date: integer, tx_index: integer) */
-    sponsor: ((calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], class_witnesses: { class_id: FieldLike, salted_initialization_hash: FieldLike, public_keys: PublicKeys }[], user: AztecAddressLike, date: (bigint | number), tx_index: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** sponsor(calls: array, class_witnesses: array, user: struct) */
+    sponsor: ((calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], class_witnesses: { class_id: FieldLike, salted_initialization_hash: FieldLike, public_keys: PublicKeys }[], user: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** subscribe_with_name_claim(calls: array, class_witnesses: array, user: struct, name_hash: array, nonce: array, deadline: array, claim_sig: array, bootstrap_pub_key_x: array, bootstrap_pub_key_y: array, binding_sig: array) */
     subscribe_with_name_claim: ((calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], class_witnesses: { class_id: FieldLike, salted_initialization_hash: FieldLike, public_keys: PublicKeys }[], user: AztecAddressLike, name_hash: (bigint | number)[], nonce: (bigint | number)[], deadline: (bigint | number)[], claim_sig: (bigint | number)[], bootstrap_pub_key_x: (bigint | number)[], bootstrap_pub_key_y: (bigint | number)[], binding_sig: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

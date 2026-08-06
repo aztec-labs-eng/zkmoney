@@ -42,8 +42,9 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_MULTIPLE_DATABASES: email_registry
+      POSTGRES_MULTIPLE_DATABASES: email_registry,zkmoney_api
       EMAIL_REGISTRY_DB_PASSWORD: ${EMAIL_REGISTRY_DB_PASSWORD:?required}
+      ZKMONEY_API_DB_PASSWORD: ${ZKMONEY_API_DB_PASSWORD:?required}
     volumes:
       - ./postgres-init.sh:/init/postgres-init.sh:ro
     entrypoint: ["/bin/sh", "-c"]
@@ -108,31 +109,23 @@ services:
       postgres: { condition: service_healthy }
       postgres-multidb-init: { condition: service_completed_successfully }
 
-  # fees is a health-check stub after alpha's FPC refactor (commit 0eb2285e2)
-  # consolidated ObsidionFPC + App Attest into the sponsor-zk on-chain flow.
-  # Kept in compose so the deploy host still publishes a /fees route.
-  fees:
+  # Analytics ingest — one append-only events table, POST /events from the web-wallet.
+  zkmoney-api:
     <<: *common
     build:
       context: ../..
       dockerfile: iac/backend-compose/Dockerfile.service
       args:
-        SERVICE_DIR: packages/backend/fees
+        SERVICE_DIR: packages/backend/zkmoney-api
     environment:
-      NETWORK: ${NETWORK:-testnet}
-      PORT: 5040
-      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
-      OBSIDION_TIER: ${OBSIDION_TIER:-}
-      AWS_REGION: ${AWS_REGION:-eu-west-2}
-      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
-    ports: ["5040:5040"]
+      PORT: 5070
+      DATABASE_URL: postgresql://zkmoney_api:${ZKMONEY_API_DB_PASSWORD:?required}@postgres:5432/zkmoney_api
+    ports: ["5070:5070"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
     healthcheck:
-      # Fees registers its single route at /fees/api/health (legacy prefix from
-      # when the service hosted App Attest + Quote + ObsidionFPC routers, all
-      # under /fees/api/...). Alpha's FPC refactor (0eb2285e2) stripped the
-      # other routers but left /health under the same prefix. The container
-      # serves the path correctly; the in-container probe just has to match.
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5040/fees/api/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5070/health >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
