@@ -9,7 +9,11 @@ import {
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { useTagPresentationPending } from "../../features/onboarding/webRegistration"
+import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import {
+  useRegistrationEscalated,
+  useTagPresentationPending,
+} from "../../features/onboarding/webRegistration"
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
@@ -35,6 +39,7 @@ export function HomeScreen() {
   // Until the boot detection settles a pending registration, the tag renders as
   // claiming-in-progress — never as settled ownership of a name that may be lost.
   const claiming = useTagPresentationPending()
+  const escalated = useRegistrationEscalated()
   const { boldBalance, boldAsset } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
@@ -44,14 +49,22 @@ export function HomeScreen() {
 
   return (
     <>
+      <LostRegistrationNoticeCard />
+
       <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 36 }}>
         <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
           gm{identity ? `, @${identity.handle}` : ""}
-          {claiming && (
-            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-              {" "}
-              · claiming…
-            </span>
+          {claiming && identity && (
+            // The only place web offers the manual completion path — unreachable from here
+            // otherwise, and an escalated claim has no background driver left behind it.
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-type-body-sm"
+              style={{ color: "var(--text-secondary)", textDecoration: "underline" }}
+              onClick={() => navigate(`/claim/${identity.handle}`)}
+            >
+              {escalated ? " · still claiming — check" : " · claiming…"}
+            </button>
           )}
         </span>
         <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>

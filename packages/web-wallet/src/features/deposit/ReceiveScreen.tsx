@@ -17,7 +17,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { useTagPresentationPending } from "../onboarding/webRegistration"
+import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { accountNeedsInit } from "../onboarding/accountSetup"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
@@ -61,6 +61,7 @@ export function ReceiveScreen() {
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending()
+  const escalated = useRegistrationEscalated()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
@@ -149,8 +150,33 @@ export function ReceiveScreen() {
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
         <ScreenNavBar title="Add funds" leadingIcon="back" onLeading={() => navigate("/")} />
         <Card>
-          <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            Your @tag is still being claimed — deposit addresses become available once it settles.
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              textAlign: "center",
+              padding: "18px 8px",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span>
+              Your @tag is still being claimed — deposit addresses become available once it settles.{" "}
+              {escalated
+                ? "This is taking longer than usual."
+                : "This usually takes about a minute."}
+            </span>
+            {/* The gate is closed until the claim settles, and web has no background re-sign —
+                the claim page is where the status check and the start-over live. */}
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-type-body-sm"
+              style={{ color: "var(--accent-green, #6c9)" }}
+              onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
+            >
+              Check on your claim
+            </button>
           </div>
         </Card>
       </div>

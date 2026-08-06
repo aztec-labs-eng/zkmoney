@@ -12,7 +12,7 @@ import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { loadOnboardedIdentity, saveWalletIdentity } from "../identity/walletIdentity"
+import { saveWalletIdentity } from "../identity/walletIdentity"
 import {
   claimTag,
   collectOnboardingKeys,
@@ -23,12 +23,13 @@ import {
   type OnboardingKeys,
 } from "./oxideOnboarding"
 import {
+  abandonPendingRegistration,
   buildWebDetectionDeps,
   getPendingStore,
-  pendingNoCustodyRecord,
   runDetectionTick,
 } from "./webRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
+import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { EmailStep } from "./steps/EmailStep"
 import { LandingStep } from "./steps/LandingStep"
 import { PasskeyStep } from "./steps/PasskeyStep"
@@ -44,9 +45,9 @@ type Step = "landing" | "passkey" | "email" | "pending"
  *
  * Under the optimistic flag the claim returns as soon as the bundler holds the
  * op; the L2 step (ClaimFPC) is custody-gated — it never runs on an ambiguous
- * submission, whose record and claim the resume machinery carries instead. A
- * reload before the L2 step lands on the finish-setup step, discovered from the
- * durable record.
+ * submission, whose record and claim the resume machinery carries instead. An
+ * open durable record enters at the pending step — the surface that carries the
+ * manual status check and the start-over.
  */
 export function OnboardingScreen() {
   const { handle: routeHandle } = useParams()
@@ -56,16 +57,13 @@ export function OnboardingScreen() {
   const { createAccount, setObsidionAccount } = useAccountContext()
   const next = useNextRoute()
 
-  // A durable record without custody lands on the pending step: its op may never have reached
-  // the bundler, so the wallet must not present the tag as claimed. Sponsored account setup is
-  // deferred to the first sponsored batch (subscribeContext), so there is no L2 step to resume.
-  const [step, setStep] = useState<Step>(() => {
-    if (loadOnboardedIdentity()) return "landing"
-    return pendingNoCustodyRecord() ? "pending" : "landing"
-  })
-  const [handle, setHandle] = useState(
-    routeHandle ?? (!loadOnboardedIdentity() ? (pendingNoCustodyRecord()?.tag ?? "") : ""),
-  )
+  // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
+  // is unconfirmed either way, and this step is the only place web offers the status check and the
+  // start-over. It is also where the tag surfaces link back to. Sponsored account setup is deferred
+  // to the first sponsored batch (subscribeContext), so there is no L2 step to resume.
+  const [openRecord] = useState(() => getPendingStore().current())
+  const [step, setStep] = useState<Step>(() => (openRecord ? "pending" : "landing"))
+  const [handle, setHandle] = useState(routeHandle ?? openRecord?.tag ?? "")
   const [pendingReason, setPendingReason] = useState<"ambiguous" | "needs_signin">()
   const { busy, run } = useAsyncAction()
   const addressRef = useRef<string | undefined>(undefined)
@@ -75,7 +73,7 @@ export function OnboardingScreen() {
   const claimRef = useRef<NameClaimResponse | undefined>(undefined)
   // Survives a reload from the durable record, so the pending step's status check still knows
   // which account it is watching.
-  const oxideAccountRef = useRef<string | undefined>(pendingNoCustodyRecord()?.account)
+  const oxideAccountRef = useRef<string | undefined>(openRecord?.account)
   // The X session credential gates every account-service call in this burst. Deliberately a ref and
   // never persisted: it dies with the tab, so the wallet carries no live link to a social account.
   const credentialRef = useRef<XSessionCredential | undefined>(undefined)
@@ -245,6 +243,8 @@ export function OnboardingScreen() {
           }}
         />
       )}
+      {/* Where a retracted identity lands: without this the lost name reads as a first-ever visit. */}
+      {step === "landing" && <LostRegistrationNoticeCard />}
       {step === "landing" && (
         <LandingStep
           handle={routeHandle}
@@ -298,9 +298,14 @@ export function OnboardingScreen() {
                 pendingReason === "needs_signin" && keysRef.current ? signInAndRetry : checkPendingStatus
               }
             />
+            {/* Closing the record is the point: an escalated claim has no driver left on web, and
+                while it stays open every tag surface (the deposit gate included) stays shut. */}
             <button
               type="button"
-              onClick={() => setStep("landing")}
+              onClick={() => {
+                void abandonPendingRegistration()
+                setStep("landing")
+              }}
               style={{
                 background: "none",
                 border: "none",

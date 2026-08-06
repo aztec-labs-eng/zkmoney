@@ -18,11 +18,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 
 import {
+  abandonPendingRegistration,
+  acknowledgeLostRegistration,
   applyIdentityOutcome,
   getPendingStore,
   hasCustody,
   hasDetectionSettled,
   isTagPresentationPending,
+  lostRegistrationNotice,
   pendingNoCustodyRecord,
   resetDetectionSettledForTests,
   runDetectionTick,
@@ -335,6 +338,83 @@ describe("confirmed side effects", () => {
     const { deps } = await confirmingWorld({ submittedAt: undefined })
     await runDetectionTick(deps)
     expect(fireEvent).not.toHaveBeenCalled()
+  })
+})
+
+describe("lost-race notice", () => {
+  const pending: WalletIdentity = {
+    handle: "alice",
+    address: L2_ADDRESS,
+    claimedAt: 1,
+    pending: true,
+  }
+
+  it("tells the user their name was taken, once", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record())
+    saveWalletIdentity(pending)
+
+    await runDetectionTick(detectionDeps(store, { readUserAddress: vi.fn(async () => OTHER) }))
+    // The identity is gone; the closed record is the only thing left that knows why.
+    expect(loadWalletIdentity()).toBeNull()
+    expect(lostRegistrationNotice()).toEqual({ kind: "taken", tag: "alice" })
+
+    acknowledgeLostRegistration()
+    expect(lostRegistrationNotice()).toBeNull()
+  })
+
+  it("steers a terminal failure differently from a lost race", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record())
+    await store.close(ACCOUNT, "failed_terminal")
+    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "alice" })
+  })
+
+  it("says nothing about a confirmed registration", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record())
+    await store.close(ACCOUNT, "confirmed")
+    expect(lostRegistrationNotice()).toBeNull()
+  })
+
+  it("carries needs_recovery, which closes its record confirmed and hides from the query", () => {
+    resetStore()
+    saveWalletIdentity(pending)
+    applyIdentityOutcome("needs_recovery")
+    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "alice" })
+
+    // Marked once: a second outcome must not overwrite the tag that actually lost the name.
+    saveWalletIdentity({ ...pending, handle: "bob" })
+    applyIdentityOutcome("needs_recovery")
+    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "alice" })
+
+    acknowledgeLostRegistration()
+    expect(lostRegistrationNotice()).toBeNull()
+  })
+
+  it("never fires for a settled identity — nothing was lost", () => {
+    resetStore()
+    saveWalletIdentity({ ...pending, pending: undefined })
+    applyIdentityOutcome("needs_recovery")
+    expect(loadWalletIdentity()).not.toBeNull()
+    expect(lostRegistrationNotice()).toBeNull()
+  })
+
+  it("start-over closes an escalated record so the tag surfaces reopen", async () => {
+    const store = resetStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ userOpHash: `0x${"ab".repeat(32)}` as Hex, retries: 3 }),
+    )
+    saveWalletIdentity(pending)
+
+    await abandonPendingRegistration()
+    expect(store.current()).toBeNull()
+    expect(loadWalletIdentity()).toBeNull()
+    // The user chose this exit, so it is not also reported back to them as a failure.
+    expect(lostRegistrationNotice()).toBeNull()
+    expect(isTagPresentationPending(loadWalletIdentity(), true, store.current())).toBe(false)
   })
 })
 

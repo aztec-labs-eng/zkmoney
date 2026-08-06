@@ -2,8 +2,9 @@
  * Web glue for the optimistic-registration machine: the durable pending store over plain
  * localStorage, the credential-free boot detection tick, the foreground poll loop that keeps
  * ticking while a record is open, and the presentation gate that keeps an unconfirmed tag
- * rendering as claiming-in-progress until the first detection settles. Detection needs no PXE,
- * no unlock, and no X session — a read-only account-service client plus public RPC.
+ * rendering as claiming-in-progress until the first detection settles, and the one-shot notice a
+ * lost name owes the user. Detection needs no PXE, no unlock, and no X session — a read-only
+ * account-service client plus public RPC.
  */
 import { useSyncExternalStore } from "react"
 import { createPublicClient } from "viem"
@@ -16,6 +17,7 @@ import {
   fetchSignupResolver,
   isRegistrationEscalated,
   oxideEnvFromTuple,
+  registrationUiState,
   resumeOxideRegistration,
   type OxideResumeDeps,
   type OxideResumeOutcome,
@@ -170,6 +172,8 @@ async function cacheNameClaim(
 }
 
 export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
+  const identity = loadWalletIdentity()
+  if (outcome === "needs_recovery" && identity?.pending) markRecoveryNotice(identity.handle)
   if (outcome === "taken" || outcome === "failed" || outcome === "needs_recovery") {
     retractPendingWalletIdentity()
   }
@@ -328,17 +332,83 @@ export function isTagPresentationPending(
   return currentRecord !== null
 }
 
+function subscribeRegistration(onChange: () => void): () => void {
+  settleListeners.add(onChange)
+  const unsubscribe = getPendingStore().onListChanged(onChange)
+  return () => {
+    settleListeners.delete(onChange)
+    unsubscribe()
+  }
+}
+
 /** Render-level gate for home/receive tag surfaces; also gates ReceiveScreen's mount effects. */
 export function useTagPresentationPending(): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      settleListeners.add(onChange)
-      const unsubscribe = getPendingStore().onListChanged(onChange)
-      return () => {
-        settleListeners.delete(onChange)
-        unsubscribe()
-      }
-    },
-    () => isTagPresentationPending(loadWalletIdentity(), detectionSettled, getPendingStore().current()),
+  return useSyncExternalStore(subscribeRegistration, () =>
+    isTagPresentationPending(loadWalletIdentity(), detectionSettled, getPendingStore().current()),
   )
+}
+
+/**
+ * True once the open record is past the silent-retry bounds. Web has no re-sign driver behind it,
+ * so the claiming copy must stop reading as "any moment now" and offer the manual path instead.
+ */
+export function useRegistrationEscalated(): boolean {
+  return useSyncExternalStore(
+    subscribeRegistration,
+    () => registrationUiState(getPendingStore().current()) === "escalated",
+  )
+}
+
+// ── Lost-race notice ───────────────────────────────────────────────────────────
+
+/** A lost name the user has not been told about: which tag went, and which steer to offer. */
+export interface LostRegistrationNotice {
+  kind: "taken" | "failed"
+  tag: string
+}
+
+const RECOVERY_NOTICE_KEY = "webwallet.registration.recovery"
+const NOTICE_ACK_KEY = "webwallet.registration.noticeAck"
+
+/**
+ * `needs_recovery` closes the record `confirmed`, so it is invisible to `latestFailed()` and the
+ * lost tag is only knowable from the identity about to be retracted. Never overwritten — the first
+ * outcome is the one that lost the name.
+ */
+function markRecoveryNotice(tag: string): void {
+  if (localStorage.getItem(RECOVERY_NOTICE_KEY)) return
+  localStorage.setItem(RECOVERY_NOTICE_KEY, tag)
+}
+
+/**
+ * The lost outcome still owed to the user. Retraction wipes the identity but leaves the record, so
+ * the steer survives the reload that a lost race otherwise sends the user through as a stranger.
+ */
+export function lostRegistrationNotice(): LostRegistrationNotice | null {
+  const recoveryTag = localStorage.getItem(RECOVERY_NOTICE_KEY)
+  if (recoveryTag) return { kind: "failed", tag: recoveryTag }
+  const failed = getPendingStore().latestFailed()
+  if (!failed || failed.account === localStorage.getItem(NOTICE_ACK_KEY)) return null
+  return { kind: failed.phase === "failed_taken" ? "taken" : "failed", tag: failed.tag }
+}
+
+/** One-shot: the notice renders until the user takes it in. A later loss surfaces its own. */
+export function acknowledgeLostRegistration(): void {
+  localStorage.removeItem(RECOVERY_NOTICE_KEY)
+  const failed = getPendingStore().latestFailed()
+  if (failed) localStorage.setItem(NOTICE_ACK_KEY, failed.account)
+}
+
+/**
+ * The user gave up on the open claim. Closing the record is what reopens the tag surfaces: an
+ * escalated record has no driver left on web, and while it stays open the deposit gate stays shut.
+ * The pending identity goes with it — the name may yet land on chain, and a name the wallet no
+ * longer tracks must never be presented as owned.
+ */
+export async function abandonPendingRegistration(): Promise<void> {
+  const record = getPendingStore().current()
+  if (!record) return
+  await getPendingStore().close(record.account, "failed_terminal")
+  retractPendingWalletIdentity()
+  acknowledgeLostRegistration()
 }
