@@ -2065,7 +2065,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
      * For contracts whose constructor config is immutable on-chain AND deployment-coupled:
      * a fingerprint of that config. An address alone cannot show whether a live instance is
      * still correct, so when the fingerprint moves — or was never recorded — the contract is
-     * redeployed rather than skipped. Contracts without one keep pure address idempotency.
+     * redeployed rather than skipped. Artifact drift redeploys regardless (same rule as
+     * Steps D/D2/D3); the fingerprint additionally catches config-only changes.
      */
     opts?: { configHash?: () => Promise<string> },
   ): Promise<void> => {
@@ -2089,9 +2090,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             `   ${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
           )
         } else {
+          // Same rule as Steps D/D2/D3: a recompiled artifact means PXE holds no artifact
+          // for the on-chain class, so the instance is unusable — redeploy, don't skip.
+          // Requires a recorded hash: a registry predating hash-stamping still skips.
+          const savedArtifactHash = getSavedArtifactHash(contractName, options)
+          let artifactStale = false
+          if (savedArtifactHash) {
+            const currentArtifactHash = (await computeArtifactHash(await getArtifact())).toString()
+            artifactStale = savedArtifactHash !== currentArtifactHash
+          }
           configHash = opts?.configHash ? await opts.configHash() : undefined
           const savedConfigHash = configHash ? getSavedConfigHash(contractName, options) : undefined
-          if (!configHash || savedConfigHash === configHash) {
+          if (!artifactStale && (!configHash || savedConfigHash === configHash)) {
             console.log(`   ${contractName} already deployed at ${existing}, skipping...`)
             results.push({
               contractName,
@@ -2103,8 +2113,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             return
           }
           console.log(
-            `   ${contractName} config drifted (recorded ${savedConfigHash ?? "none"}, ` +
-              `computed ${configHash}); redeploying...`,
+            artifactStale
+              ? `   ${contractName} artifact changed for ${existing}; redeploying...`
+              : `   ${contractName} config drifted (recorded ${savedConfigHash ?? "none"}, ` +
+                  `computed ${configHash}); redeploying...`,
           )
         }
       }
