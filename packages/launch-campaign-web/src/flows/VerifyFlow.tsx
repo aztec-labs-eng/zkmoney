@@ -136,15 +136,21 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   }
 
   // Granted roles come from the sign response, not from the lookup panel or the entry flavor.
+  // Real wallet requests can reject (user declines, transport drops); the signing modal has no
+  // close, so a rejection must land on the error step rather than strand the spinner.
   const sign = async (from: "address" | "wallet") => {
     setStep({ id: "signing", from })
-    const result = await signToVerify(f.role)
-    if (result.outcome === "success") {
-      markRolesVerified(result.roles)
-      setStep({ id: "success", roles: result.roles })
-    } else if (result.outcome === "already-claimed") {
-      setStep({ id: "claimed", from })
-    } else {
+    try {
+      const result = await signToVerify(f.role)
+      if (result.outcome === "success") {
+        markRolesVerified(result.roles)
+        setStep({ id: "success", roles: result.roles })
+      } else if (result.outcome === "already-claimed") {
+        setStep({ id: "claimed", from })
+      } else {
+        setStep({ id: "error", from })
+      }
+    } catch {
       setStep({ id: "error", from })
     }
   }

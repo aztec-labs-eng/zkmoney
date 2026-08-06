@@ -177,6 +177,11 @@ export async function signToVerify(flavor: RoleId): Promise<SignResult> {
   }
 }
 
+/**
+ * Mock stand-in: the permission prompt alone cannot deliver web push. The real implementation
+ * registers a service worker, creates a PushManager subscription, and uploads it to the backend;
+ * "granted" must only be reported after all of that completes.
+ */
 export async function enablePushNotifications(): Promise<NotificationPermission> {
   if (!("Notification" in window)) return "denied"
   return Notification.requestPermission()
@@ -265,6 +270,11 @@ export function isTagShared(): boolean {
   return readJson<boolean>(KEYS.TAG_SHARED, false)
 }
 
+/**
+ * Mock stand-in: flipping this when the X composer opens proves nothing (the user can close it,
+ * the popup can be blocked). At integration the completed state comes from the backend verifying
+ * a qualifying post on the authenticated X account before granting the queue jump.
+ */
 export function setTagShared(shared: boolean): void {
   localStorage.setItem(KEYS.TAG_SHARED, JSON.stringify(shared))
 }
