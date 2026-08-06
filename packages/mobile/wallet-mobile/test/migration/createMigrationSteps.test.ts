@@ -617,7 +617,7 @@ describe("createMigrationSteps — escrow exit units", () => {
 
   // nothing exitable anywhere — done with amount 0, no submit.
   it("zero-exitable run completes done with amount 0 and no L1 tx", async () => {
-    const { prover, broadcastOperation } = unitProver([
+    const { prover, broadcastOperations } = unitProver([
       accountOutcome({ outcome: "empty", amount: "0" }),
       escrow("0xa", { outcome: "empty", amount: "0" }),
     ])
@@ -649,7 +649,7 @@ describe("createMigrationSteps — escrow exit units", () => {
       () => 0,
     )
     expect(final.phase).toBe("done")
-    expect(broadcastOperation).not.toHaveBeenCalled()
+    expect(broadcastOperations).not.toHaveBeenCalled()
     // only the exited-and-landed escrow is ever flipped — never the empty unit, never
     // the account. The row is flipped on every landed pass (withdrawing + the reclaim
     // re-assert); markMigrated is monotonic so the repeats are harmless no-ops.
@@ -918,7 +918,7 @@ describe("createMigrationSteps — deposit exit units", () => {
     expect(final.phase).toBe("done")
     expect(final.amount).toBe("70")
     expect(buildProof).toHaveBeenCalled()
-    expect(broadcastOperation).toHaveBeenCalledTimes(1)
+    expect(broadcastOperations).toHaveBeenCalledTimes(1)
     // regression: deposit units have no row — only escrow units ever flip.
     expect(markMigrated).not.toHaveBeenCalled()
   })
