@@ -118,13 +118,17 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
     const seq = ++lookupSeq.current
     setLookup({ kind: "loading" })
     const timer = setTimeout(async () => {
-      const result = await lookupRoles(address, f.role)
-      if (seq !== lookupSeq.current) return
-      setLookup(
-        result.kind === "found"
-          ? { kind: "found", roles: sortRoles(result.roles) }
-          : { kind: "not-found" },
-      )
+      try {
+        const result = await lookupRoles(address, f.role)
+        if (seq !== lookupSeq.current) return
+        setLookup(
+          result.kind === "found"
+            ? { kind: "found", roles: sortRoles(result.roles) }
+            : { kind: "not-found" },
+        )
+      } catch {
+        if (seq === lookupSeq.current) setLookup({ kind: "error" })
+      }
     }, 350)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps

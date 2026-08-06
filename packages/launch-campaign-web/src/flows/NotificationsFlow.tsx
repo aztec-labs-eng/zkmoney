@@ -6,7 +6,7 @@ import { addNotificationEmail, enablePushNotifications } from "../mocks"
 import { useApp } from "../state/app"
 
 type Step = "main" | "email" | "thanks"
-type EmailError = null | "empty" | "invalid"
+type EmailError = null | "empty" | "invalid" | "failed"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -41,6 +41,8 @@ export function NotificationsFlow() {
     try {
       await addNotificationEmail(email.trim())
       setStep("thanks")
+    } catch {
+      setError("failed")
     } finally {
       setSaving(false)
     }
@@ -89,6 +91,9 @@ export function NotificationsFlow() {
             {error === "empty" && <p className="lcw-field__error">Almost! Just need your email</p>}
             {error === "invalid" && (
               <p className="lcw-field__error">That email doesn&rsquo;t look right</p>
+            )}
+            {error === "failed" && (
+              <p className="lcw-field__error">We couldn&rsquo;t save your email. Try again.</p>
             )}
           </div>
           <GradientButton onClick={() => void submitEmail()} disabled={saving}>

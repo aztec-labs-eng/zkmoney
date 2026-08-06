@@ -7,6 +7,8 @@ export type LookupState =
   | { kind: "loading" }
   | { kind: "not-found" }
   | { kind: "found"; roles: RoleId[] }
+  /** The lookup request itself failed; editing or re-pasting the address retries. */
+  | { kind: "error" }
   /** Residual state after dismissing the already-claimed modal; never a lookup result. */
   | { kind: "claimed" }
 
@@ -65,7 +67,7 @@ export function AddressInput({
   const showRaw = !address || editing
 
   const inputMod =
-    state.kind === "not-found"
+    state.kind === "not-found" || state.kind === "error"
       ? " lcw-field__input--error"
       : state.kind === "claimed"
         ? " lcw-field__input--claimed"
@@ -107,7 +109,7 @@ export function AddressInput({
             />
           </svg>
         )}
-        {(state.kind === "not-found" || state.kind === "claimed") && (
+        {(state.kind === "not-found" || state.kind === "error" || state.kind === "claimed") && (
           <CloseButton onClick={onClear} className="lcw-field__clear" />
         )}
         {state.kind === "idle" && !address && (
@@ -120,6 +122,11 @@ export function AddressInput({
         )}
       </div>
       {state.kind === "not-found" && <p className="lcw-field__error">Role not found</p>}
+      {state.kind === "error" && (
+        <p className="lcw-field__error">
+          Something went wrong checking this address. Edit it or paste again to retry.
+        </p>
+      )}
       {state.kind === "claimed" && (
         <p className="lcw-field__claimed">This address has already been claimed</p>
       )}
