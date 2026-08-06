@@ -10,9 +10,11 @@ import {
 import {
   getVerifiedRoles,
   initialScreenParam,
+  isJoined,
   isNotificationsModalSeen,
   isTagShared,
   mockUser,
+  setJoined,
   setNotificationsModalSeen,
   setTagShared,
   setVerifiedRoles,
@@ -47,15 +49,25 @@ const AppContext = createContext<AppState | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const devScreen =
-    initialScreenParam === "verified" || initialScreenParam === "queue" ? initialScreenParam : null
-  const [screen, setScreen] = useState<Screen>(devScreen ?? "landing")
-  const [user, setUser] = useState<WaitlistUser | null>(devScreen ? mockUser : null)
+    initialScreenParam === "landing" ||
+    initialScreenParam === "verified" ||
+    initialScreenParam === "queue"
+      ? initialScreenParam
+      : null
+  // A joined user reloading (including the return from a real X OAuth redirect at integration)
+  // resumes at Queue Actions; the one-time verified screen is not repeated.
+  const initialScreen = devScreen ?? (isJoined() ? "queue" : "landing")
+  const [screen, setScreen] = useState<Screen>(initialScreen)
+  const [user, setUser] = useState<WaitlistUser | null>(
+    initialScreen === "landing" ? null : mockUser,
+  )
   const [verifiedRoles, setVerified] = useState<RoleId[]>(getVerifiedRoles)
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
   const [notificationsAutoOpened, setNotificationsAutoOpened] = useState(false)
 
   const join = useCallback((joined: WaitlistUser) => {
+    setJoined(true)
     setUser(joined)
     setScreen("verified")
   }, [])
@@ -73,9 +85,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Dev jump straight to the queue counts as a first arrival.
+  // Mounting on the queue (dev jump or restored session) counts as a first arrival.
   useEffect(() => {
-    if (devScreen === "queue" && !isNotificationsModalSeen()) {
+    if (initialScreen === "queue" && !isNotificationsModalSeen()) {
       setNotificationsModalSeen(true)
       setNotificationsAutoOpened(true)
       setFlow("notifications")

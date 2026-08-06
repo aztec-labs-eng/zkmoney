@@ -47,6 +47,9 @@ integration has to fulfil (real definitions land with ULT-453):
 - Completed-action persistence is client-side localStorage for now. The notifications-modal-seen
   flag MUST move to a server-side field on the user record at integration, otherwise the modal
   reappears on a new device or after a cache clear.
+- The joined state persists too, so a reload (or the return from the real X OAuth redirect at
+  integration) resumes at Queue Actions instead of repeating onboarding. The backend session
+  replaces this flag at integration.
 
 `src/share.ts` holds the X compose + per-platform share intents. The share card image is attached at
 integration time via the invite link's OG card; the intents only carry text.

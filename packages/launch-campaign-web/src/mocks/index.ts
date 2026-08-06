@@ -81,6 +81,7 @@ export const devKnobs: DevKnobs = {
 // ---------------------------------------------------------------------------
 
 const KEYS = {
+  JOINED: "lcw.joined",
   NOTIF_SEEN: "lcw.notifications-seen",
   VERIFIED_ROLES: "lcw.verified-roles",
   TAG_SHARED: "lcw.tag-shared",
@@ -135,6 +136,10 @@ export async function joinWithX(): Promise<WaitlistUser> {
  * Address lookup, runs automatically on paste; claim status is NOT knowable here (the nullifier
  * check needs a signature). `flavor` is the role of the flow the lookup was started from, used as
  * the single-role result.
+ *
+ * Integration constraint (ULT-453): the caller is signed in with X, so the transport must not let
+ * the backend link this address to that identity — eligibility discovery needs local data or an
+ * unlinkable membership proof, never an authenticated request carrying the raw address.
  */
 export async function lookupRoles(_address: string, flavor: RoleId): Promise<RoleLookupResult> {
   await delay(devKnobs.latencyMs)
@@ -220,6 +225,15 @@ export function setReferralJoined(count: number): void {
 // ---------------------------------------------------------------------------
 // Completed-action persistence.
 // ---------------------------------------------------------------------------
+
+/** Stand-in for the server-backed session: a reload restores a joined user straight to Queue Actions. */
+export function isJoined(): boolean {
+  return readJson<boolean>(KEYS.JOINED, false)
+}
+
+export function setJoined(joined: boolean): void {
+  localStorage.setItem(KEYS.JOINED, JSON.stringify(joined))
+}
 
 export function getVerifiedRoles(): RoleId[] {
   return readJson<RoleId[]>(KEYS.VERIFIED_ROLES, [])
