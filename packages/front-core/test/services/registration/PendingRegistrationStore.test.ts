@@ -27,11 +27,6 @@ function fallback(
       qy: ("0x" + "33".repeat(32)) as `0x${string}`,
     },
     l1ChainId: 11155111,
-    claim: {
-      signature: ("0x" + "cc".repeat(65)) as `0x${string}`,
-      nonce: "1",
-      deadline: "1700021600",
-    },
     attempt: { userOpHash: ("0x" + "ee".repeat(32)) as `0x${string}`, attemptedAt: 1_700_000_000_000 },
     userOpHash: ("0x" + "dd".repeat(32)) as `0x${string}`,
     receiptConfirmedAt: 1_700_000_100_000,
@@ -114,13 +109,12 @@ describe("PendingRegistrationStore", () => {
   })
 
   describe("terminal lifecycle", () => {
-    it("confirmed close with l2SetupComplete unset preserves the claim, clears in-flight bookmarks", async () => {
+    it("a close clears the in-flight bookmarks and keeps hash/submittedAt as diagnostics", async () => {
       const store = freshStore()
       await store.upsert(ACCOUNT, {}, fallback())
       const closed = await store.close(ACCOUNT, "confirmed")
 
       expect(closed.endTime).toBeGreaterThan(0)
-      expect(closed.claim).toBeDefined()
       expect(closed.attempt).toBeUndefined()
       expect(closed.receiptConfirmedAt).toBeUndefined()
       expect(closed.receiptFailedHash).toBeUndefined()
@@ -128,69 +122,51 @@ describe("PendingRegistrationStore", () => {
       expect(closed.submittedAt).toBe(fallback().submittedAt)
     })
 
-    it("confirmed close with l2SetupComplete set clears the claim", async () => {
+    it("a failed_* close leaves the record discoverable through latestFailed()", async () => {
       const store = freshStore()
-      await store.upsert(ACCOUNT, { l2SetupComplete: true }, fallback())
-      const closed = await store.close(ACCOUNT, "confirmed")
-      expect(closed.claim).toBeUndefined()
-      expect(closed.l2SetupComplete).toBe(true)
-    })
-
-    it("failed_* closes clear the claim and bookmarks, keep hash/submittedAt, preserve l2SetupComplete", async () => {
-      const store = freshStore()
-      await store.upsert(ACCOUNT, { l2SetupComplete: true }, fallback())
+      await store.upsert(ACCOUNT, {}, fallback())
       const closed = await store.close(ACCOUNT, "failed_taken")
 
-      expect(closed.claim).toBeUndefined()
       expect(closed.attempt).toBeUndefined()
-      expect(closed.receiptConfirmedAt).toBeUndefined()
-      expect(closed.receiptFailedHash).toBeUndefined()
       expect(closed.userOpHash).toBe(fallback().userOpHash)
-      expect(closed.submittedAt).toBe(fallback().submittedAt)
-      expect(closed.l2SetupComplete).toBe(true)
       expect(store.latestFailed()?.phase).toBe("failed_taken")
     })
 
-    it("markL2SetupComplete sets the flag and clears the claim atomically", async () => {
+    it("a reclaim reopens the terminal record in place", async () => {
       const store = freshStore()
       await store.upsert(ACCOUNT, {}, fallback())
-      const marked = await store.markL2SetupComplete(ACCOUNT)
-      expect(marked.l2SetupComplete).toBe(true)
-      expect(marked.claim).toBeUndefined()
-    })
-
-    it("a reclaim reopen preserves l2SetupComplete", async () => {
-      const store = freshStore()
-      await store.upsert(ACCOUNT, { l2SetupComplete: true }, fallback())
       await store.close(ACCOUNT, "failed_taken")
 
       const reopened = await store.upsert(ACCOUNT, { phase: "submitted", tag: "fresh" })
       expect(reopened.phase).toBe("submitted")
       expect(reopened.tag).toBe("fresh")
-      expect(reopened.l2SetupComplete).toBe(true)
       expect(store.latestFailed()).toBeNull()
     })
   })
 
-  describe("latestConfirmedNeedingL2Setup", () => {
-    it("finds a terminal confirmed record with an unconsumed claim that current() cannot see", async () => {
-      const store = freshStore()
-      await store.upsert(ACCOUNT, {}, fallback())
-      await store.close(ACCOUNT, "confirmed")
+  it("strips the claim and FPC-setup keys a prior schema persisted", async () => {
+    // Terminal records are never pruned, so a client that upgraded mid-registration would otherwise
+    // keep both keys in storage forever — untyping them is not enough.
+    const adapter = new InMemoryStorageAdapter()
+    const legacy = {
+      ...fallback(),
+      account: ACCOUNT,
+      claim: { signature: "0x" + "cc".repeat(65), nonce: "1", deadline: "1700021600" },
+      l2SetupComplete: true,
+    }
+    await adapter.setItem(STORAGE_KEY, JSON.stringify({ [ACCOUNT.toLowerCase()]: legacy }))
 
-      expect(store.current()).toBeNull()
-      const pendingSetup = store.latestConfirmedNeedingL2Setup()
-      expect(pendingSetup?.account).toBe(ACCOUNT)
-      expect(pendingSetup?.claim).toBeDefined()
-    })
+    const store = freshStore(adapter)
+    await store.load()
+    const loaded = store.get(ACCOUNT)!
+    expect(loaded).not.toHaveProperty("claim")
+    expect(loaded).not.toHaveProperty("l2SetupComplete")
+    expect(loaded.tag).toBe("alice")
 
-    it("returns null once the L2 step has completed", async () => {
-      const store = freshStore()
-      await store.upsert(ACCOUNT, {}, fallback())
-      await store.close(ACCOUNT, "confirmed")
-      await store.markL2SetupComplete(ACCOUNT)
-      expect(store.latestConfirmedNeedingL2Setup()).toBeNull()
-    })
+    await store.upsert(ACCOUNT, { retries: 1 })
+    const persisted = JSON.parse((await adapter.getItem(STORAGE_KEY))!) as Record<string, unknown>
+    expect(persisted[ACCOUNT.toLowerCase()]).not.toHaveProperty("claim")
+    expect(persisted[ACCOUNT.toLowerCase()]).not.toHaveProperty("l2SetupComplete")
   })
 
   describe("strict writes", () => {

@@ -172,9 +172,6 @@ export function useOxideAccountRegistration() {
       return startOxideRegistrationSession({
         ...deps,
         pendingStore: PendingRegistrationStore.get(),
-        // Mobile has no ClaimFPC step tied to this record, so the flag is stamped at creation
-        // and a terminal close never retains a stale NameClaim.
-        l2SetupComplete: true,
         resolveLocalTag: (nameHash) =>
           resolveLocalRegistrationTag(
             nameHash,

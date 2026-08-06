@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react"
 import { createPublicClient } from "viem"
 import {
   AccountServiceClient,
+  NameClaimStore,
   PendingRegistrationStore,
   composeWireNameHash,
   createOxideL1Reader,
@@ -20,10 +21,12 @@ import {
   type PendingRegistrationRecord,
   type ResumeOptions,
 } from "@obsidion/front-core"
-import type { Hex } from "viem"
+import { readNameClaimLog } from "@obsidion/sdk"
+import type { Address, Hex, PublicClient } from "viem"
 
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { fireEvent } from "../../lib/analytics"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import {
   confirmWalletIdentity,
@@ -34,6 +37,10 @@ import {
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(new WebStorageAdapter())
+}
+
+function getNameClaimStore(): NameClaimStore {
+  return NameClaimStore.get(new WebStorageAdapter())
 }
 
 // ── First-detection settle signal (drives the tag presentation gate) ───────────
@@ -68,7 +75,13 @@ async function resolveLocalTag(nameHash: Hex, config: WebWalletConfig): Promise<
     : null
 }
 
-export async function buildWebDetectionDeps(config: WebWalletConfig): Promise<OxideResumeDeps> {
+/** The resume machine's deps plus the L1 client a confirmed tick reuses for the NameClaim cache. */
+export interface WebDetectionDeps extends OxideResumeDeps {
+  /** Absent on deps a caller assembled by hand; a confirmed tick then skips the cache write. */
+  publicClient?: PublicClient
+}
+
+export async function buildWebDetectionDeps(config: WebWalletConfig): Promise<WebDetectionDeps> {
   const tuple = await getOxideTuple(config)
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
@@ -80,6 +93,7 @@ export async function buildWebDetectionDeps(config: WebWalletConfig): Promise<Ox
   return {
     env,
     l1: createOxideL1Reader(publicClient),
+    publicClient: publicClient as PublicClient,
     readClient: new AccountServiceClient(config.accountServiceUrl, { readOnly: true }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
@@ -95,16 +109,63 @@ export async function buildWebDetectionDeps(config: WebWalletConfig): Promise<Ox
  * forever on a network blip.
  */
 export async function runDetectionTick(
-  deps: OxideResumeDeps,
+  deps: WebDetectionDeps,
   opts: ResumeOptions = {},
 ): Promise<OxideResumeOutcome> {
+  // The tick closes a confirming record, and a terminal record is invisible to current() — so the
+  // account has to be in hand before it runs.
+  const account = deps.pendingStore.current()?.account
   try {
     const outcome = await resumeOxideRegistration(deps, opts)
     applyIdentityOutcome(outcome)
+    if (outcome === "confirmed" && account) {
+      const record = getPendingStore().get(account)
+      if (record) applyConfirmedSideEffects(deps, record)
+    }
     return outcome
   } finally {
     markDetectionSettled()
   }
+}
+
+/**
+ * What a confirmation owes beyond settling the identity: the funnel event, and the NameClaim cache
+ * the first sponsored batch subscribes with. Both are best-effort — identity settlement is
+ * authoritative, and a missing cache entry costs only a recovery log scan at subscribe time.
+ */
+function applyConfirmedSideEffects(deps: WebDetectionDeps, record: PendingRegistrationRecord): void {
+  // Custody → confirmed comes from the durable record, so it survives the reload that a per-tab
+  // analytics session does not.
+  if (record.submittedAt !== undefined) {
+    fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.submittedAt })
+  }
+  const publicClient = deps.publicClient
+  if (!publicClient) return
+  void cacheNameClaim(publicClient, deps.env.registry, record).catch((err) => {
+    console.warn("[webRegistration] NameClaim cache write failed:", err)
+  })
+}
+
+/**
+ * Cache the `NameClaimed` entry the Registry actually holds, keyed by L2 account. Never the domain
+ * signer's response: a reissued signature carries a different nonce/deadline than the one on chain,
+ * and the cache's whole contract is that every entry is the on-chain artifact.
+ */
+async function cacheNameClaim(
+  publicClient: PublicClient,
+  registry: Address,
+  record: PendingRegistrationRecord,
+): Promise<void> {
+  const log = await readNameClaimLog(publicClient, registry, record.account as Address)
+  if (!log) return
+  await getNameClaimStore().put({
+    address: record.l2Address,
+    handle: record.tag,
+    nameHash: log.nameHash,
+    signature: log.signature,
+    nonce: log.nonce,
+    deadline: log.deadline,
+  })
 }
 
 export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
@@ -125,7 +186,7 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
   }
   // The deps build makes its own network calls; a failure there must settle the gate too, or a
   // boot-time blip pins the pending presentation for the whole session.
-  let deps: OxideResumeDeps
+  let deps: WebDetectionDeps
   try {
     deps = await buildWebDetectionDeps(config)
   } catch (err) {
@@ -155,16 +216,16 @@ const GRACE_MS = FAST_POLL_MS
 export function startDetectionLoop(
   config: WebWalletConfig,
   overrides: {
-    buildDeps?: () => Promise<OxideResumeDeps>
-    tick?: (deps: OxideResumeDeps) => Promise<OxideResumeOutcome>
+    buildDeps?: () => Promise<WebDetectionDeps>
+    tick?: (deps: WebDetectionDeps) => Promise<OxideResumeOutcome>
   } = {},
 ): () => void {
   const buildDeps = overrides.buildDeps ?? (() => buildWebDetectionDeps(config))
-  const tickOnce = overrides.tick ?? ((deps: OxideResumeDeps) => runDetectionTick(deps))
+  const tickOnce = overrides.tick ?? ((deps: WebDetectionDeps) => runDetectionTick(deps))
   let disposed = false
   let inFlight = false
   let timer: ReturnType<typeof setTimeout> | null = null
-  let deps: Promise<OxideResumeDeps> | null = null
+  let deps: Promise<WebDetectionDeps> | null = null
 
   const tick = async () => {
     if (disposed) return
@@ -219,26 +280,11 @@ export function startDetectionLoop(
   }
 }
 
-// ── Finish-pending-setup discovery ─────────────────────────────────────────────
+// ── Live-record discovery ──────────────────────────────────────────────────────
 
 /** Custody is proven by a promoted hash (only an accepted/duplicate POST writes one) or a close. */
 export function hasCustody(record: PendingRegistrationRecord): boolean {
   return record.userOpHash !== undefined || record.phase === "confirmed"
-}
-
-/**
- * The record whose ClaimFPC step is still owed: a live record carrying its claim, or one already
- * closed `confirmed` before the L2 step ran (invisible to `current()` — hence the dedicated
- * selector). Custody-gated: the subscription is one-per-account forever, so it must never be
- * spent for an op the bundler may never have received.
- */
-export function pendingL2SetupRecord(): PendingRegistrationRecord | null {
-  const store = getPendingStore()
-  const current = store.current()
-  if (current?.claim !== undefined && current.l2SetupComplete !== true && hasCustody(current)) {
-    return current
-  }
-  return store.latestConfirmedNeedingL2Setup()
 }
 
 /**
@@ -281,16 +327,4 @@ export function useTagPresentationPending(): boolean {
     },
     () => isTagPresentationPending(loadWalletIdentity(), detectionSettled, getPendingStore().current()),
   )
-}
-
-// ── L2-step completion (custody-gated caller side) ─────────────────────────────
-
-/**
- * Consume the claim after a successful `connectFpc`. No-op when no record exists (the sync
- * path creates none).
- */
-export async function completeL2Setup(oxideAccount: string): Promise<void> {
-  const store = getPendingStore()
-  await store.load()
-  if (store.get(oxideAccount)) await store.markL2SetupComplete(oxideAccount)
 }

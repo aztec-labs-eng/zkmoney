@@ -29,6 +29,8 @@ export interface RecordStorageOptions<TRecord> {
   sortBy?: (record: TRecord) => number
   /** Label used in console warnings. Defaults to "RecordStorage". */
   label?: string
+  /** Optional: rewrite each record as it comes off storage — e.g. drop keys the schema no longer has. */
+  normalize?: (record: TRecord) => TRecord
   /**
    * When true, a failed storage write rejects the mutation instead of warn-and-swallow.
    * For stores whose callers must know a record durably exists before acting on it.
@@ -46,6 +48,7 @@ export class RecordStorage<TRecord> {
   private sortBy?: (record: TRecord) => number
   private label: string
   private strict: boolean
+  private normalize?: (record: TRecord) => TRecord
 
   private records = new Map<string, TRecord>()
   private loaded = false
@@ -70,6 +73,7 @@ export class RecordStorage<TRecord> {
     this.sortBy = options.sortBy
     this.label = options.label ?? "RecordStorage"
     this.strict = options.strict ?? false
+    this.normalize = options.normalize
   }
 
   // ============================================================================
@@ -86,7 +90,7 @@ export class RecordStorage<TRecord> {
         if (raw) {
           const parsed = JSON.parse(raw) as Record<string, TRecord>
           for (const [k, record] of Object.entries(parsed)) {
-            this.records.set(k, record)
+            this.records.set(k, this.normalize ? this.normalize(record) : record)
           }
         }
       } catch (err) {

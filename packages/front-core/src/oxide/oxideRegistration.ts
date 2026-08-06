@@ -382,8 +382,6 @@ export async function runOxideRegistration(
 /** The store surface the session + tick drive; PendingRegistrationStore satisfies it. */
 export interface PendingRegistrationStoreLike {
   current(): PendingRegistrationRecord | null
-  /** Optional: the account's record regardless of phase (carries flags across a reclaim). */
-  get?(account: string): PendingRegistrationRecord | null
   upsert(
     account: string,
     patch: Partial<PendingRegistrationRecord>,
@@ -406,9 +404,6 @@ export interface OxideSignDeps {
 
 export interface OxideOptimisticSessionDeps extends OxideRegistrationDeps {
   pendingStore: PendingRegistrationStoreLike
-  /** Set when this platform's ClaimFPC step is handled outside this record (mobile): the
-   *  record is created with the flag so terminal closes never retain a stale claim. */
-  l2SetupComplete?: boolean
   /** Maps an on-chain nameHash to a locally-known plaintext tag (adoption gate). */
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
   /** ms clock, injectable for tests. */
@@ -429,9 +424,8 @@ export interface OxideResumeDeps {
 }
 
 /**
- * `claim` is the NameClaim this session obtained — carried out because it has a second consumer
- * beyond the L1 signup: ClaimFPC verifies it in-circuit to sponsor the L2 account setup. Absent
- * on the already-registered short-circuit, which mints nothing.
+ * `claim` is the NameClaim this session obtained, handed to the caller in memory and persisted
+ * nowhere. Absent on the already-registered short-circuit, which mints nothing.
  *
  * `submitted` is only ever reported with server custody proven (an accepted POST or a typed
  * duplicate). `pending_ambiguous` and `needs_credentials` are resumable — the record and its
@@ -555,12 +549,14 @@ async function claimSponsorSign(p: {
   stealth: ReturnType<typeof deriveStealthKey>
   r1Key?: R1PublicKeyArg
   persistStealthScalar?: (scalar: bigint) => Promise<void>
+  onStage?: (stage: OxideRegistrationStage) => void
 }): Promise<
   | { kind: "signed"; signedOp: UserOpJson; userOpHash: Hex; claim: NameClaimResponse }
   | { kind: "registered" }
   | { kind: "taken" }
 > {
   const { env, l1, accountService } = p
+  p.onStage?.("claim")
   // Nonce + code don't depend on the claim — fetch them while the service signs. The stray catch
   // keeps a reads failure from surfacing as unhandled when signDomain throws first; awaiting the
   // original promise below still rejects.
@@ -580,6 +576,7 @@ async function claimSponsorSign(p: {
   const userOp = await buildSignupUserOp({ ...p, claim, prefetched: { nonce, code } })
   await p.persistStealthScalar?.(p.stealth.scalar)
 
+  p.onStage?.("sponsor")
   let sponsored: SponsorResponse
   const tSponsor = Date.now()
   try {
@@ -718,6 +715,7 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
     stealth,
     r1Key: deps.r1Key,
     persistStealthScalar: deps.persistStealthScalar,
+    onStage: deps.onStage,
   })
   if (result.kind === "registered") {
     await pendingStore.close(oxideAccount, "confirmed").catch(() => {})
@@ -730,20 +728,13 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
   // same strict write — no POST ever happens without a durable bookmark; a failed persist
   // propagates (retriable) before the POST.
   const attempt = { userOpHash: result.userOpHash, attemptedAt: now() }
-  // ClaimFPC's subscription is consumed once per account ever, so the flag outlives any single
-  // record: carry forward whatever the account already has, and never write the key when neither
-  // the platform nor the prior record sets it (an explicit-undefined key would clobber a `true`
-  // through the store's spread merge).
-  const l2SetupComplete = deps.l2SetupComplete || pendingStore.get?.(oxideAccount)?.l2SetupComplete
   const base: Omit<PendingRegistrationRecord, "account"> = {
     tag: deps.tag,
     nameHash,
     l2Address: deps.l2Address,
     r1Key: deps.r1Key ? { qx: deps.r1Key.qx, qy: deps.r1Key.qy } : undefined,
     l1ChainId: env.l1ChainId,
-    claim: result.claim,
     attempt,
-    ...(l2SetupComplete ? { l2SetupComplete: true } : {}),
     phase: "submitted",
     retries: 0,
     startTime: now(),
@@ -763,6 +754,7 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
   )
   logger.info("[oxideRegistration] pending record persisted; posting bundle")
 
+  deps.onStage?.("bundle")
   const tBundle = Date.now()
   const outcome = await postBundle(accountService, keyId, result.signedOp, result.userOpHash)
   logger.info(
@@ -927,7 +919,7 @@ async function resumeTickBody(
       await pendingStore.close(account, "confirmed")
       return "confirmed"
     }
-    await pendingStore.upsert(account, { nameHash: user.nameHash, claim: undefined })
+    await pendingStore.upsert(account, { nameHash: user.nameHash })
     await pendingStore.close(account, "confirmed")
     return "needs_recovery"
   }
@@ -1079,12 +1071,11 @@ async function resumeTickBody(
     return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
   }
 
-  // Strict pre-POST stamp: the fresh attempt (and the fresh claim, which the web L2 step
-  // consumes) must be durable before the POST — a failed persist aborts the cycle.
+  // Strict pre-POST stamp: the fresh attempt must be durable before the POST — a failed persist
+  // aborts the cycle.
   try {
     await pendingStore.upsert(account, {
       attempt: { userOpHash: signed.userOpHash, attemptedAt: now() },
-      claim,
     })
   } catch {
     return backoff(RESUME_TRANSIENT_RETRY_MS)

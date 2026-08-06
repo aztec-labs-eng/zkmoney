@@ -73,16 +73,28 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
 }
 
 /**
- * Whether the device cached this account's NameClaim artifacts. A CACHE, not a pending-work flag:
- * `NameClaimStore` persists through `WebStorageAdapter`, hence the doubled prefix, and the same
- * artifacts are recoverable from the Registry's `NameClaimed` log if it is ever missing.
+ * Whether the device cached this account's NameClaim artifacts, waiting up to `timeoutMs` for the
+ * entry: the detection tick writes it from the Registry's `NameClaimed` log when the claim
+ * confirms, which can land a few polls after onboarding hands over to home.
+ *
+ * A CACHE, not a pending-work flag: `NameClaimStore` persists through `WebStorageAdapter`, hence
+ * the doubled prefix, and the same artifacts are recoverable from that log if it is ever missing.
  */
-export async function hasCachedNameClaim(page: Page, address: string): Promise<boolean> {
-  return page.evaluate((addr) => {
-    const raw = localStorage.getItem("obsidion.obsidion_name_claims")
-    if (!raw) return false
-    return (JSON.parse(raw) as Record<string, unknown>)[addr.toLowerCase()] !== undefined
-  }, address)
+export async function hasCachedNameClaim(
+  page: Page,
+  address: string,
+  timeoutMs = 60_000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const cached = await page.evaluate((addr) => {
+      const raw = localStorage.getItem("obsidion.obsidion_name_claims")
+      if (!raw) return false
+      return (JSON.parse(raw) as Record<string, unknown>)[addr.toLowerCase()] !== undefined
+    }, address)
+    if (cached || Date.now() >= deadline) return cached
+    await page.waitForTimeout(1_000)
+  }
 }
 
 // Benign console.errors during a heavy boot — not app failures. The ContractService

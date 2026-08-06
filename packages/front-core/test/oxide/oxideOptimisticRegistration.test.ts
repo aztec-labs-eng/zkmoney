@@ -164,7 +164,6 @@ function makeTick(seed?: Partial<PendingRegistrationRecord>, adapter?: InMemoryS
       nameHash: `0x${"77".repeat(32)}` as Hex,
       l2Address: L2_ADDRESS,
       l1ChainId: ENV.l1ChainId,
-      claim: { ...CLAIM },
       phase: "submitted",
       retries: 0,
       startTime: nowMs,
@@ -208,9 +207,15 @@ describe("startOxideRegistrationSession — outcomes", () => {
     expect(record.userOpHash).toBe(USER_OP_HASH)
     expect(record.submittedAt).toBe(nowMs())
     expect(record.attempt).toBeUndefined()
-    expect(record.claim).toEqual(CLAIM)
     expect(record.r1Key).toEqual(R1KEY)
     expect(record.l1ChainId).toBe(ENV.l1ChainId)
+  })
+
+  it("reports claim → sponsor → bundle through onStage, in order", async () => {
+    const { deps } = makeSession()
+    const stages: string[] = []
+    await startOxideRegistrationSession({ ...deps, onStage: (s) => stages.push(s) })
+    expect(stages).toEqual(["claim", "sponsor", "bundle"])
   })
 
   it("golden equivalence: builds, sponsors, and signs the identical op as runOxideRegistration", async () => {
@@ -262,7 +267,7 @@ describe("startOxideRegistrationSession — outcomes", () => {
     expect(record.attempt?.userOpHash).toBe(USER_OP_HASH)
   })
 
-  it("keeps a resumable record on a bundle 401 — attempt cleared, claim kept, needs_credentials", async () => {
+  it("keeps a resumable record on a bundle 401 — attempt cleared, needs_credentials", async () => {
     const { deps, store, accountService } = makeSession()
     accountService.bundle.mockRejectedValueOnce(new AccountServiceError(401, "missing credentials"))
     const result = await startOxideRegistrationSession(deps)
@@ -271,7 +276,6 @@ describe("startOxideRegistrationSession — outcomes", () => {
     expect(record.phase).toBe("submitted")
     expect(record.attempt).toBeUndefined()
     expect(record.userOpHash).toBeUndefined()
-    expect(record.claim).toEqual(CLAIM)
   })
 
   it("clears the dead attempt on a pre-handler limiter 429 and schedules the server's backoff", async () => {
@@ -367,31 +371,6 @@ describe("startOxideRegistrationSession — outcomes", () => {
     expect(isClaimAttemptsExhausted(err)).toBe(true)
   })
 
-  it("stamps l2SetupComplete at creation when the platform has no L2 step", async () => {
-    const { deps, store } = makeSession({ l2SetupComplete: true } as never)
-    await startOxideRegistrationSession(deps)
-    expect(store.get(OXIDE_ACCOUNT)?.l2SetupComplete).toBe(true)
-  })
-
-  it("carries a consumed subscription across a reclaim — the account's flag is never wiped", async () => {
-    // The subscription is one-per-account forever: a reclaim after a lost race must not make the
-    // record claim the L2 step is owed again, or connectFpc re-runs into the replay nullifier.
-    const { deps, store } = makeSession()
-    await store.upsert(OXIDE_ACCOUNT, {}, {
-      tag: "older",
-      nameHash: `0x${"99".repeat(32)}` as Hex,
-      l2Address: L2_ADDRESS,
-      l1ChainId: ENV.l1ChainId,
-      l2SetupComplete: true,
-      phase: "submitted",
-      retries: 0,
-      startTime: 1,
-    })
-    await store.close(OXIDE_ACCOUNT, "failed_taken")
-
-    await startOxideRegistrationSession(deps)
-    expect(store.get(OXIDE_ACCOUNT)?.l2SetupComplete).toBe(true)
-  })
 })
 
 // ─── Resume tick: detection half ────────────────────────────────────────────────
@@ -443,13 +422,13 @@ describe("resumeOxideRegistration — detection", () => {
     expect(record.nameHash).toBe(OTHER_NAME_HASH)
   })
 
-  it("routes an unmapped adoption to recovery — no guessed identity, claim cleared", async () => {
+  it("routes an unmapped adoption to recovery — no guessed identity", async () => {
     const world = makeTick({})
     await world.seedRecord()
     world.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS })
     expect(await resumeOxideRegistration(world.deps)).toBe("needs_recovery")
     const record = world.store.get(OXIDE_ACCOUNT)!
-    expect(record.claim).toBeUndefined()
+    expect(record.nameHash).toBe(OTHER_NAME_HASH)
     expect(record.tag).toBe("alice")
   })
 

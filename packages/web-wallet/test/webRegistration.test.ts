@@ -1,10 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
+  NameClaimStore,
   PendingRegistrationStore,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
+
+const { readNameClaimLog, fireEvent } = vi.hoisted(() => ({
+  readNameClaimLog: vi.fn(),
+  fireEvent: vi.fn(),
+}))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  readNameClaimLog,
+}))
+vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 
 import {
   applyIdentityOutcome,
@@ -12,14 +23,13 @@ import {
   hasCustody,
   hasDetectionSettled,
   isTagPresentationPending,
-  pendingL2SetupRecord,
   pendingNoCustodyRecord,
-  completeL2Setup,
   resetDetectionSettledForTests,
   runDetectionTick,
   startDetectionLoop,
 } from "../src/features/onboarding/webRegistration"
 import type { WebWalletConfig } from "../src/config/env"
+import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
   clearWalletIdentity,
   confirmWalletIdentity,
@@ -33,10 +43,18 @@ const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 const OTHER = "0x00000000000000000000000000000000000000bb" as Address
 const NAME_HASH = `0x${"77".repeat(32)}` as Hex
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
+const LOG_ENTRY = {
+  nameHash: NAME_HASH,
+  signature: `0x${"ce".repeat(65)}` as Hex,
+  nonce: "7",
+  deadline: "1700021600",
+}
 
 function resetStore(): PendingRegistrationStore {
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  NameClaimStore.resetForTests()
   localStorage.clear()
+  NameClaimStore.get(new WebStorageAdapter())
   return getPendingStore()
 }
 
@@ -46,7 +64,6 @@ function record(over: Partial<PendingRegistrationRecord> = {}): Omit<PendingRegi
     nameHash: NAME_HASH,
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
-    claim: { signature: `0x${"ce".repeat(65)}` as Hex, nonce: "1", deadline: "999" },
     phase: "submitted",
     retries: 0,
     startTime: Date.now(),
@@ -80,6 +97,8 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
       receipt: vi.fn(async () => ({ receipt: null })),
     },
     pendingStore: store,
+    // A stub client: readNameClaimLog is mocked, so only its presence matters.
+    publicClient: {},
     // No getSignDeps: boot detection is credential-free by construction.
   } as unknown as OxideResumeDeps
 }
@@ -88,6 +107,9 @@ beforeEach(() => {
   resetDetectionSettledForTests()
   resetStore()
   clearWalletIdentity()
+  readNameClaimLog.mockReset()
+  readNameClaimLog.mockResolvedValue(LOG_ENTRY)
+  fireEvent.mockReset()
 })
 
 describe("walletIdentity — phase helpers", () => {
@@ -216,69 +238,103 @@ describe("runBootDetection", () => {
   })
 })
 
-describe("finish-pending-setup discovery", () => {
-  it("finds a live record still carrying its claim once custody is proven", async () => {
+describe("custody discovery", () => {
+  it("offers a record whose op never reached the bundler as no-custody", async () => {
+    const store = resetStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ attempt: { userOpHash: `0x${"ab".repeat(32)}` as Hex, attemptedAt: 1 } }),
+    )
+    expect(pendingNoCustodyRecord()?.account).toBe(ACCOUNT)
+  })
+
+  it("offers a record left by a credential failure (attempt cleared, nothing sent)", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record({ attempt: undefined }))
+    expect(pendingNoCustodyRecord()?.account).toBe(ACCOUNT)
+  })
+
+  it("hasCustody accepts a promoted hash or a confirmed close, nothing else", async () => {
+    const base = { ...record(), account: ACCOUNT } as PendingRegistrationRecord
+    expect(hasCustody(base)).toBe(false)
+    expect(hasCustody({ ...base, userOpHash: `0x${"ab".repeat(32)}` as Hex })).toBe(true)
+    expect(hasCustody({ ...base, phase: "confirmed" })).toBe(true)
+  })
+
+  it("a custody-bearing record is not offered as no-custody", async () => {
     const store = resetStore()
     await store.upsert(ACCOUNT, {}, record({ userOpHash: `0x${"ab".repeat(32)}` as Hex }))
-    expect(pendingL2SetupRecord()?.account).toBe(ACCOUNT)
+    expect(pendingNoCustodyRecord()).toBeNull()
+  })
+})
+
+describe("confirmed side effects", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
-  describe("custody gate", () => {
-    it("refuses a record whose op never reached the bundler", async () => {
-      // The ClaimFPC subscription is one per account ever — spending it for an op that may not
-      // exist is unrecoverable, so an ambiguous or credential-failed record is not completable.
-      const store = resetStore()
-      await store.upsert(
-        ACCOUNT,
-        {},
-        record({ attempt: { userOpHash: `0x${"ab".repeat(32)}` as Hex, attemptedAt: 1 } }),
-      )
-      expect(pendingL2SetupRecord()).toBeNull()
-      expect(pendingNoCustodyRecord()?.account).toBe(ACCOUNT)
-    })
-
-    it("refuses a record left by a credential failure (attempt cleared, nothing sent)", async () => {
-      const store = resetStore()
-      await store.upsert(ACCOUNT, {}, record({ attempt: undefined }))
-      expect(pendingL2SetupRecord()).toBeNull()
-      expect(pendingNoCustodyRecord()?.account).toBe(ACCOUNT)
-    })
-
-    it("hasCustody accepts a promoted hash or a confirmed close, nothing else", async () => {
-      const base = { ...record(), account: ACCOUNT } as PendingRegistrationRecord
-      expect(hasCustody(base)).toBe(false)
-      expect(hasCustody({ ...base, userOpHash: `0x${"ab".repeat(32)}` as Hex })).toBe(true)
-      expect(hasCustody({ ...base, phase: "confirmed" })).toBe(true)
-    })
-
-    it("a custody-bearing record is not offered as no-custody", async () => {
-      const store = resetStore()
-      await store.upsert(ACCOUNT, {}, record({ userOpHash: `0x${"ab".repeat(32)}` as Hex }))
-      expect(pendingNoCustodyRecord()).toBeNull()
-    })
-  })
-
-  it("finds a record closed confirmed before the L2 step — invisible to current()", async () => {
+  /** A record the tick will close confirmed, plus deps that read the name back as ours. */
+  async function confirmingWorld(over: Partial<PendingRegistrationRecord> = {}) {
     const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record())
-    await store.close(ACCOUNT, "confirmed")
-    expect(store.current()).toBeNull()
-    const found = pendingL2SetupRecord()
-    expect(found?.account).toBe(ACCOUNT)
-    expect(found?.claim).toBeDefined()
+    await store.upsert(ACCOUNT, {}, record({ submittedAt: Date.now() - 4_000, ...over }))
+    return { store, deps: detectionDeps(store, { readUserAddress: vi.fn(async () => ACCOUNT) }) }
+  }
+
+  it("caches the NameClaimed log entry, keyed by L2 account", async () => {
+    const { deps } = await confirmingWorld()
+    expect(await runDetectionTick(deps)).toBe("confirmed")
+
+    await vi.waitFor(async () =>
+      expect(await NameClaimStore.get().get(L2_ADDRESS)).toEqual({
+        address: L2_ADDRESS,
+        handle: "alice",
+        nameHash: LOG_ENTRY.nameHash,
+        signature: LOG_ENTRY.signature,
+        nonce: LOG_ENTRY.nonce,
+        deadline: LOG_ENTRY.deadline,
+      }),
+    )
+    expect(readNameClaimLog.mock.calls[0][2]).toBe(ACCOUNT)
   })
 
-  it("returns nothing once the L2 step completed", async () => {
-    const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record())
-    await completeL2Setup(ACCOUNT)
-    await store.close(ACCOUNT, "confirmed")
-    expect(pendingL2SetupRecord()).toBeNull()
+  it("still confirms when the log read throws — the cache is not a gate", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    readNameClaimLog.mockRejectedValue(new Error("rpc down"))
+    const { deps } = await confirmingWorld()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
+
+    expect(await runDetectionTick(deps)).toBe("confirmed")
+    expect(loadWalletIdentity()?.pending).toBeUndefined()
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
+    expect(await NameClaimStore.get().get(L2_ADDRESS)).toBeNull()
   })
 
-  it("completeL2Setup is a no-op without a record (the sync path creates none)", async () => {
-    resetStore()
-    await expect(completeL2Setup(ACCOUNT)).resolves.toBeUndefined()
+  it("still confirms when the cache write throws", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { deps } = await confirmingWorld()
+    vi.spyOn(NameClaimStore.get(), "put").mockRejectedValue(new Error("quota exceeded"))
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
+
+    expect(await runDetectionTick(deps)).toBe("confirmed")
+    expect(loadWalletIdentity()?.pending).toBeUndefined()
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
+  })
+
+  it("fires onboarding_tag_claimed with the durable custody→confirmed duration", async () => {
+    const { deps } = await confirmingWorld({ submittedAt: Date.now() - 4_000 })
+    await runDetectionTick(deps)
+
+    expect(fireEvent).toHaveBeenCalledWith("onboarding_tag_claimed", {
+      custody_to_confirmed_ms: expect.any(Number),
+    })
+    expect(fireEvent.mock.calls[0][1].custody_to_confirmed_ms).toBeGreaterThanOrEqual(4_000)
+  })
+
+  it("fires nothing when custody was never established", async () => {
+    const { deps } = await confirmingWorld({ submittedAt: undefined })
+    await runDetectionTick(deps)
+    expect(fireEvent).not.toHaveBeenCalled()
   })
 })
 
