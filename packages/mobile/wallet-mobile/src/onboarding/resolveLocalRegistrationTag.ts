@@ -4,25 +4,26 @@
  * hashes to it. Anything else must route to the recovery surface rather than a guessed identity.
  */
 
-import { composeWireNameHash, normalizeTag } from "@obsidion/front-core"
+import { matchWireNameHash } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 import { PasskeyIdentityMapStore } from "../platform/passkey/PasskeyIdentityMapStore"
 import { UserProfileStorage } from "../profile/UserProfileStorage"
 
-/** First candidate whose wire nameHash matches; null when none does. */
+/** First candidate whose wire nameHash matches, in the form that hashed; null when none does. */
 export function matchLocalTag(
   nameHash: Hex,
   ensDomain: string,
   candidates: readonly (string | null | undefined)[],
 ): string | null {
-  const needle = nameHash.toLowerCase()
+  // Dedup keys on the raw candidate: the matcher tries case-preserved and lowercase forms, so
+  // collapsing case here would drop exactly the variant the first attempt exists for.
   const seen = new Set<string>()
   for (const raw of candidates) {
-    const tag = normalizeTag(raw ?? "")
-    if (!tag || seen.has(tag)) continue
-    seen.add(tag)
-    if (composeWireNameHash(tag, ensDomain).toLowerCase() === needle) return tag
+    if (raw == null || seen.has(raw)) continue
+    seen.add(raw)
+    const tag = matchWireNameHash(raw, ensDomain, nameHash)
+    if (tag) return tag
   }
   return null
 }

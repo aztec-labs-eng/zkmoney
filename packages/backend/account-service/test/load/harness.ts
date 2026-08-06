@@ -78,6 +78,7 @@ import { withReceiptCache } from "../../src/services/bundler/receiptCache.js"
 import { BUNDLER_BUNDLE_PREIMAGE, createBundlerRouter } from "../../src/services/bundler/router.js"
 import type { OpAllowlistConfig } from "../../src/services/opAllowlist.js"
 import { serializeUserOp } from "../../src/services/userOp.js"
+import { domainOnlyConfig } from "../harness/config.js"
 import { liveLimiters, resetLimiterCounters } from "../harness/limiters.js"
 import { P256_N, hashToScalar, p256R1Key } from "../harness/webauthn.js"
 import {
@@ -466,26 +467,13 @@ export interface LoadApp {
 }
 
 function loadHarnessConfig(): AccountServiceConfig {
-  return {
-    port: 0,
+  return domainOnlyConfig({
     enabledServices: ["domain", "paymaster", "bundler"],
     IS_TEST_MODE: false,
-    freeze: false,
-    chainId: 31337n,
     registry: LOAD_REGISTRY,
     factory: LOAD_FACTORY,
     domainOwnerPrivateKey: DOMAIN_OWNER_KEY,
-    domainValidityWindowSeconds: 3600,
-    reservationLeaseSeconds: 120,
-    maxClaimAttempts: 5,
-    sponsorshipQuotaMax: 5,
-    rateLimitPepper: "test-pepper",
-    sponsorshipQuotaWindowSeconds: 86_400,
-    paymasterValidityWindowSeconds: 3600,
-    paymasterVerificationGasLimit: 100_000n,
-    paymasterPostOpGasLimit: 50_000n,
-    acceptedCredentials: ["app-attest"],
-  }
+  })
 }
 
 export async function buildLoadApp(stub: PimlicoStub): Promise<LoadApp> {
@@ -569,16 +557,7 @@ export async function buildLoadApp(stub: PimlicoStub): Promise<LoadApp> {
   }
 }
 
-export async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-}
+export { withServer } from "../harness/withServer.js"
 
 /** Wipe every table a run writes, zero the shared limiter budgets, and clear the counters. */
 export async function resetLoadState(load: LoadApp): Promise<void> {

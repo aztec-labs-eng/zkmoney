@@ -4,7 +4,6 @@
  * rather than refusing them.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AddressInfo } from "node:net"
 import express, { type Express, type RequestHandler } from "express"
 
 import { createPool, type Pool } from "../src/db/pool.js"
@@ -17,6 +16,7 @@ import {
 } from "../src/gating/rateLimiting.js"
 import type { CredentialContext } from "../src/gating/credential.js"
 import { liveLimiters, resetLimiterCounters } from "./harness/limiters.js"
+import { withServer } from "./harness/withServer.js"
 
 const pool = createPool()
 
@@ -27,17 +27,6 @@ beforeEach(async () => {
 afterAll(async () => {
   await pool.end()
 })
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  try {
-    await fn(base)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-}
 
 /** Stamps a verified subject the way the credential gate would, for the post-gate limiter. */
 const asSubject =

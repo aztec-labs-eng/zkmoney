@@ -131,7 +131,6 @@ describe("mobile resume tick", () => {
   function resumeDeps(owner: Address, getSignDeps: () => Promise<null>) {
     const l1 = makeL1(owner)
     const readClient = {
-      status: vi.fn(async () => ({ deployed: false, registered: false })),
       receipt: vi.fn(async () => ({ receipt: null })),
     }
     return { l1, readClient, getSignDeps: vi.fn(getSignDeps) }

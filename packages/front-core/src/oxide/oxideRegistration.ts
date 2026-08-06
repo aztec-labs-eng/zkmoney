@@ -387,7 +387,7 @@ export interface PendingRegistrationStoreLike {
 }
 
 /** Detection half of the client: open routes only; a read-only AccountServiceClient satisfies it. */
-export type OxideAccountServiceReadRoutes = Pick<AccountServiceClient, "status" | "receipt">
+export type OxideAccountServiceReadRoutes = Pick<AccountServiceClient, "receipt">
 
 /** What a re-sign cycle needs — loaded lazily, only when a tick actually enters that branch. */
 export interface OxideSignDeps {

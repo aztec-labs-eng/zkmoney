@@ -4,16 +4,12 @@
  * resolver; nothing here derives or caches one.
  */
 
-import { PendingRegistrationStore, registrationUiState } from "@obsidion/front-core"
+import { registrationUiState, type RegistrationUiState } from "@obsidion/front-core"
 
-function pendingState(): "none" | "pending" | "escalated" | "failed" {
-  try {
-    const store = PendingRegistrationStore.get()
-    return registrationUiState(store.current())
-  } catch {
-    // Store not registered yet (boot ordering) — treat as no pending registration.
-    return "none"
-  }
+import { pendingRegistrationStore } from "./pendingRegistrationStore"
+
+function pendingState(): RegistrationUiState {
+  return registrationUiState(pendingRegistrationStore().current())
 }
 
 /** Alert copy for a deposit-address resolve failure. */

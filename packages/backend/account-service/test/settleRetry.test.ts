@@ -3,14 +3,16 @@
  * tests cannot observe: that the schedule matches the budget it advertises, and that draining
  * covers work rather than a snapshot of it.
  */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
+import { backoffTotalMs, retryWithBackoff } from "../../src/retry.js"
 import { ACQUIRE_TIMEOUT_MS, STATEMENT_TIMEOUT_MS } from "../src/db/pool.js"
 import {
   SETTLE_ATTEMPT_DEADLINE_MS,
   SETTLE_RETRY_BUDGET_MS,
   createSettleRetryRunner,
 } from "../src/services/paymaster/settleRetry.js"
+import { captureErrors } from "./harness/captureErrors.js"
 
 const SLOT = { subject: "app-attest:device-1", nonce: 7n }
 
@@ -19,15 +21,6 @@ const EXPECTED_BACKOFF_MS = 3_000
 
 /** A write that rejects immediately, so elapsed time is the backoff and nothing else. */
 const alwaysFails = () => Promise.reject(new Error("ledger unavailable"))
-
-function captureErrors(): { lines: string[]; restore: () => void } {
-  const lines: string[] = []
-  const original = console.error
-  console.error = (...args: unknown[]) => {
-    lines.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "))
-  }
-  return { lines, restore: () => (console.error = original) }
-}
 
 describe("settle retry runner", () => {
   it("advertises a budget that matches the schedule it actually runs", async () => {
@@ -170,5 +163,31 @@ describe("settle retry runner", () => {
     expect(errors.lines.filter((l) => l.includes("retry capacity reached")).length).toBeGreaterThan(
       0,
     )
+  })
+})
+
+describe("backoffTotalMs", () => {
+  it("matches the delays retryWithBackoff actually emits, and pins the default total", async () => {
+    vi.useFakeTimers()
+    try {
+      const emitted: number[] = []
+      const run = retryWithBackoff(() => Promise.reject(new Error("down")), {
+        onRetry: (_err, _attempt, nextDelayMs) => emitted.push(nextDelayMs),
+      }).catch(() => undefined)
+      await vi.runAllTimersAsync()
+      await run
+      // Helper against real behaviour — a pin of the helper against its own constants would be
+      // tautological the moment they share a source.
+      expect(emitted.reduce((a, b) => a + b, 0)).toBe(backoffTotalMs())
+      // Retune tripwire, not an enforced bound: email-registry's jwk-cron budgets its EventBridge
+      // window around the no-options schedule, so a changed default means re-checking that cron.
+      expect(backoffTotalMs()).toBe(302_000)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("derives the settle budget from the same schedule the runner walks", () => {
+    expect(SETTLE_RETRY_BUDGET_MS).toBe(3 * SETTLE_ATTEMPT_DEADLINE_MS + 3_000)
   })
 })

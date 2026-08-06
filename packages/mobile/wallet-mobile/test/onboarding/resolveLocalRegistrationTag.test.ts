@@ -31,6 +31,14 @@ describe("matchLocalTag", () => {
   it("returns null when nothing local hashes to the name", () => {
     expect(matchLocalTag(hashOf("stranger"), ENS_DOMAIN, ["alice", "bob"])).toBeNull()
   })
+
+  it("matches a mixed-case registration when a source still holds the raw-cased tag", () => {
+    expect(matchLocalTag(hashOf("Bob"), ENS_DOMAIN, ["Bob"])).toBe("Bob")
+  })
+
+  it("tries case variants as distinct candidates within one list", () => {
+    expect(matchLocalTag(hashOf("Alice"), ENS_DOMAIN, ["alice", "Alice"])).toBe("Alice")
+  })
 })
 
 describe("resolveLocalRegistrationTag", () => {

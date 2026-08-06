@@ -12,11 +12,10 @@
 import { useEffect, useRef } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 
-import { PendingRegistrationStore } from "@obsidion/front-core"
-
 import { ASYNC_ONBOARDING_ENABLED } from "../../config"
 import { logger } from "@/utils/logger"
 import { useOxideRegistrationResume } from "../../hooks/useOxideAccountRegistration"
+import { pendingRegistrationStore } from "../../onboarding/pendingRegistrationStore"
 
 const FAST_POLL_MS = 5_000
 const FAST_POLL_WINDOW_MS = 60_000
@@ -39,15 +38,7 @@ export function RegistrationResumeMount(): null {
     let disposed = false
     let timer: ReturnType<typeof setTimeout> | null = null
 
-    const currentRecord = () => {
-      try {
-        return PendingRegistrationStore.get().current()
-      } catch {
-        // Store not registered yet (boot ordering) — onListChanged can't fire either, so the
-        // mount stays idle until a re-mount.
-        return null
-      }
-    }
+    const currentRecord = () => pendingRegistrationStore().current()
 
     const tick = async () => {
       // If a tick is already running, still (re)arm the timer so the newest effect instance owns a
@@ -86,12 +77,7 @@ export function RegistrationResumeMount(): null {
     }
 
     void tick()
-    let unsubscribe = () => {}
-    try {
-      unsubscribe = PendingRegistrationStore.get().onListChanged(() => schedule())
-    } catch {
-      // No store: nothing to follow.
-    }
+    const unsubscribe = pendingRegistrationStore().onListChanged(() => schedule())
     const appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
       if (status === "active") void tick()
       else if (timer) clearTimeout(timer)
