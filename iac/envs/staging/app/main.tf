@@ -200,9 +200,10 @@ module "email_registry_cloudfront" {
 }
 
 # ─── WAF ─────────────────────────────────────────────────────────────────────
-# Single CloudFront WAF covers all public services. ALB SG restricts ingress
-# to the CloudFront prefix list; direct ALB hits get RST. The regional
-# waf_alb module was dropped.
+# Shared CloudFront WAF for the public services except account-service, which
+# carries its own ACL with per-route rate rules (see module
+# "account_service_waf"). ALB SG restricts ingress to the CloudFront prefix
+# list; direct ALB hits get RST.
 
 module "waf_cloudfront" {
   source = "../../../modules/waf-managed"
@@ -213,7 +214,7 @@ module "waf_cloudfront" {
   name = "${local.name_prefix}-cloudfront"
   # No parentheses: WAFv2 validates `description` against
   # ^[\w+=:#@/\-,\.][\w+=:#@/\-,\.\s]+[\w+=:#@/\-,\.]$ on update, which excludes them.
-  description = "CloudFront WAF - covers every public service: email-registry, paylink, account-service"
+  description = "CloudFront WAF - covers email-registry and paylink. account-service has a dedicated ACL"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
@@ -398,6 +399,40 @@ module "account_service" {
 # permanently. The open /xauth/* routes carry no credential, so sign-in still
 # succeeds and only the first gated call fails — which is what makes this look
 # like a client bug.
+# Dedicated ACL: per-route per-IP rate rules the shared blanket can't express.
+# All scoped rules currently run count-mode (observe-only — the blocking 5000
+# blanket is the only enforcement on this ACL); each is individually promotable
+# to block, per tier, from its own CloudWatch count metric. Limits are generous
+# outer bounds above the app's own budgets; bundler-receipt is open and
+# app-unlimited, so its rule is the intended bound for that route once
+# promoted. The blanket matches the shared ACL's 5000 so the swap tightens
+# nothing. Sampling is off: sampled requests retain credential headers and
+# cannot be redacted.
+module "account_service_waf" {
+  source = "../../../modules/waf-managed"
+  providers = {
+    aws = aws.us_east_1
+  }
+
+  name        = "${local.name_prefix}-account-service"
+  description = "account-service edge WAF - per-route rate rules, count-first"
+  scope       = "CLOUDFRONT"
+
+  rate_limit_per_5min      = 5000
+  block_anonymous_ips      = false
+  sampled_requests_enabled = false
+
+  scoped_rate_rules = [
+    { name = "attest-key", priority = 50, limit = 60, method = "POST", path_pattern = "^/attest/key/?$", action = "count" },
+    { name = "xauth-start", priority = 51, limit = 60, method = "POST", path_pattern = "^/xauth/start/?$", action = "count" },
+    { name = "xauth-session", priority = 52, limit = 60, method = "POST", path_pattern = "^/xauth/session/?$", action = "count" },
+    { name = "domain-sign", priority = 53, limit = 60, method = "POST", path_pattern = "^/domain/sign/?$", action = "count" },
+    { name = "paymaster-sponsor", priority = 54, limit = 60, method = "POST", path_pattern = "^/paymaster/sponsor/?$", action = "count" },
+    { name = "bundler-bundle", priority = 55, limit = 60, method = "POST", path_pattern = "^/bundler/bundle/?$", action = "count" },
+    { name = "bundler-receipt", priority = 56, limit = 900, method = "POST", path_pattern = "^/bundler/receipt/?$", action = "count" },
+  ]
+}
+
 module "account_service_cloudfront" {
   source = "../../../modules/cloudfront-origin"
 
@@ -407,7 +442,7 @@ module "account_service_cloudfront" {
 
   aliases             = ["account.${var.service_domain_suffix}"]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+  web_acl_arn         = module.account_service_waf.web_acl_arn
 
   forward_headers = [
     "Host",

@@ -3493,8 +3493,10 @@ ALB, a per-service CloudFront distribution in front of each public service (the 
 only accepts ingress from the shared CloudFront origin-facing prefix list — but that list is common
 to every CloudFront distribution, so the prod tier additionally injects a shared-secret
 `x-origin-verify` header at each distribution that the ALB listener rule requires, so only our own
-distribution is routed and any other direct hit falls through to the listener's 404), a
-CloudFront-scoped WAF, a shared RDS Postgres (per-service DB + LOGIN role, bootstrapped from a
+distribution is routed and any other direct hit falls through to the listener's 404),
+CloudFront-scoped WAFs (one shared ACL for the public services, plus a dedicated account-service
+ACL carrying per-route per-IP rate rules that run count-mode, each individually promotable to
+block per rule, per tier), a shared RDS Postgres (per-service DB + LOGIN role, bootstrapped from a
 bastion via `iac/scripts/rds-bootstrap.sh`), per-service SSM SecureString bundles loaded into
 `process.env` at boot (`packages/backend/src/secrets`; account-service's operator keys ride in its
 bundle as raw secrets). In staging the `service-secret` module creates `REPLACE` shells the operator

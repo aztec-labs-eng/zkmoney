@@ -94,6 +94,40 @@ resource "aws_iam_role_policy" "account_service_kms_sign" {
   policy = data.aws_iam_policy_document.account_service_kms_sign.json
 }
 
+# Dedicated ACL: per-route per-IP rate rules the shared blanket can't express.
+# All scoped rules currently run count-mode (observe-only — the blocking 5000
+# blanket is the only enforcement on this ACL); each is individually promotable
+# to block from its own CloudWatch count metric, prod only on its own
+# observation window. Same rule shapes and limits as staging by design.
+# bundler-receipt is open and app-unlimited, so its rule is the intended bound
+# for that route once promoted. The blanket matches the shared ACL's 5000 so
+# the swap tightens nothing; sampling is off because sampled requests retain
+# credential headers and cannot be redacted.
+module "account_service_waf" {
+  source = "../../../modules/waf-managed"
+  providers = {
+    aws = aws.us_east_1
+  }
+
+  name        = "${local.name_prefix}-account-service"
+  description = "account-service edge WAF - per-route rate rules, count-first"
+  scope       = "CLOUDFRONT"
+
+  rate_limit_per_5min      = 5000
+  block_anonymous_ips      = false
+  sampled_requests_enabled = false
+
+  scoped_rate_rules = [
+    { name = "attest-key", priority = 50, limit = 60, method = "POST", path_pattern = "^/attest/key/?$", action = "count" },
+    { name = "xauth-start", priority = 51, limit = 60, method = "POST", path_pattern = "^/xauth/start/?$", action = "count" },
+    { name = "xauth-session", priority = 52, limit = 60, method = "POST", path_pattern = "^/xauth/session/?$", action = "count" },
+    { name = "domain-sign", priority = 53, limit = 60, method = "POST", path_pattern = "^/domain/sign/?$", action = "count" },
+    { name = "paymaster-sponsor", priority = 54, limit = 60, method = "POST", path_pattern = "^/paymaster/sponsor/?$", action = "count" },
+    { name = "bundler-bundle", priority = 55, limit = 60, method = "POST", path_pattern = "^/bundler/bundle/?$", action = "count" },
+    { name = "bundler-receipt", priority = 56, limit = 900, method = "POST", path_pattern = "^/bundler/receipt/?$", action = "count" },
+  ]
+}
+
 # App-Attest gate reads x-app-attest-assertion — it MUST be in forward_headers or
 # the edge (whitelist origin-request policy) strips it and every device request
 # 401s permanently.
@@ -106,7 +140,7 @@ module "account_service_cloudfront" {
 
   aliases             = ["account.${var.service_domain_zone}"]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
-  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+  web_acl_arn         = module.account_service_waf.web_acl_arn
 
   forward_headers = ["Host", "Authorization", "Origin", "x-app-attest-assertion"]
 

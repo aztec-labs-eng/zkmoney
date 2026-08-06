@@ -39,7 +39,7 @@ output "email_registry_jwk_cron_log_group" {
 }
 
 output "waf_cloudfront_acl_arn" {
-  description = "Single CloudFront-scoped WAF covers every public service. The regional waf_alb was retired when the public services moved behind CloudFront."
+  description = "Shared CloudFront-scoped WAF for email-registry and paylink. account-service carries its own ACL (module account_service_waf)."
   value       = module.waf_cloudfront.web_acl_arn
 }
 

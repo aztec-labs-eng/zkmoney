@@ -115,7 +115,8 @@ module "ecr" {
 }
 
 # CloudFront-scoped WAF (must be us-east-1). Attached by each service's
-# cloudfront-origin via web_acl_arn.
+# cloudfront-origin via web_acl_arn — except account-service, which carries its
+# own ACL with per-route rate rules (account-service.tf).
 module "waf_cloudfront" {
   source = "../../../modules/waf-managed"
   providers = {
@@ -123,7 +124,7 @@ module "waf_cloudfront" {
   }
 
   name        = "${local.name_prefix}-cloudfront"
-  description = "CloudFront WAF - covers every public prod service"
+  description = "CloudFront WAF - covers the public prod services. account-service has a dedicated ACL"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000
