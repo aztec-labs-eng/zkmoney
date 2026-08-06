@@ -14,13 +14,25 @@ const COPY = {
       `@${tag} was claimed by someone else before your registration completed. Your wallet and ` +
       "funds are unaffected — claim a new tag to continue.",
     cta: "Claim a new tag",
+    to: "/claim",
   },
+  // `failed_terminal` carries no durable reason (exhausted budget and a deterministic rejection
+  // close the same phase), so the copy stays true for both causes.
   failed: {
     title: "Registration failed",
     body: (tag: string) =>
-      `We couldn't finish registering @${tag}. Your wallet and funds are unaffected — claim a ` +
-      "different tag to continue.",
+      `@${tag} couldn't be claimed right now. Your wallet and funds are unaffected — pick ` +
+      "another tag, or try this one again later.",
     cta: "Start over",
+    to: "/claim",
+  },
+  recovery: {
+    title: "Tag mismatch",
+    body: (tag: string) =>
+      `Your account already claimed a tag other than @${tag}. Enter with your passkey to ` +
+      "recover it.",
+    cta: "Enter with your passkey",
+    to: "/enter",
   },
 }
 
@@ -69,7 +81,7 @@ export function LostRegistrationNoticeCard() {
           buttonStyle="dark"
           onClick={() => {
             dismiss()
-            navigate("/claim")
+            navigate(copy.to)
           }}
         />
       </div>
