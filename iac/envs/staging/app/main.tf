@@ -472,7 +472,7 @@ module "zkmoney_api" {
 # CloudFront replaces it with "Amazon CloudFront" unless forwarded. TTL=0 on
 # these routes, so forwarding it has no cache-key impact.
 module "zkmoney_api_cloudfront" {
-  source = "../../modules/cloudfront-origin"
+  source = "../../modules/../cloudfront-origin"
 
   name               = "${local.name_prefix}-zkmoney-api"
   comment            = "zkmoney-api edge (TTL=0, mutating)"
