@@ -10,7 +10,7 @@
 # parsers (Fr.fromString, viem.privateKeyToAccount, etc.) with confusing
 # errors that don't say "your secret isn't seeded".
 #
-# Wired into deploy-backend-staging.yml as a pre-roll gate so the
+# Wired into deploy-backend.yml as a pre-roll gate so the
 # operator gets a clear failure before tasks start crashlooping.
 #
 # Usage:
@@ -30,7 +30,7 @@ echo "Scanning /obsidion/staging/* for REPLACE sentinels in region $REGION..."
 # Keys legitimately deferred to later runbook steps; documented in
 # iac/docs/staging-deploy-runbook.md under "Not handled by the script":
 #   - */DATABASE_URL       → written by iac/scripts/rds-bootstrap.sh (Step 5)
-# Without this allowlist, the pre-roll gate in deploy-backend-staging.yml
+# Without this allowlist, the pre-roll gate in deploy-backend.yml
 # rejects a first-run tier between Steps 2 and 5 with confusing errors.
 DEFERRED_REGEX='/DATABASE_URL$'
 

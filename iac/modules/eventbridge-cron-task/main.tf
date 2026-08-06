@@ -4,7 +4,7 @@
 #
 # Shape:
 #   - aws_ecs_task_definition         : same family naming as ecs-worker
-#     so the deploy-backend-staging workflow can register new revisions the
+#     so the deploy-backend workflow can register new revisions the
 #     same way. NO aws_ecs_service — that's the whole point.
 #   - aws_iam_role (task)             : SSM read on the task's secret bundle.
 #   - aws_iam_role (scheduler)        : ecs:RunTask + iam:PassRole on the
@@ -195,7 +195,7 @@ resource "aws_iam_role_policy" "scheduler" {
 # ─── EventBridge Scheduler ───────────────────────────────────────────────────
 # For ECS RunTask, the `target.arn` is the *cluster* ARN; the task def goes
 # into `ecs_parameters.task_definition_arn`. Resolving to LATEST means
-# deploy-backend-staging's roll step just registers a new revision and the
+# deploy-backend's roll step just registers a new revision and the
 # next fire picks it up — no scheduler edit needed.
 
 resource "aws_scheduler_schedule" "this" {

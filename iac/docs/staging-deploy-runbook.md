@@ -5,7 +5,7 @@ SQS, KMS, Lambdas, all on `eu-west-2`. If staging works, prod works. The
 cloud-native shape is why staging does not reuse the dev tier's single-VM
 compose path.
 
-This runbook covers the steps **after** `deploy-backend-staging` has run
+This runbook covers the steps **after** `deploy-backend` has run
 successfully — i.e. the per-service images are built and pushed to ECR, but the
 rest of the stack isn't standing yet. For the bring-up that precedes this point
 (Steps 0–4), see the recap below; the detailed work starts at **Step 5**.
@@ -29,13 +29,13 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | 1 | OIDC role + SSM secret shells (`/obsidion/staging/*` = `REPLACE`). `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. | `terraform apply -target=module.oidc -target=module.secrets` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, dev-copied shared values, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH) and `DEPLOYER_PRIVATE_KEY` (≥0.05). | `iac/scripts/seed-staging-secrets.sh` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed the `email-registry` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `email-registry` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
 
 `DATABASE_URL` is still `REPLACE` at this point — that's expected.
-`validate-staging-secrets.sh` (the pre-roll gate inside `deploy-backend-staging`)
+`validate-staging-secrets.sh` (the pre-roll gate inside `deploy-backend`)
 allow-lists it as "deferred"; it gets populated in Step 5b.
 
 ---
@@ -243,7 +243,7 @@ in the Pimlico dashboard — it is the spend cap) — all seeded in AS-3.
 
 ### AS-1 — Build the image
 
-Dispatch `deploy-backend-staging` with `services: account-service`; note the
+Dispatch `deploy-backend` with `services: account-service`; note the
 8-char `<sha>` from the run summary. On a brand-new service the roll step skips
 with a warning (no ECS service yet) — still a green run.
 

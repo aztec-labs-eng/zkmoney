@@ -1,7 +1,7 @@
 # Cuts a staging release-candidate tag (rc-X.Y.Z) on the tip of next via a
 # GitHub App token, so the push bypasses the tag ruleset while humans stay
 # blocked. `environment: staging` gates the dispatch. The pushed tag fires
-# deploy-backend-staging.yml; a green run there is the precondition
+# deploy-backend.yml; a green run there is the precondition
 # release-prod.yml checks before promoting main.
 
 name: Release Staging

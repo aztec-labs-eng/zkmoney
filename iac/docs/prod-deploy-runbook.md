@@ -11,7 +11,7 @@ branch / tag / security model is in [ci-and-release-strategy.md](./ci-and-releas
 
 Each item is marked **done** or **todo**. Markers reflect what's been applied so far — adjust as
 you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. Nothing here
-is triggered from a branch — the final prod roll runs from a `v*` tag via `deploy-backend-prod.yml`.
+is triggered from a branch — the final prod roll runs from a `v*` tag via `deploy-backend.yml`.
 
 ## Phase 0 — Prerequisites
 
@@ -71,7 +71,7 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   `-var 'account_service_track_deployed_image=false'` — the var now defaults to `true` (steady-state
   reuses the CI-rolled image), but the track data source errors on a not-yet-existing task-def
   family, so override it for the cold apply only.
-- **todo** — 2b. Build + push images. Dispatch `deploy-backend-prod.yml` with
+- **todo** — 2b. Build + push images. Dispatch `deploy-backend.yml` (tier `prod`) with
   **`build_only: true`** (empty `services` = account-service only while email-registry is
   deferred) — builds + pushes to ECR as `obsidion-prod:<service>-<sha>` and **skips the roll** (the
   roll is the Phase-7 `v*`-tag run).
@@ -149,7 +149,7 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
   — proves App-Attest with nothing sponsorable — then flip to `"domain,paymaster,bundler"` once the
   Pimlico credentials are seeded.
 - **todo** — Reset the stale `main` to `next`, promote, and tag `v-X.Y.Z` on `main`.
-- **todo** — The `v*` tag triggers `deploy-backend-prod.yml`; it **pauses for reviewer approval**
+- **todo** — The `v*` tag triggers `deploy-backend.yml`; it **pauses for reviewer approval**
   (the `production` environment) before building + rolling — the first actual service roll.
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a
   `-H "Host: <service>.zk.money"` override — the ALB routes by that host header).
@@ -188,12 +188,12 @@ Reverse the deferral in this order:
 3. **Secrets** — uncomment the two `email-registry/*` `hardcode` lines in
    `iac/scripts/seed-prod-secrets.sh`, then re-run the seeder (Phase 3) to seed
    `ALLOWED_PAYLINK_DOMAINS` + `EMAIL_REGISTRY_URL`.
-4. **CI workflow** — in `.github/workflows/deploy-backend-prod.yml`, uncomment: the
+4. **CI workflow** — in `.github/workflows/deploy-backend.yml`, uncomment the prod branch of: the
    `email-registry` / `email-registry-jwk-cron` entries in `SERVICE_TO_IMAGE`; restore
    `NEED=([email-registry]=1 [account-service]=1)` as the default and the `email_registry`
    `$GITHUB_OUTPUT` echo; the `Build + push (email-registry)` step; and the two `plan-roll` matrix
    entries. Restore the error-message "Valid:" list. Update DESIGN.md §4.3's
-   `deploy-backend-prod.yml` row so it no longer describes email-registry as deferred.
+   `deploy-backend.yml` prod row so it no longer describes email-registry as deferred.
 5. **Apply + roll** — `terraform apply` (creates the service, its CloudFront distribution,
    and the `x-origin-verify`-gated ALB listener rule), then a `build_only` dispatch to push the
    image, then the normal `v*`-tag roll. Flip `publish_dns` records + smoke `email-registry`

@@ -1,0 +1,622 @@
+# Deploy backend services — compile the Noir contracts once, build one image per
+# runner, push to ECR, register a new ECS task definition revision per service,
+# roll the service via ecs:UpdateService, wait for stability.
+#
+# Replaces deploy-backend-staging.yml and deploy-backend-prod.yml, which ran the
+# same five stages and differed only in the values collected in `preflight`
+# below. The tier comes from the tag that triggered the run — rc-* is staging,
+# v* is prod — or from the dispatch input.
+#
+# Tier differences are deliberately visible as adjacent lines in one table
+# rather than spread across two files. Note that prod still pins AZTEC_VERSION
+# 4.3.0 against staging's 5.1.0; that predates this merge and is preserved
+# as-is, not reconciled here.
+#
+# ECR is IMMUTABLE (iac/modules/ecr-repo/main.tf) so every push uses a unique
+# <service>-<sha> tag; "latest" cannot be re-tagged.
+
+name: Deploy backend
+
+on:
+  push:
+    tags: ["rc-[0-9]*", "v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      # No `ref` input: the build checks out the ref the workflow was triggered
+      # on (gh workflow run --ref X / the UI branch picker).
+      tier:
+        description: "Which tier to deploy"
+        required: true
+        type: choice
+        options: [staging, prod]
+        default: staging
+      services:
+        description: "Comma-separated services to roll (empty = all)"
+        required: false
+        type: string
+      build_only:
+        description: "Build + push images only; skip the roll"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+# Staging and prod deploys must never serialize against each other. Evaluated
+# before any job runs, so this reads the tag/input directly rather than
+# preflight's resolved tier.
+concurrency:
+  group: deploy-backend-${{ inputs.tier || (startsWith(github.ref, 'refs/tags/v') && 'prod' || 'staging') }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+
+jobs:
+  # ── Stage 1: resolve the tier, the build set, and the image tag ─────────────
+  # Split out of the image build because a matrix job cannot own job outputs
+  # (last writer wins) and every later stage needs one authoritative sha. Holds
+  # no AWS credentials, so it adds no `environment` approval gate — the reviewer
+  # prompts stay on build-images and roll-services.
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tier: ${{ steps.tier.outputs.tier }}
+      name_prefix: ${{ steps.tier.outputs.name_prefix }}
+      aztec_version: ${{ steps.tier.outputs.aztec_version }}
+      node_version: ${{ steps.tier.outputs.node_version }}
+      contracts_runner: ${{ steps.tier.outputs.contracts_runner }}
+      build_runner: ${{ steps.tier.outputs.build_runner }}
+      environment: ${{ steps.tier.outputs.environment }}
+      sha: ${{ steps.short.outputs.sha }}
+      images: ${{ steps.images.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - id: short
+        run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+
+      # The whole of the staging/prod divergence, in one place.
+      - id: tier
+        env:
+          INPUT_TIER: ${{ inputs.tier }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TIER:-}" ]; then
+            TIER="$INPUT_TIER"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TIER=prod
+          elif [[ "$GITHUB_REF" == refs/tags/rc-* ]]; then
+            TIER=staging
+          else
+            echo "::error::Cannot resolve tier from $GITHUB_REF — dispatch with an explicit tier"
+            exit 1
+          fi
+
+          if [ "$TIER" = "prod" ]; then
+            # AZTEC_VERSION must match pnpm-lock.yaml.
+            echo "aztec_version=4.3.0"
+            echo "name_prefix=obsidion-prod"
+            echo "node_version=22"
+            # Prod has no gantry runner class provisioned; hosted only.
+            echo "contracts_runner=ubuntu-latest"
+            echo "build_runner=ubuntu-latest"
+            echo "environment=production"
+          else
+            echo "aztec_version=5.1.0"
+            echo "name_prefix=obsidion-staging"
+            # 24, not 22: the fallback aztec installer refuses node < 24.12, and
+            # the gantry AMI's system node is 24.
+            echo "node_version=24"
+            # gantry-aztec-8cpu bakes ~/.aztec and /opt/foundry at the repo's
+            # pins; the install steps fall through to a fresh install on any
+            # other runner, so hosted runners remain a working escape hatch.
+            echo "contracts_runner=gantry-aztec-8cpu"
+            echo "build_runner=gantry-x64-8cpu"
+            echo "environment=staging"
+          fi >> "$GITHUB_OUTPUT"
+          echo "tier=$TIER" >> "$GITHUB_OUTPUT"
+          echo "::notice::Deploying tier $TIER"
+
+      # Map inputs.services → the images to build (empty = all), as the matrix
+      # build-images fans out over. Mirrors the service→image sharing in
+      # plan-roll; fails fast on unknown names.
+      #
+      # DEFERRED (2026-07-14): email-registry (and its jwk-cron) is not yet wired
+      # into the PROD pipeline — only account-service ships there. See the
+      # runbook's "Re-enabling deferred services" section.
+      - id: images
+        env:
+          REQUESTED: ${{ inputs.services }}
+          TIER: ${{ steps.tier.outputs.tier }}
+        run: |
+          set -euo pipefail
+          if [ "$TIER" = "prod" ]; then
+            ALL=$(jq -nc '[
+              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
+            ]')
+            declare -A SERVICE_TO_IMAGE=(
+              [account-service]=account-service
+            )
+          else
+            ALL=$(jq -nc '[
+              {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
+              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
+            ]')
+            declare -A SERVICE_TO_IMAGE=(
+              [email-registry]=email-registry
+              [email-registry-jwk-cron]=email-registry
+              [account-service]=account-service
+            )
+          fi
+          if [ -z "${REQUESTED// /}" ]; then
+            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
+            echo "::notice::Building all images"
+            exit 0
+          fi
+          WANT=()
+          IFS=',' read -ra SVCS <<< "$REQUESTED"
+          for raw in "${SVCS[@]}"; do
+            s=$(echo "$raw" | xargs)
+            [ -z "$s" ] && continue
+            img="${SERVICE_TO_IMAGE[$s]:-}"
+            if [ -z "$img" ]; then
+              echo "::error::Unknown service '$s' for tier $TIER. Valid: ${!SERVICE_TO_IMAGE[*]}"
+              exit 1
+            fi
+            WANT+=("$img")
+          done
+          ASKED=$(printf '%s\n' "${WANT[@]}" | sort -u | jq -Rnc '[inputs]')
+          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '[.[] | select(.image as $i | $asked | index($i))]')
+          # An empty matrix is a hard workflow error, not a no-op fan-out.
+          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
+            echo "::error::No image matches '$REQUESTED'"
+            exit 1
+          fi
+          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+          echo "::notice::Building images: $(echo "$FILTERED" | jq -r '[.[].image] | join(", ")')"
+
+  # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
+  # packages/contracts/src/services/utils.ts statically imports the compiled
+  # circuit JSON, so every image needs src/artifacts/target — and only `aztec`
+  # can produce it. Compiling once here and shipping the result as a run-scoped
+  # artifact keeps nargo (and the Aztec/Foundry install it needs) out of the
+  # image jobs entirely. Same pattern as ci-sandbox.yml's build-contracts job.
+  contracts:
+    name: Compile contracts
+    needs: preflight
+    runs-on: ${{ needs.preflight.outputs.contracts_runner }}
+    timeout-minutes: 60
+    env:
+      AZTEC_VERSION: ${{ needs.preflight.outputs.aztec_version }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      # pnpm install walks pnpm-workspace.yaml, which lists
+      # vendor/oxide/yarn-project/* as workspace members.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ needs.preflight.outputs.node_version }}
+          cache: pnpm
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      # Prod has no baked runner image, so it caches the toolchain across runs.
+      - name: Restore Aztec installation
+        if: needs.preflight.outputs.tier == 'prod'
+        id: cache-aztec
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ needs.preflight.outputs.aztec_version }}-${{ github.run_id }}
+          restore-keys: |
+            aztec-installation-${{ needs.preflight.outputs.aztec_version }}-
+
+      # The Aztec toolchain shells out to forge/anvil, so this precedes it. The
+      # guard is what lets the same step serve a baked runner and a bare one.
+      - name: Install Foundry (pinned nightly)
+        run: |
+          set -euo pipefail
+          if [ ! -x /opt/foundry/bin/forge ]; then
+            FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+            curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+            sudo mkdir -p /opt/foundry/bin
+            sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+            rm /tmp/foundry.tar.gz
+          fi
+          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
+          /opt/foundry/bin/forge --version
+
+      # ~/.aztec/current is a symlink to versions/<version>, so the basename is
+      # the installed version. Mismatch (an AZTEC_VERSION bump before the AMI is
+      # rebaked) warns and installs rather than failing the deploy.
+      - name: Ensure Aztec toolchain
+        if: needs.preflight.outputs.tier != 'prod'
+        run: |
+          set -euo pipefail
+          baked="$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)" 2>/dev/null || true)"
+          if [ "$baked" = "$AZTEC_VERSION" ]; then
+            echo "::notice::aztec $AZTEC_VERSION baked into the runner AMI"
+          elif [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::warning::runner has aztec ${baked:-none}, repo pins $AZTEC_VERSION — installing. Rebake with gantry images/build-aztec.sh $AZTEC_VERSION"
+            "$HOME/.aztec/bin/aztec-up" install "$AZTEC_VERSION"
+          else
+            echo "::warning::no aztec toolchain on this runner — full install"
+            VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+          fi
+
+      - name: Install Aztec
+        if: needs.preflight.outputs.tier == 'prod'
+        id: install-aztec
+        run: |
+          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::notice::aztec install present from cache restore"
+            echo "did_install=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+          echo "did_install=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Aztec installation
+        if: needs.preflight.outputs.tier == 'prod' && steps.install-aztec.outputs.did_install == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ needs.preflight.outputs.aztec_version }}-${{ github.run_id }}
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          {
+            echo "$HOME/.aztec/bin"
+            echo "$HOME/.aztec/current/bin"
+            echo "$HOME/.aztec/current/node_modules/.bin"
+            echo "$HOME/.aztec/current/internal-bin"
+          } >> "$GITHUB_PATH"
+
+      # Keyed on .nr inputs + Aztec version. Cache hit skips ~9 min of nargo.
+      # build_contracts.sh also compiles packages/contracts/circuits/**, which
+      # this key does NOT cover — a circuits-only edit reuses stale artifacts.
+      - name: Cache compiled Noir contracts
+        id: cache-contracts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ needs.preflight.outputs.aztec_version }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      # --ignore-scripts: @obsidion/contracts' tsc -b would fail here, before the
+      # artifacts it compiles against exist. Nothing in this job needs the
+      # workspace built — the image's build stage does its own compile.
+      - name: Install deps (no scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build Noir contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: pnpm build-contracts
+
+      - name: Codegen TS artifacts
+        run: pnpm codegen
+
+      # Both target/*.json and the generated *.ts wrappers: the image jobs unpack
+      # this over their checkout and never run aztec themselves.
+      - name: Upload contract artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 3: one image per runner, in parallel ──────────────────────────────
+  # Each image gets its own runner, so N images no longer stack N build caches on
+  # one root filesystem. Staging reads/writes a registry build cache — the deps
+  # and build stages are identical across images, and without a cross-run cache
+  # each parallel job would rebuild both from scratch. Prod deliberately uses no
+  # cache: its images are from-scratch and deterministic.
+  build-images:
+    name: Build ${{ matrix.image.image }}
+    needs: [preflight, contracts]
+    runs-on: ${{ needs.preflight.outputs.build_runner }}
+    environment: ${{ needs.preflight.outputs.environment }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJson(needs.preflight.outputs.images) }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      # The Dockerfile COPYs vendor/ and .dockerignore admits the oxide subtree.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Download contract artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      # Hosted runners only: the root filesystem is the binding constraint, and
+      # the failure mode is violent — the runner agent dies mid-write and uploads
+      # no log at all, so only ::notice:: annotations survive to explain a run.
+      # gantry runners have 100 GB gp3 and need none of this.
+      - name: Reclaim root filesystem
+        if: needs.preflight.outputs.tier == 'prod'
+        run: |
+          set -euo pipefail
+          avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
+          before=$(avail /)
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          after=$(avail /)
+          echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
+          # A build that starts under this has historically killed the runner
+          # agent outright, which uploads no log. Fail readably instead.
+          if [ "${after%.*}" -lt 20 ]; then
+            echo "::error title=Not enough disk to build::${after} GiB free on /"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ needs.preflight.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Fail fast if any SSM parameter under the tier's prefix still holds the
+      # `REPLACE` sentinel — without this, deploys against an unseeded tier crash
+      # later at task boot with confusing Fr.fromString errors.
+      - name: Validate secrets
+        run: |
+          if [ "${{ needs.preflight.outputs.tier }}" = "prod" ]; then
+            TIER=prod iac/scripts/validate-secrets.sh
+          else
+            iac/scripts/validate-staging-secrets.sh
+          fi
+
+      - name: ECR login
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      # ECR rejects buildkit's default cache manifest, hence image-manifest +
+      # oci-mediatypes. One tag per image, so parallel jobs never race on it; the
+      # buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging/app).
+      # zstd on the cache export: buildkit is the only consumer of the cache ref,
+      # and gzip of the cache blobs dominated the old build time.
+      - name: Build + push (staging, registry cache)
+        if: needs.preflight.outputs.tier != 'prod'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=${{ matrix.image.dir }}
+            ENTRY=${{ matrix.image.entry }}
+          tags: ${{ steps.ecr.outputs.registry }}/${{ needs.preflight.outputs.name_prefix }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}
+          push: true
+          provenance: false
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ needs.preflight.outputs.name_prefix }}-buildcache:${{ matrix.image.image }}
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ needs.preflight.outputs.name_prefix }}-buildcache:${{ matrix.image.image }},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
+
+      # Kept as a separate step rather than blanking the cache inputs: a reviewer
+      # of the prod path should be able to see that no cache is read or written.
+      - name: Build + push (prod, no cache)
+        if: needs.preflight.outputs.tier == 'prod'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: iac/backend-compose/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=${{ matrix.image.dir }}
+            ENTRY=${{ matrix.image.entry }}
+          tags: ${{ steps.ecr.outputs.registry }}/${{ needs.preflight.outputs.name_prefix }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}
+          push: true
+
+      # Absence of this annotation on a failed run means the runner died during
+      # the build itself.
+      - name: Disk after build
+        if: always()
+        run: |
+          echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
+
+      - name: Summary
+        run: |
+          echo "- \`${{ steps.ecr.outputs.registry }}/${{ needs.preflight.outputs.name_prefix }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # ── Stage 4: compute the per-run matrix of services to roll ─────────────────
+  # `inputs.services` empty → roll everything. Filter happens here so
+  # roll-services sees only what it needs to do (cleaner summary, fewer noisy
+  # skipped jobs).
+  plan-roll:
+    name: Plan rollout
+    needs: [preflight, build-images]
+    # Skipped by a build_only dispatch; a tag push has no input, so it runs.
+    if: ${{ !inputs.build_only }}
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          REQUESTED: ${{ inputs.services }}
+          TIER: ${{ needs.preflight.outputs.tier }}
+        run: |
+          set -euo pipefail
+          # `kind` controls how the rollout step rolls each entry:
+          #   service   — register new task def + update-service + wait stable
+          #   scheduled — register new task def only; EventBridge Scheduler
+          #               resolves the family to LATEST on each fire, so the next
+          #               tick picks up the new image automatically
+          if [ "$TIER" = "prod" ]; then
+            # DEFERRED (2026-07-14): email-registry (+ jwk-cron) not yet in the
+            # prod pipeline — see the runbook.
+            ALL=$(jq -nc '[
+              {"name":"account-service", "image":"account-service", "kind":"service"}
+            ]')
+            VALID="account-service (email-registry deferred — see runbook)"
+          else
+            ALL=$(jq -nc '[
+              {"name":"email-registry", "image":"email-registry", "kind":"service"},
+              {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+              {"name":"account-service", "image":"account-service", "kind":"service"}
+            ]')
+            VALID="email-registry, email-registry-jwk-cron, account-service"
+          fi
+          if [ -z "${REQUESTED:-}" ]; then
+            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ASKED=$(echo "$REQUESTED" | jq -Rc 'split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; ""))')
+          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '
+            [.[] | select(.name as $n | $asked | index($n))]
+          ')
+          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
+            echo "::error::No matching services in '$REQUESTED'. Valid: $VALID"
+            exit 1
+          fi
+          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+
+  # ── Stage 5: roll each ECS service ─────────────────────────────────────────
+  # Per service: describe current task def → patch image → register new revision
+  # → update-service → wait stable. The deployment_circuit_breaker on each ECS
+  # service auto-rolls back on failure (set in the modules).
+  roll-services:
+    name: Roll ${{ matrix.service.name }}
+    needs: [preflight, build-images, plan-roll]
+    if: ${{ !inputs.build_only }}
+    runs-on: ubuntu-latest
+    environment: ${{ needs.preflight.outputs.environment }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.plan-roll.outputs.matrix) }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ needs.preflight.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: ECR login
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
+
+      - name: Register task definition + (optionally) update service
+        env:
+          CLUSTER: ${{ needs.preflight.outputs.name_prefix }}-cluster
+          SERVICE: ${{ needs.preflight.outputs.name_prefix }}-${{ matrix.service.name }}
+          KIND: ${{ matrix.service.kind }}
+          TIER: ${{ needs.preflight.outputs.tier }}
+          NEW_IMAGE: ${{ steps.ecr.outputs.registry }}/${{ needs.preflight.outputs.name_prefix }}:${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          # First-bring-up guard. On a first deploy, the ECR push has to happen
+          # before `terraform apply` creates the services — so we tolerate "not
+          # yet provisioned" with a clear skip. Once the task def exists, every
+          # later run rolls it.
+          if ! aws ecs describe-task-definition \
+                --task-definition "$SERVICE" >/dev/null 2>&1; then
+            echo "::warning::$SERVICE task definition not found — skipping roll. Run 'terraform apply' from iac/envs/$TIER/app to create it, then re-run this workflow."
+            exit 0
+          fi
+
+          # For long-lived services we additionally need an ACTIVE ECS service to
+          # update. Scheduled tasks have no service — the EventBridge Scheduler
+          # fires them. Skip that part below.
+          if [ "$KIND" = "service" ]; then
+            STATUS=$(aws ecs describe-services \
+              --cluster "$CLUSTER" --services "$SERVICE" \
+              --query 'services[0].status' --output text 2>/dev/null || echo "MISSING")
+            if [ "$STATUS" != "ACTIVE" ]; then
+              echo "::warning::$SERVICE not ACTIVE (status=$STATUS) — skipping roll. Run 'terraform apply' to create the service."
+              exit 0
+            fi
+          fi
+
+          echo "Rolling $SERVICE ($KIND) → $NEW_IMAGE"
+
+          # Snapshot current revision. Strip server-managed fields that
+          # register-task-definition rejects.
+          OLD=$(aws ecs describe-task-definition --task-definition "$SERVICE" --query taskDefinition)
+          NEW_DEF=$(echo "$OLD" | jq --arg image "$NEW_IMAGE" '
+            .containerDefinitions[0].image = $image
+            | del(
+                .taskDefinitionArn,
+                .revision,
+                .status,
+                .requiresAttributes,
+                .compatibilities,
+                .registeredAt,
+                .registeredBy,
+                .enableFaultInjection
+              )
+          ')
+
+          # A real temp file, NOT file:///dev/stdin — current AWS CLI v2 rejects
+          # piped stdin via the file:// URI with "Invalid JSON received" even for
+          # valid JSON (reproduced on v2.34; failed all six rolls on the first
+          # staging deploy).
+          TD_FILE=$(mktemp)
+          echo "$NEW_DEF" | jq -e . > "$TD_FILE"
+          NEW_ARN=$(aws ecs register-task-definition \
+            --cli-input-json "file://$TD_FILE" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+          rm -f "$TD_FILE"
+          echo "Registered: $NEW_ARN"
+
+          if [ "$KIND" = "scheduled" ]; then
+            # The EventBridge Scheduler resolves the task def family to LATEST on
+            # each fire, so registering a new revision is the entire deploy step.
+            echo "::notice::$SERVICE task def registered ($NEW_ARN). Next scheduled fire picks it up."
+            exit 0
+          fi
+
+          aws ecs update-service \
+            --cluster "$CLUSTER" \
+            --service "$SERVICE" \
+            --task-definition "$NEW_ARN" \
+            --query 'service.serviceName' \
+            --output text
+
+          # Default wait is up to 10 min (40 polls × 15s). For slow-boot services
+          # (PXE init, registry fetch) that's tight but usually enough; bumping
+          # requires a custom poll loop. If you hit timeouts, check the CloudWatch
+          # log group /ecs/$SERVICE for boot errors.
+          aws ecs wait services-stable \
+            --cluster "$CLUSTER" \
+            --services "$SERVICE"
+
+          echo "::notice::$SERVICE stable on $NEW_ARN"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## ${{ matrix.service.name }}"
+            echo "- image: \`${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}\`"
+            echo "- service: \`${{ needs.preflight.outputs.name_prefix }}-${{ matrix.service.name }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

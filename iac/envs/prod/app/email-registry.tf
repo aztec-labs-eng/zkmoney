@@ -4,7 +4,7 @@
 # account-service is the only service that ships first. To turn it back on, see
 # the runbook's "Re-enabling deferred services" section
 # (iac/docs/prod-deploy-runbook.md) — reversal is uncomment + re-add the
-# secrets.tf / rds-bootstrap.sh / seed-prod-secrets.sh / deploy-backend-prod.yml
+# secrets.tf / rds-bootstrap.sh / seed-prod-secrets.sh / deploy-backend.yml
 # lines it lists, then re-bootstrap the email-registry DB.
 # ─────────────────────────────────────────────────────────────────────────────
 

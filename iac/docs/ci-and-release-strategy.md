@@ -153,8 +153,8 @@ git switch -c release/v1.0.x v1.0.0
 git push -u origin release/v1.0.x
 ```
 
-Deploying it: optionally rehearse first with a `deploy-backend-staging.yml`
-dispatch on the release branch, then **dispatch `deploy-backend-prod.yml` on the
+Deploying it: optionally rehearse first with a `deploy-backend.yml` (tier `staging`)
+dispatch on the release branch, then **dispatch `deploy-backend.yml` (tier `prod`) on the
 release branch** — it still runs under `environment: production`, so the same
 required reviewers gate the hotfix as gate a normal release. Deliberately, no
 workflow can tag this commit: `release-prod.yml` requires an rc and an FF from
@@ -226,12 +226,12 @@ stay deployable.
   `vX.Y.Z` — firing the prod deploy. FF-only: a diverged `main` fails the run,
   healed by a manual admin reset (above). All pushes use the deployer App token,
   the only identity the `main` and tag rulesets let through.
-- **`deploy-backend-staging.yml`** — `rc-[0-9]*` tag push + `workflow_dispatch`.
+- **`deploy-backend.yml`, tier `staging`** — `rc-[0-9]*` tag push + `workflow_dispatch`.
   Builds the service images, pushes to the `obsidion-staging` ECR, registers a
   task-def revision, rolls each ECS service. `environment: staging`. Note a
   dispatch run does not satisfy the promote gate — only the rc tag's push run
   does.
-- **`deploy-backend-prod.yml`** — `v[0-9]*` tag + `workflow_dispatch`. Same
+- **`deploy-backend.yml`, tier `prod`** — `v[0-9]*` tag + `workflow_dispatch`. Same
   pipeline against the `obsidion-prod` tier. `environment: production`
   (reviewer-gated); no build cache (from-scratch, deterministic prod images).
   The dispatch trigger doubles as the hotfix deploy path (above).
@@ -266,7 +266,7 @@ stay deployable.
     label gate — no fork-contributor scenario to design around yet — and no environment gate
     (CODEOWNERS approval on `/iac/` is the human gate for merging).
   - `apply` assumes `github-actions-infra-staging` (read-write) under `environment: staging` (the
-    same environment `deploy-backend-staging.yml` uses; its deployment-branch policy is extended
+    same environment `deploy-backend.yml` uses; its deployment-branch policy is extended
     to also allow `next` alongside the existing `rc-*` tag pattern), firing on a merge to `next` or
     manual dispatch. This role is deliberately broader than core's — wildcarded per AWS service
     family, ARN/prefix-scoped wherever `local.name_prefix` makes that mechanical, plus two

@@ -17,7 +17,7 @@ locals {
   # Declared ONLY while xauth is on. This tier runs the service-secret module in
   # create_parameters mode, so each declared key becomes a shell holding
   # "REPLACE" — and validate-staging-secrets.sh is a pre-roll gate in
-  # deploy-backend-staging.yml that fails any deploy still seeing one. Declaring
+  # deploy-backend.yml that fails any deploy still seeing one. Declaring
   # these before the X app exists would therefore block every staging deploy.
   # Flip the tfvar and seed both in the same window.
   #
