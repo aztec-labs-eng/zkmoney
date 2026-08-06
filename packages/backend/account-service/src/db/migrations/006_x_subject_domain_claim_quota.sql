@@ -2,10 +2,9 @@
 -- subject gets one domain-claim reservation regardless of the requested name hash. App-Attest
 -- subjects keep the existing (key_id, name_hash) ledger shape.
 --
--- Dedupe before indexing: if the pre-fix bug over-issued (one x_ subject holding rows for several
--- names) the unique index below could not build. Keep one row per x_ subject (an issued grant if
--- any, else the earliest) and drop the rest, so the index always builds; a no-op when the invariant
--- already holds (the pre-launch case).
+-- Dedupe first so the unique index can build even if an x_ subject already holds rows for several
+-- names (the quota is what stops that going forward): keep one row per subject (an issued grant if
+-- any, else the earliest) and drop the rest. A no-op when each x_ subject already holds at most one.
 DELETE FROM domain_claims
 WHERE ctid IN (
   SELECT ctid FROM (
