@@ -3497,11 +3497,14 @@ reads nothing — the seeder + `rds-bootstrap.sh` own every prod parameter out-o
 value ever enters prod tfstate (the services read them at runtime by path, so access is identical
 either way). A shared per-tier ECR repo completes the tier. Each service is built into a
 `<service>-<sha>` image from `iac/backend-compose/Dockerfile.service` and rolled by
-`.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable). Both deploy
-workflows relocate the Docker data-root to `/mnt` before creating the buildx builder: a service image carries three
-copies of the workspace `node_modules`, and buildkit's cache under `/var/lib/docker` overruns the runner's ~14 GB
-root filesystem partway through the second image. Staging additionally prunes the build cache between the two images,
-which buys headroom at the cost of the `deps`/`build` layer reuse account-service would otherwise inherit.
+`.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable). Staging's contract
+compile and image builds run on gantry self-hosted ephemeral spot runners (`gantry-aztec-8cpu` with the Aztec
+toolchain and Foundry baked into the AMI, `gantry-x64-8cpu` per image — 8 vCPU / 100 GB gp3, so the hosted runners'
+~14 GB root-filesystem constraint and its disk-juggling steps don't apply; install steps keep hosted fallbacks, and
+the cache export uses zstd). The prod workflow still builds on `ubuntu-latest` and relocates the Docker data-root to
+`/mnt` before creating the buildx builder: a service image carries three copies of the workspace `node_modules`, and
+buildkit's cache under `/var/lib/docker` overruns the runner's ~14 GB root filesystem partway through the second
+image.
 Live services: `email-registry` (+ a JWK-cron worker), `paylink` (DynamoDB + two Lambdas + API
 Gateway), `address-registry` (S3 + CloudFront), and `account-service` (§3.5). `ens-gateway`,
 `bridge-relayer`, and `fees` have been decommissioned (packages and staging deployment both
