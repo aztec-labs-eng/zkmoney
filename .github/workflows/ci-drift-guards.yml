@@ -3,37 +3,10 @@ name: CI — Drift Guards
 # These guards catch committed artifacts and constants drifting from the source
 # circuits they were derived from. Each failing step prints its own remedy.
 #
-# The PR paths are the union of the two guards' scopes, so either guard's inputs
-# wake both. The schedule is the standalone entry point for the daily
-# default-branch oxide-manifest check.
+# On pull requests they are reached through ci.yml's `drift` flag; the schedule is
+# the standalone entry point for the daily default-branch check.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      # App Attest VK guard
-      - "packages/contracts/circuits/app_attest_chain/**"
-      - "packages/contracts/contracts/libs/app_attest_chain/**"
-      - "scripts/build_contracts.sh"
-      - "packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs"
-      - "packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json"
-      - "packages/sdk/package.json"
-      # Paylink freshness guard
-      - "packages/contracts/contracts/paylink/**"
-      - "packages/contracts/contracts/libs/paylink_note/**"
-      - "packages/contracts/circuits/zkJWT/**"
-      - "packages/backend/address-registry/deployed-contracts.json"
-      - "packages/backend/src/deploy.ts"
-      - "packages/backend/scripts/check-paylink-freshness.ts"
-      - "packages/backend/src/checkPaylinkFreshness.test.ts"
-      - "packages/backend/package.json"
-      # Shared
-      - "packages/core/src/constants/index.ts"
-      - "packages/core/package.json"
-      - "packages/contracts/package.json"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - ".github/scripts/assert-no-drift.sh"
-      - ".github/workflows/ci-drift-guards.yml"
+  workflow_call:
   schedule:
     # Daily oxide-manifest drift check against the default branch.
     - cron: "0 6 * * *"

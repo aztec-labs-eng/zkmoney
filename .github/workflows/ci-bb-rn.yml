@@ -1,33 +1,10 @@
 name: CI — bb-rn.js parity (iOS simulator)
 
-# GitHub Actions does NOT allow `paths` and `paths-ignore` together for the
-# same event — they are mutually exclusive. We use `paths` with a trailing
-# negative glob (`!**/*.md`) so README-only edits in scope dirs don't trigger.
+# Reached only through ci.yml, whose `mobile` detect flag carries the path list
+# this suite cares about. macos-15 minutes are the scarcest resource in the
+# repo, so a duplicate direct trigger is worse here than anywhere else.
 on:
-  push:
-    branches: [main, alpha, next]
-    paths:
-      - "packages/mobile/aztec/bb-rn.js/**"
-      - "packages/mobile/bb-rn-tester/**"
-      - "packages/mobile/aztec/foundation/**"
-      - "packages/contracts/contracts/alpha/alpha_account/Nargo.toml"
-      - ".github/scripts/bbrn-*.sh"
-      - ".github/scripts/pick-ios-simulator.sh"
-      - ".github/scripts/select-xcode.sh"
-      - ".github/workflows/ci-bb-rn.yml"
-      - "!**/*.md"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "packages/mobile/aztec/bb-rn.js/**"
-      - "packages/mobile/bb-rn-tester/**"
-      - "packages/mobile/aztec/foundation/**"
-      - "packages/contracts/contracts/alpha/alpha_account/Nargo.toml"
-      - ".github/scripts/bbrn-*.sh"
-      - ".github/scripts/pick-ios-simulator.sh"
-      - ".github/scripts/select-xcode.sh"
-      - ".github/workflows/ci-bb-rn.yml"
-      - "!**/*.md"
+  workflow_call:
   workflow_dispatch:
 
 # Cancel an in-flight run when a new commit lands on the same ref. The

@@ -1,10 +1,13 @@
 name: CI — Sandbox Tests
 
+# Reached only through ci.yml, which owns the pull_request/push triggers and
+# the path gating. A direct trigger here would double every run — and this is
+# the most expensive suite in the repo.
 on:
-  push:
-    branches: [main, alpha, next]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
+    secrets:
+      OXIDE_SUBMODULE_PAT:
+        required: true
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
