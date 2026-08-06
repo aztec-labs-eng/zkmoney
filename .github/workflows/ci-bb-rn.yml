@@ -14,6 +14,7 @@ on:
       - ".github/workflows/ci-bb-rn.yml"
       - "!**/*.md"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "packages/mobile/aztec/bb-rn.js/**"
       - "packages/mobile/bb-rn-tester/**"
@@ -34,6 +35,7 @@ jobs:
   bb-rn-parity:
     name: bb-rn.js parity tests (iOS simulator)
     runs-on: macos-15
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     timeout-minutes: 60
     env:
       BUNDLE_ID: xyz.obsidion.bbrntester

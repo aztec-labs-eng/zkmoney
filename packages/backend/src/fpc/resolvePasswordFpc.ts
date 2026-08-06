@@ -55,7 +55,7 @@ export async function resolvePasswordFpc(
   const address = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.passwordFPC)
   if (!address) {
     throw new Error(
-      "PasswordFPC not found in the registry — run deploy Step D3 to provision it before paying fees via the PasswordFPC",
+      "PasswordFPC not found in the registry — run deploy Step D4 to provision it before paying fees via the PasswordFPC",
     )
   }
 
