@@ -97,8 +97,9 @@ export interface V4ExitRuntime {
   unitOutcomes(): Promise<V4ExitUnitOutcome[]>
   /**
    * The next L1-operation payload for a not-yet-landed batch, or null when none remain.
-   * One per call: the caller broadcasts one operation per invocation, so proving every batch
-   * up front would waste v4 TEE work and single-use SIPA resolutions on discarded payloads.
+   * One per call: the caller fills its per-transaction batch by calling repeatedly with an
+   * accumulating skip set, so proving stays lazy — eager proving would waste v4 TEE work and
+   * single-use SIPA resolutions on discarded payloads.
    *
    * Batch sequencing belongs to the caller — broadcast state is v5-side record data this realm
    * cannot see, and an in-flight batch's notes are still unspent. `skipUnitKeys` names units
