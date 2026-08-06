@@ -11,6 +11,7 @@ import {
   globalEventEmitter,
   isWithdrawalDelayed,
   useAssetContext,
+  useCachedRecords,
   useContactsDirectory,
   type ActivityItem,
   type BridgeActivityItem,
@@ -164,24 +165,39 @@ export interface ActivityEntry {
   node: ReactNode
 }
 
+export interface ActivityEntriesState {
+  entries: ActivityEntry[]
+  /** True once every source has served its last-known state from storage. */
+  hydrated: boolean
+}
+
 /**
  * The unified activity feed, newest first: L2 transactions (contact-enriched)
  * interleaved with SIPA deposits and L2→L1 withdrawals. Mounting also arms the
  * withdrawal chain watcher via useWithdrawals, so in-flight records left by a
- * closed tab resume advancing wherever the feed renders.
+ * closed tab resume advancing wherever the feed renders. `hydrated` gates the
+ * empty state: until every persisted source has been read back, an empty feed
+ * means "still loading", not "no activity".
  *
  * `onRowDetail` makes the L2 transaction rows tappable — the caller owns the
  * detail modal (mobile's row-tap → TxDetail sheet).
  */
-export function useActivityEntries(onRowDetail?: (row: ActivityRowView) => void): ActivityEntry[] {
+export function useActivityEntries(
+  onRowDetail?: (row: ActivityRowView) => void,
+): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
-  const { checkAgain } = useWithdrawals()
+  const { checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const feed = useMemo(getActivityFeed, [])
+  const { hydrated: depositsHydrated } = useCachedRecords(
+    useMemo(() => SIPADepositStore.get(new WebStorageAdapter()), []),
+  )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [transactionsHydrated, setTransactionsHydrated] = useState(false)
   const [requests, setRequests] = useState<PaymentRequest[]>([])
+  const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
 
   useEffect(() => feed.onChanged(setItems), [feed])
@@ -193,6 +209,7 @@ export function useActivityEntries(onRowDetail?: (row: ActivityRowView) => void)
         .getTransactions()
         .then(setTransactions)
         .catch(() => setTransactions([]))
+        .finally(() => setTransactionsHydrated(true))
     void load()
     const onUpdate = () => void load()
     globalEventEmitter.onTransactionsUpdated(onUpdate)
@@ -206,6 +223,7 @@ export function useActivityEntries(onRowDetail?: (row: ActivityRowView) => void)
         .list()
         .then(setRequests)
         .catch(() => setRequests([]))
+        .finally(() => setRequestsHydrated(true))
     void load()
     return store.subscribe(() => void load())
   }, [])
@@ -237,7 +255,7 @@ export function useActivityEntries(onRowDetail?: (row: ActivityRowView) => void)
   )
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
 
-  return [
+  const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
       ts: row.timestampMs,
       direction: row.direction,
@@ -323,4 +341,9 @@ export function useActivityEntries(onRowDetail?: (row: ActivityRowView) => void)
       return []
     }),
   ].sort((a, b) => b.ts - a.ts)
+
+  return {
+    entries,
+    hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
+  }
 }

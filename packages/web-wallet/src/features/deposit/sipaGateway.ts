@@ -213,10 +213,16 @@ let singleton: RealSipaDepositGateway | undefined
 /**
  * The process-wide gateway. A single instance so discovery, the PXE contract
  * registrations and the token metadata are cached once — per-mount instances
- * re-ran all of it on every Home↔Receive navigation.
+ * re-ran all of it on every Home↔Receive navigation. Creation kicks the
+ * store's hydration so `records()` serves the last-known state (subscribers
+ * get the post-load list-changed emit) instead of waiting for a sync pass.
  */
 export function getSipaDepositGateway(): SipaDepositGateway {
-  return (singleton ??= new RealSipaDepositGateway())
+  if (!singleton) {
+    singleton = new RealSipaDepositGateway()
+    void singleton.hydrate()
+  }
+  return singleton
 }
 
 class RealSipaDepositGateway implements SipaDepositGateway {
@@ -694,6 +700,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       },
       l1ChainId: this.config.l1ChainId,
     })
+  }
+
+  hydrate(): Promise<void> {
+    return this.store.load()
   }
 
   records(): SIPADepositRecord[] {

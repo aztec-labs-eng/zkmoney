@@ -1280,7 +1280,7 @@ decode as 6.
   provenance `sipa-recipient`, labeled by the newest resolved name) rather than a linked-wallet
   `provider:address` thread.
 - **React hooks:** thin wrappers over the storage and services, used identically from any React
-  surface.
+  surface. `useCachedRecords` is the cache-first read primitive over any `RecordStorage`-backed store (the `CachedRecordSource` contract: `load`/`list`/`onListChanged`): it renders whatever the store holds right now, kicks hydration from storage (a `list()` before `load()` is empty, so the hook is what guarantees the read happens), and reports `hydrated` so a screen can tell "still reading the cache" from "genuinely empty" — a failed load still flips it, since an empty list beats a placeholder that never resolves.
 - **Logging:** app code never calls `console` directly, because on iOS console output reaches the
   globally-readable system log (os_log, sysdiagnose, debug-cable capture), a surface that must never
   see key material. front-core logs through its `logger` (`front-core/src/utils/logger.ts`, exported
@@ -3379,6 +3379,8 @@ only ("Check again" on a `delayed` row), never a re-burn. The Activity tab rende
 `ActivityFeed` union of SIPA deposits + withdrawals and, by mounting `useWithdrawals`, re-arms the
 watcher so records left in-flight by a closed tab resume advancing. `WithdrawScreen` offers the
 injected wallet's connected account as a recipient quick-pick alongside a pasted address.
+
+**Cache-first rendering + skeletons.** Every persisted record source renders its last known state before any chain work: `useSipaDeposits` and `useWithdrawals` read through front-core's `useCachedRecords` (§3.3), and `useActivityEntries` folds those hydration flags with the transaction and request stores' first reads into one `hydrated` bit. Home and Activity gate their empty states on it — while false they render `ui/Skeletons.tsx` shimmer rows (and Home swaps the hero balance for a skeleton until the asset layer reports `assetsLoaded`) instead of a premature "No activity yet" / "$0.00"; once true, empty means empty. Fresh chain state (the SIPA sync pass, the withdrawal tracker, the asset layer's on-chain fetch) overwrites the stores and re-renders through the same subscriptions. `getSipaDepositGateway()` also kicks store hydration at construction so one-shot readers outside the hook (the contact chat's deposit rows) see cached records via the post-load list-changed emit.
 
 **Build**: the prod build needs two vite plugins (`vite.config.ts`, ported from aztec-kit's
 `@aztec-kit/common`). `sqlite-runtime-assets` emits `@aztec/sqlite3mc-wasm`'s `sqlite3.wasm` +
