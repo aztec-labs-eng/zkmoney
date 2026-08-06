@@ -17,9 +17,8 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import {
-  CLAIM_FPC_GAS_TABLE,
   claimFpcOverheadGas,
-  meterClaimFpcOverheadGas,
+  deriveClaimFpcGasBudgets,
   type ClaimFpcMeasuredTx,
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -34,17 +33,6 @@ import {
   resolverSelectionPolicy,
   selectManifestSipaResolver,
 } from "@obsidion/sdk"
-import {
-  accountSetupEffects,
-  authorizeIntentsEffects,
-  privateSideEffectGas,
-  publishDaEffects,
-  sipaBroadcastEffects,
-  worstPaylinkClaimMarginal,
-  worstPaylinkDepositMarginal,
-  worstTransferMarginal,
-  worstWithdrawMarginal,
-} from "./claimFpcGasModel.js"
 import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -52,14 +40,19 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 /**
  * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. Shipped in the
  * config, so the circuit prices its own overhead gas with it; entry ceilings are worst-case gas
- * (claimFpcGasModel.ts) priced at the same rate. Reference
- * (api.clustec.xyz/networks/{testnet,mainnet}/fees/stats, 2026-08-04): L2 base fee ~1.99e12 /
- * ~1.85e12 fj per mana, DA base fee 0 on both. Sponsored sends carry no explicit gas settings, so
- * upstream `BaseWallet.completeFeeOptions` prices them at its worst-case min-fee estimate x 1.5
- * padding; 1e13 = ~5x base clears that with room for a further base-fee rise. Above it,
- * sponsorship pauses until the fee falls or a redeploy raises the knob — the config is immutable,
- * and that pause IS the drain brake under a sustained spike. DA gets the same figure so a future
- * nonzero DA price is pre-covered.
+ * (the sdk's claimFpcGasModel.ts) priced at the same rate.
+ *
+ * A sponsored batch declares that same worst-case gas as its limits (`claimFpcSponsoredFee`) and
+ * lets the wallet price it — the worst-case predicted min fee plus the base wallet's 1.5x padding.
+ * The whitelist assert therefore reduces to a comparison of the two fee-per-gas figures, and this
+ * knob is exactly the headroom: sponsorship keeps working while `padded min fee <= 1e13` and pauses
+ * above it until the fee falls or a redeploy raises the knob. That pause IS the drain brake under a
+ * sustained spike, and the config is immutable by design.
+ *
+ * Reference (api.clustec.xyz/networks/{testnet,mainnet}/fees/stats + node getPredictedMinFees,
+ * 2026-08-06): testnet L2 base fee ~1.95e12 fj per mana, worst predicted slot ~2.23e12, so a
+ * sponsored tx declares ~3.35e12 — 1e13 leaves ~3x. DA base fee is 0 on both networks; DA gets the
+ * same figure so a future nonzero DA price is pre-covered.
  */
 const MAX_FEE_PER_DA_GAS = 10n ** 13n
 const MAX_FEE_PER_L2_GAS = 10n ** 13n
@@ -69,195 +62,12 @@ const MAX_DAILY_TX = 100
 const REFILL_PERIOD_SECONDS = 86400n
 
 /**
- * Whitelist fee derivation: the entrypoint's own overhead (protocol per-tx gas + the FPC's fixed
- * side effects) is the contract's `CLAIM_FPC_OVERHEAD_GAS`, which the circuit prices at the config's
- * fee-per-gas and charges once per batch — never a deploy input. Each entry budgets the WORST-CASE
- * MARGINAL of its call from the side-effect model (claimFpcGasModel.ts): fixed-shape calls get
- * their exact marginal, spend-bearing calls get the full recursion ladder with publish_da at its
- * capsule ceiling — explicit shapes, no multipliers. The measured table (CLAIM_FPC_GAS_TABLE) is
- * the model's canary: fixed shapes must match it to the gas, worst-case shapes must dominate it,
- * and the publish_da chunking must reproduce the measured claim pair exactly. A missing
- * measurement or a failed cross-check throws at config build: measure (CLAIMFPC_GAS_REPORT=1, sdk
- * fpc suites) and fix the model, never guess.
+ * An entry's ceiling: its inventory gas at the knob's price. The gas itself — and every
+ * model-vs-measured cross-check behind it — comes from the sdk's `deriveClaimFpcGasBudgets`, which
+ * clients use to declare the same numbers as limits. Pricing is the only fee decision left here.
  */
-function measuredTx(key: string): ClaimFpcMeasuredTx {
-  const measured = CLAIM_FPC_GAS_TABLE[key]
-  if (!measured) {
-    throw new Error(
-      `ClaimFPC gas table has no measurement "${key}" — regenerate it with ` +
-        `CLAIMFPC_GAS_REPORT=1 (packages/sdk fpc test suites) before deploying`,
-    )
-  }
-  return measured
-}
-
-function gasSub(a: ClaimFpcMeasuredTx, b: ClaimFpcMeasuredTx, what: string): ClaimFpcMeasuredTx {
-  const daGas = a.daGas - b.daGas
-  const l2Gas = a.l2Gas - b.l2Gas
-  if (daGas < 0 || l2Gas < 0) {
-    throw new Error(
-      `ClaimFPC gas derivation: negative marginal for ${what} (da=${daGas}, l2=${l2Gas}) — ` +
-        `the gas table is inconsistent; re-measure it whole with CLAIMFPC_GAS_REPORT=1`,
-    )
-  }
-  return { daGas, l2Gas }
-}
-
 function pricedFee(gas: ClaimFpcMeasuredTx): bigint {
   return BigInt(gas.daGas) * MAX_FEE_PER_DA_GAS + BigInt(gas.l2Gas) * MAX_FEE_PER_L2_GAS
-}
-
-/** A fixed-shape flavor's model must reproduce its measured marginal to the gas. */
-function assertModelExact(what: string, model: ClaimFpcMeasuredTx, measured: ClaimFpcMeasuredTx) {
-  if (model.daGas !== measured.daGas || model.l2Gas !== measured.l2Gas) {
-    throw new Error(
-      `ClaimFPC gas model drift for ${what}: model da=${model.daGas} l2=${model.l2Gas}, ` +
-        `measured da=${measured.daGas} l2=${measured.l2Gas} — a metering constant or the ` +
-        `contract's side effects moved; fix claimFpcGasModel.ts and re-measure the table ` +
-        `(CLAIMFPC_GAS_REPORT=1, sdk fpc suites)`,
-    )
-  }
-}
-
-/** A worst-case budget must dominate every measured shape of its flavor, per dimension. */
-function assertModelDominates(
-  what: string,
-  model: ClaimFpcMeasuredTx,
-  measured: ClaimFpcMeasuredTx,
-) {
-  if (model.daGas < measured.daGas || model.l2Gas < measured.l2Gas) {
-    throw new Error(
-      `ClaimFPC worst-case budget for ${what} (da=${model.daGas}, l2=${model.l2Gas}) does not ` +
-        `cover the measured shape (da=${measured.daGas}, l2=${measured.l2Gas}) — the sponsored ` +
-        `shape policy in claimFpcGasModel.ts is too tight or the model dropped a side effect`,
-    )
-  }
-}
-
-/**
- * The overhead the circuit charges (ClaimFPC's `CLAIM_FPC_OVERHEAD_GAS` global), verified two ways
- * before anything is derived from it: against the metering constants TS computes the same value
- * from — a mismatch is Noir/TS drift, usually an aztec bump the contract's literal hasn't followed —
- * and against the table, where `sponsor[sipa]` and the subscribe pair give an independent,
- * measurement-only value of the same constant.
- */
-function verifiedOverheadGas(): ClaimFpcMeasuredTx {
-  const base = claimFpcOverheadGas()
-  const metered = meterClaimFpcOverheadGas()
-  if (base.daGas !== metered.daGas || base.l2Gas !== metered.l2Gas) {
-    throw new Error(
-      `ClaimFPC overhead gas drift: the contract's CLAIM_FPC_OVERHEAD_GAS charges da=${base.daGas} ` +
-        `l2=${base.l2Gas}, the kernel's metering constants give da=${metered.daGas} ` +
-        `l2=${metered.l2Gas} — update the global in claim_fpc/src/main.nr, rebuild the artifact, ` +
-        "and re-measure the gas table",
-    )
-  }
-  const mSipa = gasSub(
-    measuredTx("subscribe[account_setup,fpc.broadcast_sipa_with_proof]"),
-    measuredTx("subscribe[account_setup]"),
-    "sipa (subscribe pair)",
-  )
-  const observed = gasSub(measuredTx("sponsor[fpc.broadcast_sipa_with_proof]"), mSipa, "base")
-  if (observed.daGas !== base.daGas || observed.l2Gas !== base.l2Gas) {
-    throw new Error(
-      `ClaimFPC overhead gas mismatch: the contract charges da=${base.daGas} l2=${base.l2Gas}, ` +
-        `measured da=${observed.daGas} l2=${observed.l2Gas} — protocol metering constants ` +
-        `drifted or the gas table is stale; re-measure with CLAIMFPC_GAS_REPORT=1`,
-    )
-  }
-  return base
-}
-
-/**
- * All gas budgets the whitelist derives from: the verified base, the fixed-shape marginals
- * (asserted equal to their measured values), and the worst-case spend budgets (asserted to
- * dominate theirs). Exported so a unit test exercises the same derivation — every cross-check
- * included — that the deploy runs.
- */
-export function deriveClaimFpcGasBudgets() {
-  const base = verifiedOverheadGas()
-
-  // Fixed-shape flavors: the side-effect model must reproduce the measured marginal exactly.
-  const mAuth = privateSideEffectGas(authorizeIntentsEffects())
-  assertModelExact(
-    "authorize_intents",
-    mAuth,
-    gasSub(measuredTx("sponsor[authorize_intents]"), base, "authorize_intents"),
-  )
-  const mSipa = privateSideEffectGas(sipaBroadcastEffects())
-  assertModelExact(
-    "broadcast_sipa_with_proof",
-    mSipa,
-    gasSub(measuredTx("sponsor[fpc.broadcast_sipa_with_proof]"), base, "sipa"),
-  )
-  const mSetup = privateSideEffectGas(accountSetupEffects())
-  assertModelExact(
-    "account_setup",
-    mSetup,
-    gasSub(measuredTx("subscribe[account_setup]"), base, "setup"),
-  )
-  assertModelExact(
-    "account_setup (sipa shape)",
-    mSetup,
-    gasSub(
-      gasSub(
-        measuredTx("subscribe[account_setup,fpc.broadcast_sipa_with_proof]"),
-        base,
-        "setup+sipa",
-      ),
-      mSipa,
-      "setup (sipa shape)",
-    ),
-  )
-
-  // publish_da chunking canary: the measured claim pair differs by exactly the floor payload
-  // (1 created note, 1 required nullifier, no withdrawals).
-  assertModelExact(
-    "publish_da floor (claim pair)",
-    privateSideEffectGas(
-      publishDaEffects({ teeNotes: 1, requiredNullifiers: 1, withdrawalMessageHashes: 0 }),
-    ),
-    gasSub(
-      measuredTx("sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]"),
-      measuredTx("sponsor[authorize_intents,paylink_direct.claim]"),
-      "publish_da floor",
-    ),
-  )
-
-  // Spend-bearing flavors: worst-case shape budgets, publish_da leg included (it never runs apart
-  // from the op feeding it, so the pair is budgeted as one and its own entry is zero). Each must
-  // dominate the measured shape of the same batch.
-  const teeOpMeasured = (key: string) => gasSub(gasSub(measuredTx(key), base, key), mAuth, key)
-  const mTransfer = worstTransferMarginal()
-  assertModelDominates(
-    "oxide_token.transfer",
-    mTransfer,
-    teeOpMeasured("sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]"),
-  )
-  const mWithdraw = worstWithdrawMarginal()
-  assertModelDominates(
-    "oxide_token.withdraw",
-    mWithdraw,
-    teeOpMeasured("sponsor[authorize_intents,oxide_token.withdraw,oxide_token.publish_da]"),
-  )
-  const mPaylinkDeposit = worstPaylinkDepositMarginal()
-  assertModelDominates(
-    "paylink_direct.deposit",
-    mPaylinkDeposit,
-    teeOpMeasured("sponsor[authorize_intents,paylink_direct.deposit,oxide_token.publish_da]"),
-  )
-  const mPaylinkClaim = worstPaylinkClaimMarginal(
-    measuredTx("sponsor[authorize_intents,paylink_direct.claim]"),
-    base,
-    mAuth,
-  )
-  assertModelDominates(
-    "paylink_direct.claim",
-    mPaylinkClaim,
-    teeOpMeasured("sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]"),
-  )
-
-  return { base, mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim }
 }
 
 const FACTORY_IMPLEMENTATION_ABI = [
@@ -384,8 +194,11 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 
   const resolverKey = sipa ? k1PointLimbs(sipa.resolverStealthPublicKey) : null
 
+  // The compiled circuit's own `CLAIM_FPC_OVERHEAD_GAS` goes in, so a deploy prices the overhead
+  // the artifact it is about to deploy actually charges. Clients pass nothing and get the
+  // metering-constant derivation, which this asserts equal to the artifact's number.
   const { mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim } =
-    deriveClaimFpcGasBudgets()
+    deriveClaimFpcGasBudgets(claimFpcOverheadGas())
 
   return makeClaimFpcConfig({
     domain_owner_pub_key_x_hi: xHi,
