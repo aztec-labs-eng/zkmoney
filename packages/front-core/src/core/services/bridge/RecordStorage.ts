@@ -29,6 +29,8 @@ export interface RecordStorageOptions<TRecord> {
   sortBy?: (record: TRecord) => number
   /** Label used in console warnings. Defaults to "RecordStorage". */
   label?: string
+  /** Optional: rewrite each record as it comes off storage — e.g. drop keys the schema no longer has. */
+  normalize?: (record: TRecord) => TRecord
   /**
    * When true, a failed storage write rejects the mutation instead of warn-and-swallow.
    * For stores whose callers must know a record durably exists before acting on it.
@@ -46,6 +48,7 @@ export class RecordStorage<TRecord> {
   private sortBy?: (record: TRecord) => number
   private label: string
   private strict: boolean
+  private normalize?: (record: TRecord) => TRecord
 
   private records = new Map<string, TRecord>()
   private loaded = false
@@ -70,6 +73,7 @@ export class RecordStorage<TRecord> {
     this.sortBy = options.sortBy
     this.label = options.label ?? "RecordStorage"
     this.strict = options.strict ?? false
+    this.normalize = options.normalize
   }
 
   // ============================================================================
@@ -81,12 +85,15 @@ export class RecordStorage<TRecord> {
     if (this.loadPromise) return this.loadPromise
 
     this.loadPromise = (async () => {
+      let rewritten = false
       try {
         const raw = await this.storage.getItem(this.storageKey)
         if (raw) {
           const parsed = JSON.parse(raw) as Record<string, TRecord>
           for (const [k, record] of Object.entries(parsed)) {
-            this.records.set(k, record)
+            const next = this.normalize ? this.normalize(record) : record
+            if (JSON.stringify(next) !== JSON.stringify(record)) rewritten = true
+            this.records.set(k, next)
           }
         }
       } catch (err) {
@@ -94,6 +101,10 @@ export class RecordStorage<TRecord> {
       } finally {
         this.loaded = true
       }
+      // `normalize` rewrites memory only. Without this write-back the stale at-rest copy — the keys
+      // a normalizer exists to drop — survives until some unrelated mutation happens to rewrite it.
+      // Best-effort: a store that cannot persist here still serves the normalized records.
+      if (rewritten) await this.persist().catch(() => {})
     })()
 
     await this.loadPromise

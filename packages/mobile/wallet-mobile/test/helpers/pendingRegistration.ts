@@ -35,7 +35,6 @@ export function registrationFallback(
     nameHash: REG_NAME_HASH,
     l2Address: REG_L2_ADDRESS,
     l1ChainId: 11155111,
-    l2SetupComplete: true,
     phase: "submitted",
     retries: 0,
     startTime: Date.now(),

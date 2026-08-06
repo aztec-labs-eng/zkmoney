@@ -10,6 +10,10 @@
  * slot in the same op. When no r1 key is available yet, the batch is
  * `[userSignup, setData]` and control stays with the bootstrap key.
  *
+ * One registration machine: `startOxideRegistrationSession` claims, signs and hands the op
+ * to the server, returning as soon as custody is proven; `resumeOxideRegistration` ticks the
+ * pending record from there to on-chain confirmation.
+ *
  * Pure over injected collaborators (account-service client, L1 reader) so the full
  * request sequence is testable without HTTP/RPC/native passkeys. Deterministic key
  * material makes it resumable: a crash mid-flow re-derives the SAME account and
@@ -115,30 +119,13 @@ export interface OxideRegistrationDeps {
   /** Optional: persist the stealth scalar. SP-B can also re-derive it from the wallet secret,
    *  so an unset persister is a supported (re-derivable) configuration, not a gap. */
   persistStealthScalar?: (scalar: bigint) => Promise<void>
-  /** Delay between polls (receipt + post-verify); defaults to real setTimeout, injectable for tests. */
-  sleep?: (ms: number) => Promise<void>
+  /** Fired as each network phase begins (progress/timing UIs). */
+  onStage?: (stage: OxideRegistrationStage) => void
 }
 
-export type OxideRegistrationResult =
-  | {
-      status: "registered"
-      name: string
-      oxideAccount: Address
-      /**
-       * The claim artifacts this run obtained, when it claimed (absent on the
-       * idempotent already-registered paths). They feed ClaimFPC eligibility
-       * (`subscribe_with_name_claim`); recovery without them reads L1 back.
-       */
-      claim?: NameClaimResponse
-    }
-  | { status: "taken" }
+export type OxideRegistrationStage = "claim" | "sponsor" | "bundle"
 
 const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
-
-// Post-verify polls the Registry read: the receipt confirmed inclusion on the bundler's node, but
-// the client reads on its own (possibly lagging) RPC, so tolerate cross-provider propagation.
-const POST_VERIFY_MAX_RETRIES = 5
-const POST_VERIFY_RETRY_DELAY_MS = 2000
 
 // Bundling is async: /bundler/bundle returns a userOpHash and the client polls /bundler/receipt
 // until the op lands (Pimlico bundles within a block or two; the timeout covers L1 congestion).
@@ -206,177 +193,16 @@ export async function waitForUserOpReceipt(
   }
 }
 
-export async function runOxideRegistration(
-  deps: OxideRegistrationDeps,
-): Promise<OxideRegistrationResult> {
-  const { env, masterSecret, l1, accountService, r1Key } = deps
-  const name = `${deps.tag}.${env.ensDomain}`
-  const t0 = Date.now()
-  const sleep =
-    deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
-
-  const keyId = await deps.attest.ensureRegisteredKey()
-  const bootstrap = deriveBootstrapKey(masterSecret)
-  const stealth = deriveStealthKey(masterSecret)
-
-  const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
-  // Resume / contention pre-check before spending: our own prior registration is
-  // idempotent-done; a different claimant means the name is taken. The precheck keys on the
-  // hash alone, so it runs alongside the address prediction.
-  const [oxideAccount, existing] = await Promise.all([
-    l1.predictAccountAddress(env.factory, bootstrap.address as Address),
-    l1.readUserAddress(env.registry, nameHash),
-  ])
-  logger.info("[oxideRegistration] sync registration start:", name, "as", oxideAccount)
-  if (eqAddr(existing, oxideAccount)) return { status: "registered", name, oxideAccount }
-  if (existing !== zeroAddress) return { status: "taken" }
-
-  // Name claim → build the k1-signed batch (initCode deploys the account when absent) →
-  // sponsor → adopt the sponsored fields → sign → bundle → poll the receipt.
-  // Nonce + code don't depend on the claim — fetch them while the service signs (stray catch:
-  // see claimSponsorSign).
-  const readsPromise = Promise.all([
-    l1.getAccountNonce(env.entryPoint, oxideAccount),
-    l1.getCode(oxideAccount),
-  ])
-  readsPromise.catch(() => {})
-  const tClaim = Date.now()
-  const claim = await accountService.signDomain({ keyId, nameHash, userAddress: oxideAccount })
-  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
-  const domainAuth: DomainAuthArg = {
-    nonce: BigInt(claim.nonce),
-    deadline: BigInt(claim.deadline),
-    signature: claim.signature,
-  }
-
-  const user: UserArg = {
-    nameHash,
-    l2Address: deps.l2Address,
-    rollupVersion: env.rollupVersion,
-    stealthPublicKey: stealth.publicKey,
-    resolver: env.resolver,
-  }
-  // Publish the account's XMTP binding in the SAME sponsored batch (auto-publish at onboarding). The
-  // address is derived from the wallet master secret exactly as the app's XMTP client derives it
-  // (`deriveXmtpSigner` over the secret's 0x-hex — byte-identical to the client's bigint form), and
-  // the signed envelope binds it to THIS account + chain so a reader can never be pointed at a
-  // foreign inbox. Pure/offline: no XMTP client, no revert conditions — safe in the blocking batch.
-  const xmtpBinding = buildXmtpBinding({
-    xmtpMaterial: deriveXmtpSigner(masterSecret.toString() as Hex),
-    account: oxideAccount,
-    chainId: env.l1ChainId,
-  })
-
-  // The account signs with the bootstrap key at validation (r1 keys are still empty then), so the
-  // r1 key is INSTALLED by this same op via a second addAuthKey call — one popup-free sponsored batch.
-  const calls = [{ target: env.registry, value: 0n, data: encodeUserSignup(user, domainAuth) }]
-  if (r1Key) calls.push({ target: oxideAccount, value: 0n, data: encodeAddAuthKey(r1Key, "0x") })
-  calls.push({ target: oxideAccount, value: 0n, data: encodeSetData(XMTP_KV_KEY, xmtpBinding) })
-  const callData = encodeExecuteBatch(calls)
-  // First op for a fresh account: `initCode` CREATE2-deploys it through OUR factory during
-  // validation — the deploy, the claim, and the key install land in one atomic op. A resumed
-  // run against an already-deployed account goes without initCode. The dummy signature is
-  // shaped like the real k1 sig so the sponsor's gas estimation simulates accurately.
-  const [nonce, code] = await readsPromise
-  const deployed = code !== undefined && code !== "0x"
-  const userOp = buildUserOp({
-    sender: oxideAccount,
-    nonce,
-    callData,
-    initCode: deployed
-      ? undefined
-      : encodeAccountInitCode(env.factory, bootstrap.address as Address),
-    signature: DUMMY_K1_SIGNATURE,
-    gas: { callGasLimit: ONBOARDING_CALL_GAS_LIMIT },
-  })
-
-  // Persist the stealth scalar before the gas-burning bundle (SP-B recovers from it).
-  await deps.persistStealthScalar?.(stealth.scalar)
-
-  let sponsored: SponsorResponse
-  const tSponsor = Date.now()
-  try {
-    sponsored = await accountService.sponsor({ keyId, userOp: packedToJson(userOp) })
-  } catch (err) {
-    // A 409 can be a genuinely-claimed name or transient contention. Disambiguate on-chain:
-    // only a real claimant is terminal — our own late-landed registration is "registered", a
-    // different claimant is "taken", and a still-unclaimed name re-throws (retryable) rather
-    // than a silently-permanent (mislabeled) "taken".
-    if (err instanceof AccountServiceError && err.status === 409) {
-      const claimant = await l1.readUserAddress(env.registry, nameHash)
-      if (eqAddr(claimant, oxideAccount)) return { status: "registered", name, oxideAccount, claim }
-      if (claimant !== zeroAddress) return { status: "taken" }
-    }
-    throw err
-  }
-  logger.info("[oxideRegistration] sponsored", `${Date.now() - tSponsor}ms`)
-
-  // Adopt ONLY the sponsored fields into OUR locally-built op (see adoptSponsorship), derive the
-  // userOpHash independently, and sign it — with the bootstrap k1 key. The server never dictates
-  // sender/nonce/initCode/callData, so nothing it returns can redirect the op.
-  const finalOp = adoptSponsorship(userOp, sponsored)
-  const userOpHash = await l1.getUserOpHash(env.entryPoint, finalOp)
-  const signedOp: UserOpJson = {
-    ...packedToJson(finalOp),
-    signature: await signK1UserOpHash(bootstrap, userOpHash),
-  }
-  const tBundle = Date.now()
-  const { userOpHash: bundledHash } = await accountService.bundle({
-    keyId,
-    userOp: signedOp,
-    userOpHash,
-  })
-  logger.info("[oxideRegistration] bundled:", bundledHash, `${Date.now() - tBundle}ms`)
-
-  const tReceipt = Date.now()
-  const receipt = await waitForUserOpReceipt(accountService, bundledHash, sleep)
-  logger.info(
-    "[oxideRegistration] receipt",
-    receipt.success ? "success" : "REVERTED",
-    receipt.txHash,
-    `after ${Date.now() - tReceipt}ms`,
-  )
-  if (!receipt.success) {
-    throw new Error(`onboarding userOp ${bundledHash} reverted on-chain (tx ${receipt.txHash})`)
-  }
-
-  // Success bar: the Registry now resolves the name to our L1 account (and, when an r1 key was sent,
-  // it landed atomically in the same op). Poll briefly so the client's own RPC lagging the block the
-  // bundler already confirmed doesn't false-negative a registration that actually landed.
-  for (let attempt = 0; ; attempt++) {
-    const owner = await l1.readUserAddress(env.registry, nameHash)
-    if (eqAddr(owner, oxideAccount)) {
-      if (r1Key && (await l1.getAuthKeys(oxideAccount)).length === 0) {
-        throw new Error(
-          `userSignup landed for ${name} but no r1 key was installed on ${oxideAccount}`,
-        )
-      }
-      logger.info("[oxideRegistration] registered on-chain; sync total", `${Date.now() - t0}ms`)
-      return { status: "registered", name, oxideAccount, claim }
-    }
-    if (attempt >= POST_VERIFY_MAX_RETRIES) {
-      throw new Error(
-        `userSignup landed but Registry resolves ${name} to ${owner}, not ${oxideAccount}`,
-      )
-    }
-    await sleep(POST_VERIFY_RETRY_DELAY_MS)
-  }
-}
-
-// ─── Optimistic (async) onboarding ──────────────────────────────────────────────
+// ─── Session + resume tick ──────────────────────────────────────────────────────
 //
-// The flag-gated alternative to `runOxideRegistration`: the session signs and hands the op to
-// the server, then returns immediately — inclusion is watched by the resume tick, a state
-// machine over the plain-storage PendingRegistrationRecord. Detection (status/receipt polling,
-// registry reads, confirmation) needs no secrets and no credential; only the re-sign branch
-// loads them, lazily and account-scoped. `runOxideRegistration` above stays the default path
-// and is structurally untouched.
+// The session signs and hands the op to the server, then returns immediately — inclusion is
+// watched by the resume tick, a state machine over the plain-storage PendingRegistrationRecord.
+// Detection (status/receipt polling, registry reads, confirmation) needs no secrets and no
+// credential; only the re-sign branch loads them, lazily and account-scoped.
 
 /** The store surface the session + tick drive; PendingRegistrationStore satisfies it. */
 export interface PendingRegistrationStoreLike {
   current(): PendingRegistrationRecord | null
-  /** Optional: the account's record regardless of phase (carries flags across a reclaim). */
-  get?(account: string): PendingRegistrationRecord | null
   upsert(
     account: string,
     patch: Partial<PendingRegistrationRecord>,
@@ -399,9 +225,6 @@ export interface OxideSignDeps {
 
 export interface OxideOptimisticSessionDeps extends OxideRegistrationDeps {
   pendingStore: PendingRegistrationStoreLike
-  /** Set when this platform's ClaimFPC step is handled outside this record (mobile): the
-   *  record is created with the flag so terminal closes never retain a stale claim. */
-  l2SetupComplete?: boolean
   /** Maps an on-chain nameHash to a locally-known plaintext tag (adoption gate). */
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
   /** ms clock, injectable for tests. */
@@ -422,9 +245,8 @@ export interface OxideResumeDeps {
 }
 
 /**
- * `claim` is the NameClaim this session obtained — carried out because it has a second consumer
- * beyond the L1 signup: ClaimFPC verifies it in-circuit to sponsor the L2 account setup. Absent
- * on the already-registered short-circuit, which mints nothing.
+ * `claim` is the NameClaim this session obtained, handed to the caller in memory and persisted
+ * nowhere. Absent on the already-registered short-circuit, which mints nothing.
  *
  * `submitted` is only ever reported with server custody proven (an accepted POST or a typed
  * duplicate). `pending_ambiguous` and `needs_credentials` are resumable — the record and its
@@ -453,14 +275,17 @@ export type OxideResumeOutcome =
   | "needs_recovery"
 
 // The submit window: how long a POSTed-but-unreceipted hash is polled before re-signing.
-// Matches the sync path's receipt timeout.
 export const SUBMIT_WINDOW_MS = RECEIPT_TIMEOUT_MS
 // After a successful receipt, how long registry lag is tolerated before the record escalates.
 export const CONFIRMING_WINDOW_MS = 10 * 60_000
 // Client-side backoffs; the server's Retry-After (when present) takes precedence via retryDelayMs.
+// The receipt/confirm cadences bound how fast the detection loops observe inclusion — they stamp
+// `nextAttemptAt`, which floors the loops' fast band — and confirmation is what opens the web
+// deposit-address gate, so they sit at seconds, not tens. The receipt route's server-side budget
+// (receiptLimiter) was sized for a 2s foreground poll; 5s is comfortably inside it.
 export const RESUME_TRANSIENT_RETRY_MS = 30_000
-const RESUME_RECEIPT_POLL_MS = 15_000
-const RESUME_CONFIRM_POLL_MS = 15_000
+const RESUME_RECEIPT_POLL_MS = 5_000
+const RESUME_CONFIRM_POLL_MS = 5_000
 
 const ZERO_HASH_RE = /^0x0+$/
 
@@ -472,9 +297,8 @@ function retryDelayMs(err: unknown, floorMs: number): number {
 }
 
 /**
- * The signup op build shared by the optimistic session and the re-sign cycle. Deliberately
- * duplicates `runOxideRegistration`'s build sequence step for step — the sync path stays
- * structurally untouched — with the golden equivalence test pinning the two against drift.
+ * The signup op build shared by the session and the re-sign cycle. A fixture pin holds its
+ * sponsor and bundle payloads against drift.
  */
 async function buildSignupUserOp(p: {
   env: OxideRegistrationEnv
@@ -533,8 +357,9 @@ async function buildSignupUserOp(p: {
   })
 }
 
-/** Claim → build → sponsor → adopt → derive the local hash → sign. Sponsor 409s are
- *  disambiguated on-chain exactly like the sync path. Claim errors propagate typed. */
+/** Claim → build → sponsor → adopt → derive the local hash → sign. A sponsor 409 is
+ *  disambiguated on-chain: our own account is registered, another claimant is taken, a
+ *  still-unclaimed name re-throws as retryable. Claim errors propagate typed. */
 async function claimSponsorSign(p: {
   env: OxideRegistrationEnv
   l1: OxideL1Reader
@@ -548,12 +373,14 @@ async function claimSponsorSign(p: {
   stealth: ReturnType<typeof deriveStealthKey>
   r1Key?: R1PublicKeyArg
   persistStealthScalar?: (scalar: bigint) => Promise<void>
+  onStage?: (stage: OxideRegistrationStage) => void
 }): Promise<
   | { kind: "signed"; signedOp: UserOpJson; userOpHash: Hex; claim: NameClaimResponse }
   | { kind: "registered" }
   | { kind: "taken" }
 > {
   const { env, l1, accountService } = p
+  p.onStage?.("claim")
   // Nonce + code don't depend on the claim — fetch them while the service signs. The stray catch
   // keeps a reads failure from surfacing as unhandled when signDomain throws first; awaiting the
   // original promise below still rejects.
@@ -573,6 +400,7 @@ async function claimSponsorSign(p: {
   const userOp = await buildSignupUserOp({ ...p, claim, prefetched: { nonce, code } })
   await p.persistStealthScalar?.(p.stealth.scalar)
 
+  p.onStage?.("sponsor")
   let sponsored: SponsorResponse
   const tSponsor = Date.now()
   try {
@@ -711,6 +539,7 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
     stealth,
     r1Key: deps.r1Key,
     persistStealthScalar: deps.persistStealthScalar,
+    onStage: deps.onStage,
   })
   if (result.kind === "registered") {
     await pendingStore.close(oxideAccount, "confirmed").catch(() => {})
@@ -723,20 +552,13 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
   // same strict write — no POST ever happens without a durable bookmark; a failed persist
   // propagates (retriable) before the POST.
   const attempt = { userOpHash: result.userOpHash, attemptedAt: now() }
-  // ClaimFPC's subscription is consumed once per account ever, so the flag outlives any single
-  // record: carry forward whatever the account already has, and never write the key when neither
-  // the platform nor the prior record sets it (an explicit-undefined key would clobber a `true`
-  // through the store's spread merge).
-  const l2SetupComplete = deps.l2SetupComplete || pendingStore.get?.(oxideAccount)?.l2SetupComplete
   const base: Omit<PendingRegistrationRecord, "account"> = {
     tag: deps.tag,
     nameHash,
     l2Address: deps.l2Address,
     r1Key: deps.r1Key ? { qx: deps.r1Key.qx, qy: deps.r1Key.qy } : undefined,
     l1ChainId: env.l1ChainId,
-    claim: result.claim,
     attempt,
-    ...(l2SetupComplete ? { l2SetupComplete: true } : {}),
     phase: "submitted",
     retries: 0,
     startTime: now(),
@@ -756,6 +578,7 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
   )
   logger.info("[oxideRegistration] pending record persisted; posting bundle")
 
+  deps.onStage?.("bundle")
   const tBundle = Date.now()
   const outcome = await postBundle(accountService, keyId, result.signedOp, result.userOpHash)
   logger.info(
@@ -916,7 +739,7 @@ async function resumeTickBody(
       await pendingStore.close(account, "confirmed")
       return "confirmed"
     }
-    await pendingStore.upsert(account, { nameHash: user.nameHash, claim: undefined })
+    await pendingStore.upsert(account, { nameHash: user.nameHash })
     await pendingStore.close(account, "confirmed")
     return "needs_recovery"
   }
@@ -1068,12 +891,11 @@ async function resumeTickBody(
     return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
   }
 
-  // Strict pre-POST stamp: the fresh attempt (and the fresh claim, which the web L2 step
-  // consumes) must be durable before the POST — a failed persist aborts the cycle.
+  // Strict pre-POST stamp: the fresh attempt must be durable before the POST — a failed persist
+  // aborts the cycle.
   try {
     await pendingStore.upsert(account, {
       attempt: { userOpHash: signed.userOpHash, attemptedAt: now() },
-      claim,
     })
   } catch {
     return backoff(RESUME_TRANSIENT_RETRY_MS)

@@ -1,50 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  ContactStorage,
-  useAddContactSheet,
-  useContactsDirectory,
-  useInlineAddContact,
-} from "@obsidion/front-core"
+import { useAddContactSheet, useContactsDirectory } from "@obsidion/front-core"
 import {
   Card,
   ContactRow,
   Icon,
   GlassCircleButton,
   PrimaryGradientButton,
-  ScreenNavBar,
   SearchResultRow,
   TextField,
-  Toast,
   avatarColors,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
-import {
-  filterContacts,
-  freshResolutionConfirms,
-  inlinePanelState,
-  shouldResolveInline,
-} from "./contactsView"
-
-/** Write-through for the shared add-contact hooks over ContactStorage. */
-async function addContact(
-  name: string,
-  address: string,
-  email?: string,
-  verified?: boolean,
-  tag?: string,
-): Promise<{ success: boolean; errors?: string }> {
-  try {
-    await ContactStorage.get().addEntry({ name, address, email, verified, tag })
-    return { success: true }
-  } catch (e) {
-    return { success: false, errors: e instanceof Error ? e.message : String(e) }
-  }
-}
-
-const getContacts = () => ContactStorage.get().getEntries()
+import { resolveTagForCommit } from "./registryResolution"
+import { filterContacts } from "./contactsView"
+import { addContact, getContacts, useInlineContactSearch } from "./useInlineContactSearch"
 
 /** Contacts directory: search with inline registry resolution, add-by-tag, rows into detail. */
 export function ContactsScreen() {
@@ -55,13 +27,7 @@ export function ContactsScreen() {
   const [addOpen, setAddOpen] = useState(false)
   const [addTag, setAddTag] = useState("")
 
-  const inline = useInlineAddContact({
-    addContact,
-    getContacts,
-    refreshContacts: refresh,
-    resolveTag: resolveTagViaRegistry,
-    ownTag,
-  })
+  const inline = useInlineContactSearch(contacts, query, refresh)
   // The sheet resolves at commit time, so it takes the fresh-manifest resolver.
   const sheet = useAddContactSheet({
     addContact,
@@ -71,37 +37,8 @@ export function ContactsScreen() {
     ownTag,
   })
 
-  // Debounced type-ahead resolution, only when the query has no local match. The ref dedups
-  // re-fires caused by contacts-array refreshes so a registry lookup runs once per tag.
-  const lastResolveRequested = useRef<string | null>(null)
-  useEffect(() => {
-    if (!shouldResolveInline(contacts, query)) {
-      lastResolveRequested.current = null
-      inline.resolveTag("")
-      return
-    }
-    if (lastResolveRequested.current === query) return
-    const timer = setTimeout(() => {
-      lastResolveRequested.current = query
-      void inline.resolveTag(query)
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [query, contacts, inline.resolveTag])
-
   const saveInline = async (tag: string) => {
-    // Commit persists only an address the fresh-manifest resolution confirms; the cached
-    // type-ahead address is display-only.
-    let fresh
-    try {
-      fresh = await resolveTagForCommit(tag)
-    } catch {
-      return
-    }
-    if (!freshResolutionConfirms(inline.lastResolved, tag, fresh)) {
-      await inline.resolveTag(tag)
-      return
-    }
-    const added = await inline.saveResolvedTag(tag)
+    const added = await inline.save(tag)
     if (added) navigate(`/contacts/${encodeURIComponent(added.tag)}`)
   }
 
@@ -117,31 +54,44 @@ export function ContactsScreen() {
   }, [sheet.sheetProps.visible, addOpen])
 
   const filtered = filterContacts(contacts, query)
-  const panel = inlinePanelState(contacts, query, inline.lastResolved)
+  const panel = inline.panel
+
+  useEffect(() => {
+    if (inline.saveError) {
+      showReportableError(new Error(inline.saveError), "contacts:add")
+    }
+  }, [inline.saveError])
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-      <ScreenNavBar
-        title="Contacts"
-        onLeading={() => navigate("/")}
-        trailing={
-          <div style={{ display: "flex", gap: 8 }}>
-            <GlassCircleButton ariaLabel="My code" onClick={() => navigate("/contacts/my-code")}>
-              <Icon name="qr-code" size={14} color="#fff" />
-            </GlassCircleButton>
-            <GlassCircleButton
-              ariaLabel="Add contact"
-              onClick={() => {
-                sheet.open(query)
-                setAddTag(query)
-                setAddOpen(true)
-              }}
-            >
-              <Icon name="plus" size={14} color="#fff" />
-            </GlassCircleButton>
-          </div>
-        }
-      />
+    <div className="ww-flow" style={{ maxWidth: 560 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          marginBottom: 8,
+        }}
+      >
+        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
+          Contacts
+        </span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <GlassCircleButton ariaLabel="My code" onClick={() => navigate("/contacts/my-code")}>
+            <Icon name="qr-code" size={14} color="#fff" />
+          </GlassCircleButton>
+          <GlassCircleButton
+            ariaLabel="Add contact"
+            onClick={() => {
+              sheet.open(query)
+              setAddTag(query)
+              setAddOpen(true)
+            }}
+          >
+            <Icon name="plus" size={14} color="#fff" />
+          </GlassCircleButton>
+        </div>
+      </div>
 
       <MessagingBanner />
 
@@ -178,12 +128,6 @@ export function ContactsScreen() {
             />
           </div>
         </Card>
-      )}
-
-      {inline.saveError && (
-        <div style={{ marginTop: 16 }}>
-          <Toast kind="error" message={inline.saveError} />
-        </div>
       )}
 
       {panel.kind === "looking-up" && (

@@ -22,16 +22,39 @@ export async function addVirtualAuthenticator(context: BrowserContext, page: Pag
 }
 
 /**
- * Drive the full onboarding flow and land on the wallet home. Each stage
- * transition is itself an on-chain assertion: the passkey step is only reached
- * after a live Registry claim-status read; the email step only after
- * runOxideRegistration confirmed the name resolves to the derived account on
- * L1; the wallet home only after the sponsored ClaimFPC setup tx mined
- * (proven in-browser when the build has the prover on). Returns the account's
- * L2 address from the persisted identity.
+ * Wipe this origin's browser data the way a user clearing site data would — every storage backend,
+ * not just `localStorage`.
+ *
+ * The PXE keeps its store in an OPFS-backed sqlite file, and it holds sync access handles for as
+ * long as the app is mounted. Clearing `localStorage` out from under a LIVE PXE leaves a torn
+ * pair — records gone, database still open and half-written — and the next boot fails with
+ * `SQLITE_CORRUPT: database disk image is malformed`, which no amount of Retry recovers because
+ * every attempt reopens the same corrupt file. So navigate away first (unmounting the app releases
+ * the handles), then clear the origin over CDP, which reaches OPFS and IndexedDB as well.
+ */
+export async function wipeBrowserData(context: BrowserContext, page: Page): Promise<void> {
+  const origin = new URL(page.url()).origin
+  await page.goto("about:blank")
+  const cdp = await context.newCDPSession(page)
+  await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
+}
+
+/**
+ * Drive the full onboarding flow and land on the wallet home. Each stage transition is an on-chain
+ * assertion, but of different things: the passkey step is reached after a live Registry
+ * claim-status read, while the email step is reached on CUSTODY — the account-service accepted the
+ * signed signup op — which is not inclusion. Inclusion is proven separately below, by waiting for
+ * the background detection tick to settle the identity.
+ *
+ * The sponsored ClaimFPC setup tx is NOT sent here: the first transaction-submitting flow batches
+ * the subscribe into its own tx (`pendingSubscribeContext`). Returns the account's L2 address from
+ * the persisted identity.
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)
+  // Analytics consent is a <dialog showModal()> — until dismissed the landing is inert
+  // and Sign up never becomes clickable.
+  await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
   // Test-mode X session adopts the handle; claim status is a real Registry read.
   await page.getByRole("button", { name: /Sign up with/ }).click()
@@ -40,14 +63,58 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   await page.getByRole("button", { name: "Create passkey" }).click()
   await expect(page.getByText("Stay in the loop")).toBeVisible({ timeout: 600_000 })
   await page.getByRole("button", { name: "Skip for now" }).click()
-  await expect(page.getByText("Setting up your account")).toBeVisible({ timeout: 15_000 })
-  // Sponsored setup: sync + (optional) in-browser WASM proving, then home.
-  await expect(page.getByText("Total balance")).toBeVisible({ timeout: flowTimeout })
+  // No setup tx — onboarding lands on home directly with the setup deferred.
+  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )
   expect(address).toMatch(/^0x/)
+  expect(await hasSettledIdentity(page)).toBe(true)
+  expect(await hasCachedNameClaim(page, address)).toBe(true)
   return address
+}
+
+/**
+ * Whether the stored identity has lost its `pending` flag within `timeoutMs`. Onboarding saves the
+ * identity on custody; a detection tick drops the flag once the Registry resolves the name to the
+ * account, so this — not the email step — is where the e2e proves L1 inclusion. A retracted
+ * identity (the name race was lost) reads as unsettled.
+ */
+export async function hasSettledIdentity(page: Page, timeoutMs = 60_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const settled = await page.evaluate(() => {
+      const raw = localStorage.getItem("webwallet.identity")
+      return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
+    })
+    if (settled || Date.now() >= deadline) return settled
+    await page.waitForTimeout(1_000)
+  }
+}
+
+/**
+ * Whether the device cached this account's NameClaim artifacts, waiting up to `timeoutMs` for the
+ * entry: the detection tick writes it from the Registry's `NameClaimed` log when the claim
+ * confirms, which can land a few polls after onboarding hands over to home.
+ *
+ * A CACHE, not a pending-work flag: `NameClaimStore` persists through `WebStorageAdapter`, hence
+ * the doubled prefix, and the same artifacts are recoverable from that log if it is ever missing.
+ */
+export async function hasCachedNameClaim(
+  page: Page,
+  address: string,
+  timeoutMs = 60_000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const cached = await page.evaluate((addr) => {
+      const raw = localStorage.getItem("obsidion.obsidion_name_claims")
+      if (!raw) return false
+      return (JSON.parse(raw) as Record<string, unknown>)[addr.toLowerCase()] !== undefined
+    }, address)
+    if (cached || Date.now() >= deadline) return cached
+    await page.waitForTimeout(1_000)
+  }
 }
 
 // Benign console.errors during a heavy boot — not app failures. The ContractService
@@ -66,4 +133,20 @@ export function collectPageErrors(page: Page): string[] {
   })
   page.on("pageerror", (err) => errors.push(String(err).slice(0, 300)))
   return errors
+}
+
+/**
+ * Pipes browser console warnings/errors + uncaught exceptions to the test's
+ * stdout, so a long flow that stalls (e.g. a failed background TEE connect)
+ * is diagnosable from the CI log without a trace artifact.
+ */
+export function forwardBrowserProblems(page: Page): void {
+  page.on("console", (msg) => {
+    const type = msg.type()
+    if (type !== "error" && type !== "warning") return
+    const text = msg.text()
+    if (BENIGN_CONSOLE_ERROR.test(text)) return
+    console.log(`[browser:${type}] ${text.slice(0, 500)}`)
+  })
+  page.on("pageerror", (err) => console.log(`[browser:pageerror] ${String(err).slice(0, 500)}`))
 }

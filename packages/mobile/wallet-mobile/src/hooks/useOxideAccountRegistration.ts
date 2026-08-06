@@ -3,14 +3,11 @@
  * deploying the phone's L1 OxideAccount and landing `userSignup` gaslessly through
  * our account-service.
  *
- * Two foreground modes, one deps build:
- *  - sync (mainnet): `runOxideRegistration` blocks until the Registry resolves the name;
- *    failures surface as mapped copy via `resolveOxideRegistrationError`. An interrupted attempt
- *    is resumable on the next try because the flow re-derives the same account from the wallet
- *    secret and picks up via its `readUserAddress` / `409` pre-checks.
- *  - optimistic (ASYNC_ONBOARDING_ENABLED): `startOxideRegistrationSession` returns as soon as
- *    the server takes custody of the op; `useOxideRegistrationResume` (driven by
- *    RegistrationResumeMount) carries the pending record to confirmation.
+ * The foreground session (`startOxideRegistrationSession`) returns as soon as the server takes
+ * custody of the op; `useOxideRegistrationResume` (driven by RegistrationResumeMount) carries the
+ * pending record to confirmation. An interrupted attempt is resumable because the flow re-derives
+ * the same account from the wallet secret and picks up via its `readUserAddress` / `409`
+ * pre-checks.
  *
  * The resume tick splits its dependencies: detection (status/receipt/registry reads) is built
  * with the Keychain LOCKED — read-only client, public RPC, no master secret — and the re-sign
@@ -27,12 +24,10 @@ import {
   resolveOxideAccountFactory,
   resolveStoredR1Key,
   resumeOxideRegistration,
-  runOxideRegistration,
   startOxideRegistrationSession,
   useAccountContext,
   type OxideL1Reader,
   type OxideRegistrationEnv,
-  type OxideRegistrationResult,
   type OxideResumeOutcome,
   type OxideSessionResult,
   type OxideSignDeps,
@@ -43,7 +38,6 @@ import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple
 import {
   ACCOUNT_SERVICE_TEST_MODE,
   ACCOUNT_SERVICE_URL,
-  ASYNC_ONBOARDING_ENABLED,
   L1_RPC_URL,
   NETWORK,
   OXIDE_ENV_OVERRIDE,
@@ -129,10 +123,9 @@ export function useOxideAccountRegistration() {
     async (
       tag: string,
       accountOverride?: RegistrationAccount,
-    ): Promise<OxideRegistrationResult | OxideSessionResult> => {
+    ): Promise<OxideSessionResult> => {
       logger.log("[OxideRegistration] start", {
         tag,
-        async: ASYNC_ONBOARDING_ENABLED,
         accountServiceUrl: ACCOUNT_SERVICE_URL,
         accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
         manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
@@ -166,14 +159,9 @@ export function useOxideAccountRegistration() {
         r1Key,
         l1,
       }
-      if (!ASYNC_ONBOARDING_ENABLED) return runOxideRegistration(deps)
-
       return startOxideRegistrationSession({
         ...deps,
         pendingStore: pendingRegistrationStore(),
-        // Mobile has no ClaimFPC step tied to this record, so the flag is stamped at creation
-        // and a terminal close never retains a stale NameClaim.
-        l2SetupComplete: true,
         resolveLocalTag: (nameHash) =>
           resolveLocalRegistrationTag(
             nameHash,

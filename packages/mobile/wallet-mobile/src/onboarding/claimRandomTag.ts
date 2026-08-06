@@ -1,3 +1,4 @@
+import type { OxideSessionResult } from "@obsidion/front-core"
 import { generate } from "random-words"
 
 /**
@@ -30,20 +31,11 @@ export type ClaimRandomTagResult =
   | { status: "exhausted" }
   | { status: "already_registered" }
 
-/** Every status the two registration entry points can produce. */
-type RegistrationOutcome = {
-  status:
-    | "registered"
-    | "submitted"
-    | "pending_ambiguous"
-    | "needs_credentials"
-    | "already_registered"
-    | "taken"
-}
+/** Keyed off the session union so a new status is a compile error here, not a silent fall-through. */
+type RegistrationOutcome = { status: OxideSessionResult["status"] }
 
 /**
- * Projects a registration outcome (sync `OxideRegistrationResult` or optimistic
- * `OxideSessionResult`) onto the claim loop's states. `pending_ambiguous` and
+ * Projects an `OxideSessionResult` onto the claim loop's states. `pending_ambiguous` and
  * `needs_credentials` are resumable — the record and its bookmarks survive — so they land with
  * `submitted`, never a retry. `already_registered` is account-bound: every tag returns it, so it
  * stops the loop outright rather than burning attempts on names that cannot help.

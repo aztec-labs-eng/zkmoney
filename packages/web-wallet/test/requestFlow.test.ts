@@ -3,6 +3,7 @@ import { RequestStorage, type IStorageAdapter, type PaymentRequest } from "@obsi
 import {
   announceOutgoingRequest,
   declineIncomingRequest,
+  fulfillRequest,
   newOutgoingRequest,
 } from "../src/features/contacts/requestFlow"
 
@@ -181,5 +182,71 @@ describe("declineIncomingRequest", () => {
     })
     expect(applied).toBe(true)
     expect((await store.findById("req-1"))!.status).toBe("declined")
+  })
+})
+
+describe("fulfillRequest", () => {
+  const TX = "0x" + "ab".repeat(32)
+
+  it("flips a pending row to fulfilled with the tx hash and signals the requester", async () => {
+    const store = new RequestStorage(memStorage())
+    await store.add(incomingRow())
+    const signalFulfilled = vi.fn().mockResolvedValue({ status: "sent", messageId: "m1" })
+    const applied = await fulfillRequest("req-1", TX, {
+      store,
+      broadcaster: { signalFulfilled },
+      resolveXmtpAddress: async () => "0xabc",
+      networkId: "fallback-net",
+    })
+    expect(applied).toBe(true)
+    const row = (await store.findById("req-1"))!
+    expect(row.status).toBe("fulfilled")
+    expect(row.fulfillmentTxHash).toBe(TX)
+    expect(signalFulfilled).toHaveBeenCalledWith({
+      recipientXmtpAddress: "0xabc",
+      requestId: "req-1",
+      fulfillmentTxHash: TX,
+      networkId: "testnet",
+    })
+  })
+
+  it("fulfilled overrides a declined row — a real on-chain payment is authoritative", async () => {
+    const store = new RequestStorage(memStorage())
+    await store.add(incomingRow({ status: "declined" }))
+    const signalFulfilled = vi.fn()
+    const applied = await fulfillRequest("req-1", TX, {
+      store,
+      broadcaster: { signalFulfilled },
+      resolveXmtpAddress: async () => "0xabc",
+      networkId: "testnet",
+    })
+    expect(applied).toBe(true)
+    expect((await store.findById("req-1"))!.status).toBe("fulfilled")
+  })
+
+  it("still fulfills locally when the XMTP sender is absent or the signal throws", async () => {
+    const store = new RequestStorage(memStorage())
+    await store.add(incomingRow())
+    const applied = await fulfillRequest("req-1", TX, {
+      store,
+      broadcaster: null,
+      resolveXmtpAddress: async () => "0xabc",
+      networkId: "testnet",
+    })
+    expect(applied).toBe(true)
+    expect((await store.findById("req-1"))!.status).toBe("fulfilled")
+
+    const store2 = new RequestStorage(memStorage())
+    await store2.add(incomingRow())
+    const applied2 = await fulfillRequest("req-1", TX, {
+      store: store2,
+      broadcaster: {
+        signalFulfilled: vi.fn().mockRejectedValue(new Error("xmtp down")),
+      },
+      resolveXmtpAddress: async () => "0xabc",
+      networkId: "testnet",
+    })
+    expect(applied2).toBe(true)
+    expect((await store2.findById("req-1"))!.status).toBe("fulfilled")
   })
 })

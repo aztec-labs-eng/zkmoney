@@ -80,7 +80,9 @@ vi.mock("src/core", async () => {
     },
     BalanceStorage: {
       get: () => ({
-        getBalance: vi.fn(async (addr: string) => (addr === ACTIVE_ADDR ? BALANCE : undefined)),
+        load: vi.fn(async () => {}),
+        list: vi.fn(() => []),
+        onListChanged: vi.fn(() => () => {}),
         updateBalance: vi.fn(async () => {}),
       }),
     },

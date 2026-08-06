@@ -111,7 +111,7 @@ async function registerBroadcaster(
   if (!instance) {
     throw new Error(`v4 exit: SIPABroadcaster not found on the canonical node at ${address.toString()}`)
   }
-  const artifact = getGenerationSipaBroadcasterArtifact()
+  const artifact = await getGenerationSipaBroadcasterArtifact()
   await deps.wallet.registerContract(instance, artifact)
   return SIPABroadcasterContract.at(address, artifact as never, deps.wallet as never)
 }

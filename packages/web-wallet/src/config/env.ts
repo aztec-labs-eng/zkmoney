@@ -34,13 +34,6 @@ export type WebWalletConfig = {
    */
   accountServiceTestMode: boolean
   /**
-   * Claim the tag through the optimistic session instead of blocking on L1 inclusion: the
-   * session hands the signed op to the bundler in the foreground and returns immediately; a
-   * durable plain-storage pending record plus the boot detection tick carry the registration
-   * across reloads. Opt-in while the flow soaks.
-   */
-  asyncOnboarding: boolean
-  /**
    * TEE enclave base URL (co-signer for asserted-token operations); `/rpc` is
    * appended. Empty means "use the manifest's own enclaveUrl verbatim".
    */
@@ -163,7 +156,6 @@ export function loadConfig(
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
-    asyncOnboarding: env.VITE_ASYNC_ONBOARDING === "true",
     // Same-origin proxy (vite.config.ts) to the enclave.
     enclaveUrl: env.VITE_ENCLAVE_URL ?? "/svc/enclave",
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",

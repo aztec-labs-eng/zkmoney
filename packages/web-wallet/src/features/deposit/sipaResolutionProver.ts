@@ -20,7 +20,6 @@ import {
   toOnChainSipaResolutionProof,
   type SipaK1Point,
 } from "@obsidion/sdk"
-import circuitJson from "../../../../contracts/src/artifacts/target/sipa_user_resolution/sipa_user_resolution.json"
 
 export interface SipaResolutionProofInputs {
   day: number
@@ -50,7 +49,21 @@ export interface SipaResolutionProof {
   timings: SipaResolutionTimings
 }
 
-const circuit = circuitJson as unknown as { bytecode: string; abi: unknown }
+export interface SipaResolutionCircuit {
+  bytecode: string
+  abi: unknown
+}
+
+// Lazy: the compiled circuit is a ~3.7MB JSON — fetched on the first proof, not at page load.
+let _circuit: Promise<SipaResolutionCircuit> | null = null
+
+/** The compiled circuit's ABI + gzipped ACIR, as `nargo compile` emits them. */
+export function getSipaResolutionCircuit(): Promise<SipaResolutionCircuit> {
+  _circuit ??= import(
+    "../../../../contracts/src/artifacts/target/sipa_user_resolution/sipa_user_resolution.json"
+  ).then((m) => (m.default ?? m) as unknown as SipaResolutionCircuit)
+  return _circuit
+}
 
 let wasmReady: Promise<void> | null = null
 
@@ -91,9 +104,6 @@ export function sipaResolutionInputMap(inputs: SipaResolutionProofInputs) {
   }
 }
 
-/** The compiled circuit's ABI + gzipped ACIR, as `nargo compile` emits them. */
-export const sipaResolutionCircuit = circuit
-
 export async function generateSipaResolutionProof(
   inputs: SipaResolutionProofInputs,
 ): Promise<SipaResolutionProof> {
@@ -103,7 +113,7 @@ export async function generateSipaResolutionProof(
     return [Math.round(now - from), now] as const
   }
 
-  await initWasm()
+  const [circuit] = await Promise.all([getSipaResolutionCircuit(), initWasm()])
   const [wasmInitMs, afterWasm] = lap(started)
 
   const witnessMap = abiEncode(circuit.abi as never, sipaResolutionInputMap(inputs) as never)
