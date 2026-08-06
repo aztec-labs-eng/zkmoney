@@ -21,12 +21,13 @@ export type SharePlatform = "x" | "telegram" | "whatsapp" | "signal" | "discord"
 
 /**
  * Per-platform share behavior beyond WhatsApp is unspecified (ULT-566 out of scope); platforms
- * without a web share endpoint copy the message instead. Returns "copied" when that happened.
+ * without a web share endpoint copy the message instead. Returns "copied" when that happened, or
+ * "copy-failed" when clipboard access was denied or unavailable.
  */
 export async function sharePlatform(
   platform: SharePlatform,
   user: WaitlistUser,
-): Promise<"opened" | "copied"> {
+): Promise<"opened" | "copied" | "copy-failed"> {
   const text = inviteMessage(user)
   const url = `https://${referralLink(user)}`
   const open = (href: string) => window.open(href, "_blank", "noopener")
@@ -47,7 +48,11 @@ export async function sharePlatform(
       return "opened"
     case "signal":
     case "discord":
-      await navigator.clipboard.writeText(text)
-      return "copied"
+      try {
+        await navigator.clipboard.writeText(text)
+        return "copied"
+      } catch {
+        return "copy-failed"
+      }
   }
 }

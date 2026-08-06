@@ -45,21 +45,28 @@ const PLATFORMS: Array<{ id: SharePlatform; name: string; icon: React.ReactNode;
   },
 ]
 
+type CopyState = "idle" | "copied" | "failed"
+
 function ReferralField({
   link,
   onCopy,
-  copied,
+  state,
 }: {
   link: string
   onCopy: () => void
-  copied: boolean
+  state: CopyState
 }) {
   return (
     <div className="lcw-referral">
       <span className="lcw-referral__label">Referral link</span>
       <span className="lcw-referral__value">{link}</span>
-      <button className="lcw-referral__copy" onClick={onCopy} aria-label="Copy referral link">
-        {copied ? (
+      <button
+        className="lcw-referral__copy"
+        onClick={onCopy}
+        aria-label="Copy referral link"
+        title={state === "failed" ? "Copy failed. Select the link text instead." : undefined}
+      >
+        {state === "copied" ? (
           <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden>
             <path
               d="M4.5 10.5l3.6 3.6 7.4-8"
@@ -82,8 +89,10 @@ function ReferralField({
 export function InviteFlow() {
   const { user, closeFlow } = useApp()
   const [step, setStep] = useState<"entry" | "share">("entry")
-  const [copied, setCopied] = useState(false)
-  const [copiedPlatform, setCopiedPlatform] = useState<SharePlatform | null>(null)
+  const [copyState, setCopyState] = useState<CopyState>("idle")
+  const [platformNote, setPlatformNote] = useState<{ id: SharePlatform; label: string } | null>(
+    null,
+  )
   const revertTimer = useRef<number>(undefined)
   useEffect(() => () => clearTimeout(revertTimer.current), [])
   if (!user) return null
@@ -92,17 +101,23 @@ export function InviteFlow() {
 
   // Revert timing is not specified in the frames; 2s pending eng confirmation (ULT-566).
   const copy = async () => {
-    await navigator.clipboard.writeText(`https://${link}`)
-    setCopied(true)
     clearTimeout(revertTimer.current)
-    revertTimer.current = window.setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(`https://${link}`)
+      setCopyState("copied")
+    } catch {
+      setCopyState("failed")
+    }
+    revertTimer.current = window.setTimeout(() => setCopyState("idle"), 2000)
   }
 
   const onPlatform = async (platform: SharePlatform) => {
     const result = await sharePlatform(platform, user)
-    if (result === "copied") {
-      setCopiedPlatform(platform)
-      window.setTimeout(() => setCopiedPlatform(null), 2000)
+    const label =
+      result === "copied" ? "✓ Copied!" : result === "copy-failed" ? "Copy failed" : null
+    if (label) {
+      setPlatformNote({ id: platform, label })
+      window.setTimeout(() => setPlatformNote(null), 2000)
     }
   }
 
@@ -121,11 +136,14 @@ export function InviteFlow() {
                 <span className="lcw-sharesheet__logo" style={{ background: platform.tint }}>
                   {platform.icon}
                 </span>
-                <span>{copiedPlatform === platform.id ? "✓ Copied!" : platform.name}</span>
+                <span>{platformNote?.id === platform.id ? platformNote.label : platform.name}</span>
               </button>
             ))}
           </div>
-          <ReferralField link={link} onCopy={() => void copy()} copied={copied} />
+          <ReferralField link={link} onCopy={() => void copy()} state={copyState} />
+          {copyState === "failed" && (
+            <p className="lcw-field__error">Couldn&rsquo;t copy. Select the link text above.</p>
+          )}
         </div>
       </Modal>
     )
@@ -153,10 +171,17 @@ export function InviteFlow() {
             </span>
           </span>
         </div>
-        <ReferralField link={link} onCopy={() => void copy()} copied={copied} />
+        <ReferralField link={link} onCopy={() => void copy()} state={copyState} />
+        {copyState === "failed" && (
+          <p className="lcw-field__error">Couldn&rsquo;t copy. Select the link text above.</p>
+        )}
         <div className="lcw-invite__buttons">
           <button className="lcw-btn-glass lcw-invite__copy" onClick={() => void copy()}>
-            {copied ? "✓ Copied!" : "Copy link"}
+            {copyState === "copied"
+              ? "✓ Copied!"
+              : copyState === "failed"
+                ? "Copy failed"
+                : "Copy link"}
           </button>
           <GradientButton className="lcw-invite__share" onClick={() => setStep("share")}>
             Share

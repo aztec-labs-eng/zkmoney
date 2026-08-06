@@ -32,14 +32,19 @@ export function Landing() {
   const { join } = useApp()
   const stats = useQueueStats()
   const [joining, setJoining] = useState(false)
+  const [joinFailed, setJoinFailed] = useState(false)
 
   // Integration point: this becomes a redirect into X's native OAuth flow; the mock resolves with
-  // the joined user after a short delay.
+  // the joined user after a short delay. Join only fires on a confirmed session; a cancelled OAuth
+  // or network failure surfaces a retryable error.
   const onJoin = async () => {
     if (joining) return
     setJoining(true)
+    setJoinFailed(false)
     try {
       join(await joinWithX())
+    } catch {
+      setJoinFailed(true)
     } finally {
       setJoining(false)
     }
@@ -74,6 +79,9 @@ export function Landing() {
             <p className="lcw-landing__microcopy">
               We only collect your X handle and no other data
             </p>
+            {joinFailed && (
+              <p className="lcw-field__error">Joining didn&rsquo;t go through. Try again.</p>
+            )}
           </div>
         </div>
       </main>
