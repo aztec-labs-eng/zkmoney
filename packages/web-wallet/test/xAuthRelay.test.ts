@@ -7,11 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ALIVE_TIMEOUT_MS,
   clearRelay,
-  createBeaconWatcher,
   msSinceAlive,
   publishResult,
   readResult,
-  RESULT_GRACE_MS,
   startAliveBeacon,
   X_RELAY_KEYS,
 } from "@/features/onboarding/xAuthRelay"
@@ -55,62 +53,5 @@ describe("xAuthRelay", () => {
     stop()
     vi.advanceTimersByTime(ALIVE_TIMEOUT_MS + 1)
     expect(msSinceAlive()).toBeGreaterThan(ALIVE_TIMEOUT_MS)
-  })
-})
-
-/**
- * The opener's read of the beacon. Silence has to stay ambiguous — a callback blocked before it
- * could run looks exactly like a user still on x.com — so what matters is that the watcher never
- * calls it either way, and still reports which case ran out the clock.
- */
-describe("createBeaconWatcher", () => {
-  beforeEach(() => localStorage.clear())
-
-  it("waits through silence rather than guessing at it", () => {
-    const watcher = createBeaconWatcher()
-    expect(watcher.tick()).toBe("wait")
-    expect(watcher.everSeen()).toBe(false)
-  })
-
-  it("holds while the callback beats", () => {
-    startAliveBeacon()
-    const watcher = createBeaconWatcher()
-    expect(watcher.tick()).toBe("wait")
-    expect(watcher.everSeen()).toBe(true)
-  })
-
-  it("calls a beacon that started and then stopped a cancellation", () => {
-    vi.useFakeTimers()
-    const stop = startAliveBeacon()
-    const watcher = createBeaconWatcher()
-    expect(watcher.tick()).toBe("wait")
-
-    stop()
-    vi.advanceTimersByTime(ALIVE_TIMEOUT_MS + 1)
-    expect(watcher.tick()).toBe("cancelled")
-  })
-
-  it("gives up on a callback that beats without ever publishing", () => {
-    let clock = 0
-    const watcher = createBeaconWatcher(() => clock)
-    startAliveBeacon()
-
-    expect(watcher.tick()).toBe("wait")
-    clock += RESULT_GRACE_MS + 1
-    // The beacon is still fresh; it is the missing result that ends the wait.
-    expect(watcher.tick()).toBe("no-code")
-  })
-
-  it("remembers the callback reported in even after it goes away", () => {
-    vi.useFakeTimers()
-    const stop = startAliveBeacon()
-    const watcher = createBeaconWatcher()
-    watcher.tick()
-
-    stop()
-    clearRelay()
-    vi.advanceTimersByTime(ALIVE_TIMEOUT_MS + 1)
-    expect(watcher.tick()).toBe("wait")
-    expect(watcher.everSeen()).toBe(true)
   })
 })

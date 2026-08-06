@@ -5,10 +5,6 @@ import react from "@vitejs/plugin-react"
 import { defineConfig, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
-import {
-  X_CALLBACK_PATH,
-  renderXCallbackPage,
-} from "./src/features/onboarding/xAuthCallbackPage.js"
 
 const require = createRequire(import.meta.url)
 
@@ -103,14 +99,6 @@ const basicAuthGate: Plugin = {
 function gateServer(server: { middlewares: Connect.Server }) {
   server.middlewares.use((req, res, next) => {
     if (checkBasicAuth(req.headers.authorization) !== "challenge") return next()
-    // Answered rather than challenged, exactly as `middleware.ts` does it on Vercel.
-    if ((req.url ?? "").split("?")[0] === X_CALLBACK_PATH) {
-      res.statusCode = 200
-      res.setHeader("Content-Type", "text/html; charset=utf-8")
-      res.setHeader("Cache-Control", "no-store")
-      res.end(renderXCallbackPage())
-      return
-    }
     res.statusCode = 401
     res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
     res.end("Authentication required")

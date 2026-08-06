@@ -14,12 +14,11 @@
  * consent is caught by the caller's cancel, not by this.
  */
 
-import {
-  X_RELAY_ALIVE_KEY as ALIVE_KEY,
-  X_RELAY_BEAT_INTERVAL_MS as BEAT_INTERVAL_MS,
-  X_RELAY_RESULT_KEY as RESULT_KEY,
-} from "./xAuthCallbackPage"
+/** Where the callback leaves `code`/`state`, and the beacon's last timestamp. */
+const RESULT_KEY = "obsidion-x-callback"
+const ALIVE_KEY = "obsidion-x-callback-alive"
 
+const BEAT_INTERVAL_MS = 400
 /** Missed beats tolerated before the opener calls an already-returned popup gone. */
 export const ALIVE_TIMEOUT_MS = 2_000
 
@@ -67,37 +66,3 @@ export function msSinceAlive(): number | undefined {
 }
 
 export const X_RELAY_KEYS = { result: RESULT_KEY, alive: ALIVE_KEY } as const
-
-/**
- * How long a beating callback may go without a published result. The callback publishes before its
- * first beat, so a beacon still empty past this is a document that half-ran.
- */
-export const RESULT_GRACE_MS = 10_000
-
-/** What a poll tick makes of the beacon while no result has been published. */
-export type BeaconVerdict = "wait" | "cancelled" | "no-code"
-
-/**
- * Reads the beacon across polls on behalf of a waiting opener.
- *
- * Silence is the ambiguous case and stays "wait": no code of ours runs on x.com, so a callback that
- * has never reported in is indistinguishable from a user still on the consent screen. `everSeen`
- * exists so the caller can say which of the two ran out the clock — only one of them is worth
- * telling the user to act on.
- */
-export function createBeaconWatcher(now: () => number = Date.now): {
-  tick: () => BeaconVerdict
-  everSeen: () => boolean
-} {
-  let firstSeenAt: number | undefined
-  return {
-    tick: () => {
-      const since = msSinceAlive()
-      if (since === undefined) return "wait"
-      firstSeenAt ??= now()
-      if (since > ALIVE_TIMEOUT_MS) return "cancelled"
-      return now() - firstSeenAt > RESULT_GRACE_MS ? "no-code" : "wait"
-    },
-    everSeen: () => firstSeenAt !== undefined,
-  }
-}
