@@ -133,6 +133,7 @@ export {
   MigrationStepError,
 } from "../../../../front-core/src/core/migration/migrationFlow"
 export type {
+  BroadcastEntryRef,
   ExitOperationEntry,
   ExitOperations,
   ExitOperationState,
