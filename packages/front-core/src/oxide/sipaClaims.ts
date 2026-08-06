@@ -157,12 +157,18 @@ export interface SipaDepositSyncResult {
 /**
  * The contract's duplicate signals: `store_deposit` asserts
  * "deposit already stored" (capsule holds this inbox index) and "deposit
- * already claimed" (nullifier spent). Both mean the deposit needs no further
- * claim work — retrying forever would wedge every later sweep on the SIPA.
+ * already spent" (nullifier exists — a prior session stored AND spent it).
+ * "deposit already claimed" is the v4-era wording of the nullifier check.
+ * All mean the deposit needs no further claim work — retrying forever would
+ * wedge every later sweep on the SIPA.
  */
 function isAlreadyClaimedError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err)
-  return message.includes("deposit already stored") || message.includes("deposit already claimed")
+  return (
+    message.includes("deposit already stored") ||
+    message.includes("deposit already spent") ||
+    message.includes("deposit already claimed")
+  )
 }
 
 const SIPA_IMPLEMENTATION_ABI = [
@@ -228,8 +234,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
   const seen = new Set<string>()
 
-  // One head bounds every SIPA's scan this run, and is what each persists as scanned-through.
-  const head = await deps.publicClient.getBlockNumber()
+  // One head bounds every SIPA's scan this run, and is what each persists as scanned-through — so
+  // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
+  // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
+  // would ever walk back over them.
+  const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
   const now = Date.now()
 
   // Per-token, so one read serves the whole run — and none at all if no SIPA reaches the probe.

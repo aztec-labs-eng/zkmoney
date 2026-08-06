@@ -15,7 +15,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { SipaSelfResolver } from "@obsidion/sdk"
 import {
-  sipaResolutionCircuit,
+  getSipaResolutionCircuit,
   sipaResolutionInputMap,
 } from "../src/features/deposit/sipaResolutionProver"
 
@@ -48,16 +48,17 @@ describe("sipa_user_resolution input encoding", () => {
     }
     // Throws on an unknown/mistyped parameter, and the circuit itself asserts
     // `G * user_private_key == user_public_key`, so reaching a witness at all is a real check.
-    const witnessMap = abiEncode(sipaResolutionCircuit.abi as never, sipaResolutionInputMap(inputs) as never)
+    const circuit = await getSipaResolutionCircuit()
+    const witnessMap = abiEncode(circuit.abi as never, sipaResolutionInputMap(inputs) as never)
     const { solvedWitness } = await executeCircuitWithReturnWitness(
-      Uint8Array.from(atob(sipaResolutionCircuit.bytecode), (c) => c.charCodeAt(0)),
+      Uint8Array.from(atob(circuit.bytecode), (c) => c.charCodeAt(0)),
       witnessMap,
       () => {
         throw new Error("sipa_user_resolution has no oracles")
       },
     )
 
-    const publics = (abiDecode(sipaResolutionCircuit.abi as never, solvedWitness) as any).return_value
+    const publics = (abiDecode(circuit.abi as never, solvedWitness) as any).return_value
     expect(BigInt(publics.recipient_hash)).toBe(expected.recipientHash.toBigInt())
     expect(BigInt(publics.recovery_address.inner ?? publics.recovery_address)).toBe(
       BigInt(expected.recoveryAddress.toString()),

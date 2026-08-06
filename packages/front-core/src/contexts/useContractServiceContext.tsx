@@ -9,10 +9,7 @@ import {
   DEFAULT_CONTRACTS_NAME,
   IContractServiceStorage,
   Network,
-  ObsidionWallet,
-  registerContractInPXE,
 } from "@obsidion/sdk"
-import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { canonicalContractServiceVersion } from "../core/migration/generationRegistry"
 import { BalanceStorage, NetworkStorage, TokenStorage } from "src/core"
 import { useAztecContext } from "./useAztecContext"
@@ -81,7 +78,7 @@ export const ContractServiceProvider = ({
           // An adopted instance (v4 boot path installs the v4-generation
           // ContractService before this provider runs) still needs the FPC
           // PXE registrations — idempotent, so safe on any existing instance.
-          await initFPC(obsidionWallet, existingInstance)
+          await initFPC(existingInstance)
         }
         return
       }
@@ -99,7 +96,7 @@ export const ContractServiceProvider = ({
       logger.log("contract service created: ", newContractService?.getNetwork())
 
       setContractService(newContractService)
-      await initFPC(obsidionWallet, newContractService)
+      await initFPC(newContractService)
 
       try {
         const l1Addresses = await newContractService.getL1Addresses()
@@ -420,7 +417,7 @@ export const useContractServiceContext = (): ContractServiceContextProps => {
 
 // when we have more complexity around fpc in the future
 // fpc service in client should exist in which registration is handled via service base.
-const initFPC = async (obsidionWallet: ObsidionWallet, contractService: ContractService) => {
+const initFPC = async (contractService: ContractService) => {
   // Sponsor FPC is optional gasless-fee infra — if it isn't in the registry or
   // on-chain yet, skip its registration and continue. It must NOT abort
   // contract-service init / boot (fees just fall back to another method).
@@ -428,29 +425,12 @@ const initFPC = async (obsidionWallet: ObsidionWallet, contractService: Contract
     const sponsoredFPCAddress = await contractService.getContractAddress(
       DEFAULT_CONTRACTS.sponsorFPC,
     )
-    logger.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
     if (!sponsoredFPCAddress) {
       logger.warn("Sponsored FPC address not found in registry — skipping sponsor FPC")
     } else {
-      const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
-      if (!instance) {
-        logger.warn("Sponsored FPC instance not found on node — skipping sponsor FPC")
-      } else {
-        const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-        // ⚠️ TEMP DIAGNOSTIC (dual-generation artifact debugging) — revert after.
-        // Hash computed with the v5 stdlib — may throw on a v4-loaded
-        // artifact; never let the diagnostic break registration.
-        const artifactHash = await computeArtifactHash(artifact)
-          .then((h) => h.toString())
-          .catch((e) => `unavailable (${e instanceof Error ? e.message : e})`)
-        logger.log(
-          `[initFPC] sponsorFPC artifact.name=${artifact.name}` +
-            ` computed artifactHash=${artifactHash}` +
-            ` instance class=${instance.currentContractClassId.toString()}`,
-        )
-        await registerContractInPXE(obsidionWallet.pxe, instance, artifact)
-        contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
-      }
+      // Guarded: no-op when the PXE already has the instance + artifact.
+      await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
+      logger.log("Sponsor FPC registered at:", sponsoredFPCAddress.toString())
     }
   } catch (e) {
     console.warn("Failed to register sponsor FPC:", e)

@@ -14,7 +14,6 @@ vi.mock("@obsidion/front-core", async () => await import("../../shims/frontCoreR
 const mocks = vi.hoisted(() => {
   const appStateListeners = new Set<(status: string) => void>()
   return {
-    asyncEnabled: true,
     resume: vi.fn(async () => "pending" as const),
     appStateListeners,
     addEventListener: vi.fn((_event: string, listener: (status: string) => void) => {
@@ -28,12 +27,8 @@ vi.mock("react-native", () => ({
   AppState: { currentState: "active", addEventListener: mocks.addEventListener },
 }))
 
-// Only the flag matters here; the real module pulls the SDK barrel and the Expo native runtime.
-vi.mock("../../../src/config", () => ({
-  get ASYNC_ONBOARDING_ENABLED() {
-    return mocks.asyncEnabled
-  },
-}))
+// The real module pulls the SDK barrel, which jsdom cannot transform; only the chain id matters.
+vi.mock("../../../src/wallet/config", () => ({ TARGET_CHAIN: { id: 11155111 } }))
 
 // A fresh closure per call, exactly as the real hook behaves — the account context hands out a
 // new `getSecretKey` on every render, so `resume`'s identity is never stable.
@@ -54,15 +49,35 @@ const {
 /** Lets the mount's async tick settle before assertions. */
 const settle = () => act(async () => void (await Promise.resolve()))
 
+/** Advance the poll clock without leaving the act() boundary. */
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+
+const notify = (status: string) =>
+  act(async () => {
+    mocks.appStateListeners.forEach((listener) => listener(status))
+    await Promise.resolve()
+  })
+
+const HASH = `0x${"ab".repeat(32)}` as `0x${string}`
+const realRandom = Math.random
+
 beforeEach(() => {
   vi.clearAllMocks()
+  // clearAllMocks leaves implementations in place, and one case below installs a resume that never
+  // resolves — restate the default so a later case is not left awaiting it.
+  mocks.resume.mockImplementation(async () => "pending" as const)
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  mocks.asyncEnabled = true
+  // Pin the jitter so a band boundary is an exact number rather than a range.
+  Math.random = () => 0
   resetPendingRegistrationStore()
 })
 
 afterEach(() => {
   vi.useRealTimers()
+  Math.random = realRandom
   resetPendingRegistrationStore()
   mocks.appStateListeners.clear()
 })
@@ -83,7 +98,12 @@ describe("RegistrationResumeMount", () => {
 
   it("leaves a just-created record to its own foreground session", async () => {
     const store = freshPendingRegistrationStore()
-    await store.upsert(REG_ACCOUNT, {}, registrationFallback({ startTime: Date.now() }))
+    // Custody so the record sits in the FAST band — the grace window is what this test isolates.
+    await store.upsert(
+      REG_ACCOUNT,
+      {},
+      registrationFallback({ startTime: Date.now(), userOpHash: `0x${"ab".repeat(32)}` }),
+    )
 
     render(<RegistrationResumeMount />)
     await settle()
@@ -161,15 +181,88 @@ describe("RegistrationResumeMount", () => {
     })
   })
 
-  it("stays inert on the sync path", async () => {
-    mocks.asyncEnabled = false
-    const store = freshPendingRegistrationStore()
-    await store.upsert(REG_ACCOUNT, {}, registrationFallback({ startTime: Date.now() - 60_000 }))
+  describe("state-keyed cadence", () => {
+    /** Mounts the driver over a single seeded record and settles the mount tick. */
+    async function mountOver(over: Parameters<typeof registrationFallback>[0]) {
+      const store = freshPendingRegistrationStore()
+      await store.upsert(REG_ACCOUNT, {}, registrationFallback(over))
+      render(<RegistrationResumeMount />)
+      await settle()
+      expect(mocks.resume).toHaveBeenCalledTimes(1)
+      return store
+    }
 
-    render(<RegistrationResumeMount />)
-    await settle()
-    expect(mocks.resume).not.toHaveBeenCalled()
-    expect(mocks.appStateListeners.size).toBe(0)
+    it("keeps a custody record on the fast band however old it is", async () => {
+      await mountOver({ userOpHash: HASH, startTime: Date.now() - 10 * 60_000 })
+      await advance(60_000)
+      expect(mocks.resume.mock.calls.length).toBeGreaterThanOrEqual(10)
+    })
+
+    it("polls a record with no custody on the slow band — only a user action moves it", async () => {
+      await mountOver({ startTime: Date.now() - 60_000 })
+      await advance(44_000)
+      expect(mocks.resume).toHaveBeenCalledTimes(1)
+      await advance(2_000)
+      expect(mocks.resume).toHaveBeenCalledTimes(2)
+    })
+
+    it("slow-bands a custody-proven record from another chain — its tick stamps no backoff", async () => {
+      await mountOver({ userOpHash: HASH, l1ChainId: 1, startTime: Date.now() - 60_000 })
+      await advance(44_000)
+      expect(mocks.resume).toHaveBeenCalledTimes(1)
+    })
+
+    it("slow-bands an escalated record", async () => {
+      await mountOver({ userOpHash: HASH, retries: 3, startTime: Date.now() - 60_000 })
+      await advance(44_000)
+      expect(mocks.resume).toHaveBeenCalledTimes(1)
+    })
+
+    it("floors the fast band with the record's own backoff — a server Retry-After wins", async () => {
+      await mountOver({
+        userOpHash: HASH,
+        startTime: Date.now() - 60_000,
+        nextAttemptAt: Date.now() + 30_000,
+      })
+      await advance(29_000)
+      expect(mocks.resume).toHaveBeenCalledTimes(1)
+      await advance(2_000)
+      expect(mocks.resume).toHaveBeenCalledTimes(2)
+    })
+
+    it("a tick that lands after the app backgrounds must not re-arm behind the handler", async () => {
+      const store = freshPendingRegistrationStore()
+      await store.upsert(
+        REG_ACCOUNT,
+        {},
+        registrationFallback({ userOpHash: HASH, startTime: Date.now() - 60_000 }),
+      )
+      let release: () => void = () => {}
+      mocks.resume.mockImplementation(
+        () => new Promise((resolve) => (release = () => resolve("pending" as const))),
+      )
+
+      render(<RegistrationResumeMount />)
+      await settle()
+      expect(mocks.resume).toHaveBeenCalledTimes(1)
+
+      // The app leaves mid-tick: the handler disarms, and the tick's own trailing schedule() is
+      // the one that would otherwise put the timer straight back.
+      await notify("background")
+      await act(async () => {
+        release()
+        await Promise.resolve()
+      })
+      await advance(300_000)
+      expect(mocks.resume).toHaveBeenCalledTimes(1)
+
+      // Returning is what restores the loop — a tick now, and the cadence behind it.
+      mocks.resume.mockImplementation(async () => "pending" as const)
+      await notify("active")
+      expect(mocks.resume).toHaveBeenCalledTimes(2)
+      await advance(5_000)
+      expect(mocks.resume).toHaveBeenCalledTimes(3)
+    })
   })
 
   it("drops its AppState subscription on unmount", async () => {

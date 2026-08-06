@@ -25,9 +25,13 @@ vi.mock("@obsidion/front-core", async () => {
   const { depositAmounts } =
     await import("../../../../front-core/src/core/services/deposits/depositAmounts")
   const { truncateMiddle } = await import("../../../../front-core/src/utils/shortenAddr")
+  const { PAYLINK_STATUS_LABEL, paylinkStatusFor } =
+    await import("../../../../front-core/src/core/services/paylink/paylinkStatus")
   return {
     depositAmounts,
     truncateMiddle,
+    PAYLINK_STATUS_LABEL,
+    paylinkStatusFor,
     ContactStorage: {
       get: () => ({
         initialize: vi.fn(),

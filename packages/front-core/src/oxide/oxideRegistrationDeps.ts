@@ -1,7 +1,7 @@
 /**
- * Wiring helpers that assemble the real collaborators `runOxideRegistration`
- * consumes: the a1 environment from the resolved OxideEnvTuple, and the L1 reads
- * backed by a viem PublicClient + @oxide/l1-contracts.
+ * Wiring helpers that assemble the real collaborators the registration session and
+ * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
+ * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
 import type { Address, PublicClient } from "viem"

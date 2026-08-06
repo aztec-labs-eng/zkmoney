@@ -38,7 +38,14 @@ fi
 # doc-irrelevant files changed. (Comment-only / typo edits to real source also
 # need no update, but that is a content judgment this path-based filter cannot
 # make — those still prompt.)
-DOC_IRRELEVANT_REGEX='(^|/)(__tests__|__mocks__|tests?)/|\.(test|spec)\.[cm]?[jt]sx?$|(^|/)README(\.[^/]+)?\.md$|(^|/)(Podfile\.lock|pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$'
+#
+# `deployed-contracts.json` is in the same category despite being tracked: it holds the real
+# testnet/mainnet addresses, but its `sandbox` slots are empty in git and get filled in locally by
+# `sandbox-up.sh`, so the file is dirty on every machine running a sandbox. Its sibling
+# `sandbox.json` is gitignored outright for the same reason. What the deploy PIPELINE does is
+# design-relevant and lives in `packages/backend/src/`, which still prompts; the address record it
+# emits is not.
+DOC_IRRELEVANT_REGEX='(^|/)(__tests__|__mocks__|tests?)/|\.(test|spec)\.[cm]?[jt]sx?$|(^|/)README(\.[^/]+)?\.md$|(^|/)(Podfile\.lock|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|deployed-contracts\.json)$'
 
 CHANGED="$(printf '%s\n' "$CHANGED" | grep -Ev "$DOC_IRRELEVANT_REGEX" || true)"
 if [ -z "$CHANGED" ]; then

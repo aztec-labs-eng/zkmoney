@@ -9,20 +9,25 @@ import {
 import {
   Card,
   DoubleCheckIcon,
+  GlassRowCard,
+  Icon,
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
   StatusBadge,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { useCopy } from "../../ui/hooks"
+import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import {
   claimSponsoredLink,
   decodeLink,
   viewLink,
   type SponsoredPaylinkDeps,
+  type ViewLinkDeps,
 } from "./sponsoredPaylink"
-import { StageProgress } from "../../ui/StageProgress"
 
 const CLAIM_STAGES: { key: CreateStage; label: string }[] = [
   { key: "building", label: "Reconstructing the link's escrow" },
@@ -36,11 +41,25 @@ export function LinkViewScreen() {
   const navigate = useNavigate()
   const location = useLocation()
   const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, accountExists, retryUnlock } = useAccountContext()
   const { tokenService, teeSigner } = useAssetContext()
   const { contractService } = useContractServiceContext()
 
-  const deps: SponsoredPaylinkDeps | undefined = useMemo(
+  /** Nullifier status needs only wallet + contracts — runs before passkey unlock. */
+  const viewDeps: ViewLinkDeps | undefined = useMemo(
+    () =>
+      obsidionWallet && contractService
+        ? {
+            wallet: obsidionWallet,
+            contractService,
+            account: obsidionAccount,
+            tokenService: tokenService ?? undefined,
+          }
+        : undefined,
+    [obsidionWallet, contractService, obsidionAccount, tokenService],
+  )
+
+  const claimDeps: SponsoredPaylinkDeps | undefined = useMemo(
     () =>
       obsidionWallet && obsidionAccount && tokenService && teeSigner && contractService
         ? {
@@ -58,7 +77,9 @@ export function LinkViewScreen() {
   const [link, setLink] = useState<PaymentLink | null>()
   const [phase, setPhase] = useState<"view" | "claiming" | "claimed">("view")
   const [stage, setStage] = useState<CreateStage>()
-  const [error, setError] = useState<string>()
+  const [checking, setChecking] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
+  const { copied, copy } = useCopy()
 
   useEffect(() => {
     if (!fragment) {
@@ -66,45 +87,71 @@ export function LinkViewScreen() {
       return
     }
     let cancelled = false
-    // Show the amount immediately from the fragment; refine the on-chain status
-    // once the wallet is ready (a not-yet-onboarded visitor still sees the link).
+    // Show the amount immediately from the fragment; refine status via the paylink
+    // nullifier once PXE is up (no passkey required).
     try {
       setLink(decodeLink(fragment))
     } catch {
       setLink(null)
       return
     }
-    if (deps) {
-      viewLink(deps, fragment)
+    if (viewDeps) {
+      setChecking(true)
+      viewLink(viewDeps, fragment)
         .then((l) => !cancelled && setLink(l))
         // Transport failures keep the decoded view but tell the user the
         // status is unverified (viewLink only maps note-gone to "claimed").
-        .catch(
-          (e: unknown) =>
-            !cancelled &&
-            setError(
-              `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
-            ),
-        )
+        .catch((e: unknown) => {
+          if (cancelled) return
+          showReportableError(e, "paylink:status", {
+            message: `Could not check the link's status: ${
+              e instanceof Error ? e.message : String(e)
+            }`,
+          })
+        })
+        .finally(() => !cancelled && setChecking(false))
     }
     return () => {
       cancelled = true
     }
-  }, [deps, fragment])
+  }, [viewDeps, fragment])
+
+  /**
+   * Claiming needs the account key, and /link sits outside the wallet's unlock gate on purpose so a
+   * visitor sees the amount first. A memory-lost MSK re-derives here from one passkey assertion; a
+   * browser holding no account record at all goes through /enter, which returns to this link.
+   */
+  const signIn = async () => {
+    if (accountExists === false) {
+      navigate("/enter", { state: { next: `/link#${fragment}` } })
+      return
+    }
+    setSigningIn(true)
+    try {
+      await getAuthService().unlock()
+      await retryUnlock()
+    } catch (e) {
+      showReportableError(e, "paylink:signin")
+    } finally {
+      setSigningIn(false)
+    }
+  }
 
   const claim = async () => {
-    if (!deps) {
-      setError("Enter with your passkey before claiming this link")
+    if (!claimDeps) {
+      showReportableError(
+        new Error("The wallet is still loading — try again in a moment"),
+        "paylink:claim",
+      )
       return
     }
     setPhase("claiming")
-    setError(undefined)
     try {
-      await claimSponsoredLink(deps, fragment, setStage)
+      await claimSponsoredLink(claimDeps, fragment, setStage)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "paylink:claim")
       setPhase("view")
     }
   }
@@ -132,36 +179,100 @@ export function LinkViewScreen() {
       {link && phase !== "claiming" && (
         <>
           <div style={{ textAlign: "center", padding: "32px 0 24px" }}>
-            {phase === "claimed" && (
+            {(phase === "claimed" || link.status === "claimed") && (
               <div style={{ marginBottom: 12 }}>
                 <DoubleCheckIcon size={40} />
               </div>
             )}
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
-              {phase === "claimed" ? "Claimed to your account" : "This link holds"}
+              {phase === "claimed"
+                ? "Claimed to your account"
+                : link.status === "claimed"
+                  ? "This link has already been claimed"
+                  : "This link holds"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
               <StatusBadge
-                label={link.status === "claimed" ? "Claimed" : "Unclaimed"}
+                label={
+                  checking ? "Checking…" : link.status === "claimed" ? "Claimed" : "Unclaimed"
+                }
                 badgeStyle={link.status === "claimed" ? "pending" : "awaitingClaim"}
               />
             </div>
           </div>
-          {error && (
-            <div style={{ marginTop: 8 }}>
-              <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-            </div>
+          {link.status === "claimed" && phase !== "claimed" && (
+            <Card style={{ marginTop: 8 }}>
+              <div
+                style={{
+                  textAlign: "center",
+                  padding: "14px 8px",
+                  color: "var(--text-secondary)",
+                  fontSize: 14,
+                  lineHeight: 1.45,
+                }}
+              >
+                Someone already claimed these funds — this link can&apos;t be claimed again.
+              </div>
+            </Card>
           )}
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            {link.status === "unclaimed" ? (
-              <PrimaryGradientButton title="Claim privately" onClick={claim} />
-            ) : (
+          {link.status === "unclaimed" && (
+            <GlassRowCard>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                <Icon name="link" size={18} color="var(--text-secondary)" />
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    fontSize: 13,
+                  }}
+                >
+                  {link.url}
+                </span>
+                <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
+              </div>
+            </GlassRowCard>
+          )}
+          <div
+            style={{
+              marginTop: "auto",
+              padding: "24px 0",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            {link.status !== "unclaimed" ? (
               <PrimaryGradientButton
                 title="Go to wallet"
                 buttonStyle="dark"
                 onClick={() => navigate("/")}
               />
+            ) : (
+              <>
+                {obsidionAccount ? (
+                  <PrimaryGradientButton
+                    title="Claim privately"
+                    isDisabled={checking}
+                    onClick={claim}
+                  />
+                ) : (
+                  <PrimaryGradientButton
+                    title="Sign in with passkey"
+                    isLoading={signingIn}
+                    isDisabled={checking}
+                    onClick={signIn}
+                  />
+                )}
+                <PrimaryGradientButton
+                  title={copied ? "Copied!" : "Copy link"}
+                  buttonStyle="dark"
+                  onClick={() => copy(link.url)}
+                />
+              </>
             )}
           </div>
         </>

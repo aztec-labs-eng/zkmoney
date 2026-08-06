@@ -14,7 +14,10 @@
     }
   ],
   "rewrites": [
-    { "source": "/svc/enclave/rpc", "destination": "http://100.58.229.205:8080/rpc" },
+    {
+      "source": "/svc/enclave/rpc",
+      "destination": "http://oxide-tee-staging-v5-1265603200.us-east-1.elb.amazonaws.com/rpc"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
