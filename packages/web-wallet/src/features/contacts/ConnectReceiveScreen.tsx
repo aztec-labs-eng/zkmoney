@@ -7,9 +7,9 @@ import {
   GradientInitialAvatar,
   PrimaryGradientButton,
   ScreenNavBar,
-  Toast,
   avatarColors,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { addressKindLabel } from "./contactsView"
 import {
@@ -55,10 +55,18 @@ export function ConnectReceiveScreen() {
       ownTag: identity?.handle,
       ownL2Address: identity?.address,
     })
-      .then((result) =>
-        setState(result.kind === "confirm" ? { kind: "confirm", preview: result.preview } : result),
-      )
-      .catch(() => setState({ kind: "error", message: "Couldn't read this code" }))
+      .then((result) => {
+        if (result.kind === "error") {
+          showReportableError(new Error(result.message), "contacts:connect-preview")
+        }
+        setState(result.kind === "confirm" ? { kind: "confirm", preview: result.preview } : result)
+      })
+      .catch((error) => {
+        showReportableError(error, "contacts:connect-preview", {
+          message: "Couldn't read this code",
+        })
+        setState({ kind: "error", message: "Couldn't read this code" })
+      })
   }, [navigate])
 
   const add = async (preview: ConnectPreview) => {
@@ -72,6 +80,7 @@ export function ConnectReceiveScreen() {
     if (result.kind === "added") {
       navigate(`/contacts/${encodeURIComponent(result.navigateId)}`, { replace: true })
     } else {
+      showReportableError(new Error(result.message), "contacts:connect-confirm")
       setState(result)
     }
   }
@@ -95,11 +104,7 @@ export function ConnectReceiveScreen() {
           </Card>
         )
       case "error":
-        return (
-          <div style={{ marginTop: 24 }}>
-            <Toast kind="error" message={state.message} />
-          </div>
-        )
+        return null
       case "confirm": {
         const { contact, verified, pending } = state.preview
         const handle = contact.tag ? `@${contact.tag}` : contact.name
@@ -149,7 +154,7 @@ export function ConnectReceiveScreen() {
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar title="Add contact" onLeading={() => navigate("/contacts")} />
       {body()}
       {(state.kind === "self-scan" || state.kind === "error") && (

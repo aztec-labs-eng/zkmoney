@@ -199,9 +199,17 @@ export function tokenDecimalsForNetwork(network: Network): number {
 // declaration; ./types re-exports the type, mirroring the Network enum pattern.
 export interface LocalConfig {
   devMode: boolean
+  /** Opt-in analytics: false (the default) sends nothing. */
+  analyticsConsent: boolean
+  /** Whether the consent prompt has been answered — a decline is a persisted `false` consent. */
+  analyticsAsked: boolean
 }
 
-export const LOCAL_CONFIG_DEFAULTS: LocalConfig = { devMode: false }
+export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
+  devMode: false,
+  analyticsConsent: false,
+  analyticsAsked: false,
+}
 
 /** Every setting persists under its own storage key: `obsidion_config:<key>`. */
 export const CONFIG_STORAGE_KEY_PREFIX = "obsidion_config:"
@@ -234,10 +242,13 @@ export function l1ChainIdForNetwork(network: Network): number {
  */
 export const L2_BINDING_MESSAGE_PREFIX = "OBSIDION_L2_BINDING_V1"
 
+// Keyless public endpoints, used only as the last-resort default when no build supplies its own
+// (VITE_L1_RPC_URL / EXPO_PUBLIC_L1_RPC_URL). They are rate-limited — a deployment that reads L1 in
+// anger points at a keyed provider.
 export const L1_RPC_URL = {
   LOCAL: "http://localhost:8545",
-  SEPOLIA: "https://eth-sepolia.public.blastapi.io",
-  MAINNET: "https://eth-mainnet.public.blastapi.io",
+  SEPOLIA: "https://ethereum-sepolia-rpc.publicnode.com",
+  MAINNET: "https://ethereum-rpc.publicnode.com",
 }
 
 // ── URLs ─────────────────────────────────────────────────────────────
@@ -345,6 +356,7 @@ export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
   senderDiscovery: 5050,
   accountService: 5060,
+  zkmoneyApi: 5070,
   addressRegistry: 8082,
 } as const
 
@@ -362,7 +374,7 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x1e45039fec7f21afc54e7ecbed75f50c0312912bbe357f6c196145dce376b739"
+  "0x2538757aae83058d73a54e9906efbccd8d59057f4bb41ee2eeb1b5560692c778"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -457,7 +469,7 @@ export const GENERATIONS = [
     portalAddress: "0xF76A30DF63522b5a7617c848d45b572729925481",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "aff68f33acb4785858076af50a944e1c0605f111",
+    expectedGitSha: "78028604b710d66c460ceaac9eef19b30c5fea48",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {

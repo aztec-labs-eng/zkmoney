@@ -7,7 +7,7 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
-  buildAuthorizeIntentsCall,
+  buildAccountBatchCall,
   chainInfoFields,
   contractClassWitness,
   registerSponsorFpc,
@@ -878,9 +878,13 @@ export class PaylinkService extends ServiceBase {
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
 
-    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
-      intentHash,
-    ])
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [intentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -904,6 +908,7 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
       },
     )
 
@@ -932,12 +937,13 @@ export class PaylinkService extends ServiceBase {
   /**
    * ClaimFPC-sponsored, TEE-attested DIRECT paylink claim. The claim is
    * authorized BY the recipient (msg_sender is the FPC), so the escrow consumes
-   * the recipient's authwit over the fresh-nonce'd claim intent.
+   * the recipient's authwit over the fresh-nonce'd claim intent. Returns the
+   * claim tx hash.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
     sponsor: PaylinkSponsorContext,
-  ): Promise<void> {
+  ): Promise<string> {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -969,9 +975,13 @@ export class PaylinkService extends ServiceBase {
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([claimIntentHash]))
 
-    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
-      claimIntentHash,
-    ])
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [claimIntentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -1000,14 +1010,20 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [claimIntentHash],
         combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
       },
     )
 
-    await this.wallet.sendTx(op.payload, {
+    const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
     })
+    const txHash = (
+      sent as { receipt?: { txHash?: { toString(): string } } }
+    ).receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored paylink claim returned no tx hash")
+    return txHash
   }
 }

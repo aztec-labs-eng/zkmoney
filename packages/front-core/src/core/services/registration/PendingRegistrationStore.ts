@@ -4,9 +4,8 @@
  * One record per predicted L1 account, created when the foreground signing session signs and
  * closed when the Registry confirms (or the name is lost). The record holds NO bearer material:
  * nothing in it lets a third party act, spend, or redirect. Re-signing replaces re-submitting a
- * stored op, so the record is plain bookkeeping plus two account-bound artifacts — the NameClaim
- * authorization (only usable for this account's benefit) and the account's own public r1 key —
- * valid in plain (unencrypted) storage on every platform.
+ * stored op, so the record is plain bookkeeping plus the account's own public r1 key — valid in
+ * plain (unencrypted) storage on every platform.
  *
  * Writes are strict: a failed adapter write rejects the mutation so the session/resume machine
  * never proceeds believing a bookmark is durable when it is not. The in-memory record survives a
@@ -28,14 +27,6 @@ export type PendingRegistrationPhase =
 
 /** UI projection of the record: what the badge surfaces render. */
 export type RegistrationUiState = "none" | "pending" | "escalated" | "failed"
-
-/** The NameClaim authorization (EIP-712, account-bound). Persisted so the web L2 step survives a reload. */
-export interface PendingRegistrationClaim {
-  signature: Hex
-  nonce: string
-  /** Unix seconds (wire shape) among ms-epoch siblings — deliberate asymmetry. */
-  deadline: string
-}
 
 /** The public P-256 key the original session included — pinned by value so a resumed rebuild is identical. */
 export interface PendingRegistrationR1Key {
@@ -63,8 +54,6 @@ export interface PendingRegistrationRecord {
   r1Key?: PendingRegistrationR1Key
   /** Chain the session started on; a tick under a different chain no-ops. */
   l1ChainId: number
-  /** Cleared once consumed (markL2SetupComplete) or on a failed_* close; survives a pre-L2 confirmed close. */
-  claim?: PendingRegistrationClaim
   /** While present, THE active poll target — takes precedence over the promoted hash. */
   attempt?: PendingRegistrationAttempt
   /** Server-custody hash: only ever set by an accepted/duplicate promotion, never blanked. */
@@ -73,8 +62,6 @@ export interface PendingRegistrationRecord {
   receiptConfirmedAt?: number
   /** A hash whose receipt came back success:false — poll-target selection skips it. */
   receiptFailedHash?: Hex
-  /** ClaimFPC's one-per-account subscription has been consumed; every retry/reclaim skips connectFpc. */
-  l2SetupComplete?: boolean
   phase: PendingRegistrationPhase
   /** ms epoch of the accepted bundle POST (custody established). */
   submittedAt?: number
@@ -127,6 +114,19 @@ export function registrationUiState(
 type UpdatedListener = (record: PendingRegistrationRecord) => void
 type ListChangedListener = (records: PendingRegistrationRecord[]) => void
 
+/**
+ * Storage can hold records written against an older schema that carried the NameClaim and an
+ * FPC-setup flag. Terminal records are never pruned and `upsert` spreads the stored object, so both
+ * keys are dropped as a record comes off storage — `NameClaimStore` owns the claim.
+ */
+function stripLegacyKeys(record: PendingRegistrationRecord): PendingRegistrationRecord {
+  const { claim, l2SetupComplete, ...rest } = record as PendingRegistrationRecord & {
+    claim?: unknown
+    l2SetupComplete?: unknown
+  }
+  return rest
+}
+
 export class PendingRegistrationStore {
   private static instance: PendingRegistrationStore | null = null
   private store: RecordStorage<PendingRegistrationRecord>
@@ -139,6 +139,7 @@ export class PendingRegistrationStore {
       sortBy: (r) => r.startTime,
       label: "PendingRegistrationStore",
       strict: true,
+      normalize: stripLegacyKeys,
     })
   }
 
@@ -180,20 +181,6 @@ export class PendingRegistrationStore {
     )
   }
 
-  /**
-   * The most recent record closed `confirmed` with an unconsumed claim — the web
-   * finish-pending-setup discovery point. Terminal records are invisible to `current()`,
-   * so without this selector a claim preserved through a confirmed close is unreachable.
-   */
-  latestConfirmedNeedingL2Setup(): PendingRegistrationRecord | null {
-    return (
-      this.store
-        .list()
-        .find((r) => r.phase === "confirmed" && r.claim !== undefined && r.l2SetupComplete !== true) ??
-      null
-    )
-  }
-
   async upsert(
     account: string,
     patch: Partial<PendingRegistrationRecord>,
@@ -218,15 +205,10 @@ export class PendingRegistrationStore {
     if (TERMINAL_PHASES.has(next.phase)) {
       if (!next.endTime) next.endTime = Date.now()
       // In-flight bookmarks are meaningless on a closed record; the promoted hash and
-      // submittedAt stay as diagnostics. The claim survives a confirmed close only while
-      // the L2 step is still owed; l2SetupComplete always survives (the account's
-      // subscription remains consumed regardless of how this record closed).
+      // submittedAt stay as diagnostics.
       delete next.attempt
       delete next.receiptConfirmedAt
       delete next.receiptFailedHash
-      if (next.phase !== "confirmed" || next.l2SetupComplete === true) {
-        delete next.claim
-      }
     }
 
     return this.store.setRecord(key, next)
@@ -234,19 +216,6 @@ export class PendingRegistrationStore {
 
   async close(account: string, phase: PendingRegistrationPhase): Promise<PendingRegistrationRecord> {
     return this.upsert(account, { phase })
-  }
-
-  /** The web L2 step's single mutation point: consume the claim and mark the subscription used. */
-  async markL2SetupComplete(account: string): Promise<PendingRegistrationRecord> {
-    await this.store.load()
-    const key = account.toLowerCase()
-    const existing = this.store.getByKey(key)
-    if (!existing) {
-      throw new Error(`PendingRegistrationStore.markL2SetupComplete: no record for ${account}`)
-    }
-    const next: PendingRegistrationRecord = { ...existing, l2SetupComplete: true }
-    delete next.claim
-    return this.store.setRecord(key, next)
   }
 
   async remove(account: string): Promise<void> {

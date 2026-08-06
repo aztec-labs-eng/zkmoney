@@ -220,6 +220,24 @@ else
   wait_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
+# ── 5a. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
+# 5090, not SERVICE_PORTS.zkmoneyApi (5070): resolver-service owns 5070 in this
+# stack. Wallet side: VITE_ZKMONEY_API_URL=http://localhost:5090.
+# Query events: psql postgresql://postgres:postgres@localhost:5434/zkmoney_api -c 'table events'
+ZKM_DIR="$BACKEND_DIR/zkmoney-api"
+ZKM_DB_URL="postgresql://postgres:postgres@localhost:5434/zkmoney_api"
+if port_in_use 5090; then
+  say "zkmoney-api already on 5090"
+else
+  say "starting zkmoney-api (postgres + migrate + serve)"
+  (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 || {
+    echo "zkmoney-api postgres did not come up (see $LOG_DIR/zkmoney-db.log)"; exit 1; }
+  (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1
+  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
+  wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up (see $LOG_DIR/zkmoney-api.log)"; exit 1; }
+fi
+say "zkmoney-api OK"
+
 # ── 5b. L2 block ticker (default; --no-ticker skips it) ──────────────────────
 # `aztec start --local-network` mines only when a tx lands (no continuous
 # sequencer), so out-of-band L1→L2 messages (SIPA sweeps, withdrawal
@@ -241,7 +259,7 @@ fi
 
 echo ""
 say "endpoint summary"
-for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5010/health" "5060/health" "5070/health"; do
+for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5010/health" "5060/health" "5070/health" "5090/health"; do
   printf "  %-30s %s\n" "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p")"
 done
 echo ""

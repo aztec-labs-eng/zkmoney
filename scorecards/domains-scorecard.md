@@ -17,7 +17,7 @@ title: Domains scorecard
 ## Component Description
 
 The `zk.money` Route 53 hosted zone, and everything served under its hostnames. The zone is in the
-isolated prod AWS account, and `iac/dns` manages it.
+isolated prod AWS account, and `iac/envs/prod/core` manages it.
 
 In scope:
 
@@ -48,7 +48,7 @@ Anything a user or developer can interact with, directly or indirectly.
      `/.well-known/webauthn` (related origins: `auth.zk.money`, `recovery.zk.money`)
    - `paylink.zk.money/.well-known/apple-app-site-association` (`applinks` for `/claim*`,
      `/request*`) plus the `/claim` and `/request` HTML fallback
-   - The Route 53 record set in `iac/dns/records.tf` — TXT, CNAME, A/AAAA aliases, NS delegations
+   - The Route 53 record set in `iac/envs/prod/core/dns.tf` — TXT, CNAME, A/AAAA aliases, NS delegations
    - The wildcard [ACM](glossary.md#acm) certificates and the per-service CloudFront distributions
      and their aliases
 

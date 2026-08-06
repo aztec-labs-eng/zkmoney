@@ -259,7 +259,7 @@ export function useSIPADepositFlow({
         const stealthKey = await getStealthKey()
         const broadcaster = SIPABroadcasterContract.at(
           AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster),
-          getGenerationSipaBroadcasterArtifact(),
+          await getGenerationSipaBroadcasterArtifact(),
           obsidionWallet as never,
         )
         const result = await syncSipaDeposits({

@@ -67,7 +67,7 @@ describe("NetworkStorage — active-network selection", () => {
     const mainnet = configs[Network.MAINNET]
     expect(mainnet.type).toBe(Network.MAINNET)
     expect(mainnet.current).toBe(true)
-    expect(mainnet.l1RpcUrl).toBe("https://eth-mainnet.public.blastapi.io")
+    expect(mainnet.l1RpcUrl).toBe("https://ethereum-rpc.publicnode.com")
     expect((await storage.getNetwork()).type).toBe(Network.MAINNET)
     expect(await storage.isProd()).toBe(true)
   })

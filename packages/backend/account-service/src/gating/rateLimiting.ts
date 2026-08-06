@@ -61,10 +61,10 @@ export const SUBJECT_MAX = 12
 const STATUS_WINDOW_MS = 60 * 1000
 const STATUS_MAX = 60
 
-// The receipt route fronts a metered Pimlico call, but the default sync path legitimately
-// polls it every 2s for up to 180s (~90 requests per registration) and several users can
-// share one IP/NAT — the budget must clear a handful of concurrent registrations. Distinct
-// from statusLimiter: the two routes have unrelated legitimate cadences.
+// The receipt route fronts a metered Pimlico call, but the client's detection loop legitimately
+// polls it every 5s for as long as a registration is in flight and several users can share one
+// IP/NAT — the budget must clear a handful of concurrent registrations. Distinct from
+// statusLimiter: the two routes have unrelated legitimate cadences.
 const RECEIPT_WINDOW_MS = 60 * 1000
 const RECEIPT_MAX = 300
 

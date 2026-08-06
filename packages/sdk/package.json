@@ -81,6 +81,7 @@
   },
   "devDependencies": {
     "@aztec/bb.js": "v5.1.0",
+    "@aztec/noir-noir_js": "v5.1.0",
     "@aztec/standard-contracts": "v5.1.0",
     "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
