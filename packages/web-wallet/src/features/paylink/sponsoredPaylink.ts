@@ -233,6 +233,11 @@ export async function createSponsoredLink(
   // block-quantised claim window is collision-free.
   const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
 
+  // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
+  // ceremony that unlocks it runs too late to help. Fail before any funds move.
+  const masterSecret = await getAuthService().getSecretKey()
+  if (!masterSecret) throw new Error("wallet is locked — unlock before creating a paylink")
+
   const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human)
   // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
   // proving marker around it (the fine-grained sheet is the passkey prompt itself).
@@ -244,8 +249,8 @@ export async function createSponsoredLink(
         token: deps.tokenService.tokenAddress,
         until_claimable: until,
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
-        // passkey. Undefined falls back to random secrets that live only on the local row.
-        masterSecret: await getAuthService().getSecretKey(),
+        // passkey.
+        masterSecret,
       },
       sponsor,
     )

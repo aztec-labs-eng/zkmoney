@@ -125,6 +125,12 @@ const emailInitParams = {
   until_claimable: 86_400n,
   registry_address: AztecAddress.fromBigIntUnsafe(55n),
   vkey_hash: Fr.fromString("0x66"),
+  paylinkKeys: {
+    publicKeys: { masterTaggingPublicKey: "fake-tpk" },
+    secretKey: Fr.fromString("0x77"),
+    taggingSecret: Fr.fromString("0x88"),
+    taggingPublicKey: "fake-tpk",
+  } as any,
 }
 
 describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {

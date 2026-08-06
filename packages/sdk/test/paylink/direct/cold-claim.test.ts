@@ -14,6 +14,7 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { BaseAccount } from "@aztec/aztec.js/account"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
@@ -155,6 +156,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
         token,
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { resolveSpendMetadata, resolveDepositSpendMetadata },

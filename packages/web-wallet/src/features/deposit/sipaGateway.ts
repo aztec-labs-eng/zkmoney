@@ -43,6 +43,7 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaBroadcastCall,
+  chainEpochDay,
   computeIntentsOnlySignatureHash,
   epochDay,
   fetchSipaResolverRecords,
@@ -309,13 +310,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     this.discoveryDone = true
   }
 
-  /** The L2 anchor day the FPC checks freshness against — chain time, never the browser clock. */
-  private async chainEpochDay(wallet: ObsidionWallet): Promise<number> {
-    const block = await wallet.node.getBlock("latest" as never)
-    if (!block) throw new Error("no L2 block — is the node running?")
-    return epochDay(block.header.globalVariables.timestamp)
-  }
-
   /**
    * Scoped to the deployment AND the account: pool rolls with every redeploy, and the same @tag can
    * be re-claimed by a different account. A hit from either would hand out an address this wallet
@@ -343,7 +337,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // hand the same address out twice.
     const cacheKey = this.addressCacheKey(tuple, tag)
     const cached = readCachedSipa(cacheKey)
-    const day = await this.chainEpochDay(wallet)
+    const day = await chainEpochDay(wallet)
 
     if (cached && decideSipaCache(cached, day, opts?.fresh ?? false) === "republish") {
       return {

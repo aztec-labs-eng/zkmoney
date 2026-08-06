@@ -185,7 +185,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
 
       // ── Sponsored CREATE on the asserted token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys()
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         constructorArgs: [],

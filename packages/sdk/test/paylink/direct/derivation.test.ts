@@ -23,7 +23,7 @@ import {
 } from "../../../src"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { PaylinkService } from "../../../src/services/PaylinkService"
-import { epochDay } from "../../../src/services/sipaSelfResolve"
+import { epochDay } from "../../../src/utils/helper.js"
 import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
@@ -115,7 +115,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   }, 600_000)
 
   it("deposit -> claim with tagging-public-key reconstruction and no recipient tagging secret", async () => {
-    const creatorPaylinkKeys = await derivePaylinkKeys()
+    const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(
       creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
@@ -150,20 +150,16 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
-    expect(
-      paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey),
-    ).toBe(true)
+    expect(paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey)).toBe(true)
     // The creator's params carry the tagging secret so the depositor can store
     // it and refund later; the recipient's parsed params (line below) never do.
     expect("taggingSecret" in paylinkParams).toBe(true)
 
     const paylinkUrl = await paylinkService.generatePaymentLink(paylinkParams)
     const parsedPaylinkParams = await PaylinkService.parsePaylinkUrl(paylinkUrl)
-    expect(
-      parsedPaylinkParams.taggingPublicKey?.equals(
-        creatorPaylinkKeys.taggingPublicKey,
-      ),
-    ).toBe(true)
+    expect(parsedPaylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey)).toBe(
+      true,
+    )
     expect("taggingSecret" in parsedPaylinkParams).toBe(false)
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -198,7 +194,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   }, 600_000)
 
   it("deposit -> refund (grace period) with tagging-public-key reconstruction", async () => {
-    const creatorPaylinkKeys = await derivePaylinkKeys()
+    const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(
       creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
@@ -220,9 +216,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
-    expect(
-      paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey),
-    ).toBe(true)
+    expect(paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey)).toBe(true)
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
