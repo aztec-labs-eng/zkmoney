@@ -6,14 +6,17 @@ import {
   ConfigService,
   ContactStorage,
   IssuedConnectStorage,
+  NameClaimStore,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
   createOxideTeeSignerSource,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { PrimaryGradientButton, Toast } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { getConfig } from "./config/env"
+import { ErrorModalHost } from "./errors/ErrorModalHost"
+import { bindAnalyticsConsent } from "./lib/analytics"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { UnlockGate } from "./features/identity/UnlockGate"
@@ -36,10 +39,11 @@ import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
-import { AppShell, TabLayout } from "./ui/AppShell"
+import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
+import { SettingsScreen } from "./ui/screens/SettingsScreen"
 
 /**
  * Everything the provider tree needs, created on the App's first render (not
@@ -58,6 +62,9 @@ function createAppServices() {
   IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
   PendingConnectBackStorage.get(storageAdapter, undefined, contactsWriteLock)
+  // Cache of the L1 NameClaim artifacts that gate ClaimFPC eligibility; recoverable from the
+  // Registry's log, so it is seeded here purely so later get() calls need no adapter.
+  NameClaimStore.get(storageAdapter)
   return {
     config,
     storageAdapter,
@@ -102,17 +109,30 @@ function RegistrationDetectionMount() {
  * AssetGate.
  */
 function AccountGate() {
-  const { bootStatus, bootError, retryBoot } = usePxeBoot()
+  const { bootStatus, retryBoot } = usePxeBoot()
   const { contractService } = useContractServiceContext()
 
   if (bootStatus === "error")
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "24px 0" }}>
-        <Toast kind="error" message={`PXE failed to start: ${bootError ?? "unknown error"}`} />
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 16,
+          padding: "24px 16px",
+          maxWidth: 430,
+          margin: "0 auto",
+        }}
+      >
         <PrimaryGradientButton title="Retry" onClick={retryBoot} />
       </div>
     )
-  if (bootStatus === "booting" || !contractService) return <BootSplash />
+  if (bootStatus === "booting" || !contractService)
+    return (
+      <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
+        <BootSplash />
+      </div>
+    )
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <Outlet />
@@ -169,13 +189,21 @@ export function App() {
   // the future remote layer feeds endpoints into that very boot path.
   const [configReady, setConfigReady] = useState(false)
   useEffect(() => {
-    void services.configService.init().then(() => setConfigReady(true))
+    void services.configService.init().then(() => {
+      // Bound before first render so even pre-route events (PXE boot) are consent-gated.
+      bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
+      setConfigReady(true)
+    })
   }, [services])
   if (!configReady) return null
   return (
     <ConfigProvider service={services.configService}>
       <ObsidionCoreProvider
-        networkConfig={{ activeNetwork: services.config.network, nodeUrl: services.config.nodeUrl }}
+        networkConfig={{
+          activeNetwork: services.config.network,
+          nodeUrl: services.config.nodeUrl,
+          l1RpcUrl: services.config.l1RpcUrl,
+        }}
         storageAdapter={services.storageAdapter}
         contractServiceStorage={services.contractServiceStorage}
         contractServiceOptions={{
@@ -197,39 +225,47 @@ export function App() {
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>
                   {/* Onboarding needs only useAccount — kept out of the asset layer. */}
-                  <Route path="claim/:handle?" element={<OnboardingScreen />} />
-                  <Route path="enter" element={<EnterAppScreen />} />
+                  <Route element={<OnboardingLayout />}>
+                    <Route path="claim/:handle?" element={<OnboardingScreen />} />
+                    <Route path="enter" element={<EnterAppScreen />} />
+                  </Route>
                   {/* Wallet + paylink surfaces additionally mount the asset layer. */}
                   <Route element={<AssetGate assetOptions={services.assetOptions} />}>
-                    {/* Wallet surface additionally requires a claimed identity + unlocked MSK. */}
-                    <Route element={<WalletGate />}>
-                      <Route element={<TabLayout />}>
+                    {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
+                        unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
+                    <Route element={<SidebarLayout />}>
+                      <Route element={<WalletGate />}>
                         <Route index element={<HomeScreen />} />
                         <Route path="activity" element={<ActivityScreen />} />
+                        <Route path="settings" element={<SettingsScreen />} />
+                        <Route path="links/new" element={<NewLinkScreen />} />
+                        <Route path="receive" element={<ReceiveScreen />} />
+                        <Route path="contacts" element={<ContactsScreen />} />
+                        <Route path="contacts/my-code" element={<MyCodeScreen />} />
+                        <Route path="connect" element={<ConnectReceiveScreen />} />
+                        <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
+                        <Route
+                          path="contacts/:idOrTag/send"
+                          element={<ContactPayScreen mode="send" />}
+                        />
+                        <Route
+                          path="contacts/:idOrTag/request"
+                          element={<ContactPayScreen mode="request" />}
+                        />
+                        <Route path="withdraw" element={<WithdrawScreen />} />
                       </Route>
-                      <Route path="links/new" element={<NewLinkScreen />} />
-                      <Route path="receive" element={<ReceiveScreen />} />
-                      <Route path="contacts" element={<ContactsScreen />} />
-                      <Route path="contacts/my-code" element={<MyCodeScreen />} />
-                      <Route path="connect" element={<ConnectReceiveScreen />} />
-                      <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
-                      <Route
-                        path="contacts/:idOrTag/send"
-                        element={<ContactPayScreen mode="send" />}
-                      />
-                      <Route
-                        path="contacts/:idOrTag/request"
-                        element={<ContactPayScreen mode="request" />}
-                      />
-                      <Route path="withdraw" element={<WithdrawScreen />} />
                     </Route>
                     {/* Link view is identity-free but needs the asset layer to claim. */}
-                    <Route path="link" element={<LinkViewScreen />} />
+                    <Route element={<OnboardingLayout />}>
+                      <Route path="link" element={<LinkViewScreen />} />
+                    </Route>
                   </Route>
                 </Route>
               </Route>
             </Routes>
           </BrowserRouter>
+          {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
+          <ErrorModalHost />
         </PxeBootProvider>
       </ObsidionCoreProvider>
     </ConfigProvider>

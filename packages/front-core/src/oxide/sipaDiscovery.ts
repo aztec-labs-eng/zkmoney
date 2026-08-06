@@ -116,7 +116,7 @@ export async function setupSipaDiscovery(deps: {
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
   }
-  const artifact = getGenerationSipaBroadcasterArtifact()
+  const artifact = await getGenerationSipaBroadcasterArtifact()
   if (canonicalGenerationStack() === "v4") {
     await pxe.registerContract({ instance, artifact })
   } else {

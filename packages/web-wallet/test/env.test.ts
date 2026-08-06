@@ -45,14 +45,6 @@ describe("loadConfig", () => {
     })
   })
 
-  describe("asyncOnboarding is strict opt-in", () => {
-    it("defaults off and only 'true' enables it", () => {
-      expect(loadConfig({}).asyncOnboarding).toBe(false)
-      expect(loadConfig({ VITE_ASYNC_ONBOARDING: "true" }).asyncOnboarding).toBe(true)
-      expect(loadConfig({ VITE_ASYNC_ONBOARDING: "1" }).asyncOnboarding).toBe(false)
-      expect(loadConfig({ VITE_ASYNC_ONBOARDING: "TRUE" }).asyncOnboarding).toBe(false)
-    })
-  })
 
   it("VITE_OXIDE_* overrides the baked profile", () => {
     const config = loadConfig({

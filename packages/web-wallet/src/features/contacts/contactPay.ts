@@ -10,6 +10,7 @@ import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import {
   ContractService,
   ObsidionFeeJuicePaymentMethod,
+  ensureContractRegisteredInPXE,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
@@ -41,10 +42,10 @@ export interface ContactPayDeps {
 async function sponsorFeeMethod(deps: ContactPayDeps): Promise<ObsidionFeeJuicePaymentMethod> {
   const fpcAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (!fpcAddress) throw new Error("No sponsor FPC on this network — sends unavailable")
-  const instance = await deps.wallet.node.getContract(fpcAddress)
-  if (!instance) throw new Error(`Sponsor FPC not found on-chain at ${fpcAddress}`)
-  const artifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-  await deps.wallet.registerContract(instance, artifact)
+  // No-op after the first send: skips the node fetch, artifact load, and PXE writes.
+  await ensureContractRegisteredInPXE(deps.wallet.pxe, deps.wallet.node, fpcAddress, () =>
+    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC),
+  )
   const gasSettings = GasSettings.fallback({
     maxFeesPerGas: await deps.wallet.node.getCurrentMinFees(),
     gasLimits: Gas.from((await deps.wallet.node.getNodeInfo()).txsLimits.gas),
@@ -107,9 +108,7 @@ export async function sendToContact(
         recipientXmtpAddress: resolved.xmtpAddress,
         senderTag: args.senderTag,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-        amountAtomic: (
-          sentTx.amount ?? parseUnits(args.amountDisplay, token.decimals)
-        ).toString(),
+        amountAtomic: (sentTx.amount ?? parseUnits(args.amountDisplay, token.decimals)).toString(),
         networkId: networkId(),
         txHash,
       })

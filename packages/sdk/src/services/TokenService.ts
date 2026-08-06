@@ -10,7 +10,7 @@ import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
-  buildAuthorizeIntentsCall,
+  buildAccountBatchCall,
   chainInfoFields,
   registerSponsorFpc,
   type ClaimSponsorContext,
@@ -799,9 +799,13 @@ export class TokenService extends ServiceContractBase {
     const combinedWitness = await userAccount
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
-    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
-      intentHash,
-    ])
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [intentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
 
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
@@ -821,6 +825,7 @@ export class TokenService extends ServiceContractBase {
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
       },
     )
 

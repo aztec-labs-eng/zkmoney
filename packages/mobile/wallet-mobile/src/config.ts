@@ -157,10 +157,6 @@ export const ACCOUNT_SERVICE_URL = toDeviceUrl(
 )
 export const ACCOUNT_SERVICE_TEST_MODE =
   process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE === "true"
-// Optimistic (async) onboarding: the foreground session returns as soon as the server takes
-// custody of the op and the resume driver carries it to confirmation. Gated off mainnet, where
-// the sync path remains the default.
-export const ASYNC_ONBOARDING_ENABLED = NETWORK !== "mainnet"
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL. The in-app "Dev faucet" row was removed

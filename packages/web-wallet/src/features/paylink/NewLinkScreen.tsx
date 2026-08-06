@@ -16,8 +16,8 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   TextField,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import type { CreateStage, PaymentLink } from "./types"
 import { createSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import { useCopy } from "../../ui/hooks"
@@ -44,15 +44,21 @@ export function NewLinkScreen() {
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
-  const [error, setError] = useState<string>()
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  // The asset layer (tokenService, teeSigner) connects async after mount; the CTA waits for it.
+  const ready = !!(
+    obsidionWallet &&
+    obsidionAccount &&
+    tokenService &&
+    teeSigner &&
+    contractService
+  )
 
   const create = async () => {
     setPhase("proving")
-    setError(undefined)
     try {
       if (!obsidionWallet || !obsidionAccount || !tokenService || !teeSigner || !contractService) {
         throw new Error("Wallet not ready — try again in a moment")
@@ -69,13 +75,13 @@ export function NewLinkScreen() {
       setLink(await createSponsoredLink(deps, amount, setStage))
       setPhase("success")
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "paylink:create")
       setPhase("confirm")
     }
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title="New payment link"
         leadingIcon={phase === "success" ? "close" : "back"}
@@ -126,13 +132,12 @@ export function NewLinkScreen() {
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
             <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
           </Card>
-          {error && (
-            <div style={{ marginTop: 16 }}>
-              <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-            </div>
-          )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton title="Create link" onClick={create} />
+            <PrimaryGradientButton
+              title={ready ? "Create link" : "Connecting…"}
+              isDisabled={!ready}
+              onClick={create}
+            />
           </div>
         </>
       )}

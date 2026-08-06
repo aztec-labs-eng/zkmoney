@@ -31,6 +31,10 @@ export {
   RequestDecodeError,
   RequestEncodeError,
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+
+// Shared payment-request feed projection (pure transform, no runtime deps).
+export { buildRequestRows } from "../../../../front-core/src/utils/requestRows"
+export type { RequestRowView } from "../../../../front-core/src/utils/requestRows"
 export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
 // Serverless connect-back retry outbox (pure storage + flusher).
@@ -54,6 +58,11 @@ export type {
 export type { TokenAction, TokenInTxService } from "../../../../front-core/src/types/tokens"
 
 export { paylinkRefundEligibility } from "../../../../front-core/src/core/services/paylink/refundParamsFromRow"
+export {
+  PAYLINK_STATUS_LABEL,
+  paylinkStatusFor,
+} from "../../../../front-core/src/core/services/paylink/paylinkStatus"
+export type { PaylinkStatusKind } from "../../../../front-core/src/core/services/paylink/paylinkStatus"
 export type { PaylinkRefundIneligibleReason } from "../../../../front-core/src/core/services/paylink/refundParamsFromRow"
 
 // XMTP transfer receiver — pure type re-exports (no runtime). Adapters in
@@ -219,7 +228,6 @@ export {
   adoptSponsorship,
   packedToJson,
   resumeOxideRegistration,
-  runOxideRegistration,
   startOxideRegistrationSession,
   waitForUserOpReceipt,
 } from "../../../../front-core/src/oxide/oxideRegistration"
@@ -228,7 +236,6 @@ export type {
   OxideL1Reader,
   OxideOptimisticSessionDeps,
   OxideRegistrationEnv,
-  OxideRegistrationResult,
   OxideResumeDeps,
   OxideResumeOutcome,
   OxideSessionResult,

@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   BalanceStorage,
   BALANCE_STORAGE_KEY,
   type IStorageAdapter,
 } from "../../src/core/storages/index"
+
+const RECORDS_KEY = "@obsidion/balances/records"
 
 class InMemoryStorage implements IStorageAdapter {
   private store = new Map<string, string>()
@@ -34,6 +36,8 @@ class InMemoryStorage implements IStorageAdapter {
   }
 }
 
+const SCOPE = "sandbox:0xacct"
+const SCOPE_B = "testnet:0xacct"
 const TOKEN_A = "0x" + "a".repeat(64)
 const TOKEN_B = "0x" + "b".repeat(64)
 
@@ -48,7 +52,7 @@ const setup = () => {
   return { adapter, balances }
 }
 
-describe("BalanceStorage (flat per-token shape)", () => {
+describe("BalanceStorage (record store)", () => {
   beforeEach(() => {
     resetSingletons()
   })
@@ -56,120 +60,144 @@ describe("BalanceStorage (flat per-token shape)", () => {
   describe("happy path", () => {
     it("round-trips a balance via updateBalance + getBalance", async () => {
       const { balances } = setup()
-      await balances.updateBalance(TOKEN_A, 100n)
-      expect(await balances.getBalance(TOKEN_A)).toBe(100n)
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n)
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBe(100n)
     })
 
     it("returns undefined for unknown token on a fresh adapter", async () => {
       const { balances } = setup()
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBeUndefined()
     })
 
     it("supports multiple tokens", async () => {
       const { balances } = setup()
-      await balances.updateBalance(TOKEN_A, 100n)
-      await balances.updateBalance(TOKEN_B, 200n)
-      expect(await balances.getBalance(TOKEN_A)).toBe(100n)
-      expect(await balances.getBalance(TOKEN_B)).toBe(200n)
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n)
+      await balances.updateBalance(SCOPE, TOKEN_B, 200n)
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBe(100n)
+      expect(await balances.getBalance(SCOPE, TOKEN_B)).toBe(200n)
     })
 
     it("overwrites on repeated updateBalance", async () => {
       const { balances } = setup()
-      await balances.updateBalance(TOKEN_A, 100n)
-      await balances.updateBalance(TOKEN_A, 250n)
-      expect(await balances.getBalance(TOKEN_A)).toBe(250n)
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n)
+      await balances.updateBalance(SCOPE, TOKEN_A, 250n)
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBe(250n)
+    })
+
+    it("isolates the same token across scopes (network/account)", async () => {
+      const { balances } = setup()
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n)
+      expect(await balances.getBalance(SCOPE_B, TOKEN_A)).toBeUndefined()
+      await balances.updateBalance(SCOPE_B, TOKEN_A, 900n)
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBe(100n)
     })
   })
 
-  describe("removeBalance", () => {
-    it("removes a stored balance", async () => {
+  describe("CachedRecordSource surface", () => {
+    it("lists persisted records after load", async () => {
       const { balances } = setup()
-      await balances.updateBalance(TOKEN_A, 100n)
-      await balances.removeBalance(TOKEN_A)
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n)
+      expect(balances.list()).toEqual([{ scope: SCOPE, tokenAddress: TOKEN_A, balance: "100" }])
     })
 
-    it("is a no-op on missing token (does not throw)", async () => {
+    it("notifies list subscribers on every balance write", async () => {
       const { balances } = setup()
-      await expect(balances.removeBalance(TOKEN_A)).resolves.toBeUndefined()
+      const listener = vi.fn()
+      balances.onListChanged(listener)
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n)
+      expect(listener).toHaveBeenCalledWith([
+        { scope: SCOPE, tokenAddress: TOKEN_A, balance: "100" },
+      ])
+    })
+
+    it("survives a fresh instance over the same adapter (persistence round-trip)", async () => {
+      const { balances, adapter } = setup()
+      await balances.updateBalance(SCOPE, TOKEN_A, 42n)
+      resetSingletons()
+      const revived = BalanceStorage.get(adapter)
+      await revived.load()
+      expect(revived.list()).toEqual([{ scope: SCOPE, tokenAddress: TOKEN_A, balance: "42" }])
     })
   })
 
   describe("clear", () => {
     it("removes all balances", async () => {
       const { balances } = setup()
-      await balances.updateBalance(TOKEN_A, 100n)
-      await balances.updateBalance(TOKEN_B, 200n)
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n)
+      await balances.updateBalance(SCOPE, TOKEN_B, 200n)
       await balances.clear()
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
-      expect(await balances.getBalance(TOKEN_B)).toBeUndefined()
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBeUndefined()
+      expect(balances.list()).toEqual([])
+    })
+
+    it("also removes an unconsumed legacy blob", async () => {
+      const { balances, adapter } = setup()
+      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({ [`${SCOPE}:${TOKEN_A}`]: "42" }))
+      await balances.clear()
+      expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
     })
   })
 
-  describe("validate-and-clear", () => {
-    it("treats a fresh adapter as empty (no throw)", async () => {
-      const { balances, adapter } = setup()
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
-      expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
-    })
-
-    it("clears the key when persisted JSON is null", async () => {
-      const { balances, adapter } = setup()
-      adapter.seed(BALANCE_STORAGE_KEY, "null")
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
-      expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
-    })
-
-    it("clears the key when persisted shape is the old per-account map", async () => {
+  describe("legacy blob migration", () => {
+    it("migrates the flat blob into records and consumes the legacy key", async () => {
       const { balances, adapter } = setup()
       adapter.seed(
         BALANCE_STORAGE_KEY,
-        JSON.stringify({ [TOKEN_A]: { [TOKEN_B]: "100" } }),
+        JSON.stringify({ [`${SCOPE}:${TOKEN_A}`]: "42", [`${SCOPE_B}:${TOKEN_B}`]: "7" }),
       )
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
+      await balances.load()
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBe(42n)
+      expect(await balances.getBalance(SCOPE_B, TOKEN_B)).toBe(7n)
       expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
     })
 
-    it("clears the key when JSON is corrupt", async () => {
+    it("a migrated entry never clobbers a record the new store already holds", async () => {
+      const { adapter } = setup()
+      adapter.seed(
+        RECORDS_KEY,
+        JSON.stringify({
+          [`${SCOPE}:${TOKEN_A}`]: { scope: SCOPE, tokenAddress: TOKEN_A, balance: "999" },
+        }),
+      )
+      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({ [`${SCOPE}:${TOKEN_A}`]: "1" }))
+      resetSingletons()
+      const balances = BalanceStorage.get(adapter)
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBe(999n)
+    })
+
+    it("skips non-BigInt and non-string legacy values instead of dropping the rest", async () => {
+      const { balances, adapter } = setup()
+      adapter.seed(
+        BALANCE_STORAGE_KEY,
+        JSON.stringify({
+          [`${SCOPE}:${TOKEN_A}`]: "1.5",
+          [`${SCOPE}:${TOKEN_B}`]: 100,
+          [`${SCOPE_B}:${TOKEN_A}`]: "42",
+        }),
+      )
+      await balances.load()
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBeUndefined()
+      expect(await balances.getBalance(SCOPE, TOKEN_B)).toBeUndefined()
+      expect(await balances.getBalance(SCOPE_B, TOKEN_A)).toBe(42n)
+      expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
+    })
+
+    it("consumes a corrupt legacy blob without throwing", async () => {
       const { balances, adapter } = setup()
       adapter.seed(BALANCE_STORAGE_KEY, "{not-json")
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
+      await balances.load()
+      expect(balances.list()).toEqual([])
       expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
     })
 
-    it("clears the key when a balance string is not BigInt-parseable (decimal)", async () => {
+    it("migrates only once per process (load is memoized)", async () => {
       const { balances, adapter } = setup()
-      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({ [TOKEN_A]: "1.5" }))
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
-      expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
-    })
-
-    it("clears the key when a balance string is not BigInt-parseable (alpha)", async () => {
-      const { balances, adapter } = setup()
-      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({ [TOKEN_A]: "abc" }))
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
-      expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
-    })
-
-    it("clears the key when a value is not a string", async () => {
-      const { balances, adapter } = setup()
-      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({ [TOKEN_A]: 100 }))
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
-      expect(adapter.raw(BALANCE_STORAGE_KEY)).toBeUndefined()
-    })
-
-    it("preserves an empty object as valid empty state (does not clear)", async () => {
-      const { balances, adapter } = setup()
-      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({}))
-      expect(await balances.getBalance(TOKEN_A)).toBeUndefined()
-      // {} is valid new-shape data — key stays intact.
-      expect(adapter.raw(BALANCE_STORAGE_KEY)).toBe("{}")
-    })
-
-    it("hydrates a valid persisted shape", async () => {
-      const { balances, adapter } = setup()
-      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({ [TOKEN_A]: "42" }))
-      expect(await balances.getBalance(TOKEN_A)).toBe(42n)
+      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({ [`${SCOPE}:${TOKEN_A}`]: "42" }))
+      await balances.load()
+      // A blob written after migration (e.g. by an old tab) is not re-read this session.
+      adapter.seed(BALANCE_STORAGE_KEY, JSON.stringify({ [`${SCOPE}:${TOKEN_B}`]: "7" }))
+      await balances.load()
+      expect(await balances.getBalance(SCOPE, TOKEN_B)).toBeUndefined()
     })
   })
 })

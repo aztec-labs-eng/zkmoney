@@ -30,7 +30,7 @@ export type CredentialKind = "app-attest" | "x-session"
  * Every request header a verifier reads. The CORS preflight must allow all of them regardless of
  * which verifiers a deployment enables — the browser refuses to send a header the preflight omits,
  * so the gate would never see the credential. The CloudFront origin-request policy in
- * `iac/envs/staging` whitelists the same set for the same reason.
+ * `iac/envs/staging/app` whitelists the same set for the same reason.
  */
 export const CREDENTIAL_HEADERS = [
   ASSERTION_HEADER,
