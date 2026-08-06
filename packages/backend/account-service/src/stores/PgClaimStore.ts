@@ -86,6 +86,8 @@ export class PgClaimStore {
       const subjectGlobalQuota = isXSubject(p.keyId)
 
       if (subjectGlobalQuota) {
+        // Serialize concurrent reservations for one X subject so a two-name race resolves to a
+        // single grant + quota_exceeded, not a raw unique-index violation on the partial index.
         await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [p.keyId])
       }
 
@@ -135,6 +137,9 @@ export class PgClaimStore {
           `reserve: conflicting row for (${p.keyId}, ${p.nameHash}) vanished before lock`,
         )
       }
+      // An existing row for this X subject under a different name means the one-per-subject quota
+      // is already spent - refuse, don't mint a second grant. A same-name row falls through to the
+      // idempotent replay/reissue path below.
       if (
         subjectGlobalQuota &&
         existing.rows.some((row) => Buffer.compare(row.name_hash, nameHash) !== 0)
