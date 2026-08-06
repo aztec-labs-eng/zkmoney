@@ -228,7 +228,6 @@ export {
   adoptSponsorship,
   packedToJson,
   resumeOxideRegistration,
-  runOxideRegistration,
   startOxideRegistrationSession,
   waitForUserOpReceipt,
 } from "../../../../front-core/src/oxide/oxideRegistration"
@@ -237,7 +236,6 @@ export type {
   OxideL1Reader,
   OxideOptimisticSessionDeps,
   OxideRegistrationEnv,
-  OxideRegistrationResult,
   OxideResumeDeps,
   OxideResumeOutcome,
   OxideSessionResult,

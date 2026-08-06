@@ -20,14 +20,12 @@ import { deriveXmtpSigner, verifyXmtpBinding } from "@obsidion/sdk"
 import { XMTP_KV_KEY } from "@obsidion/core/oxide"
 
 import {
-  runOxideRegistration,
   startOxideRegistrationSession,
   resumeOxideRegistration,
   CONFIRMING_WINDOW_MS,
   RESUME_TRANSIENT_RETRY_MS,
   SUBMIT_WINDOW_MS,
   type OxideOptimisticSessionDeps,
-  type OxideRegistrationDeps,
   type OxideResumeDeps,
 } from "../../src/oxide/oxideRegistration"
 import {
@@ -238,35 +236,6 @@ describe("startOxideRegistrationSession — outcomes", () => {
     const stages: string[] = []
     await startOxideRegistrationSession({ ...deps, onStage: (s) => stages.push(s) })
     expect(stages).toEqual(["claim", "sponsor", "bundle"])
-  })
-
-  it("golden equivalence: builds, sponsors, and signs the identical op as runOxideRegistration", async () => {
-    const syncL1 = makeL1()
-    syncL1.readUserAddress
-      .mockResolvedValueOnce(zeroAddress as Address)
-      .mockResolvedValue(OXIDE_ACCOUNT)
-    const syncRoutes = makeRoutes()
-    syncRoutes.receipt.mockResolvedValue({
-      receipt: { txHash: `0x${"dd".repeat(32)}` as Hex, success: true },
-    })
-    const syncDeps = {
-      tag: "alice",
-      env: ENV,
-      masterSecret: SECRET,
-      l2Address: L2_ADDRESS,
-      accountService: syncRoutes,
-      attest: { ensureRegisteredKey: vi.fn(async () => "k1") },
-      r1Key: R1KEY,
-      l1: syncL1,
-      sleep: async () => {},
-    } as unknown as OxideRegistrationDeps
-    await runOxideRegistration(syncDeps)
-
-    const { deps, accountService } = makeSession()
-    await startOxideRegistrationSession(deps)
-
-    expect(accountService.sponsor.mock.calls[0][0]).toEqual(syncRoutes.sponsor.mock.calls[0][0])
-    expect(accountService.bundle.mock.calls[0][0]).toEqual(syncRoutes.bundle.mock.calls[0][0])
   })
 
   it("treats a typed duplicate as submitted with the locally-derived hash promoted", async () => {

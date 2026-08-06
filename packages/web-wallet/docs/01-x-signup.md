@@ -26,9 +26,10 @@ A tag (`alice.zk.money`) is a name on oxide's L1 `Registry`, claimed via a gasle
 
 Key code: `packages/backend/account-service/` (routes `/domain/sign`, `/paymaster/sponsor`,
 `/bundler/*`, `/attest/key`; every mutating route gated — App Attest on mobile);
-`domain_service.ts:55-100` (nonce reservation + signing); mobile orchestration
-`runOxideRegistration` (idempotent, resume-safe — mirror its retry semantics on web). Resolution
-is tag → address only (one-way nameHash; no reverse lookup; no gasless rename).
+`domain_service.ts:55-100` (nonce reservation + signing); the orchestration both clients share,
+`startOxideRegistrationSession` + `resumeOxideRegistration` (`@obsidion/front-core`, idempotent and
+resume-safe). Resolution is tag → address only (one-way nameHash; no reverse lookup; no gasless
+rename).
 
 ## 2. What exists adjacent (do not confuse)
 

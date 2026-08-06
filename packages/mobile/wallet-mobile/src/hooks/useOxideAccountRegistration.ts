@@ -29,7 +29,6 @@ import {
   useAccountContext,
   type OxideL1Reader,
   type OxideRegistrationEnv,
-  type OxideRegistrationResult,
   type OxideResumeOutcome,
   type OxideSessionResult,
   type OxideSignDeps,
@@ -125,7 +124,7 @@ export function useOxideAccountRegistration() {
     async (
       tag: string,
       accountOverride?: RegistrationAccount,
-    ): Promise<OxideRegistrationResult | OxideSessionResult> => {
+    ): Promise<OxideSessionResult> => {
       logger.log("[OxideRegistration] start", {
         tag,
         accountServiceUrl: ACCOUNT_SERVICE_URL,
