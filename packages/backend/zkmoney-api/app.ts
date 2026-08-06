@@ -12,6 +12,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 
 import { createPool } from "./src/db/pool.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
@@ -44,6 +45,15 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
 }
 
 async function main() {
+  // Deployed tiers (OBSIDION_SECRETS_SOURCE=aws) pull DATABASE_URL from SSM into process.env
+  // before createApp constructs the pool.
+  if (process.env.OBSIDION_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.OBSIDION_TIER as SecretsEnvironment,
+      service: "zkmoney-api",
+    })
+  }
+
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.zkmoneyApi
   const { app, shutdown } = await createApp()
 

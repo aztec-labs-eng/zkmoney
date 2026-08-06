@@ -459,6 +459,35 @@ A `/health` 200 means all three passed. A crash-loop past AS-8 means one didn't
 
 ---
 
+## Adding zkmoney-api (analytics ingest)
+
+Same incremental-add shape as account-service, with no operator keys — the only
+secret is `DATABASE_URL`, which `rds-bootstrap.sh` writes. Steps mirror AS-1 →
+AS-8:
+
+1. **Build the image** — dispatch `deploy-backend-staging` with
+   `services: zkmoney-api`; the roll step skips green (no service yet). Note the
+   8-char `<sha>`.
+2. **Apply** — in `terraform.tfvars`: `zkmoney_api_image_tag = "<sha>"`,
+   `zkmoney_api_track_deployed_image = false`; `terraform apply`. The task
+   crash-loops until the DB exists — expected.
+3. **Bootstrap the DB** — re-run `rds-bootstrap.sh` from the bastion (Step 5b);
+   idempotent, adds the `zkmoney_api` DB + role and writes
+   `/obsidion/staging/zkmoney-api/DATABASE_URL`.
+4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
+   tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
+   `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
+   migrations are idempotent `CREATE … IF NOT EXISTS`.
+5. **Re-roll + flip** — re-dispatch with `services: zkmoney-api`, then set
+   `zkmoney_api_track_deployed_image = true` and apply. Smoke:
+   `curl https://zkmoney.staging.zk.money/health` (DB-backed — a 200 proves
+   Postgres is reachable), then POST a test event through the edge and confirm
+   the stored `user_agent` is the client's, not "Amazon CloudFront".
+6. **Point the wallet at it** — set the GitHub repo variable
+   `WEB_WALLET_ZKMONEY_API_URL=https://zkmoney.staging.zk.money`; the next
+   web-wallet deploy from `next` bakes it in. Unset, the wallet's analytics
+   client is a silent no-op by design.
+
 ## Viewing logs
 
 Every ECS service ships stdout/stderr to CloudWatch under `/ecs/obsidion-staging-<service>`.
