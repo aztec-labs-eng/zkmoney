@@ -1280,7 +1280,7 @@ decode as 6.
   provenance `sipa-recipient`, labeled by the newest resolved name) rather than a linked-wallet
   `provider:address` thread.
 - **React hooks:** thin wrappers over the storage and services, used identically from any React
-  surface.
+  surface. `useCachedRecords` is the cache-first read primitive over any `RecordStorage`-backed store (the `CachedRecordSource` contract: `load`/`list`/`onListChanged`): it renders whatever the store holds right now, kicks hydration from storage (a `list()` before `load()` is empty, so the hook is what guarantees the read happens), and reports `hydrated` so a screen can tell "still reading the cache" from "genuinely empty" — a failed load still flips it, since an empty list beats a placeholder that never resolves.
 - **Logging:** app code never calls `console` directly, because on iOS console output reaches the
   globally-readable system log (os_log, sysdiagnose, debug-cable capture), a surface that must never
   see key material. front-core logs through its `logger` (`front-core/src/utils/logger.ts`, exported
@@ -1876,7 +1876,18 @@ is the constant `"BOLD"`), so speculation is not blocked by a slow balance fetch
 front-core `useAsset` retries a failed init with exponential backoff (4s doubling to a 60s cap) and
 re-drives the first asset load on retry, so one rejected init cannot leave `tokenService` or the
 balance empty for the rest of the session; a failed asset refresh keeps the last known assets
-instead of fabricating an empty list. The background TEE-signer connect gets the same treatment:
+instead of fabricating an empty list. Cold start gets the mirror-image treatment: `useAsset`
+hydrates last-known balances from `BalanceStorage` on mount (`loadAssets({ onlyLocal: true })`,
+account read from `AccountStorage` — no wallet/PXE needed), so a returning user sees their previous
+balance instead of $0 while the first on-chain fetch is in flight; cached results only fill an
+empty asset state and are overwritten when the fetch lands, and a fresh install (nothing cached)
+keeps the loading state rather than showing a fabricated $0. Cache entries are scoped
+`${network}:${account}:${token}` so a repointed build or account change can never surface another
+scope's balance (the contract-reset flow that clears stale state is user-confirmation-gated, so
+hydration can't rely on it having run). Cached values are display-only: `useBalance().assetsLoaded`
+reflects `liveAssetsLoaded` — set only by a successful on-chain fetch — so overspend gating treats
+a hydrated balance as unknown, and the init-failure retry keeps re-driving until a live fetch
+lands. The background TEE-signer connect gets the same treatment:
 each attempt is bounded by a 60s watchdog and a failure self-retries on the same backoff curve. The
 oxide manifest's `subscribe` tick only fires when the tuple CHANGES, so on a static manifest
 (sandbox, e2e) a single transient enclave/L1 hiccup would otherwise leave the signer — and every
@@ -3371,6 +3382,8 @@ only ("Check again" on a `delayed` row), never a re-burn. The Activity tab rende
 watcher so records left in-flight by a closed tab resume advancing. `WithdrawScreen` offers the
 injected wallet's connected account as a recipient quick-pick alongside a pasted address.
 
+**Cache-first rendering + skeletons.** Every persisted record source renders its last known state before any chain work: `useSipaDeposits` and `useWithdrawals` read through front-core's `useCachedRecords` (§3.3), and `useActivityEntries` folds those hydration flags with the transaction and request stores' first reads into one `hydrated` bit. Home and Activity gate their empty states on it — while false they render `ui/Skeletons.tsx` shimmer rows (and Home swaps the hero balance for a skeleton until the asset layer reports `assetsLoaded`) instead of a premature "No activity yet" / "$0.00"; once true, empty means empty. Fresh chain state (the SIPA sync pass, the withdrawal tracker, the asset layer's on-chain fetch) overwrites the stores and re-renders through the same subscriptions. `getSipaDepositGateway()` also kicks store hydration at construction so one-shot readers outside the hook (the contact chat's deposit rows) see cached records via the post-load list-changed emit.
+
 **Build**: the prod build needs two vite plugins (`vite.config.ts`, ported from aztec-kit's
 `@aztec-kit/common`). `sqlite-runtime-assets` emits `@aztec/sqlite3mc-wasm`'s `sqlite3.wasm` +
 `sqlite3-opfs-async-proxy.js` into `assets/` under their ORIGINAL names — the sqlite3mc loader
@@ -3486,11 +3499,14 @@ reads nothing — the seeder + `rds-bootstrap.sh` own every prod parameter out-o
 value ever enters prod tfstate (the services read them at runtime by path, so access is identical
 either way). A shared per-tier ECR repo completes the tier. Each service is built into a
 `<service>-<sha>` image from `iac/backend-compose/Dockerfile.service` and rolled by
-`.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable). Both deploy
-workflows relocate the Docker data-root to `/mnt` before creating the buildx builder: a service image carries three
-copies of the workspace `node_modules`, and buildkit's cache under `/var/lib/docker` overruns the runner's ~14 GB
-root filesystem partway through the second image. Staging additionally prunes the build cache between the two images,
-which buys headroom at the cost of the `deps`/`build` layer reuse account-service would otherwise inherit.
+`.github/workflows/deploy-backend-staging.yml` (GitHub OIDC, no static creds; ECR is immutable). Staging's contract
+compile and image builds run on gantry self-hosted ephemeral spot runners (`gantry-aztec-8cpu` with the Aztec
+toolchain and Foundry baked into the AMI, `gantry-x64-8cpu` per image — 8 vCPU / 100 GB gp3, so the hosted runners'
+~14 GB root-filesystem constraint and its disk-juggling steps don't apply; install steps keep hosted fallbacks, and
+the cache export uses zstd). The prod workflow still builds on `ubuntu-latest` and relocates the Docker data-root to
+`/mnt` before creating the buildx builder: a service image carries three copies of the workspace `node_modules`, and
+buildkit's cache under `/var/lib/docker` overruns the runner's ~14 GB root filesystem partway through the second
+image.
 Live services: `email-registry` (+ a JWK-cron worker), `paylink` (DynamoDB + two Lambdas + API
 Gateway), `address-registry` (S3 + CloudFront), and `account-service` (§3.5). `ens-gateway`,
 `bridge-relayer`, and `fees` have been decommissioned (packages and staging deployment both

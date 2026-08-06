@@ -17,6 +17,7 @@ import {
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
+import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import type { ActivityRowView } from "./activityView"
 import { TxDetailModal } from "./TxDetailModal"
 import { useActivityEntries } from "./useActivityEntries"
@@ -40,11 +41,11 @@ export function HomeScreen() {
   // claiming-in-progress — never as settled ownership of a name that may be lost.
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
-  const { boldBalance, boldAsset } = useBalance()
+  const { boldBalance, boldAsset, assetsLoaded } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
-  const entries = useActivityEntries(setDetail)
+  const { entries, hydrated } = useActivityEntries(setDetail)
   useSipaDeposits()
 
   return (
@@ -84,17 +85,21 @@ export function HomeScreen() {
           Total private balance
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <span
-            className="zkm-type-hero"
-            style={{
-              background: "var(--gradient-title)",
-              WebkitBackgroundClip: "text",
-              backgroundClip: "text",
-              color: "transparent",
-            }}
-          >
-            {hideBal ? "$••••••" : formatUsd(boldBalance)}
-          </span>
+          {!hideBal && !assetsLoaded ? (
+            <BalanceSkeleton />
+          ) : (
+            <span
+              className="zkm-type-hero"
+              style={{
+                background: "var(--gradient-title)",
+                WebkitBackgroundClip: "text",
+                backgroundClip: "text",
+                color: "transparent",
+              }}
+            >
+              {hideBal ? "$••••••" : formatUsd(boldBalance)}
+            </span>
+          )}
           <GlassCircleButton
             ariaLabel="Toggle balance visibility"
             onClick={() => setHideBal(!hideBal)}
@@ -146,8 +151,9 @@ export function HomeScreen() {
             </button>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-8)" }}>
-            {entries.slice(0, 4).map((entry) => entry.node)}
-            {entries.length === 0 && (
+            {!hydrated && <ActivityListSkeleton rows={3} />}
+            {hydrated && entries.slice(0, 4).map((entry) => entry.node)}
+            {hydrated && entries.length === 0 && (
               <div
                 style={{
                   padding: "24px 16px",

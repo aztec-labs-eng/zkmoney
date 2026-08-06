@@ -228,6 +228,14 @@ export function ReceiveScreen() {
         </div>
       )}
 
+      {/* The init check is a chain read; hold the surface until it settles rather than flashing
+          the funding form at someone about to be shown the passkey card instead. */}
+      {phase === "form" && needsGesture === undefined && (
+        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0" }}>
+          <Spinner size={20} />
+        </div>
+      )}
+
       {/* Also shown while the address itself is being generated: that runs an
           in-browser proof and a broadcast, so the screen would otherwise sit blank for seconds. */}
       {(phase === "depositing" || (stage && !deposit)) && (
@@ -254,7 +262,7 @@ export function ReceiveScreen() {
         </>
       )}
 
-      {phase === "form" && !(needsGesture && !deposit) && (
+      {phase === "form" && needsGesture !== undefined && !(needsGesture && !deposit) && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>
