@@ -6,10 +6,22 @@
         "repo": "anthropics/claude-plugins-official"
       },
       "autoUpdate": true
+    },
+    "knowledge-work-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/knowledge-work-plugins"
+      },
+      "autoUpdate": true
     }
   },
   "enabledPlugins": {
-    "figma@claude-plugins-official": true
+    "figma@claude-plugins-official": true,
+    "frontend-design@claude-plugins-official": true,
+    "code-review@claude-plugins-official": true,
+    "github@claude-plugins-official": true,
+    "design@knowledge-work-plugins": true,
+    "engineering@knowledge-work-plugins": true
   },
   "hooks": {
     "Stop": [
