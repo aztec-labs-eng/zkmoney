@@ -14,7 +14,6 @@ vi.mock("@obsidion/front-core", async () => await import("../../shims/frontCoreR
 const mocks = vi.hoisted(() => {
   const appStateListeners = new Set<(status: string) => void>()
   return {
-    asyncEnabled: true,
     resume: vi.fn(async () => "pending" as const),
     appStateListeners,
     addEventListener: vi.fn((_event: string, listener: (status: string) => void) => {
@@ -26,13 +25,6 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("react-native", () => ({
   AppState: { currentState: "active", addEventListener: mocks.addEventListener },
-}))
-
-// Only the flag matters here; the real module pulls the SDK barrel and the Expo native runtime.
-vi.mock("../../../src/config", () => ({
-  get ASYNC_ONBOARDING_ENABLED() {
-    return mocks.asyncEnabled
-  },
 }))
 
 // A fresh closure per call, exactly as the real hook behaves — the account context hands out a
@@ -57,7 +49,6 @@ const settle = () => act(async () => void (await Promise.resolve()))
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  mocks.asyncEnabled = true
   resetPendingRegistrationStore()
 })
 
@@ -159,17 +150,6 @@ describe("RegistrationResumeMount", () => {
       release()
       await Promise.resolve()
     })
-  })
-
-  it("stays inert on the sync path", async () => {
-    mocks.asyncEnabled = false
-    const store = freshPendingRegistrationStore()
-    await store.upsert(REG_ACCOUNT, {}, registrationFallback({ startTime: Date.now() - 60_000 }))
-
-    render(<RegistrationResumeMount />)
-    await settle()
-    expect(mocks.resume).not.toHaveBeenCalled()
-    expect(mocks.appStateListeners.size).toBe(0)
   })
 
   it("drops its AppState subscription on unmount", async () => {

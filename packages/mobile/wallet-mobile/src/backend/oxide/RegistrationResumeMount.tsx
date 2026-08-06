@@ -14,7 +14,6 @@ import { AppState, type AppStateStatus } from "react-native"
 
 import { PendingRegistrationStore } from "@obsidion/front-core"
 
-import { ASYNC_ONBOARDING_ENABLED } from "../../config"
 import { logger } from "@/utils/logger"
 import { useOxideRegistrationResume } from "../../hooks/useOxideAccountRegistration"
 
@@ -34,8 +33,6 @@ export function RegistrationResumeMount(): null {
   resumeRef.current = resume
 
   useEffect(() => {
-    if (!ASYNC_ONBOARDING_ENABLED) return
-
     let disposed = false
     let timer: ReturnType<typeof setTimeout> | null = null
 

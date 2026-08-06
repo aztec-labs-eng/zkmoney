@@ -1,6 +1,6 @@
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
- * (`runOxideRegistration`, `resolveTagViaRegistry`). Fresh passkey-account creation
+ * (`startOxideRegistrationSession`, `resolveTagViaRegistry`). Fresh passkey-account creation
  * is NOT here — that runs through front-core's `useAccount().createAccount`, same as
  * mobile. This module is the residue that can't live in a hook: the gasless L1
  * NameClaim (account-service), the ClaimFPC eligibility witness every sponsored rail
@@ -27,7 +27,6 @@ import {
   oxideEnvFromTuple,
   pubkeyToR1KeyArg,
   resolveTagViaRegistry,
-  runOxideRegistration,
   startOxideRegistrationSession,
   type NameClaimResponse,
   type OxideRegistrationStage,
@@ -332,17 +331,6 @@ export async function claimTag(
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
     onStage,
-  }
-
-  if (!config.asyncOnboarding) {
-    const result = await runOxideRegistration(deps)
-    if (result.status === "taken") throw new Error(`@${handle} is already taken`)
-    return {
-      kind: "custody",
-      confirmed: true,
-      claim: result.claim,
-      oxideAccount: result.oxideAccount,
-    }
   }
 
   const result = await startOxideRegistrationSession({ ...deps, pendingStore: getPendingStore() })
