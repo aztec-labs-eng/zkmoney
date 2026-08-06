@@ -3,8 +3,6 @@
  * machine with the dep shape `useOxideAccountRegistration` supplies. What is mobile-specific — and
  * therefore pinned here rather than in the front-core suite:
  *
- *  - records are created with `l2SetupComplete`, since mobile has no ClaimFPC step tied to them,
- *    so a terminal close never leaves a NameClaim sitting in plain storage;
  *  - detection runs with the Keychain LOCKED — the lazy sign-deps provider returns null and the
  *    tick must still read the chain while consuming zero retry budget;
  *  - a resumable bundle outcome lands as claimed-pending, never as a failed claim.
@@ -86,7 +84,6 @@ function sessionDeps(pendingStore: ReturnType<typeof freshPendingRegistrationSto
       attest: { ensureRegisteredKey: vi.fn(async () => "key-1") },
       l1,
       pendingStore,
-      l2SetupComplete: true,
       resolveLocalTag: async () => null,
     } as never,
   }
@@ -97,19 +94,15 @@ beforeEach(() => {
 })
 
 describe("mobile optimistic session", () => {
-  it("stamps l2SetupComplete so a terminal close keeps no NameClaim in plain storage", async () => {
+  it("drives the mobile dep shape to a submitted record carrying the promoted hash", async () => {
     const store = freshPendingRegistrationStore()
     const { deps } = sessionDeps(store)
     const result = await startOxideRegistrationSession(deps)
 
     expect(result.status).toBe("submitted")
     const record = store.get(OXIDE_ACCOUNT)
-    expect(record?.l2SetupComplete).toBe(true)
-    expect(record?.claim).toBeDefined()
+    expect(record?.phase).toBe("submitted")
     expect(record?.userOpHash).toBe(USER_OP_HASH)
-
-    await store.close(OXIDE_ACCOUNT, "confirmed")
-    expect(store.get(OXIDE_ACCOUNT)?.claim).toBeUndefined()
   })
 
   it("reports a lost bundle response as claimed-pending, keeping the poll bookmark", async () => {
@@ -180,7 +173,7 @@ describe("mobile resume tick", () => {
 
     expect(outcome).toBe("confirmed")
     expect(getSignDeps).not.toHaveBeenCalled()
-    expect(store.get(OXIDE_ACCOUNT)?.claim).toBeUndefined()
+    expect(store.get(OXIDE_ACCOUNT)?.phase).toBe("confirmed")
   })
 
   it("closes failed_taken when the name went to someone else", async () => {
@@ -199,6 +192,5 @@ describe("mobile resume tick", () => {
 
     expect(outcome).toBe("taken")
     expect(store.get(OXIDE_ACCOUNT)?.phase).toBe("failed_taken")
-    expect(store.get(OXIDE_ACCOUNT)?.claim).toBeUndefined()
   })
 })

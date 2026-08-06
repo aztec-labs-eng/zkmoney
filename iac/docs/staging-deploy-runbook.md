@@ -55,7 +55,7 @@ so the tfvars value is the **bare SHA**, not `<service>-<sha>`. The
 etc. — a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
 
 ```sh
-cd iac/envs/staging
+cd iac/envs/staging/app
 # in terraform.tfvars, set to the Step-4 short SHA (no service prefix):
 #   email_registry_image_tag   = "<sha>"
 #   account_service_image_tag  = "<sha>"   # first bring-up also needs track=false — see "Adding account-service"
@@ -80,13 +80,13 @@ It creates a database + LOGIN role per service and writes
 
 ```sh
 aws ssm start-session \
-  --target $(terraform -chdir=iac/envs/staging output -raw bastion_instance_id)
+  --target $(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)
 
 # inside the session:
 export TIER=staging
 export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(terraform -chdir=iac/envs/staging output -raw rds_master_secret_arn)
-export RDS_ENDPOINT=$(terraform -chdir=iac/envs/staging output -raw rds_endpoint)
+export RDS_MASTER_SECRET_ARN=$(terraform -chdir=iac/envs/staging/app output -raw rds_master_secret_arn)
+export RDS_ENDPOINT=$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)
 export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
@@ -203,7 +203,7 @@ for sub in email-registry account-service; do
 done
 
 # Paylink API (HTTP-API v2 — must NOT return the stub shape after Step 7)
-curl -fsS "$(terraform -chdir=iac/envs/staging output -raw paylink_api_endpoint)/paylink/health" || true
+curl -fsS "$(terraform -chdir=iac/envs/staging/app output -raw paylink_api_endpoint)/paylink/health" || true
 ```
 
 ### Seed initial state
@@ -250,7 +250,7 @@ with a warning (no ECS service yet) — still a green run.
 ### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
-cd iac/envs/staging
+cd iac/envs/staging/app
 # in terraform.tfvars:
 #   account_service_image_tag            = "<sha>"
 #   account_service_track_deployed_image = false   # brand-new family; flip true in AS-8
@@ -326,9 +326,9 @@ Instead tunnel RDS to a local checkout and run the real `migrate.ts`:
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
 aws ssm start-session --region eu-west-2 \
-  --target "$(terraform -chdir=iac/envs/staging output -raw bastion_instance_id)" \
+  --target "$(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "{\"host\":[\"$(terraform -chdir=iac/envs/staging output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
+  --parameters "{\"host\":[\"$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
 
 # 2) in another shell, from a local oxide-bump checkout — take the SSM DATABASE_URL,
 #    rewrite the host to localhost:5432, and KEEP the ?sslmode=no-verify query:
@@ -354,7 +354,7 @@ rows), so a missed run degrades retention timing, not behavior.
 
 ```sh
 # in terraform.tfvars: account_service_track_deployed_image = true
-cd iac/envs/staging && terraform apply
+cd iac/envs/staging/app && terraform apply
 aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
@@ -386,7 +386,7 @@ refuses to boot when the two disagree, which is exactly why it is derived.
 ```sh
 # in terraform.tfvars:
 #   account_service_enabled_services = "domain,paymaster,bundler,xauth"
-cd iac/envs/staging && terraform apply
+cd iac/envs/staging/app && terraform apply
 ```
 
 Apply creates the three shells holding `REPLACE`, and

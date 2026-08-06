@@ -371,7 +371,7 @@ jobs:
 
           # First deploy pushes images before terraform apply creates the services.
           if ! aws ecs describe-task-definition --task-definition "$SERVICE" >/dev/null 2>&1; then
-            echo "::warning::$SERVICE task definition not found — skipping roll. Run 'terraform apply' from iac/envs/prod to create it, then re-run this workflow."
+            echo "::warning::$SERVICE task definition not found — skipping roll. Run 'terraform apply' from iac/envs/prod/app to create it, then re-run this workflow."
             exit 0
           fi
 

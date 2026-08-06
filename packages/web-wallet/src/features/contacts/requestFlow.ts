@@ -101,3 +101,41 @@ export async function declineIncomingRequest(id: string, deps: DeclineDeps): Pro
   }
   return true
 }
+
+export interface FulfillDeps {
+  store: Pick<RequestStorage, "findById" | "applyStatus">
+  /** Null when no leader XMTP client exists — the local flip still applies. */
+  broadcaster: Pick<RequestBroadcaster, "signalFulfilled"> | null
+  resolveXmtpAddress(tag: string): Promise<string | null>
+  networkId: string
+}
+
+/**
+ * Payer side of a send that fulfills a request: flip pending → fulfilled with the tx hash
+ * (monotonic guard — fulfilled always wins), then signal the requester best-effort over XMTP so
+ * their outgoing row flips too. Mirrors mobile's post-send fulfillment in usePaymentFlow; the
+ * on-chain transfer stays the requester's fallback source of truth.
+ */
+export async function fulfillRequest(
+  id: string,
+  txHash: string,
+  deps: FulfillDeps,
+): Promise<boolean> {
+  const target = await deps.store.findById(id)
+  const { applied } = await deps.store.applyStatus(id, "fulfilled", txHash)
+  if (!applied) return false
+  if (!deps.broadcaster || !target?.contactTag) return true
+  try {
+    const xmtpAddress = await deps.resolveXmtpAddress(target.contactTag)
+    if (!xmtpAddress) return true
+    await deps.broadcaster.signalFulfilled({
+      recipientXmtpAddress: xmtpAddress,
+      requestId: id,
+      fulfillmentTxHash: txHash,
+      networkId: target.networkId ?? deps.networkId,
+    })
+  } catch (err) {
+    console.warn("[requestFlow] fulfilled signal failed", err)
+  }
+  return true
+}

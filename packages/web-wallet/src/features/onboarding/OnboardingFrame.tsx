@@ -1,9 +1,10 @@
 import type { ReactNode } from "react"
-import { TitleGradientText } from "@obsidion/web-ds"
+import { GradientText, Icon } from "@obsidion/web-ds"
 
 /**
- * Shared step layout: optional centered brand header, content column, CTA
- * block pinned to the bottom (the Figma button_wrapper).
+ * Shared step layout inside the onboarding sheet card: brand header (matching
+ * the wallet sidebar wordmark), content column, CTA block pinned to the
+ * card's bottom edge.
  */
 export function OnboardingFrame({
   header = true,
@@ -15,21 +16,38 @@ export function OnboardingFrame({
   cta?: ReactNode
 }) {
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", paddingTop: 24 }}>
+    <div style={{ flex: 1, display: "flex", flexDirection: "column", paddingTop: 8 }}>
       {header && (
-        <div style={{ textAlign: "center", marginBottom: 24 }}>
-          <TitleGradientText size={24} weight={700}>
-            zk.money
-          </TitleGradientText>
-          <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
-            Waitlist · Early Access
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 4,
+            marginBottom: 24,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Icon name="lock-shield" size={18} color="#A000FF" />
+            <GradientText gradient="brand" size={18} weight={700}>
+              zk.money
+            </GradientText>
           </div>
+          <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
+            Waitlist · Early Access
+          </span>
         </div>
       )}
       {children}
       {cta && (
         <div
-          style={{ marginTop: "auto", padding: "24px 0", display: "flex", flexDirection: "column", gap: 12 }}
+          style={{
+            marginTop: "auto",
+            padding: "24px 0 8px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+          }}
         >
           {cta}
         </div>

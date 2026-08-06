@@ -22,6 +22,7 @@ import {
   type KeyPrefix,
   type PublicKey,
 } from "@aztec/stdlib/keys"
+import { registerContractInPXE } from "@obsidion/contracts"
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 
 export interface PaylinkKeyMaterial {
@@ -150,7 +151,9 @@ export async function registerPaylinkContractWithKeys(args: {
   const completeAddress = await buildPaylinkCompleteAddress(instance, keyMaterial.publicKeys)
   const keySet = await buildPaylinkKeySet(completeAddress, keyMaterial)
 
-  await wallet.registerContract(instance, artifact)
+  // Guarded: only the escrow instance is new here; the paylink CLASS is
+  // already in the PXE after the first paylink, so skip its recompute.
+  await registerContractInPXE(wallet.pxe, instance, artifact)
 
   const pxe = wallet.pxe as unknown as {
     addressStore?: { addCompleteAddress: (address: CompleteAddress) => Promise<boolean> }
