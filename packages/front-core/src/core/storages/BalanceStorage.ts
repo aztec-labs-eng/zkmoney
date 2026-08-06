@@ -1,8 +1,13 @@
 import type { IStorageAdapter } from "./adapter"
 import { BALANCE_STORAGE_KEY } from "./constants"
 
-type StoredBalances = { [token: string]: string }
+type StoredBalances = { [scopedToken: string]: string }
 
+// Entries are keyed `${scope}:${token}` where scope = `${network}:${account}`
+// (see balanceScope in useAsset). A cached balance can therefore never surface
+// for a different network or account than the one that fetched it — the reset
+// flow that clears stale contract state is user-confirmation-gated, so cold-
+// start hydration cannot rely on it having run.
 export class BalanceStorage {
   private static instance: BalanceStorage | null = null
   private storage: IStorageAdapter
@@ -59,22 +64,23 @@ export class BalanceStorage {
     await this.storage.setItem(BALANCE_STORAGE_KEY, JSON.stringify(balances))
   }
 
-  public async getBalance(token: string): Promise<bigint | undefined> {
+  public async getBalance(scope: string, token: string): Promise<bigint | undefined> {
     const balances = await this.loadBalances()
-    const value = balances[token]
+    const value = balances[`${scope}:${token}`]
     return value === undefined ? undefined : BigInt(value)
   }
 
-  public async updateBalance(token: string, balance: bigint): Promise<void> {
+  public async updateBalance(scope: string, token: string, balance: bigint): Promise<void> {
     const balances = await this.loadBalances()
-    balances[token] = balance.toString()
+    balances[`${scope}:${token}`] = balance.toString()
     await this.saveBalances(balances)
   }
 
-  public async removeBalance(token: string): Promise<void> {
+  public async removeBalance(scope: string, token: string): Promise<void> {
     const balances = await this.loadBalances()
-    if (!(token in balances)) return
-    delete balances[token]
+    const key = `${scope}:${token}`
+    if (!(key in balances)) return
+    delete balances[key]
     await this.saveBalances(balances)
   }
 

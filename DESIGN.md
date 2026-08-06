@@ -1876,7 +1876,18 @@ is the constant `"BOLD"`), so speculation is not blocked by a slow balance fetch
 front-core `useAsset` retries a failed init with exponential backoff (4s doubling to a 60s cap) and
 re-drives the first asset load on retry, so one rejected init cannot leave `tokenService` or the
 balance empty for the rest of the session; a failed asset refresh keeps the last known assets
-instead of fabricating an empty list. The background TEE-signer connect gets the same treatment:
+instead of fabricating an empty list. Cold start gets the mirror-image treatment: `useAsset`
+hydrates last-known balances from `BalanceStorage` on mount (`loadAssets({ onlyLocal: true })`,
+account read from `AccountStorage` — no wallet/PXE needed), so a returning user sees their previous
+balance instead of $0 while the first on-chain fetch is in flight; cached results only fill an
+empty asset state and are overwritten when the fetch lands, and a fresh install (nothing cached)
+keeps the loading state rather than showing a fabricated $0. Cache entries are scoped
+`${network}:${account}:${token}` so a repointed build or account change can never surface another
+scope's balance (the contract-reset flow that clears stale state is user-confirmation-gated, so
+hydration can't rely on it having run). Cached values are display-only: `useBalance().assetsLoaded`
+reflects `liveAssetsLoaded` — set only by a successful on-chain fetch — so overspend gating treats
+a hydrated balance as unknown, and the init-failure retry keeps re-driving until a live fetch
+lands. The background TEE-signer connect gets the same treatment:
 each attempt is bounded by a 60s watchdog and a failure self-retries on the same backoff curve. The
 oxide manifest's `subscribe` tick only fires when the tuple CHANGES, so on a static manifest
 (sandbox, e2e) a single transient enclave/L1 hiccup would otherwise leave the signer — and every
