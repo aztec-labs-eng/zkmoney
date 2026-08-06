@@ -88,11 +88,20 @@ export const useAsset = (options?: UseAssetOptions) => {
   // exponentially (4s doubling to a 60s cap).
   const [tokenInitRetryTick, setTokenInitRetryTick] = useState(0)
   const retryAttemptRef = useRef(0)
-  // Latest assets for the retry path below (assets must not be an effect dep).
-  const assetsRef = useRef<Asset[] | null>(null)
-  useEffect(() => {
-    assetsRef.current = assets
-  }, [assets])
+
+  // True once an on-chain balance fetch has succeeded this session. Cached
+  // cold-start hydration deliberately does NOT set it: consumers gate
+  // balance-dependent UI (overspend checks) on live-confirmed values only,
+  // and the init-retry below keeps re-driving until a live fetch lands.
+  // Ref mirror because the retry effect must not re-run on this state.
+  const [liveAssetsLoaded, setLiveAssetsLoaded] = useState(false)
+  const liveAssetsLoadedRef = useRef(false)
+
+  // Scopes BalanceStorage entries so a cached balance can never surface for a
+  // different network or account (the contract-reset flow that clears stale
+  // state is user-confirmation-gated, so hydration can't rely on it).
+  const balanceScope = (accountCompAddress: string) =>
+    `${currentNetwork?.type}:${accountCompAddress}`
 
   // Hydrate last-known balances from BalanceStorage on mount so a returning
   // user sees their previous balance instead of $0 while wallet/PXE init and
@@ -116,8 +125,9 @@ export const useAsset = (options?: UseAssetOptions) => {
           await tokenService.setAccount(obsidionAccount)
         }
         // A prior init attempt can fail after the service was created (address
-        // resolution, first load); retry ticks re-drive the load until assets land.
-        if (tokenInitRetryTick > 0 && assetsRef.current === null) {
+        // resolution, first load); retry ticks re-drive the load until a LIVE
+        // fetch lands — cache-hydrated assets alone must not stop the retry.
+        if (tokenInitRetryTick > 0 && !liveAssetsLoadedRef.current) {
           loadAssets({ skipLocal: true, bypassLoadingCheck: true, tokenService })
         }
       } else {
@@ -644,7 +654,10 @@ export const useAsset = (options?: UseAssetOptions) => {
       let balances: { [key: string]: bigint } | undefined = {}
       if (isLocal) {
         for (const token of tokens) {
-          const balance = await BalanceStorage.get().getBalance(token.address)
+          const balance = await BalanceStorage.get().getBalance(
+            balanceScope(accountCompAddress),
+            token.address,
+          )
           if (balance !== undefined) {
             balances[token.address] = balance
           }
@@ -676,7 +689,11 @@ export const useAsset = (options?: UseAssetOptions) => {
           return
 
         for (const [token, balance] of Object.entries(balances)) {
-          await BalanceStorage.get().updateBalance(token, balance as bigint)
+          await BalanceStorage.get().updateBalance(
+            balanceScope(accountCompAddress),
+            token,
+            balance as bigint,
+          )
         }
 
         // Persist the fetched token's row so cold-start cache hydration has a
@@ -720,6 +737,8 @@ export const useAsset = (options?: UseAssetOptions) => {
         setAssets((prev) => prev ?? assetsWithBalances)
       } else {
         setAssets(assetsWithBalances)
+        liveAssetsLoadedRef.current = true
+        setLiveAssetsLoaded(true)
       }
     } catch (error: any) {
       logger.error("Error loading assets:", error)
@@ -886,6 +905,9 @@ export const useAsset = (options?: UseAssetOptions) => {
     setAssets,
     loadAssets,
     assetsLoading,
+    /** True once an on-chain fetch succeeded this session; false while assets
+     *  hold only cache-hydrated values. Balance-gated UI keys off this. */
+    liveAssetsLoaded,
     globalTokens,
   }
 }

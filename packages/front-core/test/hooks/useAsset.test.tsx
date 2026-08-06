@@ -39,7 +39,10 @@ const {
     setTeeSignerMock: vi.fn(),
     setAccountMock: vi.fn(),
     // Mutable per-test knobs; reset in `beforeEach`.
-    mockAztecState: { obsidionWallet: mockObsidionWallet as any },
+    mockAztecState: {
+      obsidionWallet: mockObsidionWallet as any,
+      currentNetwork: { type: "sandbox" } as any,
+    },
     mockStorageState: {
       tokens: [] as any[],
       balances: {} as Record<string, bigint>,
@@ -102,9 +105,11 @@ vi.mock("src/core", async () => {
     },
     BalanceStorage: {
       get: () => ({
-        getBalance: vi.fn(async (addr: string) => mockStorageState.balances[addr]),
-        updateBalance: vi.fn(async (addr: string, balance: bigint) => {
-          mockStorageState.balances[addr] = balance
+        getBalance: vi.fn(
+          async (scope: string, addr: string) => mockStorageState.balances[`${scope}:${addr}`],
+        ),
+        updateBalance: vi.fn(async (scope: string, addr: string, balance: bigint) => {
+          mockStorageState.balances[`${scope}:${addr}`] = balance
         }),
       }),
     },
@@ -180,6 +185,7 @@ describe("useAsset background-connect", () => {
     vi.clearAllMocks()
     setTeeSignerMock.mockReset()
     mockAztecState.obsidionWallet = mockObsidionWallet
+    mockAztecState.currentNetwork = { type: "sandbox" }
     mockStorageState.tokens = []
     mockStorageState.balances = {}
     mockStorageState.contractAddress = undefined
@@ -388,14 +394,33 @@ describe("useAsset background-connect", () => {
     // No wallet yet — token service init never runs, mirroring app cold start.
     mockAztecState.obsidionWallet = null
     mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
-    mockStorageState.balances = { "0xtok": 12345n }
+    mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
 
     const { result, unmount } = renderHook()
 
     await waitFor(() => expect(result.current.assets).not.toBeNull())
     expect(result.current.assets).toHaveLength(1)
     expect(result.current.assets![0].balance).toBe(123.45)
+    // Cached values are display-only: not live-confirmed until a real fetch.
+    expect(result.current.liveAssetsLoaded).toBe(false)
     await waitFor(() => expect(result.current.assetsLoading).toBe(false))
+    unmount()
+  })
+
+  it("ignores cached balances from another network or account scope", async () => {
+    mockAztecState.obsidionWallet = null
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
+    mockStorageState.balances = {
+      "testnet:0xcomplete:0xtok": 12345n,
+      "sandbox:0xother-account:0xtok": 999n,
+    }
+
+    const { result, unmount } = renderHook()
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(result.current.assets).toBeNull()
     unmount()
   })
 
@@ -420,9 +445,11 @@ describe("useAsset background-connect", () => {
 
     const { result, unmount } = renderHook({ initialTokensToLoad: ["BOLD"] })
 
-    await waitFor(() => expect(mockStorageState.balances["0xtok"]).toBe(777n))
+    await waitFor(() => expect(mockStorageState.balances["sandbox:0xcomplete:0xtok"]).toBe(777n))
     expect(mockStorageState.tokens.some((t) => t.address === "0xtok")).toBe(true)
     expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0)
+    // A real on-chain fetch marks the balance live-confirmed.
+    await waitFor(() => expect(result.current.liveAssetsLoaded).toBe(true))
     unmount()
   })
 
