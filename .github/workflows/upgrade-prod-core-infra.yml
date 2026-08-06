@@ -1,53 +1,17 @@
 name: Upgrade Core Infra (Prod)
 
-# Applies iac/envs/prod/core — one flat root today (dns.tf + oidc_roles.tf, formerly two
-# separate roots with their own state, merged into one); more account-level
-# foundational roots — logs, etc. — land as subdirectory siblings, same as before.
-# Deliberately decoupled from the release-tag lifecycle: this infra doesn't ship with
-# an app release, so it merges straight to `next` instead of waiting on promotion to
-# `main` or a `v*`/`rc*` tag.
+# Applies iac/envs/prod/core, the account-level foundation (DNS + DNSSEC, the OIDC roles).
+# Deliberately outside the release-tag lifecycle — this infra doesn't ship with an app
+# release, so it merges straight to `next`.
 #
-# Three jobs, three trigger shapes, deliberately not the same:
-#   - check  — the PR just went ready_for_review, or a ready (non-draft) PR got new
-#     commits. fmt + validate only, no AWS credentials, no OIDC, no environment, so
-#     this runs on every qualifying PR, forks included, with no label needed. The
-#     only job in this workflow that runs without a human approving it.
-#   - plan   — a maintainer just applied the `core-infra` label to a non-draft PR, or a
-#     PR that already carries the `core-infra` label and is non-draft got new commits.
-#     The label queues the job; it still needs an `infra-core` reviewer to approve the
-#     deployment before it can assume a role and touch AWS (same environment apply
-#     uses — see below).
-#   - apply  — a merge landed on `next` (push), or a manual workflow_dispatch. Nothing
-#     PR-shaped triggers apply; it never runs off a label, a review event, or anything
-#     else that happens before a merge.
+# `plan` carries two trigger paths because GitHub downgrades a fork run's token under
+# plain `pull_request`, where it could never mint a usable OIDC token. The
+# `pull_request_target` path runs the PR's own .tf against live read-only credentials: IAM
+# bounds what that reaches in the account, but not a smuggled provisioner executing shell
+# on the runner. Label deliberately.
 #
-# plan and apply assume two different roles (both defined in iac/envs/prod/core/oidc_roles.tf),
-# split by risk, but share the same human gate:
-#   - apply assumes github-actions-infra-core (AdministratorAccess) and runs in the
-#     `infra-core` GitHub Environment — its own reviewer gate, independent of
-#     `production` and the prod admin role deploy-backend-prod.yml uses.
-#   - plan assumes github-actions-infra-core-plan (ReadOnlyAccess, narrowed by an inline
-#     Deny layer — see iac/envs/prod/core/oidc_roles.tf) and runs in the SAME `infra-core`
-#     environment. A plan run can only read AWS config, never mutate it, but it's
-#     gated identically to apply now: label queues it, an infra-core reviewer approves
-#     it, only then does it get a token.
-#
-# plan's label check needs two trigger paths because same-repo and fork PRs need
-# different token contexts to reach the role at all — GitHub downgrades a fork run's
-# token permissions under plain `pull_request`, so it can never mint a usable OIDC token
-# there regardless of labels:
-#   - `pull_request` (same-repo PRs) — the `if:` below restricts this path to
-#     head.repo == base repo so a fork PR's (secret-less) pull_request event doesn't
-#     also try and fail.
-#   - `pull_request_target` (fork PRs) — runs in the base repo's token context so it
-#     CAN reach the role. NOTE this still runs the PR's actual .tf code with live
-#     (read-only) AWS credentials, so IAM scoping caps what it can do to the account but
-#     does not stop a smuggled provisioner/`data "external"` from executing arbitrary
-#     shell on the runner. Label deliberately, not reflexively.
-#
-# Roots are discovered, not hardcoded: iac/envs/prod/core itself (flat *.tf files directly
-# in it) is always a root, and so is any immediate subdirectory containing a *.tf file
-# — so adding iac/envs/prod/core/logs/ later needs no workflow change.
+# Roots are discovered rather than listed — this directory, plus any immediate
+# subdirectory holding a *.tf file, so a later sibling like logs/ needs no change here.
 
 on:
   pull_request:

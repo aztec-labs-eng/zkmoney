@@ -1,19 +1,11 @@
-# Deploy backend services (staging) — compile the Noir contracts once, build
-# one image per runner, push to ECR, register a new ECS task definition
-# revision per service, roll the service via ecs:UpdateService, wait for
-# stability.
+# Compile the Noir contracts once, build one image per runner, push to ECR, then register a
+# task-def revision per service and roll it.
 #
-# Contract compile and image builds run on gantry self-hosted spot runners
-# (ephemeral EC2, one image per machine, 8 vCPU / 100 GB gp3); the install
-# steps keep hosted-runner fallbacks so the pipeline still works if gantry is
-# unavailable.
+# ECR is immutable (iac/modules/ecr-repo/main.tf), so every push carries a unique
+# <service>-<sha> tag and "latest" can never be re-tagged.
 #
-# Differs from deploy-backend-dev.yml in shape (no host SSH, no compose)
-# but mirrors its tooling: Aztec/Foundry install, S3-style contract
-# artifact reuse via actions/cache, OIDC-only AWS auth.
-#
-# ECR is IMMUTABLE (iac/modules/ecr-repo/main.tf) so every push uses a
-# unique <service>-<sha> tag; "latest" cannot be re-tagged.
+# Contract compile and image builds run on gantry spot runners; the install steps keep
+# hosted-runner fallbacks so the pipeline survives gantry being unavailable.
 
 name: Deploy backend (staging)
 
@@ -115,11 +107,9 @@ jobs:
           echo "::notice::Building images: $(echo "$FILTERED" | jq -r '[.[].image] | join(", ")')"
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
-  # packages/contracts/src/services/utils.ts statically imports the compiled
-  # circuit JSON, so every image needs src/artifacts/target — and only `aztec`
-  # can produce it. Compiling once here and shipping the result as a run-scoped
-  # artifact keeps nargo (and the Aztec/Foundry install it needs) out of the
-  # image jobs entirely. Same pattern as ci-sandbox.yml's build-contracts job.
+  # Every image needs src/artifacts/target because the contracts package statically imports
+  # the compiled circuit JSON. Compiling once and shipping an artifact keeps nargo and the
+  # Aztec/Foundry install out of the image jobs entirely.
   contracts:
     name: Compile contracts
     # gantry-aztec-8cpu bakes ~/.aztec and /opt/foundry at the repo's pins;

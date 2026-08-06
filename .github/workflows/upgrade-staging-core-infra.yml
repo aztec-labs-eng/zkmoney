@@ -1,46 +1,14 @@
 name: Upgrade Core Infra (Staging)
 
-# Applies iac/envs/staging/core — DNSSEC signing (dnssec.tf) + the three CI OIDC
-# roles (oidc.tf: module.oidc/oidc_infra/oidc_infra_plan). Split out of the
-# former iac/envs/staging monolithic root (see upgrade-staging-app-infra.yml
-# for the much larger app-tier sibling) — same core/app rationale as
-# iac/envs/prod/{core,app}, reversed direction (staging split apart instead of
-# merged together, since its OIDC-role definitions never lived in a separate
-# root to begin with).
+# Applies iac/envs/staging/core — DNSSEC signing plus the tier's three CI OIDC roles.
 #
-#   - detect — always runs on every PR into `next`, no path filter. Computes
-#     whether the PR touches iac/envs/staging/core/** or iac/modules/** via the
-#     GitHub API (changed-files list), NOT a workflow-level `paths:` trigger.
-#     This is load-bearing once check/plan become required status checks: a
-#     workflow-level `paths:` filter means the workflow never runs at all for
-#     an unrelated PR, so a required check tied to it sits at "Expected —
-#     waiting for status to be reported" forever and blocks merge. A job-level
-#     `if:` inside an always-triggered workflow instead resolves to "skipped",
-#     and GitHub's branch-protection logic treats skipped as a pass. detect is
-#     the thing that makes that distinction actually hold.
-#   - check — fires on a PR opened directly as non-draft, ready_for_review, or
-#     synchronize on an already-non-draft PR, AND detect found a relevant path
-#     change. fmt + validate only, no AWS credentials.
-#   - plan  — plain `pull_request`, no label gate: there's no fork-contributor
-#     scenario to design around here yet (unlike core's core-infra label +
-#     pull_request_target path). If that changes, borrow prod/core's pattern
-#     rather than inventing a new one.
-#   - apply — a merge landed on `next` (push), or a manual workflow_dispatch.
-#     Keeps its own `paths:` filter on the push trigger — that's a real "should
-#     this even attempt to apply" question, unrelated to the required-status-
-#     check concern detect exists for.
+# `detect` resolves path relevance through the API instead of a workflow-level `paths:`
+# filter, because check/plan are required status checks: a filtered workflow never runs on
+# an unrelated PR, so its check waits at "Expected" forever and blocks the merge, whereas a
+# job-level `if:` resolves to skipped, which branch protection passes.
 #
-# plan and apply assume two different roles (both defined in
-# iac/envs/staging/core/oidc.tf), split by risk, shared with the app-tier
-# sibling workflow — a resource's ARN doesn't care which root's *.tf file
-# declared it, so one policy scoped by AWS service family + name_prefix covers
-# both roots' resources without needing per-root roles:
-#   - apply assumes github-actions-infra-staging (read-write) and runs in the
-#     `staging` GitHub Environment (same environment deploy-backend-staging.yml
-#     uses; its deployment-branch policy is extended to also allow `next`).
-#   - plan assumes github-actions-infra-staging-plan (read-only) and carries NO
-#     environment gate — every merge to `next` requires CODEOWNERS approval
-#     first, which is the human gate for plan's own path to running at all.
+# plan and apply share one pair of roles with the sibling staging root — a resource's ARN
+# doesn't depend on which root's *.tf declared it.
 
 on:
   pull_request:

@@ -1,14 +1,10 @@
 name: CI — Unit + Isolation Tests
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Four unrelated suites share one matrix because they share one setup shape
-# (checkout → node → pnpm install → one test command); splitting them would buy
-# three more pnpm-store cache entries and three more sets of setup minutes for
-# nothing. Per-suite flags below gate the extra steps only some of them need.
+# Four unrelated suites share one matrix because they share one setup shape; the per-suite
+# flags gate the extra steps only some of them need.
 #
-# Reached only through ci.yml, which owns the pull_request/push triggers and
-# the path gating. A direct trigger here would double every run.
-# ─────────────────────────────────────────────────────────────────────────────
+# Reached only through ci.yml, which owns the triggers and the path gating — a direct
+# trigger here would double every run.
 
 on:
   workflow_call:
@@ -47,11 +43,8 @@ jobs:
             run: node scripts/verify-core-isolation.mjs
 
           # ── Mobile wallet ────────────────────────────────────────────────
-          # Needs the oxide submodule + Foundry because vitest
-          # aliases @obsidion/sdk to packages/sdk/src/ which imports
-          # @oxide/oxide-client/capsules.js through the package's exports map
-          # to vendor/oxide/yarn-project/oxide-client/dest/ — the vendored
-          # packages must be compiled first.
+          # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,
+          # which reaches @oxide/oxide-client's compiled dest/ through its exports map.
           - name: mobile-wallet (vitest)
             needs_oxide: true
             needs_foundry: true
@@ -105,9 +98,6 @@ jobs:
       - name: Build vendor @oxide/* (oxide-client, tee)
         if: matrix.suite.build_oxide == true
         # Mirrors the prebuild hook in packages/sdk/package.json.
-        # Mobile vitest imports @oxide/oxide-client/capsules.js via the
-        # exports map → vendor/oxide/yarn-project/oxide-client/dest/ which
-        # must be compiled before vitest runs.
         run: node scripts/build-oxide-tee.mjs
 
       - name: Build @obsidion/core

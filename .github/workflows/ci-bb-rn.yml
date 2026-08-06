@@ -184,13 +184,9 @@ jobs:
 
       - name: Resolve BARRETENBERG_VERSION (matches build.sh:65-67 in spirit)
         id: bbver
-        # Anchors on the `aztec = ` dependency line. Nargo.toml has multiple
-        # `tag = ` entries (sha256, etc.), so a generic `grep 'tag = ' | head -1`
-        # is fragile to dep ordering. Asserts file presence, non-empty parse,
-        # and a strict semver-ish tag shape (allowing -nightly / -rc suffixes).
-        # Empty / malformed = exit 1 before the cache step can collapse to a
-        # wide bucket. Exporting to GITHUB_ENV makes build.sh skip its own
-        # internal parse, keeping a single source of truth.
+        # Nargo.toml carries several `tag =` entries, so anchor on the aztec dep rather
+        # than the first match, and fail loudly instead of letting a bad parse collapse the
+        # cache key into a wide bucket. The GITHUB_ENV export stops build.sh re-parsing it.
         run: |
           set -euo pipefail
           NARGO=packages/contracts/contracts/alpha/alpha_account/Nargo.toml
@@ -198,13 +194,8 @@ jobs:
             echo "::error::$NARGO not found — contracts layout has shifted; update build.sh + workflow"
             exit 1
           fi
-          # Anchor on the inline-table form `aztec = { ... tag = "..." ... }`
-          # AND require the tag to appear before the closing brace
-          # (`[^}]*[}]`). A trailing comment like `# was tag = "v3.0.0"`
-          # outside the braces won't match — defends against the greedy
-          # `.*tag` regex picking up a commented-out prior tag. Braces use
-          # `[{]` / `[}]` character classes so the same regex parses under
-          # both BSD sed (macOS default) and GNU sed.
+          # Requiring the tag inside the braces stops a commented-out prior tag from
+          # matching. Brace character classes keep this parsing under both BSD and GNU sed.
           BBVER=$(sed -n '/^aztec[[:space:]]*=[[:space:]]*[{]/s/.*tag[[:space:]]*=[[:space:]]*"v\{0,1\}\([^"]*\)"[^}]*[}].*/\1/p' "$NARGO")
           if [ -z "$BBVER" ] || ! echo "$BBVER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)*$'; then
             echo "::error::Could not parse strict semver-ish BARRETENBERG_VERSION from $NARGO aztec dep (got '$BBVER')"
@@ -216,19 +207,10 @@ jobs:
 
       - name: Cache built frameworks (exact-input hash)
         id: cache-xcfw
-        # Output cache for the finished frameworks: base BBRN.xcframework plus
-        # the per-generation BBRN_v4/BBRN_v5 dynamic frameworks — all three are
-        # produced by the guarded build step, so they cache and restore as one
-        # unit. The key is an exact hash of EVERY input that feeds them: all
-        # tracked sources under native/Rust and native/Rust-v5 (Cargo.{toml,lock},
-        # build.rs, src/**, include/**, rust-toolchain.toml, .cargo/config.toml),
-        # the build scripts, the resolved barretenberg tag, and the selected
-        # Xcode toolchain. Deliberately NO restore-keys: any input change misses
-        # and rebuilds from source — a stale framework is never served. hashFiles
-        # runs before the cargo cache below can restore target/, so the hash
-        # covers only checked-out sources. .cargo/config.toml is listed
-        # explicitly — it is a build input, and hidden-file coverage of `**`
-        # is not worth betting the key on.
+        # The three frameworks are built together, so they cache as one unit, keyed on an
+        # exact hash of every source, script, barretenberg tag and Xcode version feeding
+        # them. No restore-keys deliberately: any input change rebuilds rather than
+        # serving a stale framework.
         uses: actions/cache@v4
         with:
           path: |
@@ -247,13 +229,9 @@ jobs:
 
       - name: Setup Rust 1.89.0 + iOS targets
         if: steps.cache-xcfw.outputs.cache-hit != 'true'
-        # rust-toolchain.toml at packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml
-        # already pins channel + simulator/device/macOS targets; `rustup show`
-        # installs them. The defensive `target add` ensures a clear error if
-        # the toml ever drops the sim target.
-        # build-generations.sh builds the v5 crate for BOTH device + simulator
-        # (its build-dynamic-framework wrap is per-slice), so the device target
-        # must be present even though the tester only links the sim slice.
+        # rust-toolchain.toml pins the channel and targets, which `rustup show` installs.
+        # The device target has to be present even though the tester links only the sim
+        # slice, because build-generations.sh builds both.
         working-directory: packages/mobile/aztec/bb-rn.js/native/Rust
         run: |
           rustup show
@@ -288,16 +266,9 @@ jobs:
       - name: Build BBRN + per-generation (v4/v5) xcframeworks
         if: steps.cache-xcfw.outputs.cache-hit != 'true'
         working-directory: packages/mobile/aztec/bb-rn.js/native
-        # macos-15 default runners are 3-vCPU Apple Silicon. build.sh
-        # defaults CONSERVATIVE_JOBS=24 (great on a 10-core dev machine,
-        # thrashy here) — override down to 4 to avoid scheduler/IO churn.
-        #
-        # build.sh ios_sim produces the base BBRN.xcframework (sim slice);
-        # build-generations.sh then wraps it as BBRN_v4.xcframework and builds
-        # BBRN_v5.xcframework from native/Rust-v5. bb-rn.podspec vendors the two
-        # per-generation frameworks and compiles HybridBBRNV4/V5, which reference
-        # the bb_*_v4 / bb_*_v5 aliases those frameworks export — without this the
-        # tester link fails ("_bb_srs_init_srs_v4/v5" symbols not found).
+        # macos-15 runners are 3-vCPU, where build.sh's CONSERVATIVE_JOBS=24 default just
+        # thrashes. The second script builds the per-generation BBRN_v4/v5 frameworks the
+        # podspec vendors; without it the tester can't resolve bb_*_v4/v5.
         env:
           CONSERVATIVE_JOBS: 4
         run: |
@@ -357,15 +328,9 @@ jobs:
 
       - name: Build bbrntester.app (Release, iphonesimulator)
         working-directory: packages/mobile/bb-rn-tester/ios
-        # ARCHS=arm64 is load-bearing on macos-15 + Xcode 26: with a
-        # `generic/platform=iOS Simulator` destination there is no "active"
-        # device, so ONLY_ACTIVE_ARCH=YES alone leaves Xcode building both
-        # arm64 AND x86_64 (PLATFORM_PREFERRED_ARCH=x86_64,
-        # ARCHS_STANDARD=arm64 x86_64). BBRN.xcframework ships only the
-        # ios-simulator-arm64 slice, so the x86_64 link step explodes with
-        # "symbol(s) not found for architecture x86_64". The runner itself is
-        # Apple Silicon (HOST_ARCH=arm64), so arm64 is the only arch we ever
-        # need on this job.
+        # ARCHS=arm64 is load-bearing: against a generic simulator destination there is no
+        # active device, so Xcode also builds x86_64 and fails to link against the
+        # arm64-only BBRN.xcframework.
         run: |
           set -euo pipefail
           xcodebuild \
@@ -487,15 +452,9 @@ jobs:
               >> "$STDOUT" 2>&1 &
             LAUNCH_PID=$!
 
-            # Smoke gate: match the actual START marker emitted at the top
-            # of handleRun, not a bare [BBRN_TESTER] substring. The os_log
-            # stream's own filter-announcement banner contains the
-            # substring [BBRN_TESTER] (since that's the predicate it was
-            # configured with), so a substring grep would always match
-            # regardless of whether the app emitted anything — which is
-            # exactly what hid this hang for 25 minutes on the prior run.
-            # Wait up to 120s; that's well past the app's mount-then-1s
-            # setTimeout in App.tsx#L60-65.
+            # Match the real START marker, not a bare [BBRN_TESTER] substring: the os_log
+            # stream's own filter banner contains that substring, so a substring grep
+            # matches whether or not the app ever emitted anything.
             for _ in $(seq 1 24); do
               if grep -Eq '\[BBRN_TESTER\] (START|FAIL |ALL_TESTS_DONE)' \
                 "$OSLOG" "$STDOUT" 2>/dev/null; then
