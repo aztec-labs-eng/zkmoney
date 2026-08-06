@@ -1253,6 +1253,11 @@ export class ObsidionWallet extends BaseWallet {
           sendMessagesAs: opts.sendMessagesAs,
           skipTxValidation: true,
           skipFeeEnforcement: true,
+          // Caller-declared limits bind the estimation pass too. Contracts that
+          // assert on declared gas — every FPC's max-fee check — see the
+          // estimation defaults otherwise, which are an order of magnitude above
+          // any real tx and reject batches the real send would have paid for.
+          fee: opts.fee,
         },
         // v5 removed the fee.estimateGas flag; simulate always returns gasUsed.
         // Flag the estimation pass so completeFeeOptions loosens gas for the sim.
