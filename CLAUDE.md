@@ -40,7 +40,7 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 
 | Layer                | Tech                     | Version          |
 | -------------------- | ------------------------ | ---------------- |
-| Package Manager      | pnpm                     | 9.14.4           |
+| Package Manager      | pnpm                     | 10.34.5          |
 | Node.js              | required                 | >= 20.10.0       |
 | TypeScript           | strict, ES2022           | 5.7.3            |
 | Backend              | Express.js               | 4.21.2           |

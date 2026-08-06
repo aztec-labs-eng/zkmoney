@@ -58,3 +58,19 @@ packages:
   - vendor/oxide/yarn-project/noir-contracts.js
   - vendor/oxide/yarn-project/oxide-client
   - vendor/oxide/yarn-project/resolver-lib
+
+# Never resolve versions published <7 days ago — npm pulls hijacked releases within hours.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - "@aztec/*" # release-day vendor pin bumps
+# pnpm 10 blocks dependency lifecycle scripts by default; only these may build.
+onlyBuiltDependencies:
+  - "@swc/core"
+  - cbor-extract
+  - esbuild
+  - leveldown
+  - lmdb
+  - msgpackr-extract
+  - protobufjs
+  - secp256k1
+  - unrs-resolver
