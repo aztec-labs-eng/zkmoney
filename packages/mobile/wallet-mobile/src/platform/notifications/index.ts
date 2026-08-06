@@ -14,6 +14,7 @@ export type {
   NativeNotificationProjection,
   TransferNotificationTarget,
   PaylinkClaimedNotificationTarget,
+  ReorgNotificationTarget,
 } from "./AppNotificationStore"
 export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
 export type { BridgeNotificationFeed } from "./BridgeNotificationProducer"
@@ -35,6 +36,14 @@ export {
 export type {
   PaylinkClaimedNotificationProducerOptions,
 } from "./PaylinkClaimedNotificationProducer"
+export {
+  ReorgNotificationProducer,
+  buildReorgTxDetailDTO,
+  registerReorgNotificationTargets,
+  reorgNotificationInput,
+  resolveReorgNotificationTarget,
+} from "./ReorgNotificationProducer"
+export type { ReorgNotificationProducerOptions } from "./ReorgNotificationProducer"
 export {
   NotificationProducerRegistry,
   SnapshotNotificationProducer,

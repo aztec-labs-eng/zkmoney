@@ -272,7 +272,7 @@ export const usePaylinkEmail = () => {
           token: AztecAddress.fromStringUnsafe(selectedAsset.address),
           // Email paylinks bind the ZKJWT verifying-key hash into the
           // PaylinkNote; the SDK's EmailPaylinkProcessor asserts it is present
-          // (PaylinkEmail.deposit takes vkey_hash as a deposit arg, ULT-79).
+          // (PaylinkEmail.deposit takes vkey_hash as a deposit arg).
           vkey_hash: Fr.fromString(ZKJWT_VKEY_HASH),
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
@@ -349,8 +349,7 @@ export const usePaylinkEmail = () => {
           untilClaimable: Number(untilClaimable),
         })
 
-        // Generate encrypted payment link
-        const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
+        const paymentLink = await paylinkService.generatePaymentLink({ ...paylinkParams, email })
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })

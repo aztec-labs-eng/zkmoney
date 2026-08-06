@@ -29,6 +29,22 @@ export interface RequestStoreWrites {
     status: RequestTerminalStatus,
     txHash?: string,
   ): Promise<{ applied: boolean }>
+  /**
+   * Row lookup feeding the sender-binding check on fulfilled/declined flips.
+   * Required when a `RequestTagBindingResolver` is wired; without it those
+   * flips skip the binding check.
+   */
+  findById?(requestId: string): Promise<{ contactTag: string } | null>
+}
+
+/**
+ * Published XMTP binding lookup for a tag, read through the Registry with a
+ * fresh manifest (never a contact cache). `null` when the tag does not resolve
+ * or has no verified binding. Throws on transport failure — the receiver maps
+ * the throw to a retryable defer, never an accept.
+ */
+export interface RequestTagBindingResolver {
+  resolveXmtpBinding(tag: string): Promise<string | null>
 }
 
 export type RequestTerminalStatus = "fulfilled" | "declined"
@@ -51,6 +67,12 @@ export interface IncomingRequestInput {
 /** One decoded `AztecPaymentRequestContent` message. */
 export interface RequestReceiveInput {
   content: AztecPaymentRequestContent
+  /**
+   * Authenticated XMTP address of the DM peer (driver-resolved), or null when
+   * unresolvable. Consumed by the sender-binding check; ignored when no
+   * `RequestTagBindingResolver` is wired.
+   */
+  senderXmtpAddress?: string | null
 }
 
 /**
@@ -70,6 +92,13 @@ export type RequestReceiveStatus =
   | { status: "ignored"; reason: RequestIgnoreReason }
   | { status: "deferred"; reason: RequestDeferReason }
 
-export type RequestIgnoreReason = "no-matching-request"
+export type RequestIgnoreReason =
+  | "no-matching-request"
+  /** The DM peer does not match the Registry's published XMTP binding for the
+   *  claimed tag (or the binding / peer is unresolvable). Skipped, never stored. */
+  | "sender-binding-mismatch"
 
-export type RequestDeferReason = "store-write-failure"
+export type RequestDeferReason =
+  | "store-write-failure"
+  /** The binding resolver threw — transport outage. Retryable, never an accept. */
+  | "binding-resolver-unavailable"

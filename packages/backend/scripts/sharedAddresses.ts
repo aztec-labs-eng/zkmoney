@@ -39,19 +39,25 @@ function isZeroAddress(value: string): boolean {
 }
 
 /**
- * Read the shared L1 addresses from a v4 band manifest's schema-v2 `shared` block. Every shared
- * field must be a present, non-zero L1 address — a missing one fails loudly rather than silently
- * deploying a fresh (band-diverging) copy of a contract that must be shared.
+ * Read the shared L1 addresses from a band manifest's `shared` block. Every shared field must be
+ * a present, non-zero L1 address — a missing one fails loudly rather than silently deploying a
+ * fresh (band-diverging) copy of a contract that must be shared. The registry slot reads both the
+ * schema-v3 `accountRegistry` key and the schema-v2 `registry` key (the frozen v4 band publishes
+ * v2).
  */
 export function extractSharedAddresses(manifest: unknown): SharedAddresses {
   const root = manifest as { shared?: Record<string, unknown> } | null
   const shared = root && typeof root === "object" ? root.shared : undefined
   if (!shared || typeof shared !== "object") {
-    throw new Error("adopt-shared: manifest has no `shared` block (schema-v2 expected)")
+    throw new Error("adopt-shared: manifest has no `shared` block")
   }
   const out: Record<string, string> = {}
   for (const field of SHARED_ADOPT_FIELDS) {
-    const value = (shared as Record<string, unknown>)[field]
+    const value =
+      field === "registry"
+        ? ((shared as Record<string, unknown>).accountRegistry ??
+          (shared as Record<string, unknown>).registry)
+        : (shared as Record<string, unknown>)[field]
     if (typeof value !== "string" || !L1_ADDRESS.test(value) || isZeroAddress(value)) {
       throw new Error(
         `adopt-shared: shared.${field} is missing or not a non-zero L1 address (got ${JSON.stringify(value)})`,

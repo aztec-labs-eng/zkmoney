@@ -22,7 +22,9 @@ SIMULATORS=1
 SIMULATORS_SET=0
 WITH_ENCLAVE=1
 FORCE_DEPLOY=0
-OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-0.0.2}"
+# The slot the sandbox launcher deploys into and address-registry serves as latest — read the
+# constant so the readiness poll below can't wait on a version nothing writes.
+OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$(cd "$REPO_ROOT/packages/backend" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 
 usage() {
   cat <<'EOF'
@@ -280,7 +282,13 @@ if [[ "$NETWORK" == "sandbox" ]]; then
     || fail "anvil not found in PATH. Install Foundry (the sandbox L1 needs anvil --odyssey)."
 fi
 
-SERVERS_SCRIPT="$WALLET_MOBILE_DIR/scripts/start-servers-${NETWORK}.sh"
+# Sandbox launcher is shared across web + mobile (scripts/dev-env/); the testnet
+# launcher stays mobile-local (no web equivalent).
+if [[ "$NETWORK" == "sandbox" ]]; then
+  SERVERS_SCRIPT="$REPO_ROOT/scripts/dev-env/start-servers-sandbox.sh"
+else
+  SERVERS_SCRIPT="$WALLET_MOBILE_DIR/scripts/start-servers-${NETWORK}.sh"
+fi
 [[ -x "$SERVERS_SCRIPT" ]] || fail "Expected $SERVERS_SCRIPT to exist and be executable."
 
 SET_IP_SCRIPT="$WALLET_MOBILE_DIR/scripts/set-device-ip.sh"

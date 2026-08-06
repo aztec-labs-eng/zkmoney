@@ -315,6 +315,68 @@ describe("TxRaceStorage — persistence", () => {
   })
 })
 
+describe("TxRaceStorage — reorg reopen", () => {
+  beforeEach(() => {
+    resetSingleton(TxRaceStorage as unknown as { instance: TxRaceStorage | null })
+  })
+
+  const HASH = "0x" + "44".repeat(32)
+
+  const terminalRecord = (terminalState: TxRaceRecord["terminalState"]) =>
+    makeRaceRecord({
+      originalTxHash: HASH,
+      status: "racing",
+      terminalState,
+      terminalAt: 1234,
+    })
+
+  it("reopens a mined-as-* terminal back to racing with epoch bump and cleared terminal fields", async () => {
+    const { store } = newStorage()
+    await store.load()
+    await store.create(terminalRecord("mined-as-original"))
+
+    const reopened = await store.reopen(HASH)
+
+    expect(reopened?.status).toBe("racing")
+    expect(reopened?.terminalState).toBeUndefined()
+    expect(reopened?.terminalAt).toBeUndefined()
+    expect(reopened?.reorgEpoch).toBe(1)
+  })
+
+  it("refuses to reopen non-mined terminals and non-terminal records", async () => {
+    const { store } = newStorage()
+    await store.load()
+    await store.create(terminalRecord("both-failed"))
+    expect((await store.reopen(HASH))?.terminalState).toBe("both-failed")
+
+    const other = "0x" + "55".repeat(32)
+    await store.create(makeRaceRecord({ originalTxHash: other, status: "racing" }))
+    expect((await store.reopen(other))?.reorgEpoch).toBeUndefined()
+  })
+
+  it("returns null for an unknown hash", async () => {
+    const { store } = newStorage()
+    await store.load()
+    expect(await store.reopen(HASH)).toBeNull()
+  })
+
+  it("stale terminal patch (no epoch) after reopen is a no-op; matching epoch goes through", async () => {
+    const { store } = newStorage()
+    await store.load()
+    await store.create(terminalRecord("mined-as-replacement"))
+    await store.reopen(HASH) // epoch 1
+
+    const blocked = await store.patch(HASH, { terminalState: "mined-as-replacement" })
+    expect(blocked.terminalState).toBeUndefined()
+
+    const allowed = await store.patch(HASH, {
+      terminalState: "mined-as-replacement",
+      reorgEpoch: 1,
+    })
+    expect(allowed.terminalState).toBe("mined-as-replacement")
+  })
+})
+
 describe("TxRaceStorage — encryption", () => {
   beforeEach(() => {
     resetSingleton(TxRaceStorage as unknown as { instance: TxRaceStorage | null })

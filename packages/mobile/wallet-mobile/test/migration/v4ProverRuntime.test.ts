@@ -46,7 +46,11 @@ describe("connectFrozenTeeSigner", () => {
   it("fails loud on a missing/blank enclaveUrl (never connects)", async () => {
     const connect = vi.fn()
     await expect(
-      connectFrozenTeeSigner({ enclaveUrl: "", frozenPortalAddress: `0x${"aa".repeat(20)}`, connect }),
+      connectFrozenTeeSigner({
+        enclaveUrl: "",
+        frozenPortalAddress: `0x${"aa".repeat(20)}`,
+        connect,
+      }),
     ).rejects.toThrow(/enclaveUrl is missing/)
     expect(connect).not.toHaveBeenCalled()
   })
@@ -54,7 +58,11 @@ describe("connectFrozenTeeSigner", () => {
   it("fails loud on a missing frozen portal", async () => {
     const connect = vi.fn()
     await expect(
-      connectFrozenTeeSigner({ enclaveUrl: "https://enclave.example", frozenPortalAddress: "", connect }),
+      connectFrozenTeeSigner({
+        enclaveUrl: "https://enclave.example",
+        frozenPortalAddress: "",
+        connect,
+      }),
     ).rejects.toThrow(/portalAddress is missing/)
     expect(connect).not.toHaveBeenCalled()
   })
@@ -197,7 +205,7 @@ const unit = (over: Partial<ExitUnitEvidence> = {}): ExitUnitEvidence => ({
 })
 
 describe("exit-unit evidence mirrors (escrow legs)", () => {
-  // AE6: three units, one landed — the aggregate is not landed until all of them are.
+  // three units, one landed — the aggregate is not landed until all of them are.
   it("reports not-landed while any nonempty unit is outstanding", () => {
     const units = [
       unit({ key: "account", kind: "account", candidateAmounts: [100n], landed: true }),
@@ -208,7 +216,7 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
     expect(allUnitsLanded(units.map((u) => ({ ...u, landed: true })))).toBe(true)
   })
 
-  // AE7: all units empty — nothing submittable, aggregate 0, never "landed".
+  // all units empty — nothing submittable, aggregate 0, never "landed".
   it("all-empty units aggregate to 0 with nothing to submit", () => {
     const units = [
       unit({ key: "account", kind: "account", candidateAmounts: [] }),
@@ -220,7 +228,7 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
     expect(allUnitsLanded(units)).toBe(false)
   })
 
-  // AE3: an empty escrow unit beside a nonempty one contributes nothing.
+  // an empty escrow unit beside a nonempty one contributes nothing.
   it("an empty unit contributes nothing while its sibling stays exitable", () => {
     const units = [
       unit({ key: "0xclaimed", candidateAmounts: [] }),
@@ -231,7 +239,7 @@ describe("exit-unit evidence mirrors (escrow legs)", () => {
     expect(unitLanded(units[0])).toBe(false)
   })
 
-  it("aggregateExitTotal sums candidate amounts across units (AE1 shape)", () => {
+  it("aggregateExitTotal sums candidate amounts across units", () => {
     const units = [
       unit({ key: "account", kind: "account", candidateAmounts: [60n, 40n] }),
       unit({ key: "0xa", candidateAmounts: [10n] }),
@@ -263,8 +271,8 @@ describe("landedFromSpentFlags (strict all-candidates landed)", () => {
   })
 })
 
-describe("rowsToFlip (R15 gate)", () => {
-  // AE8: empty units never flip — a zero-note discovery is ambiguous and the flip is monotonic.
+describe("rowsToFlip", () => {
+  // empty units never flip — a zero-note discovery is ambiguous and the flip is monotonic.
   it("flips only exited-and-landed escrow rows; empty and account units never flip", () => {
     const units = [
       unit({ key: "account", kind: "account", candidateAmounts: [100n], landed: true }),
@@ -276,7 +284,12 @@ describe("rowsToFlip (R15 gate)", () => {
   })
 
   it("returns nothing when no escrow unit landed", () => {
-    expect(rowsToFlip([unit({ key: "0xa" }), unit({ key: "account", kind: "account", candidateAmounts: [1n] })])).toEqual([])
+    expect(
+      rowsToFlip([
+        unit({ key: "0xa" }),
+        unit({ key: "account", kind: "account", candidateAmounts: [1n] }),
+      ]),
+    ).toEqual([])
   })
 
   it("never flips a deposit unit, even exited-and-landed (kind filter)", () => {
@@ -353,7 +366,9 @@ describe("depositOutcomeReason (outcome vocabulary)", () => {
   })
 
   it("benign wins over transient", () => {
-    expect(depositOutcomeReason(depositUnit({ benign: true, transient: true }))).toBe("already-claimed")
+    expect(depositOutcomeReason(depositUnit({ benign: true, transient: true }))).toBe(
+      "already-claimed",
+    )
   })
 
   it("no reason on a plain deposit or any non-deposit unit", () => {

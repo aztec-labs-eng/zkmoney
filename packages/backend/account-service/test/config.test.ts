@@ -27,9 +27,9 @@ function clearAccountEnv() {
   }
 }
 
-// A live-dev (Sepolia) environment with all three operator keys sourced from KMS —
-// the production-shaped happy path: no raw keys, not IS_TEST_MODE.
-function setDevLiveKmsEnv() {
+// A live-dev (Sepolia) environment on Pimlico — the production-shaped happy path:
+// no raw keys, no funded EOAs, not IS_TEST_MODE.
+function setDevLivePimlicoEnv() {
   clearAccountEnv()
   Object.assign(process.env, {
     ENABLED_SERVICES: "domain,paymaster,bundler",
@@ -38,10 +38,8 @@ function setDevLiveKmsEnv() {
     OXIDE_ACCOUNT_REGISTRY: ADDR.registry,
     OXIDE_ACCOUNT_L1_RPC_URL: "https://sepolia.example/rpc",
     OXIDE_ACCOUNT_FACTORY: ADDR.factory,
-    OXIDE_ACCOUNT_PAYMASTER: ADDR.paymaster,
     OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN: "arn:aws:kms:us-east-1:0:key/domain",
-    OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN: "arn:aws:kms:us-east-1:0:key/paymaster",
-    OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN: "arn:aws:kms:us-east-1:0:key/bundler",
+    OXIDE_ACCOUNT_PIMLICO_API_KEY: "pim_test_key",
   })
 }
 
@@ -50,43 +48,114 @@ afterEach(() => {
   Object.assign(process.env, ORIGINAL_ENV)
 })
 
+describe("loadConfig — accepted credentials", () => {
+  it("accepts App Attest alone by default, so adding X never loosens an existing tier", () => {
+    setDevLivePimlicoEnv()
+    expect(loadConfig().acceptedCredentials).toEqual(["app-attest"])
+    expect(loadConfig().xAuth).toBeUndefined()
+  })
+
+  it("loads the X config when the mint service and the accepting credential are both set", () => {
+    setDevLivePimlicoEnv()
+    process.env.ENABLED_SERVICES = "domain,paymaster,bundler,xauth"
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
+    process.env.OXIDE_ACCOUNT_X_CLIENT_ID = "cid"
+    process.env.OXIDE_ACCOUNT_X_CLIENT_SECRET = "secret"
+    process.env.OXIDE_ACCOUNT_X_REDIRECT_URI = "https://wallet.example/auth/x/callback"
+
+    const config = loadConfig()
+    expect(config.acceptedCredentials).toEqual(["app-attest", "x-session"])
+    expect(config.xAuth?.clientId).toBe("cid")
+    // Sized to outlive one onboarding burst plus a retry, not to persist.
+    expect(config.xAuth?.sessionTtlSeconds).toBe(900)
+  })
+
+  it("refuses accepting x-session without the service that mints it (browsers would only see 401s)", () => {
+    setDevLivePimlicoEnv()
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
+    expect(() => loadConfig()).toThrow(/must be set together/)
+  })
+
+  it("refuses minting sessions nothing accepts", () => {
+    setDevLivePimlicoEnv()
+    process.env.ENABLED_SERVICES = "domain,xauth"
+    expect(() => loadConfig()).toThrow(/must be set together/)
+  })
+
+  it("refuses an unknown credential name", () => {
+    setDevLivePimlicoEnv()
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,web-authn"
+    expect(() => loadConfig()).toThrow(/unknown credential/)
+  })
+
+  it("requires the X client credentials once x-session is accepted", () => {
+    setDevLivePimlicoEnv()
+    process.env.ENABLED_SERVICES = "domain,xauth"
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
+    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_X_CLIENT_ID is required/)
+  })
+})
+
 describe("loadConfig — live-dev a1 stack", () => {
-  it("loads the full paymaster+bundler config from a Sepolia KMS environment", () => {
-    setDevLiveKmsEnv()
+  it("builds the Pimlico config (URL keyed by chain + api key) from a Sepolia environment", () => {
+    setDevLivePimlicoEnv()
     const config = loadConfig()
     expect(config.chainId).toBe(11155111n)
     expect(config.enabledServices).toEqual(["domain", "paymaster", "bundler"])
     expect(config.IS_TEST_MODE).toBe(false)
-    expect(config.paymaster).toBe(ADDR.paymaster)
     expect(config.factory).toBe(ADDR.factory)
-    expect(config.paymasterSignerKmsKeyArn).toBe("arn:aws:kms:us-east-1:0:key/paymaster")
+    expect(config.pimlico?.url).toBe("https://api.pimlico.io/v2/11155111/rpc?apikey=pim_test_key")
+    expect(config.pimlico?.sponsorshipPolicyId).toBeUndefined()
+    // Pimlico mode needs no self-mode keys or paymaster.
+    expect(config.paymaster).toBeUndefined()
     expect(config.paymasterSignerPrivateKey).toBeUndefined()
+    expect(config.bundlerPrivateKey).toBeUndefined()
   })
 
-  it("refuses a raw paymaster signer key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
-    setDevLiveKmsEnv()
-    delete process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN
+  it("carries the sponsorship policy id when set", () => {
+    setDevLivePimlicoEnv()
+    process.env.OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = "sp_test_policy"
+    expect(loadConfig().pimlico?.sponsorshipPolicyId).toBe("sp_test_policy")
+  })
+
+  it("without the Pimlico key, self mode requires the paymaster + raw signer keys", () => {
+    setDevLivePimlicoEnv()
+    delete process.env.OXIDE_ACCOUNT_PIMLICO_API_KEY
+    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_PAYMASTER/)
+  })
+
+  it("refuses a raw self-mode key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
+    setDevLivePimlicoEnv()
+    delete process.env.OXIDE_ACCOUNT_PIMLICO_API_KEY
+    process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR.paymaster
     process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = RAW_KEY
+    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = RAW_KEY
     expect(() => loadConfig()).toThrow(/refusing a raw/)
   })
 
-  it("permits the raw key with the explicit ALLOW_RAW_KEYS override", () => {
-    setDevLiveKmsEnv()
-    delete process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN
+  it("permits the raw self-mode keys with the explicit ALLOW_RAW_KEYS override", () => {
+    setDevLivePimlicoEnv()
+    delete process.env.OXIDE_ACCOUNT_PIMLICO_API_KEY
+    process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR.paymaster
     process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = RAW_KEY
+    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = RAW_KEY
     process.env.ALLOW_RAW_KEYS = "true"
-    expect(loadConfig().paymasterSignerPrivateKey).toBe(RAW_KEY)
+    const config = loadConfig()
+    expect(config.pimlico).toBeUndefined()
+    expect(config.paymaster).toBe(ADDR.paymaster)
+    expect(config.paymasterSignerPrivateKey).toBe(RAW_KEY)
+    expect(config.bundlerPrivateKey).toBe(RAW_KEY)
   })
 
   it("refuses IS_TEST_MODE with OXIDE_ACCOUNT_CHAIN_ID unset (the 31337 default would bypass auth)", () => {
-    setDevLiveKmsEnv()
+    setDevLivePimlicoEnv()
     process.env.IS_TEST_MODE = "true"
     delete process.env.OXIDE_ACCOUNT_CHAIN_ID
     expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_CHAIN_ID unset/)
   })
 
   it("refuses a zero-address operator contract (fails the operator boot loudly)", () => {
-    setDevLiveKmsEnv()
+    setDevLivePimlicoEnv()
     process.env.OXIDE_ACCOUNT_FACTORY = `0x${"0".repeat(40)}`
     expect(() => loadConfig()).toThrow(/non-zero 0x-prefixed 20-byte address/)
   })

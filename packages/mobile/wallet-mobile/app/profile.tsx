@@ -13,7 +13,12 @@ import {
 } from "react-native"
 import { useRouter } from "expo-router"
 import * as Clipboard from "expo-clipboard"
-import { useAccountContext, TagValidationError, normalizeTag } from "@obsidion/front-core"
+import {
+  useAccountContext,
+  useDevMode,
+  TagValidationError,
+  normalizeTag,
+} from "@obsidion/front-core"
 
 import { resetApp } from "../src/utils/resetApp"
 import { resolveTagViaRegistry } from "../src/platform/oxide/registryTagResolution"
@@ -28,14 +33,8 @@ import {
 import { qrPayloadDisplayLabel } from "../src/utils/qrPayload"
 import { useQRHandshakeShare } from "../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../src/hooks/useQRHandshakeScan"
-import type {
-  ProfileOpenExternalUrlKind,
-  SecurityItemKey,
-} from "../modules/native-ui"
-import {
-  useUserProfile,
-  computeSecurityHasIssues,
-} from "../src/profile/useUserProfile"
+import type { ProfileOpenExternalUrlKind, SecurityItemKey } from "../modules/native-ui"
+import { useUserProfile, computeSecurityHasIssues } from "../src/profile/useUserProfile"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { INITIAL_PROFILE_STATE, profileReducer } from "../src/profile/profileReducer"
@@ -56,12 +55,7 @@ export default function ProfileTabRoute() {
 
 function ProfileTabContent() {
   const [state, dispatch] = useReducer(profileReducer, INITIAL_PROFILE_STATE)
-  const {
-    profileSettings,
-    loading,
-    currentWalletIdentity,
-    saveProfileSettings,
-  } = useUserProfile()
+  const { profileSettings, loading, currentWalletIdentity, saveProfileSettings } = useUserProfile()
   const { setTabBarHidden } = useBottomSheet()
   const { recoverSigningKey, obsidionAccount } = useAccountContext()
   const router = useRouter()
@@ -85,13 +79,22 @@ function ProfileTabContent() {
         await saveProfileSettings({ notificationsEnabled: newValue })
         Alert.alert("Saved", "Settings will sync on next app start")
       } catch (err) {
-        Alert.alert(
-          "Couldn't save",
-          err instanceof Error ? err.message : "Please try again",
-        )
+        Alert.alert("Couldn't save", err instanceof Error ? err.message : "Please try again")
       }
     },
     [saveProfileSettings],
+  )
+
+  const { value: devModeEnabled, setValue: setDevModeEnabled } = useDevMode()
+
+  const handleDevModeToggle = useCallback(
+    (event: { nativeEvent: { enabled: boolean } }) => {
+      // On write failure the snapshot stays unpatched, so the toggle springs back.
+      setDevModeEnabled(event.nativeEvent.enabled).catch((err) => {
+        logger.error("[profile] Failed to persist dev mode:", err)
+      })
+    },
+    [setDevModeEnabled],
   )
 
   const handleOpenExternalUrl = useCallback(
@@ -421,10 +424,7 @@ function ProfileTabContent() {
         await saveProfileSettings({ discoverable: newValue })
         Alert.alert("Saved", "Settings will sync on next app start")
       } catch (err) {
-        Alert.alert(
-          "Couldn't save",
-          err instanceof Error ? err.message : "Please try again",
-        )
+        Alert.alert("Couldn't save", err instanceof Error ? err.message : "Please try again")
       }
     },
     [saveProfileSettings],
@@ -450,14 +450,13 @@ function ProfileTabContent() {
       <NativeProfileTabView
         style={[styles.layer, { zIndex: 1 }]}
         visible={state.route === "root"}
-        pointerEvents={
-          state.route === "root" && state.activeSheet === "none" ? "auto" : "none"
-        }
+        pointerEvents={state.route === "root" && state.activeSheet === "none" ? "auto" : "none"}
         tag={tag}
         referralEnabled={referral?.enabled ?? false}
         referralAmountLabel={referral?.amountLabel ?? ""}
         referralPerInviteLabel={referral?.perInviteLabel ?? ""}
         notificationsEnabled={notificationsEnabled}
+        devModeEnabled={devModeEnabled}
         appVersion={appVersion}
         securityHasIssues={securityHasIssues}
         onBack={() => router.back()}
@@ -467,6 +466,7 @@ function ProfileTabContent() {
         onSecurityPrivacyTap={handleSecurityPrivacyTap}
         onSecretKeyTap={handleSecretKeyTap}
         onNotificationsToggle={handleNotificationsToggle}
+        onDevModeToggle={handleDevModeToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
         onShowOnboardingTap={() =>
           router.push({ pathname: "/onboarding", params: { replay: "tutorial", tag: tag ?? "" } })
@@ -478,9 +478,7 @@ function ProfileTabContent() {
       <NativeSecurityPrivacyView
         style={[styles.layer, { zIndex: 1 }]}
         visible={state.route === "security"}
-        pointerEvents={
-          state.route === "security" && state.activeSheet === "none" ? "auto" : "none"
-        }
+        pointerEvents={state.route === "security" && state.activeSheet === "none" ? "auto" : "none"}
         level={securityLevel}
         authenticationItems={authenticationItemsJson}
         backupItems={backupItemsJson}
@@ -495,9 +493,7 @@ function ProfileTabContent() {
       <NativeAccountPrivacyView
         style={[styles.layer, { zIndex: 1 }]}
         visible={state.route === "account"}
-        pointerEvents={
-          state.route === "account" && state.activeSheet === "none" ? "auto" : "none"
-        }
+        pointerEvents={state.route === "account" && state.activeSheet === "none" ? "auto" : "none"}
         tag={currentWalletIdentity.tag}
         emailMasked={maskedEmail(profileSettings?.identity.email)}
         zkPassportState={profileSettings?.identity.zkPassportState ?? "unverified"}
@@ -618,7 +614,6 @@ const styles = StyleSheet.create({
 })
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
 
 /**
  * Serialises the security-item arrays for the Swift side. We flatten

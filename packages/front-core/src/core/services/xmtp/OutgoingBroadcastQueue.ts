@@ -19,7 +19,7 @@
  *     `TxLifecycleService` directly — the callback approach keeps front-core
  *     decoupled from the lifecycle singleton and avoids long-lived listeners
  *     for a feature whose only consumer is the foreground-resume drain.
- *   - Idempotent on `txHash` per R4a: duplicate `enqueue` for an existing
+ *   - Idempotent on `txHash`: duplicate `enqueue` for an existing
  *     pending record upserts mutable metadata but never resets `attempts`.
  *     Duplicate `enqueue` against a `sent` / `failed-terminal` record is a
  *     no-op.

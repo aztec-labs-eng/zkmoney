@@ -237,6 +237,54 @@ stay deployable.
   The dispatch trigger doubles as the hotfix deploy path (above).
 - **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
+- **`upgrade-prod-core-infra.yml`** ("Upgrade Core Infra (Prod)") — three jobs for `iac/envs/prod/core/**` (`dns` today;
+  more foundational roots land as siblings), each with its own trigger, deliberately outside this
+  whole tag/promotion model: this infra doesn't ship with an app release, so nothing here waits
+  on an `rc*`/`v*` cut. Two roles split by risk, both independent of `production` and the prod
+  admin role the two `deploy-backend-*` workflows above assume:
+  - `check` (fmt + validate, no AWS credentials at all) fires when a PR goes `ready_for_review`
+    or an already-non-draft PR gets a new commit — forks included, no label needed.
+  - `plan` assumes `github-actions-infra-core-plan` (read-only) with no environment gate, but
+    fires only when a maintainer applies the `core-infra` label to a non-draft PR, or a PR already
+    carrying `core-infra` (non-draft) gets a new commit — same-repo PRs included, so it's always a
+    deliberate action, never automatic on open or on every push. Same-repo PRs reach the role via
+    plain `pull_request`; fork PRs need the `pull_request_target` path instead (fork runs can't
+    mint a usable OIDC token under plain `pull_request` regardless of labels).
+  - `apply` assumes `github-actions-infra-core` (read-write) and runs in the `infra-core` GitHub
+    Environment (reviewer-gated). Fires only on a merge to `next` (push) or a manual
+    `workflow_dispatch` — nothing PR-shaped triggers it.
+- **`upgrade-staging-core-infra.yml`** / **`upgrade-staging-app-infra.yml`** ("Upgrade Core Infra
+  (Staging)" / "Upgrade App Infra (Staging)") — same plan/apply CI rigor as core, applied to
+  `iac/envs/staging`'s two sibling roots (`core`: DNSSEC signing + the tier's three CI OIDC roles;
+  `app`: everything else), one workflow per root with disjoint path filters (mirroring
+  `upgrade-prod-core-infra.yml`/`upgrade-prod-app-infra.yml`'s split), also outside the tag/promotion model. All
+  three roles are defined once, in `envs/staging/core/oidc.tf`, and shared by both workflows — a
+  resource's ARN doesn't depend on which root's `*.tf` file declared it, so one policy scoped by AWS
+  service family + `local.name_prefix` covers both roots' resources without needing per-root roles:
+  - `check` (fmt + validate, no credentials) mirrors core's trigger shape.
+  - `plan` assumes `github-actions-infra-staging-plan` (read-only) via plain `pull_request`, no
+    label gate — no fork-contributor scenario to design around yet — and no environment gate
+    (CODEOWNERS approval on `/iac/` is the human gate for merging).
+  - `apply` assumes `github-actions-infra-staging` (read-write) under `environment: staging` (the
+    same environment `deploy-backend-staging.yml` uses; its deployment-branch policy is extended
+    to also allow `next` alongside the existing `rc-*` tag pattern), firing on a merge to `next` or
+    manual dispatch. This role is deliberately broader than core's — wildcarded per AWS service
+    family, ARN/prefix-scoped wherever `local.name_prefix` makes that mechanical, plus two
+    statements (address-registry CloudFront invalidation, the WAF ACL) widened to `Resource "*"`
+    rather than referencing `app`'s live module outputs from `core` — since CODEOWNERS + the branch
+    policy + the OIDC trust (`environment:staging` only) already gate the merge before this role
+    ever runs.
+- **`upgrade-prod-app-infra.yml`** ("Upgrade App Infra (Prod)") — `iac/envs/prod/app`, gated at all times, no
+  exceptions: `check` (fmt + validate, no credentials) on PRs, plus a single `plan-and-apply` job
+  that only ever fires on `workflow_dispatch`, under `environment: production`. A `plan_only`
+  input previews without applying, but the environment gate applies either way. Verifies the
+  dispatched ref is `main`'s current HEAD via the GitHub API before doing anything else — never
+  trusting the dispatch ref picker alone — so this can't become a side door around the
+  fast-forward-only promotion invariant above. Reuses the existing `github-actions-admin-prod`
+  role and `production` environment; no new prod role or secret.
+- CODEOWNERS (`.github/CODEOWNERS`, `/iac/` scope) requires one of a fixed reviewer set to approve
+  every `iac/**` PR before it can merge to `next` — the human gate that lets staging's apply role
+  stay broader without chasing core's enumerated least-privilege.
 - Both backend workflows share ~90% of their logic. The planned cleanup is to
   extract a reusable `deploy-backend.yml` (`on: workflow_call`) and reduce
   staging + prod to thin callers that differ only in inputs (tier, environment,

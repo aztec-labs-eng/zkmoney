@@ -10,7 +10,6 @@ import {
   computePartialAddress,
   ContractInstanceWithAddress,
   ContractInstancePreimageWithAddress,
-  computeArtifactHash,
 } from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
@@ -905,17 +904,6 @@ export class ContractService {
         contractName,
         address: contractAddress,
       })
-
-      // ⚠️ TEMP DIAGNOSTIC (dual-generation artifact debugging) — revert after.
-      const diagArtifactHash = await computeArtifactHash(artifact)
-        .then((h) => h.toString())
-        .catch((e) => `unavailable (${e instanceof Error ? e.message : e})`)
-      console.log(
-        `[ContractService] registering ${contractName ?? "?"} at ${contractAddress.toString()}\n` +
-          `  artifact.name=${artifact.name}\n` +
-          `  computed artifactHash=${diagArtifactHash}\n` +
-          `  instance class=${contractInstanceFromNode.currentContractClassId.toString()}`,
-      )
 
       await registerContractInPXE(this.pxe, contractInstanceFromNode, artifact)
 

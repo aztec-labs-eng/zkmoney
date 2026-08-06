@@ -7,7 +7,7 @@
  * Shape parity with the account-entrypoint variant, with two differences the
  * sponsored batch imposes:
  *   - calls are `FunctionCall` structs dispatched by the FPC (whitelisted:
- *     `reset_randomness_index` + `publish_da` ByAddress on the token, the
+ *     `publish_da` ByAddress on the token, the
  *     operation targets ByClass), not an account `BatchCall`;
  *   - capsules ride the ExecutionPayload tx-globally (`extraCapsules`) —
  *     they are keyed by (contract, slot), so per-call attachment was never
@@ -33,11 +33,12 @@ import {
   buildTeeWithdrawalMessageHashesCapsule,
   buildWithdrawalSignatureCapsule,
 } from "@oxide/oxide-client/capsules.js"
-import { TEEMetadata, type DepositClaim, type TeeSigner } from "@oxide/oxide-lib/types.js"
+import { TEEMetadata, type SpentDeposit, type TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import {
   type Operation,
   type SpendMetadataResolver,
+  type DepositSpendMetadataResolver,
   buildTokenOperation,
   collectTokenEffects,
 } from "../oxide/index.js"
@@ -49,7 +50,9 @@ import {
 import {
   MAX_SPONSORED_CALLS,
   buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
   type ClassWitnessInput,
+  type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
 import { computePublishDaLogEmittedLengths, dedupeByAddressString } from "./teeOperation.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -73,6 +76,8 @@ export interface SponsoredTeeOperationArgs {
   operations: Operation[]
   buildOperationCall: (op: Operation, capsules: Capsule[]) => ContractFunctionInteraction
   resolveSpendMetadata?: SpendMetadataResolver
+  /** Metadata (address preimage + nullifier hiding key) for deposits the batch spends. */
+  resolveDepositSpendMetadata?: DepositSpendMetadataResolver
   additionalScopes?: AztecAddress[]
   /** Class witnesses aligned with `operations` (undefined for ByAddress targets). */
   operationClassWitnesses: (ClassWitnessInput | undefined)[]
@@ -80,8 +85,8 @@ export interface SponsoredTeeOperationArgs {
   accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
-  date: bigint | number
-  txIndex: number
+  /** First-tx subscribe: ride `subscribe_with_name_claim` instead of `sponsor`. */
+  claim?: NameClaimWitness
 }
 
 export interface SponsoredTeeOperationResult {
@@ -107,6 +112,7 @@ export async function buildSponsoredTeeOperation(
     operations,
     buildOperationCall,
     resolveSpendMetadata,
+    resolveDepositSpendMetadata,
     operationClassWitnesses,
   } = args
   if (operations.length === 0) {
@@ -115,7 +121,9 @@ export async function buildSponsoredTeeOperation(
   const fixedCalls = (args.accountCall ? 1 : 0) + 2 // auth? + reset + publish_da
   if (operations.length + fixedCalls > MAX_SPONSORED_CALLS) {
     throw new Error(
-      `sponsored TEE batch would need ${operations.length + fixedCalls} calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
+      `sponsored TEE batch would need ${
+        operations.length + fixedCalls
+      } calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
     )
   }
   for (const op of operations) {
@@ -134,7 +142,6 @@ export async function buildSponsoredTeeOperation(
   ])
 
   const seedCapsule = buildSeedCapsule(tokenContract.address)
-  const resetCall = (await tokenContract.methods.reset_randomness_index!().request()).calls[0]!
 
   const assembleSponsored = async (
     opCapsules: Capsule[],
@@ -147,11 +154,11 @@ export async function buildSponsoredTeeOperation(
       innerCalls.push(args.accountCall.call)
       classWitnesses.push(args.accountCall.classWitness)
     }
-    innerCalls.push(resetCall)
-    classWitnesses.push(undefined)
     const collectedOpCapsules: Capsule[] = []
     for (let i = 0; i < operations.length; i++) {
-      const { call, capsules } = await toCallAndCapsules(buildOperationCall(operations[i]!, opCapsules))
+      const { call, capsules } = await toCallAndCapsules(
+        buildOperationCall(operations[i]!, opCapsules),
+      )
       innerCalls.push(call)
       classWitnesses.push(operationClassWitnesses[i])
       collectedOpCapsules.push(...capsules)
@@ -160,7 +167,7 @@ export async function buildSponsoredTeeOperation(
       innerCalls.push(t.call)
       classWitnesses.push(undefined)
     }
-    return buildClaimSponsorPayload({
+    const common = {
       fpcAddress,
       fpcArtifact,
       user,
@@ -168,10 +175,11 @@ export async function buildSponsoredTeeOperation(
       classWitnesses,
       intentHashes: args.intentHashes,
       combinedAuthWitness: args.combinedAuthWitness,
-      date: args.date,
-      txIndex: args.txIndex,
       extraCapsules: dedupeCapsules([...collectedOpCapsules, ...extraCapsules]),
-    })
+    }
+    return args.claim
+      ? buildClaimSubscribePayload({ ...common, claim: args.claim })
+      : buildClaimSponsorPayload(common)
   }
 
   // Simulation shape: [auth?, reset, ...ops] with only the seed capsule — the
@@ -183,25 +191,36 @@ export async function buildSponsoredTeeOperation(
     const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
     const anchorBlockHash = await anchorBlockHeader.hash()
 
-    const collected = collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+    const collected = await collectTokenEffects(tokenContract.address, simResult.offchainEffects)
 
-    const deposits: DepositClaim[] = []
-    for (const claim of collected.claims) {
-      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash)
+    const deposits: SpentDeposit[] = []
+    if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
+      throw new Error(
+        `buildSponsoredTeeOperation: produced ${collected.deposits.length} spent deposit(s) but no resolveDepositSpendMetadata was supplied`,
+      )
+    }
+    for (const spent of collected.deposits) {
+      const witness = await node.getL1ToL2MessageMembershipWitness(
+        anchorBlockHash,
+        spent.messageHash,
+      )
       if (!witness) {
-        throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`)
+        throw new Error(`No L1->L2 membership witness for deposit message ${spent.messageHash}`)
       }
       const [witnessLeafIndex, siblingPath] = witness
-      if (witnessLeafIndex !== claim.inboxIndex) {
+      if (witnessLeafIndex !== spent.inboxIndex) {
         throw new Error(
-          `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
+          `Deposit witness leaf index ${witnessLeafIndex} does not match deposit effect leaf index ${spent.inboxIndex}`,
         )
       }
+      const metadata = await resolveDepositSpendMetadata!(spent.recipient)
       deposits.push({
-        recipient: claim.recipient,
-        amount: claim.amount,
-        messageSecret: claim.messageSecret,
-        messageLeafIndex: claim.inboxIndex,
+        recipient: spent.recipient,
+        recipientAddressPreimage: metadata.ownerAddressPreimage,
+        masterNullifierHidingKey: metadata.masterNullifierHidingKey,
+        amount: spent.amount,
+        sharedSecretSalt: spent.sharedSecretSalt,
+        messageLeafIndex: spent.inboxIndex,
         siblingPath: siblingPath.toTuple(),
       })
     }
@@ -233,8 +252,13 @@ export async function buildSponsoredTeeOperation(
       deposits: deposits.length,
     })
     const signOutput = await signer.signTokenOperation(tokenOperation)
-    const { signatures, requiredNullifiers, teeNotes, withdrawalMessageHashes, withdrawalSignatures } =
-      signOutput
+    const {
+      signatures,
+      requiredNullifiers,
+      teeNotes,
+      withdrawalMessageHashes,
+      withdrawalSignatures,
+    } = signOutput
     const { createdNotes, withdrawals } = tokenOperation
 
     const sigCapsules = await Promise.all(
@@ -254,7 +278,11 @@ export async function buildSponsoredTeeOperation(
     )
     const withdrawalSigCapsules = await Promise.all(
       withdrawals.map((withdrawal, k) =>
-        buildWithdrawalSignatureCapsule(tokenContract.address, withdrawal, withdrawalSignatures[k]!),
+        buildWithdrawalSignatureCapsule(
+          tokenContract.address,
+          withdrawal,
+          withdrawalSignatures[k]!,
+        ),
       ),
     )
     const realCallCapsules = [
@@ -294,7 +322,6 @@ export async function buildSponsoredTeeOperation(
     log.info("assembled sponsored exec payload", {
       callLayout: [
         ...(args.accountCall ? ["account-auth"] : []),
-        "reset_randomness_index",
         ...operations.map((op) => `op:${op.kind}`),
         "publish_da",
       ],

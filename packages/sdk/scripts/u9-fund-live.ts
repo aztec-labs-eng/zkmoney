@@ -3,14 +3,14 @@
  *
  * Locks `shared.token` into the live `OxidePortal` via a direct `OxidePortal.deposit`,
  * waits for the L1->L2 message to land, then prints the params the phone's
- * `store_unclaimed_deposit` hook needs. This is the smoke-only substitute for the
+ * `store_deposit` hook needs. This is the smoke-only substitute for the
  * SIPA resolver/broadcaster: the depositor already holds every param (it chose the
  * secret + recipient and reads `leafIndex` from the deposit event), so it hands them
  * to the recipient out-of-band instead of publishing an on-chain note.
  *
  * The recipient MUST feed the printed params into the phone-side U9 panel
- * (`EXPO_PUBLIC_U9_SMOKE=true`) so `store_unclaimed_deposit` executes in the PHONE's
- * PXE — running it in any other PXE lands the UnclaimedDeposit capsule out of scope.
+ * (`EXPO_PUBLIC_U9_SMOKE=true`) so `store_deposit` executes in the PHONE's
+ * PXE — running it in any other PXE lands the Deposit capsule out of scope.
  *
  * Mirrors the sandbox reference `l1DepositAndClaimPrivateBalance`
  * (`packages/sdk/test/utils/assertedTokenOxideSandbox.ts`), split so only the store
@@ -103,7 +103,7 @@ async function main(): Promise<void> {
     )
   }
 
-  const recipient = AztecAddress.fromString(phoneAddr)
+  const recipient = AztecAddress.fromStringUnsafe(phoneAddr)
   const amount = parseUnits(amountStr, decimals)
   const secret = Fr.random()
   const recipientHash = Fr.fromHexString(computeStealthRecipientHash(secret.toBigInt(), recipient))
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
   // 5. Wait for L1->L2 propagation (real testnet: minutes) as a convenience, so
   // you know when the phone can Store. Non-fatal: the params above are already
   // captured; a timeout just means retry the phone step later. The phone's
-  // `store_unclaimed_deposit` verifies message membership, so it must be ready
+  // `store_deposit` verifies message membership, so it must be ready
   // before that step succeeds.
   const node = createAztecNodeClient(l2NodeUrl)
   const deadline = Date.now() + PROPAGATION_TIMEOUT_MS

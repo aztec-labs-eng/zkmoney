@@ -1,0 +1,160 @@
+/**
+ * Paylink activity-row storage: the sponsored create/claim glue writes the same
+ * PaylinkTransaction rows as mobile (pending synth row → txHash/paylink patch →
+ * terminal status), and those rows surface in the activity view.
+ */
+
+import { beforeEach, describe, expect, it } from "vitest"
+import { PaylinkActionEnum, type PaylinkService } from "@obsidion/sdk"
+import {
+  TransactionStorage,
+  type IStorageAdapter,
+  type PaylinkTransaction,
+} from "@obsidion/front-core"
+import {
+  failPaylinkRow,
+  finishPaylinkRow,
+  markCreateRowClaimed,
+  startPaylinkRow,
+  type SponsoredPaylinkDeps,
+} from "../src/features/paylink/sponsoredPaylink"
+import { buildActivityRows } from "../src/ui/screens/activityView"
+
+const TX_HASH = `0x${"ab".repeat(32)}`
+const ACCOUNT = `0x${"22".repeat(32)}`
+const TOKEN_ADDR = `0x${"33".repeat(32)}`
+const SECRET = `0x${"44".repeat(32)}`
+
+/** completeTransaction's storage write is fire-and-forget; give it a tick before asserting. */
+const settle = () => new Promise((r) => setTimeout(r, 10))
+
+function memStorage(): IStorageAdapter {
+  const m = new Map<string, string>()
+  return {
+    getItem: async (k) => m.get(k) ?? null,
+    setItem: async (k, v) => {
+      m.set(k, v)
+    },
+    removeItem: async (k) => {
+      m.delete(k)
+    },
+    clear: async () => {
+      m.clear()
+    },
+  }
+}
+
+/** Fresh TransactionStorage over in-memory storage, pre-seeded to skip the legacy migration. */
+async function freshTxStorage(storage: IStorageAdapter): Promise<TransactionStorage> {
+  ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
+  await storage.setItem("obsidion_transactions", "[]")
+  return TransactionStorage.get(storage)
+}
+
+// startTrackingTx subscribes to the service's "status" events; a bare emitter stub suffices.
+const svcStub = { on: () => {}, off: () => {} } as unknown as PaylinkService
+
+const deps = {
+  tokenService: {
+    fetchTokenInformation: async () => ({
+      address: TOKEN_ADDR,
+      name: "BOLD",
+      symbol: "BOLD",
+      decimals: 6,
+    }),
+  },
+  account: { getAddress: () => ({ toString: () => ACCOUNT }) },
+} as unknown as SponsoredPaylinkDeps
+
+const emptyDirectory = {
+  contacts: [],
+  lookup: () => undefined,
+  lookupByAddress: () => undefined,
+}
+
+describe("paylink activity rows", () => {
+  let store: TransactionStorage
+
+  beforeEach(async () => {
+    store = await freshTxStorage(memStorage())
+  })
+
+  it("create: pending synth row → success row with hash + link, visible in the activity view", async () => {
+    const queueId = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      25,
+    )
+
+    let [row] = (await store.getTransactions()) as PaylinkTransaction[]
+    expect(row.status).toBe("pending")
+    expect(row.emailPaymentAction).toBe(PaylinkActionEnum.PAY)
+    expect(row.flavor).toBe("direct")
+    expect(row.kind).toBe("paylink-create")
+    expect(row.obsidionAccountAddress).toBe(ACCOUNT)
+    expect(row.token?.amount).toBe(25)
+
+    await finishPaylinkRow(queueId, TX_HASH, {
+      payToEmailSecret: SECRET,
+      paylink: "https://wallet.example/link#frag",
+      untilClaimable: 1234,
+    })
+    await settle()
+    ;[row] = (await store.getTransactions()) as PaylinkTransaction[]
+    expect(row.status).toBe("success")
+    expect(row.txHash).toBe(TX_HASH)
+    expect(row.paylink).toBe("https://wallet.example/link#frag")
+    expect(row.untilClaimable).toBe(1234)
+
+    const [view] = buildActivityRows([row], emptyDirectory)
+    expect(view.counterparty).toBe("Sent via link")
+    expect(view.amount).toBe("-$25.00")
+  })
+
+  it("claim: success row, and the creator's PAY row flips to claimed", async () => {
+    const createId = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      25,
+    )
+    await finishPaylinkRow(createId, TX_HASH, {
+      payToEmailSecret: SECRET,
+      paylink: "https://x/l#f",
+    })
+
+    const claimId = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-claim",
+      PaylinkActionEnum.CLAIM,
+      25,
+    )
+    await finishPaylinkRow(claimId, `0x${"cd".repeat(32)}`)
+    await settle()
+    await markCreateRowClaimed(SECRET, ACCOUNT)
+
+    const rows = (await store.getTransactions()) as PaylinkTransaction[]
+    const claim = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM)!
+    const create = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
+    expect(claim.status).toBe("success")
+    expect(claim.kind).toBe("paylink-claim")
+    expect(create.isClaimed).toBe(true)
+    expect(create.paylink).toBeUndefined()
+
+    const [view] = buildActivityRows([claim], emptyDirectory)
+    expect(view.counterparty).toBe("Received via link")
+    expect(view.amount).toBe("+$25.00")
+  })
+
+  it("failure terminalizes the row as failed", async () => {
+    const queueId = await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 5)
+    failPaylinkRow(queueId, new Error("prove failed"))
+    await settle()
+    const [row] = await store.getTransactions()
+    expect(row.status).toBe("failed")
+  })
+})

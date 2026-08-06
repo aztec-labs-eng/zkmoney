@@ -16,6 +16,7 @@ import {
   // buildRecoveryTxRequest,
   // ContractService,
   // DEFAULT_CONTRACTS,
+  // DEFAULT_WAIT_OPTS,
   // proveTxWithProgress,
 } from "@obsidion/sdk"
 // Used only by the temporarily-disabled recoverSigningKey (see below):
@@ -276,7 +277,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           mode: opts?.mode,
         })
 
-        // No-backup acknowledgement gate (R4): a security-key wallet has no iCloud
+        // No-backup acknowledgement gate: a security-key wallet has no iCloud
         // backup. Fire AFTER the class is detected and BEFORE the on-chain deploy,
         // so a decline leaves only an orphan passkey — no on-chain account, no
         // recovery record, no committed MSK. (Below 26.4 a security key is never
@@ -445,7 +446,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.("Submitting recovery transaction...")
       provingProgress.emitStageStart(ProvingStage.Mining)
       await obsidionWallet.node.sendTx(tx)
-      await waitForTx(obsidionWallet.node, txHash)
+      await waitForTx(obsidionWallet.node, txHash, DEFAULT_WAIT_OPTS)
       provingProgress.emitStageComplete(ProvingStage.Mining)
 
       // 6. Switch to the new auth provider, and refresh the service's cached

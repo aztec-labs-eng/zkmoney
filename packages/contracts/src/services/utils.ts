@@ -1,20 +1,32 @@
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 
-import OidcKeyRegistryContractArtifactJson from "../artifacts/target/oidc_key_registry/oidc_key_registry-OidcKeyRegistry.json" with { type: "json" }
-import SponsorFPCContractArtifactJson from "../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
-import AssertedTokenContractArtifactJson from "../artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json" with { type: "json" }
-import ObsidionFPCContractArtifactJson from "../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json" with { type: "json" }
-import ObsidionAccountAlphaArtifactJson from "../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json" with { type: "json" }
-import ObsidionAccountAlphaTestArtifactJson from "../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json" with { type: "json" }
-import ObsidionAccountAlphaSimulatedArtifactJson from "../artifacts/target/alpha_account_simulated/obsidion_alpha_account_simulated-ObsidionAccountAlphaSimulated.json" with { type: "json" }
-import PaylinkDirectContractArtifactJson from "../artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json" with { type: "json" }
-import PaylinkEmailContractArtifactJson from "../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json" with { type: "json" }
-import PasswordFPCContractArtifactJson from "../artifacts/target/password_fpc/password_fpc-PasswordFPC.json" with { type: "json" }
-import SIPABroadcasterContractArtifactJson from "../artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json" with { type: "json" }
+// Artifacts are multi-MB JSON blobs, loaded through the wrapper modules in
+// ../artifacts/lazy/ so each becomes its own lazily-fetched chunk under Vite and only
+// the contracts a session touches ever load. The indirection is load-bearing: bundlers
+// rewrite a plain dynamic import of a JS module, but leave a dynamic import that
+// carries `with { type: "json" }` untouched — and Node requires that attribute for
+// JSON. The wrapper holds the attribute on a STATIC import (fine everywhere) and the
+// table imports the wrapper without attributes.
+const HARDCODED_ARTIFACT_IMPORTS: Partial<
+  Record<ContractName, () => Promise<{ default: unknown }>>
+> = {
+  [DEFAULT_CONTRACTS.oidcKeyRegistry]: () => import("../artifacts/lazy/oidc_key_registry.js"),
+  [DEFAULT_CONTRACTS.sponsorFPC]: () => import("../artifacts/lazy/sponsor_fpc.js"),
+  [DEFAULT_CONTRACTS.assertedToken]: () => import("../artifacts/lazy/oxide_token_contract.js"),
+  [DEFAULT_CONTRACTS.obsidionFPC]: () => import("../artifacts/lazy/obsidion_fpc.js"),
+  [DEFAULT_CONTRACTS.obsidionAccountAlpha]: () => import("../artifacts/lazy/alpha_account.js"),
+  [DEFAULT_CONTRACTS.obsidionAccountAlphaTest]: () =>
+    import("../artifacts/lazy/alpha_account_test.js"),
+  [DEFAULT_CONTRACTS.paylinkDirect]: () => import("../artifacts/lazy/paylink_direct.js"),
+  [DEFAULT_CONTRACTS.paylinkEmail]: () => import("../artifacts/lazy/paylink_email.js"),
+  [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
+  [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
+}
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
@@ -26,18 +38,48 @@ export const isContractArtifact = (obj: any): obj is ContractArtifact => {
  * the v4 PXE takes one { instance, artifact } call. Duck-typed (retry, then
  * rethrow the original error) rather than generation-flagged so it keeps
  * working across a runtime cutover flip.
+ *
+ * Skips work the PXE already has: registerContractClass recomputes the full
+ * contract class (artifact hash + per-function VK hashing) on EVERY call
+ * before its dedup cache can hit, so re-registering a known class costs tens
+ * of ms per call. The class check keys off the instance's class id — no
+ * hashing needed — and falls through to full registration on any miss or on
+ * a PXE that doesn't expose the getters.
  */
+// Loose shape: the two PXE generations disagree on registerContract's arg
+// and on which getters exist.
+export type CrossGenerationPXE = {
+  registerContractClass(artifact: ContractArtifact): Promise<unknown>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  registerContract(contract: any): Promise<unknown>
+  getContractArtifact?(classId: unknown): Promise<unknown>
+  getContractInstance?(address: unknown): Promise<unknown>
+}
+
 export const registerContractInPXE = async (
-  // Loose shape: the two PXE generations disagree on registerContract's arg.
-  pxe: {
-    registerContractClass(artifact: ContractArtifact): Promise<unknown>
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    registerContract(contract: any): Promise<unknown>
-  },
+  pxe: CrossGenerationPXE,
   instance: unknown,
   artifact: ContractArtifact,
 ): Promise<void> => {
-  await pxe.registerContractClass(artifact)
+  const inst = instance as {
+    address?: unknown
+    currentContractClassId?: unknown
+    originalContractClassId?: unknown
+  }
+  const classId = inst?.currentContractClassId ?? inst?.originalContractClassId
+
+  let classKnown = false
+  if (classId && typeof pxe.getContractArtifact === "function") {
+    classKnown = !!(await pxe.getContractArtifact(classId).catch(() => undefined))
+  }
+  if (classKnown && inst?.address && typeof pxe.getContractInstance === "function") {
+    const registered = await pxe.getContractInstance(inst.address).catch(() => undefined)
+    if (registered) return
+  }
+
+  if (!classKnown) {
+    await pxe.registerContractClass(artifact)
+  }
   try {
     await pxe.registerContract(instance)
   } catch (err) {
@@ -49,47 +91,50 @@ export const registerContractInPXE = async (
   }
 }
 
+/**
+ * Idempotent PXE registration for an on-chain contract. When the PXE already
+ * has the instance and its class artifact this returns without the node
+ * round-trip and without invoking `getArtifact` — so hot paths (fee rails
+ * registering their FPC per transaction) pay nothing after the first call.
+ */
+export const ensureContractRegisteredInPXE = async (
+  pxe: CrossGenerationPXE,
+  node: { getContract(address: AztecAddress): Promise<unknown> },
+  address: AztecAddress,
+  getArtifact: () => Promise<ContractArtifact>,
+): Promise<void> => {
+  if (
+    typeof pxe.getContractInstance === "function" &&
+    typeof pxe.getContractArtifact === "function"
+  ) {
+    const existing = (await pxe.getContractInstance(address).catch(() => undefined)) as
+      | { originalContractClassId?: unknown }
+      | undefined
+    if (
+      existing?.originalContractClassId &&
+      (await pxe.getContractArtifact(existing.originalContractClassId).catch(() => undefined))
+    ) {
+      return
+    }
+  }
+  const instance = await node.getContract(address)
+  if (!instance) throw new Error(`Contract not found on-chain at ${address}`)
+  await registerContractInPXE(pxe, instance, await getArtifact())
+}
+
 export const getHardcodedArtifact = async (
   contract: ContractName,
   options?: ContractServiceOptions,
 ) => {
-  // Generation seam: the static table below is this branch's compilation; a
+  // Generation seam: the lazy table below is this branch's compilation; a
   // dual-stack app injects the canonical generation's artifact instead.
   const override = options?.resolveGenerationArtifact?.(contract)
   if (override) {
     return loadContractArtifact(override as NoirCompiledContract)
   }
 
-  let artifactJson = null
-
-  if (contract === DEFAULT_CONTRACTS.oidcKeyRegistry) {
-    artifactJson = OidcKeyRegistryContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
-    artifactJson = SponsorFPCContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.assertedToken) {
-    artifactJson = AssertedTokenContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.obsidionAccountAlpha) {
-    artifactJson = ObsidionAccountAlphaArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.obsidionAccountAlphaTest) {
-    artifactJson = ObsidionAccountAlphaTestArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.paylinkDirect) {
-    artifactJson = PaylinkDirectContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.paylinkEmail) {
-    artifactJson = PaylinkEmailContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.obsidionFPC) {
-    artifactJson = ObsidionFPCContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.passwordFPC) {
-    artifactJson = PasswordFPCContractArtifactJson
-  }
-  if (!artifactJson) {
+  const importArtifact = HARDCODED_ARTIFACT_IMPORTS[contract]
+  if (!importArtifact) {
     // Without this, loadContractArtifact(null) dies far away with an opaque
     // "Cannot read properties of null (reading 'name')" — name the contract
     // instead. (Historic trap: "USDC" stopped being a ContractName when the
@@ -98,7 +143,7 @@ export const getHardcodedArtifact = async (
       `No hardcoded artifact for contract "${contract}" — is it a valid ContractName?`,
     )
   }
-  return loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+  return loadContractArtifact((await importArtifact()).default as NoirCompiledContract)
 }
 
 /**
@@ -111,14 +156,12 @@ export const getHardcodedArtifact = async (
  * the stub has no on-chain address and is never deployed -- it only
  * exists in PXE's class registry to satisfy the override dispatch path.
  */
-let _cachedSimulatedAlphaAccountArtifact: ContractArtifact | null = null
+let _cachedSimulatedAlphaAccountArtifact: Promise<ContractArtifact> | null = null
 
-export const getSimulatedAlphaAccountArtifact = (): ContractArtifact => {
-  if (!_cachedSimulatedAlphaAccountArtifact) {
-    _cachedSimulatedAlphaAccountArtifact = loadContractArtifact(
-      ObsidionAccountAlphaSimulatedArtifactJson as unknown as NoirCompiledContract,
-    )
-  }
+export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> => {
+  _cachedSimulatedAlphaAccountArtifact ??= import(
+    "../artifacts/lazy/alpha_account_simulated.js"
+  ).then((m) => loadContractArtifact(m.default as unknown as NoirCompiledContract))
   return _cachedSimulatedAlphaAccountArtifact
 }
 
@@ -132,13 +175,11 @@ export const getSimulatedAlphaAccountArtifact = (): ContractArtifact => {
  * registers it (instance from the node + this artifact) so it can decode the
  * resolver's broadcast SIPA notes.
  */
-let _cachedSipaBroadcasterArtifact: ContractArtifact | null = null
+let _cachedSipaBroadcasterArtifact: Promise<ContractArtifact> | null = null
 
-export const getSipaBroadcasterArtifact = (): ContractArtifact => {
-  if (!_cachedSipaBroadcasterArtifact) {
-    _cachedSipaBroadcasterArtifact = loadContractArtifact(
-      SIPABroadcasterContractArtifactJson as unknown as NoirCompiledContract,
-    )
-  }
+export const getSipaBroadcasterArtifact = (): Promise<ContractArtifact> => {
+  _cachedSipaBroadcasterArtifact ??= import("../artifacts/lazy/sipa_broadcaster_contract.js").then(
+    (m) => loadContractArtifact(m.default as unknown as NoirCompiledContract),
+  )
   return _cachedSipaBroadcasterArtifact
 }

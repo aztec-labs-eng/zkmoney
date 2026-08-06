@@ -71,7 +71,7 @@ describe("runSendBadMetadata", () => {
     ).rejects.toThrow(/positive integer/)
   })
 
-  test("surfaces 'tag not found' when ens-gateway returns 404", async () => {
+  test("aborts when the recipient resolves nowhere (no contact, Registry unreachable)", async () => {
     // Pre-create the identity so loadOrCreate doesn't try to do anything weird.
     await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
 
@@ -84,6 +84,6 @@ describe("runSendBadMetadata", () => {
         amountAtomic: "100",
         config: makeConfig(),
       }),
-    ).rejects.toThrow(/not found in ens-gateway/)
+    ).rejects.toThrow()
   })
 })

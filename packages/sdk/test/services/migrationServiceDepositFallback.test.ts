@@ -110,7 +110,7 @@ describe("MigrationService.exitDepositWithFallback", () => {
     expect(portal.refundUnprocessedDeposit).not.toHaveBeenCalled()
   })
 
-  it("membership-witness failure falls back to the unprocessed flavor (AE5)", async () => {
+  it("membership-witness failure falls back to the unprocessed flavor", async () => {
     const { service, portal } = makeService()
     vi.mocked(buildFrozenDepositRefundProof).mockRejectedValue(
       new Error("No L1->L2 membership witness for deposit message 0x02 at 0xanchor"),

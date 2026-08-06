@@ -10,9 +10,9 @@
  * amount 10^12 off (on-chain amounts, not just display). Gate merge on this;
  * never infer it from the published manifest alone.
  *
- * L1: plain ERC20 `decimals()` via a live Sepolia RPC. Do NOT rely on the repo
- *     default (`eth-sepolia.public.blastapi.io`, dead) — it aborts spuriously;
- *     pass a live `SEPOLIA_RPC_URL`.
+ * L1: plain ERC20 `decimals()` via a live Sepolia RPC, passed as
+ *     `SEPOLIA_RPC_URL` — the repo's keyless default is rate-limited and a
+ *     throttled read aborts the gate spuriously.
  * L2: the `l2Token` is `OxideToken`, whose `decimals` is a `PublicImmutable<u8>`
  *     stored at the artifact's `decimals` slot (the value sits at the base slot;
  *     the WithHash digest is at slot+1). Read it straight from public storage via
@@ -55,7 +55,7 @@ async function readL1Decimals(token: Address): Promise<number> {
   const rpcUrl = process.env.SEPOLIA_RPC_URL
   if (!rpcUrl) {
     throw new Error(
-      "missing SEPOLIA_RPC_URL — pass a LIVE endpoint (the repo blastapi default is dead)",
+      "missing SEPOLIA_RPC_URL — pass a keyed endpoint, not the repo's rate-limited default",
     )
   }
   const client = createPublicClient({ chain: sepolia, transport: http(rpcUrl) })
@@ -75,7 +75,7 @@ async function readL2Decimals(l2Token: string): Promise<number> {
     throw new Error("assertedToken artifact exposes no `decimals` storage slot — layout drift")
   }
   const node = createAztecNodeClient(nodeUrl)
-  const raw = await node.getPublicStorageAt("latest", AztecAddress.fromString(l2Token), slot)
+  const raw = await node.getPublicStorageAt("latest", AztecAddress.fromStringUnsafe(l2Token), slot)
   return Number(raw.toBigInt())
 }
 

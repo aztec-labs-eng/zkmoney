@@ -236,26 +236,21 @@ export class TransferReceiver {
     }
 
     // 10. Contact display attribution. Pure display metadata — the
-    //     authoritative sender is `event.from`. `payload.senderTag` is NOT
-    //     used here for *verification* (it was already consumed in step 5
-    //     as a tag-registry lookup key, then validated by the verifier);
-    //     it is, however, the right human-readable string to attribute the
-    //     row to when no local contact exists.
-    let displayFrom = event.from
+    //     authoritative sender is `event.from`. A local contact's tag wins;
+    //     otherwise the wire `senderTag` is safe to display because steps 5+9
+    //     proved it resolves to `event.from` via the tag registry.
+    let displayFrom = senderTag
     try {
       const contact = await this.contacts.findByL2Address(event.from)
       if (contact?.tag) {
         displayFrom = contact.tag
       } else if (this.contacts.registerL2) {
-        // Testing-only auto-contact registration. The sender tag and L2
-        // address have already been resolved and verified against the
-        // on-chain event, so the auto-add is best-effort display metadata.
+        // Best-effort auto-add of the verified first-time sender.
         try {
           await this.contacts.registerL2({
             tag: senderTag,
             l2Address: event.from,
           })
-          displayFrom = senderTag
         } catch (cause) {
           this.logger.warn("[TransferReceiver] auto-register contact failed", {
             cause: describeCause(cause),
@@ -263,8 +258,8 @@ export class TransferReceiver {
         }
       }
     } catch (cause) {
-      // A contact lookup failure is not fatal — fall back to raw L2
-      // address attribution. We DO log, because a healthy ContactStorage
+      // A contact lookup failure is not fatal — attribution stays on the
+      // verified senderTag. We DO log, because a healthy ContactStorage
       // should not throw on read.
       this.logger.warn("[TransferReceiver] contact lookup threw", {
         cause: describeCause(cause),
@@ -306,6 +301,8 @@ export class TransferReceiver {
     if (!inserted) {
       return { status: "duplicate", txHash: event.txHash }
     }
+
+    // The ReorgMonitor picks the inserted row up from storage on its next pass.
     return { status: "accepted", txHash: event.txHash, transaction: tx }
   }
 }

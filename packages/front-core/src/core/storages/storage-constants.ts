@@ -3,6 +3,9 @@ export const NETWORK_STORAGE_KEY = "obsidion_network"
 export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 export const ISSUED_CONNECT_STORAGE_KEY = "obsidion_issued_connects"
 export const PENDING_CONNECT_BACK_STORAGE_KEY = "obsidion_pending_connect_backs"
+export const NAME_CLAIM_STORAGE_KEY = "obsidion_name_claims"
+/** Same key shape as mobile's AsyncStorage request store, so semantics stay aligned. */
+export const REQUEST_STORAGE_KEY = "obsidion.payment-requests.v1"
 
 /**
  * Default local prune horizon (7 days). Bounds how long after minting a code a

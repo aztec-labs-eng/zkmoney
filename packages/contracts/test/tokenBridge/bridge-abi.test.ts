@@ -3,12 +3,12 @@
  *
  * Asserts the vendored L2 bridge artifact exposes the oxide surface:
  *
- *   - constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>,
- *                 decimals: u8, minter: AztecAddress, admin: AztecAddress)
- *   - store_unclaimed_deposit(...) — lazy-claim records an L1->L2 deposit (the explicit `claim` was removed)
- *   - withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128)
- *   - transfer_private_to_private(from: AztecAddress, to: AztecAddress, amount: u128, _nonce: Field)
- *   - balance_of_private(owner: AztecAddress) -> u128
+ *   - constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>, decimals: u8)
+ *   - store_deposit(...) — records an L1->L2 deposit for lazy spending (there is no explicit `claim`)
+ *   - withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128,
+ *              processor_tip: u128, prover_tip: u128, authwit_nonce: Field)
+ *   - transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field)
+ *   - balance_of(owner: AztecAddress) -> u128
  *   - consume_signer_registration(pub_key_x_hi: Field, pub_key_x_lo: Field,
  *                                 pub_key_y_hi: Field, pub_key_y_lo: Field,
  *                                 message_leaf_index: Field)
@@ -19,7 +19,6 @@
  *   - drip_to_private (cross-contract mint path; bridge holds balances now)
  *   - set_token (no separate token contract anymore)
  *   - get_token / get_config / get_admin (config struct removed)
- *   - transfer (renamed to transfer_private_to_private to match oxide)
  *
  * Storage layout:
  *   - balances occupies slot 3
@@ -112,7 +111,8 @@ describe("OxideToken artifact — oxide surface", () => {
       "get_token",
       "get_config",
       "get_admin",
-      "transfer",
+      "transfer_private_to_private",
+      "balance_of_private",
     ]
     for (const name of legacy) {
       it(`does not expose ${name}`, () => {
@@ -131,32 +131,23 @@ describe("OxideToken artifact — oxide surface", () => {
       // oxide 4.3.0 stable (commit ade5dbd "Update to 4.3.0 stable") dropped
       // the legacy `minter` and `admin` constructor args; role management
       // moved to separate post-deploy admin operations.
-      expect(params.map((p) => p.name)).toEqual([
-        "portal_address",
-        "name",
-        "symbol",
-        "decimals",
-      ])
+      expect(params.map((p) => p.name)).toEqual(["portal_address", "name", "symbol", "decimals"])
       expect(params[0].type.kind).toBe("struct")
       expect(params[0].type.path).toMatch(/EthAddress$/)
       expect(params[3].type.kind).toBe("integer")
       expect(params[3].type.width).toBe(8)
     })
 
-    it("lazy-claim: explicit claim removed, store_unclaimed_deposit present", () => {
+    it("lazy deposit spending: no explicit claim, store_deposit present", () => {
       const a = loadArtifact()
-      // oxide's lazy-claim refactor removed the explicit `claim(...)` entrypoint —
-      // an L1->L2 deposit is absorbed when the recipient next transacts, recorded
-      // via `store_unclaimed_deposit` and surfaced through `next_claimable_deposits`
-      // (`balance_of_private` sums unclaimed deposits).
+      // There is no explicit `claim(...)` entrypoint — an L1->L2 deposit is absorbed
+      // when the recipient next transacts, recorded via `store_deposit` and surfaced
+      // through `next_deposits` (`balance_of` sums unspent deposits).
       expect(findFn(a, "claim"), "explicit claim should be removed").toBeUndefined()
-      expect(
-        findFn(a, "store_unclaimed_deposit"),
-        "store_unclaimed_deposit missing",
-      ).toBeDefined()
+      expect(findFn(a, "store_deposit"), "store_deposit missing").toBeDefined()
     })
 
-    it("withdraw(from, l1_recipient, amount, processor_tip, prover_tip)", () => {
+    it("withdraw(from, l1_recipient, amount, processor_tip, prover_tip, authwit_nonce)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "withdraw")
       expect(fn, "withdraw missing").toBeDefined()
@@ -167,6 +158,7 @@ describe("OxideToken artifact — oxide surface", () => {
         "amount",
         "processor_tip",
         "prover_tip",
+        "authwit_nonce",
       ])
       expect(params[0].type.path).toMatch(/AztecAddress$/)
       expect(params[1].type.path).toMatch(/EthAddress$/)
@@ -176,14 +168,15 @@ describe("OxideToken artifact — oxide surface", () => {
       expect(params[3].type.width).toBe(128)
       expect(params[4].type.kind).toBe("integer")
       expect(params[4].type.width).toBe(128)
+      expect(params[5].type.kind).toBe("field")
     })
 
-    it("transfer_private_to_private(from, to, amount, _nonce)", () => {
+    it("transfer(from, to, amount, authwit_nonce)", () => {
       const a = loadArtifact()
-      const fn = findFn(a, "transfer_private_to_private")
-      expect(fn, "transfer_private_to_private missing").toBeDefined()
+      const fn = findFn(a, "transfer")
+      expect(fn, "transfer missing").toBeDefined()
       const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual(["from", "to", "amount", "_nonce"])
+      expect(params.map((p) => p.name)).toEqual(["from", "to", "amount", "authwit_nonce"])
       expect(params[0].type.path).toMatch(/AztecAddress$/)
       expect(params[1].type.path).toMatch(/AztecAddress$/)
       expect(params[2].type.kind).toBe("integer")
@@ -191,10 +184,10 @@ describe("OxideToken artifact — oxide surface", () => {
       expect(params[3].type.kind).toBe("field")
     })
 
-    it("balance_of_private(owner) is exposed as an unconstrained utility", () => {
+    it("balance_of(owner) is exposed as an unconstrained utility", () => {
       const a = loadArtifact()
-      const fn = findFn(a, "balance_of_private")
-      expect(fn, "balance_of_private missing").toBeDefined()
+      const fn = findFn(a, "balance_of")
+      expect(fn, "balance_of missing").toBeDefined()
       const params = userVisibleParams(fn!)
       expect(params.map((p) => p.name)).toEqual(["owner"])
       expect(params[0].type.path).toMatch(/AztecAddress$/)

@@ -28,7 +28,7 @@
     "@aztec/stdlib": "v5.0.1",
     "msgpackr": "^1.10.2",
     "pako": "^2.1.0",
-    "zod": "^3.23.8"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

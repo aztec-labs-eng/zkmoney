@@ -20,13 +20,14 @@ import { type Hex, type PublicClient, decodeFunctionData } from "viem"
  * needed to decode calldata — the `@oxide/l1-contracts` barrel is not imported
  * (Metro-safety + realm decoupling).
  *
- * Both Pool process-entrypoint shapes are carried: the currently-deployed one
- * (5-field `subsidyContext`, a `_minProcessorReward` floor) and the newer one
- * (7-field `subsidyContext` adding `pathLength` + `policyData`, and a `RewardFloors`
- * floor pair). They have distinct 4-byte selectors, so `decodeFunctionData`
- * dispatches to whichever shape the relayer actually submitted. The reader consumes
- * only `args[0]` (portal) and `args[2]` (withdrawals), whose positions are identical
- * in both shapes. `processData` is the ABI-encoded `OxidePortal.withdraw(WithdrawArgs)`
+ * Three Pool process-entrypoint eras are carried: the current one (6-field
+ * `subsidyContext` — `RewardContext` without `checkpointNumber` — and a `RewardFloors`
+ * floor pair), plus the two earlier deployed shapes (5-field `subsidyContext` with a
+ * `_minProcessorReward` floor; 7-field `subsidyContext` with `checkpointNumber`).
+ * They have distinct 4-byte selectors, so `decodeFunctionData` dispatches to
+ * whichever shape the relayer actually submitted. The reader consumes only
+ * `args[0]` (portal) and `args[2]` (withdrawals), whose positions are identical
+ * in all shapes. `processData` is the ABI-encoded `OxidePortal.withdraw(WithdrawArgs)`
  * calldata, decoded via `OxidePortalAbi` to recover each `withdrawalId`.
  */
 const POOL_WITHDRAWAL_ABI = [
@@ -48,6 +49,82 @@ const POOL_WITHDRAWAL_ABI = [
             components: [
               { name: "operationSelector", type: "bytes4" },
               { name: "epochNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "_floors",
+        type: "tuple",
+        components: [
+          { name: "perOp", type: "uint256" },
+          { name: "batch", type: "uint256" },
+        ],
+      },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "processWithdrawalsAllowingSkip",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "_floors",
+        type: "tuple",
+        components: [
+          { name: "perOp", type: "uint256" },
+          { name: "batch", type: "uint256" },
+        ],
+      },
+    ],
+    outputs: [
+      { name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] },
+    ],
+  },
+  {
+    type: "function",
+    name: "processWithdrawals",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
               { name: "checkpointNumber", type: "uint256" },
               { name: "messageLeafIndex", type: "uint256" },
               { name: "tip", type: "uint256" },
@@ -86,7 +163,9 @@ const POOL_WITHDRAWAL_ABI = [
       },
       { name: "_minProcessorReward", type: "uint256" },
     ],
-    outputs: [{ name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] }],
+    outputs: [
+      { name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] },
+    ],
   },
   {
     type: "function",
@@ -162,7 +241,9 @@ const POOL_WITHDRAWAL_ABI = [
         ],
       },
     ],
-    outputs: [{ name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] }],
+    outputs: [
+      { name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] },
+    ],
   },
 ] as const
 
@@ -213,10 +294,7 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   private readonly maxLookbackBlocks: bigint
   private readonly logRangeBlocks: bigint
 
-  constructor(
-    private readonly client: PublicClient,
-    config: WithdrawalFinalizationReaderConfig,
-  ) {
+  constructor(private readonly client: PublicClient, config: WithdrawalFinalizationReaderConfig) {
     this.portal = config.portal.toLowerCase() as Hex
     this.pool = config.pool.toLowerCase() as Hex
     this.maxLookbackBlocks = config.maxLookbackBlocks ?? DEFAULT_MAX_LOOKBACK_BLOCKS
@@ -242,7 +320,8 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
       const target = withdrawalId.toLowerCase()
       const toBlock = options?.toBlock ?? (await this.client.getBlockNumber())
       const fromBlock =
-        options?.fromBlock ?? (toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n)
+        options?.fromBlock ??
+        (toBlock > this.maxLookbackBlocks ? toBlock - this.maxLookbackBlocks : 0n)
 
       // Anchor on the portal's `WithdrawFromAztec(recipient indexed, amount)` — the
       // proof of release. Only a tx that actually released to `recipient` produces
@@ -250,7 +329,8 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
       // entry) is never a candidate.
       const candidateTxHashes = new Set<Hex>()
       for (let start = fromBlock; start <= toBlock; start += this.logRangeBlocks) {
-        const end = start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
+        const end =
+          start + this.logRangeBlocks - 1n < toBlock ? start + this.logRangeBlocks - 1n : toBlock
         const logs = await this.client.getContractEvents({
           address: this.portal,
           abi: OxidePortalAbi,
@@ -305,7 +385,10 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     } catch {
       return undefined
     }
-    if (decoded.functionName !== "processWithdrawals" && decoded.functionName !== "processWithdrawalsAllowingSkip") {
+    if (
+      decoded.functionName !== "processWithdrawals" &&
+      decoded.functionName !== "processWithdrawalsAllowingSkip"
+    ) {
       return undefined
     }
     // Only args[0] (portal) and args[2] (withdrawals) are read; the trailing element is bigint

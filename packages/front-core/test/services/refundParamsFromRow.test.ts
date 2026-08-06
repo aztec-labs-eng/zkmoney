@@ -138,7 +138,7 @@ describe("eligibleEscrowRows", () => {
     expect(rows).toEqual([])
   })
 
-  // R4: a malformed-but-present link is dropped at the gate — it must never reach the exit
+  // a malformed-but-present link is dropped at the gate — it must never reach the exit
   // runtime, where a parse failure would fail the whole migration record.
   it("drops a row whose link does not decode, keeping decodable siblings", async () => {
     vi.spyOn(PaylinkService, "parsePaylinkUrl").mockImplementation(async (url: string) => {

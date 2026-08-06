@@ -22,6 +22,7 @@ export class ProvenTx extends Tx {
     tx: Tx,
     public offchainEffects: OffchainEffect[],
     public stats?: ProvingStats,
+    private defaultWaitOpts: WaitOpts = {},
   ) {
     super(
       tx.getTxHash(),
@@ -49,7 +50,7 @@ export class ProvenTx extends Tx {
       }
 
       const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-      const receipt = await waitForTx(this.node, txHash, waitOpts)
+      const receipt = await waitForTx(this.node, txHash, { ...this.defaultWaitOpts, ...waitOpts })
       provingProgress.emitStageComplete(ProvingStage.Mining)
       return receipt
     } catch (err) {

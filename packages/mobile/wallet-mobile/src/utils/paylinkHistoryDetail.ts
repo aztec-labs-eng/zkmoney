@@ -1,40 +1,18 @@
 import {
+  PAYLINK_STATUS_LABEL,
   paylinkRefundEligibility,
+  paylinkStatusFor,
+  type PaylinkStatusKind,
   type PaylinkTransaction,
   type PaylinkRefundIneligibleReason,
 } from "@obsidion/front-core"
 import type { NativeSendFundsLinkSuccessDetail } from "../../modules/native-ui"
 
+export { paylinkStatusFor } from "@obsidion/front-core"
+export type { PaylinkStatusKind } from "@obsidion/front-core"
+
 /** CTA label for an eligible creator-side refund (grace + expired). */
 export const RECLAIM_FUNDS_LABEL = "Reclaim funds"
-
-/** Coarse claim-lifecycle state for the status pill. */
-export type PaylinkStatusKind = "awaitingClaim" | "claimed" | "refunded" | "migrated" | "expired"
-
-const PAYLINK_STATUS_LABEL: Record<PaylinkStatusKind, string> = {
-  awaitingClaim: "Unclaimed",
-  claimed: "Claimed",
-  refunded: "Refunded",
-  migrated: "Migrated",
-  expired: "Expired",
-}
-
-/**
- * Derive the paylink's display state from persisted row fields + the local clock
- * (no RPC), so it renders correctly offline. `refunded` is checked before
- * `claimed`: claim and refund share one nullifier, and the reconciler is the
- * primary guard against a self-refund being marked `isClaimed` — this ordering is
- * defense-in-depth so a refunded row can never read as "Claimed". `migrated` ranks
- * below both (a row the v4-era reconciler already flagged keeps its truthful label)
- * and above `expired` = unclaimed past `untilClaimable`.
- */
-export function paylinkStatusFor(tx: PaylinkTransaction, nowSec: number): PaylinkStatusKind {
-  if (tx.isRefunded) return "refunded"
-  if (tx.isClaimed) return "claimed"
-  if (tx.isMigrated) return "migrated"
-  if (tx.untilClaimable != null && tx.untilClaimable < nowSec) return "expired"
-  return "awaitingClaim"
-}
 
 /**
  * Build the share-sheet payload for a paylink transaction that already
