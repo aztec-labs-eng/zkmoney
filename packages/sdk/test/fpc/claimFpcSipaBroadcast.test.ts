@@ -84,6 +84,7 @@ import {
   type SipaResolutionProof,
 } from "../utils/sipaResolutionProof.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 
 const MAX_FEE = 10n ** 21n
 const NONCE = 4242
@@ -155,11 +156,15 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     })
   }
 
+  const BROADCAST_FLAVOR = "sponsor[fpc.broadcast_sipa_with_proof]"
+
   function sendBroadcast(payload: ExecutionPayload, gasFlavor?: string) {
     const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
       additionalScopes: [fpc.fpcAddress, user.getAddress(), broadcaster.address],
+      // Every send here carries a lone broadcast, so the unrecorded ones declare the same limits.
+      fee: sponsoredFeeFor(BROADCAST_FLAVOR),
     }
     return sandbox.wallet.sendTx(
       payload,

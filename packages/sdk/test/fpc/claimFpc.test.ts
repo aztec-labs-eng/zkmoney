@@ -39,6 +39,7 @@ import {
   type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
+  claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
@@ -59,6 +60,7 @@ import {
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 
 const MAX_FEE = 10n ** 21n
 const TRANSFER_AMOUNT = 10n ** 18n
@@ -233,6 +235,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
           additionalScopes: [fpc.fpcAddress, user.getAddress()],
+          fee: sponsoredFeeFor("subscribe[account_setup,test_token.transfer]"),
         }),
       )
 
@@ -269,6 +272,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
           additionalScopes: [fpc.fpcAddress, user.getAddress()],
+          fee: sponsoredFeeFor("sponsor[authorize_intents,test_token.transfer]"),
         }),
       )
 
@@ -301,6 +305,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
         additionalScopes: [fpc2.fpcAddress, user.getAddress()],
+        fee: claimFpcSponsoredFee([{ name: "authorize_intents" }, { name: "transfer" }]),
       } as const
 
       const sponsorOnce = async (nonce: number) => {
@@ -406,6 +411,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
           additionalScopes: [fpc.fpcAddress, user.getAddress()],
+          fee: sponsoredFeeFor("sponsor[authorize_intents]"),
         }),
       )
       const usesAfter = Number(
@@ -443,6 +449,9 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
             from: NO_FROM,
             sendMessagesAs: user.getAddress(),
             additionalScopes: [fpc.fpcAddress, user.getAddress()],
+            // `noop` is a test-only whitelist entry with no inventory marginal, so the batch
+            // declares the bare entrypoint overhead — which is all this tx spends.
+            fee: claimFpcSponsoredFee([]),
           },
           (gas) => {
             simulated = gas
@@ -604,6 +613,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
           additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+          fee: sponsoredFeeFor("sponsor[authorize_intents,paylink_direct.deposit]"),
         }),
       )
 
@@ -648,6 +658,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
           additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+          fee: sponsoredFeeFor("sponsor[authorize_intents,paylink_direct.claim]"),
         }),
       )
 
