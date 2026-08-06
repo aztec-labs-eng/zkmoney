@@ -3,11 +3,10 @@
 # revision per service, roll the service via ecs:UpdateService, wait for
 # stability.
 #
-# The fan-out is what keeps the runners inside their disk budget: a service
-# image is three copies of the workspace node_modules, and stacking every
-# image's build cache on one ubuntu-latest root filesystem exhausts it — the
-# runner agent then dies mid-write and uploads no log, leaving only
-# annotations. Hence the ::notice:: disk reporting in build-images.
+# Contract compile and image builds run on gantry self-hosted spot runners
+# (ephemeral EC2, one image per machine, 8 vCPU / 100 GB gp3); the install
+# steps keep hosted-runner fallbacks so the pipeline still works if gantry is
+# unavailable.
 #
 # Differs from deploy-backend-dev.yml in shape (no host SSH, no compose)
 # but mirrors its tooling: Aztec/Foundry install, S3-style contract
@@ -116,7 +115,10 @@ jobs:
   # image jobs entirely. Same pattern as ci-sandbox.yml's build-contracts job.
   contracts:
     name: Compile contracts
-    runs-on: ubuntu-latest
+    # gantry-aztec-8cpu bakes ~/.aztec and /opt/foundry at the repo's pins;
+    # the install steps below fall through to a fresh install on any other
+    # runner, so hosted runners remain a working escape hatch.
+    runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -132,59 +134,53 @@ jobs:
 
       - uses: pnpm/action-setup@v4
 
+      # 24, not 22: the fallback aztec installer refuses node < 24.12, and the
+      # gantry AMI's system node is 24.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Restore Aztec installation
-        id: cache-aztec
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
-          restore-keys: |
-            aztec-installation-${{ env.AZTEC_VERSION }}-
-
-      # The Aztec installer shells out to forge/anvil, so this precedes it.
+      # The Aztec toolchain shells out to forge/anvil, so this precedes it.
       - name: Install Foundry (pinned nightly)
         run: |
           set -euo pipefail
-          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
-          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
-          sudo mkdir -p /opt/foundry/bin
-          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
-          rm /tmp/foundry.tar.gz
+          if [ ! -x /opt/foundry/bin/forge ]; then
+            FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+            curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+            sudo mkdir -p /opt/foundry/bin
+            sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+            rm /tmp/foundry.tar.gz
+          fi
           echo "/opt/foundry/bin" >> "$GITHUB_PATH"
           /opt/foundry/bin/forge --version
 
-      - name: Install Aztec
-        id: install-aztec
+      # ~/.aztec/current is a symlink to versions/<version>, so the basename is
+      # the installed version. Mismatch (an AZTEC_VERSION bump before the AMI
+      # is rebaked) warns and installs rather than failing the deploy.
+      - name: Ensure Aztec toolchain
         run: |
-          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
-            echo "::notice::aztec install present from cache restore"
-            echo "did_install=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          set -euo pipefail
+          baked="$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)" 2>/dev/null || true)"
+          if [ "$baked" = "$AZTEC_VERSION" ]; then
+            echo "::notice::aztec $AZTEC_VERSION baked into the runner AMI"
+          elif [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::warning::runner has aztec ${baked:-none}, repo pins $AZTEC_VERSION — installing. Rebake with gantry images/build-aztec.sh $AZTEC_VERSION"
+            "$HOME/.aztec/bin/aztec-up" install "$AZTEC_VERSION"
+          else
+            echo "::warning::no aztec toolchain on this runner — full install"
+            VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
           fi
-          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
-          echo "did_install=true" >> "$GITHUB_OUTPUT"
-
-      - name: Save Aztec installation
-        if: steps.install-aztec.outputs.did_install == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
 
       - name: Add Aztec binaries to PATH
         run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "$HOME/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       # Keyed on .nr inputs + Aztec version. Cache hit skips ~9 min of nargo.
       # build_contracts.sh also compiles packages/contracts/circuits/**, which
@@ -223,14 +219,14 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 3: one image per runner, in parallel ──────────────────────────────
-  # Each image gets its own machine, so N images no longer stack N build caches
-  # on one root filesystem. The registry cache is what keeps the cost flat:
-  # the deps and build stages are identical across images, and without a
-  # cross-run cache each parallel job would rebuild both from scratch.
+  # Each image gets its own gantry spot runner (8 vCPU / 100 GB gp3). The
+  # registry cache is what keeps the cost flat: the deps and build stages are
+  # identical across images, and without a cross-run cache each parallel job
+  # would rebuild both from scratch.
   build-images:
     name: Build ${{ matrix.image.image }}
     needs: [preflight, contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-x64-8cpu
     environment: staging
     timeout-minutes: 60
     strategy:
@@ -254,26 +250,6 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
 
-      # The root filesystem is the binding constraint, and the failure mode is
-      # violent: the runner agent dies mid-write and uploads no log at all, so
-      # only ::notice:: annotations survive to explain a run. Reclaim the
-      # preinstalled toolchains nothing here uses.
-      - name: Reclaim root filesystem
-        run: |
-          set -euo pipefail
-          avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
-          before=$(avail /)
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
-          after=$(avail /)
-          echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
-          # A build that starts under this has historically killed the runner agent
-          # outright, which uploads no log. Fail readably instead.
-          if [ "${after%.*}" -lt 20 ]; then
-            echo "::error title=Not enough disk to build::${after} GiB free on /"
-            exit 1
-          fi
-
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -295,6 +271,8 @@ jobs:
       # ECR rejects buildkit's default cache manifest, hence image-manifest +
       # oci-mediatypes. One tag per image, so parallel jobs never race on it;
       # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging/app).
+      # zstd on the cache export: buildkit is the only consumer of the cache
+      # ref, and gzip of the cache blobs dominated the old build time.
       - name: Build + push
         uses: docker/build-push-action@v6
         with:
@@ -305,8 +283,9 @@ jobs:
             ENTRY=${{ matrix.image.entry }}
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}
           push: true
+          provenance: false
           cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }}
-          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }},mode=max,image-manifest=true,oci-mediatypes=true
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
 
       # Absence of this annotation on a failed run means the runner died during
       # the build itself.
