@@ -68,6 +68,18 @@ variable "account_service_track_deployed_image" {
   default     = true
 }
 
+variable "zkmoney_api_image_tag" {
+  description = "Container tag for zkmoney-api. CI sets this to the commit SHA; used on first bring-up while zkmoney_api_track_deployed_image is false."
+  type        = string
+  default     = "latest"
+}
+
+variable "zkmoney_api_track_deployed_image" {
+  description = "Reuse the live task-def image (true) or pin zkmoney_api_image_tag (false). Bring up a brand-new family with false, then flip to true so CI roll jobs own the image. See iac/docs/staging-deploy-runbook.md."
+  type        = bool
+  default     = false
+}
+
 variable "account_service_enabled_services" {
   description = "account-service ENABLED_SERVICES value. Full a1 gasless path is \"domain,paymaster,bundler\"; set \"domain\" for a phased first deploy that proves App-Attest with zero funds at risk, then flip back. Adding \"xauth\" enables browser (web-wallet) onboarding: it also flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and declares the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secret shells, which must be seeded in the same window or validate-staging-secrets.sh blocks every deploy. The redirect URI is not a secret — see account_service_x_redirect_uri. xauth is on by default here because it's already live on staging (the two X-OAuth secret shells are seeded, not \"REPLACE\")."
   type        = string
