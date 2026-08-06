@@ -29,7 +29,11 @@ on:
   # pull_request_target, this file runs with secrets even for PR heads — the
   # `gate` job authorizes untrusted PR code before anything is built.
   workflow_run:
-    workflows: ["CI — Sandbox Tests"]
+    # Reference the top-level CI gate workflow — not ci-sandbox.yml directly.
+    # ci.yml calls ci-sandbox.yml as a sub-workflow; the completed event fires
+    # when the outer CI workflow finishes, so conclusion=='success' means the
+    # full gate (detect→sandbox→gate) passed.
+    workflows: ["CI"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -200,6 +204,8 @@ jobs:
             var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
             secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
             secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
+        # Inline, not .github/scripts/: this step precedes checkout, so no
+        # script from the repo is on disk yet.
         run: |
           missing=$(awk '$3 == "false" { printf "%s %s, ", $2, $1 }' <<<"$PRESENT")
           if [ -n "$missing" ]; then

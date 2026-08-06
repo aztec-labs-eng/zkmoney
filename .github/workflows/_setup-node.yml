@@ -1,0 +1,66 @@
+name: _Setup Node (reusable)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Reusable workflow — install Node.js + pnpm + workspace dependencies.
+#
+# Absorbs the 6-step boilerplate repeated in every CI and deploy workflow:
+#   Setup Node.js → Enable Corepack → Install pnpm → Get pnpm store directory
+#   → Cache pnpm store → Install dependencies
+#
+# Limitation: reusable workflows run in their own job, so the installed
+# node_modules are NOT automatically available to the calling job. Callers
+# must either:
+#   (a) run pnpm install themselves after this job (this reusable just warms
+#       the pnpm store cache so the install is near-instant), or
+#   (b) use this as a reference for how to structure their own setup steps.
+#
+# In practice this reusable is most useful as a cache-warmer called in
+# parallel with other setup jobs. For single-job workflows, inline the
+# 6 steps directly and use actions/cache with the same pnpm-store key.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: "Node.js version"
+        type: string
+        default: "22"
+      install-args:
+        description: "Extra args to pass to pnpm install"
+        type: string
+        default: "--frozen-lockfile"
+      working-directory:
+        description: "Directory to run pnpm install in (default: repo root)"
+        type: string
+        default: "."
+
+jobs:
+  setup:
+    name: Setup Node + pnpm
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: pnpm install ${{ inputs.install-args }}

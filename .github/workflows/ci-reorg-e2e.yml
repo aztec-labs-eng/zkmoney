@@ -47,10 +47,7 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
-          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -80,11 +77,7 @@ jobs:
           env.AZTEC_VERSION }})
 
       - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+        run: .github/scripts/add-aztec-to-path.sh
 
       # Same key expression as ci-sandbox's build-contracts job so warm caches are shared
       # across the two workflows.
@@ -107,9 +100,8 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -169,27 +161,9 @@ jobs:
       - name: Start Aztec Sandbox (prover delayed)
         env:
           PROVER_TEST_DELAY_MS: "120000"
-        # Log to a file, not the step's stdout: a backgrounded process's output stops being
-        # captured once its step ends, which left the sequencer silent for the whole test
-        # window and made a checkpoint stall undiagnosable from the run log alone.
         run: |
           nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
-          echo "Waiting for sandbox to be ready..."
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready after ~${i}s"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready within 120s"
-              tail -200 /tmp/aztec-sandbox.log || true
-              exit 1
-            fi
-            sleep 1
-          done
+          AZTEC_LOG_FILE=/tmp/aztec-sandbox.log .github/scripts/wait-for-sandbox.sh 120
 
       - name: Build sdk chain (cache miss only)
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'
