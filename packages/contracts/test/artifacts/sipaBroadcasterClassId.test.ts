@@ -36,7 +36,7 @@ const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
 describe("SIPABroadcaster class id", () => {
   it("matches the pinned class id (drift sentinel)", async () => {
-    const artifact = getSipaBroadcasterArtifact()
+    const artifact = await getSipaBroadcasterArtifact()
     const cls = await getContractClassFromArtifact(artifact)
     expect(cls.id.toString()).toBe(EXPECTED_CLASS_ID)
   })

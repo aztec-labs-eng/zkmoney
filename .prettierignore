@@ -7,6 +7,10 @@ DESIGN.md
 # the Noir artifacts, so formatting them only makes the next regeneration a diff.
 packages/contracts/src/artifacts/*.ts
 
+# Lazy artifact wrappers: two-line `import ... with { type: "json" }` modules; prettier 2.x cannot
+# parse import attributes.
+packages/contracts/src/artifacts/lazy/*.ts
+
 # Build output and vendored sources.
 **/dist/
 vendor/

@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState } from "react"
-import { useAssetContext, useAztecContext } from "@obsidion/front-core"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import {
+  SIPADepositStore,
+  useAssetContext,
+  useAztecContext,
+  useCachedRecords,
+} from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getSipaDepositGateway } from "./sipaGateway"
 
 /** Poll cadence while a deposit is in flight. */
@@ -10,6 +16,8 @@ const IDLE_SYNC_INTERVAL_MS = 60_000
 
 export interface SipaDepositsState {
   records: SIPADepositRecord[]
+  /** True once the last-known records were read back from storage. */
+  hydrated: boolean
   syncing: boolean
   /** Force a discovery/claim pass now. */
   refresh: () => void
@@ -17,22 +25,23 @@ export interface SipaDepositsState {
 
 /**
  * Drives the browser SIPA deposit loop: discovery (once) + a claim sync pass
- * on an interval. Balance is NOT read here — a claim credits the shared asset
- * layer, so this hook triggers front-core's `loadAssets` and `useBalance`
- * renders the result. Sync is a no-op while the wallet is locked (the claim
- * path needs the unlocked key), so a refreshed session starts crediting
- * deposits as soon as it unlocks.
+ * on an interval. Records render cache-first — the persisted store hydrates
+ * immediately and the sync pass overwrites it as fresh chain state lands.
+ * Balance is NOT read here — a claim credits the shared asset layer, so this
+ * hook triggers front-core's `loadAssets` and `useBalance` renders the result.
+ * Sync is a no-op while the wallet is locked (the claim path needs the
+ * unlocked key), so a refreshed session starts crediting deposits as soon as
+ * it unlocks.
  */
 export function useSipaDeposits(): SipaDepositsState {
   const { obsidionWallet } = useAztecContext()
   const { tokenService, loadAssets } = useAssetContext()
   const gateway = getSipaDepositGateway()
 
-  const [records, setRecords] = useState<SIPADepositRecord[]>(() => gateway.records())
+  const store = useMemo(() => SIPADepositStore.get(new WebStorageAdapter()), [])
+  const { records, hydrated } = useCachedRecords(store)
   const [syncing, setSyncing] = useState(false)
   const [tick, setTick] = useState(0)
-
-  useEffect(() => gateway.subscribe(setRecords), [gateway])
 
   useEffect(() => {
     if (!obsidionWallet || !tokenService) return
@@ -90,5 +99,5 @@ export function useSipaDeposits(): SipaDepositsState {
 
   const refresh = useCallback(() => setTick((t) => t + 1), [])
 
-  return { records, syncing, refresh }
+  return { records, hydrated, syncing, refresh }
 }
