@@ -39,7 +39,7 @@ import assert from "assert"
 import { Buffer } from "buffer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec/stdlib/hash"
-import { epochDay } from "./sipaSelfResolve.js"
+import { epochDay } from "../utils/helper.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import {
@@ -84,14 +84,14 @@ const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 const DEPOSIT_PARAMS_CAPSULE_SLOT = new Fr(1)
 
 /** The deposit params in the contract's capsule layout — `deposit()` takes no args and reads these. */
-export function depositParamsCapsule(escrow: AztecAddress, params: unknown[]): Capsule {
-  const data = params.map((p) => {
-    if (p instanceof Fr) return p
-    if (p instanceof AztecAddress) return p.toField()
-    if (typeof p === "bigint" || typeof p === "number") return new Fr(p)
-    if (typeof p === "string") return p.startsWith("0x") ? Fr.fromString(p) : new Fr(BigInt(p))
-    throw new Error(`unsupported deposit param: ${String(p)}`)
-  })
+export function depositParamsCapsule(escrow: AztecAddress, params: FieldLike[]): Capsule {
+  const data = params.map((p) =>
+    typeof p === "bigint" || typeof p === "number"
+      ? new Fr(p)
+      : Buffer.isBuffer(p)
+      ? Fr.fromBuffer(p)
+      : p.toField(),
+  )
   return new Capsule(escrow, DEPOSIT_PARAMS_CAPSULE_SLOT, data)
 }
 
@@ -115,11 +115,6 @@ export type PaylinkInitParams = {
   // Bring-your-own key material, bypassing derivation. Wins over `masterSecret`. No production
   // caller sets this; tests use it to exercise claimer-side reconstruction with pre-known keys.
   paylinkKeys?: PaylinkKeyMaterial
-  // Creator's master secret. The service derives the key material from it and a `(day, n)` nonce,
-  // making every escrow — and its refund — re-derivable from the passkey alone. Callers hand over
-  // the secret rather than pre-derived keys because allocating `n` (first free slot today) probes
-  // the chain and the local PXE, which only the service can do. Absent ⇒ random, unrecoverable
-  // secrets.
   masterSecret?: Fr
 }
 
@@ -237,7 +232,7 @@ export class PaylinkService extends ServiceBase {
    * @param args - The paylink initialization parameters
    * @returns Array of constructor arguments in the correct order
    */
-  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): unknown[] {
+  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): FieldLike[] {
     // TODO: we can probs do the same here for the other paylink types to make it cleaner.
     // with the paylink type as a key
     // Validate input parameters
@@ -260,7 +255,6 @@ export class PaylinkService extends ServiceBase {
     return processor.getConstructorArgs({ ...args, sender: this.sender?.getAddress() })
   }
 
-  // TODO: write tests for this
   /**
    * Prepare claim inputs for a given paylink type
    * @param paylinkType - The type of paylink
@@ -489,8 +483,9 @@ export class PaylinkService extends ServiceBase {
     // Every paylink carries a separate tagging secret, so its address derives from a tagging key
     // independent of `secret`. The resulting `taggingPublicKey` rides the share link and is what
     // claim/refund use to reconstruct the address.
+    assert(args.paylinkKeys || args.masterSecret, "masterSecret or paylinkKeys is required")
     const paylinkKeys =
-      args.paylinkKeys ?? (await this.deriveDepositKeys(paylinkType, args.masterSecret))
+      args.paylinkKeys ?? (await this.deriveDepositKeys(paylinkType, args.masterSecret!))
 
     const { instance, secret, artifact } = await this.getContractInstance(
       paylinkType,
@@ -656,19 +651,13 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Key material for a new escrow.
-   *
-   * Given a master secret the keys are derived from `(masterSecret, day, n)` with `n` the first
-   * free slot today, so a wiped wallet re-derives them — and every escrow address — by scanning the
-   * nonce space. Without one they are random and survive only on the local paylink row.
+   * Keys from `(masterSecret, day, n)` with `n` the first free slot today, so a wiped wallet
+   * re-derives them — and every escrow address — by scanning the nonce space.
    */
   private async deriveDepositKeys(
     paylinkType: ContractName,
-    masterSecret?: Fr,
+    masterSecret: Fr,
   ): Promise<PaylinkDerivedKeyMaterial> {
-    // Random keys need no artifact — keep this path free of one.
-    if (!masterSecret) return derivePaylinkKeys()
-
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const day = epochDay(Math.floor(Date.now() / 1000))
     for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
@@ -688,9 +677,9 @@ export class PaylinkService extends ServiceBase {
   /**
    * Whether a candidate escrow address is already used: registered in this PXE (a create pending or
    * mined from this device) or initialized on chain (any device).
+   * This is a race so assumption is two devices will not allocate the same slot at the same time.
+   * If so ¯\_(ツ)_/¯.
    */
-  // ponytail: two devices allocating in the same instant can still pick the same `n`; the second
-  // deposit reverts on the duplicate init nullifier and the next attempt lands on `n + 1`.
   private async escrowSlotTaken(instance: ContractInstanceWithAddress): Promise<boolean> {
     if (await this.wallet.pxe.getContractInstance(instance.address)) return true
     const initNullifier = await computeSiloedPrivateInitializationNullifier(
@@ -820,13 +809,21 @@ export class PaylinkService extends ServiceBase {
   /**
    * Enumerate every escrow this creator made, from the master secret alone — no share link, no
    * local state. Each hit carries everything `refundPaylink` needs.
+   * This is only planned to be called by recovery kit.
    */
   public async recoverPaylinks(
     masterSecret: Fr,
-    opts?: { fromDay?: number; toDay?: number; paylinkTypes?: ContractName[] },
+    opts?: {
+      fromDay?: number
+      toDay?: number
+      paylinkTypes?: ContractName[]
+      /** Keep only escrows with this claim status. Omit for both. */
+      claimed?: boolean
+    },
   ): Promise<RecoveredPaylink[]> {
     const fromDay = opts?.fromDay ?? PAYLINK_NONCE_EPOCH_DAY
-    const toDay = opts?.toDay ?? epochDay(Math.floor(Date.now() / 1000))
+    // +1: creation stamps the day from wall clock, so a fast clock can put an escrow a day ahead.
+    const toDay = opts?.toDay ?? epochDay(Math.floor(Date.now() / 1000)) + 1
     const paylinkTypes = opts?.paylinkTypes ?? [
       DEFAULT_CONTRACTS.paylinkDirect,
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -843,6 +840,14 @@ export class PaylinkService extends ServiceBase {
         toDay,
       })
       for (const hit of hits) {
+        // Claim status first — it decides whether the deposit-tx block read is worth doing.
+        const claimed = await this.isPaylinkClaimed(
+          paylinkType,
+          hit.initHash,
+          hit.keys.secretKey,
+          hit.keys.taggingPublicKey,
+        )
+        if (opts?.claimed !== undefined && claimed !== opts.claimed) continue
         recovered.push({
           paylinkType,
           day: hit.day,
@@ -853,12 +858,7 @@ export class PaylinkService extends ServiceBase {
           initHash: hit.initHash,
           address: hit.address,
           txHash: await findDepositTxHash(this.wallet.node, hit),
-          claimed: await this.isPaylinkClaimed(
-            paylinkType,
-            hit.initHash,
-            hit.keys.secretKey,
-            hit.keys.taggingPublicKey,
-          ),
+          claimed,
         })
       }
     }
@@ -980,7 +980,7 @@ export class PaylinkService extends ServiceBase {
       amount: bigint
       token: AztecAddress
       until_claimable: bigint
-      masterSecret?: Fr
+      masterSecret: Fr
     },
     sponsor: PaylinkSponsorContext,
   ): Promise<PaylinkParams> {

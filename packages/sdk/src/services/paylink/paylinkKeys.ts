@@ -93,11 +93,6 @@ export const MAX_PAYLINK_NONCES_PER_DAY = 64
  * Paylink key material bound to the creator's master secret and a `(day, n)` nonce — `day` is days
  * since the unix epoch at creation, `n` the first free slot that day.
  *
- * The escrow's `initHash` is a per-class constant (`deposit()` takes no args; the deposit params
- * ride in a capsule), so the escrow address is a pure function of this key material. A creator can
- * therefore enumerate every escrow they ever created from the master secret alone by scanning the
- * `(day, n)` space and probing initialization nullifiers — no local state, no share link.
- *
  * A link holder knows `secret` but not the master secret, so the tagging secret stays creator-only.
  */
 export async function deriveDeterministicPaylinkKeys(
@@ -105,6 +100,10 @@ export async function deriveDeterministicPaylinkKeys(
   day: number,
   n: number,
 ): Promise<PaylinkDerivedKeyMaterial> {
+  // Catches a seconds/ms timestamp or a DDMMYYYY-style date passed as `day`; 100_000 is year ~2243.
+  if (!Number.isInteger(day) || day < 0 || day > 100_000) {
+    throw new Error(`paylink day must be an epoch-day index (see epochDay()), got ${day}`)
+  }
   const nonceFields = [masterSecret, new Fr(day), new Fr(n)]
   const [secretKey, taggingSecret] = await Promise.all([
     poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
@@ -113,11 +112,11 @@ export async function deriveDeterministicPaylinkKeys(
   return derivePaylinkKeys({ secretKey, taggingSecret })
 }
 
-export async function derivePaylinkKeys(
-  input: { secretKey?: Fr; taggingSecret?: Fr } = {},
-): Promise<PaylinkDerivedKeyMaterial> {
-  const secretKey = input.secretKey ?? Fr.random()
-  const taggingSecret = input.taggingSecret ?? Fr.random()
+export async function derivePaylinkKeys(input: {
+  secretKey: Fr
+  taggingSecret: Fr
+}): Promise<PaylinkDerivedKeyMaterial> {
+  const { secretKey, taggingSecret } = input
 
   const masterTaggingSecretKey = derivePaylinkTaggingSecretKey(taggingSecret)
   const taggingPublicKey = await derivePublicKeyFromSecretKey(masterTaggingSecretKey)

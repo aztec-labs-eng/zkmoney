@@ -40,21 +40,18 @@ pub contract PaylinkEmail {
     // DEPOSIT
     // =============================================
 
-    /// Deposit params ride in a capsule instead of initializer args, so `initHash` is one constant
-    /// for every email paylink and the escrow address is a pure function of the creator's key
-    /// material — that is what lets a wiped wallet re-derive every escrow it created from the master
-    /// secret alone. The params are committed by the note (and the funding pull's authwit binds
-    /// amount/token), not by the address.
-    /// Capsule layout: [amount, oidc_key_registry, vkey_hash, emailhash, from_claimable,
-    /// until_claimable, token].
+    /// Using the capule here to follow us to recover the contracts with a constant initHash.
     #[external("private")]
     #[initializer]
     fn deposit() {
-        // Safety: wallet-supplied values. amount/token are cross-checked by the funding pull's
-        // authwit; the rest only shape the creator's own note. Scope ZERO matches the TS
-        // `new Capsule(addr, slot, data)` default.
+        // Safety: Supplied by PXE, providing incorrect values here spoofs the sender. That is silly
         let params: [Field; 7] = unsafe {
-            capsules::load(self.address, DEPOSIT_PARAMS_CAPSULE_SLOT, AztecAddress::zero()).unwrap()
+            capsules::load(
+                self.address,
+                DEPOSIT_PARAMS_CAPSULE_SLOT,
+                AztecAddress::zero(),
+            )
+                .unwrap()
         };
         let amount = params[0] as u128;
         let oidc_key_registry = AztecAddress::from_field(params[1]);

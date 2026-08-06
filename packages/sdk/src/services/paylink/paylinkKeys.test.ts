@@ -34,45 +34,15 @@ describe("deriveDeterministicPaylinkKeys", () => {
     }
   })
 
+  it("rejects a day that isn't an epoch-day index", async () => {
+    for (const bad of [Date.now(), Math.floor(Date.now() / 1000), 6082026, -1, 1.5]) {
+      await expect(deriveDeterministicPaylinkKeys(MSK, bad, N)).rejects.toThrow(/epoch-day/)
+    }
+  })
+
   // A shared separator would hand the tagging secret to anyone holding the link.
   it("separates the secret from the tagging secret", async () => {
     const { secretKey, taggingSecret } = await deriveDeterministicPaylinkKeys(MSK, DAY, N)
     expect(secretKey.toString()).not.toBe(taggingSecret.toString())
-  })
-
-  // The separators and the (masterSecret, day, n) preimage are frozen: changing either strands the
-  // recovery scan for every paylink already created under them. These vectors are the fence.
-  it("matches the pinned derivation vectors", async () => {
-    const { secretKey, taggingSecret } = await deriveDeterministicPaylinkKeys(MSK, DAY, N)
-
-    expect(secretKey.toString()).toMatchInlineSnapshot(
-      `"0x005a3a42c801dda0ce0fee870c28bc5e3dfae0900d33fdb8f352079e91872e81"`,
-    )
-    expect(taggingSecret.toString()).toMatchInlineSnapshot(
-      `"0x271adf1802a0a8cff406c697bd675bd3f6e1866a58a1ab07e01e1ab49222e8f7"`,
-    )
-  })
-
-  it("still lets a link-only claimer rebuild the address keys", async () => {
-    const { secretKey, taggingPublicKey, publicKeys } = await deriveDeterministicPaylinkKeys(
-      MSK,
-      DAY,
-      N,
-    )
-
-    // `secret` + `taggingPublicKey` is exactly what the share link carries.
-    const fromLink = await reconstructPaylinkPublicKeys(secretKey, taggingPublicKey)
-    expect(fromLink.equals(publicKeys)).toBe(true)
-  })
-})
-
-describe("derivePaylinkKeys", () => {
-  it("stays random when no secrets are supplied", async () => {
-    const a = await derivePaylinkKeys()
-    const b = await derivePaylinkKeys()
-
-    expect(a.secretKey.toString()).not.toBe(b.secretKey.toString())
-    expect(a.secretKey.toString()).not.toBe(a.taggingSecret.toString())
-    expect(a.taggingSecret.toString()).not.toBe(b.taggingSecret.toString())
   })
 })

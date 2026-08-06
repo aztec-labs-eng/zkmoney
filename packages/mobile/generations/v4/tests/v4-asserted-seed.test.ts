@@ -256,6 +256,7 @@ describe.skipIf(!ENABLED)("migration phase-2 seed: asserted balance on v4", () =
           token: tokenContract.address,
           from_claimable: 0n,
           until_claimable: until,
+          masterSecret: Fr.random(),
         },
         DEFAULT_CONTRACTS.paylinkDirect,
         { resolveSpendMetadata },

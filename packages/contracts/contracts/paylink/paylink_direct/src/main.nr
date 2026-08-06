@@ -11,11 +11,11 @@ pub contract PaylinkDirect {
         utils::comparison::Comparator,
     };
 
+    use aztec::public_checks::privately_check_timestamp;
     use paylink_note::{
         execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
-    use aztec::public_checks::privately_check_timestamp;
 
     /// Fixed commitment hash -- anyone who holds the link can claim.
     global DIRECT_HASH: Field = 0;
@@ -37,19 +37,18 @@ pub contract PaylinkDirect {
     /// sender) needs nothing; a sponsored creation (msg_sender is the FPC) consumes the sender's
     /// authwit.
     ///
-    /// Deposit params ride in a capsule instead of initializer args, so `initHash` is one constant
-    /// for every direct paylink and the escrow address is a pure function of the creator's key
-    /// material — that is what lets a wiped wallet re-derive every escrow it created from the master
-    /// secret alone. The params are committed by the note (and the funding pull's authwit binds
-    /// amount/token/sender), not by the address.
+    /// Using the capule here to follow us to recover the contracts with a constant initHash.
     #[external("private")]
     #[initializer]
     fn deposit() {
-        // Safety: wallet-supplied values. amount/token/sender are cross-checked by the funding
-        // pull's authwit; the timestamps only shape the creator's own note. Scope ZERO matches the
-        // TS `new Capsule(addr, slot, data)` default.
+        // Safety: Supplied by PXE, providing incorrect values here spoofs the sender. That is silly
         let params: [Field; 5] = unsafe {
-            capsules::load(self.address, DEPOSIT_PARAMS_CAPSULE_SLOT, AztecAddress::zero()).unwrap()
+            capsules::load(
+                self.address,
+                DEPOSIT_PARAMS_CAPSULE_SLOT,
+                AztecAddress::zero(),
+            )
+                .unwrap()
         };
         let amount = params[0] as u128;
         let from_claimable = params[1] as u64;
