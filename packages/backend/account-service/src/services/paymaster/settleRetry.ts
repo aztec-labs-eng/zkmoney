@@ -13,7 +13,7 @@
 
 import { performance } from "node:perf_hooks"
 
-import { retryWithBackoff } from "../../../../src/retry.js"
+import { backoffTotalMs, retryWithBackoff } from "../../../../src/retry.js"
 import { ACQUIRE_TIMEOUT_MS, STATEMENT_TIMEOUT_MS } from "../../db/pool.js"
 import { withDeadline } from "./deadline.js"
 
@@ -36,17 +36,14 @@ const MAX_INFLIGHT = 32
 /** How long shutdown waits. Must stay well under the tier's container stop grace. */
 const DRAIN_MS = 5_000
 
-/** Mirrors retryWithBackoff's schedule: one delay between each consecutive pair of attempts. */
-function backoffTotalMs(): number {
-  let total = 0
-  for (let attempt = 1; attempt < RETRY_ATTEMPTS; attempt++) {
-    total += Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** (attempt - 1))
-  }
-  return total
-}
-
 /** Worst case until the final attempt returns: every attempt deadline plus every backoff. */
-export const SETTLE_RETRY_BUDGET_MS = RETRY_ATTEMPTS * SETTLE_ATTEMPT_DEADLINE_MS + backoffTotalMs()
+export const SETTLE_RETRY_BUDGET_MS =
+  RETRY_ATTEMPTS * SETTLE_ATTEMPT_DEADLINE_MS +
+  backoffTotalMs({
+    maxAttempts: RETRY_ATTEMPTS,
+    baseDelayMs: BASE_DELAY_MS,
+    maxDelayMs: MAX_DELAY_MS,
+  })
 
 /** Refuses an attempt the budget no longer covers, rather than writing to a slot someone else owns. */
 class SettleBudgetElapsed extends Error {
