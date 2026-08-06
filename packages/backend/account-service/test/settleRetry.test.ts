@@ -11,6 +11,7 @@ import {
   SETTLE_RETRY_BUDGET_MS,
   createSettleRetryRunner,
 } from "../src/services/paymaster/settleRetry.js"
+import { captureErrors } from "./harness/captureErrors.js"
 
 const SLOT = { subject: "app-attest:device-1", nonce: 7n }
 
@@ -19,15 +20,6 @@ const EXPECTED_BACKOFF_MS = 3_000
 
 /** A write that rejects immediately, so elapsed time is the backoff and nothing else. */
 const alwaysFails = () => Promise.reject(new Error("ledger unavailable"))
-
-function captureErrors(): { lines: string[]; restore: () => void } {
-  const lines: string[] = []
-  const original = console.error
-  console.error = (...args: unknown[]) => {
-    lines.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "))
-  }
-  return { lines, restore: () => (console.error = original) }
-}
 
 describe("settle retry runner", () => {
   it("advertises a budget that matches the schedule it actually runs", async () => {

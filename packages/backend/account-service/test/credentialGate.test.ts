@@ -4,7 +4,6 @@
  * weakening the other.
  */
 import { describe, expect, it, vi } from "vitest"
-import type { AddressInfo } from "node:net"
 import { createHash, generateKeyPairSync } from "node:crypto"
 import express, { type Express } from "express"
 
@@ -12,7 +11,9 @@ import { requireCredential, type CredentialVerifier } from "../src/gating/creden
 import { AppAttestCredential } from "../src/gating/appAttestCredential.js"
 import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCredential.js"
 import { CredentialStoreUnavailable } from "../src/stores/storeUnavailable.js"
+import { captureErrors } from "./harness/captureErrors.js"
 import { fakeSessionStore, xSessionHeaders as signSessionHeaders } from "./harness/xSession.js"
+import { withServer } from "./harness/withServer.js"
 
 const PREIMAGE = (req: express.Request) => `TEST_PREIMAGE:${req.body.nameHash}`
 
@@ -28,17 +29,6 @@ function buildApp(verifiers: CredentialVerifier[], testMode = false): Express {
     },
   )
   return app
-}
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
 }
 
 const NAME_HASH = "0x" + "11".repeat(32)
@@ -207,15 +197,6 @@ describe("requireCredential — an unreachable store is not a bad credential", (
       },
       () => "device-key-1",
     )
-
-  function captureErrors(): { lines: string[]; restore: () => void } {
-    const lines: string[] = []
-    const original = console.error
-    console.error = (...args: unknown[]) => {
-      lines.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "))
-    }
-    return { lines, restore: () => (console.error = original) }
-  }
 
   it("answers 503 with a backoff when the App-Attest store is down", async () => {
     await withServer(buildApp([attestWithDeadStore()]), async (base) => {

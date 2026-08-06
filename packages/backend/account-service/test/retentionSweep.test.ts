@@ -4,14 +4,13 @@
  * Sweep deletion logic for claims/quota lives with their stores' own suites.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address } from "viem"
 
 import { createPool } from "../src/db/pool.js"
 import { PgXSessionStore } from "../src/stores/PgXSessionStore.js"
 import { PgClaimStore } from "../src/stores/PgClaimStore.js"
 import { PgSponsorshipQuotaStore } from "../src/stores/PgSponsorshipQuotaStore.js"
 import { createApp } from "../app.js"
-import type { AccountServiceConfig } from "../src/config.js"
+import { domainOnlyConfig } from "./harness/config.js"
 
 const pool = createPool()
 const sessions = new PgXSessionStore(pool)
@@ -58,29 +57,6 @@ describe("PgXSessionStore.cleanupExpired", () => {
 })
 
 describe("createApp — retention timer", () => {
-  function domainOnlyConfig(over: Partial<AccountServiceConfig> = {}): AccountServiceConfig {
-    return {
-      port: 0,
-      enabledServices: ["domain"],
-      IS_TEST_MODE: true,
-      freeze: false,
-      chainId: 31337n,
-      registry: `0x${"11".repeat(20)}` as Address,
-      domainOwnerPrivateKey: `0x${"77".repeat(32)}`,
-      domainValidityWindowSeconds: 3600,
-      reservationLeaseSeconds: 120,
-      maxClaimAttempts: 5,
-      sponsorshipQuotaMax: 5,
-      rateLimitPepper: "test-pepper",
-      sponsorshipQuotaWindowSeconds: 86_400,
-      paymasterValidityWindowSeconds: 3600,
-      paymasterVerificationGasLimit: 100000n,
-      paymasterPostOpGasLimit: 50000n,
-      acceptedCredentials: ["app-attest"],
-      ...over,
-    } as AccountServiceConfig
-  }
-
   /** Spies on every sweep the timer owns; it must reach all of them. */
   function spySweeps() {
     return {

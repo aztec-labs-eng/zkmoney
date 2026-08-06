@@ -4,7 +4,6 @@
  * exercises the `test:` fallback.
  */
 import { createHash } from "node:crypto"
-import type { AddressInfo } from "node:net"
 import express, { type Express } from "express"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
@@ -18,6 +17,7 @@ import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCrede
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import { fakeSessionStore, generateSessionKeys, xSessionHeaders } from "./harness/xSession.js"
 import { disabledLimiters } from "./harness/limiters.js"
+import { withServer } from "./harness/withServer.js"
 
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 const USER = `0x${"22".repeat(20)}` as Address
@@ -56,17 +56,6 @@ function buildApp(): Express {
     ),
   )
   return app
-}
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise((r) => server.close(r))
-  }
 }
 
 function postSign(

@@ -4,7 +4,6 @@
  * sponsor standing in for the metered upstream.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AddressInfo } from "node:net"
 import { createHash } from "node:crypto"
 import express, { type Express } from "express"
 import { type Address, type Hex } from "viem"
@@ -40,6 +39,8 @@ import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCrede
 import type { OpAllowlistConfig } from "../src/services/opAllowlist.js"
 import { fakeSessionStore, generateSessionKeys, xSessionHeaders } from "./harness/xSession.js"
 import { disabledLimiters } from "./harness/limiters.js"
+import { captureErrors } from "./harness/captureErrors.js"
+import { withServer } from "./harness/withServer.js"
 
 const REGISTRY = `0x${"12".repeat(20)}` as Address
 const FACTORY = `0x${"44".repeat(20)}` as Address
@@ -139,16 +140,6 @@ function settleFails(quota: NonNullable<QuotaConfig>, failures: number): NonNull
   return { ...quota, store: store as unknown as PgSponsorshipQuotaStore }
 }
 
-/** Captures console.error so the settle logs can be counted. */
-function captureErrors(): { lines: string[]; restore: () => void } {
-  const lines: string[] = []
-  const original = console.error
-  console.error = (...args: unknown[]) => {
-    lines.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "))
-  }
-  return { lines, restore: () => (console.error = original) }
-}
-
 /** Age the slot by rewriting granted_at — the store reads DB time, so timers cannot move it. */
 async function backdate(ms: number): Promise<void> {
   await pool.query(
@@ -163,17 +154,6 @@ async function sponsoredAt(): Promise<Date | null> {
     LEDGER_SUBJECT,
   ])
   return (r.rows[0] as { sponsored_at: Date | null } | undefined)?.sponsored_at ?? null
-}
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
 }
 
 /** One credentialed sponsor request; `counter` must rise per call (the session CAS). */
