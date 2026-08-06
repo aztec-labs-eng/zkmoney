@@ -305,8 +305,9 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
         additionalScopes: [fpc2.fpcAddress, user.getAddress()],
+        // Every send below — the subscribe included — carries [authorize_intents, transfer].
         fee: claimFpcSponsoredFee([{ name: "authorize_intents" }, { name: "transfer" }]),
-      } as const
+      }
 
       const sponsorOnce = async (nonce: number) => {
         const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(

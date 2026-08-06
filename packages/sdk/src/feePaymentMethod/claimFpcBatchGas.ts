@@ -81,10 +81,15 @@ export function claimFpcBatchGas(calls: Pick<FunctionCall, "name">[]): ClaimFpcM
 /**
  * The `fee` to send a sponsored batch with: `{ fee: claimFpcSponsoredFee(innerCalls) }`.
  *
- * Only the limits are pinned — the wallet still prices them (`completeFeeOptions`: worst-case
- * predicted min fee plus padding), so a sponsored tx declares the network's fee-per-gas and the
- * FPC's gas. Teardown is zero because no sponsorable call registers a public teardown function;
- * the assert sums both dimensions, so the whole inventory rides `gasLimits`.
+ * The inventory is declared EXACTLY — no headroom. A private tx's gas is a pure function of its
+ * countable side effects, so a batch shape costs what the model says it costs; the only variable is
+ * the fee-per-gas the wallet declares (`completeFeeOptions`: worst-case predicted min fee plus
+ * padding), and sponsorship pauses when that climbs past the config's. Padding the gas instead would
+ * eat the ceiling's fee room to hide a mis-measured shape — and the private tail asserts
+ * `gas_used.within(gas_limits)`, so a shape whose inventory is wrong must fail loudly here.
+ *
+ * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
+ * both dimensions, so the whole allowance rides `gasLimits`.
  *
  * Pass the calls of the SIMULATED batch. A staged send that appends `publish_da` while finalizing
  * needs no adjustment: the appended call's marginal is zero, and the operation entry that pays for

@@ -156,15 +156,17 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     })
   }
 
-  const BROADCAST_FLAVOR = "sponsor[fpc.broadcast_sipa_with_proof]"
+  const LONE_BROADCAST = "sponsor[fpc.broadcast_sipa_with_proof]"
 
   function sendBroadcast(payload: ExecutionPayload, gasFlavor?: string) {
+    // The declared limits must match the shape the payload actually carries, or the tx runs out of
+    // gas in the private tail: the flavor when there is one (it names the shape), and the lone
+    // broadcast otherwise — every send here without a flavor carries exactly that.
     const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
       additionalScopes: [fpc.fpcAddress, user.getAddress(), broadcaster.address],
-      // Every send here carries a lone broadcast, so the unrecorded ones declare the same limits.
-      fee: sponsoredFeeFor(BROADCAST_FLAVOR),
+      fee: sponsoredFeeFor(gasFlavor ?? LONE_BROADCAST),
     }
     return sandbox.wallet.sendTx(
       payload,
