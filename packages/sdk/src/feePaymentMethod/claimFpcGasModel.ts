@@ -3,6 +3,12 @@
  * kernel's metering constants and the contracts' actual side effects, so whitelist ceilings are
  * WORST-CASE TX SHAPES, not measured samples times a fudge factor.
  *
+ * One model serves both sides of the whitelist: the deploy prices these shapes into the entries'
+ * `max_fee` (packages/backend/src/claimFpcConfig.ts), and the wallet declares the same shapes as a
+ * sponsored tx's gas limits (`claimFpcBatchGas`) — the FPC's fee assert bounds DECLARED limits, so
+ * a client that lets them default to the network's per-tx maximum can never fit inside a ceiling
+ * derived from real gas.
+ *
  * A private tx is metered purely on countable side effects (nullifiers, note hashes, private-log
  * fields, L2->L1 messages), so a flavor's budget is derivable once its shape is known:
  *
@@ -34,11 +40,9 @@ import {
   MAX_NULLIFIERS_PER_TX,
   PUBLIC_TX_L2_GAS_OVERHEAD,
 } from "@aztec/constants"
-import {
-  computePublishDaLogEmittedLengths,
-  SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
-  type ClaimFpcMeasuredTx,
-} from "@obsidion/sdk"
+import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
+import { SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH } from "./claimFpcOverhead.js"
+import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
 
 /** Countable side effects of one call (or one whole tx). Log entries are emittedLength values. */
 export interface SideEffects {
