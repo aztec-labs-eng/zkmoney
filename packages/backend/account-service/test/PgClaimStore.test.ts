@@ -10,10 +10,12 @@ const pool = createPool()
 const store = new PgClaimStore(pool)
 
 const NAME = ("0x" + "11".repeat(32)) as Hex
+const OTHER_NAME = ("0x" + "22".repeat(32)) as Hex
 const ADDR_A = ("0x" + "aa".repeat(20)) as Address
 const ADDR_B = ("0x" + "bb".repeat(20)) as Address
 const SIG = ("0x" + "cc".repeat(65)) as Hex
 const KEY = "device-key-1"
+const X_KEY = "x_same_numeric_user"
 const buf = (h: string): Buffer => Buffer.from(h.slice(2), "hex")
 
 function params(over: Partial<ReserveParams> = {}): ReserveParams {
@@ -84,6 +86,51 @@ describe("PgClaimStore", () => {
     if (replay.kind !== "issued") throw new Error("expected issued")
     expect(replay.signature).toBe(SIG)
     expect(replay.nonce).toBe(res.nonce)
+  })
+
+  it("blocks a second distinct name for the same X subject", async () => {
+    const first = await store.reserve(params({ keyId: X_KEY, nameHash: NAME, freshNonce: 500n }))
+    expect(first.kind).toBe("reserved")
+    if (first.kind !== "reserved") throw new Error("expected reserved")
+
+    const fin = await store.finalize(X_KEY, NAME, first.nonce, first.deadline, SIG)
+    expect(fin.kind).toBe("finalized")
+
+    const second = await store.reserve(
+      params({ keyId: X_KEY, nameHash: OTHER_NAME, freshNonce: 501n }),
+    )
+    expect(second.kind).toBe("quota_exceeded")
+
+    const replay = await store.reserve(params({ keyId: X_KEY, nameHash: NAME, freshNonce: 502n }))
+    expect(replay.kind).toBe("issued")
+
+    const rows = await pool.query("SELECT key_id, status FROM domain_claims WHERE key_id = $1", [
+      X_KEY,
+    ])
+    expect(rows.rows).toEqual([{ key_id: X_KEY, status: "issued" }])
+  })
+
+  it("serializes concurrent distinct-name reserves for one X subject into one quota row", async () => {
+    const [first, second] = await Promise.all([
+      store.reserve(params({ keyId: X_KEY, nameHash: NAME, freshNonce: 600n })),
+      store.reserve(params({ keyId: X_KEY, nameHash: OTHER_NAME, freshNonce: 601n })),
+    ])
+
+    expect([first.kind, second.kind].sort()).toEqual(["quota_exceeded", "reserved"])
+
+    const rows = await pool.query("SELECT key_id FROM domain_claims WHERE key_id = $1", [X_KEY])
+    expect(rows.rowCount).toBe(1)
+  })
+
+  it("keeps non-X device subjects scoped by name", async () => {
+    const first = await store.reserve(params({ keyId: KEY, nameHash: NAME, freshNonce: 700n }))
+    const second = await store.reserve(params({ keyId: KEY, nameHash: OTHER_NAME, freshNonce: 701n }))
+
+    expect(first.kind).toBe("reserved")
+    expect(second.kind).toBe("reserved")
+
+    const rows = await pool.query("SELECT key_id FROM domain_claims WHERE key_id = $1", [KEY])
+    expect(rows.rowCount).toBe(2)
   })
 
   it("an abandoned lease re-drives with the SAME nonce/deadline and still finalizes", async () => {

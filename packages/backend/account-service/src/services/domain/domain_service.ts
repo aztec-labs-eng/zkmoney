@@ -106,11 +106,14 @@ export class DomainService {
     if (reservation.kind === "conflict") {
       throw new HttpError(409, "name already reserved for a different address")
     }
+    if (reservation.kind === "quota_exceeded") {
+      throw new HttpError(409, "domain claim quota already used for this credential")
+    }
     if (reservation.kind === "inflight") {
-      throw new HttpError(409, "a NameClaim for this device/name is already in flight")
+      throw new HttpError(409, "a NameClaim for this credential/name is already in flight")
     }
     if (reservation.kind === "exhausted") {
-      throw new HttpError(429, "too many NameClaim attempts for this device/name")
+      throw new HttpError(429, "too many NameClaim attempts for this credential/name")
     }
 
     // reservation.kind === "reserved": sign under the held reservation, then finalize.

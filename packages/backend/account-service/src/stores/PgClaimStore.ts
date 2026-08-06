@@ -6,7 +6,9 @@
  * The security-critical existing-row decision (conflict / replay / inflight /
  * re-drive / reissue / exhausted) lives in `decideRow`: an issued+in-window claim
  * replays; while it is live a same-(device,name) repeat for a different subject is
- * refused (conflict), never re-signed — only a post-expiry repeat reissues.
+ * refused (conflict), never re-signed — only a post-expiry repeat reissues. X-session
+ * subjects additionally consume one subject-global quota row, so changing only the
+ * requested name cannot mint another grant for the same X account.
  */
 
 import type { Pool, PoolClient } from "pg"
@@ -18,6 +20,7 @@ export type ReserveResult =
   | { kind: "inflight" }
   | { kind: "exhausted" }
   | { kind: "conflict" }
+  | { kind: "quota_exceeded" }
 
 export type FinalizeResult = { kind: "finalized" } | { kind: "superseded" }
 
@@ -62,6 +65,7 @@ function decideRow(s: ExistingRowState, maxAttempts: number): { kind: RowDecisio
 
 const hexToBuf = (h: Hex): Buffer => Buffer.from(h.slice(2), "hex")
 const bufToHex = (b: Buffer): Hex => `0x${b.toString("hex")}`
+const isXSubject = (keyId: string): boolean => keyId.startsWith("x_")
 
 export class PgClaimStore {
   constructor(private readonly pool: Pool) {}
@@ -77,21 +81,33 @@ export class PgClaimStore {
 
       const newDeadline = BigInt(p.nowSeconds + p.validityWindowSeconds)
       const leaseExpiry = new Date((p.nowSeconds + p.leaseSeconds) * 1000)
+      const nameHash = hexToBuf(p.nameHash)
+      const userAddress = hexToBuf(p.userAddress)
+      const subjectGlobalQuota = isXSubject(p.keyId)
+
+      if (subjectGlobalQuota) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [p.keyId])
+      }
 
       // Atomic first reservation: ON CONFLICT DO NOTHING means exactly one
       // concurrent caller wins the insert; the rest fall through to the
       // existing-row path. Closes the absent-row race a bare SELECT ... FOR
-      // UPDATE (which locks nothing when no row exists) left open.
+      // UPDATE (which locks nothing when no row exists) left open. X subjects
+      // also conflict on key_id alone via the partial unique index added in
+      // 006_x_subject_domain_claim_quota.sql.
+      const onConflict = subjectGlobalQuota
+        ? "ON CONFLICT DO NOTHING"
+        : "ON CONFLICT (key_id, name_hash) DO NOTHING"
       const inserted = await client.query(
         `INSERT INTO domain_claims
            (key_id, name_hash, user_address, nonce, deadline, status, attempts, lease_expires_at)
          VALUES ($1, $2, $3, $4, $5, 'reserved', 1, $6)
-         ON CONFLICT (key_id, name_hash) DO NOTHING
+         ${onConflict}
          RETURNING nonce`,
         [
           p.keyId,
-          hexToBuf(p.nameHash),
-          hexToBuf(p.userAddress),
+          nameHash,
+          userAddress,
           p.freshNonce.toString(),
           newDeadline.toString(),
           leaseExpiry,
@@ -105,9 +121,12 @@ export class PgClaimStore {
       // A row already exists — lock it and resolve. The lock serializes every
       // existing-row transition (replay / inflight / re-drive / reissue).
       const existing = await client.query(
-        `SELECT user_address, nonce, deadline, status, signature, attempts, lease_expires_at
-         FROM domain_claims WHERE key_id = $1 AND name_hash = $2 FOR UPDATE`,
-        [p.keyId, hexToBuf(p.nameHash)],
+        subjectGlobalQuota
+          ? `SELECT name_hash, user_address, nonce, deadline, status, signature, attempts, lease_expires_at
+             FROM domain_claims WHERE key_id = $1 FOR UPDATE`
+          : `SELECT name_hash, user_address, nonce, deadline, status, signature, attempts, lease_expires_at
+             FROM domain_claims WHERE key_id = $1 AND name_hash = $2 FOR UPDATE`,
+        subjectGlobalQuota ? [p.keyId] : [p.keyId, nameHash],
       )
       if (existing.rows.length === 0) {
         // ON CONFLICT proved a row exists; absence means an external delete raced
@@ -115,6 +134,13 @@ export class PgClaimStore {
         throw new Error(
           `reserve: conflicting row for (${p.keyId}, ${p.nameHash}) vanished before lock`,
         )
+      }
+      if (
+        subjectGlobalQuota &&
+        existing.rows.some((row) => Buffer.compare(row.name_hash, nameHash) !== 0)
+      ) {
+        await client.query("COMMIT")
+        return { kind: "quota_exceeded" }
       }
       const result = await this.resolveDomainRow(
         client,
