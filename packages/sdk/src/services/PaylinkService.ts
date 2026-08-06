@@ -112,10 +112,14 @@ export type PaylinkInitParams = {
   // There may be occassions where the is a paylink where there is not an asssoicated registry
   // contract that is needed to verify some of the data in the proof provided by the claimer.
   registry_address?: AztecAddress
+  // Bring-your-own key material, bypassing derivation. Wins over `masterSecret`. No production
+  // caller sets this; tests use it to exercise claimer-side reconstruction with pre-known keys.
   paylinkKeys?: PaylinkKeyMaterial
-  // Creator's master secret. Present ⇒ key material is derived from it and a `(day, n)` nonce, so
-  // the creator can re-derive every escrow they created — and refund — from the passkey alone.
-  // Absent ⇒ random, unrecoverable secrets.
+  // Creator's master secret. The service derives the key material from it and a `(day, n)` nonce,
+  // making every escrow — and its refund — re-derivable from the passkey alone. Callers hand over
+  // the secret rather than pre-derived keys because allocating `n` (first free slot today) probes
+  // the chain and the local PXE, which only the service can do. Absent ⇒ random, unrecoverable
+  // secrets.
   masterSecret?: Fr
 }
 
