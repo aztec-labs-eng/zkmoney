@@ -1876,18 +1876,22 @@ is the constant `"BOLD"`), so speculation is not blocked by a slow balance fetch
 front-core `useAsset` retries a failed init with exponential backoff (4s doubling to a 60s cap) and
 re-drives the first asset load on retry, so one rejected init cannot leave `tokenService` or the
 balance empty for the rest of the session; a failed asset refresh keeps the last known assets
-instead of fabricating an empty list. Cold start gets the mirror-image treatment: `useAsset`
-hydrates last-known balances from `BalanceStorage` on mount (`loadAssets({ onlyLocal: true })`,
-account read from `AccountStorage` — no wallet/PXE needed), so a returning user sees their previous
-balance instead of $0 while the first on-chain fetch is in flight; cached results only fill an
-empty asset state and are overwritten when the fetch lands, and a fresh install (nothing cached)
-keeps the loading state rather than showing a fabricated $0. Cache entries are scoped
-`${network}:${account}:${token}` so a repointed build or account change can never surface another
+instead of fabricating an empty list. Cold start gets the mirror-image treatment: `BalanceStorage`
+is a `RecordStorage`-backed store of `{scope, tokenAddress, balance}` records (it migrates the
+legacy flat `{ "scope:token": raw }` blob once on first load), so `useAsset` hydrates it through
+the shared `useCachedRecords` read (§3.3) and a fill-only effect derives the cached records into
+assets (account read from `AccountStorage` — no wallet/PXE needed, re-running when the network
+loads so no init ordering can skip it). A returning user sees their previous balance instead of $0
+while the first on-chain fetch is in flight; cached values only fill an empty asset state and the
+fetch — the sole live writer — always overwrites, and a fresh install (nothing cached) keeps the
+loading state rather than showing a fabricated $0. Records are scoped
+`${network}:${account}` per token so a repointed build or account change can never surface another
 scope's balance (the contract-reset flow that clears stale state is user-confirmation-gated, so
 hydration can't rely on it having run). Cached values are display-only: `useBalance().assetsLoaded`
 reflects `liveAssetsLoaded` — set only by a successful on-chain fetch — so overspend gating treats
 a hydrated balance as unknown, and the init-failure retry keeps re-driving until a live fetch
-lands. The background TEE-signer connect gets the same treatment:
+lands; `useBalance().balanceKnown` (`assets !== null`, cached or live) is the display gate, so a
+loading placeholder never sits over a balance the cache exists to show. The background TEE-signer connect gets the same treatment:
 each attempt is bounded by a 60s watchdog and a failure self-retries on the same backoff curve. The
 oxide manifest's `subscribe` tick only fires when the tuple CHANGES, so on a static manifest
 (sandbox, e2e) a single transient enclave/L1 hiccup would otherwise leave the signer — and every
@@ -3380,7 +3384,7 @@ only ("Check again" on a `delayed` row), never a re-burn. The Activity tab rende
 watcher so records left in-flight by a closed tab resume advancing. `WithdrawScreen` offers the
 injected wallet's connected account as a recipient quick-pick alongside a pasted address.
 
-**Cache-first rendering + skeletons.** Every persisted record source renders its last known state before any chain work: `useSipaDeposits` and `useWithdrawals` read through front-core's `useCachedRecords` (§3.3), and `useActivityEntries` folds those hydration flags with the transaction and request stores' first reads into one `hydrated` bit. Home and Activity gate their empty states on it — while false they render `ui/Skeletons.tsx` shimmer rows (and Home swaps the hero balance for a skeleton until the asset layer reports `assetsLoaded`) instead of a premature "No activity yet" / "$0.00"; once true, empty means empty. Fresh chain state (the SIPA sync pass, the withdrawal tracker, the asset layer's on-chain fetch) overwrites the stores and re-renders through the same subscriptions. `getSipaDepositGateway()` also kicks store hydration at construction so one-shot readers outside the hook (the contact chat's deposit rows) see cached records via the post-load list-changed emit.
+**Cache-first rendering + skeletons.** Every persisted record source renders its last known state before any chain work: `useSipaDeposits` and `useWithdrawals` read through front-core's `useCachedRecords` (§3.3), and `useActivityEntries` folds those hydration flags with the transaction and request stores' first reads into one `hydrated` bit. Home and Activity gate their empty states on it — while false they render `ui/Skeletons.tsx` shimmer rows (and Home swaps the hero balance for a skeleton until `useBalance().balanceKnown` — cached or live — has a value to show) instead of a premature "No activity yet" / "$0.00"; once true, empty means empty. Fresh chain state (the SIPA sync pass, the withdrawal tracker, the asset layer's on-chain fetch) overwrites the stores and re-renders through the same subscriptions. `getSipaDepositGateway()` also kicks store hydration at construction so one-shot readers outside the hook (the contact chat's deposit rows) see cached records via the post-load list-changed emit.
 
 **Build**: the prod build needs two vite plugins (`vite.config.ts`, ported from aztec-kit's
 `@aztec-kit/common`). `sqlite-runtime-assets` emits `@aztec/sqlite3mc-wasm`'s `sqlite3.wasm` +

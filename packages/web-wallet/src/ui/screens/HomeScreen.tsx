@@ -32,7 +32,7 @@ function formatUsd(balance: string): string {
 export function HomeScreen() {
   const navigate = useNavigate()
   const identity = loadWalletIdentity()
-  const { boldBalance, boldAsset, assetsLoaded } = useBalance()
+  const { boldBalance, boldAsset, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
@@ -62,7 +62,7 @@ export function HomeScreen() {
           Total private balance
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          {!hideBal && !assetsLoaded ? (
+          {!hideBal && !balanceKnown ? (
             <BalanceSkeleton />
           ) : (
             <span

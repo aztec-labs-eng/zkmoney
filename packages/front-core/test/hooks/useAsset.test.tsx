@@ -90,6 +90,26 @@ vi.mock("src/contexts/useAztecContext", () => ({
 
 vi.mock("src/core", async () => {
   const actual = await vi.importActual<typeof import("src/core")>("src/core")
+  // Stable stub implementing the CachedRecordSource surface useAsset hydrates
+  // through, backed by the mutable `mockStorageState.balances` map (keys are
+  // `${scope}:${token}`, the token being the last `:`-segment).
+  const balanceStorageStub = {
+    load: vi.fn(async () => {}),
+    list: vi.fn(() =>
+      Object.entries(mockStorageState.balances).map(([key, balance]) => {
+        const sep = key.lastIndexOf(":")
+        return {
+          scope: key.slice(0, sep),
+          tokenAddress: key.slice(sep + 1),
+          balance: balance.toString(),
+        }
+      }),
+    ),
+    onListChanged: vi.fn(() => () => {}),
+    updateBalance: vi.fn(async (scope: string, addr: string, balance: bigint) => {
+      mockStorageState.balances[`${scope}:${addr}`] = balance
+    }),
+  }
   return {
     ...actual,
     TokenStorage: {
@@ -104,14 +124,7 @@ vi.mock("src/core", async () => {
       }),
     },
     BalanceStorage: {
-      get: () => ({
-        getBalance: vi.fn(
-          async (scope: string, addr: string) => mockStorageState.balances[`${scope}:${addr}`],
-        ),
-        updateBalance: vi.fn(async (scope: string, addr: string, balance: bigint) => {
-          mockStorageState.balances[`${scope}:${addr}`] = balance
-        }),
-      }),
+      get: () => balanceStorageStub,
     },
     TransactionStorage: { get: () => ({ getTransactions: vi.fn(async () => []) }) },
     WithdrawalStorage: {
@@ -150,7 +163,11 @@ function renderHook(options?: UseAssetOptions) {
     return null
   }
   const utils = render(React.createElement(Wrapper))
-  return { result: result as { current: ReturnType<typeof useAsset> }, ...utils }
+  return {
+    result: result as { current: ReturnType<typeof useAsset> },
+    ...utils,
+    rerender: () => utils.rerender(React.createElement(Wrapper)),
+  }
 }
 
 const FAKE_SIGNER = {
@@ -404,6 +421,27 @@ describe("useAsset background-connect", () => {
     // Cached values are display-only: not live-confirmed until a real fetch.
     expect(result.current.liveAssetsLoaded).toBe(false)
     await waitFor(() => expect(result.current.assetsLoading).toBe(false))
+    unmount()
+  })
+
+  it("hydrates when the network loads after mount (no ordering can skip the cache fill)", async () => {
+    mockAztecState.obsidionWallet = null
+    mockAztecState.currentNetwork = null
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
+    mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
+
+    const { result, rerender, unmount } = renderHook()
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(result.current.assets).toBeNull()
+
+    mockAztecState.currentNetwork = { type: "sandbox" } as any
+    rerender()
+
+    await waitFor(() => expect(result.current.assets).not.toBeNull())
+    expect(result.current.assets![0].balance).toBe(123.45)
     unmount()
   })
 
