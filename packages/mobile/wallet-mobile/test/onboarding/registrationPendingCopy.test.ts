@@ -1,7 +1,7 @@
 /**
  * The tag surfaces swap their copy while a registration is still in flight. The deposit address
  * itself is unaffected — it always comes from the on-chain resolver — so these tests only pin
- * which copy each phase projects, including the boot window where no store exists yet.
+ * which copy each phase projects.
  */
 
 import { beforeEach, describe, expect, it } from "vitest"
@@ -23,7 +23,8 @@ beforeEach(() => {
 })
 
 describe("registrationPendingCopy", () => {
-  it("falls back to the generic copy before the store is registered", () => {
+  it("projects the generic copy over an empty store", () => {
+    freshPendingRegistrationStore()
     expect(depositResolveErrorCopy().title).toBe("Couldn't get deposit address")
     expect(pendingTagShareWarning()).toBeNull()
   })

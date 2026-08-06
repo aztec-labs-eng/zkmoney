@@ -45,7 +45,6 @@ import {
   type BundlerService,
 } from "./src/services/bundler/bundler_service.js"
 import { createBundlerRouter } from "./src/services/bundler/router.js"
-import { createBundlerStatusHandler } from "./src/services/bundler/status.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 import { createAttestRouter } from "./src/services/attest/router.js"
 import type { OpAllowlistConfig } from "./src/services/opAllowlist.js"
@@ -240,12 +239,6 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
     bundlerService = createBundlerService(config, publicClient)
-    // Standalone chain-derived status handler, mounted here rather than in the bundler router.
-    app.get(
-      "/bundler/status",
-      limiters.status,
-      createBundlerStatusHandler(publicClient, config.registry),
-    )
     app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps, limiters))
   }
 

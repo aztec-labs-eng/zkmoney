@@ -24,6 +24,7 @@ import { randomUUID } from "crypto"
 import type { Pool } from "pg"
 import type { Address } from "viem"
 
+import { rollbackQuietly } from "../db/rollbackQuietly.js"
 import type { IdentityHasher } from "./identityHash.js"
 
 /** How long an unsettled slot blocks a same-slot retry. Must exceed the sponsor deadline. */
@@ -78,6 +79,13 @@ export class PgSponsorshipQuotaStore {
    */
   async claimSlot(p: ClaimSlotParams): Promise<ClaimSlotResult> {
     const client = await this.pool.connect()
+    // A dead checked-out connection emits `error`; unheard, that crashes the process.
+    let connErrored = false
+    const onConnError = () => {
+      connErrored = true
+    }
+    client.on("error", onConnError)
+    let rollbackFailed = false
     try {
       await client.query("BEGIN")
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [p.subject])
@@ -180,10 +188,12 @@ export class PgSponsorshipQuotaStore {
       await client.query("COMMIT")
       return { kind: "new", leaseId }
     } catch (err) {
-      await client.query("ROLLBACK")
+      rollbackFailed = !(await rollbackQuietly(client))
       throw err
     } finally {
-      client.release()
+      client.removeListener("error", onConnError)
+      // Destroy on teardown failure only — never on the thrown value, which may be falsy.
+      client.release(rollbackFailed || connErrored ? true : undefined)
     }
   }
 

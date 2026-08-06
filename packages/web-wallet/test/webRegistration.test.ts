@@ -76,7 +76,6 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
       ...l1Over,
     },
     readClient: {
-      status: vi.fn(async () => ({ deployed: false, registered: false })),
       receipt: vi.fn(async () => ({ receipt: null })),
     },
     pendingStore: store,

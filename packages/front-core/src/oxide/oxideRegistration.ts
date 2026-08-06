@@ -385,7 +385,7 @@ export interface PendingRegistrationStoreLike {
 }
 
 /** Detection half of the client: open routes only; a read-only AccountServiceClient satisfies it. */
-export type OxideAccountServiceReadRoutes = Pick<AccountServiceClient, "status" | "receipt">
+export type OxideAccountServiceReadRoutes = Pick<AccountServiceClient, "receipt">
 
 /** What a re-sign cycle needs — loaded lazily, only when a tick actually enters that branch. */
 export interface OxideSignDeps {
@@ -457,8 +457,8 @@ export const SUBMIT_WINDOW_MS = RECEIPT_TIMEOUT_MS
 export const CONFIRMING_WINDOW_MS = 10 * 60_000
 // Client-side backoffs; the server's Retry-After (when present) takes precedence via retryDelayMs.
 export const RESUME_TRANSIENT_RETRY_MS = 30_000
-export const RESUME_RECEIPT_POLL_MS = 15_000
-export const RESUME_CONFIRM_POLL_MS = 15_000
+const RESUME_RECEIPT_POLL_MS = 15_000
+const RESUME_CONFIRM_POLL_MS = 15_000
 
 const ZERO_HASH_RE = /^0x0+$/
 
@@ -880,10 +880,6 @@ async function resumeTickBody(
   }
 
   // ── Detection half: read-only client + public RPC, no secrets, no credential. ──
-
-  // Advisory only — the direct chain reads below decide everything; a status failure or
-  // rate-limit never blocks them.
-  await readClient.status({ account, nameHash }).catch(() => undefined)
 
   const owner = await l1.readUserAddress(env.registry, nameHash)
   if (eqAddr(owner, account)) {

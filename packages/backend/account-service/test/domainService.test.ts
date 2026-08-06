@@ -9,7 +9,7 @@ import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
 import { HttpError } from "../src/httpError.js"
 import { createApp } from "../app.js"
-import type { AccountServiceConfig } from "../src/config.js"
+import { domainOnlyConfig } from "./harness/config.js"
 
 const CONFIG: DomainConfig = {
   registry: `0x${"11".repeat(20)}` as Address,
@@ -186,29 +186,6 @@ describe("HttpError — extended constructor compatibility", () => {
 })
 
 describe("createApp — domain-only clock wiring", () => {
-  function domainOnlyConfig(over: Partial<AccountServiceConfig> = {}): AccountServiceConfig {
-    return {
-      port: 0,
-      enabledServices: ["domain"],
-      IS_TEST_MODE: true,
-      freeze: false,
-      chainId: 31337n,
-      registry: `0x${"11".repeat(20)}` as Address,
-      domainOwnerPrivateKey: `0x${"77".repeat(32)}`,
-      domainValidityWindowSeconds: 3600,
-      reservationLeaseSeconds: 120,
-      maxClaimAttempts: 5,
-      sponsorshipQuotaMax: 5,
-      rateLimitPepper: "test-pepper",
-      sponsorshipQuotaWindowSeconds: 86_400,
-      paymasterValidityWindowSeconds: 3600,
-      paymasterVerificationGasLimit: 100000n,
-      paymasterPostOpGasLimit: 50000n,
-      acceptedCredentials: ["app-attest"],
-      ...over,
-    } as AccountServiceConfig
-  }
-
   it("wires chainNow from a configured L1 RPC without running the P-256 preflight", async () => {
     // The RPC is unreachable, so a boot that dialed it (the a1 preflight) would fail;
     // resolving proves the preflight stayed paymaster/bundler-gated. viem clients dial

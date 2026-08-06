@@ -20,6 +20,7 @@
 import type { Pool, PoolClient } from "pg"
 import type { Address, Hex } from "viem"
 
+import { rollbackQuietly } from "../db/rollbackQuietly.js"
 import type { IdentityHasher } from "./identityHash.js"
 
 /** Rows removed per sweep pass; bounds the statement's cost. */
@@ -105,6 +106,13 @@ export class PgClaimStore {
   /** One transaction's worth of the reserve. `SWEPT` means the conflicting row is gone. */
   private async attemptReserve(p: ReserveParams): Promise<ReserveResult | typeof SWEPT> {
     const client = await this.pool.connect()
+    // A dead checked-out connection emits `error`; unheard, that crashes the process.
+    let connErrored = false
+    const onConnError = () => {
+      connErrored = true
+    }
+    client.on("error", onConnError)
+    let rollbackFailed = false
     try {
       await client.query("BEGIN")
 
@@ -159,10 +167,12 @@ export class PgClaimStore {
       await client.query("COMMIT")
       return result
     } catch (err) {
-      await client.query("ROLLBACK")
+      rollbackFailed = !(await rollbackQuietly(client))
       throw err
     } finally {
-      client.release()
+      client.removeListener("error", onConnError)
+      // Destroy on teardown failure only — never on the thrown value, which may be falsy.
+      client.release(rollbackFailed || connErrored ? true : undefined)
     }
   }
 

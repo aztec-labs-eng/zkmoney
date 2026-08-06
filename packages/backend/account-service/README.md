@@ -35,13 +35,8 @@ Design: DESIGN.md §3.5 (backend services).
   sync client's 2s/180s poll cadence times several users behind one NAT, so the default flow can
   never rate-limit itself.
 
-- ✅ **chain-derived status (optimistic-client half)** — open `GET /bundler/status?account=&nameHash=`
-  serves `{deployed, registered}` from `getCode` + a Registry read behind a per-IP `statusLimiter`
-  and a short-TTL size-capped cache. Advisory by design: a negative can be stale within the TTL,
-  so clients make terminal decisions on direct registry reads. Mounted as a standalone handler in
-  `app.ts` (`src/services/bundler/status.ts`); `createBundlerRouter`'s signature is untouched.
-  CORS exposes `Retry-After` so browsers can read the backoff the limiters and the domain signer's
-  clock refusal emit.
+  CORS exposes `Retry-After` so browsers can read the backoff the limiters, the credential gate's
+  store-unavailable refusal, and the domain signer's clock refusal emit.
 
 - ✅ **production App-Attest verifier** — cert-chain/OID/assertion verification
   (`src/gating/AppAttestVerifier.ts`). Under `IS_TEST_MODE` the gate is a pass-through, which is the
@@ -187,7 +182,6 @@ Seven namespaces, and they are not interchangeable:
 | `open:attest`, `open:xauth-start`, `open:xauth-session` | the credential-*issuing* routes, one namespace each | 10 / 15min | IP |
 | `onboarding-gated` | `/domain/sign`, `/paymaster/sponsor`, `/bundler/bundle` | 40 / 15min | IP |
 | `subject` | `/paymaster/sponsor`, `/bundler/bundle` | 12 / 15min | verified credential subject |
-| `status` | `/bundler/status` | 60 / min | IP |
 | `receipt` | `/bundler/receipt` | 300 / min | IP |
 
 The credential-issuing routes keep a namespace each because they run no gate, sit ahead of

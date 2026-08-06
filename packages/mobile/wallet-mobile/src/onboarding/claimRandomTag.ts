@@ -1,3 +1,18 @@
+import { generate } from "random-words"
+
+/**
+ * Two random words, hyphen-joined — already bare lowercase, so no normalization applies. The
+ * legacy-install reset overrides `minLength` (its historical shape, kept deliberately); every
+ * other caller takes the defaults.
+ */
+export function generateRandomTag(
+  options: { minLength?: number; maxLength?: number } = {},
+): string {
+  // Spread, not destructuring defaults: an explicit `maxLength: undefined` must lift the ceiling,
+  // not fall back to it.
+  return (generate({ exactly: 2, minLength: 3, maxLength: 6, ...options }) as string[]).join("-")
+}
+
 /**
  * Outcome of a single tag-registration attempt driven by `claimRandomTag`. `submitted` is the
  * optimistic session's success terminal — the tag is claimed and the resume driver carries it to

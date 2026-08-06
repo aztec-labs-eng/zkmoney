@@ -17,10 +17,11 @@
 
 import { performance } from "node:perf_hooks"
 import type { PoolClient } from "pg"
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { PackedUserOperation } from "@oxide/l1-contracts"
 
 import { ASSERTION_HEADER } from "../../src/gating/appAttestCredential.js"
+import { captureErrors } from "../harness/captureErrors.js"
 import { DOMAIN_SIGN_PREIMAGE } from "../../src/services/domain/router.js"
 import {
   PAYMASTER_SPONSOR_PREIMAGE,
@@ -202,19 +203,11 @@ async function sponsorRequest(
  * Settle and sweep faults never reach the wire: `settle` hands its error to the retry runner and the
  * sweeps log theirs, so `console.error` is the only place a primary-key violation or a starved write
  * announces itself. A credential-store fault is the exception — that one the gate reports as a 503.
+ * Constructor name, not `name`: the router's DeadlineExceeded sets neither name nor message, and
+ * which of the two clocks fired is the whole point of reading these.
  */
-function captureErrors(): { lines: string[]; restore(): void } {
-  const lines: string[] = []
-  const spy = vi.spyOn(console, "error").mockImplementation((...args: any[]) => {
-    // Constructor name, not `name`: the router's DeadlineExceeded sets neither name nor message,
-    // and which of the two clocks fired is the whole point of reading these.
-    const text = args.map((a) =>
-      a instanceof Error ? `${a.constructor.name}(${a.message})` : String(a),
-    )
-    lines.push(text.join(" "))
-  })
-  return { lines, restore: () => spy.mockRestore() }
-}
+const captureLoadErrors = () =>
+  captureErrors((a) => (a instanceof Error ? `${a.constructor.name}(${a.message})` : String(a)))
 
 const pkViolations = (lines: string[]): string[] =>
   lines.filter((line) => /duplicate key value violates unique constraint/i.test(line))
@@ -377,7 +370,7 @@ describe("onboarding under concurrency", () => {
       const op = await prepareOp(base, device)
       const send = await sponsorRequest(base, device, op)
       const hold = await holdLedgerPool()
-      const errors = captureErrors()
+      const errors = captureLoadErrors()
       try {
         const started = performance.now()
         sponsor = await send()
@@ -433,7 +426,7 @@ describe("onboarding under concurrency", () => {
       // claimSlot released its dedicated client in a `finally` before service.sponsor was awaited,
       // so taking the whole pool here cannot deadlock the request that is holding the slot.
       const hold = await holdLedgerPool()
-      const errors = captureErrors()
+      const errors = captureLoadErrors()
       try {
         const started = performance.now()
         block.release()
@@ -545,7 +538,7 @@ describe("onboarding under concurrency", () => {
     // Seeding is a bulk insert on the same pool; attribution reads the measured pass only.
     load.metrics.reset()
 
-    const errors = captureErrors()
+    const errors = captureLoadErrors()
     const eventLoop = startEventLoopMonitor()
     const sweeping = startSweepLoop(SWEEP_BACKGROUND_MS)
     const results: OnboardResult[] = []

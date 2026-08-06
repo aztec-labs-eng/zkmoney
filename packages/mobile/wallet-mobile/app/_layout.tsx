@@ -23,7 +23,6 @@ import {
   TxLifecycleService,
   TxRaceStorage,
   EncryptedStorageAdapter,
-  PendingRegistrationStore,
   PendingTxStore,
   ZkJwtStorage,
   TestAlphaAuthService,
@@ -76,6 +75,10 @@ import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKey
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator, useShakeToReset } from "../src/hooks"
 import {
+  pendingRegistrationStore,
+  providePendingRegistrationAdapter,
+} from "../src/onboarding/pendingRegistrationStore"
+import {
   IS_TEST_ACCOUNT,
   NETWORK,
   ENABLE_MAINNET,
@@ -112,9 +115,10 @@ import { logger } from "@/utils/logger"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
-// Pending tag registration. Plain storage — the record holds no bearer material. Registered at
-// module scope so the onboarding session, the badge hooks, and the resume driver can all `get()`.
-void PendingRegistrationStore.get(asyncStorageAdapter).load()
+// Pending tag registration. Plain storage — the record holds no bearer material. The provider seam
+// is fed at module scope, ahead of any render, so every consumer reads through it unguarded.
+providePendingRegistrationAdapter(asyncStorageAdapter)
+void pendingRegistrationStore().load()
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const contractServiceOptions = {

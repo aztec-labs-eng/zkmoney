@@ -66,6 +66,7 @@ import {
   createHarnessClients,
   deployRegistrationSet,
 } from "./harness/deployRegistrationSet.js"
+import { domainOnlyConfig } from "./harness/config.js"
 import { P256_N, hashToScalar, p256R1Key, webAuthnSign } from "./harness/webauthn.js"
 
 const CHAIN_ID = BigInt(foundry.id)
@@ -92,26 +93,16 @@ interface RunningApp {
 
 /** Starts the express app on an ephemeral port and returns its base URL. */
 async function startApp(config: Partial<AccountServiceConfig>): Promise<RunningApp> {
-  const { app, shutdown } = await createApp({
-    port: 0,
-    enabledServices: ["domain"],
-    IS_TEST_MODE: true,
-    freeze: false,
-    chainId: CHAIN_ID,
-    registry: set.registry,
-    domainOwnerPrivateKey: ANVIL_PRIVATE_KEYS.domainOwner,
-    domainValidityWindowSeconds: 3600,
-    reservationLeaseSeconds: 120,
-    maxClaimAttempts: 5,
-    sponsorshipQuotaMax: 5,
-    rateLimitPepper: "test-pepper",
-    sponsorshipQuotaWindowSeconds: 86_400,
-    paymasterValidityWindowSeconds: 3600,
-    paymasterVerificationGasLimit: 200_000n,
-    paymasterPostOpGasLimit: 100_000n,
-    acceptedCredentials: ["app-attest"],
-    ...config,
-  } as AccountServiceConfig)
+  const { app, shutdown } = await createApp(
+    domainOnlyConfig({
+      chainId: CHAIN_ID,
+      registry: set.registry,
+      domainOwnerPrivateKey: ANVIL_PRIVATE_KEYS.domainOwner,
+      paymasterVerificationGasLimit: 200_000n,
+      paymasterPostOpGasLimit: 100_000n,
+      ...config,
+    }),
+  )
 
   const server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, () => resolve(s))

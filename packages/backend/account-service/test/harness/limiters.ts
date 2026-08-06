@@ -11,7 +11,7 @@ import { createLimiters, type AccountServiceLimiters } from "../../src/gating/ra
 
 export { disabledLimiters } from "../../src/gating/rateLimiting.js"
 
-const TEST_PEPPER = "test-pepper"
+import { TEST_PEPPER } from "./config.js"
 
 /** Real limiters over the throwaway Postgres, for tests that assert on budgets. */
 export function liveLimiters(pool: Pool): AccountServiceLimiters {
