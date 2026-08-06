@@ -1,5 +1,8 @@
 import { useState } from "react"
 import coinsHero from "../assets/coins-hero.png"
+import iconFeatureAt from "../assets/icon-feature-at.svg"
+import iconFeatureLock from "../assets/icon-feature-lock.svg"
+import iconFeatureX from "../assets/icon-feature-x.svg"
 import { Backdrop, GradientButton, LandingHeader, XGlyph } from "../components/Chrome"
 import { joinWithX } from "../mocks"
 import { useApp } from "../state/app"
@@ -76,23 +79,19 @@ export function Landing() {
       </main>
       <div className="lcw-landing__info">
         <FeatureCallout
-          icon={<XGlyph size={13} />}
+          icon={<img src={iconFeatureX} alt="" width={14} height={14} />}
           title="Claim your @tag"
           text="Your X handle becomes your payment address"
         />
         <span className="lcw-landing__divider" />
         <FeatureCallout
-          icon={<span className="lcw-at-glyph">@</span>}
+          icon={<img src={iconFeatureAt} alt="" width={14} height={14} />}
           title="Jump the queue"
           text="Share your tag or invite friends to move up the waitlist"
         />
         <span className="lcw-landing__divider" />
         <FeatureCallout
-          icon={
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <path d="M19 10h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1h1V9a7 7 0 1 1 14 0v1ZM17 10V9A5 5 0 0 0 7 9v1h10Zm-6 4v4h2v-4h-2Z" />
-            </svg>
-          }
+          icon={<img src={iconFeatureLock} alt="" width={14} height={14} />}
           title="Early access"
           text="Verify as a past zk.money user to unlock early access"
         />

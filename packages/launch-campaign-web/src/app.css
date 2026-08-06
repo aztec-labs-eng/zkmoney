@@ -412,11 +412,6 @@ button {
   color: #fff;
 }
 
-.lcw-at-glyph {
-  font-size: 13px;
-  font-weight: 700;
-}
-
 .lcw-landing__feature-text {
   display: flex;
   flex-direction: column;
@@ -429,6 +424,7 @@ button {
   font-weight: 600;
   line-height: 1.2;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
 .lcw-landing__feature-text span {
