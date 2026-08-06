@@ -43,6 +43,7 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaBroadcastCall,
+  claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
   epochDay,
   fetchSipaResolverRecords,
@@ -562,6 +563,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [fpcAddress, user, broadcaster],
+      fee: claimFpcSponsoredFee(common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
   }

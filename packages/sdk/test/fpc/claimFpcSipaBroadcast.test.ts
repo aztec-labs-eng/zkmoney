@@ -84,6 +84,7 @@ import {
   type SipaResolutionProof,
 } from "../utils/sipaResolutionProof.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 
 const MAX_FEE = 10n ** 21n
 const NONCE = 4242
@@ -155,11 +156,17 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     })
   }
 
+  const LONE_BROADCAST = "sponsor[fpc.broadcast_sipa_with_proof]"
+
   function sendBroadcast(payload: ExecutionPayload, gasFlavor?: string) {
+    // The declared limits must match the shape the payload actually carries, or the tx runs out of
+    // gas in the private tail: the flavor when there is one (it names the shape), and the lone
+    // broadcast otherwise — every send here without a flavor carries exactly that.
     const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
       additionalScopes: [fpc.fpcAddress, user.getAddress(), broadcaster.address],
+      fee: sponsoredFeeFor(gasFlavor ?? LONE_BROADCAST),
     }
     return sandbox.wallet.sendTx(
       payload,

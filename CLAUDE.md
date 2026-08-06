@@ -31,6 +31,12 @@ The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_
 DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded
 why no update is needed.
 
+## Workflow rule: always open PRs as drafts
+
+Always raise pull requests as drafts (`gh pr create --draft`). CI deliberately skips draft PRs (job
+guards on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`) — marking the PR
+ready for review is what triggers the CI run.
+
 ## Style
 
 Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single
