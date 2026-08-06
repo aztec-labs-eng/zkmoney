@@ -54,6 +54,9 @@ const FLAVOR: Record<
   },
 }
 
+/** Complete EVM address; partial or malformed input never reaches the lookup. */
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
+
 type Step =
   | { id: "entry" }
   | { id: "wallets" }
@@ -110,7 +113,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
       lookupSeq.current++
       return
     }
-    if (!address) {
+    if (!ADDRESS_RE.test(address)) {
       lookupSeq.current++
       setLookup({ kind: "idle" })
       return
@@ -200,6 +203,9 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   )
 
   const banner = !bannerDismissed && <PrivacyBanner onDismiss={() => setBannerDismissed(true)} />
+  // The sheet close and the banner dismiss occupy the same top-right spot; while the banner is up,
+  // its dismiss is the only close control so the click hits what the user sees.
+  const sheetClose = bannerDismissed ? closeFlow : undefined
 
   if (step.id === "signing") {
     return (
@@ -271,7 +277,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
 
   if (step.id === "wallets") {
     return (
-      <Modal onClose={closeFlow}>
+      <Modal onClose={sheetClose}>
         {banner}
         <div className="lcw-wallets">
           <BackButton onClick={() => setStep({ id: "entry" })} />
@@ -294,7 +300,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   const roles = lookup.kind === "found" ? lookup.roles : null
 
   return (
-    <Modal onClose={closeFlow}>
+    <Modal onClose={sheetClose}>
       {banner}
       <div className="lcw-verify">
         <div className="lcw-verify__art">
