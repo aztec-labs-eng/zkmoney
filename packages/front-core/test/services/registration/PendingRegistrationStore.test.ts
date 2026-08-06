@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
@@ -146,7 +146,8 @@ describe("PendingRegistrationStore", () => {
 
   it("strips the claim and FPC-setup keys a prior schema persisted", async () => {
     // Terminal records are never pruned, so a client that upgraded mid-registration would otherwise
-    // keep both keys in storage forever — untyping them is not enough.
+    // keep both keys in storage forever — untyping them is not enough. `load()` alone has to clear
+    // them at rest: a record that never mutates again is exactly the one holding the second copy.
     const adapter = new InMemoryStorageAdapter()
     const legacy = {
       ...fallback(),
@@ -163,10 +164,21 @@ describe("PendingRegistrationStore", () => {
     expect(loaded).not.toHaveProperty("l2SetupComplete")
     expect(loaded.tag).toBe("alice")
 
-    await store.upsert(ACCOUNT, { retries: 1 })
     const persisted = JSON.parse((await adapter.getItem(STORAGE_KEY))!) as Record<string, unknown>
     expect(persisted[ACCOUNT.toLowerCase()]).not.toHaveProperty("claim")
     expect(persisted[ACCOUNT.toLowerCase()]).not.toHaveProperty("l2SetupComplete")
+  })
+
+  it("leaves storage untouched when nothing needed normalizing", async () => {
+    const adapter = new InMemoryStorageAdapter()
+    await adapter.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ [ACCOUNT.toLowerCase()]: { ...fallback(), account: ACCOUNT } }),
+    )
+    const writes = vi.spyOn(adapter, "setItem")
+
+    await freshStore(adapter).load()
+    expect(writes).not.toHaveBeenCalled()
   })
 
   describe("strict writes", () => {

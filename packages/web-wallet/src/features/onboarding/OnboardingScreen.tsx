@@ -25,6 +25,7 @@ import {
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
+  cacheConfirmedNameClaim,
   getPendingStore,
   runDetectionTick,
 } from "./webRegistration"
@@ -43,11 +44,11 @@ type Step = "landing" | "passkey" | "email" | "pending"
  * which derives from the passkey's PRF (docs/01 §1, docs/10 §1). An
  * already-claimed handle short-circuits to /enter.
  *
- * Under the optimistic flag the claim returns as soon as the bundler holds the
- * op; the L2 step (ClaimFPC) is custody-gated — it never runs on an ambiguous
- * submission, whose record and claim the resume machinery carries instead. An
- * open durable record enters at the pending step — the surface that carries the
- * manual status check and the start-over.
+ * The claim returns as soon as the bundler holds the op, and the wizard ends
+ * there: the L2 subscription rides the account's first sponsored batch, so no
+ * setup step depends on this session. An open durable record enters at the
+ * pending step — the surface that carries the manual status check and the
+ * start-over.
  */
 export function OnboardingScreen() {
   const { handle: routeHandle } = useParams()
@@ -118,6 +119,13 @@ export function OnboardingScreen() {
       // custody_to_confirmed_ms from the durable record. Custody alone gets its own event.
       if (outcome.kind === "custody" && outcome.confirmed) {
         fireEvent("onboarding_tag_claimed", { duration_ms: elapsed() })
+        // The detection tick that normally writes this cache never runs for a session that saw
+        // confirmation itself — its record closes with no tick in between.
+        cacheConfirmedNameClaim(config, {
+          account: outcome.oxideAccount,
+          tag: handle,
+          l2Address: keys.account.getAddress().toString(),
+        })
       } else if (outcome.kind === "custody") {
         fireEvent("onboarding_tag_custody", { duration_ms: elapsed() })
       }
@@ -198,6 +206,21 @@ export function OnboardingScreen() {
       }
     }, "check_pending")
 
+  /**
+   * Abandon the open claim and start fresh. Refused while the op may still land — that record is
+   * the only thing watching a name about to become the user's, so the step stays put and the status
+   * check settles it instead.
+   */
+  const startOver = () =>
+    run(async () => {
+      if (!(await abandonPendingRegistration())) {
+        throw new Error(
+          `@${handle} may still be landing — check the status first. Once it settles you can claim a different tag.`,
+        )
+      }
+      setStep("landing")
+    }, "start_over")
+
   /** Expired session: a fresh sign-in re-runs the claim (the in-window NameClaim replays free). */
   const signInAndRetry = () =>
     run(async () => {
@@ -214,9 +237,9 @@ export function OnboardingScreen() {
     }
     // The sponsored setup tx is deferred: the first transaction-submitting flow batches the
     // subscription into its own tx (subscribeContext), recovering the claim witness from the
-    // Registry's NameClaimed log. The claim cache is written by the detection path once the
-    // Registry confirms — never from the signer's response here, which on a 409 retry can be a
-    // reissue that differs from the on-chain artifact. The identity record is what lets the
+    // Registry's NameClaimed log. The claim cache is written from that same log once confirmation
+    // is observed — never from the signer's response here, which on a 409 retry can be a reissue
+    // that differs from the on-chain artifact. The identity record is what lets the
     // wallet routes through (App.tsx gate); until the Registry confirms it is marked pending so
     // tag surfaces render claiming-in-progress.
     const record = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
@@ -298,14 +321,14 @@ export function OnboardingScreen() {
                 pendingReason === "needs_signin" && keysRef.current ? signInAndRetry : checkPendingStatus
               }
             />
-            {/* Closing the record is the point: an escalated claim has no driver left on web, and
-                while it stays open every tag surface (the deposit gate included) stays shut. */}
+            {/* Closing the record is the point: a claim whose op never reached the bundler has no
+                driver left on web, and while it stays open every tag surface (the deposit gate
+                included) stays shut. A record whose op may still land keeps its watcher — the
+                status check above is the only honest move until it settles. */}
             <button
               type="button"
-              onClick={() => {
-                void abandonPendingRegistration()
-                setStep("landing")
-              }}
+              onClick={startOver}
+              disabled={busy}
               style={{
                 background: "none",
                 border: "none",

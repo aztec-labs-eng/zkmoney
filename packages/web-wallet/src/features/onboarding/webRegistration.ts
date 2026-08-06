@@ -1,8 +1,8 @@
 /**
  * Web glue for the optimistic-registration machine: the durable pending store over plain
  * localStorage, the credential-free boot detection tick, the foreground poll loop that keeps
- * ticking while a record is open, and the presentation gate that keeps an unconfirmed tag
- * rendering as claiming-in-progress until the first detection settles, and the one-shot notice a
+ * ticking while a record is open, the presentation gate that keeps an unconfirmed tag rendering as
+ * claiming-in-progress until a confirmation write settles the identity, and the one-shot notice a
  * lost name owes the user. Detection needs no PXE, no unlock, and no X session — a read-only
  * account-service client plus public RPC.
  */
@@ -46,7 +46,11 @@ function getNameClaimStore(): NameClaimStore {
   return NameClaimStore.get(new WebStorageAdapter())
 }
 
-// ── First-detection settle signal (drives the tag presentation gate) ───────────
+// ── Detection settle signal ────────────────────────────────────────────────────
+//
+// Detection's identity writes land in localStorage, which emits nothing in the tab that wrote it.
+// Every path out of the boot tick — including a failed one — signals here so the presentation gate
+// re-reads the identity instead of holding a render from before the tick.
 
 let detectionSettled = false
 const settleListeners = new Set<() => void>()
@@ -60,7 +64,7 @@ function markDetectionSettled(): void {
   for (const listener of settleListeners) listener()
 }
 
-/** Test seam: a fresh test needs the boot gate unsettled again. */
+/** Test seam: a fresh test needs the boot signal unfired again. */
 export function resetDetectionSettledForTests(): void {
   detectionSettled = false
 }
@@ -144,9 +148,18 @@ function applyConfirmedSideEffects(deps: WebDetectionDeps, record: PendingRegist
   }
   const publicClient = deps.publicClient
   if (!publicClient) return
-  void cacheNameClaim(publicClient, deps.env.registry, record).catch((err) => {
-    console.warn("[webRegistration] NameClaim cache write failed:", err)
-  })
+  void cacheNameClaim(publicClient, deps.env.registry, record).catch(warnCacheFailure)
+}
+
+/** The subject of a cache write: which account to read the log from, and who to file it under. */
+export interface ConfirmedClaimSubject {
+  account: string
+  tag: string
+  l2Address: string
+}
+
+function warnCacheFailure(err: unknown): void {
+  console.warn("[webRegistration] NameClaim cache write failed:", err)
 }
 
 /**
@@ -157,18 +170,36 @@ function applyConfirmedSideEffects(deps: WebDetectionDeps, record: PendingRegist
 async function cacheNameClaim(
   publicClient: PublicClient,
   registry: Address,
-  record: PendingRegistrationRecord,
+  subject: ConfirmedClaimSubject,
 ): Promise<void> {
-  const log = await readNameClaimLog(publicClient, registry, record.account as Address)
+  const log = await readNameClaimLog(publicClient, registry, subject.account as Address)
   if (!log) return
   await getNameClaimStore().put({
-    address: record.l2Address,
-    handle: record.tag,
+    address: subject.l2Address,
+    handle: subject.tag,
     nameHash: log.nameHash,
     signature: log.signature,
     nonce: log.nonce,
     deadline: log.deadline,
   })
+}
+
+/**
+ * The same cache write for a session that saw confirmation itself — a precheck that found the name
+ * already ours, or a sponsor 409 disambiguated to our own account. Fire-and-forget by construction:
+ * a missing entry costs the first sponsored batch one log scan, so it must never sit in front of
+ * the flow that produced it.
+ */
+export function cacheConfirmedNameClaim(
+  config: WebWalletConfig,
+  subject: ConfirmedClaimSubject,
+): void {
+  void (async () => {
+    const tuple = await getOxideTuple(config)
+    const registry = requireTupleField(tuple, "registry") as Address
+    const publicClient = createPublicClient({ transport: l1Transport(config) }) as PublicClient
+    await cacheNameClaim(publicClient, registry, subject)
+  })().catch(warnCacheFailure)
 }
 
 export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
@@ -180,11 +211,41 @@ export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
   if (outcome === "confirmed") confirmWalletIdentity()
 }
 
+/**
+ * The identity lives under its own key, written after the record closes. A session that died
+ * between the two — or another tab that closed the record — leaves a pending identity whose record
+ * is already terminal, and a terminal record is invisible to `current()`. Boot resolves that pair
+ * before the gate settles: the durable recovery marker or a matching failed close retracts the
+ * identity, a matching confirmed close settles it. What it cannot resolve stays pending, and the
+ * gate stays shut.
+ */
+function reconcilePendingIdentity(store: PendingRegistrationStore): void {
+  const identity = loadWalletIdentity()
+  if (!identity?.pending) return
+  // A live record belongs to the tick; deciding it from an older closed one would settle the
+  // wrong registration.
+  if (store.current()) return
+  if (localStorage.getItem(RECOVERY_NOTICE_KEY) === identity.handle) {
+    retractPendingWalletIdentity()
+    return
+  }
+  const record = store
+    .list()
+    .find(
+      (r) =>
+        r.tag === identity.handle && r.l2Address.toLowerCase() === identity.address.toLowerCase(),
+    )
+  if (!record) return
+  if (record.phase === "confirmed") confirmWalletIdentity()
+  else retractPendingWalletIdentity()
+}
+
 /** The non-deferrable boot tick — mounted on app load, before and independent of unlock. */
 export async function runBootDetection(config: WebWalletConfig): Promise<OxideResumeOutcome> {
   // No record → nothing to detect; settle the gate without building RPC deps.
   const store = getPendingStore()
   await store.load()
+  reconcilePendingIdentity(store)
   if (!store.current()) {
     markDetectionSettled()
     return "idle"
@@ -216,10 +277,11 @@ const GRACE_MS = FAST_POLL_MS
  * for records the fast cadence cannot help: escalated, another chain's, or never-submitted ones
  * whose only path forward is a user action. Idles when no record is open and re-arms via the
  * store listener when one appears — that listener also fires the first tick, so custody →
- * confirmed is observed within the fast cadence rather than one interval late. Detection-only
- * (never acquires sign deps); each tick is single-flight. The boot tick stays separate — it owns
- * the no-record settle. A record younger than the grace window is left alone: its own foreground
- * session is still settling the bundle POST.
+ * confirmed is observed within the fast cadence rather than one interval late. A hidden tab arms
+ * nothing; returning to visible ticks and restarts the cadence. Detection-only (never acquires sign
+ * deps); each tick is single-flight. The boot tick stays separate — it owns the no-record settle. A
+ * record younger than the grace window is left alone: its own foreground session is still settling
+ * the bundle POST.
  */
 export function startDetectionLoop(
   config: WebWalletConfig,
@@ -232,6 +294,7 @@ export function startDetectionLoop(
   const tickOnce = overrides.tick ?? ((deps: WebDetectionDeps) => runDetectionTick(deps))
   let disposed = false
   let inFlight = false
+  let visible = document.visibilityState !== "hidden"
   let timer: ReturnType<typeof setTimeout> | null = null
   let deps: Promise<WebDetectionDeps> | null = null
 
@@ -264,6 +327,9 @@ export function startDetectionLoop(
   const schedule = () => {
     if (disposed) return
     if (timer) clearTimeout(timer)
+    // Hidden tabs poll nothing: a tick that finished after the tab went away would otherwise re-arm
+    // behind the visibility handler that just disarmed it. Returning visible ticks and re-arms.
+    if (!visible) return
     const record = getPendingStore().current()
     if (!record) return // the store listener re-arms when a record appears
     // Slow predicates first — a wrong-chain record can be custody-proven, and its tick returns
@@ -284,7 +350,8 @@ export function startDetectionLoop(
   // the too-fresh and already-running cases.
   const unsubscribe = getPendingStore().onListChanged(() => void tick())
   const onVisibility = () => {
-    if (document.visibilityState === "visible") void tick()
+    visible = document.visibilityState !== "hidden"
+    if (visible) void tick()
     else if (timer) clearTimeout(timer)
   }
   document.addEventListener("visibilitychange", onVisibility)
@@ -318,18 +385,13 @@ export function pendingNoCustodyRecord(): PendingRegistrationRecord | null {
 // ── Tag presentation gate ──────────────────────────────────────────────────────
 
 /**
- * True while the identity must render as claiming-in-progress: it is pending and either the
- * boot detection hasn't settled yet or the record is still non-terminal. Pure — the hook below
- * wires it to the live stores.
+ * True while the identity must render as claiming-in-progress. The pending marker is the whole
+ * gate, and only a confirmation write clears it — so a record that closed while the identity update
+ * was lost, or a boot that cannot resolve the pair, keeps the tag surfaces (and the deposit
+ * derivation behind them) shut rather than presenting a name the chain may have refused.
  */
-export function isTagPresentationPending(
-  identity: WalletIdentity | null,
-  settled: boolean,
-  currentRecord: PendingRegistrationRecord | null,
-): boolean {
-  if (!identity?.pending) return false
-  if (!settled) return true
-  return currentRecord !== null
+export function isTagPresentationPending(identity: WalletIdentity | null): boolean {
+  return identity?.pending === true
 }
 
 function subscribeRegistration(onChange: () => void): () => void {
@@ -344,7 +406,7 @@ function subscribeRegistration(onChange: () => void): () => void {
 /** Render-level gate for home/receive tag surfaces; also gates ReceiveScreen's mount effects. */
 export function useTagPresentationPending(): boolean {
   return useSyncExternalStore(subscribeRegistration, () =>
-    isTagPresentationPending(loadWalletIdentity(), detectionSettled, getPendingStore().current()),
+    isTagPresentationPending(loadWalletIdentity()),
   )
 }
 
@@ -381,6 +443,15 @@ function markRecoveryNotice(tag: string): void {
 }
 
 /**
+ * Which terminal EVENT a notice came from. The account alone is not it: the account is
+ * deterministic, so a later failure under the same account (a different tag, a different close)
+ * would inherit the earlier acknowledgement and never be shown.
+ */
+function noticeEventId(record: PendingRegistrationRecord): string {
+  return `${record.account.toLowerCase()}:${record.endTime ?? record.startTime}:${record.phase}`
+}
+
+/**
  * The lost outcome still owed to the user. Retraction wipes the identity but leaves the record, so
  * the steer survives the reload that a lost race otherwise sends the user through as a stranger.
  */
@@ -388,15 +459,22 @@ export function lostRegistrationNotice(): LostRegistrationNotice | null {
   const recoveryTag = localStorage.getItem(RECOVERY_NOTICE_KEY)
   if (recoveryTag) return { kind: "failed", tag: recoveryTag }
   const failed = getPendingStore().latestFailed()
-  if (!failed || failed.account === localStorage.getItem(NOTICE_ACK_KEY)) return null
+  if (!failed || noticeEventId(failed) === localStorage.getItem(NOTICE_ACK_KEY)) return null
   return { kind: failed.phase === "failed_taken" ? "taken" : "failed", tag: failed.tag }
 }
 
-/** One-shot: the notice renders until the user takes it in. A later loss surfaces its own. */
+/**
+ * One-shot: the notice renders until the user takes it in. Acknowledges the notice that was
+ * actually shown — same precedence as the query — so a recovery dismissal cannot also swallow an
+ * unrelated failed record. A later loss is a different event and surfaces its own.
+ */
 export function acknowledgeLostRegistration(): void {
-  localStorage.removeItem(RECOVERY_NOTICE_KEY)
+  if (localStorage.getItem(RECOVERY_NOTICE_KEY)) {
+    localStorage.removeItem(RECOVERY_NOTICE_KEY)
+    return
+  }
   const failed = getPendingStore().latestFailed()
-  if (failed) localStorage.setItem(NOTICE_ACK_KEY, failed.account)
+  if (failed) localStorage.setItem(NOTICE_ACK_KEY, noticeEventId(failed))
 }
 
 /**
@@ -404,11 +482,18 @@ export function acknowledgeLostRegistration(): void {
  * escalated record has no driver left on web, and while it stays open the deposit gate stays shut.
  * The pending identity goes with it — the name may yet land on chain, and a name the wallet no
  * longer tracks must never be presented as owned.
+ *
+ * Refused (`false`) while the op may still land: a stamped attempt or a promoted hash means the
+ * bundler could hold it, and closing the record would discard the only watcher for a name about to
+ * become the user's. Those settle to confirmed or failed on their own, and both have a flow.
  */
-export async function abandonPendingRegistration(): Promise<void> {
+export async function abandonPendingRegistration(): Promise<boolean> {
   const record = getPendingStore().current()
-  if (!record) return
-  await getPendingStore().close(record.account, "failed_terminal")
+  if (!record) return true
+  if (record.userOpHash !== undefined || record.attempt !== undefined) return false
+  const closed = await getPendingStore().close(record.account, "failed_terminal")
   retractPendingWalletIdentity()
-  acknowledgeLostRegistration()
+  // The user chose this exit, so it is not also reported back to them as a loss.
+  localStorage.setItem(NOTICE_ACK_KEY, noticeEventId(closed))
+  return true
 }

@@ -144,23 +144,94 @@ describe("tag presentation gate", () => {
     pending: true,
   }
 
-  it("renders claiming-in-progress until the first detection settles", () => {
-    expect(isTagPresentationPending(pendingIdentity, false, null)).toBe(true)
+  it("gates a pending identity — only a confirmation write opens it", () => {
+    expect(isTagPresentationPending(pendingIdentity)).toBe(true)
   })
 
-  it("keeps pending presentation while a non-terminal record remains after settle", () => {
-    const rec = { ...record(), account: ACCOUNT } as PendingRegistrationRecord
-    expect(isTagPresentationPending(pendingIdentity, true, rec)).toBe(true)
-  })
-
-  it("settles once detection ran and no live record remains", () => {
-    expect(isTagPresentationPending(pendingIdentity, true, null)).toBe(false)
+  it("stays shut for a pending identity whose record is already gone", () => {
+    // The fail-closed case: nothing about a missing record proves the name was ever won.
+    expect(isTagPresentationPending(pendingIdentity)).toBe(true)
   })
 
   it("never gates a non-pending identity", () => {
-    expect(isTagPresentationPending({ ...pendingIdentity, pending: undefined }, false, null)).toBe(
-      false,
-    )
+    expect(isTagPresentationPending({ ...pendingIdentity, pending: undefined })).toBe(false)
+    expect(isTagPresentationPending(null)).toBe(false)
+  })
+})
+
+describe("boot reconcile — the record close and the identity write are not one write", () => {
+  const pendingIdentity: WalletIdentity = {
+    handle: "alice",
+    address: L2_ADDRESS,
+    claimedAt: 1,
+    pending: true,
+  }
+
+  /** Seeds storage as if the tick crashed between closing the record and updating the identity. */
+  async function crashedAfterClose(phase: PendingRegistrationRecord["phase"]) {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record())
+    await store.close(ACCOUNT, phase)
+    saveWalletIdentity(pendingIdentity)
+    return store
+  }
+
+  async function boot() {
+    const { runBootDetection } = await import("../src/features/onboarding/webRegistration")
+    return runBootDetection({} as never)
+  }
+
+  it("retracts a pending identity whose race was lost", async () => {
+    const store = await crashedAfterClose("failed_taken")
+    expect(await boot()).toBe("idle")
+    expect(loadWalletIdentity()).toBeNull()
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
+    // The steer survives: the closed record is what tells the user which name went.
+    expect(lostRegistrationNotice()).toEqual({ kind: "taken", tag: "alice" })
+    expect(store.current()).toBeNull()
+  })
+
+  it("retracts a pending identity whose claim was abandoned", async () => {
+    await crashedAfterClose("failed_terminal")
+    await boot()
+    expect(loadWalletIdentity()).toBeNull()
+  })
+
+  it("settles a pending identity whose record confirmed in another tab", async () => {
+    await crashedAfterClose("confirmed")
+    await boot()
+    expect(loadWalletIdentity()?.pending).toBeUndefined()
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
+  })
+
+  it("retracts on the durable recovery marker, which closes its record confirmed", async () => {
+    // needs_recovery closes the record `confirmed` — only the marker distinguishes it from a win.
+    resetStore()
+    saveWalletIdentity(pendingIdentity)
+    applyIdentityOutcome("needs_recovery")
+    saveWalletIdentity(pendingIdentity)
+
+    await boot()
+    expect(loadWalletIdentity()).toBeNull()
+  })
+
+  it("leaves a pending identity gated when nothing resolves it", async () => {
+    resetStore()
+    saveWalletIdentity(pendingIdentity)
+    expect(await boot()).toBe("idle")
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(true)
+  })
+
+  it("leaves a live record to the tick rather than deciding it from an older close", async () => {
+    const store = resetStore()
+    await store.upsert(OTHER, {}, record({ startTime: Date.now() - 60_000 }))
+    await store.close(OTHER, "failed_taken")
+    await store.upsert(ACCOUNT, {}, record())
+    saveWalletIdentity(pendingIdentity)
+
+    // The deps build fails (no config), but the reconcile ran first and must not have retracted.
+    await expect(boot()).rejects.toBeDefined()
+    expect(loadWalletIdentity()?.pending).toBe(true)
   })
 })
 
@@ -400,7 +471,20 @@ describe("lost-race notice", () => {
     expect(lostRegistrationNotice()).toBeNull()
   })
 
-  it("start-over closes an escalated record so the tag surfaces reopen", async () => {
+  it("start-over closes an escalated record with no custody so the tag surfaces reopen", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record({ retries: 3 }))
+    saveWalletIdentity(pending)
+
+    expect(await abandonPendingRegistration()).toBe(true)
+    expect(store.current()).toBeNull()
+    expect(loadWalletIdentity()).toBeNull()
+    // The user chose this exit, so it is not also reported back to them as a failure.
+    expect(lostRegistrationNotice()).toBeNull()
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
+  })
+
+  it("refuses start-over while the op may still land, keeping the record and its identity", async () => {
     const store = resetStore()
     await store.upsert(
       ACCOUNT,
@@ -409,12 +493,46 @@ describe("lost-race notice", () => {
     )
     saveWalletIdentity(pending)
 
-    await abandonPendingRegistration()
-    expect(store.current()).toBeNull()
-    expect(loadWalletIdentity()).toBeNull()
-    // The user chose this exit, so it is not also reported back to them as a failure.
+    expect(await abandonPendingRegistration()).toBe(false)
+    expect(store.current()?.phase).toBe("submitted")
+    expect(loadWalletIdentity()?.pending).toBe(true)
+  })
+
+  it("refuses start-over on a stamped attempt — the POST may have been accepted", async () => {
+    const store = resetStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ attempt: { userOpHash: `0x${"ab".repeat(32)}` as Hex, attemptedAt: 1 } }),
+    )
+    expect(await abandonPendingRegistration()).toBe(false)
+    expect(store.current()).not.toBeNull()
+  })
+
+  it("acknowledges the event, not the account — a later failure surfaces its own notice", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record())
+    await store.close(ACCOUNT, "failed_taken")
+    acknowledgeLostRegistration()
     expect(lostRegistrationNotice()).toBeNull()
-    expect(isTagPresentationPending(loadWalletIdentity(), true, store.current())).toBe(false)
+
+    // Same deterministic account, a second claim, a second loss.
+    await store.upsert(ACCOUNT, { phase: "submitted", tag: "bob", endTime: undefined })
+    await store.close(ACCOUNT, "failed_terminal")
+    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "bob" })
+  })
+
+  it("a recovery dismissal never acknowledges an unrelated failed record", async () => {
+    const store = resetStore()
+    await store.upsert(OTHER, {}, record({ startTime: Date.now() - 60_000 }))
+    await store.close(OTHER, "failed_taken")
+    saveWalletIdentity(pending)
+    applyIdentityOutcome("needs_recovery")
+
+    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "alice" })
+    acknowledgeLostRegistration()
+    // The taken record was never shown, so it is still owed.
+    expect(lostRegistrationNotice()).toEqual({ kind: "taken", tag: "alice" })
   })
 })
 
@@ -423,15 +541,29 @@ describe("startDetectionLoop", () => {
   const config = { l1ChainId: 11155111 } as WebWalletConfig
   const HASH = `0x${"ab".repeat(32)}` as Hex
 
+  let hidden = false
+
   beforeEach(() => {
     vi.useFakeTimers()
     vi.spyOn(Math, "random").mockReturnValue(0)
+    hidden = false
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => (hidden ? "hidden" : "visible"),
+    })
   })
 
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    Reflect.deleteProperty(document, "visibilityState")
   })
+
+  /** Flip the tab's visibility exactly as the browser does: state first, then the event. */
+  const setHidden = (next: boolean) => {
+    hidden = next
+    document.dispatchEvent(new Event("visibilitychange"))
+  }
 
   it("an in-session record re-arms the loop and a confirming tick closes it without a reload", async () => {
     const store = resetStore()
@@ -552,6 +684,34 @@ describe("startDetectionLoop", () => {
     await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH, startTime: Date.now() - 60_000 }))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it("a tick that lands after the tab hides must not re-arm behind the handler", async () => {
+    const store = resetStore()
+    let release: () => void = () => {}
+    const tick = vi.fn(
+      () => new Promise<"pending">((resolve) => (release = () => resolve("pending"))),
+    )
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH, startTime: Date.now() - 60_000 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tick).toHaveBeenCalledTimes(1)
+
+    // The tab goes away mid-tick: the handler disarms, and the tick's own trailing schedule()
+    // is the one that would otherwise put the timer straight back.
+    setHidden(true)
+    release()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+
+    // Returning is what restores the loop — a tick now, and the cadence behind it.
+    setHidden(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tick).toHaveBeenCalledTimes(2)
+    release()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(tick).toHaveBeenCalledTimes(3)
     stop()
   })
 

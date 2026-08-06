@@ -6,7 +6,8 @@
  * receipt is awaiting confirmation — with the record's own `nextAttemptAt` as a floor, so every
  * machine backoff is honored — and slow (45s ± jitter) for records the cadence cannot help
  * (escalated, another chain's, never submitted). Each tick is single-flight. Stops when the store
- * has no open record and restarts when one appears.
+ * has no open record and restarts when one appears; a backgrounded app arms nothing, and returning
+ * to active ticks and restarts the cadence.
  *
  * A record younger than the grace window is left alone: its own foreground session is still
  * settling the bundle POST, and polling a receipt for an op submitted moments ago buys nothing.
@@ -37,6 +38,7 @@ export function RegistrationResumeMount(): null {
 
   useEffect(() => {
     let disposed = false
+    let active = AppState.currentState !== "background" && AppState.currentState !== "inactive"
     let timer: ReturnType<typeof setTimeout> | null = null
 
     const currentRecord = () => {
@@ -75,6 +77,10 @@ export function RegistrationResumeMount(): null {
     const schedule = () => {
       if (disposed) return
       if (timer) clearTimeout(timer)
+      // Backgrounded apps poll nothing: a tick that finished after the app left the foreground
+      // would otherwise re-arm behind the AppState handler that just disarmed it. Returning to
+      // active ticks and re-arms.
+      if (!active) return
       const record = currentRecord()
       if (!record) return // onListChanged below restarts the loop when a record appears
       // Slow predicates first — a wrong-chain record can be custody-proven, and its tick returns
@@ -100,7 +106,8 @@ export function RegistrationResumeMount(): null {
       // No store: nothing to follow.
     }
     const appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
-      if (status === "active") void tick()
+      active = status === "active"
+      if (active) void tick()
       else if (timer) clearTimeout(timer)
     })
 
