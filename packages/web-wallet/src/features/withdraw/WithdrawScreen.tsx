@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress } from "viem"
 import {
@@ -74,16 +74,6 @@ export function WithdrawScreen() {
   useEffect(() => {
     fireEvent("withdraw_opened")
   }, [])
-
-  // Funnel step: form → confirm. Once per mount — going back and re-continuing is not a new entry.
-  const amountEntered = useRef(false)
-  const toConfirm = () => {
-    if (!amountEntered.current) {
-      amountEntered.current = true
-      fireEvent("withdraw_amount_entered")
-    }
-    setPhase("confirm")
-  }
 
   const submit = async () => {
     setPhase("proving")
@@ -183,7 +173,7 @@ export function WithdrawScreen() {
               inputMode="decimal"
               value={amount}
               onChange={setAmount}
-              onSubmit={() => validAmount && validRecipient && toConfirm()}
+              onSubmit={() => validAmount && validRecipient && setPhase("confirm")}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -195,7 +185,7 @@ export function WithdrawScreen() {
             <PrimaryGradientButton
               title="Continue"
               isDisabled={!validAmount || !validRecipient}
-              onClick={toConfirm}
+              onClick={() => setPhase("confirm")}
             />
           </div>
         </>

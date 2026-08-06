@@ -20,24 +20,23 @@ export type ONBOARDING_EVENT =
 export type ACTION_EVENT = "action_failed"
 
 /**
- * SIPA deposit funnel (ULT-502). The resolve pair times the address derivation; the publish pair
- * times the ZK resolution proof + sponsored broadcast behind it (the headline number). Stage laps
- * ride deposit_resolve_stage like onboarding_oxide_stage. No event ever carries the address.
- */
-/**
- * Withdraw funnel (ULT-503). The screen emits the first four; the last two ride the persisted
+ * Withdraw funnel (ULT-503). The screen emits the first three; the last two ride the persisted
  * record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1 wait that
  * outlives the tab still reports on the next mount. `l1_wait_ms` (finalization-ready → finalized)
  * is the headline number.
  */
 export type WITHDRAW_EVENT =
   | "withdraw_opened"
-  | "withdraw_amount_entered"
   | "withdraw_confirmed"
   | "withdraw_submitted"
   | "withdraw_finalization_ready"
   | "withdraw_finalized"
 
+/**
+ * SIPA deposit funnel (ULT-502). The resolve pair times the address derivation; the publish pair
+ * times the ZK resolution proof + sponsored broadcast behind it (the headline number). Stage laps
+ * ride deposit_resolve_stage like onboarding_oxide_stage. No event ever carries the address.
+ */
 export type DEPOSIT_EVENT =
   | "deposit_sheet_opened"
   | "address_resolve_started"
