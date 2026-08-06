@@ -38,7 +38,7 @@ import type {
   NameClaimWitness,
   RecoverPasskeyResult,
 } from "@obsidion/sdk"
-import { clearRelay, createBeaconWatcher, readResult, X_RELAY_KEYS } from "./xAuthRelay"
+import { ALIVE_TIMEOUT_MS, clearRelay, msSinceAlive, readResult, X_RELAY_KEYS } from "./xAuthRelay"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -157,6 +157,9 @@ export interface XSession {
   credential?: XSessionCredential
 }
 
+/** Where X returns the user; must match `OXIDE_ACCOUNT_X_REDIRECT_URI` on the service exactly. */
+export const X_CALLBACK_PATH = "/auth/x/callback"
+
 /** A stalled authorize page (or a swallowed callback) must not hang onboarding forever. */
 const X_SIGNIN_TIMEOUT_MS = 5 * 60_000
 /** The `storage` event normally lands first; this only covers a browser that swallows it. */
@@ -168,9 +171,9 @@ const X_RELAY_POLL_MS = 250
  * would reload the SPA and lose the passkey-derived material mid-flow.
  *
  * Delivery is same-origin storage rather than `postMessage`, and `popup.closed` is not consulted:
- * COOP severs both (see `xAuthRelay`) and the severed handle reads `closed` on a popup that is
- * plainly still open. Cancellation is the beacon going stale after the popup returned to our
- * origin, or the caller aborting.
+ * COOP severs both (see `xAuthRelay`) and the severed handle reads `closed` immediately, which is
+ * what used to report an open popup as cancelled. Cancellation is now the beacon going stale after
+ * the popup returned to our origin, or the caller aborting.
  */
 async function awaitXAuthorization(
   authorizeUrl: string,
@@ -204,32 +207,17 @@ async function awaitXAuthorization(
       if (event.key === X_RELAY_KEYS.result) consume()
     }
     const onAbort = () => settle(() => reject(new Error("X sign-in was cancelled")))
-    const beacon = createBeaconWatcher()
     const poll = setInterval(() => {
-      // `consume` settles first when a result is there, so any verdict below is over real silence.
       consume()
-      const verdict = beacon.tick()
-      if (verdict === "cancelled") settle(() => reject(new Error("X sign-in was cancelled")))
-      if (verdict === "no-code") {
-        settle(() =>
-          reject(new Error("the X sign-in window returned without an authorization code")),
-        )
+      // A beacon that started and then stopped means the callback window is gone. Its absence
+      // proves nothing — the user may still be on x.com, where nothing of ours runs.
+      const since = msSinceAlive()
+      if (since !== undefined && since > ALIVE_TIMEOUT_MS) {
+        settle(() => reject(new Error("X sign-in was cancelled")))
       }
     }, X_RELAY_POLL_MS)
-    // A callback that never reported in never ran, which leaves "still on x.com" and "the callback
-    // could not load" — worth separating, because only the second is the user's to act on.
     const timeout = setTimeout(
-      () =>
-        settle(() =>
-          reject(
-            new Error(
-              beacon.everSeen()
-                ? "X sign-in timed out — try again"
-                : `X sign-in timed out — the window never returned to ${window.location.host}. ` +
-                  "Check that popups are allowed, then try again.",
-            ),
-          ),
-        ),
+      () => settle(() => reject(new Error("X sign-in timed out — try again"))),
       X_SIGNIN_TIMEOUT_MS,
     )
     window.addEventListener("storage", onStorage)
