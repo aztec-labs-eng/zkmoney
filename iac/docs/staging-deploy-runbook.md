@@ -487,7 +487,14 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
      --name /obsidion/staging/zkmoney-api/ANALYTICS_PEPPER \
      --value "$(openssl rand -hex 32)"
+   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
+     --name /obsidion/staging/zkmoney-api/ANALYTICS_PEPPER_VERSION \
+     --value 1
    ```
+
+   Both parameters are created as `REPLACE` shells and the validate gate
+   rejects every remaining sentinel, so seeding only the pepper still blocks
+   all deploys — always seed the version with it.
 
    Do NOT rotate casually: a rotation orphans every in-flight created↔claimed
    join for a full 30-day claim window (DESIGN.md §2.3). When you do rotate,
