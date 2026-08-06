@@ -41,7 +41,7 @@ export function HomeScreen() {
   // claiming-in-progress — never as settled ownership of a name that may be lost.
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
-  const { boldBalance, boldAsset, assetsLoaded } = useBalance()
+  const { boldBalance, boldAsset, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
@@ -85,7 +85,7 @@ export function HomeScreen() {
           Total private balance
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          {!hideBal && !assetsLoaded ? (
+          {!hideBal && !balanceKnown ? (
             <BalanceSkeleton />
           ) : (
             <span

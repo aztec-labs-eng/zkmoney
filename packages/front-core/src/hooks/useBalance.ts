@@ -23,6 +23,10 @@ export function useBalance() {
       // stale value. `boldAsset` alone can't signal this: zero-balance assets
       // are filtered out, so it stays null forever for an empty account.
       assetsLoaded: liveAssetsLoaded,
+      // True as soon as ANY balance exists to render — cache-hydrated or
+      // live. The display gate: a loading placeholder held beyond this point
+      // hides the hydrated balance the cache exists to show.
+      balanceKnown: assets !== null,
     }
   }, [assets, liveAssetsLoaded])
 }

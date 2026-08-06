@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
@@ -22,13 +22,12 @@ import {
 } from "@obsidion/sdk"
 import { type TeeSignerSource } from "src/tee/teeSignerSource"
 import { Asset, Transaction } from "src/types"
+import { useCachedRecords } from "./useCachedRecords"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, resolveAssetConstants, type AssetConstants } from "src/utils"
 import { logger } from "src/utils/logger"
 
 export type LoadAssetsOptions = {
-  onlyLocal?: boolean
-  skipLocal?: boolean
   tokensToUpdateBalance?: Token[]
   bypassLoadingCheck?: boolean
   tokenService?: TokenService
@@ -103,14 +102,47 @@ export const useAsset = (options?: UseAssetOptions) => {
   const balanceScope = (accountCompAddress: string) =>
     `${currentNetwork?.type}:${accountCompAddress}`
 
-  // Hydrate last-known balances from BalanceStorage on mount so a returning
-  // user sees their previous balance instead of $0 while wallet/PXE init and
-  // the first on-chain fetch are in flight. Bails silently on a fresh install
-  // (no stored account or no cached balances); the on-chain load overwrites
-  // when it lands.
+  // Cache-first balances: BalanceStorage is a CachedRecordSource, so the
+  // last-known values hydrate through the shared useCachedRecords read and a
+  // returning user sees their previous balance instead of $0 while wallet/PXE
+  // init and the first on-chain fetch are in flight.
+  const balanceStorage = useMemo(() => BalanceStorage.get(), [])
+  const { records: cachedBalances, hydrated: balancesHydrated } = useCachedRecords(balanceStorage)
+
+  // Fill-only derivation of the cached records into assets: an on-chain
+  // result is always fresher and must never be clobbered, and a fresh install
+  // with nothing cached for this scope keeps `assets` null (loading, not a
+  // fabricated $0). Re-runs when the network loads or records land, so no
+  // ordering of storage reads vs network init can skip hydration.
   useEffect(() => {
-    void loadAssets({ onlyLocal: true })
-  }, [])
+    if (!balancesHydrated || assets !== null || !currentNetwork) return
+    let cancelled = false
+    void (async () => {
+      const account = await AccountStorage.get().getAccount()
+      if (!account || cancelled) return
+      const scope = balanceScope(account.completeAddress)
+      const balances: { [key: string]: bigint } = {}
+      for (const record of cachedBalances) {
+        if (record.scope !== scope) continue
+        try {
+          balances[record.tokenAddress] = BigInt(record.balance)
+        } catch {
+          // Corrupt record — skip rather than poison the whole hydration.
+        }
+      }
+      if (Object.keys(balances).length === 0) return
+      const tokens = await TokenStorage.get().getTokens()
+      const assetsWithBalances = tokens
+        .map((token) => createAssetWithBalance(token, true, balances))
+        .filter((asset) => asset.balance > 0)
+        .sort((a, b) => a.symbol.localeCompare(b.symbol))
+      if (cancelled || assetsWithBalances.length === 0) return
+      setAssets((prev) => prev ?? assetsWithBalances)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [balancesHydrated, cachedBalances, assets, currentNetwork])
 
   // Initialize services and load global tokens
   useEffect(() => {
@@ -128,7 +160,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         // resolution, first load); retry ticks re-drive the load until a LIVE
         // fetch lands — cache-hydrated assets alone must not stop the retry.
         if (tokenInitRetryTick > 0 && !liveAssetsLoadedRef.current) {
-          loadAssets({ skipLocal: true, bypassLoadingCheck: true, tokenService })
+          loadAssets({ bypassLoadingCheck: true, tokenService })
         }
       } else {
         // TokenService is single-asset (the consolidated assertedToken) —
@@ -178,7 +210,6 @@ export const useAsset = (options?: UseAssetOptions) => {
         }
 
         loadAssets({
-          skipLocal: true,
           bypassLoadingCheck: true,
           tokenService: newTokenService,
           tokensToUpdateBalance: initialTokens,
@@ -565,15 +596,15 @@ export const useAsset = (options?: UseAssetOptions) => {
   }
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    let { onlyLocal, skipLocal, tokensToUpdateBalance, bypassLoadingCheck } = options
+    const { tokensToUpdateBalance, bypassLoadingCheck } = options
 
     const _tokenService = options.tokenService ?? tokenService
 
-    if ((!_tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
+    if (!_tokenService || (assetsLoading && !bypassLoadingCheck)) {
       logger.log(
         "Skipping loadAssets...",
-        "((!_tokenService && !onlyLocal): ",
-        !_tokenService && !onlyLocal,
+        "(!_tokenService): ",
+        !_tokenService,
         "(assetsLoading && !bypassLoadingCheck): ",
         assetsLoading && !bypassLoadingCheck,
       )
@@ -586,25 +617,9 @@ export const useAsset = (options?: UseAssetOptions) => {
     const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
     setAssetsLoading(true)
 
-    let accountCompAddress
+    const accountCompAddress = _tokenService.account.getCompleteAddress().toString()
 
-    if (_tokenService) {
-      accountCompAddress = _tokenService.account.getCompleteAddress().toString()
-    } else if (!_tokenService && onlyLocal) {
-      const accountFromStorage = await AccountStorage.get().getAccount()
-      if (!accountFromStorage) {
-        setAssetsLoading(false)
-        return
-      }
-      accountCompAddress = accountFromStorage.completeAddress
-    } else {
-      return
-    }
-
-    if (
-      _tokenService &&
-      !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))
-    ) {
+    if (!(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))) {
       setAssetsLoading(false)
       return
     }
@@ -617,20 +632,12 @@ export const useAsset = (options?: UseAssetOptions) => {
     const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
 
     if (tokensToLoad.length === 0) {
-      // Cache hydration must not fabricate a loaded-empty state on a fresh install.
-      if (!onlyLocal) setAssets([])
+      setAssets([])
       setAssetsLoading(false)
       return
     }
 
-    if (skipLocal && !onlyLocal) {
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
-    } else if (!skipLocal && onlyLocal) {
-      await getAssets(tokensToLoad, true, accountCompAddress, _tokenService)
-    } else if (!skipLocal && !onlyLocal) {
-      getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService)
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
-    }
+    await getAssets(tokensToLoad, accountCompAddress, _tokenService)
 
     // if there is another call overriding current call, return w/o setting assetsLoading to false
     if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
@@ -645,67 +652,41 @@ export const useAsset = (options?: UseAssetOptions) => {
 
   const getAssets = async (
     tokens: Token[],
-    isLocal = false,
     accountCompAddress: string,
     tokenService: TokenService | null,
   ) => {
-    const getAssetsStart = Date.now()
     try {
-      let balances: { [key: string]: bigint } | undefined = {}
-      if (isLocal) {
-        for (const token of tokens) {
-          const balance = await BalanceStorage.get().getBalance(
-            balanceScope(accountCompAddress),
-            token.address,
-          )
-          if (balance !== undefined) {
-            balances[token.address] = balance
-          }
-        }
+      if (!tokenService) {
+        setAssetsLoading(false)
+        return
+      }
 
-        // Nothing cached: leave `assets` alone so hydration can't fake a $0.
-        if (Object.keys(balances).length === 0) return
-      } else {
-        if (!tokenService) {
-          setAssetsLoading(false)
-          return
-        }
+      // Single-token: fetch balance for the service's token (private only)
+      let balances: { [key: string]: bigint } = {}
+      const balance = await tokenService.getBalance(tokenService.account)
+      if (tokenService.tokenAddress) {
+        balances = { [tokenService.tokenAddress.toString()]: balance }
+      }
 
-        // Single-token: fetch balance for the service's token (private only)
-        const balance = await tokenService.getBalance(tokenService.account)
-        if (tokenService.tokenAddress) {
-          balances = { [tokenService.tokenAddress.toString()]: balance }
-        }
+      if (!(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))) return
 
-        if (balances === undefined) {
-          setAssetsLoading(false)
-          return
-        }
-
-        if (
-          tokenService &&
-          !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))
+      for (const [token, tokenBalance] of Object.entries(balances)) {
+        await BalanceStorage.get().updateBalance(
+          balanceScope(accountCompAddress),
+          token,
+          tokenBalance,
         )
-          return
+      }
 
-        for (const [token, balance] of Object.entries(balances)) {
-          await BalanceStorage.get().updateBalance(
-            balanceScope(accountCompAddress),
-            token,
-            balance as bigint,
-          )
-        }
-
-        // Persist the fetched token's row so cold-start cache hydration has a
-        // token list to read (web otherwise never populates TokenStorage).
-        const storedTokens = await TokenStorage.get().getTokens()
-        for (const token of tokens) {
-          if (
-            balances[token.address] !== undefined &&
-            !storedTokens.some((t) => t.address === token.address)
-          ) {
-            await TokenStorage.get().addToken(token)
-          }
+      // Persist the fetched token's row so cold-start cache hydration has a
+      // token list to read (web otherwise never populates TokenStorage).
+      const storedTokens = await TokenStorage.get().getTokens()
+      for (const token of tokens) {
+        if (
+          balances[token.address] !== undefined &&
+          !storedTokens.some((t) => t.address === token.address)
+        ) {
+          await TokenStorage.get().addToken(token)
         }
       }
 
@@ -731,15 +712,11 @@ export const useAsset = (options?: UseAssetOptions) => {
       )
         return
 
-      // 4. Set assets. Cached (local) results only fill an empty state — an
-      // on-chain result is always fresher and must never be clobbered.
-      if (isLocal) {
-        setAssets((prev) => prev ?? assetsWithBalances)
-      } else {
-        setAssets(assetsWithBalances)
-        liveAssetsLoadedRef.current = true
-        setLiveAssetsLoaded(true)
-      }
+      // 4. Set assets — a live fetch always overwrites (the cache-fill effect
+      // above is the only fill-only writer).
+      setAssets(assetsWithBalances)
+      liveAssetsLoadedRef.current = true
+      setLiveAssetsLoaded(true)
     } catch (error: any) {
       logger.error("Error loading assets:", error)
       // Keep the last known assets: fabricating an empty list here would read

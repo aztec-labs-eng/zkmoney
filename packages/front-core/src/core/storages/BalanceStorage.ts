@@ -1,19 +1,47 @@
 import type { IStorageAdapter } from "./adapter"
+import { RecordStorage } from "../services/bridge/RecordStorage"
 import { BALANCE_STORAGE_KEY } from "./constants"
+import { logger } from "src/utils/logger"
 
-type StoredBalances = { [scopedToken: string]: string }
+/**
+ * One cached balance. `scope` is `${network}:${accountCompleteAddress}` (see
+ * balanceScope in useAsset), so a cached value can never surface for a
+ * different network or account than the one that fetched it — the reset flow
+ * that clears stale contract state is user-confirmation-gated, so cold-start
+ * hydration cannot rely on it having run.
+ */
+export interface BalanceRecord {
+  scope: string
+  tokenAddress: string
+  /** Raw token units, JSON-safe bigint. */
+  balance: string
+}
 
-// Entries are keyed `${scope}:${token}` where scope = `${network}:${account}`
-// (see balanceScope in useAsset). A cached balance can therefore never surface
-// for a different network or account than the one that fetched it — the reset
-// flow that clears stale contract state is user-confirmation-gated, so cold-
-// start hydration cannot rely on it having run.
+const KEY_BALANCE_RECORDS = "@obsidion/balances/records"
+
+const recordKey = (scope: string, tokenAddress: string) => `${scope}:${tokenAddress}`
+
+/**
+ * Last-known on-chain balances on the RecordStorage kernel, so the asset
+ * layer reads them cache-first through `useCachedRecords` and every fetch
+ * notifies subscribers. Legacy installs persisted a flat
+ * `{ "scope:token": "raw" }` blob under BALANCE_STORAGE_KEY; `load()` migrates
+ * it once and removes the old key.
+ */
 export class BalanceStorage {
   private static instance: BalanceStorage | null = null
   private storage: IStorageAdapter
+  private store: RecordStorage<BalanceRecord>
+  private loadPromise: Promise<void> | null = null
 
   private constructor(storage: IStorageAdapter) {
     this.storage = storage
+    this.store = new RecordStorage<BalanceRecord>({
+      storage,
+      storageKey: KEY_BALANCE_RECORDS,
+      keyOf: (r) => recordKey(r.scope, r.tokenAddress),
+      label: "BalanceStorage",
+    })
   }
 
   static get(storage?: IStorageAdapter): BalanceStorage {
@@ -27,64 +55,76 @@ export class BalanceStorage {
     return BalanceStorage.instance
   }
 
-  private async loadBalances(): Promise<StoredBalances> {
-    const raw = await this.storage.getItem(BALANCE_STORAGE_KEY)
-    if (raw === null) return {}
-
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      await this.storage.removeItem(BALANCE_STORAGE_KEY)
-      return {}
-    }
-
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      await this.storage.removeItem(BALANCE_STORAGE_KEY)
-      return {}
-    }
-
-    for (const value of Object.values(parsed as Record<string, unknown>)) {
-      if (typeof value !== "string") {
-        await this.storage.removeItem(BALANCE_STORAGE_KEY)
-        return {}
-      }
-      try {
-        BigInt(value)
-      } catch {
-        await this.storage.removeItem(BALANCE_STORAGE_KEY)
-        return {}
-      }
-    }
-
-    return parsed as StoredBalances
+  load(): Promise<void> {
+    this.loadPromise ??= this.loadAndMigrate()
+    return this.loadPromise
   }
 
-  private async saveBalances(balances: StoredBalances): Promise<void> {
-    await this.storage.setItem(BALANCE_STORAGE_KEY, JSON.stringify(balances))
+  private async loadAndMigrate(): Promise<void> {
+    await this.store.load()
+    try {
+      const raw = await this.storage.getItem(BALANCE_STORAGE_KEY)
+      if (raw === null) return
+      try {
+        const parsed: unknown = JSON.parse(raw)
+        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+          for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+            if (typeof value !== "string") continue
+            try {
+              BigInt(value)
+            } catch {
+              continue
+            }
+            // Addresses carry no ":", so the token is the last segment.
+            const sep = key.lastIndexOf(":")
+            if (sep <= 0 || sep === key.length - 1) continue
+            const scope = key.slice(0, sep)
+            const tokenAddress = key.slice(sep + 1)
+            if (!this.store.getByKey(key)) {
+              await this.store.setRecord(key, { scope, tokenAddress, balance: value })
+            }
+          }
+        }
+      } catch (err) {
+        logger.warn("[BalanceStorage] legacy blob unreadable — dropping it:", err)
+      }
+      // Consume the legacy key even when unreadable, so migration runs once.
+      await this.storage.removeItem(BALANCE_STORAGE_KEY)
+    } catch (err) {
+      logger.warn("[BalanceStorage] legacy migration failed:", err)
+    }
+  }
+
+  list(): BalanceRecord[] {
+    return this.store.list()
+  }
+
+  onListChanged(listener: (records: BalanceRecord[]) => void): () => void {
+    return this.store.onListChanged(listener)
   }
 
   public async getBalance(scope: string, token: string): Promise<bigint | undefined> {
-    const balances = await this.loadBalances()
-    const value = balances[`${scope}:${token}`]
-    return value === undefined ? undefined : BigInt(value)
+    await this.load()
+    const record = this.store.getByKey(recordKey(scope, token))
+    if (!record) return undefined
+    try {
+      return BigInt(record.balance)
+    } catch {
+      return undefined
+    }
   }
 
   public async updateBalance(scope: string, token: string, balance: bigint): Promise<void> {
-    const balances = await this.loadBalances()
-    balances[`${scope}:${token}`] = balance.toString()
-    await this.saveBalances(balances)
-  }
-
-  public async removeBalance(scope: string, token: string): Promise<void> {
-    const balances = await this.loadBalances()
-    const key = `${scope}:${token}`
-    if (!(key in balances)) return
-    delete balances[key]
-    await this.saveBalances(balances)
+    await this.load()
+    await this.store.setRecord(recordKey(scope, token), {
+      scope,
+      tokenAddress: token,
+      balance: balance.toString(),
+    })
   }
 
   public async clear(): Promise<void> {
+    await this.store.clearAll()
     await this.storage.removeItem(BALANCE_STORAGE_KEY)
   }
 }
