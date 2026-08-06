@@ -1,5 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { zeroAddress, type Address, type Hex } from "viem"
+import {
+  decodeAbiParameters,
+  decodeFunctionData,
+  parseAbiParameters,
+  slice,
+  zeroAddress,
+  type Abi,
+  type Address,
+  type Hex,
+} from "viem"
+import {
+  AccountRegistryAbi,
+  DUMMY_K1_SIGNATURE,
+  OxideAccountAbi,
+  encodeAccountInitCode,
+  type UserArg,
+} from "@oxide/l1-contracts"
+import { deriveXmtpSigner, verifyXmtpBinding } from "@obsidion/sdk"
+import { XMTP_KV_KEY } from "@obsidion/core/oxide"
 
 import {
   runOxideRegistration,
@@ -19,12 +37,15 @@ import {
   isClaimAttemptsExhausted,
   type ReceiptResponse,
   type SponsorResponse,
+  type UserOpJson,
 } from "../../src/oxide/accountServiceClient"
 import {
   ESCALATION_MAX_RETRIES,
   PendingRegistrationStore,
   type PendingRegistrationRecord,
 } from "../../src/core/services/registration"
+import { composeWireNameHash } from "../../src/core/services/wireDomain"
+import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
@@ -44,6 +65,7 @@ const DOMAIN_SIG = `0x${"ce".repeat(65)}` as Hex
 const ZERO_NAME_HASH = `0x${"00".repeat(32)}` as Hex
 const OTHER_NAME_HASH = `0x${"ef".repeat(32)}` as Hex
 const CLAIM = { signature: DOMAIN_SIG, nonce: "1", deadline: "999" }
+const NAME_HASH = composeWireNameHash("alice", "oxidestaging.eth")
 const SPONSORED: SponsorResponse = {
   accountGasLimits: `0x${"06".repeat(32)}`,
   preVerificationGas: "50000",
@@ -741,6 +763,225 @@ describe("resumeOxideRegistration — re-sign", () => {
     await Promise.all([first, second])
     expect(order[0]).toBe("tick")
     expect(order).toContain("second-done")
+  })
+})
+
+// ─── Build pins: the fixture, and the semantics behind it ──────────────────────
+
+/**
+ * The exact `sponsor` and `bundle` request bodies both build routes produce for this suite's
+ * inputs: tag "alice", ENV, SECRET, R1KEY, L2_ADDRESS, nonce 0, undeployed account. Every
+ * signature involved is deterministic — secp256k1 over a fixed message, RFC-6979 nonces, low-S —
+ * so the payloads are byte-stable across runs and machines.
+ *
+ * Regenerating legitimately: change an input, run this file, copy the received values in, run
+ * again to confirm they are stable. A diff nobody changed an input for is exactly the build drift
+ * these pin, and must be explained before it is accepted.
+ */
+const FIXTURE_INIT_CODE =
+  "0x00000000000000000000000000000000000000024c96a38900000000000000000000000095748f83352cc888ce9a1f61b59a79c0a7add8cb"
+const FIXTURE_CALL_DATA =
+  "0xe9ae5c5301000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000058000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000002c000000000000000000000000000000000000000000000000000000000000003e000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000001c4a5177083362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd000000000000000000000000000000000000000000000000000000000000000384e44ad61a0d03fc7d2502f89895bdb6a01c164d8dacf0ba34a2890104fb969310027da18a3d21cba583d58e88a1fa5c7e2a11ff4cfb9f7cbdc42ab4aa6bcdb2000000000000000000000000f902df6c3d057230ac8c2fbd7a86ad03aff2f87100000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000003e700000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000041cecececececececececececececececececececececececececececececececececececececececececececececececececececececececececececececececece000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000aa0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000845e1cc65033333333333333333333333333333333333333333333333333333333333333334444444444444444444444444444444444444444444444444444444444444444000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000aa0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000c47f23690ca2684cf36ba4706c4ba1942d74b2fc793bfe7e67efe35bbf7651f96ada8afe26000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000560143b9b4e5fbadae5869bddda335daa448186b12bb00890355a2f3c825e2ac97548864e8873b2df34319131ec0044f25bf279c178d1690b708a7557244f2cb009e96d739dce8b52e0cfc8d82ff65d24851651ef3051c0000000000000000000000000000000000000000000000000000000000000000000000000000"
+const FIXTURE_K1_SIGNATURE =
+  "0xbce891b6536f8ceba21c4af13ae12b62182f94b3ba35f15384096ea1d97b48ae745b26a66ac6116f3e6656ca722c197c5e7f3d544bc57cad49693c0abb546d751b"
+
+const FIXTURE_SPONSOR_REQUEST = {
+  keyId: "k1",
+  userOp: {
+    sender: OXIDE_ACCOUNT,
+    nonce: "0",
+    initCode: FIXTURE_INIT_CODE,
+    callData: FIXTURE_CALL_DATA,
+    accountGasLimits: "0x000000000000000000000000000493e00000000000000000000000000007a120",
+    preVerificationGas: "200000",
+    gasFees: "0x0000000000000000000000003b9aca0000000000000000000000000077359400",
+    paymasterAndData: "0x",
+    signature: DUMMY_K1_SIGNATURE,
+  },
+}
+
+/** The same op under the server's gas + paymaster, k1-signed: `adoptSponsorship` in fixture form. */
+const FIXTURE_BUNDLE_REQUEST = {
+  keyId: "k1",
+  userOpHash: USER_OP_HASH,
+  userOp: {
+    ...FIXTURE_SPONSOR_REQUEST.userOp,
+    accountGasLimits: SPONSORED.accountGasLimits,
+    preVerificationGas: SPONSORED.preVerificationGas,
+    gasFees: SPONSORED.gasFees,
+    paymasterAndData: SPONSORED.paymasterAndData,
+    signature: FIXTURE_K1_SIGNATURE,
+  },
+}
+
+/** Both ABIs: a batch call targets either the Registry or the account itself. */
+const BATCH_ABI = [...AccountRegistryAbi, ...OxideAccountAbi] as Abi
+
+type BatchCall = { target: Address; value: bigint; data: Hex }
+
+function requestedOp(call: unknown): UserOpJson {
+  return (call as { userOp: UserOpJson }).userOp
+}
+
+function decodeBatch(callData: Hex): readonly BatchCall[] {
+  const [, executionData] = decodeFunctionData({ abi: OxideAccountAbi, data: callData }).args as [
+    Hex,
+    Hex,
+  ]
+  const [calls] = decodeAbiParameters(
+    parseAbiParameters("(address target,uint256 value,bytes data)[]"),
+    executionData,
+  ) as [readonly BatchCall[]]
+  return calls
+}
+
+/** `<function>@<target>` per batch call — the batch's structure, independent of its payloads. */
+function batchShape(callData: Hex): string[] {
+  return decodeBatch(callData).map((call) => {
+    const { functionName } = decodeFunctionData({ abi: BATCH_ABI, data: call.data })
+    return `${functionName}@${call.target.toLowerCase()}`
+  })
+}
+
+/** A record pinned to the session's inputs, aged past the submit window so the tick re-signs. */
+function makeResignWorld() {
+  return makeTick({
+    nameHash: NAME_HASH,
+    r1Key: R1KEY,
+    userOpHash: OTHER_HASH,
+    submittedAt: 1_700_000_000_000 - SUBMIT_WINDOW_MS - 1,
+  })
+}
+
+describe("signup op build — fixture pin", () => {
+  it("the session build produces the pinned sponsor and bundle payloads", async () => {
+    const { deps, accountService } = makeSession()
+    await startOxideRegistrationSession(deps)
+
+    expect(accountService.sponsor.mock.calls[0][0]).toEqual(FIXTURE_SPONSOR_REQUEST)
+    expect(accountService.bundle.mock.calls[0][0]).toEqual(FIXTURE_BUNDLE_REQUEST)
+  })
+
+  it("a resume re-sign reproduces the same payloads from the record's pins", async () => {
+    // The re-sign rebuilds without `prefetched` and sources l2Address/r1Key from the record, so
+    // this pins the arm the session build cannot cover.
+    const world = makeResignWorld()
+    await world.seedRecord()
+    await resumeOxideRegistration(world.deps)
+
+    expect(world.signRoutes.sponsor.mock.calls[0][0]).toEqual(FIXTURE_SPONSOR_REQUEST)
+    expect(world.signRoutes.bundle.mock.calls[0][0]).toEqual(FIXTURE_BUNDLE_REQUEST)
+  })
+})
+
+describe("signup op build — semantics", () => {
+  it("batches userSignup, the addAuthKey self-call, then the XMTP setData, and nothing else", async () => {
+    const { deps, accountService } = makeSession()
+    await startOxideRegistrationSession(deps)
+
+    const callData = requestedOp(accountService.sponsor.mock.calls[0][0]).callData as Hex
+    expect(batchShape(callData)).toEqual([
+      `userSignup@${REGISTRY}`,
+      `addAuthKey@${OXIDE_ACCOUNT}`,
+      `setData@${OXIDE_ACCOUNT}`,
+    ])
+
+    const calls = decodeBatch(callData)
+    const [key, value] = decodeFunctionData({ abi: OxideAccountAbi, data: calls[2].data }).args as [
+      Hex,
+      Hex,
+    ]
+    expect(key.toLowerCase()).toBe(XMTP_KV_KEY.toLowerCase())
+    // The published binding recovers to the address the app's own XMTP client derives, for THIS
+    // account on THIS chain.
+    const verified = await verifyXmtpBinding(value, {
+      account: OXIDE_ACCOUNT,
+      chainId: ENV.l1ChainId,
+    })
+    expect(verified?.xmtpAddress).toBe(deriveXmtpSigner(SECRET.toString() as Hex).address)
+  })
+
+  it("drops addAuthKey without an r1 key — a two-call batch", async () => {
+    const { deps, accountService } = makeSession({
+      r1Key: undefined,
+    } as Partial<OxideOptimisticSessionDeps>)
+    await startOxideRegistrationSession(deps)
+
+    const callData = requestedOp(accountService.sponsor.mock.calls[0][0]).callData as Hex
+    expect(batchShape(callData)).toEqual([`userSignup@${REGISTRY}`, `setData@${OXIDE_ACCOUNT}`])
+  })
+
+  it("signs up with the supplied resolver, rollupVersion and l2Address", async () => {
+    const { deps, accountService } = makeSession()
+    await startOxideRegistrationSession(deps)
+
+    const callData = requestedOp(accountService.sponsor.mock.calls[0][0]).callData as Hex
+    const [user] = decodeFunctionData({
+      abi: AccountRegistryAbi,
+      data: decodeBatch(callData)[0].data,
+    }).args as [UserArg]
+    expect(user.nameHash).toBe(NAME_HASH)
+    expect(user.l2Address).toBe(L2_ADDRESS)
+    expect(user.rollupVersion).toBe(ENV.rollupVersion)
+    expect(user.resolver.toLowerCase()).toBe(RESOLVER.toLowerCase())
+  })
+
+  it("carries factory initCode only while the account is undeployed", async () => {
+    const fresh = makeSession()
+    await startOxideRegistrationSession(fresh.deps)
+    expect(requestedOp(fresh.accountService.sponsor.mock.calls[0][0]).initCode).toBe(
+      encodeAccountInitCode(FACTORY, deriveBootstrapKey(SECRET).address as Address),
+    )
+
+    const deployed = makeSession()
+    deployed.l1.getCode.mockReset().mockResolvedValue("0x6001")
+    await startOxideRegistrationSession(deployed.deps)
+    expect(requestedOp(deployed.accountService.sponsor.mock.calls[0][0]).initCode).toBe("0x")
+  })
+
+  it("raises the batch callGasLimit to the onboarding limit", async () => {
+    const { deps, accountService } = makeSession()
+    await startOxideRegistrationSession(deps)
+
+    const op = requestedOp(accountService.sponsor.mock.calls[0][0])
+    // accountGasLimits packs [verificationGasLimit(16) ‖ callGasLimit(16)].
+    expect(BigInt(slice(op.accountGasLimits as Hex, 16, 32))).toBe(500_000n)
+  })
+
+  it("adopts ONLY the sponsored fields — sender, nonce, initCode and callData stay ours", async () => {
+    const { deps, accountService } = makeSession()
+    await startOxideRegistrationSession(deps)
+
+    const local = requestedOp(accountService.sponsor.mock.calls[0][0])
+    const bundled = requestedOp(accountService.bundle.mock.calls[0][0])
+    expect({
+      sender: bundled.sender,
+      nonce: bundled.nonce,
+      initCode: bundled.initCode,
+      callData: bundled.callData,
+    }).toEqual({
+      sender: local.sender,
+      nonce: local.nonce,
+      initCode: local.initCode,
+      callData: local.callData,
+    })
+    expect(bundled.accountGasLimits).toBe(SPONSORED.accountGasLimits)
+    expect(bundled.preVerificationGas).toBe(SPONSORED.preVerificationGas)
+    expect(bundled.gasFees).toBe(SPONSORED.gasFees)
+    expect(bundled.paymasterAndData).toBe(SPONSORED.paymasterAndData)
+  })
+
+  it("the re-sign build keeps the same batch structure", async () => {
+    const world = makeResignWorld()
+    await world.seedRecord()
+    await resumeOxideRegistration(world.deps)
+
+    const callData = requestedOp(world.signRoutes.sponsor.mock.calls[0][0]).callData as Hex
+    expect(batchShape(callData)).toEqual([
+      `userSignup@${REGISTRY}`,
+      `addAuthKey@${OXIDE_ACCOUNT}`,
+      `setData@${OXIDE_ACCOUNT}`,
+    ])
   })
 })
 

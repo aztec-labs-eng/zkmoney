@@ -40,14 +40,15 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
 }
 
 /**
- * Drive the full onboarding flow and land on the wallet home. Each stage
- * transition is itself an on-chain assertion: the passkey step is only reached
- * after a live Registry claim-status read; the email step only after
- * runOxideRegistration confirmed the name resolves to the derived account on
- * L1. The sponsored ClaimFPC setup tx is NOT sent here — onboarding stashes
- * the claim artifacts and the first transaction-submitting flow batches them
- * into its own tx (`pendingSubscribeContext`). Returns the account's L2 address
- * from the persisted identity.
+ * Drive the full onboarding flow and land on the wallet home. Each stage transition is an on-chain
+ * assertion, but of different things: the passkey step is reached after a live Registry
+ * claim-status read, while the email step is reached on CUSTODY — the account-service accepted the
+ * signed signup op — which is not inclusion. Inclusion is proven separately below, by waiting for
+ * the background detection tick to settle the identity.
+ *
+ * The sponsored ClaimFPC setup tx is NOT sent here: the first transaction-submitting flow batches
+ * the subscribe into its own tx (`pendingSubscribeContext`). Returns the account's L2 address from
+ * the persisted identity.
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -68,8 +69,27 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )
   expect(address).toMatch(/^0x/)
+  expect(await hasSettledIdentity(page)).toBe(true)
   expect(await hasCachedNameClaim(page, address)).toBe(true)
   return address
+}
+
+/**
+ * Whether the stored identity has lost its `pending` flag within `timeoutMs`. Onboarding saves the
+ * identity on custody; a detection tick drops the flag once the Registry resolves the name to the
+ * account, so this — not the email step — is where the e2e proves L1 inclusion. A retracted
+ * identity (the name race was lost) reads as unsettled.
+ */
+export async function hasSettledIdentity(page: Page, timeoutMs = 60_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const settled = await page.evaluate(() => {
+      const raw = localStorage.getItem("webwallet.identity")
+      return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
+    })
+    if (settled || Date.now() >= deadline) return settled
+    await page.waitForTimeout(1_000)
+  }
 }
 
 /**
