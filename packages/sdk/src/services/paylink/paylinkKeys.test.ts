@@ -9,14 +9,13 @@ import {
 // pnpm test src/services/paylink/paylinkKeys.test.ts
 
 const MSK = Fr.fromString("0x1f2e3d4c5b6a798807162534435261708f9eadbccbdaeaf9081726354453627a")
-const INIT_HASH = Fr.fromString(
-  "0x0a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff0",
-)
+const DAY = 20671
+const N = 0
 
 describe("deriveDeterministicPaylinkKeys", () => {
-  it("is a pure function of (masterSecret, initHash)", async () => {
-    const a = await deriveDeterministicPaylinkKeys(MSK, INIT_HASH)
-    const b = await deriveDeterministicPaylinkKeys(MSK, INIT_HASH)
+  it("is a pure function of (masterSecret, day, n)", async () => {
+    const a = await deriveDeterministicPaylinkKeys(MSK, DAY, N)
+    const b = await deriveDeterministicPaylinkKeys(MSK, DAY, N)
 
     expect(a.secretKey.toString()).toBe(b.secretKey.toString())
     expect(a.taggingSecret.toString()).toBe(b.taggingSecret.toString())
@@ -24,14 +23,12 @@ describe("deriveDeterministicPaylinkKeys", () => {
   })
 
   it("gives every paylink its own secrets", async () => {
-    const base = await deriveDeterministicPaylinkKeys(MSK, INIT_HASH)
-    const otherLink = await deriveDeterministicPaylinkKeys(MSK, new Fr(INIT_HASH.toBigInt() + 1n))
-    const otherCreator = await deriveDeterministicPaylinkKeys(
-      new Fr(MSK.toBigInt() + 1n),
-      INIT_HASH,
-    )
+    const base = await deriveDeterministicPaylinkKeys(MSK, DAY, N)
+    const nextSlot = await deriveDeterministicPaylinkKeys(MSK, DAY, N + 1)
+    const nextDay = await deriveDeterministicPaylinkKeys(MSK, DAY + 1, N)
+    const otherCreator = await deriveDeterministicPaylinkKeys(new Fr(MSK.toBigInt() + 1n), DAY, N)
 
-    for (const other of [otherLink, otherCreator]) {
+    for (const other of [nextSlot, nextDay, otherCreator]) {
       expect(other.secretKey.toString()).not.toBe(base.secretKey.toString())
       expect(other.taggingSecret.toString()).not.toBe(base.taggingSecret.toString())
     }
@@ -39,27 +36,28 @@ describe("deriveDeterministicPaylinkKeys", () => {
 
   // A shared separator would hand the tagging secret to anyone holding the link.
   it("separates the secret from the tagging secret", async () => {
-    const { secretKey, taggingSecret } = await deriveDeterministicPaylinkKeys(MSK, INIT_HASH)
+    const { secretKey, taggingSecret } = await deriveDeterministicPaylinkKeys(MSK, DAY, N)
     expect(secretKey.toString()).not.toBe(taggingSecret.toString())
   })
 
-  // The separators are frozen: changing one strands the refund path for every paylink already
-  // created under it. These vectors are the fence.
+  // The separators and the (masterSecret, day, n) preimage are frozen: changing either strands the
+  // recovery scan for every paylink already created under them. These vectors are the fence.
   it("matches the pinned derivation vectors", async () => {
-    const { secretKey, taggingSecret } = await deriveDeterministicPaylinkKeys(MSK, INIT_HASH)
+    const { secretKey, taggingSecret } = await deriveDeterministicPaylinkKeys(MSK, DAY, N)
 
     expect(secretKey.toString()).toMatchInlineSnapshot(
-      `"0x21c7a04339737a051662e02e83673204744e62d97455f014d1e01ddc9cb066bb"`,
+      `"0x005a3a42c801dda0ce0fee870c28bc5e3dfae0900d33fdb8f352079e91872e81"`,
     )
     expect(taggingSecret.toString()).toMatchInlineSnapshot(
-      `"0x0aeb0410f94da1e0ef2710aaf2fa29b8a0b95e5aed7e1c097400e8b89f58ef14"`,
+      `"0x271adf1802a0a8cff406c697bd675bd3f6e1866a58a1ab07e01e1ab49222e8f7"`,
     )
   })
 
   it("still lets a link-only claimer rebuild the address keys", async () => {
     const { secretKey, taggingPublicKey, publicKeys } = await deriveDeterministicPaylinkKeys(
       MSK,
-      INIT_HASH,
+      DAY,
+      N,
     )
 
     // `secret` + `taggingPublicKey` is exactly what the share link carries.

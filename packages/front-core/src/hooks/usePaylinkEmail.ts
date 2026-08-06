@@ -277,8 +277,8 @@ export const usePaylinkEmail = () => {
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
           registry_address: oidcKeyRegistryAddress,
-          // Binds the paylink's secrets to the creator, so a refund needs only the link and the
-          // passkey. Undefined falls back to random secrets that live only on the local row.
+          // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
+          // passkey alone. Undefined falls back to random secrets that live only on the local row.
           masterSecret: await getSecretKey(),
         }
 

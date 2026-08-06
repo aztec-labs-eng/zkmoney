@@ -181,17 +181,15 @@ expected peak.
 1. Degradation behavior: when this group (or its dependencies) fail, what does the user see?
    1. **Value:** silent permanent loss of local state
    2. **Status:** RED
-   3. **Justification:** If the user clears site data, the browser-local store is destroyed. A
-      [paylink](glossary.md#paylink) refund needs four inputs — `secret`, `initHash`, `txHash` and
-      `taggingSecret` — and the shared link carries the first three inline. Both secrets are derived
-      from the master secret key and the escrow's `initHash`
-      ([ULT-489](https://linear.app/aztec-labs/issue/ULT-489)), so a creator who still has the link
-      can refund from their passkey alone. A creator who has lost the link cannot: the escrow's
-      address folds in `initHash`, `initHash` folds in the amount and claim window, and neither is
-      recorded anywhere durable — so there is no way to enumerate past paylinks. Making the record
-      durable is the remaining work. The derivation is keyed on `initHash` rather than a counter
-      because every counter is device-local and restarts at zero on exactly this wipe, and because
-      a reused index would let a link holder grind a colliding escrow's address and claim it.
+   3. **Justification:** If the user clears site data, the browser-local store is destroyed.
+      [Paylinks](glossary.md#paylink) survive this at the protocol level: both escrow secrets
+      derive from the master secret key and a `(day, n)` nonce, and the escrow's `initHash` is a
+      per-class constant (the deposit params ride in a capsule, not initializer args), so the
+      escrow address is a pure function of the key material.
+      `PaylinkService.recoverPaylinks` re-derives the key grid from the passkey alone, probes
+      initialization nullifiers in the public tree, and returns full refund inputs — no link, no
+      local state ([ULT-489](https://linear.app/aztec-labs/issue/ULT-489)). No web surface invokes
+      it yet (web has no refund UI at all), so the user-facing path rides the recovery kit.
       Sequential, browser-local FPC transaction nonces do exist and would desync across browsers:
       `SponsorZkService.getAndIncrementTxIndex` over device-local `AppAttestStorage`.
 2. Last tested RTO / RPO

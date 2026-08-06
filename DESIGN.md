@@ -477,9 +477,12 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. Both 
 pipeline:
 
 1. **Sender** computes a flavor-specific commitment to the recipient identity.
-2. Deploys a small per-paylink escrow contract via `PaylinkService`. The constructor takes
-   `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` and emits a
-   private log containing the ciphertext payload.
+2. Deploys a small per-paylink escrow contract via `PaylinkService`. The `deposit()` initializer
+   takes no arguments — the deposit params
+   `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` ride in a
+   wallet-provided capsule, are constrained into the escrow note, and the deposit emits a private
+   log containing the ciphertext payload. `amount`, `token` and the funder are transitively bound by
+   the funding pull's authwit, so a lying capsule fails the deposit.
 3. Generates a self-contained sharable URL: `https://paylink.zk.money/claim#<base64url-cbor>` (host
    overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload —
    `{secret, initHash, txHash, paylinkType, amount, commitment?, email?, taggingPublicKey}` — rides
@@ -489,13 +492,14 @@ pipeline:
    hint — the claim sheet shows which account to sign in with; enforcement stays with the on-chain
    commitment. Anyone holding the link can read the email, which is acceptable because the link is
    already a bearer secret addressed to that recipient. Both of a paylink's secrets are derived from
-   the creator's master secret and the escrow's `initHash`
-   (`packages/sdk/src/services/paylink/paylinkKeys.ts`), under separate frozen domain separators.
-   The derivation is content-addressed rather than indexed: distinct paylinks have distinct
-   `initHash`, so no two can share a secret and there is no counter to lose on a storage wipe or race
-   between the web and mobile clients. `initHash` is a pure function of the deposit's initializer
-   args and is computed before the public keys are read, so the derivation is not circular. A link
-   holder knows `initHash` but not the master secret, so the tagging secret stays creator-only;
+   the creator's master secret and a `(day, n)` nonce
+   (`packages/sdk/src/services/paylink/paylinkKeys.ts`), under separate frozen domain separators —
+   `day` is days since the unix epoch at creation, `n` the first free slot that day, probed against
+   the chain and the local PXE (two devices racing the same slot revert on the duplicate
+   initialization nullifier and retry). Because `deposit()` takes no initializer args, `initHash` is
+   a per-class constant and the escrow address is a pure function of the key material — which is
+   what makes master-secret-only recovery possible (see Refunds). A link
+   holder knows `secret` but not the master secret, so the tagging secret stays creator-only;
    `taggingPublicKey` is therefore always carried and is the _only_ public key the link holds — the recipient derives the
    other three master public keys (nullifier, incoming-viewing, outgoing-viewing) from `secret`,
    combines them with `taggingPublicKey` to reconstruct the address, and never learns the tagging
@@ -584,10 +588,12 @@ the deposit's and the spend carries the real master tagging secret key. A claima
 reconstructs the address from `secret` + the `taggingPublicKey` carried in the link and never needs
 the tagging secret. Refund needs four inputs — `secret`, `initHash`, `txHash` and `taggingSecret` —
 of which the share link carries the first three; the tagging secret never rides the link. It reaches
-a refund by two routes: the stored paylink row (`PaylinkTransaction.taggingSecret`), or re-derivation
-from the depositor's master secret and `initHash`. The second route means a depositor who still has
-the link can refund from their passkey alone, with no local state. Enumerating paylinks without the
-link remains out of reach, because `initHash` is recorded nowhere durable.
+a refund by two routes: the stored paylink row (`PaylinkTransaction.taggingSecret`), or the
+master-secret-only recovery scan (`PaylinkService.recoverPaylinks`), which needs no link and no
+local state — derive the `(day, n)` key grid, compute each counterfactual address (constant
+`initHash`, keys as the only variable input), probe its private initialization nullifier in the
+public nullifier tree, and read the deposit `txHash` out of the hit block's tx effects. A depositor
+therefore enumerates and refunds every paylink they ever created from the passkey alone.
 
 **Email commitment migration:** zkJWT email claims now hash bounded strings by packing bytes into
 31-byte little-endian field chunks and hashing the fixed max chunk count for each claim (`iss`: 2,

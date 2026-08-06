@@ -39,7 +39,11 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
     ...actual,
     Contract: {
       ...(actual.Contract as object),
-      at: vi.fn(() => ({ methods: { deposit: vi.fn(() => ({ __fake: "depositInteraction" })) } })),
+      at: vi.fn(() => ({
+        methods: {
+          deposit: vi.fn(() => ({ with: vi.fn(() => ({ __fake: "depositInteraction" })) })),
+        },
+      })),
     },
   }
 })

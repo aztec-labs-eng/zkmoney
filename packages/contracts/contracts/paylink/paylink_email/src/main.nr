@@ -5,7 +5,8 @@ pub contract PaylinkEmail {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
         messages::delivery::MessageDelivery,
-        protocol::{address::AztecAddress, traits::ToField},
+        oracle::capsules,
+        protocol::{address::AztecAddress, traits::{FromField, ToField}},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
@@ -15,6 +16,9 @@ pub contract PaylinkEmail {
     global VKEY_SIZE: u32 = 115;
     global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
+
+    /// Wallet-provided deposit params, see `deposit` for the layout.
+    global DEPOSIT_PARAMS_CAPSULE_SLOT: Field = 1;
 
     use std::verify_proof_with_type;
 
@@ -36,17 +40,30 @@ pub contract PaylinkEmail {
     // DEPOSIT
     // =============================================
 
+    /// Deposit params ride in a capsule instead of initializer args, so `initHash` is one constant
+    /// for every email paylink and the escrow address is a pure function of the creator's key
+    /// material — that is what lets a wiped wallet re-derive every escrow it created from the master
+    /// secret alone. The params are committed by the note (and the funding pull's authwit binds
+    /// amount/token), not by the address.
+    /// Capsule layout: [amount, oidc_key_registry, vkey_hash, emailhash, from_claimable,
+    /// until_claimable, token].
     #[external("private")]
     #[initializer]
-    fn deposit(
-        amount: u128,
-        oidc_key_registry: AztecAddress,
-        vkey_hash: Field,
-        emailhash: Field,
-        from_claimable: u64,
-        until_claimable: u64,
-        token_address: AztecAddress,
-    ) {
+    fn deposit() {
+        // Safety: wallet-supplied values. amount/token are cross-checked by the funding pull's
+        // authwit; the rest only shape the creator's own note. Scope ZERO matches the TS
+        // `new Capsule(addr, slot, data)` default.
+        let params: [Field; 7] = unsafe {
+            capsules::load(self.address, DEPOSIT_PARAMS_CAPSULE_SLOT, AztecAddress::zero()).unwrap()
+        };
+        let amount = params[0] as u128;
+        let oidc_key_registry = AztecAddress::from_field(params[1]);
+        let vkey_hash = params[2];
+        let emailhash = params[3];
+        let from_claimable = params[4] as u64;
+        let until_claimable = params[5] as u64;
+        let token_address = AztecAddress::from_field(params[6]);
+
         let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);

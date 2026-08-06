@@ -5,7 +5,8 @@ pub contract PaylinkDirect {
     use aztec::{
         macros::{functions::{authorize_once, external, initializer}, storage::storage},
         messages::delivery::MessageDelivery,
-        protocol::{address::AztecAddress, traits::ToField},
+        oracle::capsules,
+        protocol::{address::AztecAddress, traits::{FromField, ToField}},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
@@ -18,6 +19,9 @@ pub contract PaylinkDirect {
 
     /// Fixed commitment hash -- anyone who holds the link can claim.
     global DIRECT_HASH: Field = 0;
+
+    /// Wallet-provided deposit params: [amount, from_claimable, until_claimable, token, sender].
+    global DEPOSIT_PARAMS_CAPSULE_SLOT: Field = 1;
 
     #[storage]
     struct Storage<Context> {
@@ -32,15 +36,27 @@ pub contract PaylinkDirect {
     /// standard gate on the pull below: a self-created link (account entrypoint, msg_sender ==
     /// sender) needs nothing; a sponsored creation (msg_sender is the FPC) consumes the sender's
     /// authwit.
+    ///
+    /// Deposit params ride in a capsule instead of initializer args, so `initHash` is one constant
+    /// for every direct paylink and the escrow address is a pure function of the creator's key
+    /// material — that is what lets a wiped wallet re-derive every escrow it created from the master
+    /// secret alone. The params are committed by the note (and the funding pull's authwit binds
+    /// amount/token/sender), not by the address.
     #[external("private")]
     #[initializer]
-    fn deposit(
-        amount: u128,
-        from_claimable: u64,
-        until_claimable: u64,
-        token_address: AztecAddress,
-        sender: AztecAddress,
-    ) {
+    fn deposit() {
+        // Safety: wallet-supplied values. amount/token/sender are cross-checked by the funding
+        // pull's authwit; the timestamps only shape the creator's own note. Scope ZERO matches the
+        // TS `new Capsule(addr, slot, data)` default.
+        let params: [Field; 5] = unsafe {
+            capsules::load(self.address, DEPOSIT_PARAMS_CAPSULE_SLOT, AztecAddress::zero()).unwrap()
+        };
+        let amount = params[0] as u128;
+        let from_claimable = params[1] as u64;
+        let until_claimable = params[2] as u64;
+        let token_address = AztecAddress::from_field(params[3]);
+        let sender = AztecAddress::from_field(params[4]);
+
         assert(!sender.is_zero(), "sender required");
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);

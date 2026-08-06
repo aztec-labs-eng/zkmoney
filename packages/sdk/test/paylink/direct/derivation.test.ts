@@ -23,6 +23,7 @@ import {
 } from "../../../src"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { PaylinkService } from "../../../src/services/PaylinkService"
+import { epochDay } from "../../../src/services/sipaSelfResolve"
 import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
@@ -246,29 +247,25 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   }, 600_000)
 
-  // The content-addressed derivation rests on `initHash` not depending on the keys it feeds.
-  it("computes initHash independently of the public keys", async () => {
+  // The recovery scan rests on `initHash` being a per-class constant: `deposit()` takes no args, so
+  // only the keys move the address.
+  it("computes a constant initHash so only the keys move the address", async () => {
     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
-    const opts = {
-      constructorArgs: [1000000n, 0n, 1n, token, senderAccount.getAddress()],
-      constructorArtifact: "deposit",
-      salt: new Fr(0n),
-    }
+    const opts = { constructorArgs: [], constructorArtifact: "deposit", salt: new Fr(0n) }
 
     const withDefaults = await getContractInstanceFromInstantiationParams(artifact, opts)
     const withDerived = await getContractInstanceFromInstantiationParams(artifact, {
       ...opts,
-      publicKeys: (await deriveDeterministicPaylinkKeys(Fr.random(), Fr.random())).publicKeys,
+      publicKeys: (await deriveDeterministicPaylinkKeys(Fr.random(), 20671, 0)).publicKeys,
     })
 
     expect(withDerived.initializationHash.toString()).toBe(
       withDefaults.initializationHash.toString(),
     )
-    // The keys still move the address — only the hash they are derived from is invariant.
     expect(withDerived.address.equals(withDefaults.address)).toBe(false)
   })
 
-  it("deposit -> refund from the master secret and the share link alone", async () => {
+  it("deposit -> recover from the master secret alone -> refund", async () => {
     const masterSecret = Fr.random()
     const now = await getChainTimestamp(node)
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -284,25 +281,31 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
-    // Everything a creator still has after losing local state: the share link, and the passkey
-    // behind the master secret. `taggingSecret` never rides the link, so re-deriving it is the
-    // whole of the recovery path.
-    const fromLink = await PaylinkService.parsePaylinkUrl(
-      await paylinkService.generatePaymentLink(paylinkParams),
-    )
-    const recovered = await deriveDeterministicPaylinkKeys(masterSecret, fromLink.initHash)
-    expect(recovered.secretKey.toString()).toBe(paylinkParams.secret.toString())
-    expect(recovered.taggingSecret.toString()).toBe(paylinkParams.taggingSecret?.toString())
-
     await waitForPaylinkDepositMined(node, paylinkParams)
+
+    // The acceptance criterion: no share link, no local row — the scan reads only public chain
+    // data (init nullifiers + block bodies), so the master secret is the whole recovery input.
+    const today = epochDay(Math.floor(Date.now() / 1000))
+    const recovered = await paylinkService.recoverPaylinks(masterSecret, {
+      fromDay: today - 1,
+      toDay: today + 1,
+      paylinkTypes: [DEFAULT_CONTRACTS.paylinkDirect],
+    })
+
+    const hit = recovered.find((r) => r.txHash.toString() === paylinkParams.txHash)
+    expect(hit).toBeDefined()
+    expect(hit!.secret.toString()).toBe(paylinkParams.secret.toString())
+    expect(hit!.taggingSecret.toString()).toBe(paylinkParams.taggingSecret?.toString())
+    expect(hit!.initHash.toString()).toBe(paylinkParams.initHash.toString())
+    expect(hit!.claimed).toBe(false)
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
-      recovered.secretKey,
-      fromLink.initHash,
-      recovered.taggingSecret,
-      new TxHash(Fr.fromString(fromLink.txHash)),
+      hit!.secret,
+      hit!.initHash,
+      hit!.taggingSecret,
+      hit!.txHash,
       true,
       undefined,
     )

@@ -38,6 +38,7 @@ import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
 } from "../../src/services/paylink/paylinkKeys.js"
+import { depositParamsCapsule } from "../../src/services/PaylinkService.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
@@ -187,7 +188,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       const paylinkKeys = await derivePaylinkKeys()
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
-        constructorArgs: depositArgs,
+        constructorArgs: [],
         constructorArtifact: "deposit",
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
@@ -235,7 +236,9 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           operations: [
             {
               kind: "outerCall",
-              interaction: escrow.methods.deposit!(...depositArgs),
+              interaction: escrow.methods
+                .deposit!()
+                .with({ capsules: [depositParamsCapsule(instance.address, depositArgs)] }),
               additionalScopes: [instance.address],
             },
           ],

@@ -85,24 +85,30 @@ const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
 const PAYLINK_SECRET_SEPARATOR = 0x504c4e4b
 const PAYLINK_TAGGING_SEPARATOR = 0x504c5447
 
+// Per-day nonce ceiling shared by creation (first free slot) and recovery (scan width). Raising it
+// widens the recovery scan for all history, so bump deliberately.
+export const MAX_PAYLINK_NONCES_PER_DAY = 64
+
 /**
- * Paylink key material bound to the creator's master secret and the escrow's `initHash`.
+ * Paylink key material bound to the creator's master secret and a `(day, n)` nonce — `day` is days
+ * since the unix epoch at creation, `n` the first free slot that day.
  *
- * Content-addressed rather than indexed: distinct paylinks have distinct `initHash`, so no two can
- * share a secret, and there is no counter to lose on a wipe or race between the web and mobile
- * clients. `initHash` rides in the share link, so a creator holding the link and their passkey
- * rebuilds both secrets with no local state — `taggingSecret` being the refund path's one input the
- * link does not carry.
+ * The escrow's `initHash` is a per-class constant (`deposit()` takes no args; the deposit params
+ * ride in a capsule), so the escrow address is a pure function of this key material. A creator can
+ * therefore enumerate every escrow they ever created from the master secret alone by scanning the
+ * `(day, n)` space and probing initialization nullifiers — no local state, no share link.
  *
- * A link holder knows `initHash` but not the master secret, so the tagging secret stays creator-only.
+ * A link holder knows `secret` but not the master secret, so the tagging secret stays creator-only.
  */
 export async function deriveDeterministicPaylinkKeys(
   masterSecret: Fr,
-  initHash: Fr,
+  day: number,
+  n: number,
 ): Promise<PaylinkDerivedKeyMaterial> {
+  const nonceFields = [masterSecret, new Fr(day), new Fr(n)]
   const [secretKey, taggingSecret] = await Promise.all([
-    poseidon2HashWithSeparator([masterSecret, initHash], PAYLINK_SECRET_SEPARATOR),
-    poseidon2HashWithSeparator([masterSecret, initHash], PAYLINK_TAGGING_SEPARATOR),
+    poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
+    poseidon2HashWithSeparator(nonceFields, PAYLINK_TAGGING_SEPARATOR),
   ])
   return derivePaylinkKeys({ secretKey, taggingSecret })
 }

@@ -19,13 +19,12 @@ import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCa
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
-import { ContractArtifact, FieldLike, getAllFunctionAbis } from "@aztec/aztec.js/abi"
+import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
-  computeInitializationHash,
   ContractInstance,
   ContractInstanceWithAddress,
   getContractClassFromArtifact,
@@ -35,11 +34,12 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { type PublicKey } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
-import { TxEffect, TxHash } from "@aztec/stdlib/tx"
+import { Capsule, TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
 import { Buffer } from "buffer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { siloNullifier } from "@aztec/stdlib/hash"
+import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec/stdlib/hash"
+import { epochDay } from "./sipaSelfResolve.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import {
@@ -62,10 +62,16 @@ import {
   deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   derivePaylinkTaggingPublicKey,
+  MAX_PAYLINK_NONCES_PER_DAY,
   type PaylinkDerivedKeyMaterial,
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
+import {
+  findDepositTxHash,
+  PAYLINK_NONCE_EPOCH_DAY,
+  scanPaylinkEscrows,
+} from "./paylink/paylinkRecovery.js"
 
 export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 
@@ -73,6 +79,21 @@ export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 // PAYLINK_DOMAIN env var (e.g. https://claim.staging.zk.money for staging), mirroring the
 // backend's ALLOWED_PAYLINK_DOMAINS env pattern.
 const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
+
+// Mirrors DEPOSIT_PARAMS_CAPSULE_SLOT in the paylink contracts.
+const DEPOSIT_PARAMS_CAPSULE_SLOT = new Fr(1)
+
+/** The deposit params in the contract's capsule layout — `deposit()` takes no args and reads these. */
+export function depositParamsCapsule(escrow: AztecAddress, params: unknown[]): Capsule {
+  const data = params.map((p) => {
+    if (p instanceof Fr) return p
+    if (p instanceof AztecAddress) return p.toField()
+    if (typeof p === "bigint" || typeof p === "number") return new Fr(p)
+    if (typeof p === "string") return p.startsWith("0x") ? Fr.fromString(p) : new Fr(BigInt(p))
+    throw new Error(`unsupported deposit param: ${String(p)}`)
+  })
+  return new Capsule(escrow, DEPOSIT_PARAMS_CAPSULE_SLOT, data)
+}
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -92,8 +113,9 @@ export type PaylinkInitParams = {
   // contract that is needed to verify some of the data in the proof provided by the claimer.
   registry_address?: AztecAddress
   paylinkKeys?: PaylinkKeyMaterial
-  // Creator's master secret. Present ⇒ key material is derived from it and the escrow's `initHash`,
-  // so a refund needs only the share link plus the passkey. Absent ⇒ random, unrecoverable secrets.
+  // Creator's master secret. Present ⇒ key material is derived from it and a `(day, n)` nonce, so
+  // the creator can re-derive every escrow they created — and refund — from the passkey alone.
+  // Absent ⇒ random, unrecoverable secrets.
   masterSecret?: Fr
 }
 
@@ -117,6 +139,20 @@ export type PaylinkParams = {
 
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
 export type PaylinkSponsorContext = ClaimSponsorContext
+
+/** A master-secret-recovered escrow: everything `refundPaylink` needs, plus its claim status. */
+export type RecoveredPaylink = {
+  paylinkType: ContractName
+  day: number
+  n: number
+  secret: Fr
+  taggingSecret: Fr
+  taggingPublicKey: PublicKey
+  initHash: Fr
+  address: AztecAddress
+  txHash: TxHash
+  claimed: boolean
+}
 
 export class PaylinkService extends ServiceBase {
   private sender: Account
@@ -435,10 +471,10 @@ export class PaylinkService extends ServiceBase {
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ) {
-    // All paylink contracts share the `#[initializer] fn deposit(...)` shape
-    // — no separate constructor path. The contract name is the paylink type
-    // verbatim.
-    const constructorArgs = this.getConstructorArgs(paylinkType, args)
+    // All paylink contracts share the arg-less `#[initializer] fn deposit()` shape; the deposit
+    // params ride in a capsule so `initHash` stays a per-class constant. The contract name is the
+    // paylink type verbatim.
+    const depositParams = this.getConstructorArgs(paylinkType, args)
 
     // `args.token` has two consumers that MUST agree
     assert(
@@ -450,12 +486,11 @@ export class PaylinkService extends ServiceBase {
     // independent of `secret`. The resulting `taggingPublicKey` rides the share link and is what
     // claim/refund use to reconstruct the address.
     const paylinkKeys =
-      args.paylinkKeys ??
-      (await this.deriveDepositKeys(paylinkType, constructorArgs, args.masterSecret))
+      args.paylinkKeys ?? (await this.deriveDepositKeys(paylinkType, args.masterSecret))
 
     const { instance, secret, artifact } = await this.getContractInstance(
       paylinkType,
-      constructorArgs,
+      [],
       "deposit",
       paylinkKeys,
     )
@@ -486,10 +521,13 @@ export class PaylinkService extends ServiceBase {
     // `kind: 'outerCall'` op so the seed / TEE notes / TEE metadata /
     // strict-mode capsules are populated for the inner call — without this,
     // the token contract's `capsules::load(...).unwrap()` reverts on
-    // `AssertedNote::create`. The outer call is the paylink's
-    // `deposit(...)` initializer; the token's `_validate_from_private` authwit
-    // branch is satisfied by `authwit`.
-    const depositInteraction = contract.methods.deposit!(...constructorArgs)
+    // `AssertedNote::create`. The outer call is the paylink's arg-less
+    // `deposit()` initializer, which reads its params from the attached
+    // capsule; the token's `_validate_from_private` authwit branch is
+    // satisfied by `authwit`.
+    const depositInteraction = contract.methods.deposit!().with({
+      capsules: [depositParamsCapsule(instance.address, depositParams)],
+    })
     const { batchCall, sendOpts } = await prepareDepositSubmit({
       wallet: this.wallet,
       node: this.wallet.node,
@@ -616,30 +654,49 @@ export class PaylinkService extends ServiceBase {
   /**
    * Key material for a new escrow.
    *
-   * Given a master secret the keys are content-addressed on the escrow's `initHash`, so a creator
-   * holding only the share link and their passkey can rebuild them — `taggingSecret` is the one
-   * refund input the link does not carry. Without one they are random and survive only on the local
-   * paylink row.
-   *
-   * `initHash` is a pure function of the initializer args, computed before `publicKeys` is read, so
-   * deriving the keys from it is not circular.
+   * Given a master secret the keys are derived from `(masterSecret, day, n)` with `n` the first
+   * free slot today, so a wiped wallet re-derives them — and every escrow address — by scanning the
+   * nonce space. Without one they are random and survive only on the local paylink row.
    */
   private async deriveDepositKeys(
     paylinkType: ContractName,
-    constructorArgs: unknown[],
     masterSecret?: Fr,
   ): Promise<PaylinkDerivedKeyMaterial> {
     // Random keys need no artifact — keep this path free of one.
     if (!masterSecret) return derivePaylinkKeys()
 
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const depositAbi = getAllFunctionAbis(artifact).find((fn) => fn.name === "deposit")
-    assert(depositAbi, `paylink artifact ${artifact.name} has no \`deposit\` initializer`)
+    const day = epochDay(Math.floor(Date.now() / 1000))
+    for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
+      const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n)
+      const instance = await getContractInstanceFromInstantiationParams(artifact, {
+        constructorArgs: [],
+        constructorArtifact: "deposit",
+        salt: new Fr(0n),
+        publicKeys: keys.publicKeys,
+      })
+      if (await this.escrowSlotTaken(instance)) continue
+      return keys
+    }
+    throw new Error(`no free paylink nonce for day ${day} — daily creation cap reached`)
+  }
 
-    return deriveDeterministicPaylinkKeys(
-      masterSecret,
-      await computeInitializationHash(depositAbi, constructorArgs),
+  /**
+   * Whether a candidate escrow address is already used: registered in this PXE (a create pending or
+   * mined from this device) or initialized on chain (any device).
+   */
+  // ponytail: two devices allocating in the same instant can still pick the same `n`; the second
+  // deposit reverts on the duplicate init nullifier and the next attempt lands on `n + 1`.
+  private async escrowSlotTaken(instance: ContractInstanceWithAddress): Promise<boolean> {
+    if (await this.wallet.pxe.getContractInstance(instance.address)) return true
+    const initNullifier = await computeSiloedPrivateInitializationNullifier(
+      instance.address,
+      instance.initializationHash,
     )
+    const [leaf] = await this.wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
+      initNullifier,
+    ])
+    return leaf?.data !== undefined
   }
 
   // For a paylink escrow contract, if we dont want to deploy the contract,
@@ -754,6 +811,54 @@ export class PaylinkService extends ServiceBase {
     )
 
     return leafIndex?.data !== undefined // true = claimed, false = available
+  }
+
+  /**
+   * Enumerate every escrow this creator made, from the master secret alone — no share link, no
+   * local state. Each hit carries everything `refundPaylink` needs.
+   */
+  public async recoverPaylinks(
+    masterSecret: Fr,
+    opts?: { fromDay?: number; toDay?: number; paylinkTypes?: ContractName[] },
+  ): Promise<RecoveredPaylink[]> {
+    const fromDay = opts?.fromDay ?? PAYLINK_NONCE_EPOCH_DAY
+    const toDay = opts?.toDay ?? epochDay(Math.floor(Date.now() / 1000))
+    const paylinkTypes = opts?.paylinkTypes ?? [
+      DEFAULT_CONTRACTS.paylinkDirect,
+      DEFAULT_CONTRACTS.paylinkEmail,
+    ]
+
+    const recovered: RecoveredPaylink[] = []
+    for (const paylinkType of paylinkTypes) {
+      const artifact = await this.contractService.getArtifactForContract(paylinkType)
+      const hits = await scanPaylinkEscrows({
+        node: this.wallet.node,
+        artifact,
+        masterSecret,
+        fromDay,
+        toDay,
+      })
+      for (const hit of hits) {
+        recovered.push({
+          paylinkType,
+          day: hit.day,
+          n: hit.n,
+          secret: hit.keys.secretKey,
+          taggingSecret: hit.keys.taggingSecret,
+          taggingPublicKey: hit.keys.taggingPublicKey,
+          initHash: hit.initHash,
+          address: hit.address,
+          txHash: await findDepositTxHash(this.wallet.node, hit),
+          claimed: await this.isPaylinkClaimed(
+            paylinkType,
+            hit.initHash,
+            hit.keys.secretKey,
+            hit.keys.taggingPublicKey,
+          ),
+        })
+      }
+    }
+    return recovered
   }
 
   /**
@@ -884,18 +989,17 @@ export class PaylinkService extends ServiceBase {
     const { chainId, version } = await chainInfoFields(this.wallet)
 
     // Counterfactual escrow — fixed salt/deployer so the link fragment alone
-    // reconstructs the address.
-    const depositArgs = [args.amount, 0n, args.until_claimable, args.token, user]
+    // reconstructs the address. Deposit params ride in a capsule; `deposit()` takes no args.
+    const depositParams = [args.amount, 0n, args.until_claimable, args.token, user]
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.paylinkDirect,
     )
     const paylinkKeys = await this.deriveDepositKeys(
       DEFAULT_CONTRACTS.paylinkDirect,
-      depositArgs,
       args.masterSecret,
     )
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      constructorArgs: depositArgs,
+      constructorArgs: [],
       constructorArtifact: "deposit",
       salt: new Fr(0n),
       publicKeys: paylinkKeys.publicKeys,
@@ -941,7 +1045,9 @@ export class PaylinkService extends ServiceBase {
         operations: [
           {
             kind: "outerCall",
-            interaction: escrow.methods.deposit!(...depositArgs),
+            interaction: escrow.methods.deposit!().with({
+              capsules: [depositParamsCapsule(instance.address, depositParams)],
+            }),
             additionalScopes: [instance.address],
           },
         ],

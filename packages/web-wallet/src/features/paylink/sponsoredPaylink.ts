@@ -229,15 +229,9 @@ export async function createSponsoredLink(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   const block = await deps.wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
-  // Second-granular, floored at the chain clock so the window is never already expired on arrival.
-  // The escrow's secrets are content-addressed on its init hash, and `from_claimable` is pinned to
-  // 0 on this rail, so a block-quantised `until` would give two same-amount links in one block the
-  // same address and the second deposit would revert.
-  // ponytail: two identical creates inside one second still collide; add a derivation input if that
-  // ever shows up.
-  const wallClock = BigInt(Math.floor(Date.now() / 1000))
-  const chainClock = block.header.globalVariables.timestamp
-  const until = (wallClock > chainClock ? wallClock : chainClock) + CLAIM_WINDOW_SECONDS
+  // The escrow address derives from the `(day, n)` nonce, not the deposit params, so a
+  // block-quantised claim window is collision-free.
+  const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
 
   const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human)
   // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
