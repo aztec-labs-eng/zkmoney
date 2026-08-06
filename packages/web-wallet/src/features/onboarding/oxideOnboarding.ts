@@ -24,6 +24,7 @@ import {
   startXSignIn,
   XSessionCredential,
   composeWireNameHash,
+  matchWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
   fetchSignupResolver,
@@ -534,21 +535,24 @@ export async function enterWithPasskey(
   }
   // Naming the claim: the caller-supplied handle (claim link / X session),
   // verified against the on-chain nameHash — a wrong one confirms manually.
-  if (handle && tagMatches(claim, handle)) {
-    return { entered: true, handle, address: claim.address, account }
+  const matched = handle ? tagMatches(claim, handle) : null
+  if (matched) {
+    return { entered: true, handle: matched, address: claim.address, account }
   }
   return { entered: false, reason: "confirm", claim, account }
 }
 
-export function tagMatches(entered: EnteredClaim, handle: string): boolean {
-  return composeWireNameHash(handle, entered.ensDomain).toLowerCase() === entered.nameHash
+/** The bare form of `handle` that hashes to the entered claim's node; null when none does. */
+export function tagMatches(entered: EnteredClaim, handle: string): string | null {
+  return matchWireNameHash(handle, entered.ensDomain, entered.nameHash as Hex)
 }
 
 export function confirmTag(
   entered: EnteredClaim,
   handle: string,
 ): { handle: string; address: string } {
-  if (!tagMatches(entered, handle))
-    throw new Error(`@${handle} is not the tag this passkey claimed`)
-  return { handle, address: entered.address }
+  const matched = tagMatches(entered, handle)
+  if (!matched) throw new Error(`@${handle} is not the tag this passkey claimed`)
+  // The matched form is what re-hashes to the claim on every later detection tick.
+  return { handle: matched, address: entered.address }
 }

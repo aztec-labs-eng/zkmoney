@@ -14,10 +14,9 @@ import { http, createPublicClient, type Address, type Hex, type PublicClient } f
 import { getUser } from "@oxide/l1-contracts"
 import {
   AccountServiceClient,
-  composeWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
-  normalizeTag,
+  matchWireNameHash,
   resolveOxideAccountFactory,
   useAccountContext,
 } from "@obsidion/front-core"
@@ -110,7 +109,8 @@ export function useLegacyInstallReset(): void {
 
         const profileStorage = UserProfileStorage.get(l2Address)
         await profileStorage.load()
-        const localTag = normalizeTag(profileStorage.get().tag ?? "") || null
+        // As stored: the matcher canonicalizes structure itself and needs the casing intact.
+        const localTag = (profileStorage.get().tag ?? "").trim() || null
 
         const outcome: LegacyInstallResetOutcome = await runLegacyInstallReset({
           readOwnUser: async () => {
@@ -127,7 +127,8 @@ export function useLegacyInstallReset(): void {
               rollupVersion: BigInt(user.rollupVersion),
             }
           },
-          composeNameHash: (tag) => composeWireNameHash(tag, tuple.ensDomain as string),
+          matchTag: (candidate, nameHash) =>
+            matchWireNameHash(candidate, tuple.ensDomain as string, nameHash as Hex),
           localTag,
           ownL2Address: l2Address,
           currentRollupVersion: BigInt(tuple.rollupVersion as string),

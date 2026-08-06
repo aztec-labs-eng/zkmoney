@@ -10,7 +10,7 @@ import { createPublicClient } from "viem"
 import {
   AccountServiceClient,
   PendingRegistrationStore,
-  composeWireNameHash,
+  matchWireNameHash,
   createOxideL1Reader,
   fetchSignupResolver,
   oxideEnvFromTuple,
@@ -58,14 +58,15 @@ export function resetDetectionSettledForTests(): void {
 // ── Detection deps + tick ──────────────────────────────────────────────────────
 
 /** Maps an on-chain nameHash back to a locally-known plaintext tag (adoption gate). */
-async function resolveLocalTag(nameHash: Hex, config: WebWalletConfig): Promise<string | null> {
+export async function resolveLocalTag(
+  nameHash: Hex,
+  config: WebWalletConfig,
+): Promise<string | null> {
   const identity = loadWalletIdentity()
   if (!identity) return null
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
-  return composeWireNameHash(identity.handle, ensDomain).toLowerCase() === nameHash.toLowerCase()
-    ? identity.handle
-    : null
+  return matchWireNameHash(identity.handle, ensDomain, nameHash)
 }
 
 export async function buildWebDetectionDeps(config: WebWalletConfig): Promise<OxideResumeDeps> {
