@@ -339,7 +339,9 @@ describe("confirmed side effects", () => {
 })
 
 describe("startDetectionLoop", () => {
-  const config = {} as WebWalletConfig
+  // The band's wrong-chain predicate compares against the config, so it must match the fixture.
+  const config = { l1ChainId: 11155111 } as WebWalletConfig
+  const HASH = `0x${"ab".repeat(32)}` as Hex
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -358,7 +360,7 @@ describe("startDetectionLoop", () => {
       return "confirmed" as const
     })
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record())
+    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH }))
     await vi.advanceTimersByTimeAsync(5_000)
     expect(tick).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(300_000)
@@ -366,16 +368,89 @@ describe("startDetectionLoop", () => {
     stop()
   })
 
-  it("polls fast inside the first minute, then slows to the 45s cadence", async () => {
+  it("a custody record stays on the fast cadence however old it is", async () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record())
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ userOpHash: HASH, startTime: Date.now() - 10 * 60_000 }),
+    )
     await vi.advanceTimersByTimeAsync(60_000)
-    const fastTicks = tick.mock.calls.length
-    expect(fastTicks).toBeGreaterThanOrEqual(10)
-    await vi.advanceTimersByTimeAsync(45_000)
-    expect(tick.mock.calls.length).toBe(fastTicks + 1)
+    expect(tick.mock.calls.length).toBeGreaterThanOrEqual(10)
+    stop()
+  })
+
+  it("a record with no custody polls on the slow cadence — only a user action moves it", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => "pending" as const)
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(ACCOUNT, {}, record({ startTime: Date.now() - 60_000 }))
+    // The list-change tick fires once immediately (the machine's own nextAttemptAt gate absorbs
+    // it in production); the slow band governs everything after.
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tick).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(44_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(tick).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it("a custody-proven record for another chain is slow-banded — its tick stamps no backoff", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => "pending" as const)
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ userOpHash: HASH, l1ChainId: 1, startTime: Date.now() - 60_000 }),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tick).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(44_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it("an escalated record falls back to the slow cadence", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => "pending" as const)
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ userOpHash: HASH, retries: 3, startTime: Date.now() - 60_000 }),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tick).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(44_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it("the record's own backoff floors the fast band — a server Retry-After wins", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => "pending" as const)
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({
+        userOpHash: HASH,
+        startTime: Date.now() - 60_000,
+        nextAttemptAt: Date.now() + 30_000,
+      }),
+    )
+    // The immediate change tick still fires (the machine gates on nextAttemptAt itself); the
+    // SCHEDULED cadence is what the floor stretches from 5s to 30s.
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tick).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(tick).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(tick).toHaveBeenCalledTimes(2)
     stop()
   })
 
@@ -383,10 +458,20 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record())
+    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH }))
     document.dispatchEvent(new Event("visibilitychange"))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it("a list change past the grace window ticks immediately instead of waiting an interval", async () => {
+    const store = resetStore()
+    const tick = vi.fn(async () => "pending" as const)
+    const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
+    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH, startTime: Date.now() - 60_000 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tick).toHaveBeenCalledTimes(1)
     stop()
   })
 
@@ -394,7 +479,7 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record())
+    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH }))
     stop()
     await vi.advanceTimersByTimeAsync(300_000)
     expect(tick).not.toHaveBeenCalled()
@@ -409,7 +494,7 @@ describe("startDetectionLoop", () => {
       .mockResolvedValue("pending")
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const stop = startDetectionLoop(config, { buildDeps, tick })
-    await store.upsert(ACCOUNT, {}, record())
+    await store.upsert(ACCOUNT, {}, record({ userOpHash: HASH }))
     await vi.advanceTimersByTimeAsync(15_000)
     expect(tick.mock.calls.length).toBeGreaterThanOrEqual(2)
     expect(buildDeps).toHaveBeenCalledTimes(2)

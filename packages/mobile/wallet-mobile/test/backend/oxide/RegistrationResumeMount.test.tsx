@@ -27,6 +27,9 @@ vi.mock("react-native", () => ({
   AppState: { currentState: "active", addEventListener: mocks.addEventListener },
 }))
 
+// The real module pulls the SDK barrel, which jsdom cannot transform; only the chain id matters.
+vi.mock("../../../src/wallet/config", () => ({ TARGET_CHAIN: { id: 11155111 } }))
+
 // A fresh closure per call, exactly as the real hook behaves — the account context hands out a
 // new `getSecretKey` on every render, so `resume`'s identity is never stable.
 vi.mock("../../../src/hooks/useOxideAccountRegistration", () => ({
@@ -74,7 +77,12 @@ describe("RegistrationResumeMount", () => {
 
   it("leaves a just-created record to its own foreground session", async () => {
     const store = freshPendingRegistrationStore()
-    await store.upsert(REG_ACCOUNT, {}, registrationFallback({ startTime: Date.now() }))
+    // Custody so the record sits in the FAST band — the grace window is what this test isolates.
+    await store.upsert(
+      REG_ACCOUNT,
+      {},
+      registrationFallback({ startTime: Date.now(), userOpHash: `0x${"ab".repeat(32)}` }),
+    )
 
     render(<RegistrationResumeMount />)
     await settle()

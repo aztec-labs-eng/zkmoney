@@ -14,6 +14,7 @@ import {
   composeWireNameHash,
   createOxideL1Reader,
   fetchSignupResolver,
+  isRegistrationEscalated,
   oxideEnvFromTuple,
   resumeOxideRegistration,
   type OxideResumeDeps,
@@ -199,19 +200,22 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
 // ── Foreground detection loop (parity with mobile's RegistrationResumeMount) ───
 
 const FAST_POLL_MS = 5_000
-const FAST_POLL_WINDOW_MS = 60_000
 const SLOW_POLL_MS = 45_000
 const POLL_JITTER_MS = 10_000
 const GRACE_MS = FAST_POLL_MS
 
 /**
- * Foreground poll while a record is open: fast (5s) for the first minute after submission, then
- * slow (45s ± jitter). Idles when no record is open and re-arms via the store listener when one
- * appears — that listener is what flips the tag without a reload after an in-session submit.
- * Detection-only (never acquires sign deps); each tick is single-flight. The boot tick stays
- * separate — it owns the no-record settle — so the loop's first move is a schedule, not a tick.
- * A record younger than the grace window is left alone: its own foreground session is still
- * settling the bundle POST.
+ * Foreground poll while a record is open. The band follows the record's STATE, not its age: a
+ * record with custody (or a seen receipt) is what the user is actively waiting on — confirmation
+ * is the deposit-address gate — so it stays fast until the machine itself asks for room (the
+ * `nextAttemptAt` floor carries every backoff, e.g. web's no-re-sign 30s) or escalates. Slow is
+ * for records the fast cadence cannot help: escalated, another chain's, or never-submitted ones
+ * whose only path forward is a user action. Idles when no record is open and re-arms via the
+ * store listener when one appears — that listener also fires the first tick, so custody →
+ * confirmed is observed within the fast cadence rather than one interval late. Detection-only
+ * (never acquires sign deps); each tick is single-flight. The boot tick stays separate — it owns
+ * the no-record settle. A record younger than the grace window is left alone: its own foreground
+ * session is still settling the bundle POST.
  */
 export function startDetectionLoop(
   config: WebWalletConfig,
@@ -233,8 +237,10 @@ export function startDetectionLoop(
       schedule()
       return
     }
+    // No record: nothing to detect (the load-time list emit lands here too) — the listener
+    // re-arms on the next change. Too fresh: the foreground session is still settling the POST.
     const record = getPendingStore().current()
-    if (record && Date.now() - record.startTime < GRACE_MS) {
+    if (!record || Date.now() - record.startTime < GRACE_MS) {
       schedule()
       return
     }
@@ -256,15 +262,23 @@ export function startDetectionLoop(
     if (timer) clearTimeout(timer)
     const record = getPendingStore().current()
     if (!record) return // the store listener re-arms when a record appears
-    const age = Date.now() - record.startTime
-    const base = age < FAST_POLL_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS
+    // Slow predicates first — a wrong-chain record can be custody-proven, and its tick returns
+    // "pending" without stamping a backoff, so the fast rule would otherwise spin on it.
+    const slow =
+      record.l1ChainId !== config.l1ChainId ||
+      isRegistrationEscalated(record) ||
+      (record.userOpHash === undefined && record.attempt === undefined)
+    const base = slow ? SLOW_POLL_MS : FAST_POLL_MS
     // The record's own backoff is a floor: a tick that failed against a struggling dependency
-    // asks for more room than the age-based cadence would give it.
+    // asks for more room than the state-keyed cadence would give it.
     const requested = Math.max(base, (record.nextAttemptAt ?? 0) - Date.now())
     timer = setTimeout(() => void tick(), requested + Math.random() * POLL_JITTER_MS)
   }
 
-  const unsubscribe = getPendingStore().onListChanged(() => schedule())
+  // Ticking (not merely scheduling) on a list change is what makes custody → confirmed prompt:
+  // the promotion write fires the listener, and the tick's own grace/single-flight guards absorb
+  // the too-fresh and already-running cases.
+  const unsubscribe = getPendingStore().onListChanged(() => void tick())
   const onVisibility = () => {
     if (document.visibilityState === "visible") void tick()
     else if (timer) clearTimeout(timer)

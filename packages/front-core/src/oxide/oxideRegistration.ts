@@ -459,9 +459,13 @@ export const SUBMIT_WINDOW_MS = RECEIPT_TIMEOUT_MS
 // After a successful receipt, how long registry lag is tolerated before the record escalates.
 export const CONFIRMING_WINDOW_MS = 10 * 60_000
 // Client-side backoffs; the server's Retry-After (when present) takes precedence via retryDelayMs.
+// The receipt/confirm cadences bound how fast the detection loops observe inclusion — they stamp
+// `nextAttemptAt`, which floors the loops' fast band — and confirmation is what opens the web
+// deposit-address gate, so they sit at seconds, not tens. The receipt route's server-side budget
+// (receiptLimiter) was sized for a 2s foreground poll; 5s is comfortably inside it.
 export const RESUME_TRANSIENT_RETRY_MS = 30_000
-export const RESUME_RECEIPT_POLL_MS = 15_000
-export const RESUME_CONFIRM_POLL_MS = 15_000
+export const RESUME_RECEIPT_POLL_MS = 5_000
+export const RESUME_CONFIRM_POLL_MS = 5_000
 
 const ZERO_HASH_RE = /^0x0+$/
 
