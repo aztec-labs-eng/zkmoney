@@ -60,44 +60,17 @@ jobs:
       - id: images
         env:
           REQUESTED: ${{ inputs.services }}
-        run: |
-          set -euo pipefail
-          ALL=$(jq -nc '[
-            # {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
-            {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
-          ]')
-          declare -A SERVICE_TO_IMAGE=(
-            # DEFERRED (2026-07-14): re-add to re-enable — see runbook.
-            # [email-registry]=email-registry
-            # [email-registry-jwk-cron]=email-registry
-            [account-service]=account-service
-          )
-          if [ -z "${REQUESTED// /}" ]; then
-            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
-            echo "::notice::Building all images"
-            exit 0
-          fi
-          WANT=()
-          IFS=',' read -ra SVCS <<< "$REQUESTED"
-          for raw in "${SVCS[@]}"; do
-            s=$(echo "$raw" | xargs)
-            [ -z "$s" ] && continue
-            img="${SERVICE_TO_IMAGE[$s]:-}"
-            if [ -z "$img" ]; then
-              echo "::error::Unknown service '$s'. Valid: ${!SERVICE_TO_IMAGE[*]}"
-              exit 1
-            fi
-            WANT+=("$img")
-          done
-          ASKED=$(printf '%s\n' "${WANT[@]}" | sort -u | jq -Rnc '[inputs]')
-          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '[.[] | select(.image as $i | $asked | index($i))]')
-          # An empty matrix is a hard workflow error, not a no-op fan-out.
-          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No image matches '$REQUESTED'"
-            exit 1
-          fi
-          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
-          echo "::notice::Building images: $(echo "$FILTERED" | jq -r '[.[].image] | join(", ")')"
+          # DEFERRED (2026-07-14): uncomment both lines to re-enable email-registry — see runbook.
+          IMAGES: |
+            [
+              # {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
+              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
+            ]
+          SERVICE_MAP: |
+            # email-registry=email-registry
+            # email-registry-jwk-cron=email-registry
+            account-service=account-service
+        run: .github/scripts/resolve-image-matrix.sh
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
   # packages/contracts/src/services/utils.ts statically imports the compiled
@@ -232,21 +205,7 @@ jobs:
       # only ::notice:: annotations survive to explain a run. Reclaim the
       # preinstalled toolchains nothing here uses.
       - name: Reclaim root filesystem
-        run: |
-          set -euo pipefail
-          avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
-          before=$(avail /)
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
-          after=$(avail /)
-          echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
-          # A build that starts under this has historically killed the runner agent
-          # outright, which uploads no log. Fail readably instead.
-          if [ "${after%.*}" -lt 20 ]; then
-            echo "::error title=Not enough disk to build::${after} GiB free on /"
-            exit 1
-          fi
-
+        run: .github/scripts/reclaim-disk.sh
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -296,30 +255,14 @@ jobs:
       - id: plan
         env:
           REQUESTED: ${{ inputs.services }}
-        run: |
-          set -euo pipefail
-          # kind: service = register + update-service + wait; scheduled = register
-          # only (the EventBridge Scheduler resolves the family to LATEST each fire).
-          # DEFERRED (2026-07-14): email-registry (+ jwk-cron) not yet in the
-          # prod pipeline — see the runbook. jq ignores the #-commented lines.
-          ALL=$(jq -nc '[
-            # {"name":"email-registry", "image":"email-registry", "kind":"service"},
-            # {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
-            {"name":"account-service", "image":"account-service", "kind":"service"}
-          ]')
-          if [ -z "${REQUESTED:-}" ]; then
-            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          ASKED=$(echo "$REQUESTED" | jq -Rc 'split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; ""))')
-          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '
-            [.[] | select(.name as $n | $asked | index($n))]
-          ')
-          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: account-service (email-registry deferred — see runbook)"
-            exit 1
-          fi
-          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+          SERVICES: |
+            [
+              # {"name":"email-registry", "image":"email-registry", "kind":"service"},
+              # {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+              {"name":"account-service", "image":"account-service", "kind":"service"}
+            ]
+          VALID_HINT: email-registry deferred — see runbook
+        run: .github/scripts/resolve-roll-matrix.sh
 
   # Per service: describe current task def → patch image → register revision →
   # update-service → wait stable. deployment_circuit_breaker auto-rolls-back.

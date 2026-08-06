@@ -66,45 +66,18 @@ jobs:
       - id: images
         env:
           REQUESTED: ${{ inputs.services }}
-        run: |
-          set -euo pipefail
-          ALL=$(jq -nc '[
-            {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
-            {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"},
-            {"image":"zkmoney-api",     "dir":"packages/backend/zkmoney-api",     "entry":"app.ts"}
-          ]')
-          declare -A SERVICE_TO_IMAGE=(
-            [email-registry]=email-registry
-            [email-registry-jwk-cron]=email-registry
-            [account-service]=account-service
-            [zkmoney-api]=zkmoney-api
-          )
-          if [ -z "${REQUESTED// /}" ]; then
-            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
-            echo "::notice::Building all images"
-            exit 0
-          fi
-          WANT=()
-          IFS=',' read -ra SVCS <<< "$REQUESTED"
-          for raw in "${SVCS[@]}"; do
-            s=$(echo "$raw" | xargs)
-            [ -z "$s" ] && continue
-            img="${SERVICE_TO_IMAGE[$s]:-}"
-            if [ -z "$img" ]; then
-              echo "::error::Unknown service '$s'. Valid: ${!SERVICE_TO_IMAGE[*]}"
-              exit 1
-            fi
-            WANT+=("$img")
-          done
-          ASKED=$(printf '%s\n' "${WANT[@]}" | sort -u | jq -Rnc '[inputs]')
-          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '[.[] | select(.image as $i | $asked | index($i))]')
-          # An empty matrix is a hard workflow error, not a no-op fan-out.
-          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No image matches '$REQUESTED'"
-            exit 1
-          fi
-          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
-          echo "::notice::Building images: $(echo "$FILTERED" | jq -r '[.[].image] | join(", ")')"
+          IMAGES: |
+            [
+              {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
+              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"},
+              {"image":"zkmoney-api",     "dir":"packages/backend/zkmoney-api",     "entry":"app.ts"}
+            ]
+          SERVICE_MAP: |
+            email-registry=email-registry
+            email-registry-jwk-cron=email-registry
+            account-service=account-service
+            zkmoney-api=zkmoney-api
+        run: .github/scripts/resolve-image-matrix.sh
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
   # Every image needs src/artifacts/target because the contracts package statically imports
@@ -283,32 +256,14 @@ jobs:
       - id: plan
         env:
           REQUESTED: ${{ inputs.services }}
-        run: |
-          set -euo pipefail
-          # `kind` controls how the rollout step rolls each entry:
-          #   service   — register new task def + update-service + wait stable
-          #   scheduled — register new task def only; EventBridge Scheduler
-          #               resolves the family to LATEST on each fire, so the
-          #               next tick picks up the new image automatically
-          ALL=$(jq -nc '[
-            {"name":"email-registry", "image":"email-registry", "kind":"service"},
-            {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
-            {"name":"account-service", "image":"account-service", "kind":"service"},
-            {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
-          ]')
-          if [ -z "${REQUESTED:-}" ]; then
-            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          ASKED=$(echo "$REQUESTED" | jq -Rc 'split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; ""))')
-          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '
-            [.[] | select(.name as $n | $asked | index($n))]
-          ')
-          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: email-registry, email-registry-jwk-cron, account-service, zkmoney-api"
-            exit 1
-          fi
-          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+          SERVICES: |
+            [
+              {"name":"email-registry", "image":"email-registry", "kind":"service"},
+              {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+              {"name":"account-service", "image":"account-service", "kind":"service"},
+              {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
+            ]
+        run: .github/scripts/resolve-roll-matrix.sh
 
   # ── Stage 5: roll each ECS service ──────────────────────────────────────────
   # Per service: describe current task def → patch image → register new

@@ -239,23 +239,7 @@ jobs:
           sleep 5
 
       - name: Wait for sandbox readiness
-        run: |
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready"
-              tail -200 /tmp/aztec-sandbox.log || true
-              exit 1
-            fi
-            sleep 1
-          done
-
+        run: .github/scripts/wait-for-sandbox.sh 120
       - name: Run Alpha Account Tests
         if: contains(matrix.shard.groups, 'alpha-account')
         run: cd packages/sdk && pnpm test -- alpha_account/
@@ -292,11 +276,7 @@ jobs:
 
       - name: Stop background processes
         if: always()
-        run: |
-          pkill -f "aztec start" || true
-          pkill -f "npm start" || true
-          jobs -p | xargs -r kill || true
-
+        run: .github/scripts/wait-for-sandbox.sh 120
   fpc-helpers:
     name: FPC Deploy Helpers + Claim FPC
     needs: [build-contracts]
@@ -330,10 +310,7 @@ jobs:
       - name: Start Aztec Sandbox (background)
         # Launch only — readiness is gated below, after install + build, so
         # the ~45s warm-up overlaps work that doesn't need the sandbox.
-        run: |
-          nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
-          echo "Sandbox starting in background (pid $!); readiness gated before tests"
-
+        run: .github/scripts/wait-for-sandbox.sh 120
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
