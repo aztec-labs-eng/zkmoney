@@ -1,35 +1,9 @@
 name: CI — Drift Guards
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Both jobs are drift guards — they detect when committed artifacts or constants
-# have drifted out of sync with their source circuits. Both need the same
-# Aztec toolchain (for nargo compile + bb.js VK derivation), so sharing one
-# file means one Aztec install rather than two.
+# These guards catch committed artifacts and constants drifting from the source
+# circuits they were derived from. Each failing step prints its own remedy.
 #
-# Job: vk-drift
-#   Purpose: ensure the committed VK base64 in @obsidion/core/constants and
-#   the committed circuit JSON in packages/contracts/src/artifacts/target/
-#   stay in sync with the app_attest_chain source circuit. A drift here is
-#   the bug class pr/ssot-app-attest-vk was built to prevent.
-#
-# Job: paylink-drift
-#   Purpose: ensure EXPECTED_PAYLINK_CLASS_IDS and ZKJWT_VKEY_HASH in
-#   @obsidion/core/constants stay in sync with compiled paylink artifacts
-#   and the zkJWT circuit's committed vk file.
-#
-# How to fix vk-drift:
-#   pnpm build-contracts -c app_attest_chain
-#   Commit: packages/core/src/constants/index.ts
-#           packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json
-#
-# How to fix paylink-drift:
-#   C: cd packages/backend && pnpm run:deploy:testnet --version 0.0.1 --recompilePaylinks
-#      then commit regenerated artifacts + constants
-#   B: run registry sync (packages/backend/address-registry, pnpm sync) + commit
-# ─────────────────────────────────────────────────────────────────────────────
-
-# On pull requests this is reached only through ci.yml, whose `drift` detect
-# flag carries the path list these guards care about. The schedule below is
+# On pull requests they are reached through ci.yml's `drift` flag; the schedule is
 # the standalone entry point for the daily default-branch check.
 on:
   workflow_call:
@@ -111,21 +85,9 @@ jobs:
 
       - name: Verify no drift in AUTO-GEN block or circuit JSON
         run: |
-          if ! git diff --exit-code -- \
+          .github/scripts/assert-no-drift.sh "pnpm build-contracts -c app_attest_chain" \
             packages/core/src/constants/index.ts \
-            packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json; then
-            echo ""
-            echo "ERROR: APP_ATTEST_VK_BASE64 in core/constants/index.ts or the"
-            echo "       compiled circuit JSON is stale relative to source."
-            echo ""
-            echo "Run locally:"
-            echo "  pnpm build-contracts -c app_attest_chain"
-            echo ""
-            echo "Then commit BOTH:"
-            echo "  packages/core/src/constants/index.ts"
-            echo "  packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json"
-            exit 1
-          fi
+            packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json
 
   # ── Job 2: Paylink Freshness Guard ──────────────────────────────────────────
   paylink-drift:

@@ -75,9 +75,7 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4

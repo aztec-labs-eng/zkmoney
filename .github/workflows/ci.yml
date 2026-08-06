@@ -1,27 +1,10 @@
 name: CI
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Top-level CI gate — the ONLY required status check configured in branch
-# protection for `next`.
+# `ci / gate` below is the only required status check on `next` — every suite reports
+# through it, so no matrix-interpolated job name has to be pinned in branch protection.
 #
-# Architecture:
-#   1. `detect` — reads the changed file list and emits boolean flags for each
-#      domain (app, sdk, contracts, wallet, mobile, drift, backend, iac).
-#   2. Domain-scoped sub-workflows are called conditionally based on detect flags.
-#   3. `gate` — a sentinel job that needs all sub-workflows and runs under
-#      `if: always()`, so it reports whatever they did (GitHub resolves "needs"
-#      on skipped jobs as passed). Branch protection requires `ci / gate`,
-#      never individual job names.
-#
-# Required status check configuration (GitHub Settings → Branches → next):
-#   Add: "ci / gate"
-#   Remove any previously configured individual job names.
-#
-# Sub-workflow coupling:
-#   deploy-web-wallet.yml references this workflow by name ("CI") via workflow_run.
-#   Do not rename this workflow file or its `name:` field without updating
-#   deploy-web-wallet.yml's workflow_run trigger.
-# ─────────────────────────────────────────────────────────────────────────────
+# deploy-web-wallet.yml keys its workflow_run trigger on this workflow's name ("CI");
+# renaming it there and here has to happen together.
 
 on:
   push:
@@ -173,14 +156,9 @@ jobs:
     if: needs.detect.outputs.mobile == 'true'
     uses: ./.github/workflows/ci-bb-rn.yml
 
-  # ── Stage 3: Sentinel gate ─────────────────────────────────────────────────
-  # This is the ONLY job registered as a required status check in branch
-  # protection. It has no `if:` condition — it always runs regardless of
-  # what the detect stage found. GitHub resolves `needs` on skipped jobs
-  # as "passed", so a PR that touches only docs resolves all sub-workflows
-  # as skipped and this job still completes green.
-  #
-  # DO NOT add an `if:` conditional to this job. That is the whole point.
+  # The required check. Runs on `always()` so it reports whatever the suites did —
+  # narrowing that to a domain condition would leave the check unreported and block
+  # every PR outside that domain.
   gate:
     name: gate
     needs:
@@ -193,8 +171,12 @@ jobs:
     runs-on: ubuntu-latest
     if: always()
     steps:
-      # `detect` is checked too: if it errors, every sub-workflow skips and the
-      # gate would otherwise report green on a run that tested nothing.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      # `detect` is in the list because an errored detect skips every suite, which
+      # would otherwise read as green on a run that tested nothing.
       - name: Check all required jobs
         env:
           RESULTS: |
@@ -204,12 +186,4 @@ jobs:
             sandbox-tests  ${{ needs.sandbox-tests.result }}
             drift-guards   ${{ needs.drift-guards.result }}
             mobile-tests   ${{ needs.mobile-tests.result }}
-        run: |
-          set -euo pipefail
-          echo "$RESULTS"
-          failed=$(awk '$2 == "failure" || $2 == "cancelled" { printf "%s (%s), ", $1, $2 }' <<<"$RESULTS")
-          if [ -n "$failed" ]; then
-            echo "::error::CI failed: ${failed%, }"
-            exit 1
-          fi
-          echo "All CI checks passed (or were skipped as not applicable to this change)"
+        run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"

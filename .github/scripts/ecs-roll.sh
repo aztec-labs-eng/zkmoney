@@ -1,32 +1,10 @@
 #!/usr/bin/env bash
-# ecs-roll.sh — Register a new ECS task definition revision and optionally
-# update a long-lived ECS service to run it.
+# Roll one ECS service onto a new image: register a task-def revision with the image
+# patched, then update the service and wait for stability. A scheduled task has no
+# service — the Scheduler resolves the family to LATEST on each fire, so registering
+# the revision is the whole deploy.
 #
-# This script absorbs the ~80 lines of duplicated bash that was inlined
-# in deploy-backend-staging.yml (L379–460) and deploy-backend-prod.yml
-# (L370–430). Both workflows are identical in this logic.
-#
-# Usage:
-#   ecs-roll.sh <cluster> <service> <new-image> <kind>
-#
-# Arguments:
-#   cluster   — ECS cluster name (e.g. obsidion-staging-cluster)
-#   service   — ECS service / task-definition family name
-#               (e.g. obsidion-staging-account-service)
-#   new-image — Full ECR image URI with tag
-#               (e.g. 012345678901.dkr.ecr.eu-west-2.amazonaws.com/obsidion-staging:account-service-abc12345)
-#   kind      — "service"   → register + update-service + wait stable
-#               "scheduled" → register only (EventBridge Scheduler resolves
-#                             the family to LATEST on each fire)
-#
-# Requirements:
-#   - AWS credentials already configured in the calling shell (OIDC or env vars)
-#   - aws CLI v2 on PATH
-#   - jq on PATH
-#
-# Exit codes:
-#   0 — success (or first-bring-up skip with a warning)
-#   1 — unexpected error
+# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled>
 
 set -euo pipefail
 
@@ -40,16 +18,13 @@ if [[ "${KIND}" != "service" && "${KIND}" != "scheduled" ]]; then
   exit 1
 fi
 
-# ── First-bring-up guard ─────────────────────────────────────────────────────
-# On the very first deploy, the ECR push must happen before `terraform apply`
-# creates the ECS task definition + service. Tolerate "not yet provisioned"
-# with a clear warning so Terraform can run next and re-trigger the deploy.
+# First bring-up pushes images before terraform creates the services, so an absent
+# task def is a skip, not a failure.
 if ! aws ecs describe-task-definition --task-definition "${SERVICE}" >/dev/null 2>&1; then
-  echo "::warning::${SERVICE} task definition not found — skipping roll. Run 'terraform apply' to create it, then re-run this workflow."
+  echo "::warning::${SERVICE} task definition not found — skipping roll. Run 'terraform apply' to create it, then re-run."
   exit 0
 fi
 
-# For long-lived services (kind=service), also verify the service itself exists.
 if [ "${KIND}" = "service" ]; then
   STATUS=$(aws ecs describe-services \
     --cluster "${CLUSTER}" --services "${SERVICE}" \
@@ -62,26 +37,18 @@ fi
 
 echo "Rolling ${SERVICE} (${KIND}) → ${NEW_IMAGE}"
 
-# ── Snapshot current task definition ────────────────────────────────────────
-# Strip server-managed fields that register-task-definition rejects.
-OLD=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --query taskDefinition)
-NEW_DEF=$(echo "${OLD}" | jq --arg image "${NEW_IMAGE}" '
-  .containerDefinitions[0].image = $image
-  | del(
-      .taskDefinitionArn,
-      .revision,
-      .status,
-      .requiresAttributes,
-      .compatibilities,
-      .registeredAt,
-      .registeredBy,
-      .enableFaultInjection
-    )
-')
+# The del() list is the server-managed fields register-task-definition rejects.
+NEW_DEF=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --query taskDefinition \
+  | jq --arg image "${NEW_IMAGE}" '
+      .containerDefinitions[0].image = $image
+      | del(
+          .taskDefinitionArn, .revision, .status, .requiresAttributes,
+          .compatibilities, .registeredAt, .registeredBy, .enableFaultInjection
+        )
+    ')
 
-# ── Register new revision ────────────────────────────────────────────────────
-# Use a real temp file — AWS CLI v2 rejects piped stdin via file:// URI
-# ("Invalid JSON received") even for valid JSON (reproduced on v2.34).
+# A real temp file, not file:///dev/stdin — AWS CLI v2 rejects piped stdin through
+# the file:// URI with "Invalid JSON received" even for valid JSON.
 TD_FILE=$(mktemp)
 echo "${NEW_DEF}" | jq -e . > "${TD_FILE}"
 NEW_ARN=$(aws ecs register-task-definition \
@@ -89,17 +56,12 @@ NEW_ARN=$(aws ecs register-task-definition \
   --query 'taskDefinition.taskDefinitionArn' \
   --output text)
 rm -f "${TD_FILE}"
-echo "Registered: ${NEW_ARN}"
 
-# ── Scheduled task: registration is the entire deploy ───────────────────────
-# EventBridge Scheduler resolves the task-def family to LATEST on each fire,
-# so the next scheduled execution automatically picks up the new revision.
 if [ "${KIND}" = "scheduled" ]; then
   echo "::notice::${SERVICE} task def registered (${NEW_ARN}). Next scheduled fire picks it up."
   exit 0
 fi
 
-# ── Service: update + wait stable ───────────────────────────────────────────
 aws ecs update-service \
   --cluster "${CLUSTER}" \
   --service "${SERVICE}" \
@@ -107,11 +69,8 @@ aws ecs update-service \
   --query 'service.serviceName' \
   --output text
 
-# Default wait: up to 10 min (40 polls × 15s). For slow-boot services
-# (PXE init, registry fetch) that's tight but usually sufficient.
-# If you hit timeouts check /ecs/${SERVICE} CloudWatch log group for boot errors.
-aws ecs wait services-stable \
-  --cluster "${CLUSTER}" \
-  --services "${SERVICE}"
+# Waits up to 10 min (40 polls × 15s). On a timeout check /ecs/${SERVICE} in
+# CloudWatch Logs for boot errors.
+aws ecs wait services-stable --cluster "${CLUSTER}" --services "${SERVICE}"
 
 echo "::notice::${SERVICE} stable on ${NEW_ARN}"

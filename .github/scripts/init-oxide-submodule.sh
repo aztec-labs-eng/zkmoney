@@ -1,21 +1,8 @@
 #!/usr/bin/env bash
-# init-oxide-submodule.sh — PAT-authenticated oxide submodule init.
+# Fetch the private oxide submodule through a PAT-rewritten remote, and emit
+# OXIDE_SHA for the cache keys that pin against the vendored tree.
 #
-# Rewrites the aztec-labs-eng GitHub URL to use the OXIDE_PAT so the
-# private submodule can be fetched on any runner. Also emits OXIDE_SHA
-# to GITHUB_ENV for cache key use.
-#
-# Usage (from a workflow step):
-#   - env:
-#       OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-#     run: .github/scripts/init-oxide-submodule.sh
-#
-# Required env:
-#   OXIDE_PAT — GitHub personal access token with read access to
-#               aztec-labs-eng private repos
-#
-# Outputs (via GITHUB_ENV):
-#   OXIDE_SHA — the HEAD commit SHA of vendor/oxide after init
+# Usage: OXIDE_PAT=<token> init-oxide-submodule.sh
 
 set -euo pipefail
 
@@ -25,6 +12,4 @@ set -euo pipefail
 git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
     submodule update --init --recursive vendor/oxide
 
-OXIDE_SHA="$(git -C vendor/oxide rev-parse HEAD)"
-echo "OXIDE_SHA=${OXIDE_SHA}" >> "${GITHUB_ENV}"
-echo "oxide submodule initialised at ${OXIDE_SHA}"
+echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "${GITHUB_ENV}"

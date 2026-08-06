@@ -161,38 +161,8 @@ jobs:
           terraform plan -input=false -lock-timeout=120s -no-color -out=tfplan 2>&1 | tee plan_output.txt
       - name: Build plan summary
         working-directory: ${{ env.ROOT }}
-        env:
-          OUTCOME: ${{ steps.plan.outcome }}
         run: |
-          set -euo pipefail
-          {
-            echo "### Terraform plan — \`iac/envs/staging/app\` ($OUTCOME)"
-            echo ""
-            if [ -f tfplan ]; then
-              terraform show -json tfplan > plan.json
-              # `show -json` omits resource_changes entirely (not even `[]`) on a
-              # zero-change plan — `// []` covers that, not just a missing key on error.
-              sel() { jq "[(.resource_changes // [])[]|select(.change.actions==$1)]|length" plan.json; }
-              create=$(sel '["create"]'); update=$(sel '["update"]'); destroy=$(sel '["delete"]')
-              replace=$(jq '[(.resource_changes // [])[]|select(.change.actions|(.==["delete","create"] or .==["create","delete"]))]|length' plan.json)
-              echo "🟢 create **$create** · 🟡 update **$update** · 🟠 replace **$replace** · 🔴 destroy **$destroy**"
-              echo ""
-              echo "| Action | Resource |"
-              echo "|--------|----------|"
-              jq -r '(.resource_changes // [])[]|select(.change.actions!=["no-op"] and .change.actions!=["read"])|"| \(.change.actions|join("+")) | `\(.address)` |"' plan.json
-              echo ""
-            else
-              echo "> ⚠️ plan did not produce a plan file — see the error below."
-              echo ""
-            fi
-            echo "<details><summary>Full plan output</summary>"
-            echo ""
-            echo '```'
-            head -c 50000 plan_output.txt
-            echo '```'
-            echo "</details>"
-          } > plan-comment.md
-          cat plan-comment.md >> "$GITHUB_STEP_SUMMARY"
+          "$GITHUB_WORKSPACE/.github/scripts/tf-plan-summary.sh" "${{ env.ROOT }}" "${{ steps.plan.outcome }}"
       - name: Comment plan on PR
         if: always()
         env:
