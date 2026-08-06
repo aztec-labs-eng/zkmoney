@@ -50,6 +50,7 @@ name: CI — Paylink Freshness Guard
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       # Structural changes to any paylink contract still move its class id, so
       # keep this trigger even though the registry address is no longer baked.
@@ -85,6 +86,7 @@ jobs:
     name: Source / vkey / artifacts / constants freshness (Checks A + D + C)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     steps:
       # No `ref:` override — PR events get checkout's default SHA-pinned merge

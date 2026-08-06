@@ -1,6 +1,5 @@
 import { BatchCall, Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { Capsule } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -21,6 +20,7 @@ import {
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import {
   type SpendMetadataResolver,
   type DepositSpendMetadataResolver,
@@ -44,6 +44,21 @@ import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 // project memory, `sdk-mobile` only forwards the SDK barrel — no subpath
 // imports — so this re-export is the supported integration point.
 export type { TeeSigner }
+
+/**
+ * Default network timeout for `RemoteTeeSigner.connect()` and subsequent
+ * RPCs when callers don't override. The signer holds a single timeout for
+ * both the background connect and every signing round-trip, so this must
+ * leave headroom for the heavyweight sign RPC on a flaky mobile network —
+ * 10s was observed timing out real claims mid-dispatch. The oxide vendor
+ * default is 60s; backend / script callers that want that ceiling can pass
+ * `opts.timeoutMs` explicitly.
+ */
+const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 20_000
+
+/** Mirrors `ACCOUNT_MAX_CALLS` in `contracts/alpha/lib/src/payloads.nr` — the entrypoint AppPayload
+ *  holds this many FunctionCalls. */
+export const ACCOUNT_MAX_CALLS = 5
 
 /**
  * Logger for the asserted-token / oxide TEE dispatch path. Surfaces enough
@@ -166,51 +181,6 @@ export interface BuildTeeOperationSendOpts {
 export interface BuildTeeOperationResult {
   batchCall: BatchCall
   sendOpts: BuildTeeOperationSendOpts
-}
-
-/**
- * Mirror of `publish_da`'s private-log emission layout in
- * `oxide_token_contract/src/da.nr` (`chunk_to_log_payloads` +
- * `emit_private_log_vec_unsafe`), used to declare the staged-send gas delta.
- *
- * Per component (teeNotes / requiredNullifiers / withdrawalMessageHashes, one
- * capsule field per item):
- *   - items are chunked into item-only payloads of at most
- *     `PRIVATE_LOG_CIPHERTEXT_LEN` fields (`DA_COMPONENT_LOG_PAYLOAD_LENGTH`
- *     in `da.nr`);
- *   - `emit_private_log_unsafe(componentDaTag, payload)` prepends the single
- *     siloed tag field, so a log's `emittedLength` is `1 + chunkSize`;
- *   - an EMPTY component emits NO log — `chunk_to_log_payloads` pushes
- *     nothing when there are no items.
- *
- * The TEE metadata component is a single unchunked log of
- * `1 + metadataFields` (`[metadataDaTag, ...serialize()]`).
- *
- * Exported for the sandbox-free unit tests in `scripts/`.
- */
-export function computePublishDaLogEmittedLengths(counts: {
-  teeNotes: number
-  requiredNullifiers: number
-  withdrawalMessageHashes: number
-  metadataFields: number
-}): number[] {
-  const componentLogEmittedLengths = (numItems: number): number[] => {
-    if (numItems === 0) {
-      return []
-    }
-    const itemsPerLog = PRIVATE_LOG_CIPHERTEXT_LEN
-    const lengths: number[] = []
-    for (let remaining = numItems; remaining > 0; remaining -= itemsPerLog) {
-      lengths.push(1 + Math.min(remaining, itemsPerLog))
-    }
-    return lengths
-  }
-  return [
-    ...componentLogEmittedLengths(counts.teeNotes),
-    ...componentLogEmittedLengths(counts.requiredNullifiers),
-    ...componentLogEmittedLengths(counts.withdrawalMessageHashes),
-    1 + counts.metadataFields,
-  ]
 }
 
 /**
@@ -355,6 +325,18 @@ export async function buildTeeOperation(
   } = args
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
+  }
+
+  // The finalized batch is [reset_randomness_index, ...ops, publish_da], and the wallet merges one
+  // more fee call (sponsor-ZK FPC) into the same AppPayload. Overflowing ACCOUNT_MAX_CALLS fails
+  // deep in payload encoding with an unhelpful error, so guard here before any proving work.
+  const batchCallCount = operations.length + 2
+  if (batchCallCount + 1 > ACCOUNT_MAX_CALLS) {
+    throw new Error(
+      `TEE batch of ${operations.length} operation(s) needs ${batchCallCount} entrypoint calls ` +
+        `(reset_randomness_index + ops + publish_da) plus the fee call, exceeding ACCOUNT_MAX_CALLS = ` +
+        `${ACCOUNT_MAX_CALLS}. Split the operations across transactions.`,
+    )
   }
 
   const { wallet, node, paymentMethod } = ctx
