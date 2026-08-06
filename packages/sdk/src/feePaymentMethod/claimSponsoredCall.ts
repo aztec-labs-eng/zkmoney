@@ -23,10 +23,12 @@ export const MAX_WHITELIST_ENTRIES = 8
 export const KIND_EMPTY = 0
 export const KIND_BY_ADDRESS = 1
 export const KIND_BY_CLASS = 2
+/** A leg back into the FPC itself (an `#[only_self]` function); `target` is unused and must be zero. */
+export const KIND_BY_SELF = 3
 
 export interface ClaimFpcWhitelistEntry {
   kind: number
-  /** Address (BY_ADDRESS) or contract class id (BY_CLASS). */
+  /** Address (BY_ADDRESS), contract class id (BY_CLASS), or zero (BY_SELF). */
   target: Fr
   /** Function selector as a field. */
   selector: Fr
@@ -45,17 +47,22 @@ export interface ClaimFpcConfig {
   implementation_address: Fr
   /** Sponsored-tx allowance per refill window; the SubscriptionNote refills to this cap. */
   max_daily_tx: number
-  /** SIPA self-broadcast (`broadcast_sipa_with_proof`); limb order mirrors the circuit's
-   * K1Point serialization (lo, hi per coordinate). */
+  /** SIPA self-broadcast (`broadcast_sipa_with_proof`); limb order mirrors the circuit's K1Point
+   * serialization (lo, hi per coordinate). A zero vkey hash disables the leg; its fee ceiling is
+   * its BY_SELF whitelist entry. */
   sipa_broadcaster: AztecAddress
   sipa_resolver_pub_key_x_lo: Fr
   sipa_resolver_pub_key_x_hi: Fr
   sipa_resolver_pub_key_y_lo: Fr
   sipa_resolver_pub_key_y_hi: Fr
   sipa_vkey_hash: Fr
-  sipa_broadcast_max_fee: bigint
   /** Refill window in seconds (86400 in production). */
   refill_period: bigint
+  /** The price the FPC sponsors at, per gas dimension. The circuit prices the contract's own
+   * `CLAIM_FPC_OVERHEAD_GAS` at these once per batch; entry `max_fee`s are marginal gas priced the
+   * same way. */
+  max_fee_per_da_gas: bigint
+  max_fee_per_l2_gas: bigint
   entries: ClaimFpcWhitelistEntry[]
 }
 
@@ -69,6 +76,15 @@ export function makeClaimFpcConfig(
 ): ClaimFpcConfig {
   if (cfg.entries.length > MAX_WHITELIST_ENTRIES) {
     throw new Error(`at most ${MAX_WHITELIST_ENTRIES} whitelist entries`)
+  }
+  // The contract fails a self entry closed on a non-zero target rather than guessing what it meant,
+  // and the config is immutable — so catch it here, where the fix is free.
+  const strayTarget = cfg.entries.find((e) => e.kind === KIND_BY_SELF && !e.target.isZero())
+  if (strayTarget) {
+    throw new Error(
+      `BY_SELF whitelist entry must carry a zero target (selector ${strayTarget.selector}); ` +
+        "the target is the FPC itself by definition",
+    )
   }
   return {
     ...cfg,
@@ -219,7 +235,9 @@ export async function buildClaimSponsorPayload(opts: CommonOpts): Promise<Execut
   return buildPayload(opts, "sponsor", [])
 }
 
-export interface SipaBroadcastPayloadOpts {
+const SIPA_BROADCAST_FN = "broadcast_sipa_with_proof"
+
+export interface SipaBroadcastCallOpts {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   user: AztecAddress
@@ -235,38 +253,43 @@ export interface SipaBroadcastPayloadOpts {
 }
 
 /**
- * Build the `broadcast_sipa_with_proof` ExecutionPayload: proof-gated SIPA broadcast that also
- * consumes one SubscriptionNote use (same rate limiter as `sponsor`). No inner calls, no authwits,
- * no user account signature — send with `{ from: NO_FROM, additionalScopes: [fpc, user, …],
- * sendMessagesAs: user }` so the PXE can supply the subscription note and self-tag the minted
- * SIPANote.
+ * The `broadcast_sipa_with_proof` call — a batched leg of a sponsored tx, not an entrypoint. Feed it
+ * to `innerCalls` of `buildClaimSubscribePayload` (first tx: one tx subscribes, sets the account up,
+ * and broadcasts) or `buildClaimSponsorPayload` (every later one). It needs no class witness (BY_SELF
+ * matches on the FPC's own address) and no authwit — eligibility is the proof plus the entrypoint's
+ * subscription.
+ *
+ * Send the resulting payload with `{ from: NO_FROM, sendMessagesAs: user, additionalScopes: [fpc,
+ * user, broadcaster] }` so the PXE can supply the subscription note and self-tag the minted SIPANote.
  */
-export async function buildSipaBroadcastPayload(
-  opts: SipaBroadcastPayloadOpts,
-): Promise<ExecutionPayload> {
-  const abi = opts.fpcArtifact.functions.find((f) => f.name === "broadcast_sipa_with_proof")
-  if (!abi) throw new Error('ClaimFPC artifact has no "broadcast_sipa_with_proof" function')
-  const selector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
-  const args = encodeArguments(abi, [
-    opts.user,
-    opts.messageSecret,
-    opts.recoveryAddress,
-    opts.depositPool,
-    opts.depositFeeStore,
-    opts.userPubKey,
-    opts.day,
-    opts.proof,
-    opts.vkey,
-  ])
-  const entrypointCall = FunctionCall.from({
+export async function buildSipaBroadcastCall(opts: SipaBroadcastCallOpts): Promise<FunctionCall> {
+  const abi = opts.fpcArtifact.functions.find((f) => f.name === SIPA_BROADCAST_FN)
+  if (!abi) throw new Error(`ClaimFPC artifact has no "${SIPA_BROADCAST_FN}" function`)
+  return FunctionCall.from({
     name: abi.name,
     to: opts.fpcAddress,
-    selector,
+    selector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
     type: FunctionType.PRIVATE,
     isStatic: false,
     hideMsgSender: false,
-    args,
+    args: encodeArguments(abi, [
+      opts.user,
+      opts.messageSecret,
+      opts.recoveryAddress,
+      opts.depositPool,
+      opts.depositFeeStore,
+      opts.userPubKey,
+      opts.day,
+      opts.proof,
+      opts.vkey,
+    ]),
     returnTypes: abi.returnTypes,
   })
-  return new ExecutionPayload([entrypointCall], [], [], [], opts.fpcAddress)
+}
+
+/** The BY_SELF whitelist selector for `broadcast_sipa_with_proof`, for config builders. */
+export async function sipaBroadcastSelector(fpcArtifact: ContractArtifact): Promise<Fr> {
+  const abi = fpcArtifact.functions.find((f) => f.name === SIPA_BROADCAST_FN)
+  if (!abi) throw new Error(`ClaimFPC artifact has no "${SIPA_BROADCAST_FN}" function`)
+  return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
 }

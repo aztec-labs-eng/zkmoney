@@ -531,17 +531,25 @@ jobs:
             sleep 1
           done
 
+      # Sandbox-free, but they need the contract artifacts and the built sdk this runner
+      # already has: the ClaimFPC config-fingerprint cases and the gas-derivation canary
+      # (contract's CLAIM_FPC_OVERHEAD_GAS == the TS metering derivation == the measured table).
+      - name: Run backend unit tests
+        env:
+          CI: true
+        run: cd packages/backend && pnpm test:unit
+
       - name: Run FPC helper tests
         env:
           CI: true
         run: cd packages/backend && pnpm test:fpc
 
       # The sdk ClaimFPC suites (NameClaim sponsorship, AssertedToken TEE
-      # paylink, SIPA self-broadcast — the latter compiles the
-      # sipa_user_resolution circuit with aztec-nargo in-runner and proves via
-      # bb.js). They live here rather than in the sdk-tests matrix: same
-      # sandbox + sdk build, no Postgres/email-registry needed, and this
-      # runner otherwise runs a single suite.
+      # paylink, SIPA self-broadcast — the latter witnesses the
+      # sipa_user_resolution circuit from the downloaded artifact via noir_js and
+      # proves via bb.js, so no nargo runs here). They live here rather than in
+      # the sdk-tests matrix: same sandbox + sdk build, no Postgres/email-registry
+      # needed, and this runner otherwise runs a single suite.
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test -- fpc/
 

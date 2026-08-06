@@ -14,7 +14,7 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { KIND_BY_ADDRESS, KIND_BY_CLASS, makeClaimFpcConfig } from "@obsidion/sdk"
+import { KIND_BY_ADDRESS, KIND_BY_CLASS, KIND_BY_SELF, makeClaimFpcConfig } from "@obsidion/sdk"
 
 import { hashClaimFpcConfig } from "../src/claimFpcConfig.js"
 
@@ -26,6 +26,7 @@ function entries(tokenTarget: Fr = TOKEN) {
   return [
     { kind: KIND_BY_ADDRESS, target: tokenTarget, selector: new Fr(0xaan), max_fee: MAX_FEE },
     { kind: KIND_BY_CLASS, target: PAYLINK_CLASS, selector: new Fr(0xbbn), max_fee: MAX_FEE },
+    { kind: KIND_BY_SELF, target: Fr.ZERO, selector: new Fr(0xccn), max_fee: MAX_FEE },
   ]
 }
 
@@ -46,7 +47,6 @@ function baseConfig(overrides: Record<string, unknown> = {}) {
     sipa_resolver_pub_key_y_lo: new Fr(9n),
     sipa_resolver_pub_key_y_hi: new Fr(10n),
     sipa_vkey_hash: new Fr(0x11n),
-    sipa_broadcast_max_fee: MAX_FEE,
     refill_period: 86_400n,
     entries: entries(),
     ...overrides,
@@ -96,11 +96,13 @@ describe("hashClaimFpcConfig", () => {
 
   it("moves when a whitelisted selector changes (renamed contract entrypoint)", () => {
     const rolled = baseConfig({
-      entries: [
-        { kind: KIND_BY_ADDRESS, target: TOKEN, selector: new Fr(0xacn), max_fee: MAX_FEE },
-        { kind: KIND_BY_CLASS, target: PAYLINK_CLASS, selector: new Fr(0xbbn), max_fee: MAX_FEE },
-      ],
+      entries: entries().map((e, i) => (i === 0 ? { ...e, selector: new Fr(0xacn) } : e)),
     })
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(baseConfig()))
+  })
+
+  it("moves when the SIPA broadcast entry is dropped (a deployment with SIPA unpinned)", () => {
+    const rolled = baseConfig({ entries: entries().filter((e) => e.kind !== KIND_BY_SELF) })
     expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(baseConfig()))
   })
 

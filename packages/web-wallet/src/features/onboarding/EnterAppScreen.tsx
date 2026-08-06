@@ -7,9 +7,9 @@ import {
   useAztecContext,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { PrimaryGradientButton, TextField, Toast } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { useAsyncAction } from "../../ui/hooks"
+import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { OnboardingFrame } from "./OnboardingFrame"
@@ -29,9 +29,10 @@ export function EnterAppScreen() {
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { setObsidionAccount } = useAccountContext()
+  const next = useNextRoute()
   const [phase, setPhase] = useState<Phase>("start")
   const [handle, setHandle] = useState(params.get("handle") ?? "")
-  const { busy, error, setError, run } = useAsyncAction()
+  const { busy, run } = useAsyncAction()
   const validHandle = isValidTag(handle)
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
@@ -40,7 +41,7 @@ export function EnterAppScreen() {
   const finish = (account: ObsidionAccount, entered: { handle: string; address: string }) => {
     setObsidionAccount(account)
     saveWalletIdentity({ ...entered, claimedAt: Date.now() })
-    navigate("/")
+    navigate(next ?? "/")
   }
 
   const enter = () =>
@@ -60,13 +61,13 @@ export function EnterAppScreen() {
       } else {
         setPhase("unclaimed")
       }
-    })
+    }, "enter")
 
   const confirm = () =>
     run(async () => {
       if (!claimRef.current || !accountRef.current) throw new Error("assert the passkey first")
       finish(accountRef.current, confirmTag(claimRef.current, handle))
-    })
+    }, "confirm")
 
   return (
     <OnboardingFrame
@@ -92,22 +93,24 @@ export function EnterAppScreen() {
             />
           </>
         ) : (
-          <PrimaryGradientButton title="Claim your @tag" onClick={() => navigate("/claim")} />
+          <PrimaryGradientButton
+            title="Claim your @tag"
+            onClick={() => navigate("/claim", { state: { next } })}
+          />
         )
       }
     >
       {phase === "unclaimed" ? (
         <>
-          <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
+          <h1
+            className="zkm-type-title-md"
+            style={{ color: "var(--text-primary)", margin: "12px 0 8px" }}
+          >
             No tag claimed yet
           </h1>
           <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: 14,
-              lineHeight: 1.45,
-              margin: "0 0 24px",
-            }}
+            className="zkm-type-body"
+            style={{ color: "var(--text-secondary)", margin: "0 0 24px" }}
           >
             This passkey works, but it hasn't claimed a zk.money @tag. Claim one to set up your
             account.
@@ -115,16 +118,15 @@ export function EnterAppScreen() {
         </>
       ) : (
         <>
-          <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
+          <h1
+            className="zkm-type-title-md"
+            style={{ color: "var(--text-primary)", margin: "12px 0 8px" }}
+          >
             {phase === "confirm" ? "Account found" : "Welcome back"}
           </h1>
           <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: 14,
-              lineHeight: 1.45,
-              margin: "0 0 24px",
-            }}
+            className="zkm-type-body"
+            style={{ color: "var(--text-secondary)", margin: "0 0 24px" }}
           >
             {phase === "confirm"
               ? "Your claim is on-chain and your passkey checks out. Type your @tag to finish — for privacy, the chain only stores its fingerprint."
@@ -133,11 +135,6 @@ export function EnterAppScreen() {
         </>
       )}
       {phase === "start" && <PasskeyBenefits />}
-      {error && (
-        <div style={{ marginTop: 16 }}>
-          <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
-        </div>
-      )}
     </OnboardingFrame>
   )
 }

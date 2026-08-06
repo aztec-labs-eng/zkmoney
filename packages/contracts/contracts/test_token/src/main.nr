@@ -72,6 +72,12 @@ pub contract TestToken {
         self.internal._increase_private_balance(to, amount);
     }
 
+    /// Side-effect-free private call. A private tx is metered on its side effects, so a sponsored
+    /// batch carrying only this one costs exactly the FPC entrypoint's own overhead -- which is how
+    /// the sdk pins ClaimFPC's `CLAIM_FPC_OVERHEAD_GAS` against simulation.
+    #[external("private")]
+    fn noop() {}
+
     #[external("private")]
     #[only_self]
     fn recurse_subtract_balance_internal(account: AztecAddress, amount: u128) -> u128 {

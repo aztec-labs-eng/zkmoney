@@ -183,7 +183,7 @@ export async function makeNameClaimWitness(
   }
 }
 
-/** SIPA self-broadcast config knobs; zeroed (entrypoint unusable) unless a test opts in. */
+/** SIPA self-broadcast config knobs; zeroed (every proof rejected) unless a test opts in. */
 export type ClaimFpcSipaConfig = Pick<
   ClaimFpcConfig,
   | "sipa_broadcaster"
@@ -192,13 +192,18 @@ export type ClaimFpcSipaConfig = Pick<
   | "sipa_resolver_pub_key_y_lo"
   | "sipa_resolver_pub_key_y_hi"
   | "sipa_vkey_hash"
-  | "sipa_broadcast_max_fee"
 >
 
 /** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
 export function makeTestClaimFpcConfig(
   entries: ClaimFpcConfig["entries"],
-  opts?: { maxDailyTx?: number; sipa?: Partial<ClaimFpcSipaConfig>; refillPeriodSeconds?: bigint },
+  opts?: {
+    maxDailyTx?: number
+    sipa?: Partial<ClaimFpcSipaConfig>
+    refillPeriodSeconds?: bigint
+    /** Sponsored fee-per-gas (both dimensions); the circuit prices the entrypoint overhead at it. */
+    maxFeePerGas?: bigint
+  },
 ): ClaimFpcConfig {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
@@ -221,14 +226,19 @@ export function makeTestClaimFpcConfig(
     sipa_resolver_pub_key_y_lo: Fr.ZERO,
     sipa_resolver_pub_key_y_hi: Fr.ZERO,
     sipa_vkey_hash: Fr.ZERO,
-    sipa_broadcast_max_fee: 0n,
     ...opts?.sipa,
     refill_period: opts?.refillPeriodSeconds ?? 86400n,
+    max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
+    max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     entries,
   })
 }
 
-async function getClaimFPCArtifact() {
+/**
+ * The ClaimFPC artifact. Exported because a BY_SELF whitelist entry needs the FPC's own selector,
+ * and the whitelist is a constructor argument — so tests need it before `setupClaimFPC` runs.
+ */
+export async function getClaimFPCArtifact(): Promise<ContractArtifact> {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json",
     { with: { type: "json" } }

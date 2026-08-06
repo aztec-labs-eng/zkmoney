@@ -1,0 +1,326 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useNavigate } from "react-router-dom"
+import { ActivityListRow, GradientInitialAvatar, avatarColors } from "@obsidion/web-ds"
+import {
+  ActivityFeed,
+  SIPADepositStore,
+  TransactionStorage,
+  buildRequestRows,
+  formatDateLabel,
+  formatTimeLabel,
+  globalEventEmitter,
+  isWithdrawalDelayed,
+  useAssetContext,
+  useContactsDirectory,
+  type ActivityItem,
+  type BridgeActivityItem,
+  type PaymentRequest,
+  type RequestRowView,
+  type SIPADepositRecord,
+  type Transaction,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
+import {
+  cancelRequestById,
+  declineRequestById,
+  remindRequestById,
+} from "../../features/contacts/requestActions"
+import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
+import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { getRequestStorage } from "../../platform/xmtp/adapters"
+import { buildActivityRows, type ActivityRowView } from "./activityView"
+
+/** One feed instance per page load, unioning SIPA deposits + withdrawals. */
+function getActivityFeed(): ActivityFeed {
+  return ActivityFeed.get(SIPADepositStore.get(new WebStorageAdapter()), getWithdrawalStore())
+}
+
+function shortAddress(address: string): string {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`
+}
+
+function formatTimestamp(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
+const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
+  submitting: "Pending",
+  l2_mined: "Finalizing",
+  awaiting_proven: "Finalizing",
+  finalizing_l1: "Finalizing",
+  done: undefined,
+  failed: "Failed",
+}
+
+function WithdrawalRow({
+  record,
+  onCheckAgain,
+}: {
+  record: WithdrawalRecord
+  onCheckAgain: (l2TxHash: string) => void
+}) {
+  const delayed = isWithdrawalDelayed(record)
+  const statusLabel = delayed ? "Pending" : WITHDRAWAL_PHASE_LABEL[record.phase]
+  return (
+    <ActivityListRow
+      counterparty={record.recipientAlias ?? shortAddress(record.recipient)}
+      counterpartyBadge="Withdrawal"
+      timestamp={
+        delayed ? "Taking longer than usual" : formatTimestamp(record.endTime ?? record.startTime)
+      }
+      amount={`-${record.amount} ${record.tokenSymbol}`}
+      statusLabel={statusLabel}
+      avatarIcon="wallet"
+      actions={
+        delayed && record.l2TxHash
+          ? [{ title: "Check again", onClick: () => onCheckAgain(record.l2TxHash!) }]
+          : []
+      }
+    />
+  )
+}
+
+function DepositRow({ record }: { record: SIPADepositRecord }) {
+  const pending = record.phase !== "claimed"
+  return (
+    <ActivityListRow
+      counterparty="Deposit"
+      timestamp={formatTimestamp(record.endTime ?? record.startTime)}
+      amount={`+${record.amount} ${record.tokenSymbol}`}
+      statusLabel={pending ? "Pending" : undefined}
+      avatarIcon="arrow-down-circle"
+    />
+  )
+}
+
+function bridgeItemTime(item: BridgeActivityItem): number {
+  return item.record.endTime ?? item.record.startTime
+}
+
+/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
+function RequestRow({
+  row,
+  reminded,
+  onDecline,
+  onSend,
+  onCancel,
+  onRemind,
+}: {
+  row: RequestRowView
+  reminded: boolean
+  onDecline: (id: string) => void
+  onSend: (row: RequestRowView) => void
+  onCancel: (id: string) => void
+  onRemind: (id: string) => void
+}) {
+  const actions =
+    row.kind === "incoming"
+      ? [
+          { title: "Decline", onClick: () => onDecline(row.id) },
+          { title: "Send", actionStyle: "gradient" as const, onClick: () => onSend(row) },
+        ]
+      : row.kind === "outgoingContact"
+      ? [
+          { title: "Cancel", onClick: () => onCancel(row.id) },
+          {
+            title: reminded ? "Reminder sent" : "Remind",
+            actionStyle: "gradient" as const,
+            onClick: () => !reminded && onRemind(row.id),
+          },
+        ]
+      : [{ title: "Cancel", onClick: () => onCancel(row.id) }]
+  return (
+    <ActivityListRow
+      counterparty={row.counterparty}
+      counterpartyBadge="Requested"
+      timestamp={`${formatDateLabel(row.timestampMs)}, ${formatTimeLabel(row.timestampMs)}`}
+      amount={row.amount}
+      statusLabel={row.statusLabel}
+      avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
+      avatar={
+        row.contactTag ? (
+          <GradientInitialAvatar
+            name={row.contactTag}
+            colors={avatarColors(row.contactTag)}
+            size={44}
+          />
+        ) : undefined
+      }
+      actions={actions}
+    />
+  )
+}
+
+export interface ActivityEntry {
+  ts: number
+  direction: "in" | "out"
+  pending: boolean
+  node: ReactNode
+}
+
+/**
+ * The unified activity feed, newest first: L2 transactions (contact-enriched)
+ * interleaved with SIPA deposits and L2→L1 withdrawals. Mounting also arms the
+ * withdrawal chain watcher via useWithdrawals, so in-flight records left by a
+ * closed tab resume advancing wherever the feed renders.
+ *
+ * `onRowDetail` makes the L2 transaction rows tappable — the caller owns the
+ * detail modal (mobile's row-tap → TxDetail sheet).
+ */
+export function useActivityEntries(onRowDetail?: (row: ActivityRowView) => void): ActivityEntry[] {
+  const navigate = useNavigate()
+  const directory = useContactsDirectory()
+  const { tokenService } = useAssetContext()
+  const { checkAgain } = useWithdrawals()
+  const feed = useMemo(getActivityFeed, [])
+  const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
+  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [requests, setRequests] = useState<PaymentRequest[]>([])
+  const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
+
+  useEffect(() => feed.onChanged(setItems), [feed])
+
+  useEffect(() => {
+    const storage = new WebStorageAdapter()
+    const load = () =>
+      TransactionStorage.get(storage)
+        .getTransactions()
+        .then(setTransactions)
+        .catch(() => setTransactions([]))
+    void load()
+    const onUpdate = () => void load()
+    globalEventEmitter.onTransactionsUpdated(onUpdate)
+    return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
+  }, [])
+
+  useEffect(() => {
+    const store = getRequestStorage(new WebStorageAdapter())
+    const load = () =>
+      store
+        .list()
+        .then(setRequests)
+        .catch(() => setRequests([]))
+    void load()
+    return store.subscribe(() => void load())
+  }, [])
+
+  const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
+  const onCancel = useCallback((id: string) => void cancelRequestById(id).catch(console.warn), [])
+  const onSend = useCallback(
+    (row: RequestRowView) =>
+      // Request context rides router state: ContactPayScreen prefills the amount, works for an
+      // unsaved requester tag, and fulfills the request after the send lands.
+      navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
+        state: { request: { id: row.id, tag: row.contactTag, amount: row.amountValue } },
+      }),
+    [navigate],
+  )
+  const onRemind = useCallback(
+    (id: string) => {
+      void remindRequestById(id, tokenService?.tokenAddress?.toString())
+        .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
+        .catch(console.warn)
+    },
+    [tokenService],
+  )
+
+  const rows = useMemo(
+    () => buildActivityRows(transactions, directory),
+    // directory is a fresh object each render; contacts is the state that actually feeds the rows.
+    [transactions, directory.contacts],
+  )
+  const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
+
+  return [
+    ...requestRows.map((row) => ({
+      ts: row.timestampMs,
+      direction: row.direction,
+      pending: true,
+      node: (
+        <RequestRow
+          key={row.id}
+          row={row}
+          reminded={remindedIds.has(row.id)}
+          onDecline={onDecline}
+          onSend={onSend}
+          onCancel={onCancel}
+          onRemind={onRemind}
+        />
+      ),
+    })),
+    ...rows.map((row) => {
+      const rowNode = (
+        <ActivityListRow
+          key={onRowDetail ? undefined : row.id}
+          counterparty={row.counterparty}
+          timestamp={row.timestamp}
+          amount={row.amount}
+          statusLabel={row.statusLabel}
+          avatarIcon={row.avatarIcon}
+          avatar={
+            row.contact ? (
+              <GradientInitialAvatar
+                name={row.contact.name}
+                colors={avatarColors(row.contact.id)}
+                size={44}
+              />
+            ) : undefined
+          }
+        />
+      )
+      return {
+        ts: row.timestampMs,
+        direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
+        pending: row.statusLabel === "Pending",
+        node: onRowDetail ? (
+          <button
+            key={row.id}
+            type="button"
+            className="zkm-btn-reset zkm-pressable"
+            style={{ width: "100%", display: "block", textAlign: "inherit" }}
+            onClick={() => onRowDetail(row)}
+          >
+            {rowNode}
+          </button>
+        ) : (
+          rowNode
+        ),
+      }
+    }),
+    ...items.flatMap((item): ActivityEntry[] => {
+      if (item.kind === "bridge.withdrawal") {
+        return [
+          {
+            ts: bridgeItemTime(item),
+            direction: "out",
+            pending: item.record.phase !== "done" && item.record.phase !== "failed",
+            node: (
+              <WithdrawalRow
+                key={item.record.localId}
+                record={item.record}
+                onCheckAgain={(hash) => void checkAgain(hash)}
+              />
+            ),
+          },
+        ]
+      }
+      if (item.kind === "bridge.sipaDeposit") {
+        return [
+          {
+            ts: bridgeItemTime(item),
+            direction: "in",
+            pending: item.record.phase !== "claimed",
+            node: <DepositRow key={item.record.sipaAddress} record={item.record} />,
+          },
+        ]
+      }
+      return []
+    }),
+  ].sort((a, b) => b.ts - a.ts)
+}

@@ -95,7 +95,7 @@ Four themes cut across every card:
    versioning. Because the mechanisms exist, these checks are cheap to turn green and expensive to
    leave red.
 
-3. **Prod does not exist yet.** `iac/envs/prod` is written but not applied. The launch (decision
+3. **Prod does not exist yet.** `iac/envs/prod/app` is written but not applied. The launch (decision
    2026-07-28) contains account-service and `email-registry` with its
    [JWK](glossary.md#jwk-and-jwks) cron; the `fees` service and the paylink store are removed from
    the product entirely. The `email-registry` prod path is still
@@ -122,7 +122,7 @@ Three claims from the calls do not match the code. The cards record the code:
   two different protections. See [web-wallet Security](web-wallet-scorecard.md#security).
 - [DNSSEC](glossary.md#dnssec-and-ksk-key-signing-key) **is** enabled on the apex `zk.money` zone (a
   key-signing key in AWS [KMS](glossary.md#kms-key-management-service) plus
-  `aws_route53_hosted_zone_dnssec` in `iac/dns/main.tf`), not only on the staging subzone.
+  `aws_route53_hosted_zone_dnssec` in `iac/envs/prod/core/dns.tf`), not only on the staging subzone.
 - The calls describe Sentry as "in place but extremely bare-bones". No Sentry, and no other crash or
   error reporting, exists anywhere in the repo or on the web-wallet branch stack. We receive no
   failure data from users, and the calls' claim needs a source.

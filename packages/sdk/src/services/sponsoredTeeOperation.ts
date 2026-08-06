@@ -50,7 +50,9 @@ import {
 import {
   MAX_SPONSORED_CALLS,
   buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
   type ClassWitnessInput,
+  type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
 import { computePublishDaLogEmittedLengths, dedupeByAddressString } from "./teeOperation.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -83,6 +85,8 @@ export interface SponsoredTeeOperationArgs {
   accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
+  /** First-tx subscribe: ride `subscribe_with_name_claim` instead of `sponsor`. */
+  claim?: NameClaimWitness
 }
 
 export interface SponsoredTeeOperationResult {
@@ -163,7 +167,7 @@ export async function buildSponsoredTeeOperation(
       innerCalls.push(t.call)
       classWitnesses.push(undefined)
     }
-    return buildClaimSponsorPayload({
+    const common = {
       fpcAddress,
       fpcArtifact,
       user,
@@ -172,7 +176,10 @@ export async function buildSponsoredTeeOperation(
       intentHashes: args.intentHashes,
       combinedAuthWitness: args.combinedAuthWitness,
       extraCapsules: dedupeCapsules([...collectedOpCapsules, ...extraCapsules]),
-    })
+    }
+    return args.claim
+      ? buildClaimSubscribePayload({ ...common, claim: args.claim })
+      : buildClaimSponsorPayload(common)
   }
 
   // Simulation shape: [auth?, reset, ...ops] with only the seed capsule — the

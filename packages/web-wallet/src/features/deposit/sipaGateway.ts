@@ -11,9 +11,10 @@
  * ECDH is symmetric, so `SipaSelfResolver` reproduces exactly what the resolver would have derived
  * from the user's registry stealth key and the resolver's — no gateway, no CCIP read, no CORS. The
  * relayer still has to learn the address exists, which is what the sponsored
- * `broadcast_sipa_with_proof` does: an in-browser proof of the derivation plus one
- * SubscriptionNote use (same rate limiter as `sponsor`) buys a SIPANote on L2 with no user
- * signature. From there the rail is unchanged — a sender does a plain
+ * `broadcast_sipa_with_proof` does: an in-browser proof of the derivation buys a SIPANote on L2 with
+ * no user signature. It rides a ClaimFPC batch like every other sponsored call, so a first-ever
+ * Receive folds the deferred subscription (and account setup, when the account is still
+ * uninitialized) into that same tx. From there the rail is unchanged — a sender does a plain
  * ERC-20 transfer, the relayer sweeps into the portal, this wallet discovers the note, reads the L1
  * `Sweep` for the claim inputs, and lazy-claims via `TokenService.claimSweptDeposit` (the free
  * `store_deposit` utility sim) — after which the shared asset layer's balance reflects
@@ -22,6 +23,8 @@
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
+import type { FunctionCall } from "@aztec/stdlib/abi"
+import type { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   createPublicClient,
@@ -36,17 +39,23 @@ import {
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  buildSipaBroadcastPayload,
+  buildAccountBatchCall,
+  buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
+  buildSipaBroadcastCall,
+  computeIntentsOnlySignatureHash,
   epochDay,
   fetchSipaResolverRecords,
   getSipaBroadcasterArtifact,
   predictSIPA,
   readDepositFee,
+  registerSponsorFpc,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
   SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,
   SIPABroadcasterContract,
+  type ClassWitnessInput,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -66,6 +75,7 @@ import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
 import { generateSipaResolutionProof } from "./sipaResolutionProver"
 
@@ -439,10 +449,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * Prove a derived resolution and sponsor the L2 broadcast that tells the relayer the address
-   * exists. Re-derives from the cached `(day, nonce)` rather than being handed the first
-   * derivation's result: the second derivation is INDEPENDENT, which is what makes the equality
-   * check below a real check rather than a tautology. It costs one extra Registry read against a
-   * multi-second proof.
+   * exists, folding the deferred first-tx subscription in when one is pending. Re-derives from the
+   * cached `(day, nonce)` rather than being handed the first derivation's result: the second
+   * derivation is INDEPENDENT, which is what makes the equality check below a real check rather
+   * than a tautology. It costs one extra Registry read against a multi-second proof.
    */
   private async broadcastSipa(
     wallet: ObsidionWallet,
@@ -466,6 +476,37 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
+    const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
+    if (!fpcAddress) {
+      throw new Error(
+        "ClaimFPC has no address for this network — deploy it with " +
+          "`pnpm run:deploy -n <network> --includes claimFpc`",
+      )
+    }
+    // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
+    // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
+    // registered it.
+    const fpcArtifact = await registerSponsorFpc(wallet, {
+      fpcAddress,
+      fpcArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+    })
+
+    // Collected BEFORE the proof, though it is only used after it: the setup call's WebAuthn
+    // assertion has to happen while the click that started this is still recent, and browsers only
+    // honour `credentials.get()` inside a live user-activation window. A multi-second proof in
+    // between spends that window. The assertion is over a constant hash, so nothing here depends
+    // on the proof anyway.
+    const subscribe = await subscribeContext({
+      wallet,
+      account: keys.account,
+      config: this.config,
+      fpcAddress,
+      fpcArtifact,
+    })
+    const batch = subscribe?.setupPubkey
+      ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
+      : undefined
+
     onStage?.("proving")
     const { proof, vkey } = await generateSipaResolutionProof({
       day,
@@ -477,17 +518,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
 
     onStage?.("broadcasting")
-    const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
-    if (!fpcAddress) {
-      throw new Error(
-        "ClaimFPC has no address for this network — deploy it with " +
-          "`pnpm run:deploy -n <network> --includes claimFpc`",
-      )
-    }
     const broadcaster = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
-    const payload = await buildSipaBroadcastPayload({
+    const broadcastCall = await buildSipaBroadcastCall({
       fpcAddress,
-      fpcArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+      fpcArtifact,
       user,
       messageSecret: resolution.messageSecret,
       recoveryAddress: resolution.recoveryAddress,
@@ -498,13 +532,60 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       proof,
       vkey,
     })
-    // NO_FROM: proof + SubscriptionNote (via additionalScopes) — no account call / signature.
-    // The SIPANote is self-tagged so this PXE discovers what it just minted.
+
+    // A first-ever broadcast folds the deferred subscription — and the account setup when the
+    // account is still uninitialized — into this very tx, so the SIPA rail needs no standalone
+    // setup tx of its own. Later ones ride `sponsor`, which spends one SubscriptionNote use.
+    const common = {
+      fpcAddress,
+      fpcArtifact,
+      user,
+      innerCalls: [...(batch ? [batch.call] : []), broadcastCall],
+      // The broadcast matches BY_SELF, which takes no witness; only the account call needs one, and
+      // it leads the batch when present.
+      classWitnesses: batch ? [batch.classWitness] : [],
+      combinedAuthWitness: batch?.authWitness,
+    }
+    const payload = subscribe
+      ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
+      : await buildClaimSponsorPayload(common)
+
+    // NO_FROM: the proof plus the entrypoint's eligibility — no user account signature beyond the
+    // setup assertion above. The SIPANote is self-tagged so this PXE discovers what it just minted.
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [fpcAddress, user, broadcaster],
     })
+    if (subscribe) noteSubscribed(keys.account, fpcAddress)
+  }
+
+  /**
+   * The account's `entrypoint_setup_intents_only` call, initializing it inside the broadcast tx.
+   * The lone signature the SIPA rail ever needs, and only on a still-uninitialized account: the
+   * account has to enable its own passkey, and only that key can authorize it. No execution
+   * intents ride the batch, so the assertion is over the empty intents-only hash.
+   */
+  private async accountSetupCall(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    account: ObsidionAccount,
+    setupPubkey: { x: number[]; y: number[] },
+  ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput; authWitness: AuthWitness }> {
+    const authProvider = await getAuthService().getAuthProvider()
+    if (!authProvider) throw new Error("wallet is locked — cannot set the account up")
+    const { call, classWitness } = await buildAccountBatchCall(
+      wallet,
+      contractService,
+      account.getAddress(),
+      [],
+      setupPubkey,
+    )
+    return {
+      call,
+      classWitness,
+      authWitness: await authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
+    }
   }
 
   async deposit(
@@ -593,7 +674,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // every sync tick spams "Added contract SIPABroadcaster".
     this.broadcaster ??= SIPABroadcasterContract.at(
       AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
-      getSipaBroadcasterArtifact(),
+      await getSipaBroadcasterArtifact(),
       wallet as never,
     )
 

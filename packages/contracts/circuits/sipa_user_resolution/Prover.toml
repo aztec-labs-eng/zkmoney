@@ -1,21 +1,21 @@
-day = 20663
-nonce = 4242
+day = 20669
+nonce = 4243
 
 [user_private_key]
-scalar_hi = "0x146a3cdf9304ec1a517b2ce6c07b4776"
-scalar_lo = "0x3f629d354d782c20c22b5e66caee47c3"
+scalar_hi = "0x199b6ccffde22e830f0b94b9f3b9b815"
+scalar_lo = "0x31b2222a242584d00b39c38ae2412fbf"
 
 [user_public_key]
-xhi = "0x74760017441dd09e3196a38a945d6254"
-xlo = "0x59cdb23f2e8681021684352e437271df"
-yhi = "0x86f196e0973857d702efc0cb776fcdc9"
-ylo = "0x5b559970958fdfb3291949498ee4b6b2"
+xhi = "0xc32934af9b1cbcedf60e9adc5d2cd40b"
+xlo = "0x9163e23ceeb4827e86304b2086cdff83"
+yhi = "0x0678ca0291984c0e5e8639d9d01d8758"
+ylo = "0x8ebf797a72b25f581e4dfe1ae90dabd8"
 
 [resolver_public_key]
-xhi = "0x0e54b6d8dd444b79166d43d4de7939d0"
-xlo = "0xb39e13759319f2c2dc42390ec818f67b"
-yhi = "0x90e739ce8885493ee4b26048d35277be"
-ylo = "0x5e3c13a19d64a0f13c360f712a75e288"
+xhi = "0xed67259e4623714960f8c095f381bd94"
+xlo = "0xf94ffb08af46c7c5b144198c8aad0227"
+yhi = "0xc81b0972a14a7927f80db1e681b02e5f"
+ylo = "0x2395398b2f9c516f31e04c4a2d138a32"
 
 [user_l2_address]
-inner = "0x245ab102c0b50cba412642efffb1a66d9570bc3e2cd20163177f039766deaacd"
+inner = "0x046af2cbfc2d268a2d651cf1f01fd37ba4b08e03e5b7f895cc861219ef39399a"

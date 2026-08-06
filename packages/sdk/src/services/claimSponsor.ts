@@ -10,11 +10,30 @@ import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
-import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  ensureContractRegisteredInPXE,
+} from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
-import type { ClassWitnessInput } from "../feePaymentMethod/index.js"
+import type { ClassWitnessInput, NameClaimWitness } from "../feePaymentMethod/index.js"
+
+/**
+ * First-transaction subscribe context: when present, the sponsored leg rides
+ * `subscribe_with_name_claim` instead of `sponsor`, so ONE tx claims the subscription,
+ * (optionally) initializes the account, and runs the batched operation.
+ */
+export interface ClaimSubscribeContext {
+  claim: NameClaimWitness
+  /**
+   * R1 pubkey halves for `entrypoint_setup_intents_only` — the account call becomes the setup
+   * variant, initializing the account in the same tx. Omit when the account is already
+   * initialized (the account call stays `authorize_intents`).
+   */
+  setupPubkey?: { x: number[]; y: number[] }
+}
 
 /**
  * ClaimFPC sponsorship inputs for the `NO_FROM`, gasless legs. The account-entrypoint
@@ -25,6 +44,7 @@ import type { ClassWitnessInput } from "../feePaymentMethod/index.js"
 export interface ClaimSponsorContext {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  subscribe?: ClaimSubscribeContext
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */
@@ -32,9 +52,9 @@ export async function registerSponsorFpc(
   wallet: ObsidionWallet,
   sponsor: ClaimSponsorContext,
 ): Promise<ContractArtifact> {
-  const instance = await wallet.node.getContract(sponsor.fpcAddress)
-  if (!instance) throw new Error(`ClaimFPC not found on-chain at ${sponsor.fpcAddress}`)
-  await wallet.registerContract(instance, sponsor.fpcArtifact)
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, sponsor.fpcAddress, () =>
+    Promise.resolve(sponsor.fpcArtifact),
+  )
   return sponsor.fpcArtifact
 }
 
@@ -49,24 +69,55 @@ export async function contractClassWitness(
   }
 }
 
-/** The `authorize_intents` account call + its class witness (for the sponsored batch). */
-export async function buildAuthorizeIntentsCall(
+/**
+ * The account call riding a sponsored batch: `authorize_intents` normally, or the
+ * `entrypoint_setup_intents_only` setup variant when `setupPubkey` is given — same
+ * intents-only signature hash either way, so the user's single assertion covers both.
+ */
+export async function buildAccountBatchCall(
   wallet: ObsidionWallet,
   contractService: ContractService,
   user: AztecAddress,
   intentHashes: Fr[],
+  setupPubkey?: { x: number[]; y: number[] },
 ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput }> {
   const accountArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
   )
-  const call = (
-    await Contract.at(user, accountArtifact, wallet).methods.authorize_intents!(
-      padIntentHashes(intentHashes),
-    ).request()
-  ).calls[0]!
+  const methods = Contract.at(user, accountArtifact, wallet).methods
+  const interaction = setupPubkey
+    ? methods.entrypoint_setup_intents_only!(
+        padIntentHashes(intentHashes),
+        setupPubkey.x,
+        setupPubkey.y,
+      )
+    : methods.authorize_intents!(padIntentHashes(intentHashes))
+  const call = (await interaction.request()).calls[0]!
   const instance = await wallet.pxe.getContractInstance(user)
   if (!instance) throw new Error("user account instance not registered in PXE")
   return { call, classWitness: await contractClassWitness(instance) }
+}
+
+/**
+ * Whether `user` already holds a subscription in THIS ClaimFPC instance — the only correct input to
+ * the `subscribe_with_name_claim` vs `sponsor` choice. Subscription notes live in the deployed
+ * contract's storage, so a redeployed FPC answers false for every account that subscribed to the
+ * previous one, and any local "already subscribed" flag is wrong the moment the address moves.
+ *
+ * A utility (unconstrained) call: no transaction, no fee. Callers should memoize per
+ * (user, fpcAddress) rather than asking once per transaction.
+ */
+export async function hasClaimFpcSubscription(
+  wallet: ObsidionWallet,
+  fpcAddress: AztecAddress,
+  fpcArtifact: ContractArtifact,
+  user: AztecAddress,
+): Promise<boolean> {
+  const contract = Contract.at(fpcAddress, fpcArtifact, wallet)
+  // `from: user` scopes the utility's note view to the subscription's owner; without it PXE reads
+  // an empty set and every account looks unsubscribed.
+  const sim = await contract.methods.has_subscription!(user).simulate({ from: user })
+  return Boolean(sim.result)
 }
 
 /** Chain binding fields for authwit intent hashes. */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
 import {
   AmountChipRow,
@@ -12,12 +12,13 @@ import {
   ScreenNavBar,
   Spinner,
   TextField,
-  Toast,
 } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
+import { accountNeedsInit } from "../onboarding/accountSetup"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
 
@@ -61,6 +62,7 @@ export function ReceiveScreen() {
   // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending()
   const { obsidionWallet } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -71,7 +73,6 @@ export function ReceiveScreen() {
   const [phase, setPhase] = useState<"form" | "depositing" | "sent">("form")
   const [stage, setStage] = useState<DepositStage>()
   const [publishing, setPublishing] = useState(false)
-  const [error, setError] = useState<string>()
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
@@ -82,7 +83,6 @@ export function ReceiveScreen() {
   const resolveAddress = useCallback(
     (fresh = false) => {
       if (!handle || !obsidionWallet || !contractService) return
-      setError(undefined)
       // `stage` is cleared per terminal branch, never on the outer chain: `depositAddress` settles
       // as soon as the address is known, while the publish behind it keeps reporting stages. A
       // single outer `finally` would clear the stage before those arrive and leave it stuck on the
@@ -100,28 +100,49 @@ export function ReceiveScreen() {
           }
           setPublishing(true)
           next.published
-            .catch((e) => setError(friendlyError(e)))
+            .catch((e) => showReportableError(e, "deposit:publish", { message: friendlyError(e) }))
             .finally(() => {
               setPublishing(false)
               setStage(undefined)
             })
         })
         .catch((e) => {
-          setError(friendlyError(e))
+          showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
           setStage(undefined)
         })
     },
     [gateway, handle, obsidionWallet, contractService],
   )
 
+  // A first-ever publish batches the account's setup call, which needs a WebAuthn assertion — and
+  // `navigator.credentials.get()` without user activation is refused outright by some browsers, so
+  // that one case waits for a click instead of auto-resolving. The click yields the same single
+  // transaction either way; only the trigger differs. Undefined until the check settles, so the
+  // screen never briefly offers the wrong one.
+  const [needsGesture, setNeedsGesture] = useState<boolean>()
+  useEffect(() => {
+    if (!obsidionAccount) return
+    let cancelled = false
+    const check = () => accountNeedsInit(obsidionAccount)
+    check().then((v) => {
+      if (!cancelled) setNeedsGesture(v)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [obsidionAccount])
+
   // Once per mount, not once per `resolveAddress` identity: every derivation costs a proof and one
   // sponsored-broadcast slot, so a context value re-identifying must not silently buy another.
   const resolved = useRef(false)
   useEffect(() => {
-    if (resolved.current || claiming) return
+    // The claiming gate is effectful, not cosmetic: while the registration is unconfirmed, no
+    // address may be derived or published for a name that may be lost. It never consumes the
+    // once-per-mount ref, so pending → settled re-triggers the auto-resolve without a remount.
+    if (claiming || needsGesture !== false || resolved.current) return
     resolved.current = true
     resolveAddress()
-  }, [resolveAddress, claiming])
+  }, [resolveAddress, claiming, needsGesture])
 
   if (claiming) {
     return (
@@ -139,7 +160,6 @@ export function ReceiveScreen() {
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
     setPhase("depositing")
-    setError(undefined)
     try {
       const res = await gateway.deposit(obsidionWallet, contractService, {
         target: deposit,
@@ -151,22 +171,34 @@ export function ReceiveScreen() {
       setDeposit({ address: res.address, name: res.name })
       setPhase("sent")
     } catch (e) {
-      setError(friendlyError(e))
+      showReportableError(e, "deposit:send", { message: friendlyError(e) })
       setPhase("form")
     }
   }
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+    <div className="ww-flow">
       <ScreenNavBar
         title="Add funds"
         leadingIcon={phase === "sent" ? "close" : "back"}
         onLeading={() => navigate("/")}
       />
 
-      {error && (
-        <div style={{ marginTop: 16 }}>
-          <Toast kind="error" message={error} onDismiss={() => setError(undefined)} />
+      {/* The click IS the address request — one tx behind it sets the account up, claims the
+          sponsored fee subscription and publishes the address. It exists only because the passkey
+          prompt inside that tx needs a user gesture to be allowed at all. */}
+      {needsGesture && !deposit && !stage && (
+        <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 16 }}>
+          <GlassRowCard>
+            <span className="zkm-type-card-title" style={{ color: "var(--text-primary)" }}>
+              Get your deposit address
+            </span>
+            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+              Your first one comes with a passkey confirmation — it activates your account and your
+              free sponsored fees in the same transaction. It only happens once.
+            </span>
+          </GlassRowCard>
+          <PrimaryGradientButton title="Continue" onClick={() => resolveAddress()} />
         </div>
       )}
 
@@ -196,7 +228,7 @@ export function ReceiveScreen() {
         </>
       )}
 
-      {phase === "form" && (
+      {phase === "form" && !(needsGesture && !deposit) && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>
@@ -274,8 +306,6 @@ export function ReceiveScreen() {
                 onClick={l1.switchNetwork}
               />
             )}
-            {l1.error && <Toast kind="error" message={l1.error} />}
-
             <TextField
               label="Amount"
               placeholder="0.00"
