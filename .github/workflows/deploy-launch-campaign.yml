@@ -87,6 +87,10 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      # Only next hits the production slot; PRs and any other ref preview.
+      SLOT: ${{ (github.ref == 'refs/heads/next' && github.event_name != 'pull_request' &&
+        github.event.inputs.production != 'false') && 'production' || 'preview' }}
     # Drafts deploy nothing (previews start at ready_for_review) unless the
     # vercel-deploy label opts them in; re-adding that label re-triggers a
     # deploy, while additions of any other label do not. Fork PRs get no
@@ -106,27 +110,15 @@ jobs:
           ref:
             ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || '' }}
 
+      # Installs the pnpm version pinned by root package.json `packageManager`.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
+          cache: "pnpm"
 
       # Root install without the oxide submodule, like ci-core/ci-backend.
       - name: Install dependencies
@@ -144,7 +136,6 @@ jobs:
       # VERCEL_TOKEN_MICHAELELLIOT) makes Vercel show that teammate as the
       # deployment creator; actors without one deploy with the shared token.
       - name: Select deploy token
-        id: token
         env:
           ACTOR: ${{ github.actor }}
           # Full secrets blob so a new VERCEL_TOKEN_* secret needs no workflow
@@ -160,41 +151,26 @@ jobs:
             TOKEN=$(jq -r '.VERCEL_TOKEN // empty' <<<"$SECRETS_JSON")
           fi
           [ -n "$TOKEN" ] || { echo "::error::VERCEL_TOKEN is unset"; exit 1; }
-          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
-
-      # Only next hits the production slot; PRs and any other ref preview.
-      - name: Decide slot
-        id: slot
-        run: |
-          SLOT=preview
-          if [ "${{ github.ref }}" = "refs/heads/next" ] &&
-             [ "${{ github.event_name }}" != "pull_request" ] &&
-             [ "${{ github.event.inputs.production || 'true' }}" != "false" ]; then
-            SLOT=production
-          fi
-          echo "slot=$SLOT" >> "$GITHUB_OUTPUT"
+          echo "VC_TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
       - name: Pull Vercel environment
-        run:
-          vercel pull --yes --environment=${{ steps.slot.outputs.slot }} --token=${{
-          steps.token.outputs.token }} --cwd "$PKG_DIR"
+        run: vercel pull --yes --environment="$SLOT" --token "$VC_TOKEN" --cwd "$PKG_DIR"
 
       - name: Build and deploy
-        id: deploy
         run: |
           PROD=""
-          [ "${{ steps.slot.outputs.slot }}" = "production" ] && PROD="--prod"
-          vercel build $PROD --token=${{ steps.token.outputs.token }} --cwd "$PKG_DIR"
-          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ steps.token.outputs.token }} --yes --cwd "$PKG_DIR")
-          echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
+          [ "$SLOT" = "production" ] && PROD="--prod"
+          vercel build $PROD --token "$VC_TOKEN" --cwd "$PKG_DIR"
+          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token "$VC_TOKEN" --yes --cwd "$PKG_DIR")
+          echo "DEPLOY_URL=$DEPLOY_URL" >> "$GITHUB_ENV"
 
           # Stable per-PR alias, re-pointed on every deploy. (The CLI's
           # automatic <project>-<user>-<team> alias is tied to the token
           # owner's account and cannot be disabled.)
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             ALIAS="${PROJECT_NAME}-pr-${{ github.event.pull_request.number }}-${TEAM_SLUG}.vercel.app"
-            vercel alias set "$DEPLOY_URL" "$ALIAS" --scope "$TEAM_SLUG" --token=${{ steps.token.outputs.token }}
-            echo "alias=https://$ALIAS" >> $GITHUB_OUTPUT
+            vercel alias set "$DEPLOY_URL" "$ALIAS" --scope "$TEAM_SLUG" --token "$VC_TOKEN"
+            echo "DEPLOY_ALIAS=https://$ALIAS" >> "$GITHUB_ENV"
           fi
 
       # A GitHub Deployment record, like the ones Vercel's GitHub App creates
@@ -209,8 +185,7 @@ jobs:
         with:
           script: |
             const isPR = context.eventName === 'pull_request';
-            const prod = '${{ steps.slot.outputs.slot }}' === 'production';
-            const url = ('${{ steps.deploy.outputs.alias }}' || '${{ steps.deploy.outputs.url }}');
+            const prod = process.env.SLOT === 'production';
             const { data: dep } = await github.rest.repos.createDeployment({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -226,7 +201,7 @@ jobs:
               repo: context.repo.repo,
               deployment_id: dep.id,
               state: 'success',
-              environment_url: url,
+              environment_url: process.env.DEPLOY_ALIAS || process.env.DEPLOY_URL,
               log_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               auto_inactive: true,
             });
@@ -247,13 +222,13 @@ jobs:
                 issue_number: context.issue.number,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                body: `🚀 **${name} preview:** ${{ steps.deploy.outputs.url }}`,
+                body: `🚀 **${name} preview:** ${process.env.DEPLOY_URL}`,
               });
             }
 
             // Append the stable per-PR alias to the PR description, once.
             if (process.env.PR_DESCRIPTION_ALIAS === 'true') {
-              const alias = '${{ steps.deploy.outputs.alias }}';
+              const alias = process.env.DEPLOY_ALIAS;
               const { data: pr } = await github.rest.pulls.get({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
