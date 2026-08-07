@@ -11,14 +11,26 @@
  *
  * `SETTLE_WINDOW_MS` must stay above the router's sponsor deadline: only then does "older than
  * the settle window" prove the previous attempt is finished rather than merely slow.
+ *
+ * `account` is stored as a keyed digest, never raw — it is a PK component compared only for
+ * equality, and the in-window count is scoped by subject alone. Rows are transient:
+ * `cleanupExpired` drops them once the window (plus grace) has lapsed, when they no longer
+ * influence any decision.
  */
 
 import { randomUUID } from "crypto"
 import type { Pool } from "pg"
 import type { Address } from "viem"
 
+import type { IdentityHasher } from "./identityHash.js"
+
 /** How long an unsettled slot blocks a same-slot retry. Must exceed the sponsor deadline. */
 export const SETTLE_WINDOW_MS = 60_000
+
+/** Rows removed per sweep pass; bounds the statement's cost. */
+const CLEANUP_BATCH = 1_000
+/** How long past its window a slot row is kept. */
+const RETENTION_GRACE_SECONDS = 3_600
 
 export type ClaimSlotResult =
   /** Slot is ours: proceed, and release it if the sponsor fails. */
@@ -46,7 +58,11 @@ type SlotKey = Pick<ClaimSlotParams, "subject" | "account" | "nonce">
 const hexToBuf = (h: string): Buffer => Buffer.from(h.slice(2), "hex")
 
 export class PgSponsorshipQuotaStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, private readonly hasher: IdentityHasher) {}
+
+  private accountDigest(account: Address): Buffer {
+    return this.hasher.hash("sponsorship-quota:account", hexToBuf(account))
+  }
 
   /**
    * Decide whether this op may be sponsored, recording the slot when it may. Serialized per
@@ -60,7 +76,7 @@ export class PgSponsorshipQuotaStore {
       await client.query("BEGIN")
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [p.subject])
 
-      const account = hexToBuf(p.account)
+      const account = this.accountDigest(p.account)
       const nonce = p.nonce.toString()
       const existing = await client.query(
         `SELECT sponsored_at,
@@ -147,7 +163,7 @@ export class PgSponsorshipQuotaStore {
        VALUES ($1, $2, $3, gen_random_uuid(), clock_timestamp(), clock_timestamp())
        ON CONFLICT (subject, account, nonce)
        DO UPDATE SET sponsored_at = COALESCE(sponsorship_quota.sponsored_at, clock_timestamp())`,
-      [p.subject, hexToBuf(p.account), p.nonce.toString()],
+      [p.subject, this.accountDigest(p.account), p.nonce.toString()],
     )
   }
 
@@ -161,7 +177,28 @@ export class PgSponsorshipQuotaStore {
       `DELETE FROM sponsorship_quota
         WHERE subject = $1 AND account = $2 AND nonce = $3
           AND lease_id = $4 AND sponsored_at IS NULL`,
-      [p.subject, hexToBuf(p.account), p.nonce.toString(), p.leaseId],
+      [p.subject, this.accountDigest(p.account), p.nonce.toString(), p.leaseId],
     )
+  }
+
+  /**
+   * Delete a batch of rows past window + grace, oldest first. Bounded per sweep; `SKIP LOCKED`
+   * keeps a sweep from blocking a concurrent claim. Takes the window per call, like `claimSlot`,
+   * so the sweep can never age rows out on a different window than the one deciding them.
+   */
+  async cleanupExpired(windowSeconds: number, limit = CLEANUP_BATCH): Promise<number> {
+    const result = await this.pool.query(
+      `DELETE FROM sponsorship_quota q
+        USING (
+          SELECT subject, account, nonce FROM sponsorship_quota
+           WHERE granted_at < clock_timestamp() - make_interval(secs => $2)
+           ORDER BY granted_at
+           LIMIT $1
+           FOR UPDATE SKIP LOCKED
+        ) victim
+        WHERE q.subject = victim.subject AND q.account = victim.account AND q.nonce = victim.nonce`,
+      [limit, windowSeconds + RETENTION_GRACE_SECONDS],
+    )
+    return result.rowCount ?? 0
   }
 }

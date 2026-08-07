@@ -338,11 +338,17 @@ DATABASE_URL="$(echo "$DB" | sed -E 's#@[^/]+/#@localhost:5432/#')" \
   pnpm --filter @obsidion/account-service db:migrate
 ```
 
-The migrations (`001`/`002`/`003`) are idempotent `CREATE … IF NOT EXISTS`; the
-service role has `GRANT ALL ON SCHEMA public`, enough for the DDL. Fallback:
-paste the three
-`packages/backend/account-service/src/db/migrations/00{1,2,3}_*.sql` files as
-heredocs into a bastion `psql` session.
+The migrations are idempotent — DDL is `CREATE … IF NOT EXISTS`, and `008`'s data
+purge is predicate-guarded so re-runs are no-ops; the service role has
+`GRANT ALL ON SCHEMA public`, enough for both. Fallback: paste the
+`packages/backend/account-service/src/db/migrations/*.sql` files as heredocs
+into a bastion `psql` session.
+
+For a release carrying a data migration (first: `008`, the plaintext-identity
+purge), run the migrate step **before AND after** the AS-8 roll — the trailing
+run purges rows the outgoing task generation wrote during the ECS overlap.
+Correctness never depends on the ordering (new code cannot match pre-`008`
+rows), so a missed run degrades retention timing, not behavior.
 
 ### AS-8 — Flip `track_deployed_image`, re-roll, smoke
 

@@ -28,6 +28,7 @@ import { XAuthService } from "./src/services/xauth/x_auth_service.js"
 import { HttpXApi } from "./src/services/xauth/x_api.js"
 import { createXAuthRouter } from "./src/services/xauth/router.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
+import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.js"
 import { PgSponsorshipQuotaStore } from "./src/stores/PgSponsorshipQuotaStore.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
@@ -54,6 +55,8 @@ import { freezeGate } from "./src/gating/freeze.js"
 import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
 
 dotenv.config({ path: [".env", "../.env"] })
+
+const RETENTION_SWEEP_INTERVAL_MS = 600_000
 
 function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
   if (!/^\/(attest|domain|paymaster|bundler)(\/|$)/.test(req.path)) {
@@ -125,10 +128,18 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const rateLimitStore = config.IS_TEST_MODE
     ? null
     : new PgRateLimitStore({ pool: limiterPool, pepper: config.rateLimitPepper })
-  rateLimitStore?.startCleanup()
+  // Frozen means every retention sweep pauses, limiter counters included — the kill switch
+  // preserves evidence, and a carve-out would make that claim false.
+  if (!config.freeze) rateLimitStore?.startCleanup()
   const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE)
   const appAttestStore = new PgAppAttestStore(pool)
-  const claimStore = new PgClaimStore(pool)
+  // Identity columns store keyed digests; test mode has no configured pepper, so a fixed one
+  // keeps dev hashes stable across restarts (in-window replay depends on it).
+  const identityHasher = new IdentityHasher(
+    config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
+  )
+  const claimStore = new PgClaimStore(pool, identityHasher)
+  const quotaStore = new PgSponsorshipQuotaStore(pool, identityHasher)
 
   // Production assertion verifier (cert-chain / OID / P-256 assertion), ported
   // from ens-gateway. Under IS_TEST_MODE the gate is a pass-through; outside test
@@ -206,7 +217,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     const quota: QuotaConfig =
       config.sponsorshipQuotaMax > 0
         ? {
-            store: new PgSponsorshipQuotaStore(pool),
+            store: quotaStore,
             max: config.sponsorshipQuotaMax,
             windowSeconds: config.sponsorshipQuotaWindowSeconds,
           }
@@ -244,9 +255,26 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     })
   })
 
+  // Identity-row retention: one sweep pass drops lapsed sessions/handshakes, past-deadline
+  // claims, and past-window quota slots. Not started under FREEZE — an incident investigation
+  // must not race a timer deleting the rows that distinguish legitimate claims from forged ones.
+  let retentionTimer: NodeJS.Timeout | undefined
+  if (!config.freeze) {
+    const sweep = (label: string, run: () => Promise<unknown>) =>
+      run().catch((err) => console.error(`[retention] ${label} sweep failed:`, err))
+    retentionTimer = setInterval(() => {
+      void sweep("x-session", () => xSessionStore.cleanupExpired())
+      void sweep("domain-claims", () => claimStore.cleanupExpired())
+      void sweep("sponsorship-quota", () =>
+        quotaStore.cleanupExpired(config.sponsorshipQuotaWindowSeconds),
+      )
+    }, RETENTION_SWEEP_INTERVAL_MS)
+    retentionTimer.unref()
+  }
+
   const shutdown = async () => {
-    // Both pools and the cleanup timer are owned here; leaving any of them open leaks sockets on
-    // redeploy and holds the test runner open.
+    // Timers first, pools last: a sweep firing after the pools end would reject on a closed pool.
+    if (retentionTimer) clearInterval(retentionTimer)
     await rateLimitStore?.shutdown()
     await Promise.all([pool.end(), limiterPool.end()])
   }
