@@ -1,0 +1,189 @@
+name: CI — Drift Guards
+
+# These guards catch committed artifacts and constants drifting from the source
+# circuits they were derived from. Each failing step prints its own remedy.
+#
+# On pull requests they are reached through ci.yml's `drift` flag; the schedule is
+# the standalone entry point for the daily default-branch check.
+on:
+  workflow_call:
+    inputs:
+      run_vk:
+        type: boolean
+        default: true
+      run_paylink:
+        type: boolean
+        default: true
+  schedule:
+    # Daily oxide-manifest drift check against the default branch. Only job 3
+    # wants this cadence — see the guards on jobs 1 and 2.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+env:
+  AZTEC_VERSION: 5.1.0
+
+# ── Job 1: App Attest VK Drift Guard ──────────────────────────────────────────
+jobs:
+  vk-drift:
+    name: App Attest VK Drift Guard
+    runs-on: ubuntu-latest
+    # Excluded from the schedule: the cron exists for job 3, and this is a
+    # 30-minute nargo+bb rebuild that only its own sources can invalidate.
+    # `inputs` is empty on workflow_dispatch, hence the explicit first clause.
+    if: |
+      github.event_name != 'schedule' &&
+      (github.event_name == 'workflow_dispatch' || inputs.run_vk) &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    # Barretenberg.new({}) and getVerificationKey have hung on this circuit
+    # in the past; without this the default 360-min timeout burns the runner.
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry (needed by Aztec installer)
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run: .github/scripts/install-aztec.sh
+
+      - name: Add Aztec binaries to PATH
+        run: .github/scripts/add-aztec-to-path.sh
+
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        # Full install — do NOT skip on cache hit. The generator must execute
+        # every run to detect drift; a cached install with a stale generated
+        # file would mask the very thing this guard is meant to catch.
+        run: pnpm install --frozen-lockfile --prod=false
+
+      - name: Regenerate app_attest_chain artifacts
+        timeout-minutes: 20
+        env:
+          # Disables the post-build `pnpm --filter @obsidion/contracts build`
+          # step — this workflow compiles ONLY app_attest_chain so tsc would
+          # fail on the JSON imports for other artifacts not built here.
+          SKIP_CONTRACTS_DIST_REBUILD: "1"
+        run: pnpm build-contracts -c app_attest_chain
+
+      - name: Verify no drift in AUTO-GEN block or circuit JSON
+        run: |
+          .github/scripts/assert-no-drift.sh "pnpm build-contracts -c app_attest_chain" \
+            packages/core/src/constants/index.ts \
+            packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json
+
+  # ── Job 2: Paylink Freshness Guard ──────────────────────────────────────────
+  paylink-drift:
+    name: Source / vkey / artifacts / constants freshness (Checks A + D + C)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: |
+      github.event_name != 'schedule' &&
+      (github.event_name == 'workflow_dispatch' || inputs.run_paylink) &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prod=false
+
+      - name: Run checker unit tests
+        run: pnpm --dir packages/backend exec vitest run src/checkPaylinkFreshness.test.ts
+
+      - name: Check source address + vkey hash + artifact class ids (A + D + C)
+        # grep guards the one silent failure mode: if the script's CLI entry
+        # guard ever stops firing, exit 0 with no output must NOT read as green.
+        run: |
+          out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts)
+          echo "$out"
+          echo "$out" | grep -q "paylink freshness checks passed"
+
+  # ── Job 3: Oxide manifest drift (Check B — scheduled only) ─────────────────
+  oxide-manifest-drift:
+    name: Oxide manifest drift (Check B)
+    # Schedule/dispatch only. A red here means oxide redeployed, which should
+    # alert — not block a PR, and not red the push gate on `next` either, which
+    # a bare `!= 'pull_request'` would do now that ci.yml calls this on push.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prod=false
+
+      - name: Check registry vs live oxide manifest (B)
+        run: |
+          out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts --oxide-manifest)
+          echo "$out"
+          echo "$out" | grep -q "paylink freshness checks passed"

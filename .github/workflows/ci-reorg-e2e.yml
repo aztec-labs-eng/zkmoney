@@ -1,26 +1,17 @@
 name: CI — Reorg E2E
 
-# Standalone shard for the forced-L1-rollback e2e. Restores the same
-# contract-artifacts cache ci-sandbox populates (only a cold miss recompiles
-# contracts here) plus the same sdk-chain build cache ci-sandbox.yml's
-# sdk-tests/fees/front-core jobs populate (core/contracts/proving-progress/sdk
-# dist + the oxide-tee build output) — identical cache key, so whichever job
-# runs first on a commit warms it for the rest.
+# Standalone shard for the forced-L1-rollback e2e. Shares ci-sandbox's contract-artifacts
+# and sdk-chain cache keys, so whichever workflow runs first on a commit warms the rest.
 #
-# Manual-dispatch only for now: the suite is reliable against a warmed local
-# network but has three deterministic failure modes on a virgin chain (see
-# docs/reorg-verification.md "Known fresh-chain instability") — and a CI runner
-# is always a virgin chain. Flip the pull_request trigger to a general PR gate
-# once those are resolved.
+# Not a PR gate: the suite is reliable against a warmed local network but has three
+# deterministic failure modes on a virgin chain (docs/reorg-verification.md, "Known
+# fresh-chain instability"), and a CI runner is always one.
 
 on:
   workflow_dispatch:
-  # workflow_dispatch (and schedule) only fire once a workflow file exists on
-  # the default branch — this repo's is `next`. Until this reaches next, the
-  # only way to actually exercise the workflow is a pull_request event, so it
-  # runs on any PR touching the harness or this file (mirrors ci-migration.yml).
-  # Scoped to the harness, not the reorg sources it exercises: the suite is not
-  # yet a trustworthy gate (see below), so it should not fire on product edits.
+  # workflow_dispatch only fires once the file is on the default branch, so until this
+  # lands on `next` a PR event is the only way to exercise it. Scoped to the harness
+  # rather than the reorg sources, since the suite isn't a trustworthy gate yet.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -47,18 +38,12 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
-          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-
-      - name: Enable Corepack
-        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec
@@ -80,11 +65,7 @@ jobs:
           env.AZTEC_VERSION }})
 
       - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+        run: .github/scripts/add-aztec-to-path.sh
 
       # Same key expression as ci-sandbox's build-contracts job so warm caches are shared
       # across the two workflows.
@@ -107,9 +88,8 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -125,13 +105,9 @@ jobs:
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: pnpm build-contracts
 
-      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
-      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
-      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
-      # build/gen_abis each check their own output before running), so restoring its
-      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
-      # that builds this chain (ci-sandbox's sdk-tests/fees/front-core, this job) so
-      # whichever runs first on a commit warms it for the rest.
+      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
+      # the whole build step is skipped on a hit instead. Every job building this chain shares
+      # the key, so whichever runs first warms the rest.
       - name: Cache sdk chain build output
         id: cache-sdk-build
         uses: actions/cache@v4
@@ -169,27 +145,9 @@ jobs:
       - name: Start Aztec Sandbox (prover delayed)
         env:
           PROVER_TEST_DELAY_MS: "120000"
-        # Log to a file, not the step's stdout: a backgrounded process's output stops being
-        # captured once its step ends, which left the sequencer silent for the whole test
-        # window and made a checkpoint stall undiagnosable from the run log alone.
         run: |
           nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
-          echo "Waiting for sandbox to be ready..."
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready after ~${i}s"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready within 120s"
-              tail -200 /tmp/aztec-sandbox.log || true
-              exit 1
-            fi
-            sleep 1
-          done
+          AZTEC_LOG_FILE=/tmp/aztec-sandbox.log .github/scripts/wait-for-sandbox.sh 120
 
       - name: Build sdk chain (cache miss only)
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'

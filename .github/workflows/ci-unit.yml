@@ -2,12 +2,15 @@ name: CI — Unit + Isolation Tests
 
 # Four unrelated suites share one matrix because they share one setup shape; the per-suite
 # flags gate the extra steps only some of them need.
+#
+# Reached only through ci.yml, which owns the triggers and the path gating — a direct
+# trigger here would double every run.
 
 on:
-  push:
-    branches: [main, alpha, next]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
+    secrets:
+      OXIDE_SUBMODULE_PAT:
+        required: true
 
 concurrency:
   group: ci-unit-${{ github.ref }}

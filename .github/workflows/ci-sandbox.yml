@@ -1,10 +1,40 @@
 name: CI — Sandbox Tests
 
+# ci.yml owns the pull_request/push triggers and the path gating; a second automatic trigger
+# here would double every run, and this is the most expensive suite in the repo.
+#
+# workflow_dispatch is the manual backstop for a change ci.yml gates out — a CI-only PR, or a
+# path the flags don't reach. It forces every job on: `inputs` is empty on a dispatch, so each
+# job's guard names the event explicitly rather than reading a boolean that isn't there.
+# The Actions UI only offers it once this file is on the default branch; before then, and for
+# any branch after, use `gh workflow run ci-sandbox.yml --ref <branch>`.
 on:
-  push:
-    branches: [main, alpha, next]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+  workflow_call:
+    # One input per job. build-contracts has none — it produces the artifact every other job
+    # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
+    inputs:
+      run_contracts_unit:
+        type: boolean
+        default: true
+      run_sdk:
+        type: boolean
+        default: true
+      run_fpc:
+        type: boolean
+        default: true
+      run_front_core:
+        type: boolean
+        default: true
+      run_web_wallet:
+        type: boolean
+        default: true
+      run_e2e:
+        type: boolean
+        default: true
+    secrets:
+      OXIDE_SUBMODULE_PAT:
+        required: true
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
@@ -27,47 +57,18 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
         with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-
-      - name: Install Foundry (needed by Aztec installer)
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          # Use the authenticated GitHub API rate limit (1000 req/h) instead
-          # of anonymous 60 req/h. Without this, foundryup's "fetch latest
-          # release tag" curl returns HTTP 403 once the shared runner IP
-          # has spent its anonymous quota.
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install Aztec
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run:
-          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
-          env.AZTEC_VERSION }})
-
-      - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache contract artifacts
         id: cache-contracts
@@ -89,39 +90,19 @@ jobs:
             'pnpm-workspace.yaml', 'vendor/oxide/noir-projects/**/src/**/*.nr',
             'vendor/oxide/noir-projects/**/Nargo.toml') }}
 
-      - name: Install pnpm
+      - name: Setup pnpm + install workspace
         if: steps.cache-contracts.outputs.cache-hit != 'true'
-        uses: pnpm/action-setup@v4
-
-      - name: Get pnpm store directory
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: ./.github/actions/setup-pnpm
         with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
-        # build_contracts.sh derives the app_attest_chain VK via the sdk helper,
-        # which imports @aztec/bb.js from the sdk devDependencies.
-        run: pnpm install --frozen-lockfile --prod=false
+          install-args: --prod=false
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: pnpm build-contracts
 
-      # Hand the compiled artifacts to the consumer jobs via a run-scoped
-      # artifact (deterministically available to `needs:` dependents), not the
-      # build-skip cache above — a same-run cache save→restore races GitHub's
-      # cache write-propagation and starves consumers on a freshly rotated key.
-      # Unconditional: on a cache hit the build steps are skipped but the cache
-      # restored target/ into the path, so there is always something to upload.
+      # Consumers take the artifact, not the cache above: a same-run cache save→restore
+      # races GitHub's write-propagation and starves them on a freshly rotated key. Runs
+      # unconditionally — a cache hit still leaves target/ populated to upload.
       - name: Upload contract artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -134,6 +115,7 @@ jobs:
     name: Contracts Unit Tests
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_contracts_unit
 
     steps:
       - uses: actions/checkout@v4
@@ -141,17 +123,12 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-
-      - name: Enable Corepack
-        run: corepack enable
 
       - name: Download contract artifacts
         # utils.ts top-level imports contract JSONs from src/artifacts/target/*;
@@ -161,31 +138,12 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
 
       - name: Build @obsidion/core
-        # vitest in contracts/ resolves `@obsidion/core/constants` (re-exported
-        # by services/index.ts) via the package.json exports map, which points
-        # at packages/core/dist/. Without core built, vitest fails to load.
-        # Other ci-sandbox jobs build core transitively via
-        # `cd packages/contracts && pnpm build` (contracts' build script
-        # chains @obsidion/core build first), but contracts-unit runs vitest
-        # directly without that prefix.
+        # This job runs vitest directly, so nothing builds core transitively for it — and
+        # the exports map resolves @obsidion/core/constants out of core's dist/.
         run: pnpm --filter @obsidion/core build
 
       - name: Run ContractService unit tests
@@ -195,19 +153,15 @@ jobs:
     name: SDK Integration Tests (${{ matrix.shard.name }})
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
 
     strategy:
       fail-fast: false
       matrix:
         shard:
-          # The seven test invocations are unchanged — same commands, same
-          # env, same services (sandbox + Postgres + email-registry) in every
-          # shard — but distributed across four runners, balanced by measured
-          # group duration, so wall time ≈ the slowest group instead of the
-          # sum of all seven. Each `groups` token gates its step below via
-          # contains(); tokens are chosen to be collision-free substrings.
-          # The ClaimFPC suites run in the `fpc-helpers` job — its runner has
-          # the same sandbox + sdk build and only one suite of its own.
+          # Seven suites over four runners, balanced by measured duration, so wall time is
+          # the slowest group rather than the sum. Each `groups` token gates its step below
+          # via contains(), so tokens have to stay collision-free substrings.
           - { name: "alpha-account + xmtp", groups: "alpha-account xmtp" }
           - { name: "oidc + token", groups: "oidc token" }
           - { name: "paylink-email", groups: "paylink-email" }
@@ -232,32 +186,18 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
-          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
         with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-
-      - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -272,30 +212,12 @@ jobs:
           nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
           echo "Sandbox starting in background (pid $!); readiness gated before tests"
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
-      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
-      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
-      # build/gen_abis each check their own output before running), so restoring its
-      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
-      # that builds this chain (this job's 4 shards, fees, front-core, ci-reorg-e2e.yml)
-      # so whichever runs first on a commit warms it for the rest.
+      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
+      # the whole build step is skipped on a hit instead. Every job building this chain shares
+      # the key, so whichever runs first warms the rest.
       - name: Cache sdk chain build output
         id: cache-sdk-build
         uses: actions/cache@v4
@@ -346,22 +268,7 @@ jobs:
           sleep 5
 
       - name: Wait for sandbox readiness
-        run: |
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready"
-              tail -200 /tmp/aztec-sandbox.log || true
-              exit 1
-            fi
-            sleep 1
-          done
+        run: .github/scripts/wait-for-sandbox.sh 120
 
       - name: Run Alpha Account Tests
         if: contains(matrix.shard.groups, 'alpha-account')
@@ -408,6 +315,7 @@ jobs:
     name: FPC Deploy Helpers + Claim FPC
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
 
     steps:
       - uses: actions/checkout@v4
@@ -415,32 +323,18 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
-          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
         with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-
-      - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -455,30 +349,12 @@ jobs:
           nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
           echo "Sandbox starting in background (pid $!); readiness gated before tests"
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
-      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
-      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
-      # build/gen_abis each check their own output before running), so restoring its
-      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
-      # that builds this chain (sdk-tests, this job, front-core, ci-reorg-e2e.yml) so
-      # whichever runs first on a commit warms it for the rest.
+      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
+      # the whole build step is skipped on a hit instead. Every job building this chain shares
+      # the key, so whichever runs first warms the rest.
       - name: Cache sdk chain build output
         id: cache-sdk-build
         uses: actions/cache@v4
@@ -516,22 +392,7 @@ jobs:
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
       - name: Wait for sandbox readiness
-        run: |
-          for i in $(seq 1 120); do
-            if curl -s -X POST http://localhost:8080 \
-              -H "Content-Type: application/json" \
-              -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
-              2>/dev/null | grep -q "result"; then
-              echo "Sandbox is ready"
-              break
-            fi
-            if [ "$i" -eq 120 ]; then
-              echo "ERROR: Sandbox did not become ready"
-              tail -200 /tmp/aztec-sandbox.log || true
-              exit 1
-            fi
-            sleep 1
-          done
+        run: .github/scripts/wait-for-sandbox.sh 120
 
       # Sandbox-free, but they need the contract artifacts and the built sdk this runner
       # already has: the ClaimFPC config-fingerprint cases.
@@ -554,12 +415,8 @@ jobs:
           CI: true
         run: cd packages/backend && pnpm test:fpc
 
-      # The sdk ClaimFPC suites (NameClaim sponsorship, AssertedToken TEE
-      # paylink, SIPA self-broadcast — the latter witnesses the
-      # sipa_user_resolution circuit from the downloaded artifact via noir_js and
-      # proves via bb.js, so no nargo runs here). They live here rather than in
-      # the sdk-tests matrix: same sandbox + sdk build, no Postgres/email-registry
-      # needed, and this runner otherwise runs a single suite.
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build, no Postgres
+      # or email-registry needed, and this runner otherwise holds a single suite.
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test -- fpc/
 
@@ -573,6 +430,7 @@ jobs:
     name: Front Core
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
 
     steps:
       - uses: actions/checkout@v4
@@ -580,32 +438,18 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
-          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
         with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-
-      - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -613,30 +457,12 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
-      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
-      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
-      # build/gen_abis each check their own output before running), so restoring its
-      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
-      # that builds this chain (sdk-tests, fees, this job, ci-reorg-e2e.yml) so whichever
-      # runs first on a commit warms it for the rest.
+      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
+      # the whole build step is skipped on a hit instead. Every job building this chain shares
+      # the key, so whichever runs first warms the rest.
       - name: Cache sdk chain build output
         id: cache-sdk-build
         uses: actions/cache@v4
@@ -680,6 +506,7 @@ jobs:
     name: Web Wallet
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_web_wallet
 
     steps:
       - uses: actions/checkout@v4
@@ -687,31 +514,18 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
         with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-
-      - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -719,22 +533,8 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
 
       # web-wallet resolves @obsidion/{core,sdk,front-core} from built dist (only
       # @obsidion/web-ds is aliased to source), so build the front-core chain first
@@ -752,11 +552,10 @@ jobs:
     name: Web Wallet E2E
     needs: [build-contracts]
     runs-on: ubuntu-latest
-    # Full local stack (anvil+P256, aztec, oxide/obsidion/ClaimFPC deploys, backend
-    # services + mock TEE) via sandbox-up.sh, then Playwright against a prod build.
-    # In-browser proving is OFF (VITE_PROVER_ENABLED=false): the sandbox sequencer
-    # accepts unproven txs, so onboarding + sponsored paylink run in seconds. Real
-    # WASM proving is exercised locally, not per-PR.
+    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    # Playwright against a prod build on the full local stack. In-browser proving is off:
+    # the sandbox sequencer accepts unproven txs, so the specs run in seconds and real WASM
+    # proving stays a local exercise rather than a per-PR cost.
     timeout-minutes: 75
 
     steps:
@@ -765,42 +564,21 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v4
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
         with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-
-      - name: Install Foundry (Aztec installer + anvil P256 precompile)
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install Aztec
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run:
-          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
-          env.AZTEC_VERSION }})
-
-      - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          # anvil serves the P256 precompile the e2e stack needs, so Foundry has to
+          # land even when the Aztec cache hits.
+          foundry: always
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -808,22 +586,8 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
 
       # sandbox-up's deploy scripts (tsx) import @obsidion/core|sdk from their built
       # dist, and the app build consumes front-core dist. build:sdk chains
@@ -850,13 +614,9 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
         working-directory: packages/web-wallet
 
-      # Full sandbox: anvil(P256) + aztec + vendored-oxide compile + oxide/obsidion/
-      # ClaimFPC deploys + backend services + mock TEE. Idempotent and self-checking;
-      # backgrounds the long-running services (they persist to the e2e step on the
-      # same runner). --no-ticker: the onboarding+paylink specs self-drive any blocks
-      # they need (funding drives its own; everything else mines per-tx), so the
-      # continuous ticker only adds ~72s/block warps that race the chain clock ~9×
-      # wall speed and drift it past UTC midnight, tripping the FPC day-freshness check.
+      # --no-ticker because the specs self-drive whatever blocks they need: the continuous
+      # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
+      # it past UTC midnight, tripping the FPC's day-freshness check.
       - name: Bring up sandbox stack
         run: pnpm sandbox:up --no-ticker
         working-directory: packages/web-wallet
