@@ -141,6 +141,57 @@ export function computeFlags(rawFiles) {
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
     iac: all || any("iac/"),
+
+    // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
+    // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact
+    // and the sdk build chain, which is what `chain` below stands for.
+    ...sandboxFlags(all, any, exact),
+  }
+}
+
+/**
+ * The sdk build chain every sandbox job but contracts-unit rebuilds:
+ * proving-progress -> contracts -> build-oxide-tee (vendor/oxide) -> sdk, over @obsidion/core.
+ */
+function sandboxFlags(all, any, exact) {
+  const chain = any(
+    "packages/core/",
+    "packages/contracts/",
+    "packages/sdk/",
+    "packages/proving-progress/",
+    "vendor/oxide",
+  )
+  const web = any("packages/front-core/", "packages/web-wallet/", "packages/design-system/")
+
+  return {
+    // vitest over packages/contracts/test — @obsidion/core and the artifact only. The class-id
+    // suites pin ids of contracts compiled out of vendor/oxide, so a submodule bump reddens them.
+    sbx_contracts_unit: all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
+
+    // email-registry is a live dependency: the job loads its schema and starts the service before
+    // any shard runs. No shard imports front-core — the vitest `src` alias serves test/testnet only.
+    sbx_sdk: all || chain || any("packages/backend/email-registry/"),
+
+    // Reads packages/backend's src/, scripts/ and test/ — not the nine service sub-packages.
+    sbx_fpc:
+      all ||
+      chain ||
+      any("packages/backend/src/", "packages/backend/scripts/", "packages/backend/test/") ||
+      exact(
+        "packages/backend/package.json",
+        "packages/backend/tsconfig.fpc.json",
+        "packages/backend/vitest.unit.config.ts",
+      ),
+
+    // No @obsidion/web-ds dependency, so design-system does not reach it.
+    sbx_front_core: all || chain || any("packages/front-core/"),
+
+    // @obsidion/web-ds is aliased to design-system source in vitest.config.ts and vite.config.ts.
+    sbx_web_wallet: all || chain || web,
+
+    // sandbox:up starts anvil, an aztec node and seven backend services, so the whole backend
+    // tree counts here — the only job for which it does.
+    sbx_e2e: all || chain || web || any("packages/backend/"),
   }
 }
 
