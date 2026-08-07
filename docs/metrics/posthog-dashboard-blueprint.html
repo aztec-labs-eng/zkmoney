@@ -1,0 +1,1692 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zk.money Usage Metrics — PostHog Dashboard Blueprint</title>
+<style>
+  /* ---------- tokens: light is the base, dark redefines tokens only ---------- */
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --baseline: #c3c2b7;
+    --border: rgba(11, 11, 11, 0.10);
+    --accent: #4a3aa7;
+    --accent-soft: rgba(74, 58, 167, 0.09);
+    /* categorical slots (validated reference palette, light) */
+    --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100;
+    --c5: #e87ba4; --c6: #008300; --c7: #4a3aa7; --c8: #e34948;
+    /* ordinal blue ramp (light: steps 250→650) */
+    --o1: #86b6ef; --o2: #5598e7; --o3: #2a78d6; --o4: #1c5cab; --o5: #104281; --o6: #0d366b;
+    /* sequential ramp for heatmap (light) */
+    --q1: #cde2fb; --q2: #9ec5f4; --q3: #6da7ec; --q4: #3987e5; --q5: #256abf; --q6: #184f95; --q7: #0d366b;
+    --heat-ink-lo: #0b0b0b; --heat-ink-hi: #ffffff;
+    /* status (fixed) */
+    --good: #0ca30c; --warn: #fab219; --serious: #ec835a; --critical: #d03b3b;
+    --good-text: #006300;
+    --deemph: #c3c2b7;
+    --tip-bg: #0b0b0b; --tip-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0d0d0d;
+      --surface: #1a1a19;
+      --ink: #ffffff;
+      --ink-2: #c3c2b7;
+      --muted: #898781;
+      --grid: #2c2c2a;
+      --baseline: #383835;
+      --border: rgba(255, 255, 255, 0.10);
+      --accent: #9085e9;
+      --accent-soft: rgba(144, 133, 233, 0.14);
+      --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500;
+      --c5: #d55181; --c6: #008300; --c7: #9085e9; --c8: #e66767;
+      --o1: #9ec5f4; --o2: #6da7ec; --o3: #3987e5; --o4: #256abf; --o5: #184f95; --o6: #184f95;
+      --q1: #cde2fb; --q2: #9ec5f4; --q3: #6da7ec; --q4: #3987e5; --q5: #256abf; --q6: #184f95; --q7: #0d366b;
+      --good-text: #0ca30c;
+      --deemph: #52514e;
+      --tip-bg: #fcfcfb; --tip-ink: #0b0b0b;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #ffffff;
+    --ink-2: #c3c2b7;
+    --muted: #898781;
+    --grid: #2c2c2a;
+    --baseline: #383835;
+    --border: rgba(255, 255, 255, 0.10);
+    --accent: #9085e9;
+    --accent-soft: rgba(144, 133, 233, 0.14);
+    --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500;
+    --c5: #d55181; --c6: #008300; --c7: #9085e9; --c8: #e66767;
+    --o1: #9ec5f4; --o2: #6da7ec; --o3: #3987e5; --o4: #256abf; --o5: #184f95; --o6: #184f95;
+    --q1: #cde2fb; --q2: #9ec5f4; --q3: #6da7ec; --q4: #3987e5; --q5: #256abf; --q6: #184f95; --q7: #0d366b;
+    --good-text: #0ca30c;
+    --deemph: #52514e;
+    --tip-bg: #fcfcfb; --tip-ink: #0b0b0b;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+  a { color: var(--accent); }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px 96px; }
+
+  /* ---------- header ---------- */
+  header.masthead { padding: 44px 0 10px; }
+  .eyebrow {
+    font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--accent); font-weight: 650;
+  }
+  h1 { font-size: 30px; line-height: 1.2; margin: 8px 0 10px; letter-spacing: -0.01em; text-wrap: balance; }
+  .lede { color: var(--ink-2); max-width: 72ch; margin: 0 0 14px; }
+  .meta-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+  .chip {
+    font-size: 12px; color: var(--ink-2);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 3px 11px; background: var(--surface);
+  }
+  .chip b { color: var(--ink); font-weight: 600; }
+
+  /* ---------- sticky nav ---------- */
+  nav.toc {
+    position: sticky; top: 0; z-index: 40;
+    background: var(--page);
+    border-bottom: 1px solid var(--grid);
+    margin: 18px -24px 0; padding: 0 24px;
+  }
+  nav.toc .row { display: flex; gap: 2px; overflow-x: auto; padding: 8px 0; }
+  nav.toc a {
+    flex: 0 0 auto; text-decoration: none; color: var(--ink-2);
+    font-size: 13px; font-weight: 550; padding: 5px 11px; border-radius: 7px;
+  }
+  nav.toc a:hover { background: var(--accent-soft); color: var(--ink); }
+  nav.toc a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- mock filter row ---------- */
+  .filters {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin: 22px 0 6px;
+  }
+  .filters .f {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 13px; color: var(--ink);
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 12px;
+  }
+  .filters .f small { color: var(--muted); font-size: 12px; }
+  .filters .note { font-size: 12px; color: var(--muted); margin-left: 4px; }
+
+  /* ---------- sections ---------- */
+  section.dash { margin-top: 44px; scroll-margin-top: 64px; }
+  .dash-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .dash-head h2 { font-size: 21px; margin: 0; letter-spacing: -0.01em; }
+  .dash-head .src { font-size: 12px; color: var(--muted); }
+  .dash-sub { color: var(--ink-2); font-size: 14px; max-width: 82ch; margin: 2px 0 16px; }
+  .dash-sub code { font-size: 12.5px; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(12, 1fr); }
+  .card {
+    grid-column: span 6;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 18px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+    min-width: 0;
+  }
+  .card.w3 { grid-column: span 3; }
+  .card.w4 { grid-column: span 4; }
+  .card.w5 { grid-column: span 5; }
+  .card.w7 { grid-column: span 7; }
+  .card.w8 { grid-column: span 8; }
+  .card.w12 { grid-column: span 12; }
+  @media (max-width: 900px) {
+    .card, .card.w3, .card.w4, .card.w5, .card.w7, .card.w8 { grid-column: span 12; }
+  }
+  @media (max-width: 640px) {
+    .hbar-row, .fnl .hbar-row { grid-template-columns: 1fr; gap: 2px; }
+    .hbar-row .lb { text-align: left; }
+  }
+
+  .card-head { display: flex; align-items: flex-start; gap: 10px; }
+  .card-head .titles { flex: 1; min-width: 0; }
+  .card-head h3 { font-size: 14.5px; margin: 0; font-weight: 650; }
+  .card-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  .tbl-btn {
+    flex: 0 0 auto; font-size: 11px; color: var(--ink-2);
+    background: none; border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 8px; cursor: pointer; font-family: inherit;
+  }
+  .tbl-btn:hover { background: var(--accent-soft); color: var(--ink); }
+  .tbl-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+
+  .status-chip {
+    flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10.5px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--ink-2);
+  }
+  .status-chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
+  .status-chip.shipped::before { background: var(--good); }
+  .status-chip.review::before { background: var(--warn); }
+  .status-chip.planned::before { background: var(--muted); }
+
+  .plot { min-height: 40px; }
+  .plot.hidden, .tblv[hidden] { display: none; }
+  .tblv { overflow-x: auto; }
+  .tblv table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+  .tblv th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  .tblv td { padding: 4px 12px 4px 0; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  .recipe {
+    border-top: 1px solid var(--grid); padding-top: 9px; margin-top: auto;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11px; line-height: 1.65; color: var(--muted);
+    overflow-x: auto; white-space: nowrap;
+  }
+  .recipe b { color: var(--accent); font-weight: 650; }
+  .recipe em { color: var(--ink-2); font-style: normal; }
+
+  /* ---------- stat tiles ---------- */
+  .kpis { display: grid; gap: 14px; grid-template-columns: repeat(6, 1fr); }
+  @media (max-width: 1050px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 640px)  { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  }
+  .kpi .lbl { font-size: 12px; color: var(--muted); }
+  .kpi .val { font-size: 26px; font-weight: 650; letter-spacing: -0.01em; }
+  .kpi.hero .val { font-size: 48px; line-height: 1.05; }
+  .kpi .delta { font-size: 12px; font-weight: 600; }
+  .kpi .delta.up { color: var(--good-text); }
+  .kpi .delta.down { color: var(--critical); }
+  .kpi .delta small { color: var(--muted); font-weight: 400; }
+  .kpi svg { margin-top: 6px; width: 100%; height: 26px; display: block; }
+  .kpi .spark-line { fill: none; stroke: var(--deemph); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .kpi .spark-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+
+  /* ---------- HTML bar charts ---------- */
+  .hbars { display: flex; flex-direction: column; gap: 7px; }
+  .hbar-row { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; }
+  .hbar-row .lb { font-size: 12.5px; color: var(--ink-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hbar-track { position: relative; height: 18px; display: flex; align-items: center; }
+  .hbar-fill { height: 16px; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbar-val { font-size: 12px; color: var(--ink); margin-left: 7px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hbar-val small { color: var(--muted); }
+
+  /* funnel variant: ordinal ramp + conversion between steps */
+  .fnl .hbar-row { grid-template-columns: 208px 1fr; }
+  .fnl-conv { font-size: 11px; color: var(--muted); margin-left: 7px; }
+
+  /* stacked horizontal (100%) */
+  .stackh { display: flex; height: 22px; border-radius: 6px; overflow: hidden; gap: 2px; background: var(--page); }
+  .stackh > div { min-width: 3px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); }
+  .legend .k { display: inline-flex; align-items: center; gap: 6px; }
+  .legend .sw { width: 10px; height: 10px; border-radius: 3px; }
+  .legend .ln { width: 14px; height: 2.5px; border-radius: 2px; }
+
+  /* vertical columns (histograms) */
+  .cols { display: flex; align-items: flex-end; gap: 6px; height: 130px; padding-top: 14px; }
+  .cols .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; height: 100%; justify-content: flex-end; }
+  .cols .bar { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; }
+  .cols .xl { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .cols .vl { font-size: 10.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+  /* meter */
+  .meter { display: flex; flex-direction: column; gap: 6px; }
+  .meter .track { height: 12px; border-radius: 6px; background: var(--q1); overflow: hidden; }
+  .meter .fill { height: 100%; border-radius: 6px 0 0 6px; background: var(--q5); }
+  .meter .cap { font-size: 12px; color: var(--ink-2); }
+
+  /* ---------- SVG charts ---------- */
+  .plot svg { width: 100%; height: auto; display: block; }
+  .grid-l { stroke: var(--grid); stroke-width: 1; }
+  .axis-l { stroke: var(--baseline); stroke-width: 1; }
+  .tick-t { fill: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .lbl-t { fill: var(--ink-2); font-size: 11px; }
+  .lbl-strong { fill: var(--ink); font-size: 11px; font-weight: 600; }
+  .ln-c1 { stroke: var(--c1); } .ln-c2 { stroke: var(--c2); } .ln-deemph { stroke: var(--deemph); }
+  .series-ln { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .dot { stroke: var(--surface); stroke-width: 2; }
+  .dot-c1 { fill: var(--c1); } .dot-c2 { fill: var(--c2); } .dot-deemph { fill: var(--deemph); }
+  .scat { fill: var(--c1); stroke: var(--surface); stroke-width: 2; }
+
+  /* ---------- heatmap ---------- */
+  .heat { display: grid; gap: 3px; font-size: 11px; }
+  .heat .hcell {
+    border-radius: 4px; text-align: center; padding: 5px 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .heat .hlbl { color: var(--muted); display: flex; align-items: center; font-size: 11px; white-space: nowrap; }
+
+  /* ---------- state machines ---------- */
+  .sm-scroll { overflow-x: auto; padding: 6px 2px 10px; }
+  .sm { display: flex; flex-direction: column; gap: 12px; min-width: max-content; }
+  .sm-row { display: flex; align-items: center; gap: 0; }
+  .sm-row .indent { width: 26px; flex: 0 0 auto; }
+  .node {
+    flex: 0 0 auto;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12px; font-weight: 500; color: var(--ink);
+    background: var(--page); border: 1.5px solid var(--baseline);
+    border-radius: 999px; padding: 5px 13px; white-space: nowrap;
+  }
+  .node.start { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .node.good { border-color: var(--good); }
+  .node.bad { border-color: var(--critical); }
+  .node.warn-n { border-color: var(--serious); }
+  .node.derived { border-style: dashed; color: var(--ink-2); }
+  .arr { flex: 0 0 auto; color: var(--muted); padding: 0 7px; font-size: 13px; }
+  .arr.evt { font-size: 10.5px; font-family: ui-monospace, Menlo, monospace; color: var(--muted); padding: 0 8px; white-space: nowrap; }
+  .sm-note { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .sm-note code { background: var(--accent-soft); padding: 0 4px; border-radius: 3px; font-size: 11px; }
+
+  /* ---------- callouts ---------- */
+  .callout {
+    border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    background: var(--surface); border-radius: 0 10px 10px 0;
+    padding: 13px 17px; font-size: 13.5px; color: var(--ink-2); margin: 14px 0;
+  }
+  .callout b { color: var(--ink); }
+  .callout.warn-c { border-left-color: var(--warn); }
+  .callout ul { margin: 6px 0 0; padding-left: 18px; }
+  .callout li { margin: 3px 0; }
+  .callout code { font-size: 12px; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+
+  /* ---------- dictionary ---------- */
+  .dict-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  table.dict { border-collapse: collapse; width: 100%; font-size: 12.5px; min-width: 880px; }
+  .dict th {
+    text-align: left; font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase;
+    color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--grid);
+    position: sticky; top: 0; background: var(--surface);
+  }
+  .dict td { padding: 7px 14px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  .dict tr:last-child td { border-bottom: none; }
+  .dict td.ev { font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: nowrap; }
+  .dict td.pr { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--ink-2); }
+  .dict .grp td { background: var(--accent-soft); color: var(--accent); font-weight: 650; font-size: 11.5px; letter-spacing: 0.05em; text-transform: uppercase; }
+
+  /* ---------- tooltip ---------- */
+  #tip {
+    position: fixed; z-index: 90; pointer-events: none;
+    background: var(--tip-bg); color: var(--tip-ink);
+    font-size: 12px; line-height: 1.45; padding: 6px 10px; border-radius: 7px;
+    max-width: 260px; opacity: 0; transition: opacity 80ms linear;
+  }
+  @media (prefers-reduced-motion: reduce) { #tip { transition: none; } }
+  #tip.on { opacity: 1; }
+  #tip b { font-weight: 650; }
+  [data-tip] { cursor: default; }
+
+  footer.pagefoot { margin-top: 60px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--grid); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+
+<header class="masthead">
+  <div class="eyebrow">zk.money · Usage Metrics v1 · Dashboard Blueprint</div>
+  <h1>The PostHog dashboards for zk.money usage metrics</h1>
+  <p class="lede">
+    A concept for the full dashboard set covering the <b>zk.money Usage Metrics v1</b> Linear project — one
+    dashboard per section below, each tile annotated with the exact PostHog insight recipe (insight type, verbatim
+    event and property names, breakdowns) needed to rebuild it against real data. Event names are taken from the
+    shipped <span class="mono">web-wallet</span> analytics allowlist, the in-review funnel PRs, and the planned
+    mobile funnel tickets; state machines are the real enums from the codebase. All numbers shown are illustrative.
+  </p>
+  <div class="meta-chips">
+    <span class="chip">Linear <b>zk.money Usage Metrics v1</b> · ULT-354, 496–503, 591</span>
+    <span class="chip">Repo <b>aztec-labs-eng/obsidion-wallet</b></span>
+    <span class="chip">Pipeline today <b>self-hosted zkmoney-api</b> → PostHog ingest is the ULT-591 step</span>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Dashboards">
+  <div class="row">
+    <a href="#overview">Overview</a>
+    <a href="#onboarding">Onboarding</a>
+    <a href="#funding">Funding</a>
+    <a href="#send">Send</a>
+    <a href="#paylinks">Paylinks</a>
+    <a href="#requests">Requests</a>
+    <a href="#withdraw">Withdraw</a>
+    <a href="#proving">Proving</a>
+    <a href="#reliability">Reliability</a>
+    <a href="#retention">Retention</a>
+    <a href="#dictionary">Event dictionary</a>
+    <a href="#posthog">PostHog setup</a>
+  </div>
+</nav>
+
+<div class="filters" role="group" aria-label="Dashboard-level filters (mock)">
+  <span class="f">Last 30 days <small>▾</small></span>
+  <span class="f"><small>platform</small> all <small>▾</small></span>
+  <span class="f"><small>app_version</small> all <small>▾</small></span>
+  <span class="f"><small>network</small> mainnet <small>▾</small></span>
+  <span class="note">← configure these as dashboard-level filters on every PostHog dashboard; every event carries <span class="mono">platform</span> + <span class="mono">app_version</span></span>
+</div>
+
+<!-- ============================================================ OVERVIEW -->
+<section class="dash" id="overview">
+  <div class="dash-head"><h2>1 · Overview — north star</h2><span class="src">weekly product / GTM review</span></div>
+  <p class="dash-sub">The six numbers the project brief asks for: how many people use zk.money, whether they activate,
+  how fast they reach funded, whether payments complete, and whether they come back. Everything below drills into one of these.</p>
+
+  <div class="kpis">
+    <div class="kpi hero">
+      <span class="lbl">Monthly active users</span>
+      <span class="val">4,820</span>
+      <span class="delta up">▲ 12.4% <small>vs prev 30d</small></span>
+      <svg viewBox="0 0 120 26" aria-hidden="true"><polyline class="spark-line" points="2,20 12,19 23,17 34,18 45,15 56,14 67,12 78,13 89,10 100,8 111,6"/><circle class="spark-dot" cx="111" cy="6" r="3.5"/></svg>
+    </div>
+    <div class="kpi">
+      <span class="lbl">New users activated</span>
+      <span class="val">1,286</span>
+      <span class="delta up">▲ 8.1% <small>vs prev 30d</small></span>
+      <svg viewBox="0 0 120 26" aria-hidden="true"><polyline class="spark-line" points="2,18 12,19 23,16 34,17 45,14 56,15 67,13 78,11 89,12 100,9 111,8"/><circle class="spark-dot" cx="111" cy="8" r="3.5"/></svg>
+    </div>
+    <div class="kpi">
+      <span class="lbl">Median time to first funding</span>
+      <span class="val">1.9<span style="font-size:15px;color:var(--muted)"> h</span></span>
+      <span class="delta up">▼ 22% <small>faster</small></span>
+      <svg viewBox="0 0 120 26" aria-hidden="true"><polyline class="spark-line" points="2,6 12,7 23,9 34,8 45,12 56,11 67,14 78,15 89,16 100,18 111,19"/><circle class="spark-dot" cx="111" cy="19" r="3.5"/></svg>
+    </div>
+    <div class="kpi">
+      <span class="lbl">Payments completed</span>
+      <span class="val">9,412</span>
+      <span class="delta up">▲ 15.0% <small>vs prev 30d</small></span>
+      <svg viewBox="0 0 120 26" aria-hidden="true"><polyline class="spark-line" points="2,20 12,18 23,18 34,16 45,15 56,13 67,14 78,11 89,10 100,9 111,7"/><circle class="spark-dot" cx="111" cy="7" r="3.5"/></svg>
+    </div>
+    <div class="kpi">
+      <span class="lbl">Paylink claim rate</span>
+      <span class="val">68<span style="font-size:15px;color:var(--muted)">%</span></span>
+      <span class="delta up">▲ 3.2 pt <small>vs prev 30d</small></span>
+      <svg viewBox="0 0 120 26" aria-hidden="true"><polyline class="spark-line" points="2,16 12,17 23,14 34,15 45,13 56,14 67,12 78,10 89,11 100,9 111,8"/><circle class="spark-dot" cx="111" cy="8" r="3.5"/></svg>
+    </div>
+    <div class="kpi">
+      <span class="lbl">Month-1 retention</span>
+      <span class="val">41<span style="font-size:15px;color:var(--muted)">%</span></span>
+      <span class="delta up">▲ 1.8 pt <small>vs prev cohort</small></span>
+      <svg viewBox="0 0 120 26" aria-hidden="true"><polyline class="spark-line" points="2,15 12,16 23,14 34,15 45,13 56,12 67,13 78,11 89,12 100,10 111,9"/><circle class="spark-dot" cx="111" cy="9" r="3.5"/></svg>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:14px">
+    <div class="card w8">
+      <div class="card-head">
+        <div class="titles"><h3>Weekly active users</h3><p>unique anonymous ids doing any allowlisted event</p></div>
+        <span class="status-chip shipped">shipped</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="wau"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends</b> · series: <em>Any event</em> · math: <em>Unique users (weekly)</em> · caveat: web ids are per-tab session ids — WAU/MAU needs the stable anonymous install id (see §12 caveats)</div>
+    </div>
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Activation by week</h3><p>completed onboarding → usable wallet</p></div>
+        <span class="status-chip shipped">shipped</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="activation"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends</b> · event: onboarding_completed · math: <em>Total count (weekly)</em> · breakdown: platform</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ ONBOARDING -->
+<section class="dash" id="onboarding">
+  <div class="dash-head"><h2>2 · Onboarding</h2><span class="src">ULT-496 (done) · ULT-505 campaign funnel</span></div>
+  <p class="dash-sub">Where new users stall before having a usable wallet. Web events are live; the mobile app drives the
+  same journey through the <code>OnboardingV3Phase</code> state machine below (its phase-transition events are the mobile leg of this funnel).</p>
+
+  <div class="grid">
+    <div class="card w12">
+      <div class="card-head">
+        <div class="titles"><h3>Mobile phase machine — <span class="mono">OnboardingV3Phase</span></h3>
+        <p>modules/native-ui/index.ts · one event per transition, plus <span class="mono">onboarding_failed(phase, reason)</span> on error</p></div>
+        <span class="status-chip planned">planned</span>
+      </div>
+      <div class="sm-scroll"><div class="sm">
+        <div class="sm-row">
+          <span class="node start">idle</span><span class="arr">→</span>
+          <span class="node">introCreate</span><span class="arr">→</span>
+          <span class="node">creatingAccount</span><span class="arr">→</span>
+          <span class="node">preparingWallet</span><span class="arr">→</span>
+          <span class="node">registeringTag</span><span class="arr">→</span>
+          <span class="node good">idle · done</span>
+        </div>
+        <div class="sm-row">
+          <span class="indent"></span><span class="arr evt">login branch:</span>
+          <span class="node">chooseAccount</span><span class="arr">→</span>
+          <span class="node">loggingIn</span>
+          <span class="arr evt">or typeTag →</span>
+          <span class="node">typeTag</span><span class="arr">→</span>
+          <span class="node warn-n">noAccountFound</span><span class="arr">→</span>
+          <span class="node">introCreate</span>
+        </div>
+      </div></div>
+      <p class="sm-note">Errors return to <code>idle</code>; a cancelled login returns to its cancel phase. The slow steps are
+      <code>creatingAccount</code> and <code>preparingWallet</code> — per-phase duration is the metric that matters.</p>
+    </div>
+
+    <div class="card w8">
+      <div class="card-head">
+        <div class="titles"><h3>Onboarding funnel (web)</h3><p>per anonymous session · 30d</p></div>
+        <span class="status-chip shipped">shipped</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="onbFunnel"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · onboarding_started → onboarding_signin_completed → onboarding_account_created → onboarding_tag_claimed → onboarding_email_step → onboarding_completed<br>
+      breakdowns: <em>mode</em> (create | reuse) · <em>has_claim_link</em> · <em>claim_status</em> (reserved | claimed)</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Tag-claim stage p50</h3><p><span class="mono">onboarding_oxide_stage</span> · prev_stage_ms</p></div>
+        <span class="status-chip shipped">shipped</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="oxideStages"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends</b> · event: onboarding_oxide_stage · math: <em>median of prev_stage_ms</em> · breakdown: stage (claim | sponsor | bundle | receipt | verify)</div>
+    </div>
+
+    <div class="card w7">
+      <div class="card-head">
+        <div class="titles"><h3>Onboarding failures by code</h3><p><span class="mono">action_failed</span> during onboarding actions · closed FailureCode set — never raw error text</p></div>
+        <span class="status-chip shipped">shipped</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="onbFailures"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends (bar)</b> · event: action_failed · filter: action ∈ signin, create_account, reuse_account · breakdown: code</div>
+    </div>
+
+    <div class="card w5">
+      <div class="card-head">
+        <div class="titles"><h3>Campaign funnel</h3><p>ULT-505 · campaign link → activated → first payment</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="campaignFunnel"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · campaign_link_opened → onboarding_completed → send_submitted · breakdown: campaign_id (no PII; landing page adds UTM / referrer domain)</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ FUNDING -->
+<section class="dash" id="funding">
+  <div class="dash-head"><h2>3 · Funding — SIPA deposits &amp; time-to-first-funding</h2><span class="src">ULT-502 (PR #835) · ULT-354</span></div>
+  <p class="dash-sub">First funding is the activation moment that matters. The CCIP address resolve runs a ZK proof per resolution —
+  tens of seconds — so resolve duration is the headline number. No event ever carries the deposit address.</p>
+
+  <div class="grid">
+    <div class="card w12">
+      <div class="card-head">
+        <div class="titles"><h3>Deposit record machine — <span class="mono">SIPADepositPhase</span></h3>
+        <p>front-core SIPADepositStore · self-initiated flow enters at <span class="mono">resolved</span>; third-party deposits are first seen at <span class="mono">broadcast</span></p></div>
+        <span class="status-chip shipped">shipped</span>
+      </div>
+      <div class="sm-scroll"><div class="sm">
+        <div class="sm-row">
+          <span class="node start">resolved</span><span class="arr">→</span>
+          <span class="node">funding</span><span class="arr">→</span>
+          <span class="node">funded</span><span class="arr">→</span>
+          <span class="node">broadcast</span><span class="arr">→</span>
+          <span class="node">sweeping</span><span class="arr">→</span>
+          <span class="node">pendingClaim</span><span class="arr">→</span>
+          <span class="node good">claimed</span>
+        </div>
+        <div class="sm-row">
+          <span class="indent"></span><span class="arr evt">third-party entry ↴ at broadcast</span>
+          <span class="arr evt">failure paths:</span>
+          <span class="node bad">failed</span>
+          <span class="arr evt">sub-fee funding →</span>
+          <span class="node warn-n">recoverable</span><span class="arr">→</span>
+          <span class="node good">recovered</span>
+        </div>
+      </div></div>
+      <p class="sm-note">Terminals: <code>claimed</code> (balance-visible), <code>failed</code>, <code>recovered</code>. A funnel
+      entry-point differs by flow — "drop-off before broadcast" is meaningless for third-party deposits, so segment by entry phase.</p>
+    </div>
+
+    <div class="card w8">
+      <div class="card-head">
+        <div class="titles"><h3>Deposit funnel</h3><p>per anonymous session · 30d</p></div>
+        <span class="status-chip review">PR #835</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="depFunnel"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · deposit_sheet_opened → address_resolve_started → address_resolve_succeeded → address_published → deposit_funded → deposit_swept<br>
+      failure legs: address_resolve_failed(code) · address_publish_failed(code) · stage laps ride deposit_resolve_stage(stage, prev_stage_ms)</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Pre-warm hit rate</h3><p>address already resolved on arrival</p></div>
+        <span class="status-chip review">PR #835</span>
+      </div>
+      <div class="meter">
+        <div class="track" data-tip="42% of resolves served from the unpublished-derivation cache"><div class="fill" style="width:42%"></div></div>
+        <span class="cap"><b style="color:var(--ink)">42%</b> of resolves hit the cache (target ≥ 60%)</span>
+      </div>
+      <div class="recipe"><b>Trends</b> · event: address_resolve_succeeded · formula: <em>cached=true ÷ all</em> · a cached resolve skips the ZK proof entirely</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Fresh resolve duration</h3><p>the ZK resolution proof · seconds</p></div>
+        <span class="status-chip review">PR #835</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="resolveHist"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends (histogram via SQL)</b> · event: address_resolve_succeeded · filter: cached=false · bucket duration_ms · headline: p50 32s / p90 58s</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Funding channel</h3><p>self-declared wallet picker slug · self-initiated only</p></div>
+        <span class="status-chip planned">ULT-354</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="channels"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends (bar)</b> · event: deposit_funded · breakdown: wallet_provider (rainbow | metamask | coinbase | trust | unknown) · third-party deposits have <em>no</em> sender identity — track that share as its own metric, not a gap</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Time to first funding</h3><p>install → first <span class="mono">deposit_swept</span> · distribution</p></div>
+        <span class="status-chip planned">ULT-354</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="ttffHist"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>SQL insight</b> · first deposit_swept per person minus first-seen timestamp · report median + distribution · coarse buckets only</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Median TTFF trend</h3><p>weekly · hours</p></div>
+        <span class="status-chip planned">ULT-354</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="ttffTrend"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>SQL insight (line)</b> · weekly median of TTFF · goal line: &lt; 1h · include in H2 goals/signals material</div>
+    </div>
+  </div>
+
+  <div class="callout warn-c"><b>Coinbase skew.</b> Coinbase routes via an EIP-681 deeplink (no WalletConnect v2), returning no tx hash —
+  those deposits are discovered by Home sync, not tracked from a known hash. Expect different latency shape for
+  <code>coinbase</code> vs the WC-v2 wallets; don't read the gap as a product regression.</div>
+</section>
+
+<!-- ============================================================ SEND -->
+<section class="dash" id="send">
+  <div class="dash-head"><h2>4 · Send — transfer funnel &amp; end-to-end timing</h2><span class="src">ULT-497 (PR #852)</span></div>
+  <p class="dash-sub">Abandon = opened without confirm. Web ships one <code>send_submitted</code> event per settled transfer
+  (confirm→mine duration + amount range); the mobile step events complete the funnel. The per-phase proving split rides
+  <code>tx_timing</code> with <code>flow: "send"</code> (§8).</p>
+
+  <div class="grid">
+    <div class="card w12">
+      <div class="card-head">
+        <div class="titles"><h3>Terminal outcomes — <span class="mono">TxRaceTerminalState</span></h3>
+        <p>proving-progress race.ts · the (state, kind) pair has exactly two valid shapes: originals carry an OriginalFlowKind, race outcomes carry a ReplacementLegKind</p></div>
+        <span class="status-chip shipped">shipped</span>
+      </div>
+      <div class="sm-scroll"><div class="sm">
+        <div class="sm-row">
+          <span class="node start">send_confirmed</span><span class="arr">→</span>
+          <span class="node">proving</span><span class="arr">→</span>
+          <span class="node">submitted</span><span class="arr">→</span>
+          <span class="node good">mined-as-original</span>
+        </div>
+        <div class="sm-row">
+          <span class="indent"></span><span class="arr evt">cancel/speedup race →</span>
+          <span class="node good">mined-as-replacement</span><span class="arr evt">·</span>
+          <span class="node">already-mined-skip</span><span class="arr evt">·</span>
+          <span class="node">cancelled-local <span style="color:var(--muted)">(pre|post-submit)</span></span>
+        </div>
+        <div class="sm-row">
+          <span class="indent"></span><span class="arr evt">failure →</span>
+          <span class="node bad">both-failed</span><span class="arr evt">·</span>
+          <span class="node bad">submit-error <span style="color:var(--muted)">(reason)</span></span>
+          <span class="arr evt">transitional: original-reverted · replacement-tx-reverted · replacement-tx-dropped · rpc-issue</span>
+        </div>
+      </div></div>
+      <p class="sm-note"><code>submit-error</code> reasons: <code>submit-rejected-duplicate-nullifier-unknown</code> · <code>submit-rejected-other</code> · <code>original-tx-expired</code>. Same machine covers withdraw and paylink create/claim/refund flows.</p>
+    </div>
+
+    <div class="card w8">
+      <div class="card-head">
+        <div class="titles"><h3>Send funnel</h3><p>mobile step events · abandon = opened without confirm</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="sendFunnel"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · send_opened → recipient_selected → amount_entered → send_confirmed → send_submitted · amount_entered is a step signal only — no value · breakdown: amount_bucket on send_submitted</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Terminal outcome share</h3><p>per submitted tx · 30d</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="sendOutcomes"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends (100% bar)</b> · event: tx_terminal_state · filter: flow=send · breakdown: state · alert if mined-as-original &lt; 95%</div>
+    </div>
+
+    <div class="card w12">
+      <div class="card-head">
+        <div class="titles"><h3>Confirm → mined duration</h3><p>weekly p50 with p90 context · seconds · from <span class="mono">send_submitted.duration_ms</span></p></div>
+        <span class="status-chip review">PR #852</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="legend"><span class="k"><span class="ln" style="background:var(--c1)"></span>p50</span><span class="k"><span class="ln" style="background:var(--deemph)"></span>p90</span></div>
+      <div class="plot" data-chart="sendDuration"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends</b> · event: send_submitted · math: <em>median / p90 of duration_ms</em> (weekly) · the split into proving phases is §8's tx_timing, flow=send</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ PAYLINKS -->
+<section class="dash" id="paylinks">
+  <div class="dash-head"><h2>5 · Paylinks — create · lifecycle · claim</h2><span class="src">ULT-498 · ULT-499 · zkmoney-api paylink pipeline</span></div>
+  <p class="dash-sub">Two escrow flavors exist on-chain — <code>paylinkDirect</code> (bearer link) and <code>paylinkEmail</code>
+  (zkJWT-gated); the payment request (§6) is a link type but escrows nothing. The lifecycle funnel is keyed by an
+  anonymized link id (<code>paylink_pid</code>, peppered HMAC of the on-chain initHash) — never the link itself.</p>
+
+  <div class="grid">
+    <div class="card w12">
+      <div class="card-head">
+        <div class="titles"><h3>Lifecycle — <span class="mono">PaylinkStatusKind</span> + pipeline stages</h3>
+        <p>front-core paylinkStatus.ts · derivation precedence: refunded → claimed → migrated → expired → awaitingClaim</p></div>
+        <span class="status-chip review">in review</span>
+      </div>
+      <div class="sm-scroll"><div class="sm">
+        <div class="sm-row">
+          <span class="node start">created</span>
+          <span class="arr evt">link_shared →</span>
+          <span class="node">awaitingClaim</span>
+          <span class="arr evt">claim →</span>
+          <span class="node good">claimed</span>
+        </div>
+        <div class="sm-row">
+          <span class="indent"></span><span class="arr evt">refund_pre_claim | refund_post_claim →</span>
+          <span class="node">refunded</span>
+          <span class="arr evt">30d, no claim/refund →</span>
+          <span class="node derived">expired · derived</span>
+          <span class="arr evt">state migration →</span>
+          <span class="node derived">migrated</span>
+        </div>
+      </div></div>
+      <p class="sm-note"><code>claimed</code> is not a stored bit — it is derived from the nullifier tree, and claim + refund share one
+      nullifier (why refunded is checked first). Pipeline stages recorded per pid: <code>created</code> · <code>claimed</code> ·
+      <code>refunded</code> (schema-reserved); <code>expired</code> is computed at read time. Flavor enum: <code>direct | email | zk</code> — v1 emits <code>direct</code> only.</p>
+    </div>
+
+    <div class="card w8">
+      <div class="card-head">
+        <div class="titles"><h3>Created vs claimed, weekly</h3><p>k-anonymous weekly views (k=5) · ±1h resolution by design</p></div>
+        <span class="status-chip review">in review</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="legend"><span class="k"><span class="ln" style="background:var(--c1)"></span>created</span><span class="k"><span class="ln" style="background:var(--c2)"></span>claimed</span></div>
+      <div class="plot" data-chart="paylinkWeekly"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>SQL insight</b> · source: paylink_funnel_weekly view (or mirrored paylink_stage events) · series: stage=created, stage=claimed · keep the HAVING count ≥ 5 floor if re-implemented in HogQL</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Time to claim</h3><p>share of claimed links · 30d</p></div>
+        <span class="status-chip review">in review</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="timeToClaim"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>SQL insight (bar)</b> · source: paylink_time_to_claim_weekly · buckets: same_hour | 1-24h | 1-3d | 3-7d | &gt;7d | out_of_order</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Create funnel (mobile)</h3><p>an unshared link is a lost payment</p></div>
+        <span class="status-chip planned">ULT-498</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="paylinkCreate"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · paylink_create_opened → amount_entered → confirmed → link_created → link_shared · breakdown: share_method (share_sheet | copy) · abandoned = opened − confirmed</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Claim funnel (mobile)</h3><p>deeplink → claimed · the longest drop-prone path</p></div>
+        <span class="status-chip planned">ULT-499</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="paylinkClaim"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · claim_link_opened → claim_screen_viewed → claim_started → claim_succeeded · failure legs: claim_failed(reason) · claim_expired · flag: fresh_install (link → App Store → onboard → claim = link-driven acquisition)</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Amount ranges</h3><p>bucketed at the client — exact amounts never leave the device</p></div>
+        <span class="status-chip review">in review</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="amountBuckets"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends (bar)</b> · stage=created · breakdown: amount_bucket (&lt;5 | &lt;10 | &lt;50 | &lt;100 | &lt;500 | &lt;1k | ≥1k)</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Fresh-install claims</h3><p>link-driven acquisition</p></div>
+        <span class="status-chip planned">ULT-499</span>
+      </div>
+      <div class="meter">
+        <div class="track" data-tip="22% of successful claims came from a fresh install"><div class="fill" style="width:22%"></div></div>
+        <span class="cap"><b style="color:var(--ink)">22%</b> of claims are fresh installs</span>
+      </div>
+      <div class="recipe"><b>Trends</b> · claim_succeeded · formula: <em>fresh_install=true ÷ all</em></div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Orphan claims / wk</h3><p>creator never consented — measures one-sided opt-in</p></div>
+        <span class="status-chip review">in review</span>
+      </div>
+      <div class="kpi" style="border:none;padding:0"><span class="val">14</span>
+      <span class="delta"><small>claims with no created sibling · paylink_orphan_claims_weekly</small></span></div>
+      <div class="recipe"><b>SQL insight</b> · source: paylink_orphan_claims_weekly · a two-device funnel multiplies two opt-in rates — expected &gt; 0</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Poisoning monitor</h3><p>contradictory rows per pid+stage</p></div>
+        <span class="status-chip review">in review</span>
+      </div>
+      <div class="kpi" style="border:none;padding:0"><span class="val" style="color:var(--good-text)">0</span>
+      <span class="delta"><small>conflicting pid-stages · paylink_conflicts_weekly · alert on &gt; 0</small></span></div>
+      <div class="recipe"><b>SQL insight + alert</b> · the ingest route is unauthenticated by design; this view makes fabricated pre-inserts visible instead of silent</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ REQUESTS -->
+<section class="dash" id="requests">
+  <div class="dash-head"><h2>6 · Payment requests</h2><span class="src">ULT-500</span></div>
+  <p class="dash-sub">The paylink inverse — escrows nothing, deploys no contract. Privacy call from the ticket: correlating
+  requester and payer via a shared request id would link two users, so each side is measured <b>independently</b>; conversion
+  is aggregate-only, never a cross-user join.</p>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Requester side</h3><p>per anonymous session</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="reqSide"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · request_created → request_sent</div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Payer side</h3><p>independent — no join to the requester</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="paySide"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · request_opened → request_paid · parallel leg: request_declined · aggregate paid ÷ opened is the conversion number</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ WITHDRAW -->
+<section class="dash" id="withdraw">
+  <div class="dash-head"><h2>7 · Withdraw — funnel &amp; L1 finalization</h2><span class="src">ULT-503</span></div>
+  <p class="dash-sub">The L1 wait is the number users feel. Submit-side steps come from the app; the post-mine journey is the
+  <code>WithdrawalPhase</code> machine — emit an event on each phase transition from <code>WithdrawalTrackingService</code>.</p>
+
+  <div class="grid">
+    <div class="card w12">
+      <div class="card-head">
+        <div class="titles"><h3>Phase machine — <span class="mono">WithdrawalPhase</span></h3>
+        <p>front-core bridge/types.ts · monotonic forward merges; reorg demotes step one phase back and bump reorgEpoch</p></div>
+        <span class="status-chip shipped">shipped</span>
+      </div>
+      <div class="sm-scroll"><div class="sm">
+        <div class="sm-row">
+          <span class="node start">submitting</span><span class="arr">→</span>
+          <span class="node">l2_mined</span><span class="arr">→</span>
+          <span class="node">awaiting_proven</span><span class="arr">→</span>
+          <span class="node">finalizing_l1</span><span class="arr">→</span>
+          <span class="node good">done</span>
+        </div>
+        <div class="sm-row">
+          <span class="indent"></span>
+          <span class="arr evt">reorg: finalizing_l1 ⇢ awaiting_proven ⇢ l2_mined</span>
+          <span class="arr evt">pre-mine error / dropped burn →</span>
+          <span class="node bad">failed</span>
+          <span class="arr evt">overlay:</span>
+          <span class="node derived">delayed · derived</span>
+        </div>
+      </div></div>
+      <p class="sm-note"><code>delayed</code> is never stored — it's computed from <code>phaseEnteredAt</code> + a threshold over the three
+      post-mine non-terminal phases. Cancel reasons: <code>before-signing</code> | <code>via-on-chain-race</code> (unset = genuine failure).</p>
+    </div>
+
+    <div class="card w8">
+      <div class="card-head">
+        <div class="titles"><h3>Withdraw funnel</h3><p>submit steps + phase transitions · 30d</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="withdrawFunnel"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Funnel</b> · withdraw_opened → amount_entered → withdraw_confirmed → withdraw_submitted → withdrawal_phase(l2_mined) → withdrawal_phase(done) · per-phase duration from transition timestamps</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>L1 finalization wait</h3><p>l2_mined → done · p50 92 min</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="l1Wait"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>SQL insight (histogram)</b> · duration between phase events per withdrawal id · companion stat: share entering the derived <em>delayed</em> overlay (6%)</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ PROVING -->
+<section class="dash" id="proving">
+  <div class="dash-head"><h2>8 · Proving performance — <span class="mono">tx_timing</span></h2><span class="src">ULT-501 (PR #833)</span></div>
+  <p class="dash-sub">One event per completed tx: rounded per-phase durations, flow kind, status, and the count of notes the tx
+  nullifies (<code>notes_used</code> — count only, never values). Send, withdraw and both paylink flows all ride this pipeline.
+  Capture is bound to the analytics consent gate — consent off means no timing spans run at all.</p>
+
+  <div class="grid">
+    <div class="card w12">
+      <div class="card-head">
+        <div class="titles"><h3>p50 phase breakdown by flow</h3><p>seconds · phases sum to total; mining is excluded by design</p></div>
+        <span class="status-chip review">PR #833</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="legend" data-legend="phases"></div>
+      <div class="plot" data-chart="phaseStack"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>SQL insight (stacked bar)</b> · event: tx_timing · median of sync_ms · simulation_ms · enclave_ms · user_witgen_ms · kernel_witgen_ms · proving_ms · breakdown: flow (send | withdraw | paylink-create | paylink-claim | paylink-refund)</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Total duration by flow</h3><p>p50 bar with p90 marker · seconds</p></div>
+        <span class="status-chip review">PR #833</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="flowTotals"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends</b> · event: tx_timing · math: median / p90 of total_ms · breakdown: flow</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="titles"><h3>Notes used vs total time</h3><p>time-vs-note-count correlation · per tx</p></div>
+        <span class="status-chip review">PR #833</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="notesScatter"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>SQL insight (scatter)</b> · x: notes_used · y: total_ms · if the slope is steep, note consolidation is the perf lever</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Sample status</h3><p>ok · incomplete · failed</p></div>
+        <span class="status-chip review">PR #833</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="txStatus"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends (100% bar)</b> · event: tx_timing · breakdown: status · incomplete = a leg went missing, never zeros-as-data</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>PXE boot p50</h3><p><span class="mono">pxe_boot_completed</span> · duration_ms</p></div>
+        <span class="status-chip shipped">shipped</span>
+      </div>
+      <div class="kpi" style="border:none;padding:0"><span class="val">4.2<span style="font-size:15px;color:var(--muted)"> s</span></span>
+      <span class="delta up">▼ 8% <small>vs prev 30d</small></span></div>
+      <div class="recipe"><b>Trends</b> · median of duration_ms · companion: pxe_boot_failed rate by code</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Mobile-only context</h3><p>from BenchmarkSample / provenance</p></div>
+        <span class="status-chip planned">planned</span>
+      </div>
+      <p style="font-size:13px;color:var(--ink-2);margin:0">Breakdowns to add once mobile emits: <span class="mono">thermal_state</span>
+      (nominal | fair | serious | critical — serious+ excluded from percentiles), <span class="mono">cold</span> start flag
+      (first sample carries CRS init), <span class="mono">device_model</span> / <span class="mono">build_mode</span>.</p>
+      <div class="recipe"><b>Trends</b> · same tx_timing event, mobile props · never emitted per-sample today — provenance is per-report</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ RELIABILITY -->
+<section class="dash" id="reliability">
+  <div class="dash-head"><h2>9 · Reliability</h2><span class="src">action_failed · pxe_boot_failed</span></div>
+  <p class="dash-sub">Every failure is a closed-enum label — raw error text never leaves the device (messages interpolate tags and
+  addresses; publishing them would link a plaintext tag to its account).</p>
+
+  <div class="grid">
+    <div class="card w8">
+      <div class="card-head">
+        <div class="titles"><h3>Failures by code × action</h3><p><span class="mono">action_failed</span> · 30d</p></div>
+        <span class="status-chip shipped">shipped</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="failPareto"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Trends (bar)</b> · event: action_failed · breakdown: code, then drill by action · alert on new-code spike (the closed set means an unknown surge shows as code=unknown)</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>PXE boot success</h3><p>completed ÷ (completed + failed)</p></div>
+        <span class="status-chip shipped">shipped</span>
+      </div>
+      <div class="meter">
+        <div class="track" data-tip="99.2% boot success over 30d"><div class="fill" style="width:99.2%;background:var(--good)"></div></div>
+        <span class="cap"><b style="color:var(--ink)">99.2%</b> · failures break down by code</span>
+      </div>
+      <div class="recipe"><b>Trends</b> · formula: pxe_boot_completed ÷ (pxe_boot_completed + pxe_boot_failed) · alert &lt; 98%</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ RETENTION -->
+<section class="dash" id="retention">
+  <div class="dash-head"><h2>10 · Retention &amp; repeat usage</h2><span class="src">project goal: Month-1 retention, repeat private payments</span></div>
+  <p class="dash-sub">Are users coming back and making repeat private payments? Cohort = week of <code>onboarding_completed</code>;
+  return = any payment event (<code>send_submitted</code>, paylink create/claim, request paid).</p>
+
+  <div class="grid">
+    <div class="card w8">
+      <div class="card-head">
+        <div class="titles"><h3>Weekly cohort retention</h3><p>% of cohort with a payment event in week N</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="cohorts"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>Retention</b> · cohortizing event: onboarding_completed · returning event: send_submitted (or any payment event) · weekly · Month-1 = week-4 cell</div>
+    </div>
+
+    <div class="card w4">
+      <div class="card-head">
+        <div class="titles"><h3>Repeat payment rate</h3><p>2nd payment within 30d of first</p></div>
+        <span class="status-chip planned">planned</span>
+        <button class="tbl-btn" aria-pressed="false">⊞ data</button>
+      </div>
+      <div class="plot" data-chart="repeatRate"></div>
+      <div class="tblv" hidden></div>
+      <div class="recipe"><b>SQL insight</b> · users with ≥ 2 send_submitted ÷ users with ≥ 1, per cohort week</div>
+    </div>
+  </div>
+
+  <div class="callout warn-c"><b>Identity caveat — read before building retention.</b> The web wallet's
+  <code>session_id</code> is a per-tab UUID that dies with the tab: funnels within a session work, but retention, MAU and
+  time-to-first-funding all need a <b>stable anonymous install id</b>. Mobile can carry one (anonymous, no
+  <code>identify()</code>, no person profiles — the anonymous-events posture from the foundation ticket). Until web has a
+  persistent anonymous id, scope retention insights to <code>platform=mobile</code> — web cohorts will look like 100% churn.</div>
+</section>
+
+<!-- ============================================================ DICTIONARY -->
+<section class="dash" id="dictionary">
+  <div class="dash-head"><h2>11 · Event dictionary</h2><span class="src">verbatim names — safe to paste into PostHog</span></div>
+  <p class="dash-sub">Common envelope on every event: <code>session_id</code> · <code>platform</code> (web | ios) · <code>app_version</code>.
+  Status: <b>shipped</b> = on <span class="mono">next</span> · <b>in review</b> = open PR · <b>planned</b> = Linear ticket only.</p>
+
+  <div class="dict-scroll">
+  <table class="dict">
+    <thead><tr><th>Event</th><th>Properties</th><th>Status</th><th>Source / seam</th></tr></thead>
+    <tbody>
+      <tr class="grp"><td colspan="4">Boot &amp; reliability</td></tr>
+      <tr><td class="ev">pxe_boot_completed</td><td class="pr">duration_ms</td><td>shipped</td><td>web ui/PxeBoot.tsx</td></tr>
+      <tr><td class="ev">pxe_boot_failed</td><td class="pr">duration_ms · code</td><td>shipped</td><td>web ui/PxeBoot.tsx</td></tr>
+      <tr><td class="ev">action_failed</td><td class="pr">action · code <span style="color:var(--muted)">(closed FailureCode set, 16 values)</span></td><td>shipped</td><td>web ui/hooks.ts useAsyncAction</td></tr>
+
+      <tr class="grp"><td colspan="4">Onboarding — ULT-496</td></tr>
+      <tr><td class="ev">onboarding_started</td><td class="pr">has_claim_link</td><td>shipped</td><td>web OnboardingScreen</td></tr>
+      <tr><td class="ev">onboarding_signin_completed</td><td class="pr">duration_ms · claim_status (reserved | claimed)</td><td>shipped</td><td>web OnboardingScreen</td></tr>
+      <tr><td class="ev">onboarding_account_created</td><td class="pr">duration_ms · mode (create | reuse)</td><td>shipped</td><td>web OnboardingScreen</td></tr>
+      <tr><td class="ev">onboarding_oxide_stage</td><td class="pr">stage (claim | sponsor | bundle | receipt | verify) · prev_stage_ms</td><td>shipped</td><td>front-core oxideRegistration</td></tr>
+      <tr><td class="ev">onboarding_tag_claimed</td><td class="pr">duration_ms</td><td>shipped</td><td>web OnboardingScreen</td></tr>
+      <tr><td class="ev">onboarding_email_step</td><td class="pr">action (submitted | skipped)</td><td>shipped</td><td>web OnboardingScreen</td></tr>
+      <tr><td class="ev">onboarding_completed</td><td class="pr">total_duration_ms</td><td>shipped</td><td>web OnboardingScreen</td></tr>
+      <tr><td class="ev">onboarding_phase / onboarding_failed</td><td class="pr">phase (OnboardingV3Phase) · reason</td><td>planned</td><td>mobile app/onboarding.tsx</td></tr>
+
+      <tr class="grp"><td colspan="4">SIPA deposits — ULT-502 (PR #835) · ULT-354</td></tr>
+      <tr><td class="ev">deposit_sheet_opened</td><td class="pr">—</td><td>in review</td><td>web ReceiveScreen</td></tr>
+      <tr><td class="ev">address_resolve_started</td><td class="pr">fresh</td><td>in review</td><td>web ReceiveScreen</td></tr>
+      <tr><td class="ev">deposit_resolve_stage</td><td class="pr">stage (DepositStage) · prev_stage_ms</td><td>in review</td><td>web sipaGateway onStage</td></tr>
+      <tr><td class="ev">address_resolve_succeeded</td><td class="pr">duration_ms · cached · fresh</td><td>in review</td><td>web ReceiveScreen</td></tr>
+      <tr><td class="ev">address_resolve_failed</td><td class="pr">duration_ms · code</td><td>in review</td><td>web ReceiveScreen</td></tr>
+      <tr><td class="ev">address_published / address_publish_failed</td><td class="pr">duration_ms (· code)</td><td>in review</td><td>web ReceiveScreen</td></tr>
+      <tr><td class="ev">deposit_funded</td><td class="pr">duration_ms · amount_bucket</td><td>in review</td><td>web ReceiveScreen</td></tr>
+      <tr><td class="ev">deposit_swept</td><td class="pr">duration_ms (startTime → endTime)</td><td>in review</td><td>web useSipaDeposits</td></tr>
+      <tr><td class="ev">+ wallet_provider prop</td><td class="pr">rainbow | metamask | coinbase | trust | unknown (stable slug)</td><td>planned</td><td>mobile wallets.ts · self-initiated only</td></tr>
+
+      <tr class="grp"><td colspan="4">Send — ULT-497 (PR #852)</td></tr>
+      <tr><td class="ev">send_submitted</td><td class="pr">duration_ms (confirm → mine) · amount_bucket</td><td>in review</td><td>web ContactPayScreen</td></tr>
+      <tr><td class="ev">send_opened · recipient_selected · amount_entered · send_confirmed</td><td class="pr">step signals only — no values</td><td>planned</td><td>mobile usePaymentFlow.ts</td></tr>
+      <tr><td class="ev">tx_terminal_state</td><td class="pr">state (TxRaceTerminalState) · kind · reason · cancelled_phase (pre-submit | post-submit)</td><td>planned</td><td>proving-progress race.ts</td></tr>
+
+      <tr class="grp"><td colspan="4">Paylinks — ULT-498 · ULT-499 · lifecycle pipeline</td></tr>
+      <tr><td class="ev">paylink stage record</td><td class="pr">paylink_pid (peppered HMAC of initHash) · stage (created | claimed | refunded) · flavor (direct | email | zk) · amount_bucket · ts_hour</td><td>in review</td><td>zkmoney-api /paylink-events</td></tr>
+      <tr><td class="ev">paylink_create_opened … link_created · link_shared</td><td class="pr">share_method (share_sheet | copy)</td><td>planned</td><td>mobile SendFundsLinkNative</td></tr>
+      <tr><td class="ev">claim_link_opened … claim_succeeded / claim_failed / claim_expired</td><td class="pr">reason · fresh_install</td><td>planned</td><td>mobile usePaylinkDeeplink</td></tr>
+
+      <tr class="grp"><td colspan="4">Requests — ULT-500</td></tr>
+      <tr><td class="ev">request_created · request_sent</td><td class="pr">requester side</td><td>planned</td><td>mobile usePaymentRequests</td></tr>
+      <tr><td class="ev">request_opened · request_paid · request_declined</td><td class="pr">payer side — never joined to requester</td><td>planned</td><td>mobile useRequestDeeplink</td></tr>
+
+      <tr class="grp"><td colspan="4">Withdraw — ULT-503</td></tr>
+      <tr><td class="ev">withdraw_opened · amount_entered · withdraw_confirmed · withdraw_submitted</td><td class="pr">step signals</td><td>planned</td><td>mobile useWithdrawFlow</td></tr>
+      <tr><td class="ev">withdrawal_phase</td><td class="pr">phase (WithdrawalPhase) · prev_phase_ms · reorg_epoch</td><td>planned</td><td>front-core WithdrawalTrackingService</td></tr>
+
+      <tr class="grp"><td colspan="4">Proving — ULT-501 (PR #833)</td></tr>
+      <tr><td class="ev">tx_timing</td><td class="pr">flow (send | withdraw | paylink-create | paylink-claim | paylink-refund) · status (ok | incomplete | failed) · notes_used · sync_ms · simulation_ms · enclave_ms · user_witgen_ms · kernel_witgen_ms · proving_ms · total_ms</td><td>in review</td><td>sdk benchmarkRegistry → web txTimingAnalytics</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="callout"><b>Naming rule.</b> Several enums collide across domains (<code>claimed</code>, <code>failed</code>,
+  <code>proving</code>, <code>done</code> each appear in 2–5 unions). Namespace the property, never the value: use
+  <code>paylink_stage</code>, <code>sipa_phase</code>, <code>withdrawal_phase</code>, <code>tx_status</code> — not a shared
+  <code>status</code> property.</div>
+</section>
+
+<!-- ============================================================ POSTHOG SETUP -->
+<section class="dash" id="posthog">
+  <div class="dash-head"><h2>12 · Building this in PostHog</h2><span class="src">ULT-591 · the ingest step</span></div>
+
+  <div class="callout">
+    <b>Where the data lives today.</b> The PostHog foundation ticket (ULT-495) was cancelled in favor of a self-hosted
+    pipeline: the web wallet fire-and-forget POSTs allowlisted events to <code>zkmoney-api /events</code>
+    (Express + Postgres), and the paylink lifecycle goes to a separate <code>/paylink-events</code> table readable only
+    through k-anonymous weekly views. Two ingestion routes into PostHog, in order of preference:
+    <ul>
+      <li><b>Server-side relay (recommended):</b> zkmoney-api forwards each accepted <code>/events</code> row to PostHog capture
+      (<code>distinct_id: session_id</code>, <code>$process_person_profile: false</code>). Client posture is untouched — the
+      consent gate, allowlist and closed enums stay exactly where they are enforced today.</li>
+      <li><b>Data warehouse link:</b> connect the Postgres tables/views as PostHog external tables and build the
+      SQL-insight tiles (paylink weekly views, TTFF, histograms) directly over them.</li>
+    </ul>
+  </div>
+
+  <div class="callout warn-c">
+    <b>Privacy guardrails — non-negotiable, enforced in code today.</b>
+    <ul>
+      <li>Opt-in consent, fails closed; capture and the tx_timing spans are bound to the same gate.</li>
+      <li>No autocapture, no <code>identify()</code>, no person profiles — anonymous events only.</li>
+      <li>Never in any event: addresses, exact amounts (buckets only), tags, contact names, paylink URLs, raw error text (closed FailureCode set), deposit addresses.</li>
+      <li>Paylink funnel joins only via the peppered 64-bit pid; keep the k ≥ 5 suppression (HAVING count ≥ 5) if re-implemented in HogQL; hour truncation means ±1h resolution — <code>same_hour</code> is the honest fastest bucket.</li>
+      <li>No IP/geo storage — disable GeoIP enrichment on the PostHog project.</li>
+    </ul>
+  </div>
+
+  <div class="callout">
+    <b>Dashboard checklist</b> (one PostHog dashboard per section above):
+    <ul>
+      <li><b>Overview</b> — 6 stat tiles + 2 trends. Needs: shipped events only (retention/TTFF tiles arrive with the mobile install id).</li>
+      <li><b>Onboarding</b> — funnel + oxide-stage medians + failure bars: buildable from shipped events today.</li>
+      <li><b>Funding</b> — funnel + resolve histogram + pre-warm rate: lands with PR #835; channel + TTFF need ULT-354.</li>
+      <li><b>Send</b> — duration trend lands with PR #852; step funnel + terminal outcomes need the mobile events.</li>
+      <li><b>Paylinks</b> — lifecycle tiles come from the warehouse-linked weekly views; create/claim funnels need ULT-498/499.</li>
+      <li><b>Proving</b> — all four tiles land with PR #833's <code>tx_timing</code>.</li>
+      <li><b>Retention</b> — gate on the stable anonymous install id; scope to mobile at first.</li>
+    </ul>
+  </div>
+</section>
+
+<footer class="pagefoot">
+  zk.money Usage Metrics v1 · dashboard blueprint · event names and state machines verified against
+  <span class="mono">obsidion-wallet</span> (branch next + PRs #833 / #835 / #852) and Linear ULT-354 / 496–505 / 591.
+  All plotted values are illustrative placeholders.
+</footer>
+
+</div><!-- /wrap -->
+
+<div id="tip" role="status" aria-hidden="true"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* ---------------- shared helpers ---------------- */
+  const fmt = (n) => n.toLocaleString("en-US");
+  const el = (tag, cls, html) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html !== undefined) e.innerHTML = html;
+    return e;
+  };
+
+  /* tooltip */
+  const tip = document.getElementById("tip");
+  let tipRaf = null;
+  document.addEventListener("pointermove", (ev) => {
+    const t = ev.target.closest("[data-tip]");
+    if (!t) { tip.classList.remove("on"); return; }
+    tip.textContent = "";
+    const strong = document.createElement("b");
+    const parts = String(t.dataset.tip).split("|");
+    strong.textContent = parts[0];
+    tip.appendChild(strong);
+    if (parts[1]) tip.appendChild(document.createTextNode(" " + parts[1]));
+    tip.classList.add("on");
+    if (tipRaf) cancelAnimationFrame(tipRaf);
+    tipRaf = requestAnimationFrame(() => {
+      const pad = 14;
+      const r = tip.getBoundingClientRect();
+      let x = ev.clientX + pad, y = ev.clientY + pad;
+      if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - pad;
+      if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - pad;
+      tip.style.left = x + "px"; tip.style.top = y + "px";
+    });
+  });
+  document.addEventListener("pointerleave", () => tip.classList.remove("on"));
+
+  /* table-view twin: every chart registers its rows here */
+  const tables = new Map(); // plotEl -> {head:[], rows:[][]}
+  function registerTable(plot, head, rows) { tables.set(plot, { head, rows }); }
+  document.querySelectorAll(".tbl-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const card = btn.closest(".card");
+      const plot = card.querySelector(".plot");
+      const tblv = card.querySelector(".tblv");
+      const on = btn.getAttribute("aria-pressed") === "true";
+      if (!on && tblv && !tblv.dataset.built) {
+        const data = tables.get(plot);
+        if (data) {
+          const table = document.createElement("table");
+          const tr = document.createElement("tr");
+          data.head.forEach((h) => { const th = document.createElement("th"); th.textContent = h; tr.appendChild(th); });
+          const thead = document.createElement("thead"); thead.appendChild(tr); table.appendChild(thead);
+          const tb = document.createElement("tbody");
+          data.rows.forEach((row) => {
+            const trr = document.createElement("tr");
+            row.forEach((c) => { const td = document.createElement("td"); td.textContent = c; trr.appendChild(td); });
+            tb.appendChild(trr);
+          });
+          table.appendChild(tb);
+          tblv.appendChild(table);
+          tblv.dataset.built = "1";
+        }
+      }
+      btn.setAttribute("aria-pressed", String(!on));
+      if (tblv) tblv.hidden = on;
+      if (plot) plot.classList.toggle("hidden", !on);
+    });
+  });
+
+  /* ---------------- chart renderers ---------------- */
+
+  const ORD = ["var(--o1)", "var(--o2)", "var(--o3)", "var(--o4)", "var(--o5)", "var(--o6)"];
+
+  /* funnel: horizontal ordinal-ramp bars + step conversion */
+  function funnel(plot, steps) {
+    const max = steps[0].v;
+    const wrap = el("div", "hbars fnl");
+    steps.forEach((s, i) => {
+      const row = el("div", "hbar-row");
+      const lb = el("div", "lb mono"); lb.textContent = s.n; lb.style.fontSize = "11.5px";
+      const track = el("div", "hbar-track");
+      const fill = el("div", "hbar-fill");
+      fill.style.width = Math.max(2, (s.v / max) * 100) + "%";
+      fill.style.background = ORD[Math.min(i, ORD.length - 1)];
+      fill.dataset.tip = `${fmt(s.v)}|${s.n}${i ? " · " + Math.round((s.v / steps[i - 1].v) * 100) + "% of prev" : ""}`;
+      const val = el("span", "hbar-val"); val.textContent = fmt(s.v);
+      const conv = el("span", "fnl-conv");
+      conv.textContent = i ? Math.round((s.v / steps[i - 1].v) * 100) + "%" : "";
+      track.append(fill, val, conv);
+      row.append(lb, track);
+      wrap.appendChild(row);
+    });
+    const overall = el("div", "sm-note");
+    overall.textContent = "overall conversion " + Math.round((steps[steps.length - 1].v / max) * 100) + "%";
+    plot.append(wrap, overall);
+    registerTable(plot, ["step", "count", "% of prev", "% of first"],
+      steps.map((s, i) => [s.n, fmt(s.v), i ? Math.round((s.v / steps[i - 1].v) * 100) + "%" : "—", Math.round((s.v / max) * 100) + "%"]));
+  }
+
+  /* plain horizontal bars, single hue */
+  function hbars(plot, rows, { color = "var(--c1)", unit = "" } = {}) {
+    const max = Math.max(...rows.map((r) => r.v));
+    const wrap = el("div", "hbars");
+    rows.forEach((r) => {
+      const row = el("div", "hbar-row");
+      const lb = el("div", "lb"); lb.textContent = r.n;
+      const track = el("div", "hbar-track");
+      const fill = el("div", "hbar-fill");
+      fill.style.width = Math.max(2, (r.v / max) * 100) + "%";
+      fill.style.background = r.color || color;
+      fill.dataset.tip = `${fmt(r.v)}${unit}|${r.n}`;
+      const val = el("span", "hbar-val"); val.textContent = fmt(r.v) + unit;
+      track.append(fill, val);
+      row.append(lb, track);
+      wrap.appendChild(row);
+    });
+    plot.appendChild(wrap);
+    registerTable(plot, ["category", "value"], rows.map((r) => [r.n, fmt(r.v) + unit]));
+  }
+
+  /* hbar with a p90 marker dot */
+  function hbarsWithMarker(plot, rows, { unit = "s" } = {}) {
+    const max = Math.max(...rows.map((r) => r.m));
+    const wrap = el("div", "hbars");
+    rows.forEach((r) => {
+      const row = el("div", "hbar-row");
+      const lb = el("div", "lb mono"); lb.style.fontSize = "11.5px"; lb.textContent = r.n;
+      const track = el("div", "hbar-track");
+      const fill = el("div", "hbar-fill");
+      fill.style.width = Math.max(2, (r.v / max) * 100) + "%";
+      fill.style.background = "var(--c1)";
+      fill.dataset.tip = `p50 ${r.v}${unit} · p90 ${r.m}${unit}|${r.n}`;
+      const dot = el("span");
+      dot.style.cssText = `position:absolute;left:${(r.m / max) * 100}%;width:9px;height:9px;border-radius:50%;background:var(--deemph);border:2px solid var(--surface);transform:translateX(-50%)`;
+      dot.dataset.tip = `p90 ${r.m}${unit}|${r.n}`;
+      const val = el("span", "hbar-val"); val.innerHTML = `${r.v}${unit} <small>· p90 ${r.m}${unit}</small>`;
+      track.append(fill, dot, val);
+      row.append(lb, track);
+      wrap.appendChild(row);
+    });
+    const leg = el("div", "legend");
+    leg.innerHTML = `<span class="k"><span class="sw" style="background:var(--c1)"></span>p50</span><span class="k"><span class="sw" style="border-radius:50%;background:var(--deemph)"></span>p90</span>`;
+    plot.append(leg, wrap);
+    registerTable(plot, ["flow", "p50", "p90"], rows.map((r) => [r.n, r.v + unit, r.m + unit]));
+  }
+
+  /* vertical columns / histogram */
+  function columns(plot, cols, { color = "var(--c1)", unit = "%" } = {}) {
+    const max = Math.max(...cols.map((c) => c.v));
+    const wrap = el("div", "cols");
+    cols.forEach((c) => {
+      const col = el("div", "col");
+      const vl = el("span", "vl"); vl.textContent = c.v + unit;
+      const bar = el("div", "bar");
+      bar.style.height = Math.max(3, (c.v / max) * 88) + "%";
+      bar.style.background = c.color || color;
+      bar.dataset.tip = `${c.v}${unit}|${c.n}`;
+      const xl = el("span", "xl"); xl.textContent = c.n;
+      col.append(vl, bar, xl);
+      wrap.appendChild(col);
+    });
+    plot.appendChild(wrap);
+    registerTable(plot, ["bucket", "share"], cols.map((c) => [c.n, c.v + unit]));
+  }
+
+  /* 100% stacked horizontal bar with legend */
+  function stack100(plot, parts, { legendMirrors = true } = {}) {
+    const total = parts.reduce((a, p) => a + p.v, 0);
+    const bar = el("div", "stackh");
+    parts.forEach((p) => {
+      const seg = el("div");
+      seg.style.width = (p.v / total) * 100 + "%";
+      seg.style.background = p.color;
+      seg.dataset.tip = `${p.v}%|${p.n}`;
+      bar.appendChild(seg);
+    });
+    const leg = el("div", "legend");
+    parts.forEach((p) => {
+      const k = el("span", "k");
+      const sw = el("span", "sw"); sw.style.background = p.color;
+      k.appendChild(sw);
+      k.appendChild(document.createTextNode(`${p.n} ${p.v}%`));
+      leg.appendChild(k);
+    });
+    plot.append(bar, leg);
+    registerTable(plot, ["segment", "share"], parts.map((p) => [p.n, p.v + "%"]));
+  }
+
+  /* svg line chart (1-2 series) */
+  function lines(plot, xlabels, series, { unit = "", h = 170, w = 640 } = {}) {
+    const padL = 38, padR = 62, padT = 12, padB = 26;
+    const iw = w - padL - padR, ih = h - padT - padB;
+    const all = series.flatMap((s) => s.pts);
+    const maxV = Math.max(...all) * 1.12;
+    const x = (i) => padL + (i / (xlabels.length - 1)) * iw;
+    const y = (v) => padT + ih - (v / maxV) * ih;
+    let svg = `<svg viewBox="0 0 ${w} ${h}" role="img">`;
+    const gridN = 3;
+    for (let g = 0; g <= gridN; g++) {
+      const gy = padT + (g / gridN) * ih;
+      const gv = Math.round(maxV * (1 - g / gridN));
+      svg += `<line class="grid-l" x1="${padL}" y1="${gy}" x2="${w - padR}" y2="${gy}"/>`;
+      svg += `<text class="tick-t" x="${padL - 6}" y="${gy + 3.5}" text-anchor="end">${fmt(gv)}</text>`;
+    }
+    svg += `<line class="axis-l" x1="${padL}" y1="${padT + ih}" x2="${w - padR}" y2="${padT + ih}"/>`;
+    xlabels.forEach((xl, i) => {
+      if (i % Math.ceil(xlabels.length / 8) === 0 || i === xlabels.length - 1)
+        svg += `<text class="tick-t" x="${x(i)}" y="${h - 8}" text-anchor="middle">${xl}</text>`;
+    });
+    series.forEach((s) => {
+      const pts = s.pts.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+      svg += `<polyline class="series-ln ${s.cls}" points="${pts}"/>`;
+      const li = s.pts.length - 1;
+      svg += `<circle class="dot ${s.dot}" cx="${x(li)}" cy="${y(s.pts[li])}" r="4.5"/>`;
+      svg += `<text class="lbl-strong" x="${x(li) + 9}" y="${y(s.pts[li]) + 3.5}">${fmt(s.pts[li])}${unit}</text>`;
+      s.pts.forEach((v, i) => {
+        svg += `<circle cx="${x(i)}" cy="${y(v)}" r="11" fill="transparent" data-tip="${fmt(v)}${unit}|${s.name} · ${xlabels[i]}"/>`;
+      });
+    });
+    svg += `</svg>`;
+    plot.innerHTML = svg;
+    registerTable(plot, ["period", ...series.map((s) => s.name)],
+      xlabels.map((xl, i) => [xl, ...series.map((s) => fmt(s.pts[i]) + unit)]));
+  }
+
+  /* stacked horizontal bars (absolute, multi-part) */
+  function stackedH(plot, rows, keys) {
+    const max = Math.max(...rows.map((r) => r.parts.reduce((a, v) => a + v, 0)));
+    const wrap = el("div", "hbars");
+    rows.forEach((r) => {
+      const total = r.parts.reduce((a, v) => a + v, 0);
+      const row = el("div", "hbar-row");
+      const lb = el("div", "lb mono"); lb.style.fontSize = "11.5px"; lb.textContent = r.n;
+      const track = el("div", "hbar-track");
+      const bar = el("div", "stackh");
+      bar.style.width = (total / max) * 82 + "%";
+      bar.style.height = "16px"; bar.style.borderRadius = "0 4px 4px 0";
+      r.parts.forEach((v, i) => {
+        const seg = el("div");
+        seg.style.width = (v / total) * 100 + "%";
+        seg.style.background = keys[i].color;
+        seg.dataset.tip = `${(v / 1000).toFixed(1)}s|${keys[i].n} · ${r.n}`;
+        bar.appendChild(seg);
+      });
+      const val = el("span", "hbar-val"); val.textContent = (total / 1000).toFixed(1) + "s";
+      track.append(bar, val);
+      row.append(lb, track);
+      wrap.appendChild(row);
+    });
+    plot.appendChild(wrap);
+    registerTable(plot, ["flow", ...keys.map((k) => k.n + " (s)"), "total (s)"],
+      rows.map((r) => [r.n, ...r.parts.map((v) => (v / 1000).toFixed(1)), (r.parts.reduce((a, v) => a + v, 0) / 1000).toFixed(1)]));
+  }
+
+  /* scatter */
+  function scatter(plot, pts, { xl = "x", yl = "y", h = 190 } = {}) {
+    const w = 640, padL = 44, padR = 16, padT = 12, padB = 30;
+    const iw = w - padL - padR, ih = h - padT - padB;
+    const maxX = Math.max(...pts.map((p) => p[0])) + 1;
+    const maxY = Math.max(...pts.map((p) => p[1])) * 1.1;
+    const x = (v) => padL + (v / maxX) * iw;
+    const y = (v) => padT + ih - (v / maxY) * ih;
+    let svg = `<svg viewBox="0 0 ${w} ${h}" role="img">`;
+    for (let g = 0; g <= 3; g++) {
+      const gy = padT + (g / 3) * ih;
+      svg += `<line class="grid-l" x1="${padL}" y1="${gy}" x2="${w - padR}" y2="${gy}"/>`;
+      svg += `<text class="tick-t" x="${padL - 6}" y="${gy + 3.5}" text-anchor="end">${Math.round(maxY * (1 - g / 3) / 1000)}s</text>`;
+    }
+    svg += `<line class="axis-l" x1="${padL}" y1="${padT + ih}" x2="${w - padR}" y2="${padT + ih}"/>`;
+    for (let t = 1; t < maxX; t++)
+      svg += `<text class="tick-t" x="${x(t)}" y="${h - 10}" text-anchor="middle">${t}</text>`;
+    svg += `<text class="tick-t" x="${w - padR}" y="${h - 10}" text-anchor="end">${xl}</text>`;
+    pts.forEach((p) => {
+      svg += `<circle class="scat" cx="${x(p[0])}" cy="${y(p[1])}" r="5"/>`;
+      svg += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="13" fill="transparent" data-tip="${(p[1] / 1000).toFixed(1)}s|${p[0]} notes"/>`;
+    });
+    svg += `</svg>`;
+    plot.innerHTML = svg;
+    registerTable(plot, [xl, yl], pts.map((p) => [p[0], (p[1] / 1000).toFixed(1) + "s"]));
+  }
+
+  /* cohort heatmap */
+  function heatmap(plot, cohorts) {
+    const wrap = el("div", "heat");
+    const weeks = cohorts[0].vals.length;
+    wrap.style.gridTemplateColumns = `86px repeat(${weeks}, 1fr)`;
+    const ramp = ["var(--q1)", "var(--q2)", "var(--q3)", "var(--q4)", "var(--q5)", "var(--q6)", "var(--q7)"];
+    const head = el("div", "hlbl"); head.textContent = "cohort";
+    wrap.appendChild(head);
+    for (let wk = 0; wk < weeks; wk++) { const hh = el("div", "hlbl"); hh.style.justifyContent = "center"; hh.textContent = "w" + wk; wrap.appendChild(hh); }
+    cohorts.forEach((c) => {
+      const lb = el("div", "hlbl"); lb.textContent = c.n; wrap.appendChild(lb);
+      c.vals.forEach((v, wk) => {
+        const cell = el("div", "hcell");
+        if (v === null) { cell.style.background = "transparent"; wrap.appendChild(cell); return; }
+        const idx = Math.min(ramp.length - 1, Math.floor((v / 100) * ramp.length));
+        cell.style.background = ramp[idx];
+        cell.style.color = idx >= 3 ? "var(--heat-ink-hi)" : "var(--heat-ink-lo)";
+        cell.textContent = v + "%";
+        cell.dataset.tip = `${v}%|${c.n} · week ${wk}`;
+        wrap.appendChild(cell);
+      });
+    });
+    plot.appendChild(wrap);
+    registerTable(plot, ["cohort", ...Array.from({ length: weeks }, (_, i) => "w" + i)],
+      cohorts.map((c) => [c.n, ...c.vals.map((v) => (v === null ? "—" : v + "%"))]));
+  }
+
+  /* ---------------- data + wiring (all values illustrative) ---------------- */
+  const WKS = ["w-7", "w-6", "w-5", "w-4", "w-3", "w-2", "w-1", "now"];
+  const charts = {
+    wau: (p) => lines(p, WKS, [
+      { name: "WAU", pts: [1650, 1710, 1820, 1795, 1990, 2140, 2260, 2410], cls: "ln-c1", dot: "dot-c1" },
+    ]),
+    activation: (p) => lines(p, WKS, [
+      { name: "activated", pts: [240, 262, 255, 291, 302, 318, 340, 356], cls: "ln-c1", dot: "dot-c1" },
+    ], { h: 190, w: 360 }),
+
+    onbFunnel: (p) => funnel(p, [
+      { n: "onboarding_started", v: 2400 },
+      { n: "onboarding_signin_completed", v: 2050 },
+      { n: "onboarding_account_created", v: 1870 },
+      { n: "onboarding_tag_claimed", v: 1742 },
+      { n: "onboarding_email_step", v: 1644 },
+      { n: "onboarding_completed", v: 1286 },
+    ]),
+    oxideStages: (p) => hbars(p, [
+      { n: "claim", v: 850 }, { n: "sponsor", v: 640 }, { n: "bundle", v: 900 },
+      { n: "receipt", v: 2900 }, { n: "verify", v: 1150 },
+    ], { unit: " ms" }),
+    onbFailures: (p) => hbars(p, [
+      { n: "signin_cancelled", v: 84 }, { n: "userop_timeout", v: 41 }, { n: "popup_blocked", v: 33 },
+      { n: "tag_taken", v: 27 }, { n: "unknown", v: 22 }, { n: "passkey_no_key_material", v: 19 },
+      { n: "wallet_locked", v: 12 },
+    ]),
+    campaignFunnel: (p) => funnel(p, [
+      { n: "campaign_link_opened", v: 5200 },
+      { n: "onboarding_completed", v: 810 },
+      { n: "send_submitted (first)", v: 430 },
+    ]),
+
+    depFunnel: (p) => funnel(p, [
+      { n: "deposit_sheet_opened", v: 1140 },
+      { n: "address_resolve_started", v: 980 },
+      { n: "address_resolve_succeeded", v: 942 },
+      { n: "address_published", v: 918 },
+      { n: "deposit_funded", v: 604 },
+      { n: "deposit_swept", v: 571 },
+    ]),
+    resolveHist: (p) => columns(p, [
+      { n: "10–20s", v: 14 }, { n: "20–30s", v: 31 }, { n: "30–40s", v: 28 },
+      { n: "40–60s", v: 18 }, { n: ">60s", v: 9 },
+    ]),
+    channels: (p) => hbars(p, [
+      { n: "rainbow", v: 28 }, { n: "metamask", v: 22 }, { n: "coinbase", v: 16 },
+      { n: "trust", v: 5 }, { n: "unknown", v: 8 }, { n: "third-party (no sender)", v: 21, color: "var(--deemph)" },
+    ], { unit: "%" }),
+    ttffHist: (p) => columns(p, [
+      { n: "<10m", v: 22 }, { n: "10–60m", v: 18 }, { n: "1–6h", v: 21 },
+      { n: "6–24h", v: 17 }, { n: "1–7d", v: 15 }, { n: ">7d", v: 7 },
+    ]),
+    ttffTrend: (p) => lines(p, WKS, [
+      { name: "median TTFF (h)", pts: [3.4, 3.1, 3.2, 2.8, 2.5, 2.2, 2.0, 1.9], cls: "ln-c1", dot: "dot-c1" },
+    ], { unit: "h", h: 180, w: 430 }),
+
+    sendFunnel: (p) => funnel(p, [
+      { n: "send_opened", v: 6200 },
+      { n: "recipient_selected", v: 5400 },
+      { n: "amount_entered", v: 4900 },
+      { n: "send_confirmed", v: 4450 },
+      { n: "send_submitted", v: 4310 },
+    ]),
+    sendOutcomes: (p) => stack100(p, [
+      { n: "mined-as-original", v: 96.2, color: "var(--good)" },
+      { n: "cancelled-local", v: 2.1, color: "var(--deemph)" },
+      { n: "mined-as-replacement", v: 0.6, color: "var(--warn)" },
+      { n: "submit-error", v: 0.7, color: "var(--serious)" },
+      { n: "both-failed", v: 0.4, color: "var(--critical)" },
+    ]),
+    sendDuration: (p) => lines(p, WKS, [
+      { name: "p50", pts: [39, 38, 36, 37, 35, 34, 34, 34], cls: "ln-c1", dot: "dot-c1" },
+      { name: "p90", pts: [84, 80, 79, 76, 75, 72, 73, 71], cls: "ln-deemph", dot: "dot-deemph" },
+    ], { unit: "s" }),
+
+    paylinkWeekly: (p) => lines(p, WKS, [
+      { name: "created", pts: [140, 155, 150, 180, 210, 205, 240, 260], cls: "ln-c1", dot: "dot-c1" },
+      { name: "claimed", pts: [88, 101, 99, 122, 150, 148, 175, 192], cls: "ln-c2", dot: "dot-c2" },
+    ]),
+    timeToClaim: (p) => columns(p, [
+      { n: "same_hour", v: 34 }, { n: "1-24h", v: 41 }, { n: "1-3d", v: 14 },
+      { n: "3-7d", v: 6 }, { n: ">7d", v: 3 }, { n: "ooo", v: 2 },
+    ]),
+    paylinkCreate: (p) => funnel(p, [
+      { n: "paylink_create_opened", v: 900 },
+      { n: "amount_entered", v: 780 },
+      { n: "confirmed", v: 700 },
+      { n: "link_created", v: 690 },
+      { n: "link_shared", v: 520 },
+    ]),
+    paylinkClaim: (p) => funnel(p, [
+      { n: "claim_link_opened", v: 640 },
+      { n: "claim_screen_viewed", v: 590 },
+      { n: "claim_started", v: 470 },
+      { n: "claim_succeeded", v: 430 },
+    ]),
+    amountBuckets: (p) => columns(p, [
+      { n: "<5", v: 18 }, { n: "<10", v: 16 }, { n: "<50", v: 30 },
+      { n: "<100", v: 17 }, { n: "<500", v: 12 }, { n: "<1k", v: 4 }, { n: "≥1k", v: 3 },
+    ]),
+
+    reqSide: (p) => funnel(p, [
+      { n: "request_created", v: 320 },
+      { n: "request_sent", v: 300 },
+    ]),
+    paySide: (p) => funnel(p, [
+      { n: "request_opened", v: 240 },
+      { n: "request_paid", v: 168 },
+    ]),
+
+    withdrawFunnel: (p) => funnel(p, [
+      { n: "withdraw_opened", v: 480 },
+      { n: "amount_entered", v: 430 },
+      { n: "withdraw_confirmed", v: 396 },
+      { n: "withdraw_submitted", v: 388 },
+      { n: "phase: l2_mined", v: 384 },
+      { n: "phase: done", v: 371 },
+    ]),
+    l1Wait: (p) => columns(p, [
+      { n: "<30m", v: 8 }, { n: "30–60m", v: 27 }, { n: "1–2h", v: 38 },
+      { n: "2–4h", v: 19 }, { n: ">4h", v: 8 },
+    ]),
+
+    phaseStack: (p) => {
+      const keys = [
+        { n: "sync", color: "var(--c1)" }, { n: "simulation", color: "var(--c2)" },
+        { n: "enclave", color: "var(--c3)" }, { n: "userWitgen", color: "var(--c4)" },
+        { n: "kernelWitgen", color: "var(--c5)" }, { n: "proving", color: "var(--c6)" },
+      ];
+      const leg = document.querySelector('[data-legend="phases"]');
+      keys.forEach((k) => {
+        const s = el("span", "k");
+        const sw = el("span", "sw"); sw.style.background = k.color;
+        s.appendChild(sw); s.appendChild(document.createTextNode(k.n));
+        leg.appendChild(s);
+      });
+      stackedH(p, [
+        { n: "send", parts: [900, 2100, 450, 3800, 5200, 11900] },
+        { n: "paylink-create", parts: [1000, 2600, 500, 4200, 5600, 12800] },
+        { n: "paylink-claim", parts: [950, 2400, 480, 4000, 5400, 12300] },
+        { n: "withdraw", parts: [900, 2200, 460, 3900, 5300, 12100] },
+      ], keys);
+    },
+    flowTotals: (p) => hbarsWithMarker(p, [
+      { n: "send", v: 24.4, m: 41 }, { n: "paylink-create", v: 26.7, m: 44 },
+      { n: "paylink-claim", v: 25.5, m: 43 }, { n: "withdraw", v: 24.9, m: 42 },
+    ]),
+    notesScatter: (p) => scatter(p, [
+      [1, 21200], [1, 22800], [2, 23100], [2, 24500], [3, 24900], [3, 26300],
+      [4, 26800], [4, 28100], [5, 28600], [6, 29800], [7, 31200], [8, 32400],
+    ], { xl: "notes_used", yl: "total" }),
+    txStatus: (p) => stack100(p, [
+      { n: "ok", v: 97.1, color: "var(--good)" },
+      { n: "incomplete", v: 2.2, color: "var(--warn)" },
+      { n: "failed", v: 0.7, color: "var(--critical)" },
+    ]),
+
+    failPareto: (p) => hbars(p, [
+      { n: "signin_cancelled", v: 96 }, { n: "userop_timeout", v: 52 }, { n: "wallet_locked", v: 44 },
+      { n: "popup_blocked", v: 39 }, { n: "contract_missing", v: 28 }, { n: "unknown", v: 31 },
+      { n: "state_lost", v: 12 },
+    ]),
+
+    cohorts: (p) => heatmap(p, [
+      { n: "Jun 08", vals: [100, 48, 44, 41, 40, 38, 37, 36] },
+      { n: "Jun 15", vals: [100, 47, 45, 43, 41, 39, 38, null] },
+      { n: "Jun 22", vals: [100, 51, 46, 44, 42, 41, null, null] },
+      { n: "Jun 29", vals: [100, 49, 47, 44, 43, null, null, null] },
+      { n: "Jul 06", vals: [100, 52, 48, 45, null, null, null, null] },
+      { n: "Jul 13", vals: [100, 54, 49, null, null, null, null, null] },
+      { n: "Jul 20", vals: [100, 55, null, null, null, null, null, null] },
+      { n: "Jul 27", vals: [100, null, null, null, null, null, null, null] },
+    ]),
+    repeatRate: (p) => lines(p, WKS, [
+      { name: "repeat rate", pts: [31, 33, 32, 35, 36, 38, 39, 41], cls: "ln-c1", dot: "dot-c1" },
+    ], { unit: "%", h: 190, w: 360 }),
+  };
+
+  document.querySelectorAll("[data-chart]").forEach((plotEl) => {
+    const fn = charts[plotEl.dataset.chart];
+    if (fn) fn(plotEl);
+  });
+})();
+</script>
