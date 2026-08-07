@@ -55,29 +55,11 @@ jobs:
       # checkout so a typo can't land the deploy in a slot no client reads. The input
       # stays as an override for out-of-band slots.
       - name: Resolve registry slot
-        run: |
-          set -euo pipefail
-          constant=$(sed -n 's/^export const CONTRACT_SERVICE_VERSION = "\(.*\)"$/\1/p' \
-            packages/core/src/constants/index.ts)
-          if [ -z "$constant" ]; then
-            echo "::error::CONTRACT_SERVICE_VERSION not found in packages/core/src/constants/index.ts"
-            exit 1
-          fi
-          v="${{ inputs.version }}"
-          if [ -z "$v" ]; then
-            v="$constant"
-            echo "Using the checkout's CONTRACT_SERVICE_VERSION: $v"
-          elif [ "$v" != "$constant" ]; then
-            echo "::warning::Slot override $v differs from the checkout's CONTRACT_SERVICE_VERSION ($constant) — no client built from this commit reads this slot"
-          fi
-          echo "SLOT_VERSION=$v" >> "$GITHUB_ENV"
-
+        run: .github/scripts/resolve-contract-slot.sh '${{ inputs.version }}'
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -137,53 +119,21 @@ jobs:
           aws-region: us-east-1
 
       - name: Fetch deploy parameters
-        run: |
-          set -euo pipefail
-          # 3rd arg: alias the value to a second env-var name (step-level
-          # `env: X: ${{ env.Y }}` drops masked secrets).
-          fetch() {
-            local path="$1"; local key="$2"; local alias="${3:-}"
-            # --region eu-west-2: SSM params + KMS keys live in eu-west-2,
-            # not the workflow's us-east-1 OIDC region.
-            v=$(aws ssm get-parameter \
-              --region eu-west-2 \
-              --name "${path}${key}" \
-              --with-decryption \
-              --query Parameter.Value --output text)
-            if [ -z "$v" ]; then
-              echo "::error::Parameter ${path}${key} is empty"; exit 1
-            fi
-            echo "::add-mask::$v"
-            echo "$key=$v" >> "$GITHUB_ENV"
-            if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
-          }
-          fetch /obsidion/staging/common/ ADMIN_SECRET_KEY
-          fetch /obsidion/staging/common/ L1_RPC_URL L1_RPC_URL_TESTNET
-          # deploy.ts Step D4 (PasswordFPC) fails closed via assertFpcPassword()
-          # unless FPC_PASSWORD is set — seeded by seed-staging-secrets.sh.
-          fetch /obsidion/staging/common/ FPC_PASSWORD
-          fetch /obsidion/staging/deploy/ L1_PRIVATE_KEY
-          # packages/backend/src/deploy.ts:1573-1574 throws unless both
-          # GOOGLE_CLIENT_ID and emailRegistryUrl are non-empty when
-          # `emailRegistry` is in the deploy scope (default = all).
-          fetch /obsidion/staging/deploy/         GOOGLE_CLIENT_ID
-          fetch /obsidion/staging/email-registry/ EMAIL_REGISTRY_URL
-          # ClaimFPC bakes the domain-owner pubkey immutably; the deployed
-          # account-services don't expose it via /domain/info, so it must come
-          # from SSM. Warn-only: scoped deploys without claimFpc don't need it.
-          # --region as in fetch() above: this job's OIDC session is us-east-1, but
-          # the parameters live in eu-west-2. Without it the lookup silently misses
-          # and the warn-only branch hides a parameter that is in fact present.
-          if v=$(aws ssm get-parameter \
-              --region eu-west-2 \
-              --name /obsidion/staging/deploy/CLAIM_FPC_DOMAIN_OWNER_PUBKEY \
-              --with-decryption --query Parameter.Value --output text 2>/dev/null) \
-            && [ -n "$v" ]; then
-            echo "::add-mask::$v"
-            echo "CLAIM_FPC_DOMAIN_OWNER_PUBKEY=$v" >> "$GITHUB_ENV"
-          else
-            echo "::warning::CLAIM_FPC_DOMAIN_OWNER_PUBKEY not in SSM — a deploy scope that includes claimFpc will fail"
-          fi
+        env:
+          PARAMS: |
+            /obsidion/staging/common/ ADMIN_SECRET_KEY
+            /obsidion/staging/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+            # deploy.ts step D4 fails closed via assertFpcPassword() without this.
+            /obsidion/staging/common/ FPC_PASSWORD
+            /obsidion/staging/deploy/ L1_PRIVATE_KEY
+            # deploy.ts throws unless both are non-empty when emailRegistry is in scope.
+            /obsidion/staging/deploy/ GOOGLE_CLIENT_ID
+            /obsidion/staging/email-registry/ EMAIL_REGISTRY_URL
+          OPTIONAL_PARAMS: |
+            # ClaimFPC bakes the domain-owner pubkey immutably and the deployed
+            # account-services don't expose it via /domain/info, so SSM is the only source.
+            /obsidion/staging/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY | a deploy scope that includes claimFpc will fail
+        run: .github/scripts/fetch-deploy-params.sh
 
       # Restore the prior attempt's S3 checkpoint for this version (if any) so
       # deploy.ts idempotency resumes where it left off. Pairs with the persist
@@ -251,23 +201,7 @@ jobs:
 
       - name: Upload registry to S3
         if: ${{ inputs.dry_run != true }}
-        run: |
-          set -euo pipefail
-          version="${SLOT_VERSION}"
-          src=packages/backend/address-registry/deployed-contracts.json
-          # NOT immutable: a version is a registry SLOT, redeployed into again and again under the
-          # same name, so `immutable` is a promise this upload breaks. Clients that believed it
-          # pinned dead addresses for a year — no reload or CDN invalidation reaches them, because
-          # `immutable` suppresses revalidation. Short TTL is the honest header for a mutable key.
-          aws s3 cp "$src" \
-            "s3://${S3_BUCKET}/addresses/${version}.json" \
-            --content-type application/json \
-            --cache-control "public,max-age=60"
-          jq -n --arg v "$version" '{ version: $v }' > /tmp/latest.json
-          aws s3 cp /tmp/latest.json \
-            "s3://${S3_BUCKET}/addresses/latest.json" \
-            --content-type application/json \
-            --cache-control "public,max-age=60"
+        run: .github/scripts/publish-contract-addresses.sh
         env:
           S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
 
