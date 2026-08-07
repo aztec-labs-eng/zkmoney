@@ -146,26 +146,25 @@ jobs:
             const marker = '<!-- launch-campaign-deploy-url -->';
             const body = `${marker}\n🚀 **Launch campaign preview:** ${{ steps.deploy.outputs.url }}`;
 
-            // Update the existing bot comment in place so PRs don't
-            // accumulate one comment per push.
+            // Delete the previous deploy comment and post a fresh one: an
+            // edited comment keeps its old timeline position and notifies
+            // nobody, while this keeps one visible comment at the bottom of
+            // the thread per deploy.
             const { data: comments } = await github.rest.issues.listComments({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
             });
-            const existing = comments.find((c) => c.body && c.body.includes(marker));
-            if (existing) {
-              await github.rest.issues.updateComment({
-                comment_id: existing.id,
+            for (const c of comments.filter((c) => c.body && c.body.includes(marker))) {
+              await github.rest.issues.deleteComment({
+                comment_id: c.id,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                issue_number: context.issue.number,
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                body,
               });
             }
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });
