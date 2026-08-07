@@ -1,4 +1,15 @@
 {
+  "rewrites": [
+    {
+      "source": "/.well-known/webauthn",
+      "has": [{ "type": "host", "value": "auth\\.test\\.zk\\.money" }],
+      "destination": "/related-origins/auth.test.zk.money.json"
+    },
+    {
+      "source": "/.well-known/webauthn",
+      "destination": "/related-origins/auth.zk.money.json"
+    }
+  ],
   "headers": [
     {
       "source": "/.well-known/apple-app-site-association",

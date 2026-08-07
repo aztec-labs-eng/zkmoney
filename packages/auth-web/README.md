@@ -17,11 +17,18 @@ ceremonies succeed — each RP domain in the entitlements (`webcredentials:auth.
 + `app.json`) must resolve to an AASA that names the same app ID. The file is domain-agnostic, so
 one copy serves both hosts.
 
-`public/.well-known/webauthn` is the WebAuthn related-origins file. It grants other origins the
-right to use the serving host's RP id: currently `recovery.zk.money`, `recovery.test.zk.money`,
-`wallet.zk.money`, `wallet.test.zk.money` (and the RP hosts themselves).
-Both RP hosts serve the same file, so an origin listed here is granted against whichever RP served
-it. Add a subdomain here to let a future web surface create/assert passkeys against these RPs.
+`/.well-known/webauthn` is the WebAuthn related-origins response. Unlike the AASA it is served
+per host: a host-matched rewrite in `vercel.json` maps the path to the matching list under
+`public/related-origins/`, so each RP grants only its own network tier. `auth.zk.money` grants
+`recovery.zk.money` + `wallet.zk.money`; `auth.test.zk.money` grants `recovery.test.zk.money` +
+`wallet.test.zk.money`; any other host (e.g. a Vercel preview URL) falls through to the production
+list. The RP hosts themselves are not listed: a same-origin caller never triggers related-origin
+validation. The split is deliberate blast-radius isolation, not a spec requirement. A compromised
+test surface must not be able to run ceremonies (including PRF evaluation, which derives the MSK)
+against the production RP. The WebAuthn L3 limit is five registrable origin *labels*, not five
+origins; every `*.zk.money` origin shares the single label `zk`, so one list would have been
+compliant. Add a subdomain to the matching per-tier list to let a future web surface create/assert
+passkeys against that RP.
 
 ## Hosting
 
