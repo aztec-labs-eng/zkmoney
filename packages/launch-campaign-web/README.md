@@ -15,9 +15,9 @@ pnpm typecheck  # tsc --noEmit
 and `vercel deploy --prebuilt` uploads the result, so Vercel's build container never runs. The
 Vercel project has no connected Git repository, making this workflow the only deploy path: anyone
 who can push or PR to this repo (including bots) triggers deploys without being a Vercel team
-member. A push to `next` hits the project's production slot; PRs touching this package get a
-preview from ready-for-review (drafts and fork PRs deploy nothing). Build/output settings are
-pinned in `vercel.json`.
+member. A push to `next` hits the project's production slot; PRs touching this package get a preview
+from ready-for-review (drafts and fork PRs deploy nothing). Build/output settings are pinned in
+`vercel.json`.
 
 One-time setup:
 
