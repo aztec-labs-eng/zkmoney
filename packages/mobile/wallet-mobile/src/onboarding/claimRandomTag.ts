@@ -1,9 +1,48 @@
-/** Outcome of a single tag-registration attempt driven by `claimRandomTag`. */
+import type { OxideSessionResult } from "@obsidion/front-core"
+
+/**
+ * Outcome of a single tag-registration attempt driven by `claimRandomTag`. `submitted` is the
+ * optimistic session's success terminal — the tag is claimed and the resume driver carries it to
+ * confirmation, so it must never trigger a fresh-tag retry.
+ */
 export type OnboardingTagRegistrationResult =
   | { status: "registered"; tag: string }
+  | { status: "submitted"; tag: string }
   | { status: "taken" }
+  /** The account already holds a different name on-chain — recovery, not a retry. */
+  | { status: "already_registered" }
 
-export type ClaimRandomTagResult = { status: "registered"; tag: string } | { status: "exhausted" }
+export type ClaimRandomTagResult =
+  | { status: "registered" | "submitted"; tag: string }
+  | { status: "exhausted" }
+  | { status: "already_registered" }
+
+/** Keyed off the session union so a new status is a compile error here, not a silent fall-through. */
+type RegistrationOutcome = { status: OxideSessionResult["status"] }
+
+/**
+ * Projects an `OxideSessionResult` onto the claim loop's states. `pending_ambiguous` and
+ * `needs_credentials` are resumable — the record and its bookmarks survive — so they land with
+ * `submitted`, never a retry. `already_registered` is account-bound: every tag returns it, so it
+ * stops the loop outright rather than burning attempts on names that cannot help.
+ */
+export function toOnboardingTagResult(
+  outcome: RegistrationOutcome,
+  tag: string,
+): OnboardingTagRegistrationResult {
+  switch (outcome.status) {
+    case "registered":
+      return { status: "registered", tag }
+    case "submitted":
+    case "pending_ambiguous":
+    case "needs_credentials":
+      return { status: "submitted", tag }
+    case "already_registered":
+      return { status: "already_registered" }
+    case "taken":
+      return { status: "taken" }
+  }
+}
 
 interface ClaimRandomTagArgs {
   /** The tag already shown to the user on the welcome screen — tried first. */
@@ -63,9 +102,11 @@ export async function claimRandomTag({
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const tag = attempt === 0 ? preferredTag : generateTag()
     const result = await register(tag)
-    if (result.status === "registered") {
+    if (result.status === "registered" || result.status === "submitted") {
       return result
     }
+    // Account-bound: no other tag can change this outcome.
+    if (result.status === "already_registered") return { status: "already_registered" }
   }
   return { status: "exhausted" }
 }

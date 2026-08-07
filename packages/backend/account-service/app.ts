@@ -41,6 +41,8 @@ import {
   type BundlerService,
 } from "./src/services/bundler/bundler_service.js"
 import { createBundlerRouter } from "./src/services/bundler/router.js"
+import { createBundlerStatusHandler } from "./src/services/bundler/status.js"
+import { statusLimiter } from "./src/gating/rateLimiting.js"
 import { createAttestRouter } from "./src/services/attest/router.js"
 import type { OpAllowlistConfig } from "./src/services/opAllowlist.js"
 
@@ -97,6 +99,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       origin: true,
       methods: ["GET", "POST", "PUT", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", ...CREDENTIAL_HEADERS],
+      // Browsers can only read whitelisted response headers; Retry-After drives client backoff.
+      exposedHeaders: ["Retry-After"],
       optionsSuccessStatus: 204,
     }),
   )
@@ -139,14 +143,18 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     app.use("/xauth", createXAuthRouter(xAuthService, config.IS_TEST_MODE))
   }
 
-  // a1 (paymaster/bundler) need an L1 public client; a2 (domain-only) does not.
+  // Any deployment with an L1 RPC configured gets a client: a1 (paymaster/bundler) validates
+  // ops against L1, and the domain signer needs the chain clock even on a domain-only tier.
   const needsL1 = config.enabledServices.some((s) => s === "paymaster" || s === "bundler")
-  const publicClient =
-    needsL1 && config.l1RpcUrl ? createL1PublicClient(config.l1RpcUrl, config.chainId) : null
+  const publicClient = config.l1RpcUrl
+    ? createL1PublicClient(config.l1RpcUrl, config.chainId)
+    : null
 
   // Fail closed if the L1 chain lacks the P-256 precompile — every WebAuthn
   // validation would otherwise OOG and strand onboarding with an opaque AA23.
-  if (publicClient && !(await hasP256Precompile(publicClient))) {
+  // a1-only: the domain signer reads nothing but timestamps, so a domain-only
+  // tier must boot on chains without EIP-7951.
+  if (needsL1 && publicClient && !(await hasP256Precompile(publicClient))) {
     throw new Error(
       `the L1 chain at OXIDE_ACCOUNT_L1_RPC_URL has no P-256 precompile at 0x100 — onboarding would ` +
         `revert with 'AA23 reverted' (out-of-gas in WebAuthn validation). The target chain must have ` +
@@ -189,6 +197,12 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
     bundlerService = createBundlerService(config, publicClient)
+    // Standalone chain-derived status handler — createBundlerRouter's signature stays untouched.
+    app.get(
+      "/bundler/status",
+      statusLimiter(config.IS_TEST_MODE),
+      createBundlerStatusHandler(publicClient, config.registry),
+    )
     app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps))
   }
 

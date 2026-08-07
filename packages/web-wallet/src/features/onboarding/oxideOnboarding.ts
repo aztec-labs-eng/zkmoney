@@ -1,6 +1,6 @@
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
- * (`runOxideRegistration`, `resolveTagViaRegistry`). Fresh passkey-account creation
+ * (`startOxideRegistrationSession`, `resolveTagViaRegistry`). Fresh passkey-account creation
  * is NOT here — that runs through front-core's `useAccount().createAccount`, same as
  * mobile. This module is the residue that can't live in a hook: the gasless L1
  * NameClaim (account-service), the ClaimFPC eligibility witness every sponsored rail
@@ -27,10 +27,11 @@ import {
   oxideEnvFromTuple,
   pubkeyToR1KeyArg,
   resolveTagViaRegistry,
-  runOxideRegistration,
+  startOxideRegistrationSession,
   type NameClaimResponse,
   type OxideRegistrationStage,
 } from "@obsidion/front-core"
+import { getPendingStore } from "./webRegistration"
 import type {
   ObsidionWallet,
   ObsidionAccount,
@@ -282,13 +283,30 @@ export async function reusePasskeyAccount(wallet: ObsidionWallet): Promise<Onboa
   }
 }
 
+/**
+ * `custody` means onboarding may complete: the registration is confirmed on-chain, or the
+ * optimistic session proved the bundler holds the op (`confirmed` distinguishes the two — the
+ * confirmation event and the claim cache both key on it). `claim` is absent when the name was
+ * already registered before this run claimed (nothing was signed); the deferred setup recovers
+ * the witness from the Registry's `NameClaimed` log. `pending` is resumable, never a failure —
+ * the durable record carries the state, and the UI shows in-progress / sign-in copy.
+ */
+export type ClaimTagOutcome =
+  | { kind: "custody"; confirmed: boolean; claim?: NameClaimResponse; oxideAccount: string }
+  | {
+      kind: "pending"
+      reason: "ambiguous" | "needs_signin"
+      claim: NameClaimResponse
+      oxideAccount: string
+    }
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   credential?: XSessionCredential,
   onStage?: (stage: OxideRegistrationStage) => void,
-): Promise<NameClaimResponse> {
+): Promise<ClaimTagOutcome> {
   const tuple = await getOxideTuple(config)
   const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
   const publicClient = l1Client(config)
@@ -298,7 +316,7 @@ export async function claimTag(
     l1ChainId: config.l1ChainId,
     accountFactory,
   })
-  const result = await runOxideRegistration({
+  const deps = {
     tag: handle,
     env,
     masterSecret: keys.secretKey,
@@ -313,11 +331,47 @@ export async function claimTag(
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
     onStage,
-  })
-  if (result.status === "taken") throw new Error(`@${handle} is already taken`)
-  if (!result.claim)
-    throw new Error("registration resumed without claim artifacts — cannot subscribe")
-  return result.claim
+  }
+
+  const result = await startOxideRegistrationSession({ ...deps, pendingStore: getPendingStore() })
+  switch (result.status) {
+    case "taken":
+      throw new Error(`@${handle} is already taken`)
+    case "already_registered":
+      throw new Error(
+        result.name
+          ? `this passkey already claimed ${result.name} — use Enter instead`
+          : "this passkey already claimed another tag — use Enter to recover it",
+      )
+    case "registered":
+      return {
+        kind: "custody",
+        confirmed: true,
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+    case "submitted":
+      return {
+        kind: "custody",
+        confirmed: false,
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+    case "pending_ambiguous":
+      return {
+        kind: "pending",
+        reason: "ambiguous",
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+    case "needs_credentials":
+      return {
+        kind: "pending",
+        reason: "needs_signin",
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+  }
 }
 
 /**

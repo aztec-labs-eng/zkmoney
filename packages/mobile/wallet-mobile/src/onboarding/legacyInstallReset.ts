@@ -9,6 +9,8 @@
  * ever consults the retired ens-gateway.
  */
 
+import type { ClaimRandomTagResult } from "./claimRandomTag"
+
 export type LegacyInstallResetOutcome =
   /** Registered and the record matches the local tag — nothing to do. */
   | { status: "kept"; tag: string; stale: boolean }
@@ -48,9 +50,7 @@ export interface LegacyInstallResetDeps {
    * takes one — if it happens to be free the name survives; if not, the flow
    * retries with fresh random tags. Standard claim semantics, not migration.
    */
-  claimFreshTag(
-    preferredTag: string | null,
-  ): Promise<{ status: "registered"; tag: string } | { status: "exhausted" }>
+  claimFreshTag(preferredTag: string | null): Promise<ClaimRandomTagResult>
   /** Persist a landed claim (profile store + keychain breadcrumbs; overwrites). */
   persistTag(tag: string): Promise<void>
 }

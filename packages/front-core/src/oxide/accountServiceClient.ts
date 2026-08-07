@@ -74,6 +74,12 @@ export interface ReceiptResponse {
   receipt: UserOpReceipt | null
 }
 
+/** Chain-derived registration progress from GET /bundler/status — advisory (short-TTL cached server-side). */
+export interface StatusResponse {
+  deployed: boolean
+  registered: boolean
+}
+
 // ── Attestation preimages (byte-identical to the account-service routers) ─────
 
 export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
@@ -112,10 +118,42 @@ export function sponsorRequestFingerprint(op: UserOpJson): Hex {
 
 /** A typed error carrying the server status so callers can branch (409/502/503). */
 export class AccountServiceError extends Error {
-  constructor(readonly status: number, message: string, readonly body?: unknown) {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly body?: unknown,
+    /** Parsed `Retry-After` seconds (429/503), so callers back off for at least as long as the server asked. */
+    readonly retryAfterSec?: number,
+  ) {
     super(message)
     this.name = "AccountServiceError"
   }
+}
+
+/** A gated route was called on a read-only (detection) client. */
+export class ReadOnlyClientError extends Error {
+  constructor(path: string) {
+    super(`AccountServiceClient is read-only — cannot call gated route ${path}`)
+    this.name = "ReadOnlyClientError"
+  }
+}
+
+/** The server proved custody of this exact op on an earlier POST (typed 409). */
+export function isDuplicateSubmission(err: unknown): boolean {
+  return (
+    err instanceof AccountServiceError &&
+    err.status === 409 &&
+    (err.body as { reason?: string } | undefined)?.reason === "duplicate"
+  )
+}
+
+/** The NameClaim attempts budget for this (device, name) is spent — the only terminal 429. */
+export function isClaimAttemptsExhausted(err: unknown): boolean {
+  return (
+    err instanceof AccountServiceError &&
+    err.status === 429 &&
+    (err.body as { reason?: string } | undefined)?.reason === "claim_attempts_exhausted"
+  )
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000
@@ -124,6 +162,7 @@ export class AccountServiceClient {
   private readonly baseUrl: string
   private readonly timeoutMs: number
   private readonly testMode: boolean
+  private readonly readOnly: boolean
   private readonly assertionProvider?: AssertionProvider
   private readonly sessionProvider?: SessionCredentialProvider
 
@@ -132,12 +171,18 @@ export class AccountServiceClient {
     opts: {
       timeoutMs?: number
       testMode?: boolean
+      /**
+       * Detection mode: construction needs no credential provider, open routes (status/receipt)
+       * work, and gated routes throw — even under testMode, so a test can't accidentally mutate
+       * through a client meant only to read.
+       */
+      readOnly?: boolean
       assertionProvider?: AssertionProvider
       sessionProvider?: SessionCredentialProvider
     } = {},
   ) {
     if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
-    if (!opts.testMode && !opts.assertionProvider && !opts.sessionProvider) {
+    if (!opts.readOnly && !opts.testMode && !opts.assertionProvider && !opts.sessionProvider) {
       throw new Error(
         "AccountServiceClient: an assertionProvider or sessionProvider is required outside testMode",
       )
@@ -145,6 +190,7 @@ export class AccountServiceClient {
     this.baseUrl = baseUrl.replace(/\/$/, "")
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.testMode = opts.testMode ?? false
+    this.readOnly = opts.readOnly ?? false
     this.assertionProvider = opts.assertionProvider
     this.sessionProvider = opts.sessionProvider
   }
@@ -193,12 +239,18 @@ export class AccountServiceClient {
     return this.post("/bundler/receipt", req)
   }
 
+  /** GET /bundler/status — open; chain-derived registration progress (the detection poll target). */
+  async status(req: { account: Hex; nameHash: Hex }): Promise<StatusResponse> {
+    return this.get(`/bundler/status?account=${req.account}&nameHash=${req.nameHash}`)
+  }
+
   private async postGated<T>(
     path: string,
     keyId: string,
     preimage: string,
     body: unknown,
   ): Promise<T> {
+    if (this.readOnly) throw new ReadOnlyClientError(path)
     if (this.testMode) return this.post(path, body)
 
     const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
@@ -217,26 +269,41 @@ export class AccountServiceClient {
     body: unknown,
     extraHeaders: Record<string, string> = {},
   ): Promise<T> {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
-    let res: Response
-    try {
-      res = await fetch(`${this.baseUrl}${path}`, {
+    return this.parse(
+      await this.fetchWithTimeout(`${this.baseUrl}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...extraHeaders },
         body: JSON.stringify(body),
-        signal: controller.signal,
-      })
+      }),
+    )
+  }
+
+  private async get<T>(path: string): Promise<T> {
+    return this.parse(await this.fetchWithTimeout(`${this.baseUrl}${path}`, { method: "GET" }))
+  }
+
+  /** On abort the fetch rejects, and the caller treats it like any other transient network failure. */
+  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    try {
+      return await fetch(url, { ...init, signal: controller.signal })
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  private async parse<T>(res: Response): Promise<T> {
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({} as Record<string, unknown>))
       const message =
         typeof errBody === "object" && errBody !== null && "error" in errBody
           ? String((errBody as { error: unknown }).error)
           : res.statusText
-      throw new AccountServiceError(res.status, message, errBody)
+      const retryAfterRaw = res.headers.get("Retry-After")
+      const retryAfterSec =
+        retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
+      throw new AccountServiceError(res.status, message, errBody, retryAfterSec)
     }
     return res.json() as Promise<T>
   }

@@ -43,7 +43,7 @@ import {
   appAttestAssertionProvider,
 } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
-import { claimRandomTag } from "../onboarding/claimRandomTag"
+import { claimRandomTag, toOnboardingTagResult } from "../onboarding/claimRandomTag"
 import {
   runLegacyInstallReset,
   type LegacyInstallResetOutcome,
@@ -141,12 +141,8 @@ export function useLegacyInstallReset(): void {
           claimFreshTag: (preferredTag) =>
             claimRandomTag({
               preferredTag: preferredTag ?? generateRandomTag(),
-              register: async (tag) => {
-                const result = await registerOxideAccount(tag, obsidionAccount)
-                return result.status === "registered"
-                  ? { status: "registered" as const, tag }
-                  : { status: "taken" as const }
-              },
+              register: async (tag) =>
+                toOnboardingTagResult(await registerOxideAccount(tag, obsidionAccount), tag),
               generateTag: generateRandomTag,
             }),
           persistTag: async (tag) => {
