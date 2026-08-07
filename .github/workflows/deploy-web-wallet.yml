@@ -86,8 +86,11 @@ jobs:
               'scripts/build-oxide-tee.mjs',
               '.github/workflows/deploy-web-wallet.yml',
             ];
+            // Same doc exclusion as .github/scripts/detect-domains.mjs — a README under
+            // packages/web-wallet/ is on a RELEVANT prefix but cannot change the bundle.
+            const isDoc = (f) => /\.mdx?$/.test(f) || f.startsWith('docs/');
             const touchesWallet = (files) =>
-              files.some((f) => RELEVANT.some((p) => f.startsWith(p)));
+              files.filter((f) => !isDoc(f)).some((f) => RELEVANT.some((p) => f.startsWith(p)));
 
             if (context.eventName === 'workflow_dispatch') {
               const branch = context.ref.replace('refs/heads/', '');
