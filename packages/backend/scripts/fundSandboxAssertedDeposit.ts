@@ -3,7 +3,7 @@
  * the bridge's stored-unclaimed-deposit rail: L1 mint → approve → portal
  * deposit addressed to `computeRecipientHash(secret, recipient)`, then drive
  * L2 blocks until the L1→L2 message is consumable. Prints the STORE PARAMS
- * the recipient's own PXE needs (`store_unclaimed_deposit` is a free utility
+ * the recipient's own PXE needs (`store_deposit` is a free utility
  * sim there; the next transfer claims the deposit lazily in-tx). Mirrors the
  * sdk's `u9-fund-live.ts` for the local sandbox.
  *

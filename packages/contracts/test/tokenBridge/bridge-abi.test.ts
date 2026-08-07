@@ -4,7 +4,7 @@
  * Asserts the vendored L2 bridge artifact exposes the oxide surface:
  *
  *   - constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>, decimals: u8)
- *   - store_unclaimed_deposit(...) — lazy-claim records an L1->L2 deposit (the explicit `claim` was removed)
+ *   - store_deposit(...) — records an L1->L2 deposit for lazy spending (there is no explicit `claim`)
  *   - withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128,
  *              processor_tip: u128, prover_tip: u128, authwit_nonce: Field)
  *   - transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field)
@@ -138,14 +138,13 @@ describe("OxideToken artifact — oxide surface", () => {
       expect(params[3].type.width).toBe(8)
     })
 
-    it("lazy-claim: explicit claim removed, store_unclaimed_deposit present", () => {
+    it("lazy deposit spending: no explicit claim, store_deposit present", () => {
       const a = loadArtifact()
-      // oxide's lazy-claim refactor removed the explicit `claim(...)` entrypoint —
-      // an L1->L2 deposit is absorbed when the recipient next transacts, recorded
-      // via `store_unclaimed_deposit` and surfaced through `next_claimable_deposits`
-      // (`balance_of` sums unclaimed deposits).
+      // There is no explicit `claim(...)` entrypoint — an L1->L2 deposit is absorbed
+      // when the recipient next transacts, recorded via `store_deposit` and surfaced
+      // through `next_deposits` (`balance_of` sums unspent deposits).
       expect(findFn(a, "claim"), "explicit claim should be removed").toBeUndefined()
-      expect(findFn(a, "store_unclaimed_deposit"), "store_unclaimed_deposit missing").toBeDefined()
+      expect(findFn(a, "store_deposit"), "store_deposit missing").toBeDefined()
     })
 
     it("withdraw(from, l1_recipient, amount, processor_tip, prover_tip, authwit_nonce)", () => {

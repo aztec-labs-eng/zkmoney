@@ -130,6 +130,8 @@ export interface NativeHomeViewProps extends ViewProps {
   userHasFunded: boolean
   hasUnviewedStory: boolean
   hasUnreadNotifications?: boolean
+  /** Tag registration progress: "none" | "pending" | "escalated" | "failed" (top-bar capsule). */
+  registrationState?: "none" | "pending" | "escalated" | "failed"
   showInviteCard?: boolean
   balanceError?: string | null
   /** JSON-encoded `NativeHomeTransactionDTO[]`. */
@@ -175,6 +177,8 @@ export interface NativeHomeViewProps extends ViewProps {
    *  incoming payment request, or null/undefined to hide the card (frame 7645-4203). */
   latestRequest?: string | null
   onRequestCardAction?: (event: { nativeEvent: { id: string; action: "send" | "decline" } }) => void
+  /** Fires on the registration status capsule (escalated info / failed re-claim). */
+  onRegistrationBadgeTap?: () => void
 }
 
 // ─── NativeAddFundsSheetView ─────────────────────────────────────────────────
@@ -786,10 +790,13 @@ export interface NativeProfileTabViewProps extends ViewProps {
   visible: boolean
   /** Tag without leading `@`. Empty string / undefined renders the "Claim your @tag" CTA. */
   tag?: string
+  /** Tag registration progress: "none" | "pending" | "escalated" | "failed" (status line under the tag). */
+  registrationState?: "none" | "pending" | "escalated" | "failed"
   referralEnabled: boolean
   referralAmountLabel: string
   referralPerInviteLabel: string
   notificationsEnabled: boolean
+  devModeEnabled: boolean
   appVersion: string
   securityHasIssues: boolean
   /** Pops the Profile stack screen (back chevron in the nav bar). */
@@ -800,6 +807,7 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onSecurityPrivacyTap?: () => void
   onSecretKeyTap?: () => void
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
+  onDevModeToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
   /** Replays the onboarding tutorial slides. */
   onShowOnboardingTap?: () => void

@@ -144,6 +144,8 @@ export type NewIncomingTokenTx = {
   timestamp: number
   memo?: string
   xmtpMessageId?: string
+  /** Mined block from the promoting receipt; the reorg watch anchor. */
+  blockNumber?: number
 }
 
 // ---------------------------------------------------------------------------

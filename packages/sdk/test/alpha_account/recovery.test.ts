@@ -72,7 +72,7 @@ describe("Alpha Account: recover_account (self-service entrypoint)", () => {
         obsidionWallet,
       )
 
-      // Cheap protocol call — wonderland_token deploy exceeds sandbox DA gas cap.
+      // Cheap protocol call to drive the account through its first tx.
       // Explicit gasSettings: the sim-derived estimate under-counts for the
       // entrypoint_setup first tx and trips the kernel's gasUsed <= gasLimits assert.
       await feeJuiceContract.methods.check_balance(0n).send({

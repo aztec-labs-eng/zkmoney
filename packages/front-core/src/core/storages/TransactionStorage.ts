@@ -30,6 +30,7 @@ import {
   normalizeTxHash,
 } from "../services/transactions"
 import { globalEventEmitter } from "../services"
+import { getActiveNetworkId } from "../activeNetworkId"
 import { AccountStorage } from "./AccountStorage"
 import { NetworkStorage } from "./NetworkStorage"
 import type { IStorageAdapter } from "./adapter"
@@ -343,6 +344,59 @@ export class TransactionStorage {
   }
 
   /**
+   * Reorg-epoch guard: once a row has been demoted (`reorgEpoch > 0`),
+   * forward writes must carry the matching epoch or they are stale and ignored.
+   */
+  private static isStaleEpochWrite(tx: Transaction, callerEpoch: number | undefined): boolean {
+    const epoch = tx.reorgEpoch ?? 0
+    return epoch > 0 && (callerEpoch ?? 0) !== epoch
+  }
+
+  /**
+   * Reorg demote by txHash. Bumps `reorgEpoch`, reverses the row to `pending`
+   * (clearing terminal `detailedStatus`/`endTime`), and preserves block anchors.
+   * `terminal: "failed"` (generation freeze) lands `failed` immediately instead
+   * — no re-inclusion expected.
+   */
+  public async demoteByTxHash(
+    txHash: string,
+    opts: { terminal?: "failed" } = {},
+  ): Promise<{ matched: boolean; reorgEpoch?: number }> {
+    if (txHash === "") return { matched: false }
+    const target = txHash.toLowerCase()
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const idx = transactions.findIndex((tx) => (tx.txHash ?? "").toLowerCase() === target)
+        if (idx < 0) return { matched: false, save: false }
+
+        const tx = transactions[idx]
+        const nextEpoch = (tx.reorgEpoch ?? 0) + 1
+        if (opts.terminal === "failed") {
+          transactions[idx] = {
+            ...tx,
+            status: "failed",
+            detailedStatus: QueueStatus.FAILED,
+            progress: TRANSACTION_PROGRESS.COMPLETE,
+            endTime: Date.now(),
+            queueId: undefined,
+            reorgEpoch: nextEpoch,
+          }
+        } else {
+          transactions[idx] = {
+            ...tx,
+            status: "pending",
+            detailedStatus: QueueStatus.PENDING,
+            endTime: undefined,
+            reorgEpoch: nextEpoch,
+          }
+        }
+        return { matched: true, save: true, reorgEpoch: nextEpoch }
+      },
+      (r) => r.save,
+    ).then((r) => ({ matched: r.matched, reorgEpoch: r.reorgEpoch }))
+  }
+
+  /**
    * Update a transaction by its `txHash` to a terminal state. Single-writer
    * fan-in for `TxLifecycleService` (C4 — cancel-tx review): with the lazy
    * `getTransactions` poller removed, the only remaining writer of
@@ -359,6 +413,7 @@ export class TransactionStorage {
     txHash: string,
     status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED | QueueStatus.REPLACED,
     completionTime: number = Date.now(),
+    reorgEpoch?: number,
   ): Promise<{ matched: boolean; queueId?: string }> {
     // pre-submit rows persist with `txHash: ""` until the real
     // hash returns from `wallet.sendTx`. An empty target would lower-case-match every
@@ -372,6 +427,9 @@ export class TransactionStorage {
         if (idx < 0) return { matched: false, save: false }
 
         const existing = transactions[idx]
+        if (TransactionStorage.isStaleEpochWrite(existing, reorgEpoch)) {
+          return { matched: true, save: false, queueId: existing.queueId }
+        }
         const existingDetailed = existing.detailedStatus as QueueStatus | undefined
         if (
           (existingDetailed === QueueStatus.CANCELLED ||
@@ -578,6 +636,7 @@ export class TransactionStorage {
     timestamp: number
     memo?: string
     xmtpMessageId?: string
+    blockNumber?: number
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
     const txHash = normalizeTxHash(input.txHash)
@@ -604,6 +663,8 @@ export class TransactionStorage {
           senderL2Address: input.senderL2Address,
           memo: input.memo,
           xmtpMessageId: input.xmtpMessageId,
+          networkId: getActiveNetworkId(),
+          blockNumber: input.blockNumber,
         }
         transactions.push(transaction)
         return { tx: transaction, inserted: true }
@@ -775,10 +836,12 @@ export class TransactionStorage {
     queueId: string,
     detailedStatus: QueueStatus,
     txHash: string,
+    reorgEpoch?: number,
   ): Promise<boolean> {
     return this.updateTransaction(
       (tx) => tx.queueId === queueId,
       (tx) => {
+        if (TransactionStorage.isStaleEpochWrite(tx, reorgEpoch)) return
         // Terminal-state guard: a stale/replayed bridge event must not
         // move CANCELLED/REPLACED/SUCCESS/FAILED back to MINING. The
         // only legitimate writer for these states is the cancel router
@@ -821,7 +884,11 @@ export class TransactionStorage {
    * `CANCELLED`/`REPLACED`, a later `SUCCESS`/`FAILED` write is a no-op
    * (the eager hook write of CANCELLED is the source of truth).
    */
-  public async patchDetailedStatusForQueue(queueId: string, status: QueueStatus): Promise<boolean> {
+  public async patchDetailedStatusForQueue(
+    queueId: string,
+    status: QueueStatus,
+    reorgEpoch?: number,
+  ): Promise<boolean> {
     const isTerminal =
       status === QueueStatus.SUCCESS ||
       status === QueueStatus.FAILED ||
@@ -840,6 +907,9 @@ export class TransactionStorage {
         if (idx < 0) return { matched: false, save: false }
 
         const tx = transactions[idx]
+        if (TransactionStorage.isStaleEpochWrite(tx, reorgEpoch)) {
+          return { matched: true, save: false }
+        }
         const existingDetailed = tx.detailedStatus as QueueStatus | undefined
         if (
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED) &&
@@ -973,6 +1043,7 @@ export class TransactionStorage {
       | QueueStatus.CANCELLED
       | QueueStatus.REPLACED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
+    reorgEpoch?: number,
   ): Promise<void> {
     await this.withSerializedTransactions(
       (transactions) => {
@@ -984,6 +1055,7 @@ export class TransactionStorage {
         // takes precedence over a stale polling-loop SUCCESS observation racing
         // against it.
         const existing = transactions[txIndex]
+        if (TransactionStorage.isStaleEpochWrite(existing, reorgEpoch)) return false
         const existingDetailed = existing.detailedStatus as QueueStatus | undefined
         if (
           (existingDetailed === QueueStatus.CANCELLED ||
@@ -1170,6 +1242,8 @@ export class TransactionStorage {
       params.status = params.status
         ? params.status
         : (TRANSACTION_STATUS.PENDING as TransactionStatus)
+      // Fan-in networkId stamp: every add path routes through here.
+      params.networkId ??= getActiveNetworkId()
       const transaction = createTransactionObject(params)
       if (!transaction) return
 

@@ -1,57 +1,58 @@
 # @obsidion/xmtp-bot
 
-> **RETIRED registration path (ens-gateway decommission).** The `register`
-> command now fails with an explanatory error: the ens-gateway no longer
-> exists in this branch, and Registry registration is App-Attest-gated
-> (device-only), which a bot cannot satisfy. Existing registered identities
-> keep working; tag *resolution* still functions only against a DEPLOYED
-> legacy gateway URL (`--ens-gateway-url`, default empty → resolves nothing).
-> New bot tags await the XMTP-mapping workstream. Registration-era
-> instructions below are kept for historical context.
+A Node CLI that acts as a persistent full counterparty for development: the mobile app or the
+web wallet can chat with it, send it tokens (which land as spendable balance), and exchange
+payment requests — all without a second device. It runs the same front-core inbox pipeline the
+real clients run (transfer, connect-back, and payment-request receivers over node adapters), so
+exercising the bot exercises the shared code.
 
+Contacts come from the QR/link handshake or Registry forward-resolution; the retired ens-gateway
+is not consulted. On sandbox, `register-sandbox` claims the bot's tag in the oxide Registry (anvil
+dev keys) so the wallets' sender-tag verification accepts the bot's transfers. Production tag
+registration stays retired (App-Attest-gated, device-only).
 
-A Node CLI that acts as a persistent second XMTP user for development. Owns its own Aztec sandbox
-account, registers a tag in `ens-gateway` (which now owns the XMTP binding as part of the identity
-consolidation in `docs/plans/2026-04-20-005-feat-xmtp-identity-consolidation-plan.md`), and can
-send/receive DMs — including verified payment metadata backed by real Aztec tag-to-tag transfers.
-Lets you exercise the mobile XMTP integration from your Mac without a second device.
-
-See the requirements doc at `docs/brainstorms/2026-04-20-xmtp-test-counterparty-cli-requirements.md`
-and the plan at `docs/plans/2026-04-20-004-feat-xmtp-test-counterparty-cli-plan.md`.
+Plan: `docs/plans/2026-07-30-001-feat-xmtp-bot-web-counterparty-plan.md`. The original charter is
+`docs/brainstorms/2026-04-20-xmtp-test-counterparty-cli-requirements.md`.
 
 ## Prerequisites
 
-- Aztec sandbox running (`aztec start --local-network`)
-- `ens-gateway` running with `APP_ATTEST_ENABLED=false`
+- The sandbox stack up (`cd packages/web-wallet && pnpm sandbox:up`)
 - Node `>= 20.10.0`
+- Funding: send the bot tokens from any wallet (they arrive spendable), or via the portal rail:
+  `cd packages/backend && pnpm sandbox:fund-asserted <botL2> <amountWei>` then paste its
+  DEPOSIT_PARAMS into `pnpm start claim-deposit <leafIndex> <amount> <messageSecret>`
+  (amounts are atomic — check the token's decimals with `pnpm start balance`)
 
 ## Quick start
 
 ```shell
 cd packages/cli/xmtp-bot
 
-# First run: generates identity, bootstraps XMTP, and registers the tag
-# (xmtpAddress is included in the register-tag body).
-pnpm start register
+# One-time per sandbox chain: bootstrap the wallet, then claim the tag.
+pnpm start balance
+pnpm start register-sandbox
 
-# Leave a listener open in one terminal:
+# Leave the counterparty running in one terminal (auto-pays capped requests):
 pnpm start listen
 
-# From another terminal or the phone, send to `sandbox-bot`:
-pnpm start send-text <phone-tag> "hello phone"
-pnpm start send-payment <phone-tag> 100
-pnpm start send-bad-metadata <phone-tag> 999
+# Connect from the web wallet: paste this link into it (or scan its my-code the other way):
+pnpm start handshake-generate
+
+# From another terminal:
+pnpm start send-payment <tag> 5
+pnpm start send-request <tag> 5 --note "lunch"
 ```
 
 ## Subcommands
 
 | Command                            | Description                                                                                                                                                                                                                                                       |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register`                         | Bootstraps the Aztec wallet (mirrors `bridge-relayer` setup), spins up the XMTP client so the address is messageable, then registers the tag with `ens-gateway` carrying `xmtpAddress` in one call. Idempotent. `--fresh` wipes existing identity first. |
-| `send-text <tag> <msg>`            | Send a plain XMTP text DM to `<tag>`. Resolves recipient via `ens-gateway` (`/resolve-l2/<tag>` returns the XMTP address alongside the L2 address).                                                                                                      |
-| `send-bad-metadata <tag> <amount>` | Send wire-identical metadata without a backing transfer. Exercises the recipient's unverified path on the phone.                                                                                                                                                  |
-| `listen`                           | Stream all incoming messages from the inbox; print text + structured payment summaries + QR-handshake connect-backs. JSON-line output. SIGINT shuts down cleanly.                                                                                                 |
-| `send-payment <tag> <amount>`      | Real Aztec sandbox `transfer_in_private` to `<tag>`'s L2 address (resolved via ens-gateway), followed by the matching verified XMTP metadata. Strict ordering: no XMTP send if the on-chain tx fails.                                                             |
+| `register-sandbox`                 | SANDBOX ONLY: claim the bot's tag in the oxide Registry with public anvil dev keys (hard-refuses chain ≠ 31337). Idempotent. Without it, wallets reject the bot's transfers with `sender-tag-unknown`. |
+| `listen [--auto-pay-max <atomic>]` | Run the full counterparty: front-core inbox driver + receivers. Verified transfers land as spendable balance; incoming requests within the cap are auto-paid (send + `request-fulfilled` + transfer message); text and events print as JSON lines. Default cap 1000 whole tokens (decimals-aware), `0` disables. |
+| `send-payment <tag> <amount>`      | Real transfer to `<tag>`'s L2 address (contact store first, then Registry forward-resolve), followed by the verified XMTP transfer message. Strict ordering: no XMTP send if the on-chain tx fails. |
+| `send-request <tag> <amount>`      | Send a payment request over XMTP (`--note` optional); the fulfilled/declined signal arriving in `listen` flips the local row. |
+| `send-bad-metadata <tag> <amount>` | Send wire-identical metadata without a backing transfer. Exercises the recipient's unverified path. |
+| `balance`                          | Bootstrap the wallet (persists `l2Address` on first run) and print the private balance. |
 | `handshake-generate`               | Act as the QR-handshake **sharer**: build an inline-packet connect, render its QR in the terminal, and wait for the scanner's XMTP connect-back. `--no-wait` mints + exits, `--no-qr` prints the link only. Serverless — nothing is uploaded. |
 | `handshake-scan <link>`            | Act as the QR-handshake **scanner**: decode a connect link the app generated (locally, no server), then send the connect-back over XMTP (the sharer adds this bot).                                                                                       |
 

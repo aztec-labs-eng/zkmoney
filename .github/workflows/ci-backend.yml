@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, alpha, next]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
@@ -14,12 +15,14 @@ jobs:
   test:
     name: ${{ matrix.package.name }}
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     strategy:
       fail-fast: false
       matrix:
         package:
           - { name: "address-registry", dir: "packages/backend/address-registry" }
+          - { name: "zkmoney-api", dir: "packages/backend/zkmoney-api" }
           # - { name: "artifact-registry", dir: "packages/backend/artifact-registry" }
 
     steps:

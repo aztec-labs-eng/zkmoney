@@ -33,6 +33,9 @@ importers:
       '@aztec/bb.js':
         specifier: v5.1.0
         version: 5.1.0
+      '@aztec/constants':
+        specifier: v5.1.0
+        version: 5.1.0
       '@aztec/ethereum':
         specifier: v5.1.0
         version: 5.1.0(typescript@5.7.3)
@@ -320,6 +323,52 @@ importers:
         specifier: ^2.1.5
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jsdom@25.0.1)(lightningcss@1.33.0)
 
+  packages/backend/zkmoney-api:
+    dependencies:
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../../core
+      cors:
+        specifier: ^2.8.5
+        version: 2.8.6
+      dotenv:
+        specifier: ^16.4.7
+        version: 16.6.1
+      express:
+        specifier: ^4.21.2
+        version: 4.22.2
+      express-rate-limit:
+        specifier: ^7.5.0
+        version: 7.5.1(express@4.22.2)
+      pg:
+        specifier: ^8.13.1
+        version: 8.21.0
+      tsx:
+        specifier: ^4.19.3
+        version: 4.22.4
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/cors':
+        specifier: ^2.8.17
+        version: 2.8.19
+      '@types/express':
+        specifier: ^5.0.0
+        version: 5.0.6
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      '@types/pg':
+        specifier: ^8.11.11
+        version: 8.20.0
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@1.21.7)(jsdom@25.0.1)(lightningcss@1.33.0)(tsx@4.22.4)
+
   packages/cli/xmtp-bot:
     dependencies:
       '@aztec/accounts':
@@ -331,6 +380,9 @@ importers:
       '@aztec/constants':
         specifier: v5.1.0
         version: 5.1.0
+      '@aztec/ethereum':
+        specifier: v5.1.0
+        version: 5.1.0(typescript@5.7.3)
       '@aztec/foundation':
         specifier: v5.1.0
         version: 5.1.0
@@ -349,15 +401,27 @@ importers:
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../../contracts
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@obsidion/front-core':
+        specifier: workspace:*
+        version: link:../../front-core
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../../sdk
+      '@oxide/l1-contracts':
+        specifier: workspace:*
+        version: link:../../../vendor/oxide/yarn-project/l1-contracts
+      '@oxide/oxide-client':
+        specifier: workspace:*
+        version: link:../../../vendor/oxide/yarn-project/oxide-client
       '@xmtp/content-type-primitives':
-        specifier: ^2.0.2
-        version: 2.0.3
+        specifier: ^3.0.0
+        version: 3.0.0
       '@xmtp/node-sdk':
-        specifier: ^4.5.0
-        version: 4.6.0
+        specifier: ^6.0.0
+        version: 6.1.0
       cbor-x:
         specifier: ^1.6.4
         version: 1.6.4
@@ -640,6 +704,34 @@ importers:
         specifier: ^2.1.5
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@18.19.130)(jsdom@25.0.1)(lightningcss@1.33.0)
 
+  packages/launch-campaign-web:
+    dependencies:
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
+      react-dom:
+        specifier: 19.2.0
+        version: 19.2.0(react@19.2.0)
+    devDependencies:
+      '@types/node':
+        specifier: ^20.10.0
+        version: 20.19.42
+      '@types/react':
+        specifier: ^19.1.0
+        version: 19.1.17
+      '@types/react-dom':
+        specifier: ^19.1.0
+        version: 19.1.11(@types/react@19.1.17)
+      '@vitejs/plugin-react-swc':
+        specifier: ^3.7.2
+        version: 3.11.0(vite@6.4.3(@types/node@20.19.42)(jiti@1.21.7)(lightningcss@1.33.0)(tsx@4.22.4))
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vite:
+        specifier: ^6.0.11
+        version: 6.4.3(@types/node@20.19.42)(jiti@1.21.7)(lightningcss@1.33.0)(tsx@4.22.4)
+
   packages/paylink-web:
     devDependencies:
       vite:
@@ -661,6 +753,34 @@ importers:
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@18.19.130)(jsdom@25.0.1)(lightningcss@1.33.0)
+
+  packages/recovery-kit-web:
+    dependencies:
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
+      react-dom:
+        specifier: 19.2.0
+        version: 19.2.0(react@19.2.0)
+    devDependencies:
+      '@types/node':
+        specifier: ^20.10.0
+        version: 20.19.42
+      '@types/react':
+        specifier: ^19.1.0
+        version: 19.1.17
+      '@types/react-dom':
+        specifier: ^19.1.0
+        version: 19.1.11(@types/react@19.1.17)
+      '@vitejs/plugin-react-swc':
+        specifier: ^3.7.2
+        version: 3.11.0(vite@6.4.3(@types/node@20.19.42)(jiti@1.21.7)(lightningcss@1.33.0)(tsx@4.22.4))
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vite:
+        specifier: ^6.0.11
+        version: 6.4.3(@types/node@20.19.42)(jiti@1.21.7)(lightningcss@1.33.0)(tsx@4.22.4)
 
   packages/sdk:
     dependencies:
@@ -789,6 +909,9 @@ importers:
         version: 4.4.3
     devDependencies:
       '@aztec/bb.js':
+        specifier: v5.1.0
+        version: 5.1.0
+      '@aztec/noir-noir_js':
         specifier: v5.1.0
         version: 5.1.0
       '@aztec/standard-contracts':
@@ -973,12 +1096,18 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../front-core
+      '@obsidion/proving-progress':
+        specifier: workspace:*
+        version: link:../proving-progress
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk
       '@obsidion/web-ds':
         specifier: workspace:*
         version: link:../design-system
+      '@xmtp/browser-sdk':
+        specifier: 7.0.0
+        version: 7.0.0(@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3))
       react:
         specifier: 19.2.0
         version: 19.2.0
@@ -988,6 +1117,9 @@ importers:
       react-router-dom:
         specifier: ^6.30.0
         version: 6.30.4(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
       viem:
         specifier: npm:@aztec/viem@2.38.2
         version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3)'
@@ -1127,6 +1259,9 @@ importers:
         specifier: npm:@aztec/viem@2.38.2
         version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3)'
     devDependencies:
+      '@jest/globals':
+        specifier: ^30.0.0
+        version: 30.4.1
       '@types/node':
         specifier: ^22.15.17
         version: 22.19.20
@@ -4440,25 +4575,53 @@ packages:
   '@webcontainer/env@1.1.1':
     resolution: {integrity: sha512-6aN99yL695Hi9SuIk1oC88l9o0gmxL1nGWWQ/kNy81HigJ0FoaoTXpytCj6ItzgyCEwA9kF1wixsTuv5cjsgng==}
 
+  '@xmtp/browser-sdk@7.0.0':
+    resolution: {integrity: sha512-Xee5V/JSe3e7RcL6Zd6WbB3tC+ThdjRcXNo+Fgi0wB5x1yLLZCyFvkCnH2VV6R/K+gkywH4px7Mq8tMujdlIuA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      viem: '>=2'
+    peerDependenciesMeta:
+      viem:
+        optional: true
+
   '@xmtp/content-type-group-updated@2.0.3':
     resolution: {integrity: sha512-X4h8KBZftFUGA0Zr/im22E52oDdI/krO8Ulh+PcZVvSBhr7Unj4zaDKWkNKQKylwiIcuCi6/tqf3iqfuptw9nw==}
 
   '@xmtp/content-type-primitives@2.0.3':
     resolution: {integrity: sha512-JOTaNHhcqNO1uAZV9wE8TLEtEgMApuzuoAKMuMRXsKXfAb86G7Pe84moVsr20r7VaIqDjhDlzPw1GYYs7DMODw==}
 
+  '@xmtp/content-type-primitives@3.0.0':
+    resolution: {integrity: sha512-gxK6+k0ywOz39LFJjrUF3fOXWXR3aAmIkF7e0rFz7c27izDimZC5E2oja9iz/CYyzDS6lf9Pm31qRcGTMSYaHg==}
+
   '@xmtp/content-type-text@2.0.2':
     resolution: {integrity: sha512-nlRufOYPrG5sNbruNPCsb6Qk9/jmJ5lMooPsZEo4Dbwda/2S4bSvrrIncT6if7M2SCha3hxtlgJlFGeTtHy4gQ==}
 
+  '@xmtp/node-bindings@1.11.0':
+    resolution: {integrity: sha512-10uuI7OKtfuDah/bjw2mR8ABEtZ4OfZekN3YWy0rZvIyz23pcO+tjhfVmmy3wZCuOgkrFOi3e6eAKYcwTM7uJg==}
+    engines: {node: '>=22'}
+
   '@xmtp/node-bindings@1.6.8':
     resolution: {integrity: sha512-2yZvemWzzkG3Z5rDZSXDhoIhqOaMR7fdNiWyVxXdAfmTL73lyWQMl+J/kJfvXMmLnWcp9get9zqZZnVj1lnQCg==}
+    engines: {node: '>=22'}
+
+  '@xmtp/node-bindings@1.8.0':
+    resolution: {integrity: sha512-dyppg1pQNsEdGH13RfsbkbXdnUdjufak6ea1YahjCROgmaJClDpMHcMcSfMzoJzASanU58MwEdCgYUF638NKgw==}
     engines: {node: '>=22'}
 
   '@xmtp/node-sdk@4.6.0':
     resolution: {integrity: sha512-Be3CWSGu8wFk0vbjVVQStFKQhSGzmwdMJbvWqDtfn1A5BlBJ+i2RIuE1joyUiVqzna46FdKOxCzd7ReMtymw1Q==}
     engines: {node: '>=22'}
 
+  '@xmtp/node-sdk@6.1.0':
+    resolution: {integrity: sha512-HjuoK5+Cxo3F16CGmEQt+2oW6e2aPcapOaYyzjwHjdFqG/NYFDpxyfUCyiV6fW8XJ13L+UjasVEuLQiuGTmEGg==}
+    engines: {node: '>=22'}
+
   '@xmtp/proto@3.78.0':
     resolution: {integrity: sha512-JHkkvbdyqpWo1YOg88uOrc2GAsPnfXhIWaUKyIjXQdt4LltR4iAMgXcr1CFN+xjUmOBkAwwJ2JywUYv/uA4yZA==}
+
+  '@xmtp/wasm-bindings@1.10.0':
+    resolution: {integrity: sha512-RRZnD7XPsn9KiyLCJSSzRWJe7krO24NTQQpdS7KIoUTLY/8I2LqE07YwOMenXuUxtFqKnhBmy+3Y5NzQS6+ZLQ==}
+    engines: {node: '>=22'}
 
   '@zkpassport/poseidon2@0.6.2':
     resolution: {integrity: sha512-6sFHX9kAcrmDmBEEndvjZ8DA9FomunirQ5oCV6oD7bqr/lP0n0OBSRn86SZgQBXwRR+vq7sk16y31OgRBIOJ5Q==}
@@ -10157,6 +10320,9 @@ packages:
   upper-case@1.1.3:
     resolution: {integrity: sha512-WRbjgmYzgXkCV7zNVpy5YgrHgbBv126rMALQQMrmzOVC4GM2waQ9x7xtm8VU+1yF2kWyPzI9zbZ48n4vSxwfSA==}
 
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
+
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
@@ -14078,6 +14244,13 @@ snapshots:
 
   '@webcontainer/env@1.1.1': {}
 
+  '@xmtp/browser-sdk@7.0.0(@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3))':
+    dependencies:
+      '@xmtp/content-type-primitives': 3.0.0
+      '@xmtp/wasm-bindings': 1.10.0
+    optionalDependencies:
+      viem: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3)'
+
   '@xmtp/content-type-group-updated@2.0.3':
     dependencies:
       '@xmtp/content-type-primitives': 2.0.3
@@ -14087,11 +14260,19 @@ snapshots:
     dependencies:
       '@xmtp/proto': 3.78.0
 
+  '@xmtp/content-type-primitives@3.0.0':
+    dependencies:
+      '@xmtp/node-bindings': 1.8.0
+
   '@xmtp/content-type-text@2.0.2':
     dependencies:
       '@xmtp/content-type-primitives': 2.0.3
 
+  '@xmtp/node-bindings@1.11.0': {}
+
   '@xmtp/node-bindings@1.6.8': {}
+
+  '@xmtp/node-bindings@1.8.0': {}
 
   '@xmtp/node-sdk@4.6.0':
     dependencies:
@@ -14100,12 +14281,19 @@ snapshots:
       '@xmtp/content-type-text': 2.0.2
       '@xmtp/node-bindings': 1.6.8
 
+  '@xmtp/node-sdk@6.1.0':
+    dependencies:
+      '@xmtp/content-type-primitives': 3.0.0
+      '@xmtp/node-bindings': 1.11.0
+
   '@xmtp/proto@3.78.0':
     dependencies:
       long: 5.3.2
       protobufjs: 7.6.2
       rxjs: 7.8.2
       undici: 5.29.0
+
+  '@xmtp/wasm-bindings@1.10.0': {}
 
   '@zkpassport/poseidon2@0.6.2': {}
 
@@ -17898,7 +18086,7 @@ snapshots:
       chalk: 4.1.2
       graceful-fs: 4.2.11
       jest-util: 30.4.1
-      picomatch: 4.0.4
+      picomatch: 4.0.5
       pretty-format: 30.4.1
       slash: 3.0.0
       stack-utils: 2.0.6
@@ -18020,7 +18208,7 @@ snapshots:
       chalk: 4.1.2
       ci-info: 4.4.0
       graceful-fs: 4.2.11
-      picomatch: 4.0.4
+      picomatch: 4.0.5
 
   jest-validate@30.4.1:
     dependencies:
@@ -21238,6 +21426,8 @@ snapshots:
       - supports-color
 
   upper-case@1.1.3: {}
+
+  uqr@0.1.3: {}
 
   uri-js@4.4.1:
     dependencies:

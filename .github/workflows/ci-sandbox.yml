@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, alpha, next]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
@@ -18,6 +19,7 @@ jobs:
   build-contracts:
     name: Build Contracts
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft # dependents skip via needs
 
     steps:
       - uses: actions/checkout@v4
@@ -233,6 +235,7 @@ jobs:
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
               submodule update --init --recursive vendor/oxide
+          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -286,7 +289,47 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build SDK
+      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
+      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
+      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
+      # build/gen_abis each check their own output before running), so restoring its
+      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
+      # that builds this chain (this job's 4 shards, fees, front-core, ci-reorg-e2e.yml)
+      # so whichever runs first on a commit warms it for the rest.
+      - name: Cache sdk chain build output
+        id: cache-sdk-build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/core/dist
+            packages/contracts/dist
+            packages/proving-progress/dist
+            packages/sdk/dist
+            vendor/oxide/l1-contracts/node_modules
+            vendor/oxide/l1-contracts/out
+            vendor/oxide/l1-contracts/lib/nitro-validator/out
+            vendor/oxide/yarn-project/l1-contracts/src/abis
+            vendor/oxide/yarn-project/oxide-lib/dest
+            vendor/oxide/yarn-project/resolver-lib/dest
+            vendor/oxide/yarn-project/tee-enclave/dest
+            vendor/oxide/yarn-project/l1-contracts/dest
+            vendor/oxide/yarn-project/refund-proof/dest
+            vendor/oxide/yarn-project/oxide-client/dest
+            vendor/oxide/noir-projects/frozen_notes_refund/target
+            vendor/oxide/noir-projects/frozen_deposit_refund/target
+            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+          key:
+            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/core/src/**',
+            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+            'packages/contracts/package.json', 'packages/proving-progress/src/**',
+            'packages/proving-progress/package.json', 'packages/sdk/src/**',
+            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
+      - name: Build SDK (cache miss only)
+        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
       - name: Initialize email-registry schema
@@ -375,6 +418,7 @@ jobs:
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
               submodule update --init --recursive vendor/oxide
+          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -428,7 +472,47 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build SDK
+      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
+      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
+      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
+      # build/gen_abis each check their own output before running), so restoring its
+      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
+      # that builds this chain (sdk-tests, this job, front-core, ci-reorg-e2e.yml) so
+      # whichever runs first on a commit warms it for the rest.
+      - name: Cache sdk chain build output
+        id: cache-sdk-build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/core/dist
+            packages/contracts/dist
+            packages/proving-progress/dist
+            packages/sdk/dist
+            vendor/oxide/l1-contracts/node_modules
+            vendor/oxide/l1-contracts/out
+            vendor/oxide/l1-contracts/lib/nitro-validator/out
+            vendor/oxide/yarn-project/l1-contracts/src/abis
+            vendor/oxide/yarn-project/oxide-lib/dest
+            vendor/oxide/yarn-project/resolver-lib/dest
+            vendor/oxide/yarn-project/tee-enclave/dest
+            vendor/oxide/yarn-project/l1-contracts/dest
+            vendor/oxide/yarn-project/refund-proof/dest
+            vendor/oxide/yarn-project/oxide-client/dest
+            vendor/oxide/noir-projects/frozen_notes_refund/target
+            vendor/oxide/noir-projects/frozen_deposit_refund/target
+            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+          key:
+            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/core/src/**',
+            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+            'packages/contracts/package.json', 'packages/proving-progress/src/**',
+            'packages/proving-progress/package.json', 'packages/sdk/src/**',
+            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
+      - name: Build SDK (cache miss only)
+        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
       - name: Wait for sandbox readiness
@@ -449,17 +533,33 @@ jobs:
             sleep 1
           done
 
+      # Sandbox-free, but they need the contract artifacts and the built sdk this runner
+      # already has: the ClaimFPC config-fingerprint cases.
+      - name: Run backend unit tests
+        env:
+          CI: true
+        run: cd packages/backend && pnpm test:unit
+
+      # The ClaimFPC gas inventory: the derivation canary (contract's CLAIM_FPC_OVERHEAD_GAS == the
+      # TS metering derivation == the measured table) plus the declared-limits arithmetic, which the
+      # sandbox suites below CANNOT catch — sandbox fees are ~200,000x under testnet's, so a limit
+      # that overshoots a whitelist ceiling still sails through there.
+      - name: Run ClaimFPC gas inventory tests
+        env:
+          CI: true
+        run: cd packages/sdk && pnpm test -- feePaymentMethod/
+
       - name: Run FPC helper tests
         env:
           CI: true
         run: cd packages/backend && pnpm test:fpc
 
       # The sdk ClaimFPC suites (NameClaim sponsorship, AssertedToken TEE
-      # paylink, SIPA self-broadcast — the latter compiles the
-      # sipa_user_resolution circuit with aztec-nargo in-runner and proves via
-      # bb.js). They live here rather than in the sdk-tests matrix: same
-      # sandbox + sdk build, no Postgres/email-registry needed, and this
-      # runner otherwise runs a single suite.
+      # paylink, SIPA self-broadcast — the latter witnesses the
+      # sipa_user_resolution circuit from the downloaded artifact via noir_js and
+      # proves via bb.js, so no nargo runs here). They live here rather than in
+      # the sdk-tests matrix: same sandbox + sdk build, no Postgres/email-registry
+      # needed, and this runner otherwise runs a single suite.
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test -- fpc/
 
@@ -483,6 +583,7 @@ jobs:
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
               submodule update --init --recursive vendor/oxide
+          echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -529,8 +630,51 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # core/contracts/proving-progress/sdk each `rm -rf dist` before `tsc -b`, so a warm
+      # dist/ alone can't skip the rebuild — the whole build step is skipped on a hit
+      # instead. build-oxide-tee.mjs is separately sentinel-gated (yarn install/forge
+      # build/gen_abis each check their own output before running), so restoring its
+      # dest/out/abis dirs makes that script a fast no-op too. Same key across every job
+      # that builds this chain (sdk-tests, fees, this job, ci-reorg-e2e.yml) so whichever
+      # runs first on a commit warms it for the rest.
+      - name: Cache sdk chain build output
+        id: cache-sdk-build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/core/dist
+            packages/contracts/dist
+            packages/proving-progress/dist
+            packages/sdk/dist
+            vendor/oxide/l1-contracts/node_modules
+            vendor/oxide/l1-contracts/out
+            vendor/oxide/l1-contracts/lib/nitro-validator/out
+            vendor/oxide/yarn-project/l1-contracts/src/abis
+            vendor/oxide/yarn-project/oxide-lib/dest
+            vendor/oxide/yarn-project/resolver-lib/dest
+            vendor/oxide/yarn-project/tee-enclave/dest
+            vendor/oxide/yarn-project/l1-contracts/dest
+            vendor/oxide/yarn-project/refund-proof/dest
+            vendor/oxide/yarn-project/oxide-client/dest
+            vendor/oxide/noir-projects/frozen_notes_refund/target
+            vendor/oxide/noir-projects/frozen_deposit_refund/target
+            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+          key:
+            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/core/src/**',
+            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+            'packages/contracts/package.json', 'packages/proving-progress/src/**',
+            'packages/proving-progress/package.json', 'packages/sdk/src/**',
+            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
+      - name: Build SDK (cache miss only)
+        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
+        run: cd packages/front-core && pnpm build:sdk
+
       - name: Run front-core tests
-        run: cd packages/front-core && pnpm test
+        run: cd packages/front-core && pnpm test:skip-build-sdk
 
   web-wallet:
     name: Web Wallet

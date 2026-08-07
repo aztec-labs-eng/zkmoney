@@ -1,0 +1,79 @@
+/**
+ * zkmoney-api — self-hosted analytics ingest (the repo takes no third-party trackers). Two append-only
+ * tables: clients fire-and-forget POST /events (allowlisted analytics), and the error modal's Report
+ * button POSTs full diagnostics to /error-reports. Reads are plain SQL against the tables.
+ *
+ * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
+ * listens only when run directly.
+ */
+
+import express, { type Express } from "express"
+import cors from "cors"
+import dotenv from "dotenv"
+import { pathToFileURL } from "url"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+
+import { createPool } from "./src/db/pool.js"
+import { createErrorReportsRouter } from "./src/routes/errorReports.js"
+import { createEventsRouter } from "./src/routes/events.js"
+
+dotenv.config({ path: [".env", "../.env"] })
+
+export async function createApp(): Promise<{ app: Express; shutdown: () => Promise<void> }> {
+  const app: Express = express()
+  // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
+  app.set("trust proxy", 1)
+  app.use(cors())
+  app.use(express.json({ limit: "16kb" }))
+
+  const pool = createPool()
+  app.use("/events", createEventsRouter(pool))
+  app.use("/error-reports", createErrorReportsRouter(pool))
+
+  // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
+  app.get("/health", async (_req, res) => {
+    try {
+      await pool.query("SELECT 1")
+      res.json({ status: "ok" })
+    } catch {
+      res.status(503).json({ status: "db unreachable" })
+    }
+  })
+
+  return { app, shutdown: () => pool.end() }
+}
+
+async function main() {
+  // Deployed tiers (OBSIDION_SECRETS_SOURCE=aws) pull DATABASE_URL from SSM into process.env
+  // before createApp constructs the pool.
+  if (process.env.OBSIDION_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.OBSIDION_TIER as SecretsEnvironment,
+      service: "zkmoney-api",
+    })
+  }
+
+  const port = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.zkmoneyApi
+  const { app, shutdown } = await createApp()
+
+  const server = app.listen(port, () => {
+    console.log(`zkmoney-api listening on http://localhost:${port}`)
+  })
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, async () => {
+      // Drain in-flight requests before closing the pool — every redeploy sends SIGTERM.
+      await new Promise((resolve) => server.close(resolve))
+      await shutdown()
+      process.exit(0)
+    })
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error("Failed to start zkmoney-api:", error)
+    process.exit(1)
+  })
+}

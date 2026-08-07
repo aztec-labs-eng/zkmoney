@@ -1,5 +1,4 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
-import type { AddressInfo } from "node:net"
 import { createHash } from "node:crypto"
 import express, { type Express } from "express"
 import type { Address, Hex } from "viem"
@@ -12,6 +11,9 @@ import { requireCredential } from "../src/gating/credential.js"
 import { AppAttestCredential } from "../src/gating/appAttestCredential.js"
 import { DOMAIN_SIGN_PREIMAGE } from "../src/services/domain/router.js"
 import { ATTEST_KEY_PREIMAGE, createAttestRouter } from "../src/services/attest/router.js"
+import { domainOnlyConfig } from "./harness/config.js"
+import { disabledLimiters, resetLimiterCounters } from "./harness/limiters.js"
+import { withServer } from "./harness/withServer.js"
 import type { AccountServiceConfig } from "../src/config.js"
 import {
   TEST_AAGUID,
@@ -30,6 +32,9 @@ const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
 beforeEach(async () => {
   await pool.query("TRUNCATE app_attest_keys")
+  // The last case boots a real createApp outside test mode, so its limiters are live and its
+  // one gated request lands on whatever count an earlier suite left behind.
+  await resetLimiterCounters(pool)
 })
 
 afterAll(async () => {
@@ -40,7 +45,10 @@ afterAll(async () => {
 function buildGatedApp(verifier: AppAttestVerifier): Express {
   const app = express()
   app.use(express.json())
-  app.use("/attest", createAttestRouter(verifier, store, { IS_TEST_MODE: false }))
+  app.use(
+    "/attest",
+    createAttestRouter(verifier, store, { IS_TEST_MODE: false }, disabledLimiters()),
+  )
   const gate = requireCredential({
     testMode: false,
     verifiers: [new AppAttestCredential(verifier, store)],
@@ -48,17 +56,6 @@ function buildGatedApp(verifier: AppAttestVerifier): Express {
   })
   app.post("/domain/sign", gate, (_req, res) => res.json({ ok: true }))
   return app
-}
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
 }
 
 function registerKey(base: string, body: unknown): Promise<Response> {
@@ -77,42 +74,8 @@ function signReq(base: string, body: unknown, assertion: string): Promise<Respon
   })
 }
 
-function domainOnlyConfig(isTestMode: boolean): AccountServiceConfig {
-  return {
-    port: 0,
-    enabledServices: ["domain"],
-    IS_TEST_MODE: isTestMode,
-    freeze: false,
-    chainId: 31337n,
-    registry: ("0x" + "11".repeat(20)) as Address,
-    domainOwnerPrivateKey: KEY,
-    domainValidityWindowSeconds: 3600,
-    reservationLeaseSeconds: 120,
-    maxClaimAttempts: 5,
-    paymasterValidityWindowSeconds: 180,
-    paymasterVerificationGasLimit: 100000n,
-    paymasterPostOpGasLimit: 50000n,
-    gasCaps: {
-      maxVerificationGasLimit: 500000n,
-      maxCallGasLimit: 1000000n,
-      maxPreVerificationGas: 500000n,
-      maxFeePerGas: 200000000000n,
-      maxPriorityFeePerGas: 20000000000n,
-    },
-    perOpMaxCostWei: 430000000000000000n,
-    signupQuotaPerDevice: 3,
-    acceptedCredentials: ["app-attest"],
-    funding: {
-      enabled: false,
-      pollIntervalMs: 60000,
-      warnOps: 50,
-      pageOps: 20,
-      criticalOps: 5,
-      autoTopUp: false,
-      topUpToOps: 50,
-      dailyTopUpCapWei: 0n,
-    },
-  }
+function gateConfig(isTestMode: boolean): AccountServiceConfig {
+  return domainOnlyConfig({ IS_TEST_MODE: isTestMode, domainOwnerPrivateKey: KEY })
 }
 
 describe("App-Attest gate ↔ verifier ↔ CAS wiring", () => {
@@ -130,12 +93,22 @@ describe("App-Attest gate ↔ verifier ↔ CAS wiring", () => {
 
     await withServer(buildGatedApp(verifier), async (base) => {
       // valid assertion → gate CASes the counter and calls next()
-      expect((await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status).toBe(200)
+      expect(
+        (await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(200)
       // replay the same assertion → CAS rowCount === 0 → 401
-      expect((await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status).toBe(401)
+      expect(
+        (await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(401)
       // unknown keyId → verifier throws → 401
       expect(
-        (await signReq(base, { keyId: "unknown-key", nameHash: NAME, userAddress: ADDR }, assertion)).status,
+        (
+          await signReq(
+            base,
+            { keyId: "unknown-key", nameHash: NAME, userAddress: ADDR },
+            assertion,
+          )
+        ).status,
       ).toBe(401)
     })
   })
@@ -157,9 +130,13 @@ describe("App-Attest gate ↔ verifier ↔ CAS wiring", () => {
     await withServer(buildGatedApp(verifier), async (base) => {
       // submitting it against a different nameHash → gate computes a different
       // preimage → the signature no longer matches → 401 (and the counter is untouched)
-      expect((await signReq(base, { keyId, nameHash: OTHER_NAME, userAddress: ADDR }, assertion)).status).toBe(401)
+      expect(
+        (await signReq(base, { keyId, nameHash: OTHER_NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(401)
       // the same assertion against its bound operation still succeeds
-      expect((await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status).toBe(200)
+      expect(
+        (await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(200)
     })
   })
 
@@ -176,7 +153,9 @@ describe("App-Attest gate ↔ verifier ↔ CAS wiring", () => {
     await withServer(buildGatedApp(verifier), async (base) => {
       expect((await registerKey(base, { keyId, attestation })).status).toBe(201)
       // advance the counter to 9 through the gate's CAS
-      expect((await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status).toBe(200)
+      expect(
+        (await signReq(base, { keyId, nameHash: NAME, userAddress: ADDR }, assertion)).status,
+      ).toBe(200)
       expect((await store.getByKeyId(keyId))?.counter).toBe(9)
       // re-register the same key → counter must be untouched
       expect((await registerKey(base, { keyId, attestation })).status).toBe(201)
@@ -185,7 +164,7 @@ describe("App-Attest gate ↔ verifier ↔ CAS wiring", () => {
   })
 
   it("with the verifier wired, a missing assertion is 401 (not 503) and /health stays 200", async () => {
-    const { app, shutdown } = await createApp(domainOnlyConfig(false))
+    const { app, shutdown } = await createApp(gateConfig(false))
     try {
       await withServer(app, async (base) => {
         const res = await fetch(`${base}/domain/sign`, {

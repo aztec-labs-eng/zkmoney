@@ -152,11 +152,20 @@ describe("RegistryTagResolver.resolveTag", () => {
   it("rejects invalid / non-ASCII input before hashing or reading the Registry", async () => {
     const { client, calls } = stubClient({ account: ZERO })
 
-    await expect(resolver(client).resolveTag("ab", 4n)).rejects.toBeInstanceOf(TagValidationError)
+    await expect(resolver(client).resolveTag("", 4n)).rejects.toBeInstanceOf(TagValidationError)
     await expect(resolver(client).resolveTag("bad tag!", 4n)).rejects.toBeInstanceOf(
       TagValidationError,
     )
     await expect(resolver(client).resolveTag("café", 4n)).rejects.toBeInstanceOf(TagValidationError)
     expect(calls).toHaveLength(0)
+  })
+
+  it("reads the Registry for X-handle shapes (short, underscored) and hyphenated tags", async () => {
+    const { client, calls } = stubClient({ account: ZERO })
+
+    for (const tag of ["x", "honk_the_g00se", "honk-goose"]) {
+      await resolver(client).resolveTag(tag, 4n)
+    }
+    expect(calls).toHaveLength(3)
   })
 })

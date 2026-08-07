@@ -14,6 +14,8 @@ import {
   type WalletClient,
 } from "viem"
 import { useCallback, useEffect, useState } from "react"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import { showReportableError } from "../../errors/errorModal"
 import { l1ChainFor } from "../../config/env"
 
 declare global {
@@ -79,7 +81,14 @@ export async function addLocalChain(chainId: number, rpcUrl: string): Promise<vo
   })
 }
 
-/** Switch to `chainId`; for the local anvil chain, add it first if the wallet lacks it (4902). */
+/**
+ * Switch to `chainId`; for the local anvil chain, add it first if the wallet lacks it (4902).
+ *
+ * Auto-add is scoped to the local chain because it is the only one no wallet can be expected to
+ * know. A public chain the wallet doesn't offer is the user's own wallet setup to fix — injecting
+ * our own entry for it would register a duplicate Sepolia/mainnet pointed at whichever RPC this
+ * build happens to carry, under the sandbox's name.
+ */
 export async function switchChain(chainId: number, rpcUrl?: string): Promise<void> {
   if (!window.ethereum) throw new Error("No wallet found")
   try {
@@ -88,7 +97,8 @@ export async function switchChain(chainId: number, rpcUrl?: string): Promise<voi
       params: [{ chainId: `0x${chainId.toString(16)}` }],
     })
   } catch (err: unknown) {
-    if ((err as { code?: number }).code === 4902 && rpcUrl) {
+    if ((err as { code?: number }).code !== 4902) throw err
+    if (rpcUrl && chainId === L1_CHAIN_ID.LOCAL) {
       await addLocalChain(chainId, rpcUrl)
       await window.ethereum.request({
         method: "wallet_switchEthereumChain",
@@ -96,14 +106,11 @@ export async function switchChain(chainId: number, rpcUrl?: string): Promise<voi
       })
       return
     }
-    if ((err as { code?: number }).code === 4902) {
-      throw new Error(
-        `Chain ${chainId} isn't in your wallet. Add the network${
-          rpcUrl ? ` (RPC ${rpcUrl})` : ""
-        } and retry.`,
-      )
-    }
-    throw err
+    throw new Error(
+      `Chain ${chainId} isn't in your wallet. Add the network${
+        rpcUrl ? ` (RPC ${rpcUrl})` : ""
+      } and retry.`,
+    )
   }
 }
 
@@ -144,7 +151,6 @@ export interface L1WalletState {
   accounts: Hex[]
   chainId: number | null
   connecting: boolean
-  error?: string
   /** True when connected but on the wrong chain for the active network. */
   wrongChain: boolean
   connect: () => Promise<void>
@@ -162,7 +168,6 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   const [account, setAccount] = useState<Hex | null>(null)
   const [chainId, setChainId] = useState<number | null>(null)
   const [connecting, setConnecting] = useState(false)
-  const [error, setError] = useState<string>()
 
   // A new permitted set keeps the current selection when still granted.
   const adopt = useCallback((list: Hex[]) => {
@@ -188,12 +193,11 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
 
   const connect = useCallback(async () => {
     setConnecting(true)
-    setError(undefined)
     try {
       adopt(await connectWallet())
       setChainId(await getWalletChainId())
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "l1-wallet:connect")
     } finally {
       setConnecting(false)
     }
@@ -206,12 +210,11 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   const switchNetwork = useCallback(async () => {
     if (expectedChainId == null) return
     setConnecting(true)
-    setError(undefined)
     try {
       await switchChain(expectedChainId, rpcUrl)
       setChainId(await getWalletChainId())
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "l1-wallet:network-switch")
     } finally {
       setConnecting(false)
     }
@@ -219,11 +222,10 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
 
   const switchAccount = useCallback(async () => {
     setConnecting(true)
-    setError(undefined)
     try {
       adopt(await requestAccountPermissions())
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      showReportableError(e, "l1-wallet:account-switch")
     } finally {
       setConnecting(false)
     }
@@ -236,7 +238,6 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     accounts,
     chainId,
     connecting,
-    error,
     wrongChain,
     connect,
     switchNetwork,

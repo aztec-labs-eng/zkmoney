@@ -61,6 +61,7 @@ import { OidcKeyRegistryServer } from "../email-registry/src/services/OidcKeyReg
 import { FPCManager } from "./fpc/FPCManager.js"
 import {
   buildClaimFpcConfig,
+  hashClaimFpcConfig,
   loadOxideTupleForDeploy,
   resolveClaimFpcSipaPins,
   resolveDomainOwnerPubKey,
@@ -338,6 +339,7 @@ function saveDeploymentProgress(
   address: string,
   artifactHash: string,
   options: DeployOptions,
+  configHash?: string,
 ): void {
   const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
 
@@ -370,12 +372,28 @@ function saveDeploymentProgress(
       [options.network]: address,
     },
     artifactHash,
+    // Only contracts with a deploy-time-immutable config carry one; omitting the key entirely
+    // keeps the record shape unchanged for the rest.
+    ...(configHash ? { configHash } : {}),
   }
 
   // Write locally, then checkpoint to S3 on CI so each contract is durable on save.
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved ${contractName} to registry`)
   checkpointRegistryToS3(registryPath, options.version)
+}
+
+/** The config fingerprint recorded at the last deploy, or undefined if the record predates it. */
+function getSavedConfigHash(contractName: string, options: DeployOptions): string | undefined {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+  try {
+    if (!existsSync(registryPath)) return undefined
+    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
+    const entry = registry[options.version]?.[contractName] as { configHash?: string } | undefined
+    return entry?.configHash || undefined
+  } catch {
+    return undefined
+  }
 }
 
 function getSavedArtifactHash(contractName: string, options: DeployOptions): string | undefined {
@@ -392,6 +410,24 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
   } catch {
     return undefined
   }
+}
+
+// ANSI (bold cyan / bold yellow) so step banners stand out in GH Actions logs,
+// which render ANSI. Skips are always announced — a step that logs nothing is
+// indistinguishable from a step that never ran.
+const ANSI_STEP = "\x1b[1;36m"
+const ANSI_SKIP = "\x1b[1;33m"
+const ANSI_RESET = "\x1b[0m"
+
+/** Banner for a step that is doing work. */
+function logStep(label: string, message: string, emoji = "📦"): void {
+  console.log(`\n${ANSI_STEP}${"━".repeat(56)}${ANSI_RESET}`)
+  console.log(`${ANSI_STEP}${emoji} Step ${label}: ${message}${ANSI_RESET}`)
+}
+
+/** Banner for a step that is skipped (out of scope, gated off, or already done). */
+function logSkip(label: string, message: string): void {
+  console.log(`\n${ANSI_SKIP}⏭  Step ${label}: ${message}${ANSI_RESET}`)
 }
 
 /**
@@ -601,7 +637,7 @@ interface ZkJwtVkeyHashRefreshResult {
  * (artifact mtime moves) and `bb write_vk` writes a tempdir, cleaned up after.
  *
  * Throws on any failure (toolchain missing, compile failure, vk length
- * mismatch). Callers decide whether to catch (Step G best-effort) or
+ * mismatch). Callers decide whether to catch (Step H best-effort) or
  * propagate (default-deploy auto-refresh, fail-fast).
  */
 async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
@@ -755,7 +791,7 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
  * Compile the given paylink contracts and return their class IDs.
  *
  * Shared core used by both `--recompilePaylinks` (offline) and the normal
- * deploy flow (Step G). Paylink class ids are a pure function of the Noir
+ * deploy flow (Step H). Paylink class ids are a pure function of the Noir
  * source — no address is baked into the bytecode (the token, OIDC key
  * registry, and zkJWT vkey hash are all runtime per-deposit args), so this
  * just compiles and reads back the class ids.
@@ -1229,7 +1265,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // A. Initialization
   // ─────────────────────────────────────────────────────────────
 
-  console.log("\n📦 Step A: Initializing...")
+  logStep("A", "Initializing...")
 
   // Create Aztec node and wallet
   const node = createAztecNodeClient(nodeUrl)
@@ -1239,8 +1275,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const proverEnabled =
     nodeInfo.realProofs || network !== Network.SANDBOX || process.env.PROVER_ENABLED === "true"
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
-  // Mainnet gates the drainable SponsorFPC out, so pre-D4 mainnet txs pay admin-direct;
-  // the D4 postlude then activates the PasswordFPC payer and turns this off. testnet/sandbox
+  // Mainnet gates the drainable SponsorFPC out, so pre-D3 mainnet txs pay admin-direct;
+  // the D3 postlude then activates the PasswordFPC payer and turns this off. testnet/sandbox
   // keep the fail-loud "SponsorFPC not set" guard (a missing SponsorFPC there is an error,
   // not the intended state).
   wallet.setAllowDirectFeeJuice(network === Network.MAINNET)
@@ -1271,9 +1307,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // B. L1 client + bridge handler
   // ─────────────────────────────────────────────────────────────
   //
-  // The bridge handler funds FPC reserves only (Step D / D3 / D2 and the post-D3 top-up).
+  // The bridge handler funds FPC reserves only (Steps D1 / D2 / D5 and the D3 top-up).
   // The admin is never one of them — funding it, which only a chain without a live
   // PasswordFPC needs, is a manual `bridge:fee-juice` step.
+
+  logStep("B", "Setting up L1 client + fee-juice bridge...", "🔗")
 
   const l1PrivateKey = process.env.L1_PRIVATE_KEY
   if (network !== Network.SANDBOX && !options.l1Clients && !options.l1Mnemonic && !l1PrivateKey) {
@@ -1317,7 +1355,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
       : undefined
   // Testnet genesis: Aztec's SponsoredFPC (via --sponsoredFpcAddress) pays the admin deploy AND
-  // Step D, since the freshly deployed admin holds no fee juice and nothing bridges to it.
+  // Step D1, since the freshly deployed admin holds no fee juice and nothing bridges to it.
   // Resolved once here so both consumers share it. Mainnet has no sponsored FPC.
   const bootstrapPaymentMethod =
     network !== Network.SANDBOX && options.sponsoredFpcAddress
@@ -1328,7 +1366,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // C. Admin Account Setup (self-bootstrap, no external FPC)
   // ─────────────────────────────────────────────────────────────
 
-  console.log("\n👤 Step C: Setting up admin account...")
+  logStep("C", "Setting up admin account...", "👤")
 
   const adminSalt = options.adminSalt ?? Fr.ONE
 
@@ -1383,7 +1421,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // If our sponsorFPC was previously deployed (registry has it), hydrate it on
   // the wallet so downstream `getDefaultSendOptions` returns
   // ObsidionFeeJuicePaymentMethod(sponsorFPC). Without this, partial re-deploys
-  // (e.g. `--includes assertedToken,oidcKeyRegistry`) that skip Step D would leave the
+  // (e.g. `--includes assertedToken,oidcKeyRegistry`) that skip Step D1 would leave the
   // wallet thinking it has no fee payer and throw on every downstream tx.
   // Mainnet has no sponsorFPC by decision (drainable): never hydrate one there, even
   // from a stale/poisoned registry entry — post-D3 fee payment must stay on PasswordFPC.
@@ -1408,29 +1446,34 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // If ownSponsorFPCAddress is set, subsequent txs default to
   // ObsidionFeeJuicePaymentMethod(sponsorFPC) via `wallet.getDefaultSendOptions`.
-  // Otherwise (first-ever deploy), Step D below will deploy + fund sponsorFPC
+  // Otherwise (first-ever deploy), Step D1 below will deploy + fund sponsorFPC
   // and set ownSponsorFPCAddress at its end. Between Step C and that point, the
   // explicit bootstrap payer (testnet genesis) covers the sends; without one,
   // `{ from: adminAddress }` flows through to BaseWallet.completeFeeOptions,
   // which defaults the account entrypoint to PREEXISTING_FEE_JUICE (admin pays
-  // from its own FJ balance — the mainnet pre-D4 window).
+  // from its own FJ balance — the mainnet pre-D3 window).
   let feePaymentMethod: FeePaymentMethod | undefined = bootstrapPaymentMethod
 
-  // Shared FPC infrastructure (used by Step D and D2, reuses bridgeHandler above)
+  // Shared FPC infrastructure (used by Steps D1, D5 and D7, reuses bridgeHandler above)
   let fpcManager: FPCManager | undefined
 
   // ─────────────────────────────────────────────────────────────
-  // D. Sponsored FPC Deployment (Both sandbox and testnet)
+  // D1. Sponsored FPC Deployment (Both sandbox and testnet)
   // ─────────────────────────────────────────────────────────────
 
   // Deploy our own FPC on sandbox/testnet so ObsidionFeeJuicePaymentMethod works there.
   // Mainnet gates it out in code (decision 2026-07-28: unconditional sponsorship makes it
   // drainable, and its reserve would be real money) — not merely by runbook --includes.
   const shouldDeployOurFPC = shouldDeploy("sponsorFPC", options) && network !== Network.MAINNET
-  if (network === Network.MAINNET && shouldDeploy("sponsorFPC", options)) {
-    console.log("\n📦 Step D: mainnet — sponsorFPC gated out (decision 2026-07-28), skipping.")
-  }
 
+  if (!shouldDeployOurFPC) {
+    logSkip(
+      "D1",
+      network === Network.MAINNET && shouldDeploy("sponsorFPC", options)
+        ? "Sponsored FPC — skipping (mainnet: gated out in code, decision 2026-07-28)"
+        : "Sponsored FPC — skipping (not in scope)",
+    )
+  }
   if (shouldDeployOurFPC) {
     const existingFPCInRegistry = await contractService.getContractAddress(
       DEFAULT_CONTRACTS.sponsorFPC,
@@ -1447,12 +1490,38 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
     }
 
+    // A toolchain bump recompiles the artifact and with it the deployed contract
+    // class id, leaving PXE with no artifact for the on-chain instance. It then
+    // can't act as fee payer, and every later FPC deploy that pays through it dies
+    // on "No artifact registered for contract class". Off sandbox the fix is to
+    // redeploy — the same rule Steps D2/D5 already apply to their own FPCs.
+    // Requires a recorded hash, so a registry predating hash-stamping still skips.
+    let sponsorFPCArtifactStale = false
+    if (existingFPCInRegistry && fpcExistsOnChain && network !== Network.SANDBOX) {
+      const savedHash = getSavedArtifactHash(DEFAULT_CONTRACTS.sponsorFPC, options)
+      if (savedHash) {
+        const currentHash = (
+          await computeArtifactHash(
+            await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC),
+          )
+        ).toString()
+        sponsorFPCArtifactStale = savedHash !== currentHash
+      }
+    }
+
     // NOTE: --force does NOT affect sponsorFPC because:
     // - Sandbox has limited fee juice supply for minting (one-time only)
     // - Redeploying sponsorFPC requires fresh fee juice bridging which will fail
     // If you need to deploy a modified sponsorFPC, restart the sandbox and redeploy everything.
-    if (existingFPCInRegistry && fpcExistsOnChain && options.forceRedeploy) {
-      console.log(`\n📦 Step D: Sponsored FPC already exists at ${existingFPCInRegistry}`)
+    // A stale artifact is exempt: skipping there leaves the tier unable to deploy
+    // any FPC at all, so it takes the deploy branch below regardless of --force.
+    if (
+      existingFPCInRegistry &&
+      fpcExistsOnChain &&
+      options.forceRedeploy &&
+      !sponsorFPCArtifactStale
+    ) {
+      logStep("D1", `Sponsored FPC already exists at ${existingFPCInRegistry}`)
       console.log(`   ⚠️  --force flag is ignored for sponsorFPC.`)
       console.log(`   ⚠️  Reason: Fee juice minting has limited supply per sandbox instance.`)
       console.log(
@@ -1468,15 +1537,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       // Still set the existing FPC on wallet
       wallet.setOwnSponsorFPCAddress(existingFPCInRegistry)
       feePaymentMethod = undefined
-    } else if (!existingFPCInRegistry || !fpcExistsOnChain) {
-      // Deploy if: no registry entry OR registry has stale address (sandbox was restarted)
-      if (existingFPCInRegistry && !fpcExistsOnChain) {
-        console.log(
-          `\n📦 Step D: Sponsored FPC in registry (${existingFPCInRegistry}) not found on-chain`,
+    } else if (!existingFPCInRegistry || !fpcExistsOnChain || sponsorFPCArtifactStale) {
+      // Deploy if: no registry entry, registry has a stale address (sandbox was
+      // restarted), or the compiled artifact no longer matches what was deployed.
+      if (sponsorFPCArtifactStale) {
+        logStep(
+          "D1",
+          `Sponsored FPC artifact changed for ${existingFPCInRegistry}; deploying fresh instance...`,
         )
+      } else if (existingFPCInRegistry && !fpcExistsOnChain) {
+        logStep("D1", `Sponsored FPC in registry (${existingFPCInRegistry}) not found on-chain`)
         console.log(`   📝 Sandbox was likely restarted. Deploying fresh FPC...`)
       } else {
-        console.log("\n📦 Step D: Deploying Sponsored FPC...")
+        logStep("D1", "Deploying Sponsored FPC...")
       }
 
       try {
@@ -1557,9 +1630,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
     } else {
       // existingFPCInRegistry && fpcExistsOnChain && !forceRedeploy
-      console.log(
-        `\n📦 Step D: Sponsored FPC already exists at ${existingFPCInRegistry}, skipping...`,
-      )
+      logSkip("D1", `Sponsored FPC already exists at ${existingFPCInRegistry}, skipping...`)
       results.push({
         contractName: "sponsorFPC",
         address: existingFPCInRegistry.toString(),
@@ -1580,6 +1651,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   {
     const fpcToFund = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
     if (fpcToFund && network !== Network.MAINNET) {
+      logStep("D1", "sponsorFPC reserve check (funds if empty)...")
       try {
         if (network === Network.SANDBOX) {
           if (!sandboxBootstrapPaymentMethod) {
@@ -1633,7 +1705,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
-  // D3. PasswordFPC Deployment (testnet+ — sandbox deploys don't
+  // D2. PasswordFPC Deployment (testnet+ — sandbox deploys don't
   // carry FPC_PASSWORD, except under the PASSWORD_FPC_ON_SANDBOX
   // rehearsal flag, which runs the full mainnet-shaped fee flow
   // on a local sandbox)
@@ -1651,6 +1723,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     shouldDeploy(DEFAULT_CONTRACTS.passwordFPC, options) &&
     (network !== Network.SANDBOX || passwordFpcOnSandbox)
 
+  if (!shouldDeployPasswordFPC) {
+    logSkip(
+      "D2",
+      shouldDeploy(DEFAULT_CONTRACTS.passwordFPC, options)
+        ? "PasswordFPC — skipping (sandbox without PASSWORD_FPC_ON_SANDBOX)"
+        : "PasswordFPC — skipping (not in scope)",
+    )
+  }
   if (shouldDeployPasswordFPC) {
     const existingPasswordFPC = await contractService.getContractAddress(
       DEFAULT_CONTRACTS.passwordFPC,
@@ -1684,10 +1764,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       !options.forceRedeploy &&
       passwordFPCArtifactMatches
     ) {
-      console.log(`\n📦 Step D3: PasswordFPC already exists at ${existingPasswordFPC}, skipping...`)
+      logSkip("D2", `PasswordFPC already exists at ${existingPasswordFPC}, skipping...`)
       // NOTE: artifact-hash idempotency does NOT detect a changed FPC_PASSWORD (the password is
       // an immutable constructor arg, not part of the artifact). If the secret was rotated,
-      // redeploy with --force; otherwise the on-chain password will diverge from consumers'.
+      // redeploy with --force plus a fresh PASSWORD_FPC_SALT (the unchanged address would
+      // otherwise collide with the live instance); otherwise the on-chain password will diverge
+      // from consumers'.
       results.push({
         contractName: DEFAULT_CONTRACTS.passwordFPC,
         address: existingPasswordFPC.toString(),
@@ -1697,16 +1779,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       })
     } else {
       if (existingPasswordFPC && passwordFpcExistsOnChain && !passwordFPCArtifactMatches) {
-        console.log(
-          `\n📦 Step D3: PasswordFPC artifact changed for ${existingPasswordFPC}; deploying fresh instance...`,
+        logStep(
+          "D2",
+          `PasswordFPC artifact changed for ${existingPasswordFPC}; deploying fresh instance...`,
         )
       } else if (existingPasswordFPC && !passwordFpcExistsOnChain) {
-        console.log(
-          `\n📦 Step D3: PasswordFPC in registry (${existingPasswordFPC}) not found on-chain`,
-        )
+        logStep("D2", `PasswordFPC in registry (${existingPasswordFPC}) not found on-chain`)
         console.log(`   📝 Deploying fresh PasswordFPC...`)
       } else {
-        console.log("\n📦 Step D3: Deploying PasswordFPC...")
+        logStep("D2", "Deploying PasswordFPC...")
       }
 
       try {
@@ -1800,7 +1881,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
-  // After Step D, our FPC should be set on wallet (either from registry or newly deployed).
+  // After Step D1, our FPC should be set on wallet (either from registry or newly deployed).
   // Clear feePaymentMethod - subsequent testnet/sandbox operations then use
   // wallet.getDefaultSendOptions(). Mainnet fee payment is decided by the PasswordFPC
   // postlude directly below.
@@ -1816,7 +1897,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
-  // D4. PasswordFPC postlude: reserve top-up, then payer activation
+  // D3. PasswordFPC postlude: reserve top-up, then payer activation
   // ─────────────────────────────────────────────────────────────
   //
   // Steady state bridges fee juice to FPC reserves only, never to the admin. Every post-D3 admin
@@ -1833,14 +1914,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const runPasswordFpcPostlude = network !== Network.SANDBOX || passwordFpcOnSandbox
   const activatePasswordFpcPayer = runPasswordFpcPostlude
 
+  if (!runPasswordFpcPostlude) {
+    logSkip("D3", "PasswordFPC postlude — skipping (sandbox without PASSWORD_FPC_ON_SANDBOX)")
+  }
   if (runPasswordFpcPostlude) {
+    logStep("D3", "PasswordFPC postlude: reserve top-up + payer activation...")
     const passwordFpcAddress = await contractService.getContractAddress(
       DEFAULT_CONTRACTS.passwordFPC,
     )
 
     if (!passwordFpcAddress && activatePasswordFpcPayer) {
       const msg =
-        "PasswordFPC not in the registry after Step D3 — the PasswordFPC fee payer cannot " +
+        "PasswordFPC not in the registry after Step D2 — the PasswordFPC fee payer cannot " +
         "activate, and no admin transaction can pay fees. Include passwordFPC in this run or " +
         "deploy it first."
       console.error(`   ❌ ${msg}`)
@@ -1849,7 +1934,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
 
     // Resolve + verify FPC_PASSWORD before any funds move. resolvePasswordFpc registers the
-    // FPC with this run's fresh PXE (every invocation starts with `rm -rf pxe-*`, so the D3
+    // FPC with this run's fresh PXE (every invocation starts with `rm -rf pxe-*`, so the D2
     // skip path leaves it unregistered) — the top-up claim and both probes need that. The
     // simulation here runs with fee enforcement OFF: it executes fee_entrypoint_private's
     // in-circuit password assert without requiring a funded reserve, so a rotated or wrong
@@ -1861,7 +1946,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           { contractService, node: wallet.node, pxe: wallet.pxe },
           process.env.FPC_PASSWORD,
         )
-        // Mainnet-only invariant: U4 gates sponsorFPC out there, so a set address means a
+        // Mainnet-only invariant: Step D1 gates sponsorFPC out there, so a set address means a
         // poisoned registry or a gate regression. The sandbox rehearsal legitimately has one.
         if (network === Network.MAINNET && wallet.getOwnSponsorFPCAddress()) {
           throw new Error(
@@ -2034,6 +2119,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     )
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // D4. PublicChecks publish
+  // ─────────────────────────────────────────────────────────────
+
   // PublicChecks is required for paylink claim (and other public-kernel paths). Sandbox
   // tests publish it via ensurePublicChecksPublished; do the same on every deploy once a
   // fee payer is available. Idempotent.
@@ -2041,7 +2130,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     const sponsorReady = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
     if ((sponsorReady || network === Network.MAINNET) && !abortPostD3) {
       try {
-        console.log("\n📦 Step D.5: Ensuring PublicChecks is published...")
+        logStep("D4", "Ensuring PublicChecks is published...")
         const { ensurePublicChecksPublished } = await import("./ensurePublicChecks.js")
         await ensurePublicChecksPublished(wallet, adminAddress, postD3SendOptions)
       } catch (error) {
@@ -2049,16 +2138,31 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         console.error(`   ❌ PublicChecks publish failed: ${errorMsg}`)
         errors.push({ contractName: "publicChecks", error: errorMsg })
       }
+    } else {
+      logSkip(
+        "D4",
+        abortPostD3
+          ? "PublicChecks — skipping (aborted: no usable fee payer)"
+          : "PublicChecks — skipping (no sponsorFPC fee payer yet)",
+      )
     }
   }
 
   // ─────────────────────────────────────────────────────────────
-  // D2. ObsidionFPC Deployment
+  // D5. ObsidionFPC Deployment
   // ─────────────────────────────────────────────────────────────
 
   const shouldDeployObsidionFPC =
     shouldDeploy(DEFAULT_CONTRACTS.obsidionFPC, options) && !abortPostD3
 
+  if (!shouldDeployObsidionFPC) {
+    logSkip(
+      "D5",
+      shouldDeploy(DEFAULT_CONTRACTS.obsidionFPC, options) && abortPostD3
+        ? "ObsidionFPC — skipping (aborted: no usable fee payer)"
+        : "ObsidionFPC — skipping (not in scope)",
+    )
+  }
   if (shouldDeployObsidionFPC) {
     // Ensure Aztec's deterministic SponsoredFPC is registered with PXE
     // (needed by sendEmptyTxs which uses it internally for block advancement)
@@ -2103,7 +2207,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       !options.forceRedeploy &&
       obsidionFPCArtifactMatches
     ) {
-      console.log(`\n📦 Step D2: ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`)
+      logSkip("D5", `ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`)
       results.push({
         contractName: DEFAULT_CONTRACTS.obsidionFPC,
         address: existingObsidionFPC.toString(),
@@ -2113,16 +2217,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       })
     } else {
       if (existingObsidionFPC && obsidionFpcExistsOnChain && !obsidionFPCArtifactMatches) {
-        console.log(
-          `\n📦 Step D2: ObsidionFPC artifact changed for ${existingObsidionFPC}; deploying fresh instance...`,
+        logStep(
+          "D5",
+          `ObsidionFPC artifact changed for ${existingObsidionFPC}; deploying fresh instance...`,
         )
       } else if (existingObsidionFPC && !obsidionFpcExistsOnChain) {
-        console.log(
-          `\n📦 Step D2: ObsidionFPC in registry (${existingObsidionFPC}) not found on-chain`,
-        )
+        logStep("D5", `ObsidionFPC in registry (${existingObsidionFPC}) not found on-chain`)
         console.log(`   📝 Sandbox was likely restarted. Deploying fresh ObsidionFPC...`)
       } else {
-        console.log("\n📦 Step D2: Deploying ObsidionFPC...")
+        logStep("D5", "Deploying ObsidionFPC...")
       }
 
       try {
@@ -2140,8 +2243,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           )
         }
 
-        // Fee payer order: the activated PasswordFPC payer when the postlude set one (mainnet
-        // and the sandbox rehearsal), else an explicit bootstrap payer, else our own funded
+        // Fee payer order: the activated PasswordFPC payer when the postlude set one (testnet+,
+        // or the sandbox rehearsal), else an explicit bootstrap payer, else our own funded
         // SponsorFPC reconstructed from the wallet's address. Both of this step's txs — the
         // deploy and the funding claim after its L1 bridge — go through it, so the admin's own
         // fee juice is never a fallback here.
@@ -2202,12 +2305,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // Sandbox check-and-fund for the ObsidionFPC: same failure shape as the
   // sponsorFPC — a crash between its deploy and its funding leaves it at zero,
-  // and reruns take the skip path which funds nothing.
-  if (network === Network.SANDBOX) {
+  // and reruns take the skip path which funds nothing. Never runs after an
+  // abort: the run has announced that nothing else executes, so no funding tx may fire.
+  if (network === Network.SANDBOX && !abortPostD3) {
     const obsidionFpcToFund = await contractService.getContractAddress(
       DEFAULT_CONTRACTS.obsidionFPC,
     )
     if (obsidionFpcToFund) {
+      logStep("D5", "ObsidionFPC reserve check (funds if empty)...")
       try {
         const { ensureSponsorFpcFunded } = await import("./ensureSponsorFpcFunded.js")
         await ensureSponsorFpcFunded({
@@ -2226,24 +2331,34 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
-  // E. Contract Deployments
+  // D6–D7. Registry contract deployments (oidcKeyRegistry, claimFpc)
   // ─────────────────────────────────────────────────────────────
-
-  console.log("\n📦 Step E: Deploying contracts...")
 
   // Helper to deploy a contract with idempotency check
   const deployIfNeeded = async (
     contractName: DeployableContract,
     deployFn: () => Promise<{ address: AztecAddress }>,
     getArtifact: () => Promise<ContractArtifact>,
+    /**
+     * `step` is the banner label (D6, D7, …). `configHash`: for contracts whose
+     * constructor config is immutable on-chain AND deployment-coupled — a fingerprint
+     * of that config. An address alone cannot show whether a live instance is
+     * still correct, so when the fingerprint moves — or was never recorded — the contract is
+     * redeployed rather than skipped. Artifact drift redeploys regardless (same rule as
+     * Steps D1/D2/D5); the fingerprint additionally catches config-only changes.
+     */
+    opts: { step: string; configHash?: () => Promise<string> },
   ): Promise<void> => {
     if (abortPostD3) {
-      console.log(`   ⏭️  ${contractName} skipped — no usable fee payer (see errors above)`)
+      logSkip(opts.step, `${contractName} — skipping (aborted: no usable fee payer)`)
       return
     }
     if (!shouldDeploy(contractName, options)) {
+      logSkip(opts.step, `${contractName} — skipping (not in scope)`)
       return
     }
+
+    let configHash: string | undefined
 
     // Idempotency check. The registry file survives sandbox chain resets, so on
     // sandbox trust it only when the instance is actually live on-chain — a
@@ -2254,30 +2369,53 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       if (existing) {
         const live =
           options.network !== Network.SANDBOX || (await wallet.node.getContract(existing)) != null
-        if (live) {
-          console.log(`   ${contractName} already deployed at ${existing}, skipping...`)
-          results.push({
-            contractName,
-            address: existing.toString(),
-            artifactHash: "",
-            skipped: true,
-            reason: "Already deployed",
-          })
-          return
+        if (!live) {
+          logStep(
+            opts.step,
+            `${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
+          )
+        } else {
+          // Same rule as Steps D1/D2/D5: a recompiled artifact means PXE holds no artifact
+          // for the on-chain class, so the instance is unusable — redeploy, don't skip.
+          // Requires a recorded hash: a registry predating hash-stamping still skips.
+          const savedArtifactHash = getSavedArtifactHash(contractName, options)
+          let artifactStale = false
+          if (savedArtifactHash) {
+            const currentArtifactHash = (await computeArtifactHash(await getArtifact())).toString()
+            artifactStale = savedArtifactHash !== currentArtifactHash
+          }
+          configHash = opts?.configHash ? await opts.configHash() : undefined
+          const savedConfigHash = configHash ? getSavedConfigHash(contractName, options) : undefined
+          if (!artifactStale && (!configHash || savedConfigHash === configHash)) {
+            logSkip(opts.step, `${contractName} already deployed at ${existing}, skipping...`)
+            results.push({
+              contractName,
+              address: existing.toString(),
+              artifactHash: "",
+              skipped: true,
+              reason: "Already deployed",
+            })
+            return
+          }
+          logStep(
+            opts.step,
+            artifactStale
+              ? `${contractName} artifact changed for ${existing}; redeploying...`
+              : `${contractName} config drifted (recorded ${savedConfigHash ?? "none"}, ` +
+                  `computed ${configHash}); redeploying...`,
+          )
         }
-        console.log(
-          `   ${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
-        )
       }
     }
 
     try {
-      console.log(`   Deploying ${contractName}...`)
+      logStep(opts.step, `Deploying ${contractName}...`)
       const { address } = await deployFn()
       const artifact = await getArtifact()
       const artifactHash = (await computeArtifactHash(artifact)).toString()
+      configHash ??= opts?.configHash ? await opts.configHash() : undefined
 
-      saveDeploymentProgress(contractName, address.toString(), artifactHash, options)
+      saveDeploymentProgress(contractName, address.toString(), artifactHash, options, configHash)
 
       results.push({
         contractName,
@@ -2319,9 +2457,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         contractService,
       )
 
-      // On mainnet the wallet has no default payer (no sponsorFPC, allow-direct off after
-      // activation) — every send threads the PasswordFPC options explicitly. Testnet passes
-      // undefined and keeps the sponsorFPC wallet default.
+      // With the postlude payer active (testnet+, or the sandbox rehearsal) every send threads
+      // the PasswordFPC options explicitly — on mainnet the wallet has no default payer at all
+      // (no sponsorFPC, allow-direct off after activation). Only a run without an activated
+      // payer (plain sandbox) passes undefined and keeps the sponsorFPC wallet default.
       const contract = await emailRegistryServer.deployOidcKeyRegistry(
         postD3SendOptions ? await postD3SendOptions() : undefined,
       )
@@ -2348,14 +2487,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       return { address: contract.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.oidcKeyRegistry),
+    { step: "D6" },
   )
 
   // ClaimFPC — campaign sponsorship for App-Attest-less clients. Its policy is baked into an
-  // immutable constructor config, so the whitelisted classes/selectors and the accepted domain
-  // owner must match the target chain; `--force` redeploys when any of them change.
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.claimFpc,
-    async () => {
+  // immutable constructor config bound to the live oxide deployment, so the fingerprint below is
+  // what decides whether an already-deployed instance is still the right one (see the
+  // `configHash` note on `deployIfNeeded`). Built once and shared: the check needs the same
+  // config the deploy would use, and it costs L1 reads plus a resolver-record fetch.
+  let claimFpcConfig: Promise<Awaited<ReturnType<typeof buildClaimFpcConfig>>> | null = null
+  const getClaimFpcConfig = () => {
+    claimFpcConfig ??= (async () => {
       const registryDir = dirname(registryPath)
       const tuple = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
       if (!tuple.registry || !tuple.accountFactory || !tuple.l2Token) {
@@ -2365,13 +2507,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         )
       }
 
-      const [tokenArtifact, paylinkArtifact, accountArtifact] = await Promise.all([
-        contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
-        contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
-        contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
-      ])
+      const [tokenArtifact, paylinkArtifact, accountArtifact, claimFpcArtifact] = await Promise.all(
+        [
+          contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
+          contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
+          contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
+          contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+        ],
+      )
 
-      const config = await buildClaimFpcConfig({
+      return await buildClaimFpcConfig({
         sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
         l1: l1Client as never,
         registry: tuple.registry as Hex,
@@ -2386,8 +2531,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           token: tokenArtifact,
           paylinkDirect: paylinkArtifact,
           account: accountArtifact,
+          claimFpc: claimFpcArtifact,
         },
       })
+    })()
+    return claimFpcConfig
+  }
+
+  await deployIfNeeded(
+    DEFAULT_CONTRACTS.claimFpc,
+    async () => {
+      const config = await getClaimFpcConfig()
 
       if (!fpcManager) {
         fpcManager = new FPCManager(
@@ -2398,19 +2552,25 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           contractService,
         )
       }
-      // Mainnet: the PasswordFPC options factory pays both legs (deploy + funding claim) with
-      // fresh gas per tx. Testnet: feePaymentMethod is undefined past Step D by design —
-      // deployAndFundClaimFPC then falls back to the wallet's own funded SponsorFPC.
+      // With the postlude payer active (testnet+, or the sandbox rehearsal) the PasswordFPC
+      // options factory pays both legs (deploy + funding claim) with fresh gas per tx. Without
+      // it, feePaymentMethod is undefined past Step D1 by design — deployAndFundClaimFPC then
+      // falls back to the wallet's own funded SponsorFPC.
       const fpc = await fpcManager.deployAndFundClaimFPC(config, {
         network,
         existingSponsoredPaymentMethod: feePaymentMethod,
         sendOptionsFactory: postD3SendOptions,
         feeJuiceAmount: resolveFeeJuiceAmount("CLAIM_FPC_FEE_JUICE_AMOUNT"),
         minBalanceThreshold: resolveFeeJuiceMinBalance("CLAIM_FPC_MIN_BALANCE"),
+        // Every other funding path overrides the 120s default; without this one
+        // claimFpc alone gets 120s for an L1→L2 message, which testnet does not
+        // reliably make, so its funding times out while D1, D2 and D5 succeed.
+        bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
       })
       return { address: fpc.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+    { step: "D7", configHash: async () => hashClaimFpcConfig(await getClaimFpcConfig()) },
   )
 
   // Get email registry address if not deployed but needed for paylink
@@ -2457,7 +2617,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // )
 
   // ─────────────────────────────────────────────────────────────
-  // F0. Deploy L1 bridge infrastructure
+  // E. Deploy L1 bridge infrastructure
   // ─────────────────────────────────────────────────────────────
 
   let l1PortalAddress = options.portalAddress
@@ -2478,7 +2638,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   } catch {}
 
-  // Step F0 is SANDBOX-ONLY: deploy the local L1 stack (MockERC20 +
+  // Step E is SANDBOX-ONLY: deploy the local L1 stack (MockERC20 +
   // OxidePortal + pool) on anvil and mint test tokens — the local environment
   // is obsidion-deployed end to end (mocked enclave signer). On testnet+
   // deploy.ts deploys nothing on L1: the token and OxidePortal are oxide-owned
@@ -2487,8 +2647,20 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // OxideAccountFactory is deployed by the operator runbook, not here.
   const isSandbox = network === Network.SANDBOX
   const needsL1Deploy = isSandbox && !l1PortalAddress
+  if (!(options.deployL1 && needsL1Deploy && !abortPostD3)) {
+    logSkip(
+      "E",
+      abortPostD3 && options.deployL1 && needsL1Deploy
+        ? "Local L1 bridge stack — skipping (aborted: no usable fee payer)"
+        : !isSandbox
+        ? "Local L1 bridge stack — skipping (sandbox only; L1 is oxide-owned on testnet+)"
+        : l1PortalAddress
+        ? "Local L1 bridge stack — skipping (portal already deployed)"
+        : "Local L1 bridge stack — skipping (deployL1 not set)",
+    )
+  }
   if (options.deployL1 && needsL1Deploy && !abortPostD3) {
-    console.log(`\n📦 Step F0: Deploying local L1 bridge stack (${network})...`)
+    logStep("E", `Deploying local L1 bridge stack (${network})...`)
 
     try {
       const { createPublicClient, createWalletClient, http } = await import("viem")
@@ -2588,11 +2760,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     includesAssertedToken
 
   if (shouldDeployTokens && !abortPostD3) {
-    console.log(`\n📦 Step F: Deploying the consolidated bridge/token (assertedToken)...`)
+    logStep("F", `Deploying the consolidated bridge/token (assertedToken)...`)
 
     try {
-      // Build send options with fee payment: the PasswordFPC payer when active (mainnet /
-      // rehearsal), else the bootstrap FPC or wallet default.
+      // Build send options with fee payment: the PasswordFPC payer when active (testnet+, or
+      // the sandbox rehearsal), else the bootstrap FPC or wallet default.
       const tokenSendOptions = postD3SendOptions
         ? await postD3SendOptions()
         : await createSendOptions(wallet, adminAddress, feePaymentMethod)
@@ -2657,7 +2829,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   } else if (options.tokenAddresses && !abortPostD3) {
     // Use a pre-deployed token address (consolidated assertedToken contract)
-    console.log("\n📦 Step F: Registering pre-deployed tokens...")
+    logStep("F", "Registering pre-deployed tokens...")
 
     const tokenArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.assertedToken,
@@ -2673,16 +2845,28 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       )
     }
     console.log("   ✅ Token addresses registered")
+  } else {
+    logSkip(
+      "F",
+      (shouldDeployTokens || options.tokenAddresses) && abortPostD3
+        ? "assertedToken — skipping (aborted: no usable fee payer)"
+        : "assertedToken — skipping (not in scope)",
+    )
   }
 
   // ─────────────────────────────────────────────────────────────
-  // F2. Initialize L1 portal → L2 bridge link (SANDBOX ONLY)
+  // G. Initialize L1 portal → L2 bridge link (SANDBOX ONLY)
   // ─────────────────────────────────────────────────────────────
   // On testnet+ the OxidePortal is oxide-deployed and oxide-initialized — its
   // binding arrives ready via the env-registry manifest, so there is nothing
-  // to initialize. Locally, the portal deployed in F0 must be linked to the
+  // to initialize. Locally, the portal deployed in E must be linked to the
   // bridge deployed in Step F.
 
+  if (network !== Network.SANDBOX) {
+    logSkip("G", "L1 portal → L2 bridge link — skipping (oxide-owned off sandbox)")
+  } else if (abortPostD3) {
+    logSkip("G", "L1 portal → L2 bridge link — skipping (aborted: no usable fee payer)")
+  }
   if (network === Network.SANDBOX && !abortPostD3) {
     // Resolve bridge address from the local JSON file (saveDeploymentProgress writes here,
     // but ContractService's in-memory map may not have the freshly deployed address yet)
@@ -2694,8 +2878,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     } catch {}
 
     if (!l1PortalAddress || !l2BridgeAddress || !l1TokenAddress) {
-      console.log(
-        `\n📦 Step F2: Skipping portal init (portal=${!!l1PortalAddress}, bridge=${!!l2BridgeAddress}, token=${!!l1TokenAddress})`,
+      logSkip(
+        "G",
+        `Skipping portal init (portal=${!!l1PortalAddress}, bridge=${!!l2BridgeAddress}, token=${!!l1TokenAddress})`,
       )
     } else {
       try {
@@ -2750,15 +2935,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             ).toLowerCase()
 
             if (portalBridge === desiredBridge) {
-              console.log(
-                `\n📦 Step F2: L1 portal already linked to current L2 bridge (${desiredBridge.slice(
+              logSkip(
+                "G",
+                `L1 portal already linked to current L2 bridge (${desiredBridge.slice(
                   0,
                   10,
                 )}...), skipping`,
               )
             } else {
               console.error(
-                `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
+                `\n📦 Step G: L1 portal linked to STALE L2 bridge\n` +
                   `   stored:  ${portalBridge}\n` +
                   `   desired: ${desiredBridge}\n` +
                   `   ⚠️ OxidePortal binding is immutable — redeploy the portal to bind to the new bridge.`,
@@ -2770,7 +2956,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
               )
             }
           } else {
-            console.log(`\n📦 Step F2: Initializing L1 portal → L2 bridge link...`)
+            logStep("G", `Initializing L1 portal → L2 bridge link...`)
 
             await initializeLocalSandboxPortal(
               l1Wallet,
@@ -2785,6 +2971,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
               )}...)`,
             )
           }
+        } else {
+          logSkip(
+            "G",
+            "L1 portal → L2 bridge link — skipping (no L1 signer: L1_PRIVATE_KEY_SANDBOX / L1_PRIVATE_KEY unset)",
+          )
         }
       } catch (initErr) {
         console.error(
@@ -2796,7 +2987,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
-  // G. Paylink contracts: refresh VKEY_HASH (if paylink_email),
+  // H. Paylink contracts: refresh VKEY_HASH (if paylink_email),
   //    compile selected paylinks, regenerate the @obsidion/core
   //    auto-gen snapshot. The snapshot regen runs even when
   //    only a subset is recompiled — refreshPaylinkClassIdSnapshot
@@ -2813,8 +3004,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   const shouldBuildPaylink = contractDirs.length > 0
 
+  if (!shouldBuildPaylink) {
+    logSkip("H", "Paylink compile — skipping (not in scope)")
+  } else if (abortPostD3) {
+    logSkip("H", "Paylink compile — skipping (aborted: no usable fee payer)")
+  }
   if (shouldBuildPaylink && !abortPostD3) {
-    console.log("\n📦 Step G: Paylink compile + class id snapshot refresh...")
+    logStep("H", "Paylink compile + class id snapshot refresh...")
     try {
       // Refresh the ZKJWT_VKEY_HASH constant + committed vk whenever the email
       // paylink is in scope. the hash is no longer baked into

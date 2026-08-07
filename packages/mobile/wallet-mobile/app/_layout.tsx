@@ -9,6 +9,7 @@ import { StatusBar } from "expo-status-bar"
 import { NativeBootLoadingView } from "../modules/native-ui"
 
 import {
+  ConfigProvider,
   ObsidionCoreProvider,
   ObsidionAppProvider,
   useAccountContext,
@@ -33,8 +34,10 @@ import {
 } from "@obsidion/front-core"
 
 import { adoptLegacyPxeStore } from "../src/utils/adoptLegacyPxeStore"
+import { buildBridgeTxDetailDTO } from "../src/platform/bridge/txDetail"
 import { getGenerationToolchain } from "../src/platform/generationToolchain"
 import { createV4BootWallet } from "../src/platform/v4BootWallet"
+import { ReorgBootMount } from "../src/backend/reorg/ReorgBootMount"
 import { GENERATIONS } from "@obsidion/core/constants"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
@@ -59,8 +62,11 @@ import {
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
   registerPaylinkClaimedNotificationTargets,
+  ReorgNotificationProducer,
+  registerReorgNotificationTargets,
   resolveGenerationArtifact,
 } from "../src/platform"
+import { configService } from "../src/platform/config/configService"
 import { TransactionStorage } from "@obsidion/front-core"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
@@ -68,6 +74,10 @@ import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthS
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator, useShakeToReset } from "../src/hooks"
+import {
+  pendingRegistrationStore,
+  providePendingRegistrationAdapter,
+} from "../src/onboarding/pendingRegistrationStore"
 import {
   IS_TEST_ACCOUNT,
   NETWORK,
@@ -91,6 +101,7 @@ import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { RegistrationResumeMount } from "../src/backend/oxide/RegistrationResumeMount"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
 import { MigrationMount } from "../src/migration/MigrationMount"
@@ -104,6 +115,10 @@ import { logger } from "@/utils/logger"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
+// Pending tag registration. Plain storage — the record holds no bearer material. The provider seam
+// is fed at module scope, ahead of any render, so every consumer reads through it unguarded.
+providePendingRegistrationAdapter(asyncStorageAdapter)
+void pendingRegistrationStore().load()
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const contractServiceOptions = {
@@ -174,6 +189,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         try {
           logger.log("[_layout.tsx] Initializing PXE...")
           setPxeStage("Initializing wallet…")
+          await configService.init()
           // The canonical generation's {simulator, prover}, not a hardcoded
           // version. Same classes/order as before for v5.
           const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
@@ -380,6 +396,17 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               }),
             )
 
+            // Reorg alert producer + target resolver. Outcomes are fed through
+            // handleOutcome by <ReorgBootMount />'s monitor wiring. Withdrawal-originated
+            // outcomes resolve against WithdrawalStorage, like bridge notifications.
+            registerReorgNotificationTargets(undefined, (txHash) => {
+              const record = WithdrawalStorage.get(asyncStorageAdapter).get(txHash)
+              return record ? buildBridgeTxDetailDTO({ kind: "withdrawal", record }) : null
+            })
+            notificationProducers.register(
+              ReorgNotificationProducer.getOrCreate({ notificationStore }),
+            )
+
             notificationProducers.start()
 
             // XmtpInboxReceiverDriver is wired in <XmtpInboxReceiverDriverMount />
@@ -459,11 +486,13 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <PaylinkClaimReconcilerMount />
+      <RegistrationResumeMount />
       <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
           <WithdrawalTrackingBoot />
+          <ReorgBootMount asyncStorage={asyncStorageAdapter} />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>
@@ -839,45 +868,47 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <ObsidionCoreProvider
-        networkConfig={{
-          activeNetwork: NETWORK,
-          nodeUrl: NODE_URL || undefined,
-          l1RpcUrl: L1_RPC_URL || undefined,
-          enableMainnet: ENABLE_MAINNET,
-        }}
-        storageAdapter={asyncStorageAdapter}
-        contractServiceStorage={contractServiceStorage}
-        contractServiceOptions={contractServiceOptions}
-        isTestAccount={IS_TEST_ACCOUNT}
-      >
-        <PXEInitializer>
-          <UserProfileProvider>
-            <BottomSheetProvider>
-              <PaylinkClaimProvider>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="profile" />
-                  <Stack.Screen name="settings" />
-                  <Stack.Screen name="onboarding" />
-                </Stack>
-                {/* Global paylink-claim sheet + deeplink listener. Lives over
+      <ConfigProvider service={configService}>
+        <ObsidionCoreProvider
+          networkConfig={{
+            activeNetwork: NETWORK,
+            nodeUrl: NODE_URL || undefined,
+            l1RpcUrl: L1_RPC_URL || undefined,
+            enableMainnet: ENABLE_MAINNET,
+          }}
+          storageAdapter={asyncStorageAdapter}
+          contractServiceStorage={contractServiceStorage}
+          contractServiceOptions={contractServiceOptions}
+          isTestAccount={IS_TEST_ACCOUNT}
+        >
+          <PXEInitializer>
+            <UserProfileProvider>
+              <BottomSheetProvider>
+                <PaylinkClaimProvider>
+                  <Stack screenOptions={{ headerShown: false }}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen name="profile" />
+                    <Stack.Screen name="settings" />
+                    <Stack.Screen name="onboarding" />
+                  </Stack>
+                  {/* Global paylink-claim sheet + deeplink listener. Lives over
                     every tab (inside BottomSheetProvider for tab-bar hiding and
                     ObsidionAppProvider for the claim hooks) so a deeplinked
                     link surfaces the Accept/Decline sheet over Home, not just
                     inside the Send tab. */}
-                <PaylinkClaimMount />
-                {/* Inbound payment-request deeplinks route to the Send tab's
+                  <PaylinkClaimMount />
+                  {/* Inbound payment-request deeplinks route to the Send tab's
                     fulfill flow (see PaymentRequestClaimMount). */}
-                <PaymentRequestClaimMount />
-                {/* Global error/info modal: see src/errors/errorModal.ts. */}
-                <ErrorModalHost />
-              </PaylinkClaimProvider>
-            </BottomSheetProvider>
-          </UserProfileProvider>
-          <StatusBar style="light" />
-        </PXEInitializer>
-      </ObsidionCoreProvider>
+                  <PaymentRequestClaimMount />
+                  {/* Global error/info modal: see src/errors/errorModal.ts. */}
+                  <ErrorModalHost />
+                </PaylinkClaimProvider>
+              </BottomSheetProvider>
+            </UserProfileProvider>
+            <StatusBar style="light" />
+          </PXEInitializer>
+        </ObsidionCoreProvider>
+      </ConfigProvider>
     </SafeAreaProvider>
   )
 }

@@ -59,6 +59,7 @@ if [ "$WIPE" = "1" ]; then
   say "removing postgres containers + volumes"
   (cd "$BACKEND_DIR" && docker compose down -v 2>/dev/null) || true
   (cd "$BACKEND_DIR/email-registry" && docker compose down -v 2>/dev/null) || true
+  (cd "$BACKEND_DIR/zkmoney-api" && docker compose down -v 2>/dev/null) || true
   say "removing per-sandbox state"
   rm -f "$BACKEND_DIR/address-registry/sandbox.json"
   rm -f "$BACKEND_DIR"/{account-service,oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox

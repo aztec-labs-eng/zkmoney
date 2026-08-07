@@ -63,7 +63,7 @@ Flow:
    registered as a PXE sender + the Publisher artifact registered — `setupSipaDiscovery`,
    `packages/front-core/src/oxide/sipaDiscovery.ts:72`), derives the SIPA address offline,
    reads the L1 `Sweep` event for inbox index + net amount, then
-   `TokenService.claimSweptDeposit` runs the `store_unclaimed_deposit` **utility simulation** —
+   `TokenService.claimSweptDeposit` runs the `store_deposit` **utility simulation** —
    no tx, no gas, no proving; the next transfer/withdraw absorbs it on-chain.
 
 Withdrawals: `TokenService.exitToL1Private` burns L2 balance and emits a public withdrawal log;
@@ -81,7 +81,7 @@ approval power is renounced.
 Client protocol (all reusable TS):
 
 1. `loadTeeSigner(enclaveUrl, portal, viemClient)`
-   (`packages/sdk/src/services/teeOperation.ts:104`) → `RemoteTeeSigner.connect`
+   (`packages/sdk/src/services/teeOperation.ts:104`) → `FleetSigner.connect`
    (`vendor/oxide/yarn-project/oxide-client/src/remote_signer.ts:86`): fetch the live
    attestation, derive the enclave's eth address from its attested secp256k1 key, and
    cross-check against the **on-chain binding** (`portal.getTeeBinding` + `isPcr0Approved`).
@@ -112,7 +112,7 @@ background-connects and injects the signer into `TokenService`/`PaylinkService`.
 
 ## 5. Web-wallet integration checklist
 
-Reusable unchanged: `RemoteTeeSigner`/`loadTeeSigner`/`buildTeeOperation`,
+Reusable unchanged: `FleetSigner`/`loadTeeSigner`/`buildTeeOperation`,
 `createOxideTeeSignerSource`, `useAsset` and the other front-core hooks, `resolveSipaAddress` +
 `predictSIPA`, the pure stealth crypto (`stealth.ts`, `sipaAddress.ts`, `recoverySignature.ts`),
 `SIPADepositStore` / `WithdrawalTrackingService` / `BridgeActivityFeed` (need only a web

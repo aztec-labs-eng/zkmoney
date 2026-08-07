@@ -13,7 +13,7 @@
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
-import { createPublicClient, http } from "viem"
+import { createPublicClient } from "viem"
 import {
   ContractService,
   L1WithdrawalFinalizationReader,
@@ -30,9 +30,10 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { getConfig } from "../../config/env"
+import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 
 /** Progress stages for the withdraw screen's StageProgress list. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -54,19 +55,14 @@ export function ensureWithdrawalTracker(
   if (!trackerBoot) {
     const boot = (async () => {
       const config = getConfig()
-      const wiring = resolveWithdrawalWiring(
-        await getOxideTuple(config),
-        BigInt(config.l1ChainId),
-      )
+      const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
       if (!wiring) return null
       const publicClient = createPublicClient({
         chain: config.l1Chain,
-        transport: http(config.l1RpcUrl),
+        transport: l1Transport(config),
       })
       const finalizationReader = new L1WithdrawalFinalizationReader(
-        publicClient as unknown as ConstructorParameters<
-          typeof L1WithdrawalFinalizationReader
-        >[0],
+        publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
         { portal: wiring.portal, pool: wiring.pool },
       )
       const tracker = WithdrawalTrackingService.get({
@@ -86,18 +82,28 @@ export function ensureWithdrawalTracker(
   return trackerBoot
 }
 
-async function sponsorContext(contractService: ContractService): Promise<ClaimSponsorContext> {
-  return {
-    fpcAddress: (await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!,
-    fpcArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  }
-}
-
 export interface WithdrawDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
+}
+
+/** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
+async function sponsorContext(deps: WithdrawDeps): Promise<ClaimSponsorContext> {
+  const fpcAddress = (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
+  const fpcArtifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+  return {
+    fpcAddress,
+    fpcArtifact,
+    subscribe: await subscribeContext({
+      wallet: deps.wallet,
+      account: deps.account,
+      config: getConfig(),
+      fpcAddress,
+      fpcArtifact,
+    }),
+  }
 }
 
 function generateLocalId(): string {
@@ -127,7 +133,7 @@ export async function submitSponsoredWithdrawal(
   onStage("building")
 
   const token = await deps.tokenService.fetchTokenInformation()
-  const sponsor = await sponsorContext(deps.contractService)
+  const sponsor = await sponsorContext(deps)
   const operationId = nextOperationId("withdraw")
   const localId = generateLocalId()
 
@@ -150,6 +156,7 @@ export async function submitSponsoredWithdrawal(
       sponsor,
       { operationId, userAccount: deps.account },
     )
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage("submitting")
     const mined = await store.markMined(
       localId,
@@ -162,9 +169,7 @@ export async function submitSponsoredWithdrawal(
     return mined
   } catch (err) {
     const message = err instanceof Error ? err.message : "Withdrawal failed"
-    await store
-      .patch(localId, { phase: "failed", error: message })
-      .catch(() => {})
+    await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }
 }

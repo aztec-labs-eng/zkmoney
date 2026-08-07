@@ -5,9 +5,9 @@
  * the app + services + shutdown and never calls listen; main() listens only when
  * run directly. This is what makes it testable by the local-anvil harness.
  *
- * Sub-services mount per config.enabledServices (plan D3). Only the standalone
- * domain-signer (a2) is implemented today; paymaster + bundler (a1) are deferred
- * behind Q1.
+ * Sub-services mount per config.enabledServices (plan D3): the domain signer (a2)
+ * and the paymaster + bundler (a1), the latter served by Pimlico in production or
+ * by the self-hosted dev mode on anvil/sandbox (see src/config.ts).
  */
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
@@ -17,42 +17,46 @@ import { pathToFileURL } from "url"
 
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
-import { createPool } from "./src/db/pool.js"
-import { withAccountLock } from "./src/db/advisoryLock.js"
+import { createLimiterPool, createPool } from "./src/db/pool.js"
+import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { PgXSessionStore } from "./src/stores/PgXSessionStore.js"
-import type { CredentialVerifier } from "./src/gating/credential.js"
+import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/credential.js"
 import { AppAttestCredential } from "./src/gating/appAttestCredential.js"
 import { XSessionCredential } from "./src/gating/xSessionCredential.js"
 import { XAuthService } from "./src/services/xauth/x_auth_service.js"
 import { HttpXApi } from "./src/services/xauth/x_api.js"
 import { createXAuthRouter } from "./src/services/xauth/router.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
+import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.js"
+import { PgSponsorshipQuotaStore } from "./src/stores/PgSponsorshipQuotaStore.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
-import { PaymasterService } from "./src/services/paymaster/paymaster_service.js"
-import { paymasterConfigFrom } from "./src/services/paymaster/config.js"
-import { createPaymasterRouter } from "./src/services/paymaster/router.js"
-import { BundlerService } from "./src/services/bundler/bundler_service.js"
-import { bundlerConfigFrom } from "./src/services/bundler/config.js"
-import { createBundlerRouter } from "./src/services/bundler/router.js"
-import { createAttestRouter } from "./src/services/attest/router.js"
-import { getPaymasterDeposit } from "@oxide/l1-contracts"
-
-import { ENTRYPOINT, createBundlerWalletClient, createL1PublicClient } from "./src/clients.js"
 import {
-  hasP256Precompile,
-  isBundlerAllowlisted,
-  paymasterSignerMatches,
-  readPaymasterSigner,
-} from "./src/preflight.js"
+  createPaymasterService,
+  type PaymasterService,
+} from "./src/services/paymaster/paymaster_service.js"
+import { createPaymasterRouter, type QuotaConfig } from "./src/services/paymaster/router.js"
+import { createSettleRetryRunner } from "./src/services/paymaster/settleRetry.js"
+import {
+  createBundlerService,
+  type BundlerService,
+} from "./src/services/bundler/bundler_service.js"
+import { createBundlerRouter } from "./src/services/bundler/router.js"
+import { createLimiters } from "./src/gating/rateLimiting.js"
+import { createAttestRouter } from "./src/services/attest/router.js"
+import type { OpAllowlistConfig } from "./src/services/opAllowlist.js"
+
+import { createL1PublicClient } from "./src/clients.js"
+import { hasP256Precompile } from "./src/preflight.js"
 import { freezeGate } from "./src/gating/freeze.js"
-import { OperatorMonitor, thresholdsFromOps } from "./src/funding/operatorMonitor.js"
 import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
 
 dotenv.config({ path: [".env", "../.env"] })
+
+const RETENTION_SWEEP_INTERVAL_MS = 600_000
 
 function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
   if (!/^\/(attest|domain|paymaster|bundler)(\/|$)/.test(req.path)) {
@@ -68,7 +72,6 @@ function accountServiceRequestLog(req: Request, res: Response, next: NextFunctio
     path: req.path,
     testMode: res.locals?.testMode,
     keyId: typeof body?.keyId === "string" ? body.keyId : undefined,
-    bootstrap: body?.bootstrap,
     nameHash: body?.nameHash,
     userAddress: body?.userAddress,
     userOpSender: userOp?.sender,
@@ -90,18 +93,21 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   domainService: DomainService | null
   paymasterService: PaymasterService | null
   bundlerService: BundlerService | null
-  operatorMonitor: OperatorMonitor | null
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
-  // Trust exactly one proxy hop so express-rate-limit reads the real client IP.
-  app.set("trust proxy", 1)
+  // CloudFront → ALB → here: trust both hops so express-rate-limit keys on the viewer IP.
+  // Safe only while the ALB refuses traffic that bypassed the distribution (x-origin-verify +
+  // cloudfront-origins prefix list); without that, X-Forwarded-For would be forgeable.
+  app.set("trust proxy", 2)
   app.use(
     cors({
       credentials: true,
       origin: true,
       methods: ["GET", "POST", "PUT", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization", "x-app-attest-assertion"],
+      allowedHeaders: ["Content-Type", "Authorization", ...CREDENTIAL_HEADERS],
+      // Browsers can only read whitelisted response headers; Retry-After drives client backoff.
+      exposedHeaders: ["Retry-After"],
       optionsSuccessStatus: 204,
     }),
   )
@@ -115,8 +121,25 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   app.use(freezeGate(config.freeze))
 
   const pool = createPool()
+  // Limiter counters live in Postgres so replicas share one budget, on their own pool so that
+  // per-request write volume cannot queue ahead of the ledgers. Under IS_TEST_MODE the limiters
+  // are pass-throughs and the store is never touched.
+  const limiterPool = createLimiterPool()
+  const rateLimitStore = config.IS_TEST_MODE
+    ? null
+    : new PgRateLimitStore({ pool: limiterPool, pepper: config.rateLimitPepper })
+  // Frozen means every retention sweep pauses, limiter counters included — the kill switch
+  // preserves evidence, and a carve-out would make that claim false.
+  if (!config.freeze) rateLimitStore?.startCleanup()
+  const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE)
   const appAttestStore = new PgAppAttestStore(pool)
-  const claimStore = new PgClaimStore(pool)
+  // Identity columns store keyed digests; test mode has no configured pepper, so a fixed one
+  // keeps dev hashes stable across restarts (in-window replay depends on it).
+  const identityHasher = new IdentityHasher(
+    config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
+  )
+  const claimStore = new PgClaimStore(pool, identityHasher)
+  const quotaStore = new PgSponsorshipQuotaStore(pool, identityHasher)
 
   // Production assertion verifier (cert-chain / OID / P-256 assertion), ported
   // from ens-gateway. Under IS_TEST_MODE the gate is a pass-through; outside test
@@ -135,23 +158,27 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const gateDeps = { testMode: config.IS_TEST_MODE, verifiers: credentialVerifiers }
 
   // Device-key registration: verifies an Apple attestation, then stores the key.
-  app.use("/attest", createAttestRouter(verifier, appAttestStore, config))
+  app.use("/attest", createAttestRouter(verifier, appAttestStore, config, limiters))
 
   // X sign-in: how a browser acquires a credential, the counterpart to /attest for a device.
   if (config.enabledServices.includes("xauth")) {
     if (!config.xAuth) throw new Error("xauth enabled without X config")
     const xAuthService = new XAuthService(new HttpXApi(config.xAuth), xSessionStore, config.xAuth)
-    app.use("/xauth", createXAuthRouter(xAuthService, config.IS_TEST_MODE))
+    app.use("/xauth", createXAuthRouter(xAuthService, config.IS_TEST_MODE, limiters))
   }
 
-  // a1 (paymaster/bundler) need an L1 public client; a2 (domain-only) does not.
+  // Any deployment with an L1 RPC configured gets a client: a1 (paymaster/bundler) validates
+  // ops against L1, and the domain signer needs the chain clock even on a domain-only tier.
   const needsL1 = config.enabledServices.some((s) => s === "paymaster" || s === "bundler")
-  const publicClient =
-    needsL1 && config.l1RpcUrl ? createL1PublicClient(config.l1RpcUrl, config.chainId) : null
+  const publicClient = config.l1RpcUrl
+    ? createL1PublicClient(config.l1RpcUrl, config.chainId)
+    : null
 
   // Fail closed if the L1 chain lacks the P-256 precompile — every WebAuthn
   // validation would otherwise OOG and strand onboarding with an opaque AA23.
-  if (publicClient && !(await hasP256Precompile(publicClient))) {
+  // a1-only: the domain signer reads nothing but timestamps, so a domain-only
+  // tier must boot on chains without EIP-7951.
+  if (needsL1 && publicClient && !(await hasP256Precompile(publicClient))) {
     throw new Error(
       `the L1 chain at OXIDE_ACCOUNT_L1_RPC_URL has no P-256 precompile at 0x100 — onboarding would ` +
         `revert with 'AA23 reverted' (out-of-gas in WebAuthn validation). The target chain must have ` +
@@ -171,105 +198,48 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       ? async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)
       : undefined
     domainService = new DomainService(domainConfigFrom(config), signer, claimStore, chainNow)
-    app.use("/domain", createDomainRouter(domainService, gateDeps))
+    app.use("/domain", createDomainRouter(domainService, gateDeps, limiters))
   }
+
+  // The op allowlist both a1 routers enforce: only onboarding-shaped ops get sponsored,
+  // whoever pays (Pimlico policy or the dev paymaster's deposit).
+  const allowlist: OpAllowlistConfig | null =
+    needsL1 && config.factory ? { registry: config.registry, factory: config.factory } : null
+
+  const settleRetry = createSettleRetryRunner()
 
   let paymasterService: PaymasterService | null = null
   if (config.enabledServices.includes("paymaster")) {
-    if (!publicClient) throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL")
-    const paymasterAddr = config.paymaster
-    if (!paymasterAddr) throw new Error("paymaster service requires OXIDE_ACCOUNT_PAYMASTER")
-    const signer = await OperatorSigner.fromKeyMaterial({
-      label: "paymasterSigner",
-      privateKey: config.paymasterSignerPrivateKey,
-      kmsKeyArn: config.paymasterSignerKmsKeyArn,
-    })
-
-    // Fail closed if the deployed paymaster verifies against a different signer than the one
-    // we sign with: OxidePaymaster recovers the sponsorship signature and checks it against
-    // its on-chain `signer`, so a mismatch reverts every sponsored op at validation. This is
-    // an environment-correctness check like the P-256 + bundler-allowlist preflights.
-    const onChainSigner = await readPaymasterSigner(publicClient, paymasterAddr)
-    if (!paymasterSignerMatches(onChainSigner, signer.address)) {
-      throw new Error(
-        `OxidePaymaster ${paymasterAddr} verifies sponsorships against ${onChainSigner}, but the service ` +
-          `signs with ${signer.address} — every sponsored op would revert at validation. Point ` +
-          `OXIDE_ACCOUNT_PAYMASTER_SIGNER_* at the paymaster's signer (or redeploy the paymaster with it).`,
-      )
+    if (!publicClient || !allowlist) {
+      throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
-
-    paymasterService = new PaymasterService(paymasterConfigFrom(config), signer, claimStore, publicClient)
-    app.use("/paymaster", createPaymasterRouter(paymasterService, gateDeps))
+    paymasterService = createPaymasterService(config, publicClient)
+    // A max of 0 means the operator deliberately disabled the ledger (config.ts refuses that
+    // on a deployed tier without an explicit override).
+    const quota: QuotaConfig =
+      config.sponsorshipQuotaMax > 0
+        ? {
+            store: quotaStore,
+            max: config.sponsorshipQuotaMax,
+            windowSeconds: config.sponsorshipQuotaWindowSeconds,
+          }
+        : null
+    app.use(
+      "/paymaster",
+      createPaymasterRouter(paymasterService, allowlist, gateDeps, quota, {
+        limiters,
+        settleRetry,
+      }),
+    )
   }
 
   let bundlerService: BundlerService | null = null
   if (config.enabledServices.includes("bundler")) {
-    if (!publicClient || !config.l1RpcUrl) throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL")
-    const bundlerSigner = await OperatorSigner.fromKeyMaterial({
-      label: "bundler",
-      privateKey: config.bundlerPrivateKey,
-      kmsKeyArn: config.bundlerKmsKeyArn,
-    })
-
-    // Fail closed if the bundler EOA isn't allowlisted on the paymaster: OxidePaymaster
-    // rejects handleOps whose tx.origin isn't in $allowedBundler, so every sponsored
-    // onboarding would otherwise revert at validation. This is an environment-correctness
-    // check like the P-256 preflight above — it runs regardless of IS_TEST_MODE; only the
-    // local harness opts out (skipBundlerAllowlistPreflight) to boot non-allowlisting paymasters.
-    if (
-      config.paymaster &&
-      !config.skipBundlerAllowlistPreflight &&
-      !(await isBundlerAllowlisted(publicClient, config.paymaster, bundlerSigner.address))
-    ) {
-      throw new Error(
-        `bundler EOA ${bundlerSigner.address} is not allowlisted on OxidePaymaster ${config.paymaster} — ` +
-          `every sponsored onboarding would revert at validation. Allowlist it via ` +
-          `OxidePaymaster.setBundlerAllowed before serving.`,
-      )
+    if (!publicClient || !allowlist) {
+      throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
-
-    const walletClient = createBundlerWalletClient(bundlerSigner.localAccount, config.l1RpcUrl, config.chainId)
-    bundlerService = new BundlerService(
-      bundlerConfigFrom(config),
-      walletClient,
-      publicClient,
-      bundlerSigner.address,
-      withAccountLock(pool),
-    )
-    app.use("/bundler", createBundlerRouter(bundlerService, gateDeps))
-  }
-
-  // Funding monitor (§4.4): watches the paymaster deposit + bundler EOA. Alarm-only
-  // by default — a real top-up funder is out of scope for this slice (origin Q3), so
-  // no `topUp` is wired and enabling auto-topup without one stays alarm-only.
-  let operatorMonitor: OperatorMonitor | null = null
-  if (config.funding.enabled && publicClient && config.paymaster && bundlerService) {
-    const paymaster = config.paymaster
-    const bundlerEOA = bundlerService.bundlerEOA
-    const topUpTargetWei = config.perOpMaxCostWei * BigInt(config.funding.topUpToOps)
-    operatorMonitor = new OperatorMonitor({
-      accounts: [
-        {
-          label: "paymasterDeposit",
-          read: () => getPaymasterDeposit(publicClient, ENTRYPOINT, paymaster),
-          topUpTargetWei,
-        },
-        {
-          label: "bundlerEOA",
-          read: () => publicClient.getBalance({ address: bundlerEOA }),
-          topUpTargetWei,
-        },
-      ],
-      thresholds: thresholdsFromOps(config.perOpMaxCostWei, {
-        warn: config.funding.warnOps,
-        page: config.funding.pageOps,
-        critical: config.funding.criticalOps,
-      }),
-      autoTopUp: config.funding.autoTopUp,
-      dailyTopUpCapWei: config.funding.dailyTopUpCapWei,
-      pollIntervalMs: config.funding.pollIntervalMs,
-    })
-    operatorMonitor.start()
+    bundlerService = createBundlerService(config, publicClient)
+    app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps, limiters))
   }
 
   app.get("/health", (_req, res) => {
@@ -277,16 +247,43 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       status: "ok",
       enabledServices: config.enabledServices,
       testMode: config.IS_TEST_MODE,
+      ...(config.enabledServices.includes("paymaster") || config.enabledServices.includes("bundler")
+        ? { sponsorMode: config.pimlico ? "pimlico" : "self" }
+        : {}),
       ...(domainService ? { domainOwner: domainService.domainOwner } : {}),
     })
   })
 
-  const shutdown = async () => {
-    operatorMonitor?.stop()
-    await pool.end()
+  // Identity-row retention: one sweep pass drops lapsed sessions/handshakes, past-deadline
+  // claims, and past-window quota slots. Not started under FREEZE — an incident investigation
+  // must not race a timer deleting the rows that distinguish legitimate claims from forged ones.
+  let retentionTimer: NodeJS.Timeout | undefined
+  if (!config.freeze) {
+    const sweep = (label: string, run: () => Promise<unknown>) =>
+      run().catch((err) => console.error(`[retention] ${label} sweep failed:`, err))
+    retentionTimer = setInterval(() => {
+      void sweep("x-session", () => xSessionStore.cleanupExpired())
+      void sweep("domain-claims", () => claimStore.cleanupExpired())
+      void sweep("sponsorship-quota", () =>
+        quotaStore.cleanupExpired(config.sponsorshipQuotaWindowSeconds),
+      )
+      // Terminalizes slots nothing is still settling, so they stop being re-ownable.
+      void sweep("sponsorship-settle", () => quotaStore.settleAbandoned())
+    }, RETENTION_SWEEP_INTERVAL_MS)
+    retentionTimer.unref()
   }
 
-  return { app, domainService, paymasterService, bundlerService, operatorMonitor, shutdown }
+  const shutdown = async () => {
+    // Timers first, then outstanding settle writes, pools last: anything still holding a client
+    // when the pools end would reject on a closed pool. The drain is capped, so a stalled write
+    // cannot hold SIGTERM past the container stop grace.
+    if (retentionTimer) clearInterval(retentionTimer)
+    await settleRetry.drain()
+    await rateLimitStore?.shutdown()
+    await Promise.all([pool.end(), limiterPool.end()])
+  }
+
+  return { app, domainService, paymasterService, bundlerService, shutdown }
 }
 
 /**
@@ -317,6 +314,19 @@ async function main() {
     console.log(`\nServer listening on http://localhost:${config.port}`)
     console.log(`  Enabled: ${config.enabledServices.join(", ")}`)
     console.log(`  Test mode: ${config.IS_TEST_MODE}`)
+    if (
+      config.enabledServices.includes("paymaster") ||
+      config.enabledServices.includes("bundler")
+    ) {
+      console.log(`  Sponsor mode: ${config.pimlico ? "pimlico" : "self"}`)
+      console.log(
+        `  Sponsorship quota: ${
+          config.sponsorshipQuotaMax > 0
+            ? `${config.sponsorshipQuotaMax} per subject / ${config.sponsorshipQuotaWindowSeconds}s`
+            : "DISABLED"
+        }`,
+      )
+    }
     if (domainService) {
       console.log(`  Registry: ${domainService.registry}`)
       console.log(`  Chain ID: ${domainService.chainId}`)

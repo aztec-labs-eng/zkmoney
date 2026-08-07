@@ -6,7 +6,7 @@
  * L1→L2 message key needed for the settlement check lives in the portal's
  * `Deposit` event inside the same sweep transaction. Everything here is a
  * read or a calldata builder; the one L2 write-shaped call
- * (`store_unclaimed_deposit`) is a TokenService method because the token
+ * (`store_deposit`) is a TokenService method because the token
  * contract lives there.
  */
 
@@ -78,20 +78,51 @@ export interface SipaSweepEvent {
   txHash: Hex
 }
 
-/** Read a SIPA's `Sweep` events — the ONLY source of the claim inputs. */
+/** Cap on the backward scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
+const SWEEP_MAX_LOOKBACK_BLOCKS = 50_000n
+/** Per-`getLogs` chunk. 10k is the ceiling public RPCs converge on; over it they reject outright. */
+const SWEEP_LOG_RANGE_BLOCKS = 10_000n
+
+/**
+ * Read a SIPA's `Sweep` events — the ONLY source of the claim inputs.
+ *
+ * Bounded and chunked rather than one `earliest → latest` sweep: an unbounded range is rejected by
+ * every rate-limited RPC and is slow even where it is allowed. A SIPA can be topped up and re-swept,
+ * so this returns EVERY sweep in the window, not just the newest — each inbox index claims
+ * independently, and stopping at the first hit would strand the earlier ones.
+ *
+ * Pass `fromBlock` when the caller knows when the deposit was funded; the default look-back is
+ * finite, so a sweep older than it is invisible here. Pass `toBlock` to pin the upper bound —
+ * one head shared across many SIPAs, and the value a caller persists as scanned-through.
+ */
 export async function readSweepEvents(
   publicClient: PublicClient,
   sipa: Address,
-  fromBlock: bigint | "earliest" = "earliest",
+  fromBlock?: bigint,
+  toBlock?: bigint,
 ): Promise<SipaSweepEvent[]> {
-  const logs = await publicClient.getContractEvents({
-    address: sipa,
-    abi: SIPAAbi,
-    eventName: "Sweep",
-    fromBlock,
-    toBlock: "latest",
-  } as never)
-  return (logs as never[]).map((log) => {
+  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
+  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
+  // silently excludes the newest sweeps — a caller that sweeps and then reads sees nothing at all.
+  const head = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
+  const start =
+    fromBlock ?? (head > SWEEP_MAX_LOOKBACK_BLOCKS ? head - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
+
+  const logs: unknown[] = []
+  for (let from = start; from <= head; from += SWEEP_LOG_RANGE_BLOCKS) {
+    const chunkEnd = from + SWEEP_LOG_RANGE_BLOCKS - 1n
+    logs.push(
+      ...((await publicClient.getContractEvents({
+        address: sipa,
+        abi: SIPAAbi,
+        eventName: "Sweep",
+        fromBlock: from,
+        toBlock: chunkEnd < head ? chunkEnd : head,
+      } as never)) as unknown[]),
+    )
+  }
+
+  return logs.map((log) => {
     const { args, blockNumber, transactionHash } = log as {
       args: { index: bigint; amount: bigint }
       blockNumber: bigint
@@ -150,10 +181,13 @@ export interface SipaFundingStatus {
  * Classify a funded-but-unswept SIPA: `balance ≤ fee` can never be swept
  * (`Pool.tippedDeposit` hard-reverts below the floor) and `recoverERC20` is
  * the only exit; `balance = 0` after a sweep is normal.
+ *
+ * `params.fee` supplies the floor when the caller already holds it — a per-token
+ * parameter, so one read serves any number of SIPAs.
  */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
-  params: { sipa: Address; token: Address; depositFeeStore: Address },
+  params: { sipa: Address; token: Address; depositFeeStore: Address; fee?: bigint },
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     publicClient.readContract({
@@ -162,12 +196,7 @@ export async function readSipaFundingStatus(
       functionName: "balanceOf",
       args: [params.sipa],
     } as never) as Promise<bigint>,
-    publicClient.readContract({
-      address: params.depositFeeStore,
-      abi: DepositFeeStoreAbi,
-      functionName: "depositFee",
-      args: [params.token],
-    } as never) as Promise<bigint>,
+    params.fee ?? readDepositFee(publicClient, params.depositFeeStore, params.token),
   ])
   return { balance, fee, sweepable: balance > fee }
 }

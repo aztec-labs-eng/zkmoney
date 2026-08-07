@@ -31,19 +31,21 @@ export function EmailStep({
       }
     >
       <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
-        <StatusPill label={`@${handle} · Claimed`} icon="check-seal" iconColor="var(--accent-green)" />
+        <StatusPill
+          label={`@${handle} · Claimed`}
+          icon="check-seal"
+          iconColor="var(--accent-green)"
+        />
       </div>
-      <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "0 0 8px", textAlign: "center" }}>
+      <h1
+        className="zkm-type-title-md"
+        style={{ color: "var(--text-primary)", margin: "0 0 8px", textAlign: "center" }}
+      >
         Stay in the loop
       </h1>
       <p
-        style={{
-          color: "var(--text-secondary)",
-          fontSize: 14,
-          lineHeight: 1.45,
-          margin: "0 0 24px",
-          textAlign: "center",
-        }}
+        className="zkm-type-body"
+        style={{ color: "var(--text-secondary)", margin: "0 0 24px", textAlign: "center" }}
       >
         Add your email so we can notify you when zk.money opens.
       </p>

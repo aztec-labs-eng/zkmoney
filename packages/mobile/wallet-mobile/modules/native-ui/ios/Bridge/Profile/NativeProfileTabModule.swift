@@ -13,6 +13,7 @@ public class NativeProfileTabModule: Module {
                 "onSecurityPrivacyTap",
                 "onSecretKeyTap",
                 "onNotificationsToggle",
+                "onDevModeToggle",
                 "onOpenExternalUrl",
                 "onShowOnboardingTap",
                 "onResetTap",
@@ -29,6 +30,12 @@ public class NativeProfileTabModule: Module {
                 DispatchQueue.main.async {
                     // `nil` / empty string means "no tag claimed yet" — Swift renders CTA.
                     view.viewModel.tag = (tag?.isEmpty == false) ? tag : nil
+                }
+            }
+
+            Prop("registrationState") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.registrationState = value ?? "none"
                 }
             }
 
@@ -53,6 +60,12 @@ public class NativeProfileTabModule: Module {
             Prop("notificationsEnabled") { (view, enabled: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.notificationsEnabled = enabled ?? false
+                }
+            }
+
+            Prop("devModeEnabled") { (view, enabled: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.devModeEnabled = enabled ?? false
                 }
             }
 

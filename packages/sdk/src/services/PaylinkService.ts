@@ -7,7 +7,7 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
-  buildAuthorizeIntentsCall,
+  buildAccountBatchCall,
   chainInfoFields,
   contractClassWitness,
   registerSponsorFpc,
@@ -53,7 +53,7 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { ClaimantMetadataResolver } from "../oxide/index.js"
+import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   registerPaylinkContractWithKeys,
@@ -426,7 +426,7 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     options?: MethodOptions<{
       resolveSpendMetadata?: SpendMetadataResolver
-      resolveClaimantMetadata?: ClaimantMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ) {
     // All paylink contracts share the `#[initializer] fn deposit(...)` shape
@@ -499,10 +499,10 @@ export class PaylinkService extends ServiceBase {
         ...options,
         kind: "paylink-create",
         // The funding pull may lazily consume the sender's unclaimed deposits.
-        resolveClaimantMetadata:
-          options?.resolveClaimantMetadata ??
+        resolveDepositSpendMetadata:
+          options?.resolveDepositSpendMetadata ??
           (this.sender instanceof ObsidionAccount
-            ? await this.sender.makeClaimantMetadataResolver()
+            ? await this.sender.makeDepositSpendMetadataResolver()
             : undefined),
       },
     })
@@ -878,9 +878,13 @@ export class PaylinkService extends ServiceBase {
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
 
-    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
-      intentHash,
-    ])
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [intentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -899,11 +903,12 @@ export class PaylinkService extends ServiceBase {
         buildOperationCall,
         resolveSpendMetadata: await account.makeSpendMetadataResolver(),
         // The funding pull may lazily consume the sender's unclaimed deposits.
-        resolveClaimantMetadata: await account.makeClaimantMetadataResolver(),
+        resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
         operationClassWitnesses: [await contractClassWitness(instance)],
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
       },
     )
 
@@ -912,6 +917,7 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
     })
     const txHash = (
       sent as { receipt?: { txHash?: { toString(): string } } }
@@ -932,12 +938,13 @@ export class PaylinkService extends ServiceBase {
   /**
    * ClaimFPC-sponsored, TEE-attested DIRECT paylink claim. The claim is
    * authorized BY the recipient (msg_sender is the FPC), so the escrow consumes
-   * the recipient's authwit over the fresh-nonce'd claim intent.
+   * the recipient's authwit over the fresh-nonce'd claim intent. Returns the
+   * claim tx hash.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
     sponsor: PaylinkSponsorContext,
-  ): Promise<void> {
+  ): Promise<string> {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -969,9 +976,13 @@ export class PaylinkService extends ServiceBase {
       .getAuthProvider()
       .createAuthWit(await computeIntentsOnlySignatureHash([claimIntentHash]))
 
-    const accountCall = await buildAuthorizeIntentsCall(this.wallet, this.contractService, user, [
-      claimIntentHash,
-    ])
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [claimIntentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
     const op = await buildSponsoredTeeOperation(
       { wallet: this.wallet, node: this.wallet.node as never },
       {
@@ -1000,14 +1011,21 @@ export class PaylinkService extends ServiceBase {
         accountCall,
         intentHashes: [claimIntentHash],
         combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
       },
     )
 
-    await this.wallet.sendTx(op.payload, {
+    const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
     })
+    const txHash = (
+      sent as { receipt?: { txHash?: { toString(): string } } }
+    ).receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored paylink claim returned no tx hash")
+    return txHash
   }
 }

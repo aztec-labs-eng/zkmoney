@@ -8,7 +8,7 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { HANDLE_RE } from "../oxideOnboarding"
+import { isValidTag, TAG_FORMAT_HINT } from "@obsidion/front-core"
 import { OnboardingFrame } from "../OnboardingFrame"
 
 /**
@@ -21,6 +21,7 @@ export function LandingStep({
   busy,
   onSignIn,
   onEnter,
+  onCancel,
 }: {
   /** Reserved handle from the claim link, when present. */
   handle?: string
@@ -28,10 +29,15 @@ export function LandingStep({
   onSignIn: (handle: string) => void
   /** Returning user with an existing passkey → /enter. */
   onEnter: () => void
+  /**
+   * Abandons an in-flight X sign-in. The only way out: COOP hides the popup from us while the user
+   * is on x.com, so a closed consent window is otherwise indistinguishable from a slow one.
+   */
+  onCancel: () => void
 }) {
   const [typed, setTyped] = useState("")
   const effective = handle ?? typed
-  const valid = HANDLE_RE.test(effective)
+  const valid = isValidTag(effective)
   return (
     <OnboardingFrame
       header={false}
@@ -43,7 +49,7 @@ export function LandingStep({
               placeholder="honktheg00se"
               value={typed}
               onChange={(v) => setTyped(v.replace(/^@/, ""))}
-              error={typed && !valid ? "1–15 letters, digits or underscores" : undefined}
+              error={typed && !valid ? TAG_FORMAT_HINT : undefined}
               onSubmit={() => valid && onSignIn(effective)}
             />
           )}
@@ -63,9 +69,9 @@ export function LandingStep({
               color: "var(--text-secondary)",
               fontSize: 13,
             }}
-            onClick={onEnter}
+            onClick={busy ? onCancel : onEnter}
           >
-            Already claimed your @tag? Enter with your passkey
+            {busy ? "Cancel sign-in" : "Already claimed your @tag? Enter with your passkey"}
           </button>
         </>
       }

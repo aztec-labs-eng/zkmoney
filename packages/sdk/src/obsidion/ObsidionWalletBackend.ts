@@ -23,7 +23,7 @@ import {
 } from "@aztec/pxe/server"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import type { SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 /**
@@ -40,6 +40,10 @@ import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
  * create user-facing Obsidion accounts.
  */
 export class ObsidionWalletBackend extends ObsidionWallet {
+  // Deploy tooling: wait for CHECKPOINTED — deploy steps assume prior txs are settled on L1, and
+  // sandbox runs share anvil account #0 with the sequencer's L1 publisher.
+  public override readonly defaultWaitOpts: WaitOpts = {}
+
   /** Our own Sponsored FPC address (set after deployment) */
   private ownSponsorFPCAddress: AztecAddress | null = null
 

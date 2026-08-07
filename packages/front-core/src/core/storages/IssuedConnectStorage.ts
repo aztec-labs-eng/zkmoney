@@ -1,5 +1,5 @@
 import { DEFAULT_MAX_AGE_MS, ISSUED_CONNECT_STORAGE_KEY } from "./storage-constants.js"
-import type { IStorageAdapter } from "./adapter.js"
+import type { IStorageAdapter, StorageLock } from "./adapter.js"
 
 /**
  * IssuedConnectStorage — the sharer-side local ledger of handshake codes this
@@ -33,21 +33,29 @@ export class IssuedConnectStorage {
   private maxAgeMs: number
   private entries: IssuedConnectMap = {}
   private loadPromise: Promise<void> | null = null
+  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+  private lock?: StorageLock
 
-  private constructor(storage: IStorageAdapter, maxAgeMs: number) {
+  private constructor(storage: IStorageAdapter, maxAgeMs: number, lock?: StorageLock) {
     this.storage = storage
     this.maxAgeMs = maxAgeMs
+    this.lock = lock
+    // Another context wrote the map — drop the cache so the next read reloads.
+    storage.subscribe?.(ISSUED_CONNECT_STORAGE_KEY, () => {
+      this.loadPromise = null
+    })
   }
 
   static get(
     storage?: IStorageAdapter,
     maxAgeMs: number = DEFAULT_MAX_AGE_MS,
+    lock?: StorageLock,
   ): IssuedConnectStorage {
     if (!IssuedConnectStorage.instance) {
       if (!storage) {
         throw new Error("First call to getInstance requires parameter")
       }
-      IssuedConnectStorage.instance = new IssuedConnectStorage(storage, maxAgeMs)
+      IssuedConnectStorage.instance = new IssuedConnectStorage(storage, maxAgeMs, lock)
     }
     return IssuedConnectStorage.instance
   }
@@ -133,14 +141,34 @@ export class IssuedConnectStorage {
   }
 
   /**
+   * Every read-modify-write runs through here. With a lock, the persisted map is re-read inside
+   * the critical section (refreshing the cache) so this write layers on top of any other
+   * context's. Without a lock the write runs directly on the cached map.
+   */
+  private mutate<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this.lock) {
+      return (async () => {
+        await this.ensureLoaded()
+        return fn()
+      })()
+    }
+    return this.lock(async () => {
+      this.loadPromise = null
+      await this.ensureLoaded()
+      return fn()
+    })
+  }
+
+  /**
    * Record a freshly-minted handshake code keyed by its per-share UUID — the
    * local connect-back matching token. `createdAt` defaults to now; overridable
    * for tests.
    */
   public async recordHandshake(uuid: string, createdAt: number = Date.now()): Promise<void> {
-    await this.ensureLoaded()
-    this.entries[uuid] = { createdAt }
-    await this.saveToStorage()
+    await this.mutate(async () => {
+      this.entries[uuid] = { createdAt }
+      await this.saveToStorage()
+    })
   }
 
   /**
@@ -155,10 +183,11 @@ export class IssuedConnectStorage {
 
   /** Remove the local record (called on redeem). No-op if absent. */
   public async remove(uuid: string): Promise<void> {
-    await this.ensureLoaded()
-    if (uuid in this.entries) {
-      delete this.entries[uuid]
-      await this.saveToStorage()
-    }
+    await this.mutate(async () => {
+      if (uuid in this.entries) {
+        delete this.entries[uuid]
+        await this.saveToStorage()
+      }
+    })
   }
 }

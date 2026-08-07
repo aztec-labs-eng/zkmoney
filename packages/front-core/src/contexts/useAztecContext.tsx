@@ -15,6 +15,7 @@ import {
   generationStorePrefix,
   manifestCanonicalVersion,
   setActiveGenerationNode,
+  setActiveNetworkId,
 } from "src/core"
 import { assert } from "ts-essentials"
 import { PXE } from "@aztec/pxe/client/lazy"
@@ -177,7 +178,9 @@ export const AztecProvider = ({
         // instead of a fresh 5.0.1 client (which can't talk to a v4 node).
         setActiveGenerationNode(opts.wallet.node)
         const nodeInfo = await opts.wallet.node.getNodeInfo()
-        setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())
+        const rollup = nodeInfo.l1ContractAddresses.rollupAddress.toString()
+        setRollupAddress(rollup)
+        setActiveNetworkId(rollup)
         setNetworkStatus("stable")
         return opts.wallet.pxe
       }
@@ -243,7 +246,9 @@ export const AztecProvider = ({
         setActiveGenerationNode(obsidionWallet.node)
 
         const nodeInfo = await obsidionWallet.node.getNodeInfo()
-        setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())
+        const rollup = nodeInfo.l1ContractAddresses.rollupAddress.toString()
+        setRollupAddress(rollup)
+        setActiveNetworkId(rollup)
       }
 
       // Create a promise that rejects after 10 seconds

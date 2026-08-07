@@ -175,7 +175,15 @@ describe("Fee Manager Initialization", () => {
       factory_address: Fr.ZERO,
       implementation_address: Fr.ZERO,
       max_daily_tx: 1,
+      sipa_broadcaster: AztecAddress.ZERO,
+      sipa_resolver_pub_key_x_lo: Fr.ZERO,
+      sipa_resolver_pub_key_x_hi: Fr.ZERO,
+      sipa_resolver_pub_key_y_lo: Fr.ZERO,
+      sipa_resolver_pub_key_y_hi: Fr.ZERO,
+      sipa_vkey_hash: Fr.ZERO,
       refill_period: 86400n,
+      max_fee_per_da_gas: 0n,
+      max_fee_per_l2_gas: 0n,
       entries: [],
     })
 

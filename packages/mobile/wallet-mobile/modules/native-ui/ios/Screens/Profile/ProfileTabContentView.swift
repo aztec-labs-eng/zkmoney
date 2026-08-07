@@ -3,10 +3,13 @@ import SwiftUI
 class ProfileTabViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var tag: String? = nil
+    /// Tag registration progress: "none" | "pending" | "escalated" | "failed".
+    @Published var registrationState: String = "none"
     @Published var referralEnabled: Bool = false
     @Published var referralAmountLabel: String = ""
     @Published var referralPerInviteLabel: String = ""
     @Published var notificationsEnabled: Bool = false
+    @Published var devModeEnabled: Bool = false
     @Published var appVersion: String = ""
     @Published var securityHasIssues: Bool = false
 }
@@ -25,6 +28,8 @@ struct ProfileTabContentView: View {
     var onSecretKeyTap: (() -> Void)?
     /// Called with the new intended toggle value.
     var onNotificationsToggle: ((Bool) -> Void)?
+    /// Called with the new intended toggle value.
+    var onDevModeToggle: ((Bool) -> Void)?
     /// Called with the external-URL kind: "twitter" | "app-store" | "support" | "report-bug" | "suggest-feature" | "about".
     var onOpenExternalUrl: ((String) -> Void)?
     /// Replays the onboarding tutorial slides.
@@ -68,6 +73,7 @@ struct ProfileTabContentView: View {
                     //backupMethodsCard
                     socialLinksCard
                     supportCard
+                    preferencesCard
                     logOutButton
                     fullResetButton
 
@@ -124,6 +130,23 @@ struct ProfileTabContentView: View {
         .accessibilityLabel("Profile avatar")
     }
 
+    private var registrationStatusLabel: String? {
+        switch viewModel.registrationState {
+        case "pending": return "Registering…"
+        case "escalated": return "Still registering — this is taking longer than usual"
+        case "failed": return "This tag wasn't available — claim a new one"
+        default: return nil
+        }
+    }
+
+    private var registrationStatusColor: Color {
+        switch viewModel.registrationState {
+        case "failed": return AppTheme.accentPink
+        case "escalated": return Color.orange
+        default: return AppTheme.secondaryText
+        }
+    }
+
     @ViewBuilder
     private var tagBlock: some View {
         if let tag = viewModel.tag, !tag.isEmpty {
@@ -138,6 +161,12 @@ struct ProfileTabContentView: View {
                 Text(".zk.money")
                     .font(.appCardTitleMedium)
                     .foregroundColor(AppTheme.secondaryText)
+                if let status = registrationStatusLabel {
+                    Text(status)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(registrationStatusColor)
+                        .padding(.top, 6)
+                }
             }
             .accessibilityElement(children: .combine)
         } else {
@@ -276,6 +305,20 @@ struct ProfileTabContentView: View {
         }
     }
 
+    private var preferencesCard: some View {
+        TitledGlassRowCard(title: "Preferences", horizontalPadding: 12, verticalPadding: 12) {
+            SettingsRow(label: "Dev Mode", labelSize: 14) {
+                GradientToggle(isOn: Binding(
+                    get: { viewModel.devModeEnabled },
+                    set: { newValue in onDevModeToggle?(newValue) }
+                ))
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Dev Mode")
+            .accessibilityValue(viewModel.devModeEnabled ? "On" : "Off")
+        }
+    }
+
     /// Destructive "Log out" affordance (Figma 7585-11951). Reuses the shared
     /// reset machinery — the wipe preserves the passkey, so the user can sign
     /// back in with it. The confirmation prompt lives on the React side.
@@ -318,6 +361,7 @@ struct ProfileTabContentView: View {
     vm.visible = true
     vm.tag = "honktheg00se"
     vm.notificationsEnabled = true
+    vm.devModeEnabled = true
     vm.appVersion = "1.0.0"
     vm.securityHasIssues = true
     return ProfileTabContentView(
@@ -328,6 +372,7 @@ struct ProfileTabContentView: View {
         onSecurityPrivacyTap: { print("security_privacy") },
         onSecretKeyTap: { print("secret_key") },
         onNotificationsToggle: { v in print("notifications_\(v)") },
+        onDevModeToggle: { v in print("devmode_\(v)") },
         onOpenExternalUrl: { kind in print("open_\(kind)") },
         onShowOnboardingTap: { print("show_onboarding") },
         onResetTap: { print("reset") },

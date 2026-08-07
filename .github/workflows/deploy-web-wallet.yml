@@ -58,8 +58,7 @@ jobs:
     # Decide whether (and to which slot) to deploy from the CI run that just
     # finished, or a manual dispatch.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
@@ -188,6 +187,26 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
 
     steps:
+      # The network target lives in repo settings (see the build step). An unset one bakes an empty
+      # string — `loadConfig` coalesces only on undefined, and the bundle grep below can't catch it
+      # because an empty needle matches everything — so check before spending the build.
+      # Only presence crosses into this step, never a secret value.
+      - name: Check deploy config is set
+        env:
+          PRESENT: |
+            var WEB_WALLET_NETWORK ${{ vars.WEB_WALLET_NETWORK != '' }}
+            var WEB_WALLET_REGISTRY_URL ${{ vars.WEB_WALLET_REGISTRY_URL != '' }}
+            var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
+            var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
+            secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
+            secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
+        run: |
+          missing=$(awk '$3 == "false" { printf "%s %s, ", $2, $1 }' <<<"$PRESENT")
+          if [ -n "$missing" ]; then
+            echo "::error::unset web-wallet deploy config: ${missing%, } — see packages/web-wallet/README.md#deploy"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           # Deploy the exact commit CI ran against (PR head / pushed commit /
@@ -242,9 +261,9 @@ jobs:
             'packages/contracts/circuits/**/src/**/*.nr',
             'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml',
-            'pnpm-workspace.yaml', 'vendor/oxide/noir-projects/**/src/**/*.nr',
-            'vendor/oxide/noir-projects/**/Nargo.toml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+            'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
+            }}
 
       - name: Download contract artifacts from CI run
         if: steps.cache-contracts.outputs.cache-hit != 'true' && github.event_name == 'workflow_run'
@@ -284,7 +303,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install Foundry (needed by Aztec installer)
-        if: steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+        if:
+          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@v1
         with:
           # Authenticated GitHub API rate limit — anonymous 60 req/h 403s on
@@ -292,7 +312,8 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Aztec
-        if: steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+        if:
+          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
         run:
           VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
           env.AZTEC_VERSION }})
@@ -305,7 +326,7 @@ jobs:
       # (only @obsidion/web-ds is aliased to source), so build the front-core
       # chain first — build:sdk pulls in contracts + the vendored @oxide/* via
       # build-oxide-tee. The wallet's own vite build runs under `vercel build`
-      # below so the Vercel-pulled env is what gets baked into the bundle.
+      # below, so the network target set on that step is what lands in the bundle.
       - name: Build @obsidion deps
         run: cd packages/front-core && pnpm build:sdk && pnpm build
 
@@ -319,20 +340,99 @@ jobs:
           vercel pull --yes --environment=${{ needs.gate.outputs.slot }} --token=${{
           secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
 
+      # The wallet's network target, injected from repo settings so retargeting the deployment takes
+      # no code change. The two RPC endpoints are secrets because keyed providers put the API key in
+      # the URL; the rest are plain vars.
+      #
+      # Secret does NOT mean confidential here: both RPC URLs are `VITE_`-prefixed, so they are baked
+      # into a public browser bundle and readable by anyone who loads the app. It keeps the key out
+      # of git and the run logs — nothing more. Use keys that are origin-restricted or disposable.
+      # The wallet issues only `eth_call`s, receipt polling, and a five-chunk `eth_getLogs`
+      # withdrawal scan.
+      #
+      # The target reaches the bundle as `packages/web-wallet/.env.production`, written below, not as
+      # step env. `vercel build` composes the build command's environment from the project's pulled
+      # env and forwards no ambient process env, so `VITE_*` set only as step env never arrives and
+      # each value falls back to its localhost default. `loadEnv` reads `.env.production` for
+      # mode=production, ranking it above `.env.local` and below a pulled `.env.production.local`,
+      # so a dashboard value still wins where one is set.
+      #
+      # A `WEB_WALLET_NETWORK` of `testnet` selects oxide's `staging.json` through `Network.TESTNET`,
+      # so that profile needs no override.
       - name: Build and deploy
         id: deploy
         env:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_WALLET_PROJECT_ID }}
+          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          # WebAuthn requires the rpId to be the origin's host, so this must be the production
+          # alias's host and only that alias can onboard: a preview lands on a per-deployment
+          # hostname it will not match. Previews cannot onboard anyway — account-service holds ONE
+          # X redirect URI.
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          # Analytics ingest (zkmoney-api). Unset leaves the client a no-op, which is the correct
+          # default for any slot without an ingest endpoint.
+          VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
+          # Stamps every event with the deploy that produced it.
+          VITE_APP_VERSION: ${{ github.sha }}
+          # Not VITE_-prefixed, so these never reach the browser bundle — only the middleware.
+          BASIC_AUTH_USER: ${{ secrets.WEB_WALLET_BASIC_AUTH_USER }}
+          BASIC_AUTH_PASS: ${{ secrets.WEB_WALLET_BASIC_AUTH_PASS }}
         # --archive=tgz: dist is ~80 MB across ~100 files (multi-MB wasm +
         # circuit chunks); one tarball upload instead of per-file.
         run: |
-          if [ "${{ needs.gate.outputs.slot }}" = "production" ]; then
-            vercel build --prod --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
-            DEPLOY_URL=$(vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }} --archive=tgz --yes --cwd packages/web-wallet)
-          else
-            vercel build --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
-            DEPLOY_URL=$(vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }} --archive=tgz --yes --cwd packages/web-wallet)
+          : > packages/web-wallet/.env.production
+          for key in VITE_NETWORK VITE_NODE_URL VITE_REGISTRY_URL \
+                     VITE_ACCOUNT_SERVICE_URL VITE_L1_RPC_URL VITE_PASSKEY_RP_ID \
+                     VITE_ZKMONEY_API_URL VITE_APP_VERSION; do
+            printf '%s=%s\n' "$key" "${!key}" >> packages/web-wallet/.env.production
+          done
+          # The runner masks the two RPC secrets here, so they print as ***.
+          echo "--- baked network target ---"; cat packages/web-wallet/.env.production
+
+          # Credentials for the site-wide basic-auth gate, baked into the edge middleware. The edge
+          # runtime resolves `process.env` per request and a prebuilt deploy carries none of CI's
+          # shell env there, so they have to reach the bundle as source. `node` does the quoting.
+          node -e 'const w=s=>JSON.stringify(s??"");
+            process.stdout.write(
+              "// Generated by deploy-web-wallet.yml. Committed values are empty on purpose.\n" +
+              "export const BASIC_AUTH_BUILD_USER = " + w(process.env.BASIC_AUTH_USER) + "\n" +
+              "export const BASIC_AUTH_BUILD_PASS = " + w(process.env.BASIC_AUTH_PASS) + "\n")' \
+            > packages/web-wallet/basicAuthBuildSecrets.ts
+
+          # The production slot is the public alias, so refuse to publish it ungated.
+          if [ "${{ needs.gate.outputs.slot }}" = "production" ] && [ -z "$BASIC_AUTH_USER" ]; then
+            echo "::error::WEB_WALLET_BASIC_AUTH_USER is unset — a production deploy would be public"
+            exit 1
           fi
+
+          PROD=""
+          [ "${{ needs.gate.outputs.slot }}" = "production" ] && PROD="--prod"
+          vercel build $PROD --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/web-wallet
+
+          # Without the target the bundle still builds and deploys, and boots against localhost
+          # defaults. Fail the deploy instead. Both endpoints are checked, because a Vercel project
+          # env var of the same name outranks the `.env.production` written here (`vercel build`
+          # puts the pulled env in `process.env`, which Vite's `loadEnv` prefers) and would replace
+          # one endpoint while the other still looks right.
+          for key in VITE_NODE_URL VITE_L1_RPC_URL; do
+            if ! grep -rqF "${!key}" packages/web-wallet/.vercel/output; then
+              echo "::error::$key missing from the built bundle — a Vercel project env var of the same name overrides it, or the build never read .env.production"
+              exit 1
+            fi
+          done
+
+          # Likewise for the gate: a middleware bundle that lost the credentials serves the site open.
+          if [ -n "$BASIC_AUTH_USER" ] &&
+             ! grep -rqF "$BASIC_AUTH_USER" packages/web-wallet/.vercel/output/functions; then
+            echo "::error::basic-auth credentials missing from the middleware bundle — the site would be open"
+            exit 1
+          fi
+
+          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ secrets.VERCEL_TOKEN }} --archive=tgz --yes --cwd packages/web-wallet)
           echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
 
       - name: Comment deployment URL on PR

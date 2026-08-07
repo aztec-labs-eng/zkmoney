@@ -57,17 +57,25 @@ generated sandbox manifest to find the token/deposit-fee addresses, so no MetaMa
 setup is required.
 
 The script runs these steps in order. Each step is skipped if its contracts are excluded or already
-deployed.
+deployed — every skip prints a `⏭ Step X: … skipping (reason)` banner, so absence from the log
+always means a bug, never a silent skip.
 
-| Step | Name           | What it does                                                                                |
-| ---- | -------------- | ------------------------------------------------------------------------------------------- |
-| A    | Initialization | Connect to Aztec node, create ContractService, load registry                                |
-| C    | Admin Account  | Create or load admin Schnorr account                                                        |
-| D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                    |
-| D.5  | PublicChecks   | Publish Aztec's canonical PublicChecks class+instance if missing (needed for paylink claim) |
-| D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                             |
-| E    | Contracts      | Deploy oidcKeyRegistry, obsidionAccount, etc.                                               |
-| G    | Paylinks       | Patch Noir sources with assertedToken address, compile, register classes                    |
+| Step | Name            | What it does                                                                                 |
+| ---- | --------------- | -------------------------------------------------------------------------------------------- |
+| A    | Initialization  | Connect to Aztec node, create ContractService, load registry                                 |
+| B    | L1 wiring       | Build the L1 client + fee-juice bridge handler (FPC reserve funding reuses it)               |
+| C    | Admin Account   | Create or load admin Schnorr account                                                         |
+| D1   | SponsorFPC      | Deploy our Sponsored FPC with fee juice bridging from L1 (mainnet: gated out in code)        |
+| D2   | PasswordFPC     | Self-funded PasswordFPC deploy (testnet+, or sandbox under `PASSWORD_FPC_ON_SANDBOX`)        |
+| D3   | PasswordFPC postlude | Top up the reserve, then activate the PasswordFPC payer for every remaining step        |
+| D4   | PublicChecks    | Publish Aztec's canonical PublicChecks class+instance if missing (needed for paylink claim)  |
+| D5   | ObsidionFPC     | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                              |
+| D6   | OidcKeyRegistry | Deploy the OIDC key registry (AUDs + JWKs batched in)                                        |
+| D7   | ClaimFPC        | Deploy + fund ClaimFPC (config-fingerprinted; redeploys on config or artifact drift)         |
+| E    | Local L1 stack  | Sandbox only: deploy MockERC20 + OxidePortal + pool on anvil                                 |
+| F    | AssertedToken   | Deploy the consolidated bridge/token, or register pre-deployed addresses                     |
+| G    | Portal link     | Sandbox only: initialize the L1 portal → L2 bridge link                                      |
+| H    | Paylinks        | Patch Noir sources with assertedToken address, compile, register classes                     |
 
 ### `--recompilePaylinks` (offline mode)
 
@@ -201,13 +209,13 @@ includes = [A,B], excl=[B]-> Deploy ONLY A (excludes wins)
 
 ### Fee Payment Resolution
 
-Up to Step D, sandbox and testnet resolve fee payment in this order:
+Up to Step D1, sandbox and testnet resolve fee payment in this order:
 
 1. **Our SponsorFPC from registry** - If we've previously deployed one (uses
    `ObsidionFeeJuicePaymentMethod`)
 2. **Aztec's existing SponsoredFPC** - Bootstrap fallback (uses `--sponsoredFpcAddress` if provided)
 
-**From Step D3 onward every network behaves the same.** PasswordFPC is deployed first — ahead of
+**From Step D2 onward every network behaves the same.** PasswordFPC is deployed first — ahead of
 PublicChecks and `obsidionFPC` — and funds its own deployment through the `constructor_and_pay`
 bootstrap constructor: it nominates the not-yet-deployed FPC as fee payer and leaves the setup phase
 open, so a `claim_and_end_setup` batched behind the deployment credits the reserve before the fee
@@ -235,8 +243,8 @@ derived address is already live.
 `--feeJuiceAmount` sets how much fee juice each FPC reserve is funded with, in **whole fee juice**
 (`--feeJuiceAmount 1000` bridges 1000 FJ). Default is 1000. It is testnet/mainnet-only and the run
 rejects it on sandbox, where bridging mints and the portal fixes the amount. The
-`deploy-contracts-dev` and `deploy-contracts-staging` workflows expose it as the optional
-`fee_juice_amount` input and pass it straight through to this flag.
+`deploy-contracts-staging` workflow exposes it as the optional `fee_juice_amount` input and passes
+it straight through to this flag.
 
 Per-FPC env overrides win over the flag and are in **wei**, not whole fee juice:
 `PASSWORD_FPC_FEE_JUICE_AMOUNT`, `OBSIDION_FPC_FEE_JUICE_AMOUNT`, `CLAIM_FPC_FEE_JUICE_AMOUNT`,
@@ -247,7 +255,8 @@ reserve could never reach the threshold, so every later run would bridge again.
 Fee-juice bridging waits differently by network: sandbox passes a block-advancer account (drives
 empty blocks); testnet/mainnet omit it and poll wall-clock readiness. A deploy that succeeds but
 fails mid-fund still writes the FPC's address to the registry (`sponsorFPC` and `passwordFPC`
-alike); the next run funds-if-empty before Step E.
+alike); the next run funds-if-empty (Step D1's reserve check for `sponsorFPC`, the Step D3 top-up
+for `passwordFPC`).
 
 ### Registry File
 
