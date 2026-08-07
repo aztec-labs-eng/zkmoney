@@ -1,0 +1,164 @@
+name: CI
+
+# `ci / gate` below is the only required status check on `next` — every suite reports
+# through it, so no matrix-interpolated job name has to be pinned in branch protection.
+#
+# deploy-web-wallet.yml keys its workflow_run trigger on this workflow's name ("CI");
+# renaming it there and here has to happen together.
+
+on:
+  push:
+    branches: [main, alpha, next]
+  pull_request:
+    # ready_for_review is what starts CI on a PR opened as a draft.
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Cancel superseded runs. For push events on protected branches this means a
+# force-push or rapid succession of merges only tests the latest SHA.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Stage 1: Detect changed domains ───────────────────────────────────────
+  detect:
+    name: Detect changed domains
+    runs-on: ubuntu-latest
+    # Draft PRs skip CI entirely (repo convention — see CLAUDE.md). Guarding
+    # here rather than in each sub-workflow means one skip cascades to all of
+    # them, and `gate` still reports.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      app:       ${{ steps.filter.outputs.app }}
+      sdk:       ${{ steps.filter.outputs.sdk }}
+      contracts: ${{ steps.filter.outputs.contracts }}
+      wallet:    ${{ steps.filter.outputs.wallet }}
+      mobile:    ${{ steps.filter.outputs.mobile }}
+      drift_vk:  ${{ steps.filter.outputs.drift_vk }}
+      drift_pay: ${{ steps.filter.outputs.drift_pay }}
+      backend:   ${{ steps.filter.outputs.backend }}
+      iac:       ${{ steps.filter.outputs.iac }}
+      sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
+      sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
+      sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
+      sbx_front_core:     ${{ steps.filter.outputs.sbx_front_core }}
+      sbx_web_wallet:     ${{ steps.filter.outputs.sbx_web_wallet }}
+      sbx_e2e:            ${{ steps.filter.outputs.sbx_e2e }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Compute domain flags
+        id: filter
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/detect-domains.mjs`;
+            const { default: detect } = await import(pathToFileURL(mod).href);
+            await detect({ github, context, core });
+
+  # ── Stage 2: Unit + isolation tests ───────────────────────────────────────
+  # Covers: address-registry, zkmoney-api, @obsidion/core isolation,
+  #         mobile wallet vitest.
+  unit-tests:
+    name: Unit Tests
+    needs: detect
+    if: |
+      needs.detect.outputs.app == 'true' ||
+      needs.detect.outputs.sdk == 'true' ||
+      needs.detect.outputs.mobile == 'true'
+    uses: ./.github/workflows/ci-unit.yml
+    secrets:
+      OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+
+  # ── Stage 2: Postgres-backed service tests ─────────────────────────────────
+  postgres-tests:
+    name: Postgres Tests
+    needs: detect
+    if: |
+      needs.detect.outputs.backend == 'true' ||
+      needs.detect.outputs.sdk == 'true'
+    uses: ./.github/workflows/ci-postgres.yml
+    secrets:
+      OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+
+  # ── Stage 2: Full sandbox integration suite ────────────────────────────────
+  # Most expensive job (~45 min). One input per job: only sdk-tests, fpc-helpers
+  # and web-wallet-e2e start a sandbox, and the other three are there for the
+  # contract artifact and the sdk build chain, so they gate on far less.
+  sandbox-tests:
+    name: Sandbox Tests
+    needs: detect
+    if: |
+      needs.detect.outputs.sbx_contracts_unit == 'true' ||
+      needs.detect.outputs.sbx_sdk == 'true' ||
+      needs.detect.outputs.sbx_fpc == 'true' ||
+      needs.detect.outputs.sbx_front_core == 'true' ||
+      needs.detect.outputs.sbx_web_wallet == 'true' ||
+      needs.detect.outputs.sbx_e2e == 'true'
+    uses: ./.github/workflows/ci-sandbox.yml
+    with:
+      run_contracts_unit: ${{ needs.detect.outputs.sbx_contracts_unit == 'true' }}
+      run_sdk:            ${{ needs.detect.outputs.sbx_sdk == 'true' }}
+      run_fpc:            ${{ needs.detect.outputs.sbx_fpc == 'true' }}
+      run_front_core:     ${{ needs.detect.outputs.sbx_front_core == 'true' }}
+      run_web_wallet:     ${{ needs.detect.outputs.sbx_web_wallet == 'true' }}
+      run_e2e:            ${{ needs.detect.outputs.sbx_e2e == 'true' }}
+    secrets:
+      OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+
+  # ── Stage 2: Drift guards (VK + paylink freshness) ─────────────────────────
+  drift-guards:
+    name: Drift Guards
+    needs: detect
+    if: |
+      needs.detect.outputs.drift_vk == 'true' ||
+      needs.detect.outputs.drift_pay == 'true'
+    uses: ./.github/workflows/ci-drift-guards.yml
+    with:
+      run_vk: ${{ needs.detect.outputs.drift_vk == 'true' }}
+      run_paylink: ${{ needs.detect.outputs.drift_pay == 'true' }}
+
+  # ── Stage 2: bb-rn.js parity (iOS simulator) ──────────────────────────────
+  mobile-tests:
+    name: Mobile Tests (bb-rn)
+    needs: detect
+    if: needs.detect.outputs.mobile == 'true'
+    uses: ./.github/workflows/ci-bb-rn.yml
+
+  # The required check. Runs on `always()` so it reports whatever the suites did —
+  # narrowing that to a domain condition would leave the check unreported and block
+  # every PR outside that domain.
+  gate:
+    name: gate
+    needs:
+      - detect
+      - unit-tests
+      - postgres-tests
+      - sandbox-tests
+      - drift-guards
+      - mobile-tests
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      # `detect` is in the list because an errored detect skips every suite, which
+      # would otherwise read as green on a run that tested nothing.
+      - name: Check all required jobs
+        env:
+          RESULTS: |
+            detect         ${{ needs.detect.result }}
+            unit-tests     ${{ needs.unit-tests.result }}
+            postgres-tests ${{ needs.postgres-tests.result }}
+            sandbox-tests  ${{ needs.sandbox-tests.result }}
+            drift-guards   ${{ needs.drift-guards.result }}
+            mobile-tests   ${{ needs.mobile-tests.result }}
+        run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"
