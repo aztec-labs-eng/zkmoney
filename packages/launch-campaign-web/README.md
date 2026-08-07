@@ -35,4 +35,5 @@ One-time setup:
 Optional site-wide HTTP basic auth (`middleware.ts` on Vercel, the `devAuth` Vite plugin locally).
 Off by default; enable by setting the `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` envs (on Vercel, or in
 `.env.local` for dev). Unset or empty `BASIC_AUTH_USER` disables the gate. The Vercel middleware
-reads them from the project's runtime env, so setting or rotating them needs no redeploy.
+reads them from `process.env` at request time, but Vercel snapshots env vars into each deployment,
+so setting or rotating them takes effect on the next deploy (no code change needed, just redeploy).
