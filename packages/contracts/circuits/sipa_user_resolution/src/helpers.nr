@@ -4,7 +4,7 @@ use aztec::protocol::address::EthAddress;
 use bigcurve::curves::secp256k1::{Secp256k1, Secp256k1Scalar};
 use bignum::{BigNum, Secp256k1_Fq, Secp256k1_Fr};
 use keccak256::keccak256;
-use oxide_lib::constants::{N_HI, N_LO, P_HI, P_LO};
+use oxide_lib::constants::{K1_N_HI, K1_N_LO, K1_P_HI, K1_P_LO};
 
 pub struct K1Scalar {
     pub scalar_lo: u128,
@@ -14,7 +14,7 @@ pub struct K1Scalar {
 impl K1Scalar {
     /// Convert to a noir_bigcurve `Secp256k1Scalar`. Asserts the scalar is in the field.
     pub fn to_scalar(self) -> Secp256k1Scalar {
-        assert(lt_u256(self.scalar_hi, self.scalar_lo, N_HI, N_LO), "scalar not in field");
+        assert(lt_u256(self.scalar_hi, self.scalar_lo, K1_N_HI, K1_N_LO), "scalar not in field");
         let scalar_fr: Secp256k1_Fr =
             Secp256k1_Fr::from_be_bytes(u256_to_be_bytes(self.scalar_hi, self.scalar_lo));
         let scalar: Secp256k1Scalar = Secp256k1Scalar::from_bignum(scalar_fr);
@@ -33,8 +33,8 @@ pub struct K1Point {
 impl K1Point {
     /// Convert to a noir_bigcurve `Secp256k1`. Asserts each coordinate fits into Fq.
     pub fn to_secp256k1(self) -> Secp256k1 {
-        assert(lt_u256(self.xhi, self.xlo, P_HI, P_LO), "x not in field");
-        assert(lt_u256(self.yhi, self.ylo, P_HI, P_LO), "y not in field");
+        assert(lt_u256(self.xhi, self.xlo, K1_P_HI, K1_P_LO), "x not in field");
+        assert(lt_u256(self.yhi, self.ylo, K1_P_HI, K1_P_LO), "y not in field");
         let x: Secp256k1_Fq = Secp256k1_Fq::from_be_bytes(u256_to_be_bytes(self.xhi, self.xlo));
         let y: Secp256k1_Fq = Secp256k1_Fq::from_be_bytes(u256_to_be_bytes(self.yhi, self.ylo));
         Secp256k1 { x, y, is_infinity: false }
@@ -87,7 +87,7 @@ pub fn secp256k1_point_to_eth_address(p: Secp256k1) -> EthAddress {
 
 mod test {
     use super::{
-        field_digest_to_scalar, K1Point, P_HI, P_LO, secp256k1_point_to_eth_address,
+        field_digest_to_scalar, K1Point, K1_P_HI, K1_P_LO, secp256k1_point_to_eth_address,
         u256_to_be_bytes,
     };
     use aztec::protocol::traits::ToField;
@@ -117,8 +117,8 @@ mod test {
     fn k1point_rejects_x_at_prime() {
         // x = p exactly: the smallest non-canonical encoding.
         let mut p = two_g();
-        p.xhi = P_HI;
-        p.xlo = P_LO;
+        p.xhi = K1_P_HI;
+        p.xlo = K1_P_LO;
         let _ = p.to_secp256k1();
     }
 

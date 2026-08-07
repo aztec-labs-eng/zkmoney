@@ -3680,10 +3680,19 @@ satisfies parity for all of them at once, and each deployment's `expectedGitSha`
 own cut independently (§2.6); e.g. the pin may advance to a mainnet-prod cut while the `staging`
 profile stays on its (interface-identical) ancestor. Bumping is order-sensitive: checkout the new
 commit, recursively update nested submodules, **stage the `vendor/oxide` gitlink before any
-`pnpm install`** (else the root `prepare` hook's `git submodule update` reverts it), then for any
-consumed Noir contract that changed, rebuild the artifact (`pnpm build-contracts -c <contract>`),
-and for any consumed L1 contract that changed, run `node scripts/build-oxide-tee.mjs` so
+`pnpm install`** (else the root `prepare` hook's `git submodule update` reverts it), then run the
+FULL `pnpm build-contracts` rather than only the changed vendored contracts — our own Noir imports
+`oxide_lib` (the `sipa_user_resolution` circuit takes the secp256k1 field/order limbs from it), so a
+pin that merely renames a constant breaks our compile while every vendored artifact still builds.
+For any consumed L1 contract that changed, run `node scripts/build-oxide-tee.mjs` so
 `@oxide/l1-contracts/dest` and the SDK/backend test harness are refreshed from the vendored sources;
+that script compiles a fixed package set with tsc, so a pin adding a vendored source tsc rejects
+fails the build — `EXTRA_EXCLUDES` is where such a file is dropped (currently `oxide-client`'s
+`@oxide/noir-contracts.js` dependents and `tee-enclave`'s `src/testing/` worker entrypoints, which
+import with explicit `.ts` extensions for Node's native type stripping). A tsc failure now clears the
+package's `dest/` before rethrowing, because tsc emits what it could and the script's mtime staleness
+check would otherwise treat a half-built package as current and skip it on the next run — reporting
+success over a broken build.
 re-diff the SDK's checked-in `oxide-client` copy against the pin, and re-mirror any `Pool`
 process-entrypoint calldata-shape change into `withdrawalFinalization.ts`'s multi-era
 `POOL_WITHDRAWAL_ABI` — a hidden ABI surface the finalization reader owns, where an unmirrored
@@ -3747,6 +3756,10 @@ reconciled in-tree:
 - **Capsule-length TEE signature (oxide #409)**: `TeeSignedData` signs `BoundedVec`s rather than
   fixed-width arrays, so the enclave commits to each component's LENGTH and not just its slots — a
   truncated capsule can no longer verify and freeze notes.
+- **secp256k1 constants gained a `K1_` prefix**: `oxide_lib::constants`' `{N,P}_{HI,LO}` ->
+  `K1_{N,P}_{HI,LO}`, same values. Inert on-chain, but our `sipa_user_resolution` circuit imports
+  them for its in-field assertions, so the rename is a compile break on OUR side — the one place a
+  vendored constant rename reaches obsidion's own Noir. The circuit's vkey does not move.
 - **Backward spent-deposit pruning (oxide #426)**: `prune_spent` iterates the deposit
   `CapsuleArray` backward. `for_each` reads the length once and does not tolerate `remove` from
   inside the callback; forward removal made trailing reads run past the shortened array and wedged
