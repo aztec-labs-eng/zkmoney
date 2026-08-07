@@ -138,6 +138,10 @@ jobs:
                 owner: context.repo.owner, repo: context.repo.repo, pull_number: pr.number,
               });
 
+              // A draft's CI run concludes success with every job skipped, so
+              // gate here: previews start when the PR is marked ready.
+              if (full.draft) return skip(`PR #${pr.number} is a draft`);
+
               // Guard building untrusted PR code with secrets: trusted author
               // or an explicit deploy-preview label.
               const trusted = ['OWNER', 'MEMBER', 'COLLABORATOR'];
