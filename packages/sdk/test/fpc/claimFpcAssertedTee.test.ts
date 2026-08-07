@@ -3,19 +3,22 @@
  * paylink rail runs on. A DIRECT paylink holding the REAL (oxide/asserted)
  * token is created AND claimed under ClaimFPC sponsorship, with the TEE
  * signing pipeline riding the wallet's staged execution (single sim) —
- * `buildSponsoredTeeOperation`.
+ * `buildSponsoredTeeOperation`. An EMAIL-locked paylink is then created
+ * through the production `PaylinkService.createSponsoredPaylink` surface and
+ * zk-claimed by the recipient on the fee-paying app path (email claim is
+ * deliberately not sponsorable).
  *
  * Batch shapes (MAX_SPONSORED_CALLS = 4, exactly):
  *   create: [authorize_intents(pull), deposit, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */
-import { beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
+import { Contract, type ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import {
   getContractClassFromArtifact,
@@ -42,7 +45,26 @@ import {
 import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
+import { PaylinkService } from "../../src/services/PaylinkService.js"
+import { TokenService } from "../../src/services/TokenService.js"
+import {
+  TIMEOUT,
+  SENDER_ACCOUNT_INDEX,
+  GOOGLE_CLIENT_ID,
+  APPLE_AUD,
+  getChainTimestamp,
+  setupAdditionalPXE,
+  restoreFetch,
+  waitForPaylinkDepositMined,
+} from "../utils/index.js"
+import {
+  fixtureVkeyHash,
+  registerFixtureRegistryEntries,
+  toZkProofClaimInput,
+} from "../utils/zkJwtFixtureHelpers.js"
+import { ensureZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import {
   type ClaimFPCFixture,
@@ -67,6 +89,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
   let accountContract: Contract
   let paylinkArtifact: ContractArtifact
   let paylinkClassId: Fr
+  let paylinkEmailArtifact: ContractArtifact
   let accountWitness: ClassWitnessInput
   let userSpendResolver: SpendMetadataResolver
 
@@ -93,6 +116,13 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     paylinkClassId = (await getContractClassFromArtifact(paylinkArtifact)).id
+    // The email whitelist entry MUST derive from the same artifact source
+    // `createSponsoredPaylink` resolves through (ContractService), or the
+    // in-circuit class-witness check rejects the deposit.
+    paylinkEmailArtifact = await sandbox.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.paylinkEmail,
+    )
+    const paylinkEmailClassId = (await getContractClassFromArtifact(paylinkEmailArtifact)).id
 
     const tokenField = sandbox.tokenContract.address.toField()
     const tokenSelector = async (name: string) => {
@@ -140,6 +170,13 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           max_fee: MAX_FEE,
         },
         {
+          // Email flavor: only the deposit is sponsorable (claim pays msg_sender).
+          kind: KIND_BY_CLASS,
+          target: paylinkEmailClassId,
+          selector: await artifactSelector(paylinkEmailArtifact, "deposit"),
+          max_fee: MAX_FEE,
+        },
+        {
           kind: KIND_BY_CLASS,
           target: accountWitness.classId,
           selector: await artifactSelector(accountArtifact, "entrypoint_setup_intents_only"),
@@ -161,6 +198,10 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       config,
     )
   }, TIMEOUT)
+
+  afterAll(() => {
+    restoreFetch()
+  })
 
   it(
     "sponsored create + sponsored claim of a REAL-token paylink, TEE-attested, single sim each",
@@ -339,6 +380,127 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
       ).result
       expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "sponsors an EMAIL paylink creation via createSponsoredPaylink, then the recipient zk-claims it",
+    async () => {
+      const { wallet, node, contractService, tokenContract, teeSigner } = sandbox
+      const deployerAccount = sandbox.accounts[0]!
+
+      // The zkJWT fixture proves ownership of this exact email; the create must lock to it.
+      const FIXTURE_EMAIL = "johnny@obsidion.xyz"
+
+      // Recipient lives in its own PXE; the fixture binds to its address.
+      const receiverSetup = await setupAdditionalPXE(node)
+      const recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]!
+      const receiverWallet = receiverSetup.wallet
+      const fixture = await ensureZkJwtFixtureForCaller(recipientAccount.getAddress().toString())
+
+      // OidcKeyRegistry deployed + seeded with the fixture's issuer/jwk/aud.
+      const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
+      const emailRegistryServer = new OidcKeyRegistryServer(
+        // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
+        wallet,
+        deployerAccount,
+        networkID.toString(),
+        contractService,
+      )
+      const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
+        GOOGLE_CLIENT_ID,
+      )
+      const oidcKeyRegistryAddress = emailRegistryContract.address
+      const emailRegistryArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.oidcKeyRegistry,
+      )
+      await emailRegistryServer.addAudToContract(APPLE_AUD)
+      await registerFixtureRegistryEntries({
+        emailRegistryServer,
+        contractService,
+        wallet,
+        oidcKeyRegistryAddress,
+        emailRegistryArtifact,
+        deployerAccount,
+        fixture,
+      })
+
+      // ── Sponsored EMAIL create through the production SDK surface ─────────
+      // Relies on the subscription the first test's subscribe leg wrote.
+      const userTokenService = await TokenService.create(
+        wallet,
+        user,
+        tokenContract.address,
+        teeSigner,
+      )
+      const paylinkService = new PaylinkService(
+        wallet,
+        user,
+        userTokenService,
+        contractService,
+        oidcKeyRegistryAddress,
+        teeSigner,
+      )
+      const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
+      const paylinkParams = await paylinkService.createSponsoredPaylink(
+        {
+          amount: PAYLINK_AMOUNT,
+          token: tokenContract.address,
+          until_claimable: untilClaimable,
+          email: {
+            address: FIXTURE_EMAIL,
+            registryAddress: oidcKeyRegistryAddress,
+            vkeyHash: fixtureVkeyHash(fixture),
+          },
+        },
+        { fpcAddress: fpc.fpcAddress, fpcArtifact: fpc.fpcArtifact },
+      )
+      expect(paylinkParams.paylinkType).toBe(DEFAULT_CONTRACTS.paylinkEmail)
+      expect(paylinkParams.email).toBe(FIXTURE_EMAIL)
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
+      // ── Recipient claims with the zkJWT proof (fee-paying app path) ───────
+      const tokenInstance = (await node.getContract(
+        tokenContract.address,
+      )) as ContractInstanceWithAddress
+      const emailRegistryInstance = (await node.getContract(
+        oidcKeyRegistryAddress,
+      )) as ContractInstanceWithAddress
+      const tokenArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.assertedToken,
+      )
+      await receiverWallet.pxe.registerContractClass(tokenArtifact)
+      await receiverWallet.pxe.registerContract(tokenInstance)
+      await receiverWallet.pxe.registerContractClass(emailRegistryArtifact)
+      await receiverWallet.pxe.registerContract(emailRegistryInstance)
+      await receiverWallet.setAccounts([recipientAccount])
+      const receiverTokenService = await TokenService.create(
+        receiverWallet,
+        recipientAccount,
+        tokenContract.address,
+        teeSigner,
+      )
+      const receiverPaylinkService = new PaylinkService(
+        receiverWallet,
+        recipientAccount,
+        receiverTokenService,
+        contractService,
+        oidcKeyRegistryAddress,
+        teeSigner,
+      )
+
+      const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
+      const claimResult = await receiverPaylinkService.claimPaylink(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        paylinkParams,
+        toZkProofClaimInput(fixture),
+      )
+      await claimResult.txHash
+      await claimResult.txPromise
+
+      const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
+      expect(balanceAfter - balanceBefore).toBe(PAYLINK_AMOUNT)
     },
     TIMEOUT,
   )

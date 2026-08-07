@@ -9,14 +9,17 @@ import {
   onboard,
 } from "./helpers"
 
-// The DIRECT-paylink rail on the REAL (oxide/asserted) token, end to end:
+// The paylink rail on the REAL (oxide/asserted) token, end to end:
 // onboard (ClaimFPC subscription) → fund via the bridge's stored-unclaimed-
 // deposit rail (L1 portal deposit; the browser PXE stores the hint and the
-// first spend claims it lazily IN the same tx) → create a link (ClaimFPC-
-// sponsored, TEE-attested deposit on a counterfactual escrow, single sim,
-// in-browser proof) → claim it (sponsored claim(recipient), recipient-
-// authorized). Requires the mock enclave registered (--with-enclave).
-// Reaching "Claimed" proves both sponsored TEE txs mined and the escrow paid.
+// first spend claims it lazily IN the same tx) → create a DIRECT link
+// (ClaimFPC-sponsored, TEE-attested deposit on a counterfactual escrow,
+// single sim, in-browser proof) → claim it (sponsored claim(recipient),
+// recipient-authorized) → create an EMAIL-locked link on the same rail
+// (escrow bound to the recipient email's hash; web is create-only — claiming
+// an email link is app-side, so the link view shows the lock and no claim
+// CTA). Requires the mock enclave registered (--with-enclave). Reaching
+// "Claimed" proves both sponsored TEE txs mined and the escrow paid.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
 const FUND_AMOUNT = (100n * 10n ** 18n).toString()
@@ -75,6 +78,31 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // Claim: sponsored, payout to the active account.
   await page.getByRole("button", { name: "Claim privately" }).click()
   await raceErrorModal(page, "Claimed to your account")
+
+  // ── Email-locked create on the same sponsored rail. The escrow binds the
+  // recipient email's hash + the zkJWT vkey + the OidcKeyRegistry; web is
+  // create-only, so the link view must show the lock and offer NO claim CTA.
+  await page.getByRole("button", { name: "Go to wallet" }).click()
+  await page.getByRole("button", { name: "Create payment link" }).click()
+  await page.getByLabel("Amount (zkUSD)").fill("3")
+  await page.getByRole("switch").click()
+  await page.getByPlaceholder("recipient@example.com").fill("friend@example.com")
+  await page.getByRole("button", { name: "Continue" }).click()
+  await expect(page.getByText("Only friend@example.com can claim")).toBeVisible()
+  await expect(page.getByText("Email-locked")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Create link" })).toBeEnabled({
+    timeout: 180_000,
+  })
+  await page.getByRole("button", { name: "Create link" }).click()
+  await raceErrorModal(page, "Link created")
+
+  // View: flavor + email hint decode from the fragment alone; claiming is
+  // handed off to the app.
+  await page.getByRole("button", { name: "View link" }).click()
+  await expect(page.getByText("locked to friend@example.com")).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible()
 })
 
 /** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
