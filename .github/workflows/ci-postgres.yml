@@ -1,10 +1,12 @@
 name: CI — Postgres-backed Services
 
+# Reached only through ci.yml, which owns the pull_request/push triggers and
+# the path gating. A direct trigger here would double every run.
 on:
-  push:
-    branches: [main, alpha, next]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
+    secrets:
+      OXIDE_SUBMODULE_PAT:
+        required: true
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
@@ -28,15 +30,11 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Enable Corepack
-        run: corepack enable
-
       - name: Install pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -65,17 +63,12 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-
-      - name: Enable Corepack
-        run: corepack enable
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -90,9 +83,8 @@ jobs:
           version: v1.3.0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -124,18 +116,7 @@ jobs:
       - name: Start Anvil (Odyssey — P256 precompile at 0x100)
         run: |
           anvil --odyssey --host 0.0.0.0 -p 8545 &
-          for i in $(seq 1 30); do
-            cast chain-id --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1 && break || sleep 1
-          done
-          cast chain-id --rpc-url http://127.0.0.1:8545 \
-            || { echo "::error::anvil did not become reachable at 127.0.0.1:8545"; exit 1; }
-          probe=$(cast call 0x0000000000000000000000000000000000000100 \
-            0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890f9b881b0bf21e93b9d34dad9aa4258ebec86511cd417a77436689005006fef395db57e868579b1a3910ed9c8749f92948479afb2ff15c4904be4528ac00f3262a02946ae9bb523d43b8fbbe919389395edcacc95308085c450db20e3c0149a6b415a13929f9cf60c8b9f706c77cbca623dd430029547228f6315345f706c1b35709 \
-            --rpc-url http://127.0.0.1:8545 || true)
-          if [ "$probe" != "0x0000000000000000000000000000000000000000000000000000000000000001" ]; then
-            echo "::error::P256 precompile absent at 0x100 (got '$probe') — anvil --odyssey not active"
-            exit 1
-          fi
+          .github/scripts/wait-for-anvil.sh 30 http://127.0.0.1:8545
 
       # Run the e2e AND assert it actually executed — a silent skip must fail CI,
       # not pass green.
