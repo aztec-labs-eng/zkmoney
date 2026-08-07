@@ -36,13 +36,13 @@ export class PaylinkEmailContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), oidc_key_registry: AztecAddressLike, vkey_hash: FieldLike, emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<PaylinkEmailContract>(
       wallet,
       {
         artifact,
         postDeployCtor: (instance, wallet) => PaylinkEmailContract.at(instance.address, artifact, wallet),
-        args: [amount, oidc_key_registry, vkey_hash, emailhash, from_claimable, until_claimable, token_address],
+        args: [],
       },
       instantiation,
     );

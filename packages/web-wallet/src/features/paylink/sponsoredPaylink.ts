@@ -32,6 +32,7 @@ import {
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
@@ -251,7 +252,14 @@ export async function createSponsoredLink(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   const block = await deps.wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
+  // The escrow address derives from the `(day, n)` nonce, not the deposit params, so a
+  // block-quantised claim window is collision-free.
   const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
+
+  // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
+  // ceremony that unlocks it runs too late to help. Fail before any funds move.
+  const masterSecret = await getAuthService().getSecretKey()
+  if (!masterSecret) throw new Error("wallet is locked — unlock before creating a paylink")
 
   const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human)
   // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
@@ -261,7 +269,14 @@ export async function createSponsoredLink(
   let link: PaymentLink
   try {
     params = await svc.createSponsoredPaylink(
-      { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
+      {
+        amount,
+        token: deps.tokenService.tokenAddress,
+        until_claimable: until,
+        // Binds the paylink's secrets to the creator, so a refund needs only the link and the
+        // passkey.
+        masterSecret,
+      },
       sponsor,
       // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
       { operationId: nextOperationId("paylink-create") },
@@ -350,8 +365,7 @@ export function decodeLink(fragment: string): PaymentLink {
  */
 function statusService(deps: ViewLinkDeps): PaylinkService {
   const sender =
-    deps.account ??
-    ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
+    deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
   const tokenService = deps.tokenService ?? ({} as TokenService)
   return new PaylinkService(deps.wallet, sender, tokenService, deps.contractService)
 }

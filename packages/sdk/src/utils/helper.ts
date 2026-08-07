@@ -289,3 +289,17 @@ export function hashAndTruncate(encryptedData: Buffer): string {
   const truncated = hash.subarray(0, 14)
   return truncated.toString("hex")
 }
+
+/** The L2 anchor day the FPC checks freshness against — chain time, never the browser clock. */
+export async function chainEpochDay(wallet: ObsidionWallet): Promise<number> {
+  const block = await wallet.node.getBlock("latest" as never)
+  if (!block) throw new Error("no L2 block — is the node running?")
+  return epochDay(block.header.globalVariables.timestamp)
+}
+
+/** Days since epoch — the circuit's u32 `day`. Feed it the chain's anchor timestamp, not wall clock.
+ * Shared by the paylink and SIPA services.
+ */
+export function epochDay(timestampSeconds: number | bigint): number {
+  return Number(BigInt(timestampSeconds) / 86400n)
+}

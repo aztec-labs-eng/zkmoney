@@ -3,11 +3,16 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkEmail {
     use aztec::{
-        macros::{functions::{external, initializer}, storage::storage},
+        macros::{functions::external, storage::storage},
         messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
+    };
+
+    use aztec::macros::functions::initialization_utils::{
+        assert_is_initialized_private, assert_is_initialized_utility,
+        mark_as_initialized_from_private_initializer,
     };
 
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name).
@@ -37,7 +42,6 @@ pub contract PaylinkEmail {
     // =============================================
 
     #[external("private")]
-    #[initializer]
     fn deposit(
         amount: u128,
         oidc_key_registry: AztecAddress,
@@ -67,6 +71,8 @@ pub contract PaylinkEmail {
         );
 
         transfer(sender, self.address, amount, token_address, self.context);
+
+        mark_as_initialized_from_private_initializer(self.context, false);
     }
 
     // =============================================
@@ -92,6 +98,7 @@ pub contract PaylinkEmail {
         jwk_id: Field,
         h_iss: Field,
     ) {
+        assert_is_initialized_private(self.context);
         let sender = self.msg_sender();
 
         // Bind proof to caller - prevent proof transfer between addresses
@@ -136,6 +143,7 @@ pub contract PaylinkEmail {
 
     #[external("private")]
     fn refund_post_claim() {
+        assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
         let (_, until_claimable_val) =
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
@@ -145,6 +153,7 @@ pub contract PaylinkEmail {
 
     #[external("private")]
     fn refund_pre_claim() {
+        assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
         let (from_claimable_val, _) =
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
@@ -155,6 +164,7 @@ pub contract PaylinkEmail {
     // utility function to get the note
     #[external("utility")]
     unconstrained fn sync_note() -> pub PaylinkNote {
+        assert_is_initialized_utility(self.context);
         let note = self.storage.paylink_email_note.view_note();
         note
     }

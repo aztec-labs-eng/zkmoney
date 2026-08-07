@@ -94,7 +94,10 @@ const { mockObsidionAccount, mockObsidionWallet, mockTokenService, mockAssets } 
 )
 
 vi.mock("src/contexts/useAccountContext", () => ({
-  useAccountContext: () => ({ obsidionAccount: mockObsidionAccount }),
+  useAccountContext: () => ({
+    obsidionAccount: mockObsidionAccount,
+    getSecretKey: async () => undefined,
+  }),
   AccountProvider: ({ children }: { children: unknown }) => children,
 }))
 vi.mock("src/contexts/useAssetContext", () => ({

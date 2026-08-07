@@ -494,9 +494,15 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. Both 
 pipeline:
 
 1. **Sender** computes a flavor-specific commitment to the recipient identity.
-2. Deploys a small per-paylink escrow contract via `PaylinkService`. The constructor takes
-   `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` and emits a
-   private log containing the ciphertext payload.
+2. Registers a small counterfactual, initializerless per-paylink escrow via `PaylinkService`, then
+   calls `deposit(...)`. The deposit params
+   `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` are ordinary
+   private calldata, are constrained into the escrow note, and the deposit emits a private log
+   containing the ciphertext payload. At the end of the call the contract manually emits its
+   one-time private initialization nullifier with
+   `mark_as_initialized_from_private_initializer(self.context, false)`; claim, refund and note-sync
+   entrypoints explicitly assert initialization because the contract has no `#[initializer]`
+   macro. `amount`, `token` and the funder are transitively bound by the funding pull's authwit.
 3. Generates a self-contained sharable URL: `https://paylink.zk.money/claim#<base64url-cbor>` (host
    overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload —
    `{secret, initHash, txHash, paylinkType, amount, commitment?, email?, taggingPublicKey}` — rides
@@ -505,9 +511,17 @@ pipeline:
    carries the plaintext recipient email (`email?`, ≤ `EMAIL_LEN` bytes) as a claimer-side display
    hint — the claim sheet shows which account to sign in with; enforcement stays with the on-chain
    commitment. Anyone holding the link can read the email, which is acceptable because the link is
-   already a bearer secret addressed to that recipient. Every paylink uses a separate tagging secret
-   (kept by the creator), so its tagging key is never derived from `secret`; `taggingPublicKey` is
-   therefore always carried and is the _only_ public key the link holds — the recipient derives the
+   already a bearer secret addressed to that recipient. Both of a paylink's secrets are derived from
+   the creator's master secret and a `(day, n)` nonce
+   (`packages/sdk/src/services/paylink/paylinkKeys.ts`), under separate frozen domain separators —
+   creation requires that master secret (or bring-your-own `paylinkKeys`); there is no random-key
+   fallback. `day` is days since the unix epoch at creation, `n` the first free slot that day, probed against
+   the chain and the local PXE (two devices racing the same slot revert on the duplicate
+   initialization nullifier and retry). Because the contract instance is initializerless,
+   `initHash` is always zero and the escrow address is a pure function of the key material — which is
+   what makes master-secret-only recovery possible (see Refunds). A link
+   holder knows `secret` but not the master secret, so the tagging secret stays creator-only;
+   `taggingPublicKey` is therefore always carried and is the _only_ public key the link holds — the recipient derives the
    other three master public keys (nullifier, incoming-viewing, outgoing-viewing) from `secret`,
    combines them with `taggingPublicKey` to reconstruct the address, and never learns the tagging
    secret. In v5 `PublicKeys` exposes only `ivpkM` as a raw point and keeps the other master keys as
@@ -588,15 +602,19 @@ at the next balance sync (refund reconstructs the paylink first, so it is unaffe
 pending create would re-tag `(creator → paylink)` — currently UI-unreachable, so left as a guarded
 TODO rather than threaded through `PendingTxRecord`.
 
-**Refunds:** the constructor takes `from_claimable` and `until_claimable` timestamps. If the
+**Refunds:** the deposit calldata includes `from_claimable` and `until_claimable` timestamps. If the
 recipient never claims, the depositor can claim back. Refund is depositor-only and rebuilds the
-paylink key material from `secret` plus the **tagging secret** the depositor stored at create time
-(`createPaylinkContract` returns the tagging secret to the depositor; it is never placed in the
-share link), so the reconstructed address matches the deposit's and the spend carries the real
-master tagging secret key. A claimant instead reconstructs the address from `secret` + the
-`taggingPublicKey` carried in the link and never needs the tagging secret. On mobile the depositor's
-tagging secret is persisted on the stored paylink row (`PaylinkTransaction.taggingSecret`) so a
-refund works across sessions.
+paylink key material from `secret` plus the **tagging secret**, so the reconstructed address matches
+the deposit's and the spend carries the real master tagging secret key. A claimant instead
+reconstructs the address from `secret` + the `taggingPublicKey` carried in the link and never needs
+the tagging secret. Refund needs four inputs — `secret`, `initHash`, `txHash` and `taggingSecret` —
+of which the share link carries the first three; the tagging secret never rides the link. It reaches
+a refund by two routes: the stored paylink row (`PaylinkTransaction.taggingSecret`), or the
+master-secret-only recovery scan (`PaylinkService.recoverPaylinks`), which needs no link and no
+local state — derive the `(day, n)` key grid, compute each counterfactual address (zero
+`initHash`, keys as the only variable input), probe its private initialization nullifier in the
+public nullifier tree, and read the deposit `txHash` out of the hit block's tx effects. A depositor
+therefore enumerates and refunds every paylink they ever created from the passkey alone.
 
 **Email commitment migration:** zkJWT email claims now hash bounded strings by packing bytes into
 31-byte little-endian field chunks and hashing the fixed max chunk count for each claim (`iss`: 2,
@@ -3285,7 +3303,7 @@ emits via `provingProgress` → `node.sendTx` → `PendingTxStore` (front-core) 
 (front-core) polls → `TransactionStorage` updates → `globalEventEmitter` → Activity tab re-renders.
 
 **Create paylink** — Create-Paylink SwiftUI → `useCreatePaylink` → `PaylinkService.createPaylink`
-(sdk) builds + deploys escrow contract → `paylinkEmail.methods.constructor` → `generatePaymentLink`
+(sdk) registers an initializerless counterfactual escrow → `paylinkEmail.methods.deposit(...)` → `generatePaymentLink`
 encodes the reconstruction payload inline via `encodePaylinkInline` (sdk) → returns the
 self-contained URL (no server).
 

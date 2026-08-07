@@ -39,6 +39,7 @@ import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
 } from "../../src/services/paylink/paylinkKeys.js"
+import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
@@ -203,11 +204,9 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
 
       // ── Sponsored CREATE on the asserted token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys()
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
-        constructorArgs: depositArgs,
-        constructorArtifact: "deposit",
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
       })
