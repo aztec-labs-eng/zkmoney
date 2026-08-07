@@ -881,7 +881,8 @@ trusting a smoke. The `expectedGitSha` tracks its own deployment's cut, not the 
 the two move independently — a contract-side reconcile bumps `vendor/oxide` (possibly onto a newer
 interface-identical cut that other deployments share), while each profile sha advances only when ITS
 deployment redeploys (§5.5) — so the WARN fires exactly when a deployment's live tuple leaves the
-sha its profile still expects. It is observability only — the tuple still applies, and a profile
+sha its profile still expects. The one case that inverts the signal is a sha pre-synced to an
+imminent roll: the WARN then reports the live tuple trailing the expectation until the roll lands. It is observability only — the tuple still applies, and a profile
 that leaves `expectedGitSha` unset is silent. The fund-protecting counterpart — snapshotting the
 deposit-derivation inputs at generation and failing closed if the live tuple changes mid-flow —
 travels with the deposit-path rewire (the deposit path currently fails closed pending its Track 2
@@ -3696,13 +3697,20 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin (`78028604`) is the deploy sha of oxide's live staging/testnet v5 cut, so the
-vendored artifacts and the hosted deployment agree. That roll was a **full redeploy, not an
-upgrade**: `l2Token`, `l2SipaBroadcaster`, `portal`, `pool`, both subsidy managers and the refund
-verifiers moved, and so did the whole `shared` L1 stack — `accountRegistry`, `accountFactory` and
-`sipaFactory` are new contracts with empty storage, which is how a registry reset frees every
-previously-claimed tag. `rollupVersion` did NOT move, so obsidion's own L2 contracts in the
-registry's `0.0.3` slot survived untouched.
+The current pin (`5e839cdb`) is the cut oxide is rolling onto staging/testnet, and
+`GENERATIONS[v5].expectedGitSha` is synced to it in the same change — the pin bump and the profile
+sha usually move on separate steps, and here they were collapsed because the roll was imminent. Until
+that roll lands the drift WARN fires in reverse (live tuple `gitSha` = `78028604`, expected =
+`5e839cdb`), and the class-id sentinels' on-chain leg (`VERIFY_ONCHAIN_CLASS_ID=1`) has no instance
+running the pinned bytecode to check against; the local-build leg still gates every commit. If the
+roll slips, that WARN is the expected signal, not a regression.
+
+The preceding pin (`78028604`) is the sha of the cut this one replaces. Its roll was a **full
+redeploy, not an upgrade**: `l2Token`, `l2SipaBroadcaster`, `portal`, `pool`, both subsidy managers
+and the refund verifiers moved, and so did the whole `shared` L1 stack — `accountRegistry`,
+`accountFactory` and `sipaFactory` are new contracts with empty storage, which is how a registry
+reset frees every previously-claimed tag. `rollupVersion` did NOT move, so obsidion's own L2
+contracts in the registry's `0.0.3` slot survived untouched.
 
 That split is the shape of every cutover. Anything read live from the manifest needs no edit at all
 (§3.2.1); what does are the values that TRACK the deployment rather than read it —
@@ -3712,7 +3720,52 @@ candidate's `POOL()` / `UNDERLYING()` against the manifest, per the note on that
 deployment. The one on-chain consequence is ClaimFPC, whose immutable config binds the token, the
 broadcaster and the registry's EIP-712 domain — its deploy detects that itself (§2.4.2).
 
-Relative to `aff68f33`, the pin brings an enclave **fleet** (oxide #406) and a lazy-deposit
+Relative to `78028604`, this pin brings a **floorless withdrawal rail**, a registry-gated deposit
+admission check, the capsule-length TEE signature fix, and a rewritten resolver circuit — all
+reconciled in-tree:
+
+- **Floorless `processWithdrawals` (oxide #431)**: `Pool.processWithdrawals` loses its
+  `RewardFloors` argument and its strict sibling — skip-on-failure is now the only behavior, so
+  `processWithdrawalsAllowingSkip` is gone and the surviving 3-arg entrypoint returns the per-entry
+  `ProcessResult[]`. `RewardContext` itself is unchanged. Mirrored as the newest era in
+  `withdrawalFinalization.ts`'s `POOL_WITHDRAWAL_ABI`, which now carries four eras; the reader keys
+  on `args[0]`/`args[2]`, identical in all of them. `MigrationService.emitExitL1Operation` does NOT
+  follow the pin — the frozen generation's pool speaks the floors-era selector permanently, so it
+  encodes against a file-local ABI rather than the vendored `PoolAbi` (which tracks the current cut).
+  The relayer's `--withdrawal-min-batch-reward` flag went with the floors; nothing in-tree passed it.
+- **Registry-gated deposits (oxide #427)**: the `Pool` admits deposits only from SIPAs the
+  `AccountRegistry` deployed, which is why `state.ts` publishes `shared.accountRegistry` as the
+  Pool's sole issuer binding. A hand-rolled SIPA can no longer deposit.
+- **AccountRegistry key rename (oxide #432)**: "stealth" is gone from the registry's key names —
+  `User.stealthPublicKey` / `Resolver.stealthPublicKey` -> `publicKey`,
+  `updateUserStealthPublicKey` -> `updateUserPublicKey`, and the two `*StealthPublicKeyChange` events
+  -> `*PublicKeyChange`. It is the same secp256k1 SIPA point; only the field name moved. Callers
+  updated at the vendored-type boundary (`oxideRegistration.ts`, `registryUserResolver.ts`,
+  `sipaResolverDiscovery.ts`, the sandbox deploy + xmtp-bot register paths). Our own domain types keep
+  `sipaStealthPublicKey`, which stays the clearer name for a value that is NOT the Aztec
+  `masterTaggingPublicKey`.
+- **Capsule-length TEE signature (oxide #409)**: `TeeSignedData` signs `BoundedVec`s rather than
+  fixed-width arrays, so the enclave commits to each component's LENGTH and not just its slots — a
+  truncated capsule can no longer verify and freeze notes.
+- **Backward spent-deposit pruning (oxide #426)**: `prune_spent` iterates the deposit
+  `CapsuleArray` backward. `for_each` reads the length once and does not tolerate `remove` from
+  inside the callback; forward removal made trailing reads run past the shortened array and wedged
+  SIPA claims.
+- **Resolver circuit rewrite (oxide #391, #404)**: the circuit is simplified and its `pinned/`
+  vk + `PinnedResolverVerifier.sol` regenerated together.
+  `scripts/build-oxide-resolver-circuit.sh --force` re-derives the verifier from the pinned vk and
+  confirms they still agree — the gate that catches a vk/verifier desync before it reverts every
+  on-chain resolve.
+- **Fleet hardening (oxide #422, #436, #437)**: the TEE fleet is productionized, self-destroys after
+  a 1M-signature budget, and enforces a per-IP ingress byte limit. Router-side; the wallet's
+  `FleetSigner` path is unchanged.
+- **oxide drops its sponsored FPC (oxide #434)**: every oxide L2 tx now pays from its sender's
+  bridged fee juice, and upstream removed `L2SubmitContext.paymentMethod` along with the v4 migration
+  harness. The SDK's vendored `l2_operations.ts` KEEPS that field — obsidion txs pay through its own
+  FPCs (§2.2), and `buildTeeOperation` threads it into both the sim and the send. This is now a
+  deliberate fork divergence rather than a verbatim copy.
+
+Relative to `aff68f33`, the previous pin brought an enclave **fleet** (oxide #406) and a lazy-deposit
 vocabulary rename, on top of the delegated token operations via authwits (oxide #330) — the
 `#[authorize_once("from", "authwit_nonce")]` gates on `transfer`/`withdraw` that make a
 ClaimFPC-sponsored exit authenticable (§2.4.2) — a `Pool`-internal USDC/USDT-to-portal-token deposit
@@ -3761,8 +3814,8 @@ reconciled in-tree:
   `"Oxide AccountRegistry"` — mirrored in `claimFpcConfig.ts` and the sdk fixture; a stale name
   silently rejects every claim signature.
 - **Withdrawal unification (oxide #325)**: `Pool.processWithdrawals*` carries a 6-field
-  `RewardContext` (no `checkpointNumber`) — mirrored as the current era in
-  `withdrawalFinalization.ts`'s multi-era `POOL_WITHDRAWAL_ABI`; withdrawal-publishing logs are
+  `RewardContext` (no `checkpointNumber`) — one of the four eras mirrored in
+  `withdrawalFinalization.ts`'s `POOL_WITHDRAWAL_ABI`; withdrawal-publishing logs are
   siloed-tagged, so `fetchPublishedWithdrawals` takes the `l2Portal`.
 - **Split subsidy managers**: deposit and withdrawal subsidies draw from distinct manager contracts;
   the sandbox deploy publishes both (`current.depositSubsidyManager` +
@@ -3771,11 +3824,14 @@ reconciled in-tree:
   (`shared.accountRegistry`, `current.depositSubsidyManager`), so `deploySandboxOxide.ts` publishes
   v3; the wallet's `extractOxideEnvTuple` and the adopt/sync readers accept v2 or v3 (§3.2.1).
 
-Because the cut changes Noir sources, the `OxideToken` class id moved with it (`SIPABroadcaster`
-did not — only its deployed instance did): sandbox redeploys from the pin, and the class-id
-sentinels (`assertedTokenClassId.test.ts`, `sipaBroadcasterClassId.test.ts`) pin the LOCAL build and
-cross-check it against whichever live instance runs that bytecode — the dev deployment while the pin
-runs ahead of staging, repointed at staging on cutover. The `OxideAccountFactory`
+Because the cut changes Noir sources, the `OxideToken` class id moved with it — again at `5e839cdb`,
+whose token changes (backward pruning, registry-gated deposits, the `BoundedVec` signed data, the k1
+constant renames) shifted the bytecode, so `EXPECTED_TOKEN_CLASS_ID` moved too. `SIPABroadcaster`'s
+did NOT: its source is untouched and its `oxide_lib` dependency only renamed constants, so only its
+deployed instance moves. Sandbox redeploys from the pin, and the class-id sentinels
+(`assertedTokenClassId.test.ts`, `sipaBroadcasterClassId.test.ts`) pin the LOCAL build and cross-check
+it against whichever live instance runs that bytecode — `LIVE_ASSERTED_TOKEN_ADDRESS` is repointed
+once a deployment from the pin exists. The `OxideAccountFactory`
 address is manifest-`shared` on testnet/staging — it rolls with the deployment, not with the
 vendored account sources, so a contract bump migrates no existing account. (On mainnet oxide ships
 no account factory; we self-deploy one and read its address from the registry

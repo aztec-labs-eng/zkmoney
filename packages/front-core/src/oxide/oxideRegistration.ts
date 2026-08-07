@@ -324,7 +324,7 @@ async function buildSignupUserOp(p: {
     nameHash: p.nameHash,
     l2Address: p.l2Address,
     rollupVersion: env.rollupVersion,
-    stealthPublicKey: p.stealth.publicKey,
+    publicKey: p.stealth.publicKey,
     resolver: env.resolver,
   }
   const xmtpBinding = buildXmtpBinding({

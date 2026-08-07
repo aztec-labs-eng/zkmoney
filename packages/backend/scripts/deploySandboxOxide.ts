@@ -488,7 +488,7 @@ async function ensureSandboxResolver(params: {
   console.log(`Registering sandbox resolver record for ${account.address}...`)
   const resolverPrivateKey = env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY) as Hex
   await resolverSignup(walletClient as any, publicClient as any, params.registry, {
-    stealthPublicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
+    publicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
     l2Address,
     url: params.resolverGatewayUrl,
     depositPool: params.pool,

@@ -139,7 +139,7 @@ function userRecord(nameHash: Hex): UserArg {
     nameHash,
     l2Address: `0x${"00".repeat(32)}` as Hex,
     rollupVersion: 1n,
-    stealthPublicKey: { x: 0n, y: 0n },
+    publicKey: { x: 0n, y: 0n },
     resolver: zeroAddress,
   }
 }

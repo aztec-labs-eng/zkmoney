@@ -2,9 +2,10 @@
  * SIPABroadcaster class-id drift sentinel.
  *
  * Pinned to the LOCAL-build class id of `vendor/oxide`'s
- * sipa_broadcaster_contract at the pinned commit (`78028604`), compiled with the
+ * sipa_broadcaster_contract at the pinned commit (`5e839cdb`), compiled with the
  * same `--inliner-aggressiveness 0` flag oxide's deploy pipeline uses. The
- * contract is unchanged across this pin advance, so only the instance moved.
+ * contract source is unchanged at this pin (its oxide_lib dependency only
+ * renamed constants), so the class id carried over.
  *
  * `LIVE_SIPA_BROADCASTER_ADDRESS` is the **dev** manifest's
  * `v5.current.l2SipaBroadcaster` (deployed from `6cdb8d58`) — the deployment
