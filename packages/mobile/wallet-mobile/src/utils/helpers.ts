@@ -1,16 +1,7 @@
+import { truncateMiddle } from "@obsidion/front-core"
 import { ImageSourcePropType, ImageURISource } from "react-native"
 
-export const truncateMiddle = (str: string, maxLength = 20) => {
-  if (str.length <= maxLength) return str
-
-  const charsToShow = maxLength - 3
-  const startChars = Math.ceil(charsToShow / 2)
-  const endChars = Math.floor(charsToShow / 2)
-
-  const start = str.slice(0, startChars)
-  const end = str.slice(-endChars)
-  return `${start}...${end}`
-}
+export { truncateMiddle }
 
 export const formatNumber = (num: number, decimals = 2, commas = true) => {
   if (commas) {

@@ -35,10 +35,8 @@ export interface PasswordFpcResolverDeps {
   }
   node: { getContract(address: AztecAddress): Promise<ContractInstanceWithAddress | undefined> }
   pxe: {
-    registerContract(args: {
-      instance: ContractInstanceWithAddress
-      artifact?: ContractArtifact
-    }): Promise<void>
+    registerContractClass(artifact: ContractArtifact): Promise<void>
+    registerContract(instance: ContractInstanceWithAddress): Promise<unknown>
   }
 }
 
@@ -57,7 +55,7 @@ export async function resolvePasswordFpc(
   const address = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.passwordFPC)
   if (!address) {
     throw new Error(
-      "PasswordFPC not found in the registry — run deploy Step D3 to provision it before paying fees via the PasswordFPC",
+      "PasswordFPC not found in the registry — run deploy Step D4 to provision it before paying fees via the PasswordFPC",
     )
   }
 
@@ -68,7 +66,8 @@ export async function resolvePasswordFpc(
   }
 
   // Register on the PXE so claim / JWK-sync simulation can resolve fee_entrypoint_private.
-  await deps.pxe.registerContract({ instance, artifact })
+  await deps.pxe.registerContractClass(artifact)
+  await deps.pxe.registerContract(instance)
 
   return { address, password: validated }
 }

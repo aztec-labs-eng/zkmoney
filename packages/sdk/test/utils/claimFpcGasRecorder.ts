@@ -1,0 +1,103 @@
+/**
+ * ClaimFPC gas recorder: captures the gas of whole sponsored txs as the fpc test suites send them,
+ * and regenerates src/feePaymentMethod/claimFpcGasTable.ts. Off unless CLAIMFPC_GAS_REPORT is set,
+ * in which case each wrapped send records `simResult.totalGas + teardownGas + finalize gasDelta` —
+ * the exact quantities `ObsidionWallet.sendTx` turns into the tx's gas limits, which is what the
+ * FPC's private fee assert bounds.
+ *
+ * Implemented as a `finalize` wrapper (staged execution) so measurement adds ZERO extra
+ * simulation: for already-staged sends (TEE flows) the inner finalizer runs unchanged and its
+ * declared delta is included; for plain sends a pass-through finalizer is injected, which
+ * `sendTx` treats identically to a non-staged send.
+ */
+import { readFileSync, writeFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { dirname, join } from "node:path"
+import { Gas } from "@aztec/stdlib/gas"
+import type { ExecutionPayload } from "@aztec/stdlib/tx"
+import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
+import type { ClaimFpcMeasuredTx } from "../../src/feePaymentMethod/claimFpcGasTable.js"
+
+const TABLE_PATH = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../src/feePaymentMethod/claimFpcGasTable.ts",
+)
+const TABLE_START = "/* TABLE_START */"
+const TABLE_END = "/* TABLE_END */"
+
+const enabled = () => !!process.env.CLAIMFPC_GAS_REPORT
+
+/** Flavors already written by this process: repeats keep the max (shapes vary slightly per run). */
+const recordedThisRun = new Map<string, ClaimFpcMeasuredTx>()
+
+function readTable(): Record<string, ClaimFpcMeasuredTx> {
+  const src = readFileSync(TABLE_PATH, "utf8")
+  const start = src.indexOf(TABLE_START)
+  const end = src.indexOf(TABLE_END)
+  if (start === -1 || end === -1) throw new Error(`gas table markers missing in ${TABLE_PATH}`)
+  // The literal is prettier-formatted TS (bare keys, trailing commas); normalize to JSON.
+  const literal = src
+    .slice(start + TABLE_START.length, end)
+    .replace(/(\b\w+):/g, '"$1":')
+    .replace(/,(\s*[}\]])/g, "$1")
+  return JSON.parse(literal.trim())
+}
+
+/** Emit the literal in prettier's style so regeneration leaves a format-clean tree. */
+function writeTable(table: Record<string, ClaimFpcMeasuredTx>) {
+  const src = readFileSync(TABLE_PATH, "utf8")
+  const start = src.indexOf(TABLE_START)
+  const end = src.indexOf(TABLE_END)
+  const rows = Object.entries(table)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([k, g]) => `  ${JSON.stringify(k)}: {\n    daGas: ${g.daGas},\n    l2Gas: ${g.l2Gas},\n  },`,
+    )
+  writeFileSync(
+    TABLE_PATH,
+    src.slice(0, start + TABLE_START.length) + ` {\n${rows.join("\n")}\n} ` + src.slice(end),
+  )
+}
+
+function record(flavor: string, measured: ClaimFpcMeasuredTx) {
+  const prev = recordedThisRun.get(flavor)
+  const next = prev
+    ? { daGas: Math.max(prev.daGas, measured.daGas), l2Gas: Math.max(prev.l2Gas, measured.l2Gas) }
+    : measured
+  recordedThisRun.set(flavor, next)
+  const table = readTable()
+  table[flavor] = next
+  writeTable(table)
+  console.log(`[claimfpc-gas] ${flavor}: daGas=${next.daGas} l2Gas=${next.l2Gas}`)
+}
+
+/**
+ * Wrap sendTx opts so the send's gas reaches `sink`. Always on — assertions use this; the table
+ * recorder below is the CLAIMFPC_GAS_REPORT-gated caller. `payload` must be the payload passed to
+ * sendTx (a plain send's pass-through finalizer needs it).
+ */
+export function withClaimFpcGasCapture<T extends { finalize?: PayloadFinalizer }>(
+  payload: ExecutionPayload,
+  opts: T,
+  sink: (gas: ClaimFpcMeasuredTx) => void,
+): T {
+  const inner = opts.finalize
+  const finalize: PayloadFinalizer = async (simResult) => {
+    const finalized = inner ? await inner(simResult) : { payload }
+    const delta = finalized.gasDelta ?? Gas.empty()
+    const total = simResult.gasUsed.totalGas.add(simResult.gasUsed.teardownGas).add(delta)
+    sink({ daGas: total.daGas, l2Gas: total.l2Gas })
+    return finalized
+  }
+  return { ...opts, finalize }
+}
+
+/** Wrap sendTx opts so the send's gas is recorded under `flavor`. Identity when the recorder is off. */
+export function withClaimFpcGasRecord<T extends { finalize?: PayloadFinalizer }>(
+  flavor: string,
+  payload: ExecutionPayload,
+  opts: T,
+): T {
+  if (!enabled()) return opts
+  return withClaimFpcGasCapture(payload, opts, (gas) => record(flavor, gas))
+}

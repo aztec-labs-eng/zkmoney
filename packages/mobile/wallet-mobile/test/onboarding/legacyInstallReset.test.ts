@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
+import { composeWireNameHash, matchWireNameHash } from "@obsidion/front-core"
+import type { Hex } from "viem"
 
 import {
   runLegacyInstallReset,
@@ -7,14 +9,16 @@ import {
 } from "../../src/onboarding/legacyInstallReset"
 
 const OWN_L2 = "0x" + "11".repeat(32)
-const NAMEHASH_ALICE = "0x" + "aa".repeat(32)
+const DOMAIN = "oxidestaging.eth"
+const NAMEHASH_ALICE = composeWireNameHash("alice", DOMAIN)
+const NAMEHASH_ALICE_MIXED = composeWireNameHash("Alice", DOMAIN)
 const NAMEHASH_OTHER = "0x" + "bb".repeat(32)
 const ROLLUP = 7n
 
 function makeDeps(overrides: Partial<LegacyInstallResetDeps>): LegacyInstallResetDeps {
   return {
     readOwnUser: async () => null,
-    composeNameHash: (tag) => (tag === "alice" ? NAMEHASH_ALICE : NAMEHASH_OTHER),
+    matchTag: (candidate, nameHash) => matchWireNameHash(candidate, DOMAIN, nameHash as Hex),
     localTag: "alice",
     ownL2Address: OWN_L2,
     currentRollupVersion: ROLLUP,
@@ -57,6 +61,22 @@ describe("runLegacyInstallReset", () => {
     expect(outcome).toEqual({ status: "kept", tag: "alice", stale: true })
   })
 
+  it("keeps a mixed-case registration whose stored tag carries the casing", async () => {
+    const deps = makeDeps({
+      readOwnUser: registered({ nameHash: NAMEHASH_ALICE_MIXED }),
+      localTag: "Alice",
+    })
+    const outcome = await runLegacyInstallReset(deps)
+    expect(outcome).toEqual({ status: "kept", tag: "Alice", stale: false })
+    expect(deps.discardLocalTag).not.toHaveBeenCalled()
+  })
+
+  it("keeps a lowercase registration from a display-cased stored tag, in the form that hashed", async () => {
+    const deps = makeDeps({ readOwnUser: registered(), localTag: "Alice" })
+    const outcome = await runLegacyInstallReset(deps)
+    expect(outcome).toEqual({ status: "kept", tag: "alice", stale: false })
+  })
+
   it("discards the local tag when registered under a different nameHash — zero signup attempts", async () => {
     const deps = makeDeps({ readOwnUser: registered({ nameHash: NAMEHASH_OTHER }) })
     const outcome = await runLegacyInstallReset(deps)
@@ -83,6 +103,16 @@ describe("runLegacyInstallReset", () => {
     expect(claimFreshTag).toHaveBeenCalledWith("alice")
     expect(outcome).toEqual({ status: "claimed", tag: "alice" })
     expect(deps.persistTag).toHaveBeenCalledWith("alice")
+  })
+
+  it("normalizes a decorated legacy tag at the fresh-claim boundary", async () => {
+    const claimFreshTag = vi.fn(async (preferred: string | null) => ({
+      status: "registered" as const,
+      tag: preferred ?? "fresh-tag",
+    }))
+    const deps = makeDeps({ localTag: "@Alice.zk.money", claimFreshTag })
+    await runLegacyInstallReset(deps)
+    expect(claimFreshTag).toHaveBeenCalledWith("alice")
   })
 
   it("persists whatever fresh tag the claim landed when the legacy name is gone", async () => {

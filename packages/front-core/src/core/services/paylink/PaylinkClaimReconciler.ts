@@ -1,5 +1,6 @@
 import type { PaylinkTransaction, Transaction } from "src/types"
 import { TransactionStorage } from "../../storages/TransactionStorage"
+import { getActiveNetworkId } from "../../activeNetworkId"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isRefundInFlight } from "./refundInFlight"
 import { logger } from "src/utils/logger"
@@ -17,7 +18,11 @@ import { logger } from "src/utils/logger"
  *
  * `isClaimed` is written monotonically and the `paylinkClaimed` event fires only
  * on the genuine unclaimed -> claimed transition (the serialized update returns
- * `true` exactly once).
+ * `true` exactly once). The one reverse path is `demotePaylinkClaim` (reorg),
+ * which bumps the row's `reorgEpoch` so an in-flight sweep cannot re-flip it.
+ * `reconcile()` drives it via a reverse leg over claimed rows: an UNSPENT read
+ * on a previously-claimed row is unambiguous — every spend path (claim, refund,
+ * cancel) consumes the same nullifier, so unspent means the claim reorged out.
  */
 
 /** Maps a candidate row's `txHash` to whether its note is spent on-chain. */
@@ -46,7 +51,7 @@ function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
 }
 
 /**
- * A creator PAY row eligible for a claim recheck: not already claimed/refunded,
+ * A creator PAY row eligible for a claim recheck: not already claimed/refunded/migrated,
  * not mid-refund, still carrying the refund material, and with a confirmed
  * create `txHash`.
  */
@@ -55,12 +60,82 @@ function isCandidate(row: PaylinkTransaction): boolean {
     row.emailPaymentAction === "Pay To Email" &&
     !row.isClaimed &&
     !row.isRefunded &&
+    !row.isMigrated &&
     !!row.paylink &&
     !!row.taggingSecret &&
     !!row.payToEmailSecret &&
     !!row.txHash &&
     !isRefundInFlight(row.payToEmailSecret)
   )
+}
+
+/** A claimed creator PAY row eligible for the reverse (reorg) recheck: still
+ * carrying the material `checkSpent` needs and no refund/migration signal.
+ * Ownership is positive: `checkSpent` reads the active chain, so a row from
+ * another network (or an unstamped legacy row) would read unspent there and
+ * be falsely demoted — once the active network is known, only its rows pass. */
+function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
+  const activeNetworkId = getActiveNetworkId()
+  return (
+    row.emailPaymentAction === "Pay To Email" &&
+    row.isClaimed === true &&
+    !row.isRefunded &&
+    !row.isMigrated &&
+    !!row.paylink &&
+    !!row.taggingSecret &&
+    !!row.txHash &&
+    (activeNetworkId === undefined || row.networkId === activeNetworkId)
+  )
+}
+
+/**
+ * Monotonic migrated flip for a row whose escrow the migration exited and whose refund landed on
+ * L1. Same serialized shape as the claim flip: the predicate re-checks live state inside the
+ * storage mutex, so a claim/refund that won the race aborts it. Emits NO `paylinkClaimed`.
+ * Returns `true` exactly once, on the genuine transition.
+ */
+export async function markPaylinkMigrated(
+  txHash: string,
+  storage: ReconcilerStorage = TransactionStorage.get(),
+): Promise<boolean> {
+  return storage.updateTransaction(
+    (tx) =>
+      isPaylinkRow(tx) && tx.txHash === txHash && !tx.isMigrated && !tx.isClaimed && !tx.isRefunded,
+    (tx) => {
+      ;(tx as PaylinkTransaction).isMigrated = true
+    },
+  )
+}
+
+/**
+ * Reorg demote for a claimed paylink — the ONLY writer allowed to flip
+ * `isClaimed` back to `false`. Bumps the row's `reorgEpoch` so a sweep that
+ * read the row pre-demote cannot re-flip it; a fresh reconcile re-checks chain
+ * and re-claims if the claim survived the reorg. Returns `true` on the genuine
+ * claimed -> unclaimed transition, which also emits `paylinkClaimDemoted` so the
+ * notification layer can issue a corrective notice.
+ */
+export async function demotePaylinkClaim(
+  txHash: string,
+  storage: ReconcilerStorage = TransactionStorage.get(),
+  /** When set, the demote only lands if the row's epoch still matches — the
+   * reverse leg's stale-observation fence. */
+  expectedEpoch?: number,
+): Promise<boolean> {
+  const demoted = await storage.updateTransaction(
+    (tx) =>
+      isPaylinkRow(tx) &&
+      tx.txHash === txHash &&
+      tx.isClaimed === true &&
+      (expectedEpoch === undefined || (tx.reorgEpoch ?? 0) === expectedEpoch),
+    (tx) => {
+      const row = tx as PaylinkTransaction
+      row.isClaimed = false
+      row.reorgEpoch = (row.reorgEpoch ?? 0) + 1
+    },
+  )
+  if (demoted) globalEventEmitter.emitPaylinkClaimDemoted({ txHash })
+  return demoted
 }
 
 export class PaylinkClaimReconciler {
@@ -74,13 +149,15 @@ export class PaylinkClaimReconciler {
     this.getActiveAccount = deps.getActiveAccount
   }
 
-  /** Sweep all creator PAY rows. Never throws. */
+  /** Sweep all creator PAY rows — forward (claim detection) plus the reverse
+   * reorg recheck over claimed rows. Never throws. */
   public async reconcile(): Promise<void> {
     try {
-      const candidates = (await this.storage.getTransactions())
-        .filter(isPaylinkRow)
-        .filter(isCandidate)
-      await this.reconcileCandidates(candidates)
+      const rows = (await this.storage.getTransactions()).filter(isPaylinkRow)
+      await this.reconcileCandidates(
+        rows.filter(isCandidate),
+        rows.filter(isClaimedRecheckCandidate),
+      )
     } catch (error) {
       logger.warn("[PaylinkClaimReconciler] reconcile failed:", error)
     }
@@ -98,13 +175,20 @@ export class PaylinkClaimReconciler {
     }
   }
 
-  private async reconcileCandidates(candidates: PaylinkTransaction[]): Promise<void> {
-    if (candidates.length === 0) return
+  private async reconcileCandidates(
+    candidates: PaylinkTransaction[],
+    claimedRows: PaylinkTransaction[] = [],
+  ): Promise<void> {
+    if (candidates.length === 0 && claimedRows.length === 0) return
     const accountAtStart = this.getActiveAccount?.()
+    // Epoch snapshot BEFORE the async spent check: a reorg demote landing
+    // mid-sweep makes this sweep's observation stale for that row.
+    const allRows = [...candidates, ...claimedRows]
+    const epochAtRead = new Map(allRows.map((r) => [r.txHash, r.reorgEpoch ?? 0]))
 
     let spent: Map<string, boolean>
     try {
-      spent = await this.checkSpent(candidates)
+      spent = await this.checkSpent(allRows)
     } catch (error) {
       // Best-effort: a failed batched read leaves every row unchanged.
       logger.warn("[PaylinkClaimReconciler] checkSpent failed:", error)
@@ -126,6 +210,8 @@ export class PaylinkClaimReconciler {
             tx.txHash === row.txHash &&
             !tx.isClaimed &&
             !tx.isRefunded &&
+            !tx.isMigrated &&
+            (tx.reorgEpoch ?? 0) === epochAtRead.get(row.txHash) &&
             !isRefundInFlight(tx.payToEmailSecret ?? ""),
           (tx) => {
             ;(tx as PaylinkTransaction).isClaimed = true
@@ -134,6 +220,18 @@ export class PaylinkClaimReconciler {
         if (flipped) globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash })
       } catch (error) {
         logger.warn("[PaylinkClaimReconciler] row flip failed:", row.txHash, error)
+      }
+    }
+
+    // Reverse leg: only an explicit UNSPENT read demotes — a missing entry
+    // means the check didn't cover the row (per-row failure upstream).
+    for (const row of claimedRows) {
+      if (spent.get(row.txHash) !== false) continue
+      if (accountAtStart !== undefined && this.getActiveAccount?.() !== accountAtStart) return
+      try {
+        await demotePaylinkClaim(row.txHash, this.storage, epochAtRead.get(row.txHash))
+      } catch (error) {
+        console.warn("[PaylinkClaimReconciler] row demote failed:", row.txHash, error)
       }
     }
   }

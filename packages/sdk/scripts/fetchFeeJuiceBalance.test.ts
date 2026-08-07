@@ -12,7 +12,7 @@ const node = createAztecNodeClient(TESTNET_NODE_URL)
 // pnpm test scripts/fetchFeeJuiceBalance.test.ts
 
 export async function fetchFeeJuiceBalance() {
-  const target = AztecAddress.fromString(TARGET_ADDRESS)
+  const target = AztecAddress.fromStringUnsafe(TARGET_ADDRESS)
 
   const protocolAddresses = await node.getProtocolContractAddresses()
   const feeJuiceAddress = protocolAddresses.feeJuice

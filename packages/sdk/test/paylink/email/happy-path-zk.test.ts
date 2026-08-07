@@ -36,6 +36,7 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -73,6 +74,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let fixture: ZkJwtFixture
   let oidcKeyRegistryService: OidcKeyRegistryService
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
@@ -88,6 +90,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     contractService = sandbox.contractService
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     teeSigner = sandbox.teeSigner
     node = sandbox.node
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
@@ -185,14 +188,10 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       token,
       teeSigner,
     )
-    await receiverWallet.pxe.registerContract({
-      instance: tokenInstance,
-      artifact: tokenArtifact,
-    })
-    await receiverWallet.pxe.registerContract({
-      instance: emailRegistryInstance,
-      artifact: emailRegistryArtifact,
-    })
+    await receiverWallet.pxe.registerContractClass(tokenArtifact)
+    await receiverWallet.pxe.registerContract(tokenInstance)
+    await receiverWallet.pxe.registerContractClass(emailRegistryArtifact)
+    await receiverWallet.pxe.registerContract(emailRegistryInstance)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(
@@ -225,7 +224,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { resolveSpendMetadata },
+      { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)

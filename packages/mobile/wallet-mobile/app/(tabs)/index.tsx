@@ -44,6 +44,7 @@ import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
 import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
+import { l2ExplorerTxUrl } from "../../src/utils/explorer"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { deriveRecentWithdrawWallets } from "../../src/wallet/recentWithdrawWallets"
@@ -68,6 +69,8 @@ import {
   resolveContactByCounterparty,
 } from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useRegistrationState } from "../../src/hooks/useRegistrationState"
+import { useRegistrationBadgeTap } from "../../src/hooks/useRegistrationBadgeTap"
 import { useRefundFlow } from "../../src/refund/useRefundFlow"
 import { RefundProgressOverlay } from "../../src/refund/RefundProgressOverlay"
 import { useRequestResult } from "../../src/requests/RequestResultProvider"
@@ -191,6 +194,8 @@ function HomeWithAccount() {
 
   const { currentWalletIdentity } = useUserProfile()
   const userTag = currentWalletIdentity.tag
+  const registrationSnapshot = useRegistrationState()
+  const handleRegistrationBadgeTap = useRegistrationBadgeTap(registrationSnapshot)
 
   // ─── Deposit flow ────────────────────────────────────────────────────────
 
@@ -871,6 +876,8 @@ function HomeWithAccount() {
         userHasFunded={userHasFunded}
         hasUnviewedStory={topOverlay.hasUnviewedStory}
         hasUnreadNotifications={hasUnreadNotifications}
+        registrationState={registrationSnapshot.state}
+        onRegistrationBadgeTap={handleRegistrationBadgeTap}
         showInviteCard={false /* invite/referral cards hidden for this version */}
         transactions={homeTransactionsJson}
         pendingTransactions={pendingTransactionsJson}
@@ -1116,6 +1123,10 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
       ? { kind: "replaced" }
       : { kind: "completed" },
     steps: [],
+    // Every row through this builder is an L2 tx (bridge rows route through
+    // `buildBridgeTxDetailDTO`), so the Transaction ID row links to Aztec Scan.
+    // Rows without a real hash (requests, pre-submit synths) get no link.
+    explorerUrl: tx.txHash ? l2ExplorerTxUrl(tx.txHash) : undefined,
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
     // "Cancel link" CTA held — see activity.tsx's buildTxDetailDTO +

@@ -13,6 +13,17 @@ pub fn parse_decimal_field<let N: u32>(bytes: [u8; N], len: u32) -> Field {
     result
 }
 
+/// Pin every byte of a claim-value buffer at or past `len` to zero. verifyJwt
+/// hashes the full buffer, so an unconstrained tail lets a prover forge a
+/// canonical aud/email/sub hash from a shorter value.
+pub fn assert_claim_tail_zero<let MAX_LEN: u32>(storage: [u8; MAX_LEN], len: u32) {
+    for i in 0..MAX_LEN {
+        if i >= len {
+            assert(storage[i] == 0, "claim value tail must be zero-padded");
+        }
+    }
+}
+
 /// Wrapper around decoded JWT payload JSON bytes providing typed claim extraction.
 /// Uses the unconstrained-extraction + constrained-verification pattern from string_search.
 ///
@@ -66,6 +77,37 @@ impl<let N: u32> JwtPayload<N> {
         is_true
     }
 
+    /// Assert the `email_verified` claim is true. Google must send the JSON
+    /// boolean `true`; Apple may send either the boolean `true` or the string
+    /// `"true"` (a documented deviation from the OIDC spec), so the string form
+    /// is accepted only when `is_apple`. `false`, `"false"`, a missing claim, a
+    /// Google string form, or anything else reverts. The payload is signed and
+    /// compact JSON, so an exact key:value match is provider-authored; the
+    /// trailing ',' / '}' check rejects values like `truer`.
+    pub fn assert_email_verified(self, is_apple: bool) {
+        // `"email_verified":true` (21 bytes) and `"email_verified":"true"` (23).
+        let bool_ok = self.claim_pair_present("\"email_verified\":true".as_bytes());
+        let str_ok = self.claim_pair_present("\"email_verified\":\"true\"".as_bytes());
+        assert(bool_ok | (is_apple & str_ok), "email not verified by provider");
+    }
+
+    /// True iff `needle` occurs in the payload immediately followed by a ','
+    /// or '}' delimiter. A plain scan (mirrors the duplicate-key scan below):
+    /// `substring_match` reverts when the needle is absent, so it cannot be
+    /// used to test "is one of two forms present".
+    fn claim_pair_present<let NL: u32>(self, needle: [u8; NL]) -> bool {
+        let mut found = false;
+        for i in 0..(N - NL) {
+            let mut bytes_match = true;
+            for j in 0..NL {
+                bytes_match = bytes_match & (self.payload_json[i + j] == needle[j]);
+            }
+            let after = self.payload_json[i + NL];
+            found = found | (bytes_match & ((after == 44) | (after == 125)));
+        }
+        found
+    }
+
     /// Internal: extract and constrain a claim from the payload.
     /// When check_no_duplicate is true, asserts the key does not appear again after its value (prevents duplicate-key injection).
     fn get_claim<let KEY_LEN: u32, let MAX_VAL_LEN: u32>(
@@ -109,12 +151,23 @@ impl<let N: u32> JwtPayload<N> {
             assert(haystack.body[index_after_value - 1] == 34); // closing '"'
         }
 
-        // Assert each byte of the extracted value matches the payload
+        // Match each value byte, and forbid value terminators inside the value so
+        // value.len() is pinned to the first boundary (a longer len would otherwise
+        // absorb later payload bytes). Mirrors extract_claim_unconstrained.
         for i in 0..MAX_VAL_LEN {
             if i < value.len() {
-                assert(haystack.body[value_start_index + i] == value.storage()[i]);
+                let b = value.storage()[i];
+                assert(haystack.body[value_start_index + i] == b);
+                if is_value_quoted {
+                    assert(b != 34); // '"'
+                } else {
+                    assert((b != 34) & (b != 44) & (b != 125)); // '"' ',' '}'
+                }
             }
         }
+
+        // Pin the tail to zero so it can't leak into the full-buffer hashes.
+        assert_claim_tail_zero(value.storage(), value.len());
 
         // Assert the character after the value is ',' or '}' (valid JSON delimiter)
         let char_after_value = haystack.body[index_after_value];
@@ -179,4 +232,115 @@ impl<let N: u32> JwtPayload<N> {
 
         value
     }
+}
+
+// Boolean `true` is accepted for both providers; the string `"true"` only for
+// Apple; everything else reverts. A full verify_jwt path needs a signed fixture.
+#[test]
+fn email_verified_accepts_bool_and_apple_string() {
+    // Google boolean `true`.
+    let mut g: [u8; 768] = [32; 768];
+    let gs = "{\"email_verified\":true}".as_bytes();
+    for i in 0..gs.len() {
+        g[i] = gs[i];
+    }
+    JwtPayload::new(g).assert_email_verified(false);
+
+    // Apple boolean `true` (Apple may send either encoding).
+    let mut ab: [u8; 768] = [32; 768];
+    let abs = "{\"email_verified\":true}".as_bytes();
+    for i in 0..abs.len() {
+        ab[i] = abs[i];
+    }
+    JwtPayload::new(ab).assert_email_verified(true);
+
+    // Apple string `"true"`.
+    let mut a: [u8; 768] = [32; 768];
+    let ap = "{\"email_verified\":\"true\"}".as_bytes();
+    for i in 0..ap.len() {
+        a[i] = ap[i];
+    }
+    JwtPayload::new(a).assert_email_verified(true);
+}
+
+// The string form is Apple-only: a Google (is_apple=false) string reverts.
+#[test(should_fail_with = "email not verified by provider")]
+fn email_verified_rejects_google_string() {
+    let mut json: [u8; 768] = [32; 768];
+    let src = "{\"email_verified\":\"true\"}".as_bytes();
+    for i in 0..src.len() {
+        json[i] = src[i];
+    }
+    JwtPayload::new(json).assert_email_verified(false);
+}
+
+// A false value reverts for either provider.
+#[test(should_fail_with = "email not verified by provider")]
+fn email_verified_rejects_false() {
+    let mut json: [u8; 768] = [32; 768];
+    let src = "{\"email_verified\":false}".as_bytes();
+    for i in 0..src.len() {
+        json[i] = src[i];
+    }
+    JwtPayload::new(json).assert_email_verified(true);
+}
+
+/// A value followed by more string fields still extracts to the first boundary,
+/// and the no-terminator constraint accepts a legitimate email. (The forged
+/// longer-len attack needs an ACVM witness override, unreachable from an honest test.)
+#[test]
+fn get_claim_pins_first_boundary() {
+    let json = "{\"email\":\"alice@gmail.com\",\"email_verified\":true,\"name\":\"John Doe\"}"
+        .as_bytes();
+    let mut payload: [u8; 768] = [0; 768];
+    for i in 0..json.len() {
+        payload[i] = json[i];
+    }
+    let email: BoundedVec<u8, 64> =
+        JwtPayload::new(payload).get_claim_string_unique("email".as_bytes());
+
+    let expected = "alice@gmail.com".as_bytes();
+    assert(email.len() == expected.len(), "email must be canonical length");
+    for i in 0..expected.len() {
+        assert(email.storage()[i] == expected[i], "email byte mismatch");
+    }
+}
+
+/// Unquoted branch: a number followed by another field extracts to the first boundary.
+#[test]
+fn get_claim_number_pins_first_boundary() {
+    let json = "{\"iat\":1234567890,\"exp\":9999999999}".as_bytes();
+    let mut payload: [u8; 768] = [0; 768];
+    for i in 0..json.len() {
+        payload[i] = json[i];
+    }
+    let iat = JwtPayload::new(payload).get_claim_number("iat".as_bytes());
+    assert(iat == 1234567890, "iat must be canonical value");
+}
+
+// An honest #[test] can't reach the tail forgery (the extractor zero-fills
+// the tail), so these hit assert_claim_tail_zero directly.
+
+#[test]
+fn claim_tail_zero_padded_ok() {
+    // Short value (len 3) with a zero tail, and a full-length value: both pass.
+    let mut storage: [u8; 8] = [0; 8];
+    storage[0] = 120;
+    storage[1] = 121;
+    storage[2] = 122;
+    assert_claim_tail_zero(storage, 3);
+
+    let full: [u8; 3] = [65, 66, 67];
+    assert_claim_tail_zero(full, 3);
+}
+
+// A non-zero byte past `len` (the forged tail) must be rejected.
+#[test(should_fail_with = "claim value tail must be zero-padded")]
+fn claim_tail_forgery_rejected() {
+    let mut storage: [u8; 8] = [0; 8];
+    storage[0] = 120;
+    storage[1] = 121;
+    storage[2] = 122;
+    storage[3] = 46;
+    assert_claim_tail_zero(storage, 3);
 }

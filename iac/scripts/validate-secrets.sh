@@ -19,7 +19,7 @@
 # Deferred keys (populated by later bring-up steps) are reported as info, never
 # fail the gate:
 #   */DATABASE_URL                              → iac/scripts/rds-bootstrap.sh
-#   OXIDE_ACCOUNT_{REGISTRY,FACTORY,PAYMASTER}  → seeded after the Phase-5 deploy
+#   OXIDE_ACCOUNT_{REGISTRY,FACTORY}            → seeded after the Phase-5 deploy
 #
 # Usage:
 #   TIER=prod ./validate-secrets.sh
@@ -37,7 +37,7 @@ fi
 
 PATH_PREFIX="/obsidion/${TIER}/"
 MANIFEST="$SCRIPT_DIR/secrets-expected/${TIER}.txt"
-DEFERRED_REGEX='/(DATABASE_URL|OXIDE_ACCOUNT_REGISTRY|OXIDE_ACCOUNT_FACTORY|OXIDE_ACCOUNT_PAYMASTER)$'
+DEFERRED_REGEX='/(DATABASE_URL|OXIDE_ACCOUNT_REGISTRY|OXIDE_ACCOUNT_FACTORY)$'
 
 echo "Validating ${PATH_PREFIX}* secrets in region $REGION..."
 

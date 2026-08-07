@@ -15,7 +15,7 @@ import type { Address, Hex } from "viem"
 import { registerLiveEnclave } from "./lib/oxideTeeRegistration.js"
 
 const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
-const DEFAULT_VERSION = "v4"
+const DEFAULT_VERSION = process.env.OXIDE_VERSION || "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 // Same portal-owner key deploySandboxOxide.ts uses (the deployer is the portal owner).
@@ -40,8 +40,10 @@ async function main(): Promise<void> {
   const nitroValidator = manifest.shared.nitroValidator as Address
 
   const node = createAztecNodeClient(aztecNodeUrl)
+  const nodeInfo = await node.getNodeInfo()
   const wallet = await ObsidionWalletTestClass.create(node, {
     dataDirectory: `pxe-oxide-register-${Date.now()}`,
+    proverEnabled: nodeInfo.realProofs,
   })
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
@@ -50,21 +52,20 @@ async function main(): Promise<void> {
         accountData.secret,
         accountData.salt,
         accountData.signingKey,
+        accountData.type,
       )
       const completeAddress = await manager.getCompleteAddress()
       return manager.getAccountContract().getAccount(completeAddress)
     }),
   )
   await wallet.setAccounts(accounts)
-  await wallet.pxe.registerContract({
-    instance: await getSponsoredFPCInstance(),
-    artifact: SponsoredFPCContractArtifact,
-  })
+  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await wallet.pxe.registerContract(await getSponsoredFPCInstance())
   const from = accounts[0]
   const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   const l2TokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
-  const l2Token = AssertedTokenContract.at(AztecAddress.fromString(current.l2Token), l2TokenArtifact, wallet)
+  const l2Token = AssertedTokenContract.at(AztecAddress.fromStringUnsafe(current.l2Token), l2TokenArtifact, wallet)
 
   console.log(`Registering enclave at ${current.enclaveUrl} against portal ${current.portal}...`)
   await registerLiveEnclave({

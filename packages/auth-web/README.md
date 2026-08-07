@@ -33,9 +33,9 @@ passkeys against that RP.
 ## Hosting
 
 Its own Vercel project (kept separate from `@obsidion/paylink-web` so the RP hosts and their
-related-origins file are not co-served on paylink domains), with both `auth.zk.money` and
+related-origins lists are not co-served on paylink domains), with both `auth.zk.money` and
 `auth.test.zk.money` attached as domains (mirrors `paylink`/`paylink.test` sharing paylink-web).
-DNS CNAMEs live in `iac/dns/records.tf`.
+DNS CNAMEs live in `iac/envs/prod/core/dns.tf`.
 
 > Apple's CDN caches AASA files — after the first deploy it can take up to ~24h before passkey
 > ceremonies against a new RP domain succeed. The app's RP flip must not ship until this host serves

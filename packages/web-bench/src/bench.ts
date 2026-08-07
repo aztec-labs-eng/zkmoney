@@ -127,7 +127,7 @@ async function attachAccount(ctx: BenchContext, stored: StoredAccount): Promise<
  */
 export async function runTransfer(ctx: BenchContext): Promise<string> {
   if (!ctx.tokenService) throw new Error("token service not initialized — create an account first")
-  const recipient = AztecAddress.fromString(TRANSFER_RECIPIENT)
+  const recipient = AztecAddress.fromStringUnsafe(TRANSFER_RECIPIENT)
   console.log(
     "[bench] transfer: sending",
     TRANSFER_AMOUNT,

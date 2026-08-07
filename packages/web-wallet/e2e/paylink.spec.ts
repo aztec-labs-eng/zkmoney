@@ -1,0 +1,92 @@
+import { execSync } from "node:child_process"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { expect, test } from "@playwright/test"
+import {
+  addVirtualAuthenticator,
+  forwardBrowserProblems,
+  hasCachedNameClaim,
+  onboard,
+} from "./helpers"
+
+// The DIRECT-paylink rail on the REAL (oxide/asserted) token, end to end:
+// onboard (ClaimFPC subscription) → fund via the bridge's stored-unclaimed-
+// deposit rail (L1 portal deposit; the browser PXE stores the hint and the
+// first spend claims it lazily IN the same tx) → create a link (ClaimFPC-
+// sponsored, TEE-attested deposit on a counterfactual escrow, single sim,
+// in-browser proof) → claim it (sponsored claim(recipient), recipient-
+// authorized). Requires the mock enclave registered (--with-enclave).
+// Reaching "Claimed" proves both sponsored TEE txs mined and the escrow paid.
+const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
+const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
+const FUND_AMOUNT = (100n * 10n ** 18n).toString()
+
+test("paylink: sponsored create → sponsored claim", async ({ context, page }) => {
+  test.setTimeout(FLOW_TIMEOUT + 420_000)
+  const handle = `pl${Date.now().toString(36)}`
+  forwardBrowserProblems(page)
+  await addVirtualAuthenticator(context, page)
+
+  const address = await onboard(page, handle, FLOW_TIMEOUT)
+
+  // Fund: L1 portal deposit addressed to this account; the STORE PARAMS go
+  // into localStorage, where the gateway redeems them (free utility sim) and
+  // the paylink deposit claims them lazily in-tx.
+  const fundOut = execSync(
+    `pnpm exec tsx scripts/fundSandboxAssertedDeposit.ts ${address} ${FUND_AMOUNT}`,
+    { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
+  ).toString()
+  const paramsMatch = fundOut.match(/DEPOSIT_PARAMS: (\{.*\})/)
+  if (!paramsMatch)
+    throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${fundOut.slice(-800)}`)
+  await page.evaluate(
+    (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
+    JSON.parse(paramsMatch[1]!),
+  )
+
+  // Create: payment-link card → amount → confirm → sponsored deposit (one
+  // passkey signature covers the escrow's funding pull; the proof runs
+  // in-browser). This is the account's FIRST tx, so the deferred ClaimFPC
+  // subscribe (+ account setup) is BATCHED into this very tx via
+  // subscribe_with_name_claim — asserted below by the consumed record.
+  await page.getByRole("button", { name: "Create payment link" }).click()
+  await page.getByLabel("Amount (zkUSD)").fill("5")
+  await page.getByRole("button", { name: "Continue" }).click()
+  await expect(page.getByText("Free — sponsored")).toBeVisible()
+  // The CTA reads "Connecting…" until the background TEE signer connect lands.
+  // Assert it flips within a bounded window — a bricked connect should fail
+  // here in minutes, not eat the whole test timeout on the click below.
+  await expect(page.getByRole("button", { name: "Create link" })).toBeEnabled({
+    timeout: 180_000,
+  })
+  await page.getByRole("button", { name: "Create link" }).click()
+  await raceErrorModal(page, "Link created")
+  // The batched subscribe landed with the create tx — the sponsored CLAIM below is what proves it,
+  // since `sponsor` reverts without a subscription note. The artifacts are deliberately KEPT: the
+  // subscription nullifier is siloed per FPC instance, so they subscribe again on the next one.
+  expect(await hasCachedNameClaim(page, address)).toBe(true)
+
+  // View: the link is self-contained in the fragment. Amounts render at the
+  // token's real decimals (formatUnits), so 5 tokens display as "$5".
+  await page.getByRole("button", { name: "View link" }).click()
+  await expect(page.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
+
+  // Claim: sponsored, payout to the active account.
+  await page.getByRole("button", { name: "Claim privately" }).click()
+  await raceErrorModal(page, "Claimed to your account")
+})
+
+/** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
+async function raceErrorModal(page: import("@playwright/test").Page, successText: string) {
+  await Promise.race([
+    page.getByText(successText).waitFor({ timeout: 600_000 }),
+    page
+      .getByRole("alertdialog")
+      .waitFor({ timeout: 600_000 })
+      .then(async () => {
+        const body = await page.locator("body").innerText()
+        throw new Error(`flow surfaced an error instead of "${successText}": ${body.slice(0, 400)}`)
+      }),
+  ])
+}

@@ -4,6 +4,7 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import {
   type ForeignCallHandler,
   type ExecutionError,
+  type ACVMRNJSI,
   beginExecuteUserCircuit,
   executeProtocolCircuit,
   resumeExecuteUserCircuit,
@@ -67,6 +68,13 @@ function checkAbort(): void {
 export class ACVMRNSimulator implements CircuitSimulator {
   private bytecodeCache = new Map<string, Uint8Array>()
 
+  /**
+   * @param acvmHandle Native ACVM JSI handle to bind witgen to. Omit for the
+   * single-runtime default (`globalThis.__acvmnative`); the dual-generation
+   * toolchain injects the per-generation handle (`resolveAcvmNative('__acvmnativeV4'|'…V5')`).
+   */
+  constructor(private readonly acvmHandle?: ACVMRNJSI) {}
+
   async executeProtocolCircuit(
     input: ACVMWitness,
     artifact: NoirCompiledCircuitWithName,
@@ -109,7 +117,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
 
     // Step 3: Execute protocol circuit via BINARY JSI path (NO HEX DECODING! ~1.5s saved)
     const t_exec = performance.now()
-    const res = await executeProtocolCircuit(acirBytes, witnessArray)
+    const res = await executeProtocolCircuit(acirBytes, witnessArray, this.acvmHandle)
     const exec_ms = performance.now() - t_exec
 
     if ((res as any).error) {
@@ -192,7 +200,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
     const t_begin_start = performance.now()
     let res: Awaited<ReturnType<typeof beginExecuteUserCircuit>>
     try {
-      res = await beginExecuteUserCircuit(acirBytes, witnessPairs)
+      res = await beginExecuteUserCircuit(acirBytes, witnessPairs, this.acvmHandle)
     } catch (err: any) {
       const msg = err?.message ?? (typeof err === "string" ? err : JSON.stringify(err))
       console.debug(`[ACVMRNSimulator] beginExecuteUserCircuit failed for ${funcName}: ${msg}`)
@@ -264,7 +272,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
       // TIME: Resume execution (JSI call)
       const t_resume_start = performance.now()
       try {
-        res = await resumeExecuteUserCircuit(res.token, responses as any)
+        res = await resumeExecuteUserCircuit(res.token, responses as any, this.acvmHandle)
       } catch (err: any) {
         const msg = err?.message ?? (typeof err === "string" ? err : JSON.stringify(err))
         console.debug(

@@ -46,3 +46,4 @@ packages/example-app
 # CRS / large binaries — these only matter for mobile
 **/bn254.local
 **/grumpkin.local
+**/grumpkin-v1.local

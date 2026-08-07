@@ -16,7 +16,9 @@ export const networks = [Network.TESTNET, Network.SANDBOX]
 
 // ── Contracts catalog ─────────────────────────────────────────────────
 
-export const CONTRACT_SERVICE_VERSION = "0.0.2"
+// Keys the address registry (`registry[version][contract].address[network]`). Each generation must
+// resolve its own slot, so this MUST differ from the frozen v4 snapshot's baked "0.0.2".
+export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY
@@ -29,6 +31,9 @@ export const DEFAULT_CONTRACTS = {
   fpcUSDContract: "fpcUSDContract",
   fpcEURContract: "fpcEURContract",
   obsidionFPC: "obsidionFPC",
+  // Campaign sponsorship for clients without App Attest: eligibility is the
+  // user's NameClaim + bootstrap-key binding, not a device attestation.
+  claimFpc: "claimFpc",
   obsidionAccountAlpha: "obsidionAccountAlpha",
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   paylinkEmail: "paylinkEmail",
@@ -44,6 +49,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.fpcUSDContract,
   DEFAULT_CONTRACTS.fpcEURContract,
   DEFAULT_CONTRACTS.obsidionFPC,
+  DEFAULT_CONTRACTS.claimFpc,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.paylinkEmail,
@@ -187,6 +193,27 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
+// ── Local config ─────────────────────────────────────────────────────
+
+// Declared here (not in ./types) so the defaults object and the shape stay one
+// declaration; ./types re-exports the type, mirroring the Network enum pattern.
+export interface LocalConfig {
+  devMode: boolean
+  /** Opt-in analytics: false (the default) sends nothing. */
+  analyticsConsent: boolean
+  /** Whether the consent prompt has been answered — a decline is a persisted `false` consent. */
+  analyticsAsked: boolean
+}
+
+export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
+  devMode: false,
+  analyticsConsent: false,
+  analyticsAsked: false,
+}
+
+/** Every setting persists under its own storage key: `obsidion_config:<key>`. */
+export const CONFIG_STORAGE_KEY_PREFIX = "obsidion_config:"
+
 // ── Chain ────────────────────────────────────────────────────────────
 
 export const L1_CHAIN_ID = {
@@ -195,10 +222,33 @@ export const L1_CHAIN_ID = {
   MAINNET: 1,
 }
 
+/** Network → L1 chain id. The only per-network PXE/L1 axis (DESIGN.md §5.7). */
+export const L1_CHAIN_ID_BY_NETWORK: Record<Network, number> = {
+  [Network.SANDBOX]: L1_CHAIN_ID.LOCAL,
+  [Network.TESTNET]: L1_CHAIN_ID.SEPOLIA,
+  [Network.MAINNET]: L1_CHAIN_ID.MAINNET,
+}
+
+export function l1ChainIdForNetwork(network: Network): number {
+  const id = L1_CHAIN_ID_BY_NETWORK[network]
+  if (id === undefined) throw new Error(`l1ChainIdForNetwork: unknown network ${network}`)
+  return id
+}
+
+/**
+ * Prefix of the bootstrap key's L2 binding message,
+ * keccak(L2_BINDING_MESSAGE_PREFIX || l2_address_be32). Must match ClaimFPC's
+ * in-circuit BINDING_PREFIX (claim_fpc/src/eligibility.nr).
+ */
+export const L2_BINDING_MESSAGE_PREFIX = "OBSIDION_L2_BINDING_V1"
+
+// Keyless public endpoints, used only as the last-resort default when no build supplies its own
+// (VITE_L1_RPC_URL / EXPO_PUBLIC_L1_RPC_URL). They are rate-limited — a deployment that reads L1 in
+// anger points at a keyed provider.
 export const L1_RPC_URL = {
   LOCAL: "http://localhost:8545",
-  SEPOLIA: "https://eth-sepolia.public.blastapi.io",
-  MAINNET: "https://eth-mainnet.public.blastapi.io",
+  SEPOLIA: "https://ethereum-sepolia-rpc.publicnode.com",
+  MAINNET: "https://ethereum-rpc.publicnode.com",
 }
 
 // ── URLs ─────────────────────────────────────────────────────────────
@@ -227,7 +277,8 @@ export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
   "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
 
-export const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
+// TODO: This is annoying we have all of these, they need to be cleaned and unified
+export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
@@ -243,20 +294,22 @@ export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-art
 // runtime and are fetched as one atomic tuple by OxideEnvRegistryClient in
 // @obsidion/contracts.
 //
-// "v4" is oxide's designated long-lived stable stream — the one the
-// currently deployed addresses/enclave already match. The manifest's other
-// keys (vtest, mitch, alvaro) are personal dev streams: never pin those,
-// and never follow "latest".
+// "v5" is the canonical post-cutover stream (its tuple's rollupVersion matches
+// the canonical GENERATIONS entry); "v4" is the frozen band's stream, still
+// read by the migration exit. The manifest's other keys (vtest, mitch, alvaro)
+// are personal dev streams: never pin those, and never follow "latest".
 //
 // dev.json must NEVER ship in a released binary — wallet-mobile's release
 // guard throws on it in non-dev builds. staging.json is the shipped manifest;
 // dev.json is reachable only via the local-smoke escape hatch in
 // wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
 export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
+  // `version` and `expectedGitSha` here are FALLBACKS: wallet-mobile derives both from the
+  // canonical GENERATIONS entry (same rule boot uses), so the manifest band always matches the
+  // booted rollup and cutover needs no edit here. Per-band shas live on the GENERATIONS entries.
   [Network.TESTNET]: {
     manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
-    version: "v4",
-    expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
+    version: "v5",
   },
   // Only testnet has a baked default. Sandbox uses the local-smoke override;
   // mainnet's profile is env-supplied (EXPO_PUBLIC_OXIDE_*_MAINNET, Design B),
@@ -278,8 +331,9 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 // escape hatch (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE) is set.
 // `expectedGitSha` is the FULL 40-char deploy sha of the deployed STAGING cut; the
 // boot-time drift WARN (OxideEnvRegistryClient) compares the live tuple.gitSha
-// against it full-to-full. Both the shipped staging profile and this dev
-// override carry that staging cut, and it moves only when staging redeploys.
+// against it full-to-full. This dev override carries the v4 staging cut (the
+// shipped testnet profile pins the v5 stream's own cut); each moves only when
+// its deployment rolls.
 // The `vendor/oxide` pin is separate: it may sit on a NEWER deploy cut than
 // this sha when that cut is interface-identical (same contract sources → same
 // class-ids/VKs), which serves multiple live deployments from one pin (§5.5).
@@ -288,21 +342,21 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 // boot fires the drift WARN by design.
 export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
   manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
-  version: "v4",
-  expectedGitSha: "3e22bc848458039c94b406de93075581e00177e5",
+  version: "v5",
+  expectedGitSha: "49f7819abbe323170efcfcc205aa7a3ac8d35669",
 }
 
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes
 // `process.env.PORT || SERVICE_PORTS.<service>` at use site; the env
 // override stays authoritative. `as const` gives consumers literal
-// types (e.g. `5040` not `number`).
+// types (e.g. `5060` not `number`).
 
 export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
-  fees: 5040,
   senderDiscovery: 5050,
   accountService: 5060,
+  zkmoneyApi: 5070,
   addressRegistry: 8082,
 } as const
 
@@ -315,26 +369,127 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x22cf7fd4505a6faba9d12b908e5c1c5361ff9f7d1d1655cab84137b8f4685816",
-  paylinkEmail: "0x1ae1a4fe8853fad1ce52d72a6e3da4449c54370a5a2fadddfbd5f70ce4396fc6",
+  paylinkDirect: "0x0726f55eb1bd72bdc57102f552bc8d200358989cf47dd04484bbf99281144daa",
+  paylinkEmail: "0x2d061601bce3fdc8f7b116669bf12a44b23032de80ee78d6efe27ea9abebedfa",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x200153d4817676678917efa6e833eba2092f5e3a659693811aa421fae25c2889"
+  "0x2538757aae83058d73a54e9906efbccd8d59057f4bb41ee2eeb1b5560692c778"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
 // AUTO-GENERATED by packages/backend/src/deploy.ts (refreshZkJwtVkeyHash). The zkJWT
 // circuit's verifying-key hash: plain Poseidon2 of the `bb write_vk` fields. PaylinkEmail
-// .deposit binds it per paylink (ULT-79); the SDK reads it to supply the deposit
+// .deposit binds it per paylink; the SDK reads it to supply the deposit
 // `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in
 // packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
-export const ZKJWT_VKEY_HASH = "0x167f71fd754b7484486379795b851ba401e44a622b032c2a9df1b482d62936c4"
+export const ZKJWT_VKEY_HASH = "0x154dc26037493f350c1518dce36ed3dc11ed47bc51ea31e56fdca34065188935"
 // ── END AUTO-GEN: zkjwt vkey hash ──
+
+/** UltraHonk vk field count for the zkJWT circuit (`bb write_vk` output). */
+export const VKEY_FIELD_COUNT = 115
+/** UltraHonk proof field count for the zkJWT circuit. */
+export const PROOF_FIELD_COUNT = 458
+/** Public input count emitted by the zkJWT circuit. */
+export const ZKJWT_PUBLIC_INPUT_COUNT = 7
+
+// ── Exit-bundle protocol ─────────────────────────────────────────────
+// Wire version of the host↔exit-bundle postMessage envelope (types in
+// ../types/exitBundle.ts). Bump only on a non-additive wire change; the
+// bundle mirror and the golden vector must move in the same change.
+
+export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
+
+/**
+ * Exit-broadcast calls per v5 transaction: the account entrypoint's 5-slot AppPayload
+ * (ACCOUNT_MAX_CALLS in payloads.nr) minus the sponsor-FPC fee call in slot 0.
+ */
+export const MAX_EXIT_CALLS_PER_TX = 4
+
+// ── Generation manifest ──────────────────────────────────────────────
+// The rollup generations THIS app build supports, keyed by on-chain rollup
+// version (types/exitBundle.ts GenerationManifestEntry). Frozen entries name
+// the demoted chain surface + exit-bundle asset; the canonical entry is the
+// live generation. Deprecating a generation = deleting its entry + asset.
+// The L1 registry (getCanonicalRollup()) stays the runtime source of truth;
+// the manifest↔registry cross-check is deferred follow-up work.
+//
+// PoC wiring: sandbox/harness only. The harness deploys portal/ERC20 fresh per
+// run, so those land in the entry at runtime from the migration handoff (the
+// dev trigger / test overrides the placeholders); testnet values are added
+// when a real cutover is scheduled.
+// `version` is the on-chain rollupVersion detectGenerations matches against
+// (node_getNodeInfo → rollupVersion), NOT a human "v4/v5" label. The dual-rollup
+// sandbox/harness reports these deterministic per-config values (:8080 frozen,
+// :8081 canonical); re-read via node_getNodeInfo if the harness rollup config
+// changes. Real testnet values replace these when a cutover is scheduled.
+export const GENERATIONS = [
+  {
+    version: 4127419662, // v4 testnet canonical v4 rollup (:8080, pre-upgrade)
+    status: "frozen",
+    stack: "v4", // wallet/PXE built from the frozen sdk snapshot (sdk-mobile-v4), 4.3.0 node_* RPC
+    // v4 native fork: the *_v4 dynamic frameworks (BBRN_v4 / ACVMRN_v4 / NoircAbiRN_v4),
+    // acvm/noirc crates pinned to noir 1d9727a6 (v4.3.0). nativeHandles bind the
+    // toolchain (prover/simulator) and the honk path (setHonkGeneration) to this fork.
+    nativeRuntime: true,
+    nativeHandles: { bb: "BBRNV4", acvm: "__acvmnativeV4", noirc: "__noircabinativeV4" },
+    contractServiceVersion: "0.0.2", // v4 deployed contracts live in the registry's 0.0.2 slot
+    nodeUrl: "https://v4.testnet.rpc.aztec-labs.com",
+    // Staging v4 band, from oxide SSM /oxide/staging/versions/v4/* and verified on chain.
+    // Sepolia carries a SECOND v4 portal (0x390C2e7B…dc120) with the same ROLLUP_VERSION and
+    // the same underlying but a different POOL (0x15Ac385f…B859 vs 0x7c464Ec6…36d6). Pinning
+    // that one yields a well-formed payload aimed at the wrong pool rather than a loud failure,
+    // so check UNDERLYING() and POOL() against SSM before changing these. The harness still
+    // overrides both at runtime from the migration handoff.
+    portalAddress: "0x464A098BB52e5D5E2019c78D43BBAF255B2F7fD3",
+    erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    // Exit-flow SubsidyManager for the frozen v4 portal — a required Pool.processWithdrawals
+    // argument, which the Pool rejects at zero. SSM-only in this deployment; read from
+    // versions.v4.current once oxide publishes it. NOT the deposit-flow subsidyManager the
+    // manifest exposes. Require PORTAL() to equal portalAddress above before pinning a
+    // replacement — the address first supplied for this slot was the v5 band's.
+    exitSubsidyManager: "0xf9103D478DC61Cb41E3cFeF2845EBF14FB7fCd21",
+    // Deploy sha of the staging v4 oxide cut; the exit WARNs if the live manifest drifts.
+    expectedGitSha: "6e97c0bc0207ab0334734ac941165f3c76479d9b",
+    bundleAsset: "exit-v4",
+    // Canonical v4 backend pins the staging tier (*.staging.zk.money). Sandbox/local
+    // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
+    services: {
+      addressRegistry: "https://addresses.staging.zk.money",
+      emailRegistry: "https://email-registry.staging.zk.money",
+      accountService: "https://account.staging.zk.money",
+      resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json",
+    },
+  },
+  {
+    version: 1821665230, // v5 testnet rollup (v5.testnet.rpc.aztec-labs.com node_getNodeInfo → rollupVersion)
+    status: "canonical",
+    stack: "v5", // wallet/PXE built from the current @obsidion/sdk (v5 aztec_* RPC)
+    // v5 native fork: the *_v5 dynamic frameworks (BBRN_v5 / ACVMRN_v5 / NoircAbiRN_v5),
+    // rust-v5 crate pinned to noir c57152f9 (aztec 5.0.1). Packaged
+    // alongside v4 (both nativeRuntime) — the JS toolchain selects per generation.
+    nativeRuntime: true,
+    nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
+    contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
+    nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
+    portalAddress: "0xF76A30DF63522b5a7617c848d45b572729925481",
+    erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
+    expectedGitSha: "78028604b710d66c460ceaac9eef19b30c5fea48",
+    // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
+    // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
+    services: {
+      addressRegistry: "https://addresses.staging.zk.money",
+      emailRegistry: "http://localhost:5110",
+      accountService: "https://account.staging.zk.money",
+      resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json", // we need to manually point this to the new rollup
+    },
+  },
+] as const
 
 // ── Test fixtures ────────────────────────────────────────────────────
 // Industry-standard Anvil/Hardhat dev seed. Used by both backend
-// (fees, deploy) and wallet (front-core, sdk fixtures) streams as the
+// (deploy) and wallet (front-core, sdk fixtures) streams as the
 // canonical test mnemonic. Centralizing eliminates 9 duplicate copies.
 
 export const ANVIL_TEST_MNEMONIC = "test test test test test test test test test test test junk"
@@ -346,5 +501,15 @@ export const ANVIL_TEST_MNEMONIC = "test test test test test test test test test
 // and only inert literals survive. Mobile, sdk, and the SponsorZK fee path all
 // import APP_ATTEST_VK_BASE64 from here.
 // prettier-ignore
-export const APP_ATTEST_VK_BASE64 = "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"
+export const APP_ATTEST_VK_BASE64 = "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"
 // ── END AUTO-GEN: app_attest_chain vkey ──
+
+// ── BEGIN AUTO-GEN: sipa_user_resolution vkey ──
+// AUTO-GENERATED by packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs
+// (run via `pnpm build-contracts -c sipa_user_resolution`). Do NOT edit by hand —
+// the regenerator rewrites everything between the BEGIN/END markers verbatim,
+// and only inert literals survive. The web wallet's SIPA self-broadcast and the ClaimFPC deploy config all
+// import SIPA_RESOLUTION_VK_BASE64 from here.
+// prettier-ignore
+export const SIPA_RESOLUTION_VK_BASE64 = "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"
+// ── END AUTO-GEN: sipa_user_resolution vkey ──

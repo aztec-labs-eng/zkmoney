@@ -19,7 +19,12 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { deriveKeys, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { loadOxideManifestTuple } from "@obsidion/front-core/dist/oxide/loadOxideManifestTuple.js"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import {
   ContractService,
@@ -31,6 +36,7 @@ import {
   TokenService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
+  loadTeeSigner,
   type NetworkType,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -46,6 +52,10 @@ export interface AztecWallet {
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
+  /** Exposed for the front-core pipeline adapters (verifier, NodeLike, tag resolver). */
+  tokenService: TokenService
+  backend: ObsidionWalletBackend
+  account: Awaited<ReturnType<ObsidionWalletBackend["createAdminAccount"]>>["account"]
   /**
    * Tag-to-tag private transfer via TokenService. Amount is human-readable
    * (e.g. "10" for 10 BOLD). Returns the L2 tx hash and the parsed atomic
@@ -79,6 +89,10 @@ export interface GetOrCreateWalletOptions {
   nodeUrl: string
   network: string
   addressRegistryUrl: string
+  /** L1 + manifest config for the TEE co-signer (sends dispatch through it). */
+  l1RpcUrl: string
+  oxideManifestUrl: string
+  oxideManifestVersion: string
 }
 
 /**
@@ -99,10 +113,12 @@ async function resolveFeePaymentMethod(
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
       const instance = await backend.node.getContract(ourFpc)
       if (instance) {
-        await backend.pxe.registerContract({ instance, artifact })
+        await backend.pxe.registerContractClass(artifact)
+        await backend.pxe.registerContract(instance)
         backend.setOwnSponsorFPCAddress(ourFpc)
         const gasSettings = GasSettings.fallback({
           maxFeesPerGas: await backend.node.getCurrentMinFees(),
+          gasLimits: Gas.from((await backend.node.getNodeInfo()).txsLimits.gas),
         })
         log.info("using deployed sponsor FPC", { address: ourFpc.toString() })
         return new ObsidionFeeJuicePaymentMethod(ourFpc, gasSettings)
@@ -119,7 +135,8 @@ async function resolveFeePaymentMethod(
 
   log.info("using Aztec Labs default SponsoredFPC")
   const instance = await getSponsoredFPCInstance()
-  await backend.pxe.registerContract({ instance, artifact: SponsoredFPCContractArtifact })
+  await backend.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await backend.pxe.registerContract(instance)
   return getSponsoredFeePaymentMethod(backend.pxe)
 }
 
@@ -176,11 +193,65 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const tokenService = await TokenService.create(backend, account)
   const tokenInfo = await tokenService.fetchTokenInformation()
 
+  // Sends dispatch through the oxide TEE co-signer; wire it from the manifest's
+  // enclave. Fail-soft: receive/verify flows don't need it, and the sdk throws a
+  // clear error if a send runs without one.
+  try {
+    const tuple = await loadOxideManifestTuple({
+      manifestUrl: opts.oxideManifestUrl,
+      version: opts.oxideManifestVersion,
+      network: network as Network,
+    })
+    // Read-only viem surface; the mnemonic is anvil's public dev one (sandbox) and
+    // is only used to satisfy the extended-client account slot, never to sign.
+    const l1Client = createExtendedL1Client(
+      [opts.l1RpcUrl],
+      "test test test test test test test test test test test junk",
+    )
+    const teeSigner = await loadTeeSigner(tuple.enclaveUrl, tuple.portal as `0x${string}`, l1Client)
+    tokenService.setTeeSigner(teeSigner)
+    log.info("TEE signer connected", { enclaveUrl: tuple.enclaveUrl })
+  } catch (err) {
+    log.warn("TEE signer not connected — sends will fail until the enclave is reachable", {
+      message: err instanceof Error ? err.message : String(err),
+    })
+  }
+
+  // TEE-dispatch sends require spend metadata for every nullified note. The bot's
+  // Schnorr admin account binds it directly from its own key material (the
+  // "Schnorr fixtures" path named by TokenService.sendToken's contract).
+  const resolveSpendMetadata: SpendMetadataResolver = async (nullified) => {
+    if (nullified.owner.toString() !== account.getAddress().toString()) {
+      throw new Error(`spend metadata requested for foreign owner ${nullified.owner}`)
+    }
+    return buildSpendMetadata({
+      secret: identity.secretFr,
+      salt,
+      signingKey: deriveMasterIncomingViewingSecretKey(identity.secretFr),
+      initializerless: false,
+      creationTxHash: nullified.creationTxHash,
+    })
+  }
+  // Lazily spent deposits need the recipient's address preimage + nullifier hiding key
+  // (ObsidionAccounts derive these themselves; Schnorr accounts bind them manually).
+  const resolveDepositSpendMetadata = async (recipient: AztecAddress) => {
+    if (recipient.toString() !== account.getAddress().toString()) {
+      throw new Error(`deposit-spend metadata requested for foreign recipient ${recipient}`)
+    }
+    return {
+      ownerAddressPreimage: account.getCompleteAddress(),
+      masterNullifierHidingKey: (await deriveKeys(identity.secretFr)).masterNullifierHidingSecretKey,
+    }
+  }
+
   return {
     l2Address,
     defaultTokenAddress: tokenInfo.address,
     tokenSymbol: tokenInfo.symbol,
     tokenDecimals: tokenInfo.decimals,
+    tokenService,
+    backend,
+    account,
     async transferToTag(args) {
       log.info("submitting transfer", {
         from: l2Address,
@@ -188,8 +259,10 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
         token: tokenInfo.address,
         amount: args.amount,
       })
-      const recipientAddress = AztecAddress.fromString(args.recipientL2Address)
+      const recipientAddress = AztecAddress.fromStringUnsafe(args.recipientL2Address)
       const result = await tokenService.sendToken(recipientAddress, args.amount, {
+        resolveSpendMetadata,
+        resolveDepositSpendMetadata,
         sendOptions: {
           from: account.getAddress(),
           fee: { paymentMethod: sponsoredFeePaymentMethod },
@@ -227,20 +300,58 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       return tokenService.getBalance()
     },
     async verifyTransferByClaims(args) {
-      const result = await tokenService.verifyTransferClaims({
-        sender: AztecAddress.fromString(args.senderL2Address),
-        recipient: account.getAddress(),
-        amount: args.amountAtomic,
-        blockNumber: args.blockNumber,
-        txHash: TxHash.fromString(args.txHash),
-        recipientAccount: account,
-        // Bubble amount is already atomic (`m.content.amount` is a stringified
-        // atomic bigint per the codec schema), so skip TokenService's
-        // human-readable parse.
-        useRawAmount: true,
-      })
-      return result.ok
+      return registerSenderThenVerify({ pxe: backend.pxe, tokenService, account }, args)
     },
   }
+}
+
+/**
+ * Register the sender with PXE, then verify the transfer claims. Registration
+ * must come first: without it PXE never decrypts the on-chain TransferEvent
+ * into the recipient's scope and the notes stay invisible/unspendable (mirrors
+ * web's createTransferVerifier adapter).
+ */
+export async function registerSenderThenVerify(
+  deps: {
+    pxe: unknown
+    tokenService: Pick<TokenService, "verifyTransferClaims">
+    account: { getAddress(): AztecAddress }
+  },
+  args: {
+    senderL2Address: string
+    amountAtomic: string | bigint
+    txHash: string
+    blockNumber: number
+  },
+): Promise<boolean> {
+  const sender = AztecAddress.fromStringUnsafe(args.senderL2Address)
+  try {
+    const pxe = deps.pxe as {
+      registerTaggingSecretSource?: (args: unknown) => Promise<unknown>
+      registerSender?: (sender: unknown) => Promise<unknown>
+    }
+    if (typeof pxe.registerTaggingSecretSource === "function") {
+      await pxe.registerTaggingSecretSource({ kind: "address-derived", sender })
+    } else {
+      await pxe.registerSender?.(sender)
+    }
+  } catch (err) {
+    log.warn("sender registration failed; verify may not surface the event", {
+      message: err instanceof Error ? err.message : String(err),
+    })
+  }
+  const result = await deps.tokenService.verifyTransferClaims({
+    sender,
+    recipient: deps.account.getAddress(),
+    amount: args.amountAtomic,
+    blockNumber: args.blockNumber,
+    txHash: TxHash.fromString(args.txHash),
+    recipientAccount: deps.account as never,
+    // Bubble amount is already atomic (`m.content.amount` is a stringified
+    // atomic bigint per the codec schema), so skip TokenService's
+    // human-readable parse.
+    useRawAmount: true,
+  })
+  return result.ok
 }
 

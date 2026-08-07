@@ -120,7 +120,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       // `proving-progress` stage events fire under the right scope and the
       // synth-row bridge in `TxLifecycleService` can correlate them.
       // Immediate-cancel-dismiss: also forward `isCancelled`.
-      // ObsidionAccount nullifies sender notes inside `transfer_private_to_private`,
+      // ObsidionAccount nullifies sender notes inside `transfer`,
       // so `TokenService.sendToken` requires a `resolveSpendMetadata` resolver
       // for the TEE-signed spend-metadata path. Build it from the current
       // account's `makeSpendMetadataResolver()`.
@@ -133,7 +133,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       }
       const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
 
-      const txHandle = await tokenService.sendToken(AztecAddress.fromString(to), amount, {
+      const txHandle = await tokenService.sendToken(AztecAddress.fromStringUnsafe(to), amount, {
         ...(opts?.operationId !== undefined ? { operationId: opts.operationId } : {}),
         ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
         // Lazy-start: forward the confirm gate + silent flag so the speculative

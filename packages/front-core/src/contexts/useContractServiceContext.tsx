@@ -2,7 +2,6 @@ import { createContext, useContext, ReactNode, useState, useEffect } from "react
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
-  CONTRACT_SERVICE_VERSION,
   ContractName,
   ContractService,
   ContractServiceOptions,
@@ -10,8 +9,8 @@ import {
   DEFAULT_CONTRACTS_NAME,
   IContractServiceStorage,
   Network,
-  ObsidionWallet,
 } from "@obsidion/sdk"
+import { canonicalContractServiceVersion } from "../core/migration/generationRegistry"
 import { BalanceStorage, NetworkStorage, TokenStorage } from "src/core"
 import { useAztecContext } from "./useAztecContext"
 import { useStorageContext } from "./useStorageContext"
@@ -21,7 +20,7 @@ type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefine
 
 interface ResetConfirmationState {
   isOpen: boolean
-  type: "minor" | "patch" | null
+  type: "minor" | "patch" | "major" | null
   contractService?: ContractService
   contractsChanged?: ContractName[]
 }
@@ -76,6 +75,10 @@ export const ContractServiceProvider = ({
         // a different network, they should construct a new instance (not mutate).
         if (!contractService) {
           setContractService(existingInstance)
+          // An adopted instance (v4 boot path installs the v4-generation
+          // ContractService before this provider runs) still needs the FPC
+          // PXE registrations — idempotent, so safe on any existing instance.
+          await initFPC(existingInstance)
         }
         return
       }
@@ -93,7 +96,7 @@ export const ContractServiceProvider = ({
       logger.log("contract service created: ", newContractService?.getNetwork())
 
       setContractService(newContractService)
-      await initFPC(obsidionWallet, newContractService)
+      await initFPC(newContractService)
 
       try {
         const l1Addresses = await newContractService.getL1Addresses()
@@ -156,7 +159,7 @@ export const ContractServiceProvider = ({
           DEFAULT_CONTRACTS.assertedToken,
         )
         if (cancelled || !stored) return
-        if (!stored.equals(AztecAddress.fromString(tuple.l2Token))) {
+        if (!stored.equals(AztecAddress.fromStringUnsafe(tuple.l2Token))) {
           logger.warn(
             "[ContractServiceProvider] persisted token address predates the oxide tuple — " +
               `stored=${stored.toString()} manifest=${tuple.l2Token}; opening reset confirmation`,
@@ -224,7 +227,7 @@ export const ContractServiceProvider = ({
 
     const detectVersionBump = async () => {
       const currentLocalVersion = await contractService.getVersion()
-      const versionBump = getVersionBump(currentLocalVersion, CONTRACT_SERVICE_VERSION)
+      const versionBump = getVersionBump(currentLocalVersion, canonicalContractServiceVersion())
       setVersionToBump(versionBump)
     }
 
@@ -235,15 +238,28 @@ export const ContractServiceProvider = ({
     if (!storageAdapter) return
 
     const performVersionBump = async () => {
-      if (versionToBump === "downgrade" || versionToBump === "major" || versionToBump === "none") {
+      if (versionToBump === "none") return
+      if (versionToBump === "downgrade") {
+        // A downgrade ships older contracts than the saved addresses were cached
+        // against, so those addresses may not exist anymore. Refuse to boot rather
+        // than call contracts that may be gone.
+        setFatalError(
+          new Error("Wallet downgrade detected. Reinstall the matching wallet version."),
+        )
         return
       }
       if (versionToBump === "minor") {
         await showMinorVersionBumpConfirmation()
+        return
       }
-
+      if (!contractService) return
+      // A major bump changes contracts by design, so refresh all of them; a patch
+      // refreshes only the ones whose address actually changed.
+      if (versionToBump === "major") {
+        await showMajorVersionBumpConfirmation(contractService)
+        return
+      }
       if (versionToBump === "patch") {
-        if (!contractService) return
         await showPatchVersionBumpConfirmation(contractService)
       }
     }
@@ -260,10 +276,12 @@ export const ContractServiceProvider = ({
       }
 
       const data = await response.json()
-      const contractsData = data[CONTRACT_SERVICE_VERSION]
+      const contractsData = data[canonicalContractServiceVersion()]
 
       if (!contractsData) {
-        throw new Error(`No data found for version ${CONTRACT_SERVICE_VERSION} in registry`)
+        throw new Error(
+          `No data found for version ${canonicalContractServiceVersion()} in registry`,
+        )
       }
 
       const contractsChanged: ContractName[] = []
@@ -272,7 +290,7 @@ export const ContractServiceProvider = ({
         const contractData = contractsData[contract]
         const rawAddress = contractData?.address?.[contractService.getNetwork()]
         if (rawAddress && typeof rawAddress === "string") {
-          const address = AztecAddress.fromString(rawAddress)
+          const address = AztecAddress.fromStringUnsafe(rawAddress)
           // Compare registry-vs-PRE-OVERLAY-stored: with the oxide overlay
           // active, getContractAddress returns the manifest l2Token for
           // assertedToken/BOLD, which would flag a bogus "changed" against
@@ -310,9 +328,23 @@ export const ContractServiceProvider = ({
     })
   }
 
+  // A major bump means every contract may have changed, so drop the whole catalog
+  // rather than checking entries one by one.
+  const showMajorVersionBumpConfirmation = async (contractService: ContractService) => {
+    setResetConfirmation({
+      isOpen: true,
+      type: "major",
+      contractService,
+      contractsChanged: [...DEFAULT_CONTRACTS_NAME],
+    })
+  }
+
   const handleResetConfirm = async () => {
-    if (resetConfirmation.type === "patch" && resetConfirmation.contractService) {
-      await performPatchVersionBump(
+    if (
+      (resetConfirmation.type === "patch" || resetConfirmation.type === "major") &&
+      resetConfirmation.contractService
+    ) {
+      await performContractRefresh(
         resetConfirmation.contractService,
         resetConfirmation.contractsChanged || [],
       )
@@ -342,21 +374,26 @@ export const ContractServiceProvider = ({
     setResetConfirmation({ isOpen: false, type: null })
   }
 
-  const performPatchVersionBump = async (
+  // Tokens whose cached balances and lists must be cleared when their address changes.
+  const TOKEN_CONTRACTS: readonly ContractName[] = [DEFAULT_CONTRACTS.assertedToken]
+
+  // Drop every changed contract from the cache, then save the new version. Dropping all
+  // of them (not a fixed few) keeps this in sync with what was detected. Only record the
+  // version once every contract is dropped: if a removeContract fails we bail before
+  // recording it, so the next launch re-detects and retries instead of marking the bump
+  // done with stale addresses still cached.
+  const performContractRefresh = async (
     contractService: ContractService,
     contractsChanged: ContractName[],
   ) => {
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.oidcKeyRegistry)) {
-      await contractService.removeContract(DEFAULT_CONTRACTS.oidcKeyRegistry)
-    }
-
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.assertedToken)) {
+    if (contractsChanged.some((contract) => TOKEN_CONTRACTS.includes(contract))) {
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
-      await contractService.removeContract(DEFAULT_CONTRACTS.assertedToken)
     }
-
-    await contractService.setVersion(CONTRACT_SERVICE_VERSION)
+    for (const contract of contractsChanged) {
+      await contractService.removeContract(contract)
+    }
+    await contractService.setVersion(canonicalContractServiceVersion())
   }
 
   // Brick loudly on a fatal mainnet manifest incompatibility — the nearest error
@@ -380,24 +417,23 @@ export const useContractServiceContext = (): ContractServiceContextProps => {
 
 // when we have more complexity around fpc in the future
 // fpc service in client should exist in which registration is handled via service base.
-const initFPC = async (obsidionWallet: ObsidionWallet, contractService: ContractService) => {
-  const sponsoredFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-  logger.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
-  if (sponsoredFPCAddress) {
-    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-    const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
-    if (!instance) {
-      throw new Error("Sponsored FPC instance not found")
+const initFPC = async (contractService: ContractService) => {
+  // Sponsor FPC is optional gasless-fee infra — if it isn't in the registry or
+  // on-chain yet, skip its registration and continue. It must NOT abort
+  // contract-service init / boot (fees just fall back to another method).
+  try {
+    const sponsoredFPCAddress = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.sponsorFPC,
+    )
+    if (!sponsoredFPCAddress) {
+      logger.warn("Sponsored FPC address not found in registry — skipping sponsor FPC")
+    } else {
+      // Guarded: no-op when the PXE already has the instance + artifact.
+      await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
+      logger.log("Sponsor FPC registered at:", sponsoredFPCAddress.toString())
     }
-    await obsidionWallet.pxe.registerContract({
-      instance: instance,
-      artifact: artifact,
-    })
-    contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
-  } else if (contractService.getNetwork() !== Network.MAINNET) {
-    // Mainnet skips the drainable SponsorFPC — ObsidionFPC (App-Attest) is the
-    // runtime fee payer there. Every other network still requires it.
-    throw new Error("Sponsored FPC address not found")
+  } catch (e) {
+    console.warn("Failed to register sponsor FPC:", e)
   }
 
   // Register ObsidionFPC from registry (if deployed on this network)

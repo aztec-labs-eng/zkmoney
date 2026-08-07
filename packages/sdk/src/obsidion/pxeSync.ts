@@ -1,11 +1,10 @@
 /**
- * Trigger a manual PXE sync. `pxe.sync()` exists only on the patched
- * @aztec/pxe@4.3.0 this repo installs (backported `autoSync` patch — see
- * patches/). Production code MUST run against the patched package: the
- * wallet constructs its PXE with `autoSync: false`, so on an unpatched
- * package — where that config key is silently ignored AND `sync()` is
- * missing — proceeding would be a misconfiguration. Fail loudly and point
- * at the patch instead.
+ * Trigger a manual PXE sync. `autoSync` + the public `pxe.sync()` are native
+ * to @aztec/pxe from v5 onward (they were a backported patch on 4.3.0; the
+ * patch is gone now that upstream ships them). The wallet constructs its PXE
+ * with `autoSync: false`, so `sync()` must exist — an older/unexpected PXE
+ * where `sync()` is missing AND `autoSync` is ignored would be a
+ * misconfiguration. Fail loudly instead.
  *
  * Sync is strictly on demand: each wallet operation entry point that reads
  * or builds against chain state syncs once on entry (see the manual-sync
@@ -20,8 +19,8 @@ export async function syncPXE(pxe: { sync?: () => Promise<void> }): Promise<void
   const sync = pxe.sync
   if (typeof sync !== "function") {
     throw new Error(
-      "PXE.sync() is missing — this wallet requires @aztec/pxe@4.3.0 with the autoSync patch " +
-        "(patches/@aztec__pxe@4.3.0.patch). Check pnpm.patchedDependencies and re-run pnpm install.",
+      "PXE.sync() is missing — this wallet requires @aztec/pxe >= v5 (native autoSync + sync()). " +
+        "Check the installed @aztec/pxe version and re-run pnpm install.",
     )
   }
   await sync.call(pxe)

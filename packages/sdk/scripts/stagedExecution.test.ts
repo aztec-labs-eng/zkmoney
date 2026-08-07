@@ -13,7 +13,7 @@ import {
   assertProvenGasWithinLimits,
   priceDeclaredEffectDeltas,
 } from "../src/obsidion/stagedExecution.js"
-import { computePublishDaLogEmittedLengths } from "../src/services/teeOperation.js"
+import { computePublishDaLogEmittedLengths } from "../src/oxide/publishDaLogs.js"
 
 // pnpm test scripts/stagedExecution.test.ts
 //
@@ -22,8 +22,8 @@ import { computePublishDaLogEmittedLengths } from "../src/services/teeOperation.
 // double-sim estimate vs the actually-proven tx) lives in
 // test/token/token.test.ts and needs a running sandbox.
 
-/** Items that fit in one publish_da chunk log (payload minus the DA tag). */
-const ITEMS_PER_LOG = PRIVATE_LOG_CIPHERTEXT_LEN - 1
+/** Items that fit in one publish_da chunk log (`DA_COMPONENT_LOG_PAYLOAD_LENGTH` in da.nr). */
+const ITEMS_PER_LOG = PRIVATE_LOG_CIPHERTEXT_LEN
 
 describe("priceDeclaredEffectDeltas", () => {
   it("prices no deltas as zero gas", () => {
@@ -50,46 +50,46 @@ describe("priceDeclaredEffectDeltas", () => {
 
 describe("computePublishDaLogEmittedLengths", () => {
   // Mirrors oxide_token_contract/src/da.nr: every emitted log is
-  // [protocolTag, componentDaTag, ...chunk], so emittedLength = 2 + chunk.
-  // Empty components still emit one tag-only log of emittedLength 2; the
-  // metadata component is a single unchunked log of 2 + metadataFields.
+  // [componentDaTag, ...chunk] (the single siloed tag field), so
+  // emittedLength = 1 + chunk. Empty components emit NO log; the metadata
+  // component is a single unchunked log of 1 + metadataFields.
 
-  it("emits one tag-only log per empty component plus the metadata log", () => {
+  it("emits only the metadata log when every component is empty", () => {
     const lengths = computePublishDaLogEmittedLengths({
       teeNotes: 0,
       requiredNullifiers: 0,
-      exitMessageHashes: 0,
+      withdrawalMessageHashes: 0,
       metadataFields: 5,
     })
-    expect(lengths).toEqual([2, 2, 2, 7])
+    expect(lengths).toEqual([6])
   })
 
   it("matches the typical transfer shape (2 created notes, 1 required nullifier, no exits)", () => {
     const lengths = computePublishDaLogEmittedLengths({
       teeNotes: 2,
       requiredNullifiers: 1,
-      exitMessageHashes: 0,
+      withdrawalMessageHashes: 0,
       metadataFields: 5,
     })
-    expect(lengths).toEqual([4, 3, 2, 7])
+    expect(lengths).toEqual([3, 2, 6])
   })
 
-  it("chunks components at PRIVATE_LOG_CIPHERTEXT_LEN - 1 items per log", () => {
+  it("chunks components at PRIVATE_LOG_CIPHERTEXT_LEN items per log", () => {
     const exactlyOneLog = computePublishDaLogEmittedLengths({
       teeNotes: ITEMS_PER_LOG,
       requiredNullifiers: 0,
-      exitMessageHashes: 0,
+      withdrawalMessageHashes: 0,
       metadataFields: 5,
     })
-    expect(exactlyOneLog).toEqual([2 + ITEMS_PER_LOG, 2, 2, 7])
+    expect(exactlyOneLog).toEqual([1 + ITEMS_PER_LOG, 6])
 
     const oneOverflow = computePublishDaLogEmittedLengths({
       teeNotes: ITEMS_PER_LOG + 1,
       requiredNullifiers: 0,
-      exitMessageHashes: 0,
+      withdrawalMessageHashes: 0,
       metadataFields: 5,
     })
-    expect(oneOverflow).toEqual([2 + ITEMS_PER_LOG, 3, 2, 2, 7])
+    expect(oneOverflow).toEqual([1 + ITEMS_PER_LOG, 2, 6])
   })
 
   it("conserves items and respects the protocol log-size ceiling for arbitrary counts", () => {
@@ -97,17 +97,17 @@ describe("computePublishDaLogEmittedLengths", () => {
       const lengths = computePublishDaLogEmittedLengths({
         teeNotes: n,
         requiredNullifiers: 0,
-        exitMessageHashes: 0,
+        withdrawalMessageHashes: 0,
         metadataFields: 5,
       })
-      // Component logs come first; drop the three trailing logs (two empty
-      // components + metadata) to isolate the teeNotes component.
-      const componentLogs = lengths.slice(0, lengths.length - 3)
+      // Component logs come first; drop the trailing metadata log (empty
+      // components emit nothing) to isolate the teeNotes component.
+      const componentLogs = lengths.slice(0, lengths.length - 1)
       expect(componentLogs.length).toBe(Math.ceil(n / ITEMS_PER_LOG))
-      expect(componentLogs.reduce((acc, len) => acc + (len - 2), 0)).toBe(n)
+      expect(componentLogs.reduce((acc, len) => acc + (len - 1), 0)).toBe(n)
       for (const len of lengths) {
         expect(len).toBeLessThanOrEqual(PRIVATE_LOG_SIZE_IN_FIELDS)
-        expect(len).toBeGreaterThanOrEqual(2)
+        expect(len).toBeGreaterThanOrEqual(1)
       }
     }
   })
@@ -116,7 +116,7 @@ describe("computePublishDaLogEmittedLengths", () => {
     const lengths = computePublishDaLogEmittedLengths({
       teeNotes: 2 * ITEMS_PER_LOG + 5,
       requiredNullifiers: 3,
-      exitMessageHashes: 1,
+      withdrawalMessageHashes: 1,
       metadataFields: 5,
     })
     const priced = priceDeclaredEffectDeltas({ privateLogEmittedLengths: lengths })

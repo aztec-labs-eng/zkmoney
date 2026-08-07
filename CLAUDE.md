@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
-version: `v4.3.0`.
+version: `v5.1.0` (vendored oxide at aztec `5.1.0`).
 
 The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
 change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the three
@@ -16,7 +16,7 @@ Any change to:
   `packages/proving-progress/**` (the cross-package types and contract callers documented in
   DESIGN.md §3.1–§3.3)
 - `packages/l1-bridge/**` (Solidity portal + stealth factory + TS utils — DESIGN.md §2.4, §3.6)
-- `packages/backend/**` (the six Express/Bun services — DESIGN.md §3.5, §5)
+- `packages/backend/**` (the Express services — DESIGN.md §3.5, §5)
 - `packages/mobile/{wallet-mobile,aztec,noir,obsidion}/**` (the mobile workspace, JSI forks, and
   wrappers — DESIGN.md §3.4)
 - `.github/workflows/**` (CI gates documented in DESIGN.md §4.3)
@@ -30,6 +30,12 @@ The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_
 `git status` against the regex above and reminds you if any tracked source file changed but
 DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded
 why no update is needed.
+
+## Workflow rule: always open PRs as drafts
+
+Always raise pull requests as drafts (`gh pr create --draft`). CI deliberately skips draft PRs (job
+guards on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`) — marking the PR
+ready for review is what triggers the CI run.
 
 ## Style
 
@@ -48,7 +54,7 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 | L2 Contracts         | Noir (Aztec)             | —                |
 | L1 Contracts         | Solidity (Foundry/Forge) | —                |
 | Testing              | Vitest                   | —                |
-| iOS minimum          | iOS 15.1                 | Xcode 15+        |
+| iOS minimum          | iOS 18.4                 | Xcode 16.3+      |
 | Rust (mobile native) | required for JSI modules | 1.89.0           |
 
 ## Commands
@@ -95,6 +101,7 @@ cd packages/l1-bridge && pnpm test             # Forge tests (Solidity)
 cd packages/l1-bridge && pnpm test:ts          # Bridge TS tests (Vitest)
 cd packages/front-core && pnpm test            # Front-core tests (Vitest)
 cd packages/backend && pnpm typecheck          # Aggregate typecheck across all backend services
+cd packages/backend && pnpm test:fpc           # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
 > **NOTE**: Always use `pnpm build` (not raw `tsc` or `npx tsc`) to typecheck and build packages.
@@ -111,8 +118,7 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 ```shell
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
-cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
-cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest SubsidyManager is passed as --deposit-subsidy-manager, plus --withdrawal-subsidy-manager in withdrawals mode, unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
+cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest's distinct deposit/withdrawal SubsidyManagers feed --deposit-subsidy-manager and, in withdrawals mode, --withdrawal-subsidy-manager — both unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
 For local testnet wiring of all services together, see
@@ -145,7 +151,6 @@ packages/
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Express API server
-    fees/            — Fee payment contract service
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
     account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
@@ -258,9 +263,9 @@ never the reverse.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.
-- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain (node
-  RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC, not
-  contract interaction — it stays in front-core.
+- `WithdrawalTrackingService` — drives a withdrawal record through its phases by watching chain
+  (node RPC plus an injected sdk finalization reader), patching storage, firing listeners. Node RPC,
+  not contract interaction — it stays in front-core.
 - `BridgeActivityFeed` — in-memory aggregator merging the SIPA-deposit and withdrawal stores into a
   unified subscribe-able list. Pure orchestration over storage.
 
@@ -317,6 +322,11 @@ migrated yet — they're called out here so new code doesn't follow them as prec
   `DepositAddressService` is a pure HTTP client to the ENS gateway, and `dateUtils` is a pure-TS
   leaf helper. Both could move to `@obsidion/front-core`. They're left in the mobile workspace for
   now because their callers all live there and the move would balloon scope on the next refactor.
+- **The FPC deploy helpers in `packages/backend/src/fpc/`** (`FPCDeployer`, `FeeJuiceBridgeHandler`,
+  `FPCManager`) — they deploy and call contracts, so by the decision tree they belong in sdk. They
+  stay in backend because every caller is backend deploy tooling and they carry operator concerns
+  (viem L1 clients, env handling) that don't belong in the client-bundled sdk. Promoting them is a
+  deliberate follow-up, not something to copy.
 
 When adding new code, follow the rules — don't follow these exceptions.
 
@@ -521,7 +531,9 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### Metro config key points
 
-- Aliases: react/react-native/expo pinned to single instances (expo via a resolution post-filter — bb-rn-tester's expo 54 otherwise leaks in through pnpm's hidden hoist and its web-only HMR client breaks native dev builds), @obsidion packages -> mobile wrappers
+- Aliases: react/react-native/expo pinned to single instances (expo via a resolution post-filter —
+  bb-rn-tester's expo 54 otherwise leaks in through pnpm's hidden hoist and its web-only HMR client
+  breaks native dev builds), @obsidion packages -> mobile wrappers
 - Polyfills: assert, buffer, process, path, tty, os
 - Mocks: fs, net, crypto, util, child_process, async_hooks, module
 - blockList: excludes backend/, example-app/, wallet-web/ and dist/node_modules of shared packages
@@ -530,7 +542,8 @@ and resolve through hoisting from the root workspace. `@obsidion/core/types` and
 
 ### iOS build notes
 
-- Platform: iOS 15.1+ (ARM64 device + simulator)
+- Platform: iOS 18.4+ (ARM64 device + simulator; floor set by WebAuthn-PRF reliability: PRF is
+  absent below 18 and divergent on 18.0-18.3)
 - Android: not yet implemented
 - C++20 required (React Native New Architecture + Fabric)
 - CRS files (bn254.local, grumpkin.local) must be manually added to Xcode project

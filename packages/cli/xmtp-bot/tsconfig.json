@@ -7,6 +7,10 @@
     "allowJs": true,
 
     "moduleResolution": "bundler",
+    // front-core's dist emits its internal `src/*` path alias verbatim (bundler-resolved on
+    // mobile/web); map it so node-side deep imports of the storages resolve.
+    "baseUrl": ".",
+    "paths": { "src/*": ["../../front-core/dist/*"] },
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,

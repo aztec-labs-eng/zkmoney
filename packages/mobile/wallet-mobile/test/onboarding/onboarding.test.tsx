@@ -11,11 +11,9 @@ const mocks = vi.hoisted(() => {
   const fakeSecret = { toBigInt: () => 1234n }
   const account = {
     getAddress: () => ({ toString: () => l2Address }),
-    getCompleteAddress: () => ({
-      publicKeys: {
-        masterTaggingPublicKey: { toString: () => "0xtagging-master" },
-      },
-    }),
+    // v5: the raw tagging point is re-derived from the account secret, not
+    // read off CompleteAddress.publicKeys (which now only carries its hash).
+    getTaggingPublicKey: async () => ({ toString: () => "0xtagging-master" }),
   }
   const accountState = { obsidionAccount: undefined as typeof account | undefined }
   const createAccount = vi.fn(async () => {
@@ -113,7 +111,7 @@ vi.mock("react-native", async () => {
     // The combined-mode tests bump Version to "26.4" to exercise the iOS 26.4 path.
     Platform: {
       OS: "ios",
-      Version: "18.0",
+      Version: "18.4",
       select: (options: Record<string, unknown>) => options.ios ?? options.default,
     },
   }
@@ -254,20 +252,6 @@ vi.mock("../../src/hooks/useShakeToReset", () => ({
 vi.mock("../../src/hooks/useOxideAccountRegistration", () => ({
   useOxideAccountRegistration: () => mocks.registerOxideAccount,
 }))
-
-// The error mapper (resolveOxideRegistrationError) imports AccountServiceError
-// from the client module, which hard-imports the App-Attest Expo native module
-// — unloadable in jsdom. The mapper only needs the class for instanceof.
-vi.mock("../../src/platform/accountService/AccountServiceClient", () => {
-  class AccountServiceError extends Error {
-    status: number
-    constructor(status: number, message = "account-service error") {
-      super(message)
-      this.status = status
-    }
-  }
-  return { AccountServiceError }
-})
 
 // The create-flow availability probe resolves through the shared helper, which
 // pulls in config.ts + viem + wallet-config. Stub it so the probe is a

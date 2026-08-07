@@ -7,7 +7,10 @@ import { BlockHash } from "@aztec/stdlib/block"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { TxHash } from "@aztec/stdlib/tx"
 import { computeWithdrawMessageHash } from "@oxide/oxide-lib/hash.js"
-import { TEE_METADATA_DA_TAG, WITHDRAWAL_PUBLISHING_TAG } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import {
+  TEE_METADATA_DA_TAG,
+  WITHDRAWAL_PUBLISHING_TAG,
+} from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { OutboxWithdrawal, PortalContext } from "@oxide/oxide-lib/types.js"
 import type { Hex } from "viem"
 import { describe, expect, it } from "vitest"
@@ -52,7 +55,7 @@ function expectedId(ctx: PortalContext, txHash: TxHash, w: OutboxWithdrawal): Bu
 describe("computeWithdrawalId", () => {
   const oxideCtx: PortalContext = {
     l1Portal: EthAddress.fromString(L1_PORTAL),
-    l2Portal: AztecAddress.fromString(L2_PORTAL),
+    l2Portal: AztecAddress.fromStringUnsafe(L2_PORTAL),
     rollupVersion: ROLLUP_VERSION,
     l1ChainId: L1_CHAIN_ID,
   }
@@ -75,15 +78,23 @@ describe("computeWithdrawalId", () => {
   it("changes when l2Portal changes — pins the l2Portal mapping (tuple.l2Token)", () => {
     const w = makeWithdrawal()
     const correct = computeWithdrawalId(CTX, TX_HASH, w).withdrawalId
-    const wrongL2 = computeWithdrawalId({ ...CTX, l2Portal: "0x" + "05".repeat(32) }, TX_HASH, w).withdrawalId
+    const wrongL2 = computeWithdrawalId(
+      { ...CTX, l2Portal: "0x" + "05".repeat(32) },
+      TX_HASH,
+      w,
+    ).withdrawalId
     expect(correct.equals(wrongL2)).toBe(false)
   })
 
   it("changes when l1ChainId or rollupVersion changes — pins the rest of the mapping", () => {
     const w = makeWithdrawal()
     const correct = computeWithdrawalId(CTX, TX_HASH, w).withdrawalId
-    expect(correct.equals(computeWithdrawalId({ ...CTX, l1ChainId: 1n }, TX_HASH, w).withdrawalId)).toBe(false)
-    expect(correct.equals(computeWithdrawalId({ ...CTX, rollupVersion: 99n }, TX_HASH, w).withdrawalId)).toBe(false)
+    expect(
+      correct.equals(computeWithdrawalId({ ...CTX, l1ChainId: 1n }, TX_HASH, w).withdrawalId),
+    ).toBe(false)
+    expect(
+      correct.equals(computeWithdrawalId({ ...CTX, rollupVersion: 99n }, TX_HASH, w).withdrawalId),
+    ).toBe(false)
   })
 })
 
@@ -93,7 +104,15 @@ describe("fetchWithdrawalsWithIds", () => {
   function metadataLog() {
     // fields: [tagging, DA_TAG, xHi, xLo, yHi, yLo, anchorBlockHash]
     return {
-      fields: [Fr.ZERO, new Fr(TEE_METADATA_DA_TAG), new Fr(1), new Fr(2), new Fr(3), new Fr(4), ANCHOR],
+      fields: [
+        Fr.ZERO,
+        new Fr(TEE_METADATA_DA_TAG),
+        new Fr(1),
+        new Fr(2),
+        new Fr(3),
+        new Fr(4),
+        ANCHOR,
+      ],
       emittedLength: 7,
     }
   }
@@ -145,13 +164,17 @@ describe("fetchWithdrawalsWithIds", () => {
     expect(res.withdrawals).toHaveLength(1)
 
     const decoded = res.withdrawals[0]
-    expect(decoded.l1Recipient.toString().toLowerCase()).toBe(w.l1Recipient.toString().toLowerCase())
+    expect(decoded.l1Recipient.toString().toLowerCase()).toBe(
+      w.l1Recipient.toString().toLowerCase(),
+    )
     expect(decoded.amount).toBe(w.amount)
     expect(decoded.processorTip).toBe(0n)
     expect(decoded.proverTip).toBe(0n)
     expect(decoded.randomness.equals(w.randomness)).toBe(true)
 
     // The wrapper's derived id must equal re-deriving from the decoded fields.
-    expect(decoded.withdrawalId.equals(computeWithdrawalId(CTX, TX_HASH, decoded).withdrawalId)).toBe(true)
+    expect(
+      decoded.withdrawalId.equals(computeWithdrawalId(CTX, TX_HASH, decoded).withdrawalId),
+    ).toBe(true)
   })
 })

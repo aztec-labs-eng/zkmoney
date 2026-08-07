@@ -30,6 +30,7 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
 describe("PaylinkDirect: custom tagging-secret derivation", () => {
   let wallet: ObsidionWalletTest
@@ -46,6 +47,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   beforeAll(async () => {
     const sandbox = await setupAssertedTokenSandbox({
@@ -57,6 +59,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     contractService = sandbox.contractService
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     node = sandbox.node
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
@@ -94,10 +97,8 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       token,
       sandbox.teeSigner,
     )
-    await receiverWallet.pxe.registerContract({
-      instance: tokenInstance,
-      artifact: tokenArtifact,
-    })
+    await receiverWallet.pxe.registerContractClass(tokenArtifact)
+    await receiverWallet.pxe.registerContract(tokenInstance)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(
@@ -114,9 +115,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const creatorPaylinkKeys = await derivePaylinkKeys()
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(
-      creatorPaylinkKeys.publicKeys.masterTaggingPublicKey.equals(
-        defaultDerivedKeys.publicKeys.masterTaggingPublicKey,
-      ),
+      creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
     ).toBe(false)
 
     // The recipient receives only `secret` + the tagging public key over the wire,
@@ -124,7 +123,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     // creator deployed with.
     const reconstructedPublicKeys = await reconstructPaylinkPublicKeys(
       creatorPaylinkKeys.secretKey,
-      creatorPaylinkKeys.publicKeys.masterTaggingPublicKey,
+      creatorPaylinkKeys.taggingPublicKey,
     )
     expect(reconstructedPublicKeys.equals(creatorPaylinkKeys.publicKeys)).toBe(true)
 
@@ -145,11 +144,11 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
         paylinkKeys: creatorPaylinkKeys,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata },
+      { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     expect(
-      paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.publicKeys.masterTaggingPublicKey),
+      paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey),
     ).toBe(true)
     // The creator's params carry the tagging secret so the depositor can store
     // it and refund later; the recipient's parsed params (line below) never do.
@@ -159,7 +158,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const parsedPaylinkParams = await PaylinkService.parsePaylinkUrl(paylinkUrl)
     expect(
       parsedPaylinkParams.taggingPublicKey?.equals(
-        recipientPaylinkKeys.publicKeys.masterTaggingPublicKey,
+        creatorPaylinkKeys.taggingPublicKey,
       ),
     ).toBe(true)
     expect("taggingSecret" in parsedPaylinkParams).toBe(false)
@@ -199,9 +198,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const creatorPaylinkKeys = await derivePaylinkKeys()
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(
-      creatorPaylinkKeys.publicKeys.masterTaggingPublicKey.equals(
-        defaultDerivedKeys.publicKeys.masterTaggingPublicKey,
-      ),
+      creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
     ).toBe(false)
 
     // Window starts in the future so we sit in the pre-claim grace period and
@@ -217,11 +214,11 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
         paylinkKeys: creatorPaylinkKeys,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata },
+      { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     expect(
-      paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.publicKeys.masterTaggingPublicKey),
+      paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey),
     ).toBe(true)
 
     await waitForPaylinkDepositMined(node, paylinkParams)

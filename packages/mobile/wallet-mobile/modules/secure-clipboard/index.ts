@@ -26,7 +26,7 @@ function getNativeModule(): SecureClipboardNative | null {
       nativeModule = null
     }
   }
-  return nativeModule
+  return nativeModule ?? null
 }
 
 /**

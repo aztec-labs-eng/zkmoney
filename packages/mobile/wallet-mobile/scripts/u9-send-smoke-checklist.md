@@ -1,4 +1,4 @@
-# U9 — live send-smoke runbook (R2a)
+# Live send-smoke runbook
 
 Prove the wallet boots against oxide's live v4 Sepolia (`dev.json`), holds a spendable L2
 balance, and completes a private send via the Sponsor FPC on the live rollup — while
@@ -6,7 +6,7 @@ balance, and completes a private send via the Sponsor FPC on the live rollup —
 
 This run is **user-coordinated**: it needs a physical device, live Sepolia + oxide infra, and a
 funded L2 account. The funding split is: the L1 deposit runs **off-device** (the `u9:fund`
-script); `store_unclaimed_deposit` runs **on the phone** (the U9 panel). See the mechanics in the
+script); `store_deposit` runs **on the phone** (the U9 panel). See the mechanics in the
 SP1 execution-state notes.
 
 ## Prerequisites
@@ -53,7 +53,7 @@ It mints `shared.token`, deposits into the live `OxidePortal`, waits for L1→L2
 ## Step 3 — store on the phone
 
 - In the floating **U9 smoke** panel, paste the JSON → tap **Store**. It runs
-  `store_unclaimed_deposit` in the phone's PXE (a `.simulate()` — no gas). Expect `stored ✓`.
+  `store_deposit` in the phone's PXE (a `.simulate()` — no gas). Expect `stored ✓`.
   - Panel error `recipient … != this account …` ⇒ you funded a different address; re-run Step 2
     with this phone's L2 address.
   - Panel error `deposit message does not exist` ⇒ propagation/sync not complete; wait and retry.
@@ -84,7 +84,7 @@ It mints `shared.token`, deposits into the live `OxidePortal`, waits for L1→L2
 
 - **Fee method on device:** without `EXPO_PUBLIC_USE_SPONSOR_FPC=true`, the send falls back to the
   App-Attest / ZK-sponsor path (enrollment + daily quota). The simplest smoke sets the flag.
-- **Class-ID parity check at boot:** not implemented (a U2 deferral). Verify parity out-of-band
+- **Class-ID parity check at boot:** not implemented. Verify parity out-of-band
   (`pnpm build-contracts -c oxide_token_contract` vs the pin) before trusting a `methods.X is not a
   function` failure.
 - The U9 panel + `u9:fund` are smoke-only tooling gated by `EXPO_PUBLIC_U9_SMOKE`; never ship the

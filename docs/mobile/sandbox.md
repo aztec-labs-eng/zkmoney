@@ -13,7 +13,7 @@ Run commands below from the repo root unless noted.
 
 ## Start L1 and Aztec
 
-Use port `8545` for Anvil — the default, matching CI and every sandbox env default in this repo, so nothing needs an explicit RPC-URL override. Start Anvil *before* Aztec and always pass `--l1-rpc-urls http://127.0.0.1:8545`: with your Odyssey Anvil already holding `8545`, a bare `aztec start --local-network` can't silently embed its own non-Odyssey Anvil there (see the embedded-Anvil trap in Troubleshooting).
+Use port `8545` for Anvil — the default, matching CI and every sandbox env default in this repo, so nothing needs an explicit RPC-URL override. Start Anvil *before* Aztec, and run Aztec as `ANVIL_PORT=8546 aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545`: the flag points the node at your Odyssey Anvil, and `ANVIL_PORT` parks the bare Anvil Aztec always spawns anyway so it can't shadow yours (see the embedded-Anvil trap in Troubleshooting).
 
 ```sh
 anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
@@ -92,14 +92,13 @@ Re-run the full deploy whenever Anvil/Aztec restarts — each contract's own sta
 Start the local services the mobile app expects, deploying the sandbox oxide stack first if it hasn't been deployed yet:
 
 ```sh
-packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh
+scripts/dev-env/start-servers-sandbox.sh
 ```
 
 The launcher starts:
 
 - `address-registry` on `8082`
 - `email-registry` on `5010`
-- `fees` on `5040`
 - `account-service` on `5060`
 - `resolver-service` on `5070` (the CCIP deposit-address gateway + SIPA watcher)
 - `oxide-relayer` (sweeps funded SIPAs into the portal; deposits-only by default)
@@ -107,16 +106,10 @@ The launcher starts:
 This is enough for the full SIPA deposit path: account onboarding, tag registration, deposit-address resolution, and a funded SIPA getting swept to an L2 credit — no enclave required. Pass `--with-enclave` to additionally start the mock TEE/enclave on `5071` and register it on-chain, which is required for withdrawals and any TEE-signed L2 operation (the relayer then runs `deposits,withdrawals` instead of `deposits` alone):
 
 ```sh
-packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh --with-enclave
+scripts/dev-env/start-servers-sandbox.sh --with-enclave
 ```
 
 Pass `--force-deploy` to redeploy the oxide stack even if `address-registry/sandbox.json` already exists (e.g. after restarting Anvil/Aztec from a clean state — a fresh L1 has none of the previously-deployed contracts, so the old manifest is stale and every service will fail to reach them).
-
-account-service enforces a per-device signup quota (`OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE`, default `3`) as a Sybil backstop; the count lives in Postgres and so persists across account-service and Anvil restarts. Repeated onboarding from one device — each smoke run claims a fresh tag — exhausts it after three distinct names, and the next signup fails with `429 per-device signup quota exceeded`. Raise it for repeated smoke testing by prefixing the launcher; neither `.env.sandbox` nor `account-service/.env` sets the quota, so the inherited value flows straight through to account-service:
-
-```sh
-OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE=100000 packages/mobile/wallet-mobile/scripts/start-servers-sandbox.sh --with-enclave
-```
 
 Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build-oxide-resolver-circuit.sh`, idempotent on the vendor sha — the pinned vk + verifier are committed, so it checks their consistency rather than compiling); the first run additionally does a one-time out-of-tree yarn build for `resolver-service` and `oxide-relayer` (see `packages/backend/oxide-relayer/run.sh`'s header comment for why — a pnpm/yarn dual `@aztec/foundation` realm breaks `instanceof` checks at runtime). The mock enclave itself needs no such build: `@oxide/tee-enclave` is already pnpm-buildable (`scripts/build-oxide-tee.mjs`) and `tee-proxy` has zero runtime dependencies, so both run directly via `tsx` in the same realm as the rest of the backend.
 
@@ -133,7 +126,6 @@ curl -s http://localhost:8082/health
 curl -s http://localhost:8082/addresses/latest.json
 curl -s http://localhost:8082/oxide/sandbox.json
 curl -s http://localhost:5010/health
-curl -s http://localhost:5040/health
 curl -s http://localhost:5060/health
 curl -s http://localhost:5070/health
 curl -s http://localhost:5071/health   # --with-enclave only
@@ -240,9 +232,7 @@ check `http://<LAN-IP>:8545`; Anvil must be bound to `0.0.0.0` or forwarded with
 
 If `pnpm oxide:sandbox:deploy` fails during account-service configuration, restart Anvil and Aztec from a clean state and rerun the deploy script.
 
-If onboarding fails with `429 per-device signup quota exceeded`, the device has hit account-service's per-device signup cap (`OXIDE_ACCOUNT_SIGNUP_QUOTA_PER_DEVICE`, default `3`). The count is stored in Postgres and survives service and Anvil restarts, so a plain restart won't clear it — relaunch with the quota raised (see "Start Backend Services").
-
-If a sponsored userOp (e.g. onboarding) fails with `502 sponsored op reverted on-chain` and the on-chain revert decodes to `Registry__DomainAuthExpired()`, Anvil's block timestamp has drifted ahead of real wall-clock time — a long-running sandbox instance can drift by an hour or more (Anvil's clock only ever moves forward, so this can't self-correct without restarting Anvil and losing all deployed state). account-service signs the domain auth's deadline against `Date.now()` with a `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`-second window (default `3600`); once the drift exceeds that window every fresh signature is born already-expired. Compare Anvil's latest block timestamp against `date +%s` to confirm the drift, then relaunch account-service with a wider window, e.g. `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS=21600` (comfortably above the drift, with room to grow for the rest of the session).
+If a sponsored userOp (e.g. onboarding) fails on-chain (the client's receipt poll reports `reverted on-chain`) and the revert decodes to `Registry__DomainAuthExpired()`, Anvil's block timestamp has drifted ahead of real wall-clock time — a long-running sandbox instance can drift by an hour or more (Anvil's clock only ever moves forward, so this can't self-correct without restarting Anvil and losing all deployed state). account-service signs the domain auth's deadline against `Date.now()` with a `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`-second window (default `3600`); once the drift exceeds that window every fresh signature is born already-expired. Compare Anvil's latest block timestamp against `date +%s` to confirm the drift, then relaunch account-service with a wider window, e.g. `OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS=21600` (comfortably above the drift, with room to grow for the rest of the session).
 
 If the resolver-service's SIPA watcher logs `broadcast failed ... SponsoredFPC instance not registered` on every retry even after publishing the FPC (`oxide:sandbox:publish-fpc` above), restart resolver-service — its broadcaster caches a failed init attempt (`initPromise ??= this.init()`) and will keep retrying against the same missing state forever rather than re-checking.
 
@@ -252,7 +242,7 @@ If tapping "Create Link" (paylink) fails with `Payment service not initialized`,
 
 If the on-device `Couldn't resolve your deposit address` error persists on a physical device even though `set-device-ip.sh` ran and other services (account-service, the manifest fetch) are reachable, the resolver gateway URL is not the culprit `toDeviceUrl` normally rewrites: viem's CCIP-read pulls the gateway URL straight from the Registry's on-chain `OffchainLookup` revert (set at deploy time, hardcoded to `localhost`), not from the manifest's `resolverGatewayUrl` field. `resolver-service`'s own request log staying empty while everything else looks reachable is the tell. This is handled by a dedicated, sandbox-only `ccipRead.request` hook on the deposit-resolve `publicClient` (`useSIPADepositFlow.ts`) that rewrites the returned URLs through `toDeviceUrl` before the gateway fetch — it's a no-op on the simulator and on testnet/mainnet (real remote gateway URLs have no `localhost` to rewrite).
 
-If enclave registration (or any other L1→L2 message wait — a deposit sweep, a withdrawal) times out with no other symptom — the L1 read/writes all succeed, addresses match, the chain is visibly producing new blocks — Aztec may have embedded its own Anvil instead of using yours. Always start the Odyssey Anvil on `8545` *before* Aztec, then run Aztec with `--l1-rpc-urls http://127.0.0.1:8545`. A bare `aztec start --local-network` (no `--l1-rpc-urls`) tries to embed its own Anvil on `127.0.0.1:8545`: with your Anvil already bound there its embedded Anvil simply can't take the port, but if Aztec came up first its embedded Anvil is a plain, non-Odyssey chain — so P-256 gasless flows (onboarding) fail with `AA23`, and because Anvil's deployer and genesis state are deterministic a stack deployed against it can even produce contract addresses that match a prior deployment, which reads like a code bug rather than an environment mismatch. Confirm by checking the deployed portal's `INBOX()` against `node_getNodeInfo`'s `l1ContractAddresses.inboxAddress`.
+If enclave registration (or any other L1→L2 message wait — a deposit sweep, a withdrawal) times out with no other symptom — the L1 read/writes all succeed, addresses match, the chain is visibly producing new blocks — Aztec may have embedded its own Anvil instead of using yours. Always start the Odyssey Anvil on `8545` *before* Aztec, then run Aztec with `--l1-rpc-urls http://127.0.0.1:8545`. `aztec start --local-network` embeds its own Anvil on `127.0.0.1:8545` regardless of `--l1-rpc-urls` — that flag redirects the node, not the spawn — and that embedded Anvil is a plain, non-Odyssey chain, so P-256 gasless flows (onboarding) fail with `AA23`. Whether it steals the port is platform-dependent: on linux its bind fails against your already-bound Anvil, but on macOS a `127.0.0.1` bind wins over a `0.0.0.0` one, so it shadows yours silently. Pass `ANVIL_PORT=8546` to park it elsewhere (this is what `scripts/dev-env/sandbox-up.sh` does). Because Anvil's deployer and genesis state are deterministic, a stack deployed against the embedded chain can even produce contract addresses that match a prior deployment, which reads like a code bug rather than an environment mismatch. Confirm by checking the deployed portal's `INBOX()` against `node_getNodeInfo`'s `l1ContractAddresses.inboxAddress`.
 
 If a send fails before any passkey prompt with `FeeUnavailableError: ... feeService-not-configured`, `EXPO_PUBLIC_USE_SPONSOR_FPC=true` is missing from the on-device `.env` (see "Configure Mobile Env") — the app fell through to the real App-Attest SponsorZk flow, which sandbox cannot serve. This needs a rebuild, not just a Metro restart. If the flag is already set and this still fires, `obsidionFPC` is stale or undeployed (see "Deploy Obsidion Sandbox Registry Contracts") — no rebuild needed for that case, a redeploy is picked up immediately over HTTP. If the send instead fails *after* signing/proving, at final submission, with `Insufficient fee payer balance`, see the dedicated entry above — that's `sponsorFPC` needing funding, not this.
 

@@ -5,18 +5,27 @@ use aztec::{
     protocol::{address::AztecAddress, hash::poseidon2_hash_with_separator, traits::ToField},
 };
 use date::Date;
-use std::embedded_curve_ops::EmbeddedCurvePoint;
+use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 // TODO: this needs to be a mutable that the admin can set.
 // Mirrored client-side by MAX_DAILY_SPONSOR_ZK_TX (appAttestConstants.ts); keep in sync.
 global MAX_DAILY_TX: u16 = 100;
-global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
-global SECONDS_IN_DAY: u64 = 86400;
+pub global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
+pub global SECONDS_IN_DAY: u64 = 86400;
 
 // Some fun public immutable helpers
 
 fn pack_date(date: Date) -> u64 {
     date.year as u64 * 10000 + date.month as u64 * 100 + date.day as u64
+}
+
+/// (s, e) scalar pair from the [s.lo, s.hi, e.lo, e.hi] limb encoding of the TS
+/// `SchnorrSignature.toLimbFields()`.
+fn schnorr_sig_from_limbs(limbs: [Field; 4]) -> (EmbeddedCurveScalar, EmbeddedCurveScalar) {
+    (
+        EmbeddedCurveScalar::new(limbs[0], limbs[1]),
+        EmbeddedCurveScalar::new(limbs[2], limbs[3]),
+    )
 }
 
 pub fn assert_fresh_quote(context: &mut PrivateContext, valid_until: u64) {
@@ -29,26 +38,50 @@ pub fn assert_fresh_quote(context: &mut PrivateContext, valid_until: u64) {
     context.set_expiration_timestamp(valid_until);
 }
 
+/// Shared midnight-skew window + TTL clamp. Accepts the anchor day, the next day in the last
+/// hour of the anchor day, or the previous day in the first hour. Caps expiration at the earlier
+/// of anchor+TTL and end of the anchor day.
+fn assert_fresh_day_window(
+    context: &mut PrivateContext,
+    is_anchor_day: bool,
+    is_next_day_key: bool,
+    is_prev_day_key: bool,
+) {
+    let anchor_ts = context.get_anchor_block_header().timestamp();
+    let anchor_day_start = (anchor_ts / SECONDS_IN_DAY) * SECONDS_IN_DAY;
+    let time_in_day = anchor_ts - anchor_day_start;
+
+    let is_next_day =
+        is_next_day_key & (time_in_day >= SECONDS_IN_DAY - MAX_AUTHORIZATION_TTL_SECONDS);
+    let is_prev_day = is_prev_day_key & (time_in_day < MAX_AUTHORIZATION_TTL_SECONDS);
+    assert(is_anchor_day | is_next_day | is_prev_day, "invalid authorization day");
+
+    let end_of_anchor_day = anchor_day_start + SECONDS_IN_DAY - 1;
+    context.set_expiration_timestamp(std::cmp::min(
+        anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS,
+        end_of_anchor_day,
+    ));
+}
+
+/// Packed YYYYMMDD day key (App Attest sponsor).
 pub fn assert_fresh_app_attest_approval(context: &mut PrivateContext, date: u64) {
     let anchor_ts = context.get_anchor_block_header().timestamp();
     let anchor_date = Date::from_timestamp(anchor_ts);
     let anchor_day_start = anchor_date.to_timestamp();
-    let time_in_day = anchor_ts - anchor_day_start;
-
-    let is_anchor_date = date == pack_date(anchor_date);
-    // Last hour: accept next day (client clock crossed midnight, anchor hasn't yet)
     let next_day = Date::from_timestamp(anchor_day_start + SECONDS_IN_DAY);
-    let is_next_day = (date == pack_date(next_day))
-        & (time_in_day >= SECONDS_IN_DAY - MAX_AUTHORIZATION_TTL_SECONDS);
-    // First hour: accept previous day (anchor crossed midnight, client signed moments before)
     let prev_day = Date::from_timestamp(anchor_day_start - 1);
-    let is_prev_day = (date == pack_date(prev_day)) & (time_in_day < MAX_AUTHORIZATION_TTL_SECONDS);
+    assert_fresh_day_window(
+        context,
+        date == pack_date(anchor_date),
+        date == pack_date(next_day),
+        date == pack_date(prev_day),
+    );
+}
 
-    assert(is_anchor_date | is_next_day | is_prev_day, "invalid sponsor date");
-
-    let end_of_anchor_day = anchor_day_start + SECONDS_IN_DAY - 1;
-    let ttl_expiration = anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS;
-    context.set_expiration_timestamp(std::cmp::min(ttl_expiration, end_of_anchor_day));
+/// Epoch day key (`timestamp / 86400`, ClaimFPC SIPA broadcast).
+pub fn assert_fresh_epoch_day(context: &mut PrivateContext, day: u32) {
+    let anchor_day = (context.get_anchor_block_header().timestamp() / SECONDS_IN_DAY) as u32;
+    assert_fresh_day_window(context, day == anchor_day, day == anchor_day + 1, day + 1 == anchor_day);
 }
 
 /// Verify an App Attest approval.
@@ -59,7 +92,7 @@ pub fn assert_fresh_app_attest_approval(context: &mut PrivateContext, date: u64)
 /// The caller passes the domain separator (typically the function selector of the entrypoint).
 pub fn verify_app_attest_approval(
     signer_pub_key: std::embedded_curve_ops::EmbeddedCurvePoint,
-    signature: [u8; 64],
+    signature: [Field; 4],
     date: u64,
     tx_index: u16,
     tpk_m_hash: Field,
@@ -75,7 +108,7 @@ pub fn verify_app_attest_approval(
     let approval_hash =
         poseidon2_hash_with_separator([date as Field, tx_index as Field, tpk_m_hash], domain_sep);
 
-    schnorr::assert_valid_signature(signer_pub_key, signature, approval_hash.to_be_bytes::<32>());
+    schnorr::assert_valid_signature(signer_pub_key, schnorr_sig_from_limbs(signature), approval_hash);
 }
 
 /// Compute the quote hash and verify the operator's Schnorr signature
@@ -92,7 +125,7 @@ pub fn assert_valid_quote(
     aa_payment_amount: u128,
     valid_until: u64,
     user_address: AztecAddress,
-    quote_sig: [u8; 64],
+    quote_sig: [Field; 4],
     domain_sep: u32,
 ) {
     assert_fresh_quote(context, valid_until);
@@ -109,7 +142,7 @@ pub fn assert_valid_quote(
         domain_sep,
     );
 
-    schnorr::assert_valid_signature(operator_pubkey, quote_sig, quote_hash.to_be_bytes::<32>());
+    schnorr::assert_valid_signature(operator_pubkey, schnorr_sig_from_limbs(quote_sig), quote_hash);
 
-    context.push_nullifier(quote_hash);
+    context.push_nullifier_unsafe(quote_hash);
 }

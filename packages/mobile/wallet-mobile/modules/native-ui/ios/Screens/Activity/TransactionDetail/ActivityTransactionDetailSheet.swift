@@ -354,7 +354,7 @@ struct ActivityTransactionDetailSheet: View {
             }
         } else if let override = detail.infoRowsOverride {
             ForEach(override) { row in
-                detailRow(row.label, row.value)
+                explorerLinkRow(row.label, row.value, url: row.url)
             }
         } else {
             detailRow("Date", detail.createdOn)
@@ -363,7 +363,7 @@ struct ActivityTransactionDetailSheet: View {
                 detailRow("Estimated time", "~15 minutes")
             }
             if showsTransactionIdRow {
-                transactionIdRow
+                explorerLinkRow("Transaction ID", detail.transactionId, url: detail.explorerUrl)
             }
             cancelledByRow
         }
@@ -398,24 +398,33 @@ struct ActivityTransactionDetailSheet: View {
         }
     }
 
-    private var transactionIdRow: some View {
+    /// Detail row whose value opens a block-explorer page (Aztec Scan for L2
+    /// hashes, Etherscan for L1). Without a URL it renders as a plain row —
+    /// no share glyph — so the value doesn't advertise a dead tap target.
+    private func explorerLinkRow(_ label: String, _ value: String, url: String?) -> some View {
         HStack {
-            Text("Transaction ID")
+            Text(label)
                 .font(.scaledSen(14, weight: .regular))
                 .foregroundColor(AppTheme.secondaryText)
             Spacer()
-            Button(action: { if let url = detail.explorerUrl { onOpenExplorer(url) } }) {
-                HStack(spacing: 8) {
-                    Text(detail.transactionId)
-                        .font(.scaledSen(14, weight: .semibold))
-                        .foregroundColor(AppTheme.primaryText)
-                    ShareBoxLineIconShape()
-                        .fill(AppTheme.secondaryText)
-                        .frame(width: 16, height: 16)
+            if let url {
+                Button(action: { onOpenExplorer(url) }) {
+                    HStack(spacing: 8) {
+                        Text(value)
+                            .font(.scaledSen(14, weight: .semibold))
+                            .foregroundColor(AppTheme.primaryText)
+                        ShareBoxLineIconShape()
+                            .fill(AppTheme.secondaryText)
+                            .frame(width: 16, height: 16)
+                    }
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(label): \(value). Opens block explorer")
+            } else {
+                Text(value)
+                    .font(.scaledSen(14, weight: .semibold))
+                    .foregroundColor(AppTheme.primaryText)
             }
-            .buttonStyle(.plain)
-            .disabled(detail.explorerUrl == nil)
         }
     }
 
@@ -870,9 +879,11 @@ struct ActivityTransactionDetailSheet: View {
             createdOn: "25-02-2026 20:54:26",
             transactionId: "0x8f…a3b1",
             state: .completed,
-            steps: []
+            steps: [],
+            explorerUrl: "https://aztecscan.xyz/tx-effects/0x8fa3b1"
         ),
-        onClose: { print("close") }
+        onClose: { print("close") },
+        onOpenExplorer: { print("explorer:", $0) }
     )
 }
 

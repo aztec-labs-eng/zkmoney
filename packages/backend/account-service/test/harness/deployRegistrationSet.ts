@@ -7,15 +7,16 @@
  * Forked from the pin's end-to-end/src/account.test.ts deploy choreography
  * (vendor/oxide/yarn-project/end-to-end), tracking the pin's deploy-helper
  * signatures — several return structured results (e.g. deployResolverVerifierAndZkTranscriptLib
- * → { verifier, ... }, deployRegistryAndSIPAFactory → { registry, ... }), so destructure the
+ * → { verifier, ... }, deployAccountRegistryAndSIPAFactory → { registry, ... }), so destructure the
  * address each caller needs.
  */
 
 import {
+  EntryPointAbi,
   deployEntryPoint,
   deployOxideAccountFactory,
   deployOxidePaymaster,
-  deployRegistryAndSIPAFactory,
+  deployAccountRegistryAndSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,
   fundPaymaster,
 } from "@oxide/l1-contracts"
@@ -82,7 +83,8 @@ export async function createHarnessClients(): Promise<HarnessClients> {
     await publicClient.getChainId()
   } catch (err) {
     throw new Error(
-      `[harness] no anvil reachable at ${ANVIL_RPC_URL} — start one with \`anvil --odyssey\` before ` +
+      `[harness] no anvil reachable at ${ANVIL_RPC_URL} — start one with \`anvil --odyssey\` ` +
+        `(foundry ≤1.3; on newer foundry: \`anvil --hardfork osaka\`) before ` +
         `\`pnpm --filter @obsidion/account-service test:e2e\` (${
           err instanceof Error ? err.message : String(err)
         })`,
@@ -104,12 +106,17 @@ async function assertP256Precompile(publicClient: PublicClient): Promise<void> {
     throw new Error(
       `[harness] anvil at ${ANVIL_RPC_URL} has no P-256 precompile at 0x100 — every onboarding ` +
         `would revert with \`AA23 reverted\` (out-of-gas in WebAuthn validation). Restart anvil ` +
-        `with \`anvil --odyssey\`.`,
+        `with \`anvil --odyssey\` (foundry ≤1.3) or \`anvil --hardfork osaka\` (newer).`,
     )
   }
 }
 
-/** Deploys the EntryPoint and relocates its runtime to the canonical address. */
+/**
+ * Deploys the EntryPoint and relocates its runtime to the canonical address the account expects.
+ * The EntryPoint's SenderCreator (which runs `initCode`) only accepts calls from the EntryPoint
+ * address baked into it at construction, so that immutable is patched to the canonical address too
+ * (mirrors oxide's end-to-end harness).
+ */
 export async function deployCanonicalEntryPoint(
   deployerWallet: WalletClient,
   publicClient: PublicClient,
@@ -120,12 +127,26 @@ export async function deployCanonicalEntryPoint(
     method: "anvil_setCode" as any,
     params: [CANONICAL_ENTRY_POINT, runtime] as any,
   })
+
+  const senderCreator = (await publicClient.readContract({
+    address: deployed,
+    abi: EntryPointAbi,
+    functionName: "senderCreator",
+  } as any)) as Address
+  const scRuntime = (await publicClient.getCode({ address: senderCreator }))!
+  const patched = scRuntime
+    .split(deployed.slice(2).toLowerCase())
+    .join(CANONICAL_ENTRY_POINT.slice(2).toLowerCase())
+  await publicClient.request({
+    method: "anvil_setCode" as any,
+    params: [senderCreator, patched] as any,
+  })
   return CANONICAL_ENTRY_POINT
 }
 
 /**
  * Deploys the full registration set. The resolver verifier is deployed but never
- * exercised (the service never calls `resolveWithProof`); `deployRegistryAndSIPAFactory`
+ * exercised (the service never calls `resolveWithProof`); `deployAccountRegistryAndSIPAFactory`
  * transitively deploys the SIPAFactory it links against.
  */
 export async function deployRegistrationSet(params: {
@@ -141,25 +162,27 @@ export async function deployRegistrationSet(params: {
   const entryPoint = await deployCanonicalEntryPoint(deployerWallet, publicClient)
   const factory = await deployOxideAccountFactory(deployerWallet, publicClient)
 
-  const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, entryPoint, sponsor, bundler)
-  await fundPaymaster(deployerWallet, publicClient, paymaster, params.paymasterFunding ?? parseEther("1"))
+  const paymaster = await deployOxidePaymaster(
+    deployerWallet,
+    publicClient,
+    entryPoint,
+    sponsor,
+    bundler,
+  )
+  await fundPaymaster(
+    deployerWallet,
+    publicClient,
+    paymaster,
+    params.paymasterFunding ?? parseEther("1"),
+  )
 
   const { verifier } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient)
-  const { registry } = await deployRegistryAndSIPAFactory(deployerWallet, publicClient, verifier, domainOwner)
+  const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
+    deployerWallet,
+    publicClient,
+    verifier,
+    domainOwner,
+  )
 
   return { entryPoint, factory, paymaster, registry }
-}
-
-/** Deploy + fund a standalone OxidePaymaster allowlisting `bundler` — for the #184 allowlist tests. */
-export async function deployFundedPaymaster(
-  deployerWallet: WalletClient,
-  publicClient: PublicClient,
-  entryPoint: Address,
-  sponsor: Address,
-  bundler: Address,
-  funding: bigint = parseEther("1"),
-): Promise<Address> {
-  const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, entryPoint, sponsor, bundler)
-  await fundPaymaster(deployerWallet, publicClient, paymaster, funding)
-  return paymaster
 }

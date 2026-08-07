@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, alpha, next]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
@@ -11,12 +12,13 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZTEC_VERSION: 4.3.0
+  AZTEC_VERSION: 5.1.0
 
 jobs:
   email-registry:
     name: Email Registry
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     steps:
       - uses: actions/checkout@v4
@@ -55,6 +57,7 @@ jobs:
   account-service:
     name: Account Service
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     steps:
       - uses: actions/checkout@v4

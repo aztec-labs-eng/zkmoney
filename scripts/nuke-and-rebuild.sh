@@ -30,7 +30,7 @@ Default (no flags): wipe build artifacts and rebuild. Preserves deps, lockfiles,
 
 Flags:
   --reset-deps    Also wipe all node_modules + pnpm-lock.yaml; reinstall.
-  --reset-crs     Also delete bn254.local + grumpkin.local; re-run pnpm build:crs.
+  --reset-crs     Also delete bn254.local + grumpkin*.local; re-run pnpm build:crs.
   --reset-db      docker compose down -v on backend DB stacks (DESTROYS DB DATA).
   --reset-xcode   Also nuke ~/Library/Developer/Xcode/DerivedData/wallet_mobile-*
   --skip-native   Skip the long bb-rn / acvm_rn_js / noirc_abi_rn rebuild.
@@ -254,7 +254,8 @@ if [[ $RESET_CRS -eq 1 ]]; then
   step "1c  Wiping CRS files"
   rm_path \
     "$REPO_ROOT/packages/mobile/wallet-mobile/ios/bn254.local" \
-    "$REPO_ROOT/packages/mobile/wallet-mobile/ios/grumpkin.local"
+    "$REPO_ROOT/packages/mobile/wallet-mobile/ios/grumpkin.local" \
+    "$REPO_ROOT/packages/mobile/wallet-mobile/ios/grumpkin-v1.local"
 fi
 
 if [[ $RESET_DB -eq 1 ]]; then
@@ -312,7 +313,7 @@ if [[ $RESET_CRS -eq 1 ]]; then
   step "4b  Re-downloading CRS files"
   if run_in "$REPO_ROOT/packages/mobile" pnpm build:crs; then
     log "CRS download finished"
-    warn "If Xcode build later fails with 'CRS file not found', verify bn254.local + grumpkin.local"
+    warn "If Xcode build later fails with 'CRS file not found', verify bn254.local + grumpkin.local + grumpkin-v1.local"
     warn "are listed under wallet-mobile target → Build Phases → Copy Bundle Resources."
   else
     warn "CRS download failed — see CLAUDE.md troubleshooting."

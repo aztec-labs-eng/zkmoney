@@ -13,9 +13,11 @@
   },
   "scripts": {
     "build": "rm -rf dest tsconfig.tsbuildinfo && tsc",
-    "build:native": "cd native && ./Scripts/build.sh ios_sim && ./Scripts/build.sh ios",
+    "build:native": "cd native && ./Scripts/build.sh ios_sim && ./Scripts/build.sh ios && ./Scripts/build-generations.sh",
+    "build:generations": "cd native && ./Scripts/build-generations.sh",
     "clean:native": "cd native && ./Scripts/clean.sh",
-    "codegen": "nitrogen",
+    "gen:hybrids": "native/Scripts/gen-generation-hybrids.sh",
+    "codegen": "native/Scripts/gen-generation-hybrids.sh && nitrogen",
     "start": "react-native start",
     "test": "jest"
   },
@@ -26,6 +28,7 @@
     ]
   },
   "dependencies": {
+    "msgpackr": "^1.11.5",
     "react-native-fs": "^2.20.0",
     "react-native-nitro-modules": "^0.33.1",
     "text-encoding": "^0.7.0",

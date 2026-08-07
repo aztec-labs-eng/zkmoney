@@ -1,8 +1,8 @@
 # Backend secrets loader
 
-AWS SSM Parameter Store integration for the backend. Per-key SecureString
-parameters; the loader walks `GetParametersByPath` over `/common/` and the
-service-specific path, then merges them into `process.env`.
+AWS SSM Parameter Store integration for the backend. Per-key SecureString parameters; the loader
+walks `GetParametersByPath` over `/common/` and the service-specific path, then merges them into
+`process.env`.
 
 ## Naming convention
 
@@ -11,27 +11,25 @@ service-specific path, then merges them into `process.env`.
 /obsidion/<env>/<service>/<KEY>  ← service-specific
 ```
 
-- `<env>` is the deployment **tier**, one of `dev`, `staging`, `prod`. The
-  tier is orthogonal to the L2 network the services point at.
+- `<env>` is the deployment **tier**, one of `dev`, `staging`, `prod`. The tier is orthogonal to the
+  L2 network the services point at.
 - `<service>` is a slug like `email-registry-jwk` or `account-service`.
 - `<KEY>` is the env-var name (e.g. `RELAYER_PRIVATE_KEY`).
 
-Each parameter is a `SecureString`; its `Value` is the env-var value
-verbatim (NOT a JSON blob). Service-path values override common-path
-values when both define the same key.
+Each parameter is a `SecureString`; its `Value` is the env-var value verbatim (NOT a JSON blob).
+Service-path values override common-path values when both define the same key.
 
 ## Per-namespace key inventories
 
-| Path                                    | Consumer                  | Keys                                                               |
-| --------------------------------------- | ------------------------- | ------------------------------------------------------------------ |
-| `/obsidion/<env>/common/`               | every loader-aware service | `L1_RPC_URL`, `ADMIN_SECRET_KEY`                                  |
-| `/obsidion/<env>/deploy/`               | `scripts/deploy.ts` (CI)  | `L1_PRIVATE_KEY`, `DEPLOYER_PRIVATE_KEY` *(reads ADMIN + L1_RPC from common)* |
-| `/obsidion/<env>/fees/`                 | `fees/app.ts`             | *(empty after FPC refactor 0eb2285e2 — sponsor-zk is on-chain)*    |
-| `/obsidion/<env>/email-registry-jwk/`   | `email-registry-jwk-cron` | *(none; reads ADMIN_SECRET_KEY from common)*                       |
-| `/obsidion/<env>/account-service/`      | `account-service/app.ts`  | `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_BUNDLER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_PAYMASTER_SIGNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_REGISTRY`, `OXIDE_ACCOUNT_FACTORY`, `OXIDE_ACCOUNT_PAYMASTER`, `OXIDE_ACCOUNT_L1_RPC_URL`, `OXIDE_ACCOUNT_CHAIN_ID`, `DATABASE_URL` (rds-bootstrap) *(operator keys are KMS arns in staging/prod — §4.7 custody; raw `*_PRIVATE_KEY` is dev/IS_TEST_MODE only)* |
-| `/obsidion/<env>/email-registry/`       | `email-registry/app.ts`   | `DATABASE_URL` (rds-bootstrap)                                     |
-| `/obsidion/<env>/mailgun-deliver/`      | `mailgun-deliver` Lambda  | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_FROM`                |
-| `/obsidion/<env>/compose/`              | dev-tier deploy workflow  | DB passwords + `OBSIDION_SECRETS_SOURCE`/`OBSIDION_TIER`/`AWS_REGION` |
+| Path                                  | Consumer                   | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/obsidion/<env>/common/`             | every loader-aware service | `L1_RPC_URL`, `ADMIN_SECRET_KEY`                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `/obsidion/<env>/deploy/`             | `scripts/deploy.ts` (CI)   | `L1_PRIVATE_KEY`, `DEPLOYER_PRIVATE_KEY` _(reads ADMIN + L1_RPC from common)_                                                                                                                                                                                                                                                                                                                                                               |
+| `/obsidion/<env>/email-registry-jwk/` | `email-registry-jwk-cron`  | _(none; reads ADMIN_SECRET_KEY from common)_                                                                                                                                                                                                                                                                                                                                                                                                |
+| `/obsidion/<env>/account-service/`    | `account-service/app.ts`   | `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN`, `OXIDE_ACCOUNT_PIMLICO_API_KEY`, `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`, `OXIDE_ACCOUNT_REGISTRY`, `OXIDE_ACCOUNT_FACTORY`, `OXIDE_ACCOUNT_L1_RPC_URL`, `OXIDE_ACCOUNT_CHAIN_ID`, `ACCOUNT_RATE_LIMIT_PEPPER`, `DATABASE_URL` (rds-bootstrap) _(the domainOwner key is a KMS arn in staging/prod — §4.7 custody; raw `_\_PRIVATE_KEY`s, incl. the self-mode paymaster-signer/bundler keys, are dev/IS_TEST_MODE only; the pepper keys rate-limit counters AND the identity-column HMACs — rotating it resets limiter buckets and orphans stored identity digests until the retention sweeps clear them)\* |
+| `/obsidion/<env>/email-registry/`     | `email-registry/app.ts`    | `DATABASE_URL` (rds-bootstrap)                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `/obsidion/<env>/mailgun-deliver/`    | `mailgun-deliver` Lambda   | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_FROM`                                                                                                                                                                                                                                                                                                                                                                                         |
+| `/obsidion/<env>/compose/`            | dev-tier deploy workflow   | DB passwords + `OBSIDION_SECRETS_SOURCE`/`OBSIDION_TIER`/`AWS_REGION`                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## Runtime usage (long-lived services)
 
@@ -43,17 +41,16 @@ await loadSecretsIntoEnv({ environment: "staging", service: "email-registry" })
 //                      L1_RPC_URL, ADMIN_SECRET_KEY (from /staging/common/)
 ```
 
-Set `OBSIDION_SECRETS_SOURCE=aws` to fetch; default (`env` or unset) reads
-from `process.env` / `.env` directly so local dev keeps working.
+Set `OBSIDION_SECRETS_SOURCE=aws` to fetch; default (`env` or unset) reads from `process.env` /
+`.env` directly so local dev keeps working.
 
-The loader does two `GetParametersByPath` calls (common + service), merges
-with service overriding common, and sets each key into `process.env`.
+The loader does two `GetParametersByPath` calls (common + service), merges with service overriding
+common, and sets each key into `process.env`.
 
 ## CI usage (GitHub Actions)
 
-The deploy workflow assumes an OIDC-authenticated AWS role with
-`ssm:GetParameter` on the parameter ARNs and `kms:Decrypt` (scoped via
-`kms:ViaService = ssm.<region>.amazonaws.com`). Per-key fetches:
+The deploy workflow assumes an OIDC-authenticated AWS role with `ssm:GetParameter` on the parameter
+ARNs and `kms:Decrypt` (scoped via `kms:ViaService = ssm.<region>.amazonaws.com`). Per-key fetches:
 
 ```yaml
 - name: Fetch deploy parameters
@@ -101,9 +98,8 @@ Each consumer's IAM grants both `/common/*` and its own service path:
 }
 ```
 
-Prod (mainnet network) is gated behind a separate role with a separate
-trust policy (only the `environment: prod` GH Actions environment can
-assume it, with required reviewers).
+Prod (mainnet network) is gated behind a separate role with a separate trust policy (only the
+`environment: prod` GH Actions environment can assume it, with required reviewers).
 
 ## Rotation
 
@@ -117,5 +113,5 @@ assume it, with required reviewers).
   Shared keys (e.g. `L1_RPC_URL`) live under `/common/` — rotate once.
 - Then redeploy / restart consumers so the loader picks up the new value.
 - Per-key version history: `aws ssm get-parameter-history --name /obsidion/<env>/<service>/<KEY>`.
-- Old/leaked values must be invalidated at the source (e.g. revoke the L1
-  EOA, rotate the Alchemy key in the Alchemy console).
+- Old/leaked values must be invalidated at the source (e.g. revoke the L1 EOA, rotate the Alchemy
+  key in the Alchemy console).

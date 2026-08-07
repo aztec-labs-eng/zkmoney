@@ -4,10 +4,10 @@ import {
   IContractServiceStorage,
   NetworkType,
   Network,
-  CONTRACT_SERVICE_VERSION,
   NetworkMap,
   type CachedOxideTuple,
 } from "@obsidion/sdk"
+import { contractServiceVersionForBoot } from "@obsidion/front-core"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { logger } from "@/utils/logger"
@@ -51,8 +51,13 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   private async initialize() {
     await this.ensureInitialized()
     const localVersion = await this.getLocalVersion()
-    if (!localVersion) {
-      await this.setLocalVersion(CONTRACT_SERVICE_VERSION)
+    // Version follows the canonical generation's registry slot (v4 → "0.0.2"),
+    // not the live-core constant. Also corrects a stale value from another
+    // generation (e.g. a device left at v5's "0.0.3" from before this fix), so a
+    // v4-canonical device reads v4's deployed contracts.
+    const resolved = contractServiceVersionForBoot(localVersion)
+    if (resolved !== localVersion) {
+      await this.setLocalVersion(resolved)
     }
   }
 
@@ -176,13 +181,13 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     return new Map(
       Object.entries(obj).map(([name, address]) => [
         name as ContractName,
-        AztecAddress.fromString(address),
+        AztecAddress.fromStringUnsafe(address),
       ]),
     )
   }
   async getContractAddress(name: ContractName): Promise<AztecAddress | null> {
     const obj = await this.loadMap<string>("ADDRESSES")
-    return obj[name] ? AztecAddress.fromString(obj[name]) : null
+    return obj[name] ? AztecAddress.fromStringUnsafe(obj[name]) : null
   }
   async setContractAddress(name: ContractName, address: AztecAddress): Promise<void> {
     const obj = await this.loadMap<string>("ADDRESSES")

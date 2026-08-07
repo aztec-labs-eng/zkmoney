@@ -71,17 +71,13 @@ let latestService: FakeSponsorZkService | null = null
 const accountState: { accountExists: boolean | undefined } = { accountExists: undefined }
 const mockAddress = { equals: () => true }
 const mockTaggingPublicKey = { x: {}, y: {} }
-const mockObsidionAccount = { getAddress: () => mockAddress }
-const mockObsidionWallet = {
-  pxe: {
-    getRegisteredAccounts: vi.fn().mockResolvedValue([
-      {
-        address: mockAddress,
-        publicKeys: { masterTaggingPublicKey: mockTaggingPublicKey },
-      },
-    ]),
-  },
+const mockObsidionAccount = {
+  getAddress: () => mockAddress,
+  // v5: the raw tagging point is re-derived from the account secret, not read
+  // from PXE-registered PublicKeys (which now only carries its hash).
+  getTaggingPublicKey: async () => mockTaggingPublicKey,
 }
+const mockObsidionWallet = { pxe: {} }
 
 vi.mock("@obsidion/front-core", () => ({
   useAccountContext: () => ({

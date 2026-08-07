@@ -21,11 +21,11 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   createStubSchnorrAccount,
   getStubSchnorrAccountContractArtifact,
-} from "@aztec/accounts/stub/schnorr/lazy"
+} from "@aztec/accounts/schnorr/stub/lazy"
 import {
   createStubEcdsaAccount,
   getStubEcdsaAccountContractArtifact,
-} from "@aztec/accounts/stub/ecdsa/lazy"
+} from "@aztec/accounts/ecdsa/stub/lazy"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
@@ -60,7 +60,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall, type EventMetadataDefinition } from "@aztec/stdlib/abi"
-import { FEE_MULTIPLIER } from "../utils/index.js"
+import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
+import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
@@ -100,9 +101,10 @@ import {
   type InteractionWaitOptions,
   NO_WAIT,
   type SendReturn,
+  type WaitOpts,
   extractOffchainOutput,
-  getGasLimits,
 } from "@aztec/aztec.js/contracts"
+import { getGasLimits } from "@aztec/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec/aztec.js/wallet"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { displayDebugLogs } from "@aztec/pxe/client/lazy"
@@ -281,6 +283,16 @@ class ParkSentinel {
 }
 
 /**
+ * Canonical key returned by `buildSendRequest` for NO_FROM sends. They don't
+ * park (a sponsored batch has no user fee leg to bump; cancel/speed-up rebuild
+ * through the account entrypoint), so there's no key to match. It is not a
+ * sha256 hex digest, so it never equals a real parked key and the parked
+ * fast-path always falls through for NO_FROM. Wiring park/cancel for NO_FROM
+ * later means deriving a real per-tx key for that leg instead of this.
+ */
+const NO_FROM_UNPARKED_KEY = "obsidion.cancel.canonicalKey.no-from.unparked"
+
+/**
  * Discriminated branch added to `sendTx`'s public return shape ONLY when
  * the caller has invoked `suspendCurrentProve` mid-prove. Upstream callers
  * that never invoke suspend NEVER observe this branch, preserving the
@@ -331,6 +343,13 @@ export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsase
  */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
+  /**
+   * Merged under caller opts on every tx wait (sendTx, ProvenTx.send, ServiceBase). The product
+   * wallet resolves at PROPOSED; test/backend wallets override to `{}` (aztec.js' CHECKPOINTED) —
+   * sdk integration tests share anvil account #0 with the sandbox sequencer's L1 publisher, and
+   * only checkpointed waits keep their L1 writes out of the publisher's in-flight window.
+   */
+  public readonly defaultWaitOpts: WaitOpts = DEFAULT_WAIT_OPTS
   /**
    * Parallel-keyed map: address string -> account type. Populated alongside
    * `accounts` via `addAccount`. Used by `buildAccountOverrides` and
@@ -659,9 +678,16 @@ export class ObsidionWallet extends BaseWallet {
 
   // TODO: use this with the simulation results
   protected async getGasSettings(): Promise<GasSettings> {
-    const minFees = await this.node.getCurrentMinFees()
-    const maxFeesPerGas = minFees.mul(FEE_MULTIPLIER)
-    const settings = GasSettings.fallback({ maxFeesPerGas })
+    // Price against the actual block base fee (not just the min-fee floor) so the tx is
+    // admitted rather than dropped as underpriced; see getBlockBaseMaxFees.
+    const maxFeesPerGas = (await getBlockBaseMaxFees(this.node)).mul(FEE_MULTIPLIER)
+    // v5 GasSettings.fallback requires explicit gasLimits — the network's
+    // per-tx admission limit, advertised as node info txsLimits.gas.
+    const { txsLimits } = await this.node.getNodeInfo()
+    const settings = GasSettings.fallback({
+      maxFeesPerGas,
+      gasLimits: Gas.from(txsLimits.gas),
+    })
     return settings
   }
 
@@ -729,22 +755,22 @@ export class ObsidionWallet extends BaseWallet {
   private async simulateTxAssumingSynced(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
+    forEstimation = false,
   ): Promise<TxSimulationResultWithAppOffset> {
-    if (opts.from === NO_FROM) {
-      throw new Error(
-        "ObsidionWallet.simulateTx does not support NO_FROM -- use a concrete AztecAddress",
-      )
-    }
-
     const feeOptions = await this.completeFeeOptions({
       from: opts.from,
       feePayer: executionPayload.feePayer,
       gasSettings: opts.fee?.gasSettings,
-      forEstimation: !!opts.fee?.estimateGas,
+      forEstimation,
     })
 
+    // The public-static fast path simulates with a concrete sender; NO_FROM
+    // payloads (a single private FPC/deploy entrypoint call) have none and
+    // nothing optimizable — route everything through the entrypoint sim.
     const { optimizableCalls, remainingCalls } =
-      extractOptimizablePublicStaticCalls(executionPayload)
+      opts.from === NO_FROM
+        ? { optimizableCalls: [], remainingCalls: executionPayload.calls }
+        : extractOptimizablePublicStaticCalls(executionPayload)
     const remainingPayload: ExecutionPayload = {
       ...executionPayload,
       calls: remainingCalls,
@@ -758,7 +784,8 @@ export class ObsidionWallet extends BaseWallet {
     try {
       blockHeader = await this.pxe.getSyncedBlockHeader()
     } catch {
-      blockHeader = await this.node.getBlockHeader()
+      // v5 removed node.getBlockHeader(); getBlockData carries the header.
+      blockHeader = (await this.node.getBlockData("latest"))?.header
     }
     if (!blockHeader) {
       throw new Error("Could not resolve a block header for simulation")
@@ -769,7 +796,8 @@ export class ObsidionWallet extends BaseWallet {
         ? simulateViaNode(
             this.node,
             optimizableCalls,
-            opts.from,
+            // Empty optimizableCalls under NO_FROM (guard above) — never reached.
+            opts.from as AztecAddress,
             chainInfo,
             feeOptions.gasSettings,
             blockHeader,
@@ -778,14 +806,26 @@ export class ObsidionWallet extends BaseWallet {
           )
         : Promise.resolve([]),
       remainingCalls.length > 0
-        ? this.simulateViaStubEntrypoint(remainingPayload, {
-            from: opts.from,
-            feeOptions,
-            additionalScopes: opts.additionalScopes,
-            skipTxValidation: opts.skipTxValidation ?? true,
-            skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
-            sendMessagesAs: opts.sendMessagesAs,
-          })
+        ? opts.from === NO_FROM
+          ? // NO_FROM (FPC-sponsored batches, signerless deploys): upstream's
+            // DefaultEntrypoint simulation — the stub override below re-points
+            // the SENDER's account class, which doesn't exist here.
+            this.simulateViaEntrypoint(remainingPayload, {
+              from: opts.from,
+              feeOptions,
+              additionalScopes: opts.additionalScopes,
+              skipTxValidation: opts.skipTxValidation ?? true,
+              skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
+              sendMessagesAs: opts.sendMessagesAs,
+            })
+          : this.simulateViaStubEntrypoint(remainingPayload, {
+              from: opts.from,
+              feeOptions,
+              additionalScopes: opts.additionalScopes,
+              skipTxValidation: opts.skipTxValidation ?? true,
+              skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
+              sendMessagesAs: opts.sendMessagesAs,
+            })
         : Promise.resolve(null),
     ])
 
@@ -829,7 +869,7 @@ export class ObsidionWallet extends BaseWallet {
       ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
       : executionPayload
 
-    const scopes = this.scopesFrom(from, additionalScopes)
+    const scopes = this.scopesFrom(from, additionalScopes ?? [], sendMessagesAs)
     const overrides = await this.buildAccountOverrides(scopes)
 
     // Drive `isSetup` from the real account's initialization status so an
@@ -1102,20 +1142,13 @@ export class ObsidionWallet extends BaseWallet {
       throw err
     }
 
-    // Signerless deploys (e.g. `DeployAccountMethod.send` from
-    // `ObsidionWalletBackend.createAdminAccount`) call `sendTx` with
-    // `from === NO_FROM`. They route through upstream's `DefaultEntrypoint`
-    // and have nothing to do with the parked-prove / cancellation machinery,
-    // so delegate to `BaseWallet.sendTx` directly (the sync above still
-    // applies — `BaseWallet.sendTx` goes straight to `pxe.proveTx`, which no
-    // longer syncs on its own).
-    if (opts.from === NO_FROM) {
-      try {
-        return await super.sendTx(executionPayload, opts)
-      } finally {
-        releaseAnchorPin()
-      }
-    }
+    // NO_FROM sends (FPC-sponsored batches — including staged TEE finalizes —
+    // and signerless deploys like `createAdminAccount`) ride the SAME pipeline
+    // below: `simulateTxAssumingSynced` and `buildSendRequest` both dispatch
+    // to upstream's `DefaultEntrypoint` when `from === NO_FROM`, so the single
+    // top-of-send sync, the staged `finalize`, gas-delta enforcement, and the
+    // parked-prove machinery all apply uniformly. Pending-record persistence
+    // is the one exception (see the persist site: no user fee leg to bump).
 
     const proveTxPerfLogs = readPerfLogFlag()
     // Single-simulation wall-clock, spanned at step 0 below and handed to the
@@ -1212,14 +1245,24 @@ export class ObsidionWallet extends BaseWallet {
       // key the fast-path computes matches the parked key (which was
       // computed post-simulation in the original sendTx call).
       const t_simulation = timingBench ? benchNow() : 0
-      const simResult = await this.simulateTxAssumingSynced(executionPayload, {
-        from: opts.from,
-        additionalScopes: opts.additionalScopes,
-        sendMessagesAs: opts.sendMessagesAs,
-        skipTxValidation: true,
-        skipFeeEnforcement: true,
-        fee: { estimateGas: true },
-      })
+      const simResult = await this.simulateTxAssumingSynced(
+        executionPayload,
+        {
+          from: opts.from,
+          additionalScopes: opts.additionalScopes,
+          sendMessagesAs: opts.sendMessagesAs,
+          skipTxValidation: true,
+          skipFeeEnforcement: true,
+          // Caller-declared limits bind the estimation pass too. Contracts that
+          // assert on declared gas — every FPC's max-fee check — see the
+          // estimation defaults otherwise, which are an order of magnitude above
+          // any real tx and reject batches the real send would have paid for.
+          fee: opts.fee,
+        },
+        // v5 removed the fee.estimateGas flag; simulate always returns gasUsed.
+        // Flag the estimation pass so completeFeeOptions loosens gas for the sim.
+        true,
+      )
       if (timingBench) {
         simulationMs = benchNow() - t_simulation
         // Per-function sim breakdown (docs/plans/2026-06-04-001). Defensive:
@@ -1332,7 +1375,10 @@ export class ObsidionWallet extends BaseWallet {
       // `opts.fee.gasSettings.{gasLimits, teardownGasLimits}` still wins
       // wholesale — only the simulation-derived limits fill in where the
       // caller left them blank.
-      const estimated = getGasLimits(simResult, 0)
+      // v5 getGasLimits takes (gasUsed, maxTxGasLimits, pad); the network's
+      // per-tx admission ceiling comes from node info txsLimits.gas.
+      const { txsLimits } = await this.node.getNodeInfo()
+      const estimated = getGasLimits(simResult.gasUsed, Gas.from(txsLimits.gas), 0)
       const accurateGasSettings = GasSettings.from({
         ...feeOptions.gasSettings,
         gasLimits: opts.fee?.gasSettings?.gasLimits ?? estimated.gasLimits.add(declaredDeltaGas),
@@ -1413,7 +1459,7 @@ export class ObsidionWallet extends BaseWallet {
             this.pxe,
             txRequest,
             {
-              scopes: this.scopesFrom(opts.from, opts.additionalScopes),
+              scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
               senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
             },
             { perfLog: proveTxPerfLogs, logger: this.log },
@@ -1636,26 +1682,28 @@ export class ObsidionWallet extends BaseWallet {
           // can discriminate "submitted but tracking failed" from generic
           // non-AbortErrors. The tx is on-chain regardless; UX should reflect
           // that rather than mis-classifying it as a generic send failure.
-          // `opts.from` is narrowed to `AztecAddress` by the NO_FROM
-          // early-return at the top of `sendTx`; closure scope loses that
-          // narrowing, so cast inline.
-          try {
-            // TODO(paylink self-tag): record drops opts.sendMessagesAs, so a
-            // later speed-up re-tags (creator → paylink). See the speedup prove.
-            await this.persistPendingRecord({
-              txHash: txHash.toString(),
-              txNonce,
-              from: opts.from as AztecAddress,
-              executionPayload: effectivePayload,
-              feeOptions,
-              kind: flowKind,
-              kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
-            })
-          } catch (persistErr) {
-            throw new SubmittedPendingRecordPersistError(
-              txHash.toString(),
-              persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
-            )
+          // NO_FROM txs skip tracking: cancel/speed-up build their
+          // replacement through the ACCOUNT entrypoint, and a sponsored batch
+          // has no user fee leg to bump.
+          if (opts.from !== NO_FROM) {
+            try {
+              // TODO(paylink self-tag): record drops opts.sendMessagesAs, so a
+              // later speed-up re-tags (creator → paylink). See the speedup prove.
+              await this.persistPendingRecord({
+                txHash: txHash.toString(),
+                txNonce,
+                from: opts.from,
+                executionPayload: effectivePayload,
+                feeOptions,
+                kind: flowKind,
+                kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
+              })
+            } catch (persistErr) {
+              throw new SubmittedPendingRecordPersistError(
+                txHash.toString(),
+                persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
+              )
+            }
           }
 
           return { txHash, offchainOutput }
@@ -1692,10 +1740,13 @@ export class ObsidionWallet extends BaseWallet {
       }
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      const receipt = await waitForTx(this.aztecNode, txHash, {
+        ...this.defaultWaitOpts,
+        ...waitOpts,
+      })
       provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
-      if (receipt.debugLogs?.length) {
+      if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
       }
 
@@ -1891,7 +1942,7 @@ export class ObsidionWallet extends BaseWallet {
         this.pxe,
         txRequest,
         {
-          scopes: this.scopesFrom(record.from),
+          scopes: this.scopesFrom(record.from, [], undefined),
           // Cancel emits no balance note, so no sendMessagesAs override (unlike
           // the paylink self-tag on create) — it would be a no-op here.
           senderForTags: this.senderForTagsFrom(record.from),
@@ -1909,6 +1960,7 @@ export class ObsidionWallet extends BaseWallet {
       tx,
       txProvingResult.getOffchainEffects(),
       txProvingResult.stats,
+      this.defaultWaitOpts,
     )
     return {
       provenCancelTx,
@@ -2021,7 +2073,7 @@ export class ObsidionWallet extends BaseWallet {
         this.pxe,
         txRequest,
         {
-          scopes: this.scopesFrom(record.from),
+          scopes: this.scopesFrom(record.from, [], undefined),
           // TODO(paylink self-tag): a paylink-create speed-up re-tags
           // (creator → paylink) — record carries no sendMessagesAs and no
           // paylink scope. Harmless today (speed-up UI-unreachable). Fix needs
@@ -2040,6 +2092,7 @@ export class ObsidionWallet extends BaseWallet {
       tx,
       txProvingResult.getOffchainEffects(),
       txProvingResult.stats,
+      this.defaultWaitOpts,
     )
     return {
       provenSpeedUpTx,
@@ -2579,9 +2632,12 @@ export class ObsidionWallet extends BaseWallet {
       }
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      const receipt = await waitForTx(this.aztecNode, txHash, {
+        ...this.defaultWaitOpts,
+        ...waitOpts,
+      })
       provingProgress.emitStageComplete(ProvingStage.Mining, submitCtx?.operationId)
-      if (receipt.debugLogs?.length) {
+      if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
       }
       return { receipt, ...offchainOutput } as SendReturn<W>
@@ -2598,18 +2654,23 @@ export class ObsidionWallet extends BaseWallet {
    * Single shared helper that BOTH the parked-fast-path canonical-key check
    * AND the inside-scope normal-path tx build use.
    *
-   * Bypasses upstream `BaseWallet.createTxExecutionRequestFromPayloadAndFee`
-   * (which hard-codes `txNonce: Fr.random()` with no override parameter)
-   * and mirrors its internals. Accepting `txNonce` as an explicit parameter
-   * lets the parked-fast-path pass the parked nonce for the key check.
+   * NO_FROM (FPC-sponsored batches, signerless deploys) delegates to upstream's
+   * `BaseWallet.createTxExecutionRequestFromPayloadAndFee` — no account means no
+   * txNonce/cancellable/fee-method entrypoint options and no park/cancel leg, so
+   * there's nothing to add over upstream's DefaultEntrypoint dispatch. The
+   * account path can't delegate: upstream hard-codes `txNonce: Fr.random()` with
+   * no override, and the parked-fast-path needs to pin an explicit `txNonce` to
+   * match a canonical key — so it mirrors upstream's internals with `txNonce`
+   * (and the pre-sign `isCancelled` guard) threaded through.
    *
    * Returns the canonical submission `key` so the parked-fast-path does not
    * need to know the encoding — there's exactly ONE source of truth for the
    * encoding (this method) and changing it here updates both the key match
-   * AND the actual `txRequest`.
+   * AND the actual `txRequest`. NO_FROM returns the unparked sentinel; see
+   * `NO_FROM_UNPARKED_KEY`.
    *
-   * Future contributor: the canonical key uses `jsonStringify` (foundation's
-   * BigInt/Buffer-aware variant) over a domain-tagged envelope of
+   * Future contributor: the account canonical key uses `jsonStringify`
+   * (foundation's BigInt/Buffer-aware variant) over a domain-tagged envelope of
    * (encodedExecutionPayload, encodedFeeOptions, txNonce.toString()). It is
    * NOT consensus-critical — it's only used for parked-prove reuse — so
    * encoding stability across SDK versions is sufficient. Do not migrate to
@@ -2623,21 +2684,21 @@ export class ObsidionWallet extends BaseWallet {
     txNonce: Fr,
     isCancelled?: () => boolean,
   ): Promise<{ txRequest: TxExecutionRequest; canonicalKey: string }> {
+    if (from === NO_FROM) {
+      const txRequest = await super.createTxExecutionRequestFromPayloadAndFee(
+        executionPayload,
+        NO_FROM,
+        feeOptions,
+      )
+      return { txRequest, canonicalKey: NO_FROM_UNPARKED_KEY }
+    }
+
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
     const finalExecutionPayload = feeExecutionPayload
       ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
       : executionPayload
     const chainInfo = await this.getChainInfo()
 
-    // Build the txRequest. `from` must be a concrete AztecAddress here
-    // (NO_FROM is handled by upstream's DefaultEntrypoint path which we
-    // do not exercise from sendTx for ObsidionWallet — alpha accounts are
-    // always concrete senders).
-    if (from === NO_FROM) {
-      // Mirrors upstream behavior — but ObsidionWallet does not support
-      // NO_FROM in sendTx today; we keep symmetry for parity.
-      throw new Error("ObsidionWallet.sendTx does not support NO_FROM")
-    }
     const fromAccount = await this.getAccountFromAddress(from)
     // `isCancelled` rides `executionOptions` as a runtime field (base
     // `Account.createTxExecutionRequest` is typed `DefaultAccountEntrypointOptions`,
@@ -2816,7 +2877,7 @@ export class ObsidionWallet extends BaseWallet {
       // Alpha (and alpha-test) share the same simulated artifact -- the
       // test variant only differs from production in signature scheme
       // (K256 vs WebAuthn), which the stub strips out anyway.
-      const alphaArtifact = getSimulatedAlphaAccountArtifact()
+      const alphaArtifact = await getSimulatedAlphaAccountArtifact()
       await this.pxe.registerContractClass(alphaArtifact)
       const { id: alphaId } = await getContractClassFromArtifact(alphaArtifact)
       this.stubArtifacts.set("alpha", alphaArtifact)
@@ -2893,11 +2954,12 @@ export class ObsidionWallet extends BaseWallet {
           ...instance,
           currentContractClassId: stubClassId,
         },
-        artifact: stubArtifact,
       }
     }
 
-    return new SimulationOverrides(contracts)
+    // v5 SimulationOverrides takes an options bag `{ contracts, publicStorage }`,
+    // not the contracts map directly.
+    return new SimulationOverrides({ contracts })
   }
 
   /**

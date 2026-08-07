@@ -37,28 +37,33 @@ import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
+import { depositResolveErrorCopy } from "../onboarding/registrationPendingCopy"
 import { L1_RPC_URL, NETWORK, toDeviceUrl } from "../config"
 import { showErrorModal } from "../errors/errorModal"
 import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
 import {
-  getSipaBroadcasterArtifact,
+  deriveStealthKey,
+  getGenerationSipaBroadcasterArtifact,
+  runSipaRecovery,
+  SIPADepositStore,
+  setupSipaDiscovery,
+  syncSipaDeposits,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
+import {
   Network,
   readDepositFee,
   readSipaFundingStatus,
   resolveSipaAddress,
   SIPABroadcasterContract,
 } from "@obsidion/sdk"
+import { withCanonicalToolchainLease } from "../platform/generationToolchain"
 import type { WalletItemData } from "../../modules/native-ui"
 
 import { COINBASE_WALLET_ID, truncateAddress } from "../wallet/wallets"
 import { upsertDepositL1WalletContact } from "../platform/bridge"
-import { deriveStealthKey } from "../platform/oxide/oxideAccountKeys"
-import { setupSipaDiscovery } from "../platform/oxide/sipaDiscovery"
-import { syncSipaDeposits } from "../platform/oxide/sipaClaims"
-import { runSipaRecovery } from "../platform/oxide/sipaRecovery"
 import { logger } from "@/utils/logger"
 
 /** The four native deposit screens this hook drives (owned here since the legacy hook retired). */
@@ -228,7 +233,11 @@ export function useSIPADepositFlow({
     if (!enabled || !tuple || !obsidionWallet || !obsidionAccount || !tokenService) return
     let cancelled = false
 
-    const runSync = async () => {
+    // The whole tick runs under the canonical lease: claim proving here binds the ambient
+    // native fork, and a v4 exit flipping it mid-tick yields a wrong-fork proof silently.
+    const runSync = () => withCanonicalToolchainLease(runSyncLeased)
+
+    const runSyncLeased = async () => {
       try {
         if (!discoveryDoneRef.current) {
           const setup = await setupSipaDiscovery({
@@ -236,6 +245,7 @@ export function useSIPADepositFlow({
             node: obsidionWallet.node as never,
             publicClient: publicClient as never,
             tuple,
+            network: NETWORK,
           })
           discoveryDoneRef.current = true
           logger.log(
@@ -248,8 +258,8 @@ export function useSIPADepositFlow({
         if (cancelled || !tuple.l2SipaBroadcaster || !tuple.token) return
         const stealthKey = await getStealthKey()
         const broadcaster = SIPABroadcasterContract.at(
-          AztecAddress.fromString(tuple.l2SipaBroadcaster),
-          getSipaBroadcasterArtifact(),
+          AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster),
+          await getGenerationSipaBroadcasterArtifact(),
           obsidionWallet as never,
         )
         const result = await syncSipaDeposits({
@@ -416,12 +426,7 @@ export function useSIPADepositFlow({
     setDepositStep("detail")
     void ensureResolvedAddress().catch((err) => {
       logger.error("[SIPADepositFlow] resolve failed:", err)
-      showErrorModal({
-        title: "Couldn't get deposit address",
-        message:
-          "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-        context: "deposit:resolve",
-      })
+      showErrorModal({ ...depositResolveErrorCopy(), context: "deposit:resolve" })
       // Only unwind if the user is still on this attempt's amount screen.
       setDepositStep((step) => (step === "detail" ? "connect" : step))
     })
@@ -434,12 +439,7 @@ export function useSIPADepositFlow({
       setDepositStep("manual")
     } catch (err) {
       logger.error("[SIPADepositFlow] manual resolve failed:", err)
-      showErrorModal({
-        title: "Couldn't get deposit address",
-        message:
-          "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-        context: "deposit:manual-resolve",
-      })
+      showErrorModal({ ...depositResolveErrorCopy(), context: "deposit:manual-resolve" })
     } finally {
       setManualIsGenerating(false)
     }

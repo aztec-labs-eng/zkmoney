@@ -4,14 +4,22 @@ import { keccak256, recoverMessageAddress, toBytes } from "viem"
 
 import { loadConfig, type AccountServiceConfig } from "../src/config.js"
 import { OperatorSigner } from "../src/signers/OperatorSigner.js"
-import { ENTRYPOINT, chainFor, createBundlerWalletClient, createL1PublicClient } from "../src/clients.js"
+import {
+  ENTRYPOINT,
+  chainFor,
+  createBundlerWalletClient,
+  createL1PublicClient,
+} from "../src/clients.js"
 import { createApp } from "../app.js"
+import { domainOnlyConfig } from "./harness/config.js"
 
 const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const KMS_ARN = "arn:aws:kms:us-east-1:000000000000:key/dummy"
 const REGISTRY = `0x${"11".repeat(20)}`
 const ADDR = `0x${"22".repeat(20)}`
 
+// Required outside test mode; captured in the snapshot so resetEnv keeps restoring it.
+process.env.ACCOUNT_RATE_LIMIT_PEPPER = "test-pepper"
 const ENV_SNAPSHOT = { ...process.env }
 function resetEnv(): void {
   for (const k of Object.keys(process.env)) if (!(k in ENV_SNAPSHOT)) delete process.env[k]
@@ -21,7 +29,7 @@ beforeEach(resetEnv)
 afterEach(resetEnv)
 
 describe("loadConfig — a1 fields + custody gate", () => {
-  it("populates every a1 field when paymaster + bundler are enabled", () => {
+  it("populates every self-mode a1 field when paymaster + bundler are enabled", () => {
     process.env.IS_TEST_MODE = "true"
     process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
     process.env.ENABLED_SERVICES = "domain,paymaster,bundler"
@@ -39,13 +47,10 @@ describe("loadConfig — a1 fields + custody gate", () => {
     expect(config.paymaster).toBe(ADDR)
     expect(config.bundlerPrivateKey).toBe(KEY)
     expect(config.paymasterSignerPrivateKey).toBe(KEY)
+    expect(config.pimlico).toBeUndefined()
     expect(config.freeze).toBe(false)
-    expect(config.signupQuotaPerDevice).toBe(3)
     expect(config.paymasterVerificationGasLimit).toBe(100000n)
     expect(config.paymasterPostOpGasLimit).toBe(50000n)
-    expect(config.gasCaps.maxVerificationGasLimit).toBe(500000n)
-    expect(config.gasCaps.maxFeePerGas).toBe(200000000000n)
-    expect(config.perOpMaxCostWei).toBeGreaterThan(0n)
   })
 
   it("rejects a raw bundler key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
@@ -62,6 +67,7 @@ describe("loadConfig — a1 fields + custody gate", () => {
     process.env.ENABLED_SERVICES = "domain,paymaster"
     process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
+    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
     process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = KMS_ARN
     process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = KEY
@@ -80,16 +86,15 @@ describe("loadConfig — a1 fields + custody gate", () => {
     expect(() => loadConfig()).not.toThrow()
   })
 
-  it("requires OXIDE_ACCOUNT_PAYMASTER when bundler is enabled (it re-validates the sponsor)", () => {
+  it("requires OXIDE_ACCOUNT_FACTORY when the a1 stack is enabled (the allowlist initCode check)", () => {
     process.env.IS_TEST_MODE = "true"
     process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
     process.env.ENABLED_SERVICES = "domain,bundler"
     process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
     process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_PAYMASTER/)
+    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_FACTORY/)
   })
 
   it("refuses IS_TEST_MODE on a public chain without ALLOW_TEST_MODE", () => {
@@ -169,41 +174,11 @@ describe("clients — chain selection + ENTRYPOINT", () => {
 
 describe("freeze kill-switch", () => {
   function fullConfig(over: Partial<AccountServiceConfig>): AccountServiceConfig {
-    return {
-      port: 0,
-      enabledServices: ["domain"],
-      IS_TEST_MODE: true,
-      freeze: false,
-      chainId: 31337n,
+    return domainOnlyConfig({
       registry: REGISTRY as `0x${string}`,
       domainOwnerPrivateKey: KEY,
-      domainValidityWindowSeconds: 3600,
-      reservationLeaseSeconds: 120,
-      maxClaimAttempts: 5,
-      paymasterValidityWindowSeconds: 180,
-      paymasterVerificationGasLimit: 100000n,
-      paymasterPostOpGasLimit: 50000n,
-      gasCaps: {
-        maxVerificationGasLimit: 500000n,
-        maxCallGasLimit: 1000000n,
-        maxPreVerificationGas: 500000n,
-        maxFeePerGas: 200000000000n,
-        maxPriorityFeePerGas: 20000000000n,
-      },
-      perOpMaxCostWei: 430000000000000000n,
-      signupQuotaPerDevice: 3,
-      funding: {
-        enabled: false,
-        pollIntervalMs: 60000,
-        warnOps: 50,
-        pageOps: 20,
-        criticalOps: 5,
-        autoTopUp: false,
-        topUpToOps: 50,
-        dailyTopUpCapWei: 0n,
-      },
       ...over,
-    }
+    })
   }
 
   it("FREEZE=true 503s a mutating route but leaves GET /health live", async () => {

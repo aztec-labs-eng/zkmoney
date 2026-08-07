@@ -290,7 +290,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     dispatch({ type: "SET_BALANCE_LOADING" })
     try {
       const balance = await publicClient.readContract({
-        address: getL1TokenAddress(),
+        address: await getL1TokenAddress(),
         abi: [
           {
             name: "balanceOf",
@@ -455,7 +455,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         },
       ] as const
       return sendL1Transaction(
-        getL1TokenAddress(),
+        await getL1TokenAddress(),
         encodeFunctionData({
           abi: ERC20_TRANSFER_ABI,
           functionName: "transfer",

@@ -1,0 +1,487 @@
+/**
+ * SIPA deposit sync — discovery → claim → spendable, the recipient-side
+ * composition over the sdk primitives and the front-core crypto/store:
+ *
+ *   1. page the discovered SIPANotes (`shared_secret_salt` + `resweepable`)
+ *      off the registered Publisher (requires `setupSipaDiscovery` to have
+ *      run in this PXE),
+ *   2. per note, derive the recipient commitment + recoveryAddress and compute
+ *      the SIPA address offline — that address locates the L1 `Sweep` log that
+ *      supplies the claim inputs,
+ *   3. for each unclaimed `Sweep`, extract the L1→L2 message key from the
+ *      sweep tx and wait for settlement (`store_deposit` asserts
+ *      the settled root, so claiming earlier just fails),
+ *   4. claim via `TokenService.claimSweptDeposit` — after which
+ *      `balance_of` reflects the net amount and the next transfer spends it.
+ *
+ * Known SIPAs keep being scanned: a re-used/topped-up SIPA is re-swept but
+ * never re-broadcast, so later `Sweep` events are visible only here; claims
+ * dedup by inbox index. A funded SIPA whose balance is at or below the protocol
+ * fee floor can never be swept (`Pool.tippedDeposit` hard-reverts) — it flips
+ * to `recoverable`, surfacing the `recoverERC20` exit.
+ *
+ * Addresses are single-use and permanent, so the watched set only grows. Scan
+ * work is rationed against that: each SIPA resumes from the block it was last
+ * scanned through, and one whose next event is not imminent (settled, or old
+ * and never funded) drops to a slow lane. `SipaDepositSyncResult.active`
+ * reports what is left on the fast lane, so the caller's poll interval follows.
+ *
+ * Per-note failures are isolated: one bad SIPA must not stall the rest.
+ * Pure over injected collaborators; shared by every wallet front end.
+ */
+
+import type { AztecAddress } from "@aztec/aztec.js/addresses"
+import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
+import { EthAddress } from "@aztec/foundation/eth-address"
+import type { Fr } from "@aztec/aztec.js/fields"
+import { canonicalGenerationStack } from "src/core"
+import { formatUnits, type Address, type PublicClient } from "viem"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import {
+  fetchSipaNotes,
+  readDepositFee,
+  readDepositMessageKey,
+  readSipaFundingStatus,
+  readSweepEvents,
+  type SipaNote,
+  type SIPABroadcasterContract,
+  type TokenService,
+} from "@obsidion/sdk"
+import { logger } from "src/utils/logger"
+
+import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import {
+  computeStealthRecipientHash,
+  deriveRecoveryAddress,
+  type SipaK1Point,
+} from "../core/services/deposits/sipa/stealth"
+import {
+  isSettledSipaPhase,
+  type SIPADepositRecord,
+  type SIPADepositStore,
+} from "../core/services/deposits/SIPADepositStore"
+
+/** Node surface for the settlement check — the union of the v4 (`getBlock`) and
+ * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */
+export interface SipaClaimsNode {
+  getL1ToL2MessageCheckpoint(messageHash: Fr): Promise<number | undefined>
+  getBlock?(tag: string): Promise<{ checkpointNumber: number } | undefined>
+  getBlockData?(tag: string): Promise<unknown>
+}
+
+/**
+ * Overlap re-read on a resumed scan, so a `Sweep` cannot fall between two windows when
+ * the head it was measured against is reorged away. Re-reading a claimed sweep costs
+ * nothing (inbox-index dedup); missing one strands the deposit.
+ */
+const SCAN_REORG_OVERLAP_BLOCKS = 128n
+
+/** How long a SIPA stays on the per-tick lane after discovery. */
+const FRESH_SCAN_WINDOW_MS = 10 * 60_000
+
+/**
+ * Slow-lane cadence. These SIPAs are still scanned — a re-used one is re-swept with no
+ * new broadcast to announce it — just not every tick.
+ */
+const SLOW_SCAN_INTERVAL_MS = 5 * 60_000
+
+/**
+ * Whether `record`'s next event is imminent enough to spend a scan on this tick.
+ * A missing record is a note discovered just now, which always is.
+ */
+function isFastLane(record: SIPADepositRecord | null, now: number): boolean {
+  if (!record) return true
+  // A sweep or an L1->L2 settlement is in flight; both land in minutes.
+  if (record.phase === "sweeping" || record.phase === "pendingClaim") return true
+  if (isSettledSipaPhase(record.phase)) return false
+  return now - record.startTime < FRESH_SCAN_WINDOW_MS
+}
+
+/** Generation-aware L1→L2 message readiness: the v4 node client predates
+ * `getBlockData`, so the v5 `isL1ToL2MessageReady` throws on it — replicate the
+ * frozen 4.3.0 check (first block of a settled checkpoint) instead. */
+async function isSweepMessageReady(node: SipaClaimsNode, messageHash: Fr): Promise<boolean> {
+  if (canonicalGenerationStack() === "v4") {
+    const checkpoint = await node.getL1ToL2MessageCheckpoint(messageHash)
+    if (checkpoint === undefined) return false
+    const latest = await node.getBlock!("latest")
+    return latest !== undefined && latest.checkpointNumber >= checkpoint
+  }
+  return isL1ToL2MessageReady(node as never, messageHash as never)
+}
+
+export interface SipaDepositSyncDeps {
+  publicClient: PublicClient
+  /** Node handle for the settlement check (`isSweepMessageReady`). */
+  node: SipaClaimsNode
+  /** Publisher handle at the manifest `l2SipaBroadcaster` (bundled artifact). */
+  broadcaster: SIPABroadcasterContract
+  tokenService: Pick<TokenService, "claimSweptDeposit">
+  store: Pick<SIPADepositStore, "get" | "upsert">
+  tuple: OxideEnvTuple
+  /** The recipient account this PXE discovers notes for. */
+  recipient: AztecAddress
+  /** The user's stealth public key (`deriveStealthKey(masterSecret).publicKey`). */
+  stealthPublicKey: SipaK1Point
+  /** L1 token the deposits arrive in (display metadata for the record). */
+  token: { address: Address; symbol: string; decimals: number }
+  l1ChainId: number
+}
+
+export interface SipaDepositSyncResult {
+  /** Distinct SIPAs discovered from broadcast notes this run. */
+  discovered: number
+  /**
+   * SIPAs on the per-tick scan lane. Zero means nothing is expected to change soon and
+   * the caller can poll slowly.
+   */
+  active: number
+  /** SIPAs the slow lane skipped this run — the scan work deliberately not done. */
+  skipped: number
+  /** Sweeps claimed into the PXE this run (balance-visible). */
+  claimed: number
+  /** Sweeps found but not yet settled L1→L2 — retried next sync. */
+  pendingSettlement: number
+  /** SIPAs stuck under the fee floor — recoverERC20 is the exit. */
+  recoverable: number
+  /**
+   * Sweeps the PXE had already claimed but the local record hadn't marked
+   * (crash between claim and store write, store restore) — reconciled, not
+   * re-claimed.
+   */
+  reconciled: number
+  /** Notes or sweeps that failed this run (isolated; retried next sync). */
+  failed: number
+}
+
+/**
+ * The contract's duplicate signals: `store_deposit` asserts
+ * "deposit already stored" (capsule holds this inbox index) and "deposit
+ * already spent" (nullifier exists — a prior session stored AND spent it).
+ * "deposit already claimed" is the v4-era wording of the nullifier check.
+ * All mean the deposit needs no further claim work — retrying forever would
+ * wedge every later sweep on the SIPA.
+ */
+function isAlreadyClaimedError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  return (
+    message.includes("deposit already stored") ||
+    message.includes("deposit already spent") ||
+    message.includes("deposit already claimed")
+  )
+}
+
+const SIPA_IMPLEMENTATION_ABI = [
+  {
+    type: "function",
+    name: "sipaImplementation",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "address" }],
+  },
+] as const
+
+// The shared SIPA implementation every clone delegates to is an immutable of the Registry,
+// so it never changes for a given registry — memoize the read across syncs, keyed by address.
+const sipaImplementationCache = new Map<string, Promise<Address>>()
+
+function readSipaImplementation(publicClient: PublicClient, registry: Address): Promise<Address> {
+  const key = registry.toLowerCase()
+  let cached = sipaImplementationCache.get(key)
+  if (!cached) {
+    cached = publicClient.readContract({
+      address: registry,
+      abi: SIPA_IMPLEMENTATION_ABI,
+      functionName: "sipaImplementation",
+    })
+    sipaImplementationCache.set(key, cached)
+  }
+  return cached
+}
+
+export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
+  const { tuple } = deps
+  if (!tuple.registry || !tuple.pool || !tuple.depositFeeStore || !tuple.portal) {
+    throw new Error(
+      "oxide manifest lacks the SIPA surface (registry / pool / depositFeeStore / portal) — " +
+        "SIPA deposit sync requires a dev.json-shaped deployment",
+    )
+  }
+  if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
+    throw new Error(
+      `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
+        "the SIPA CREATE2 derivation binds to it",
+    )
+  }
+
+  const result: SipaDepositSyncResult = {
+    discovered: 0,
+    active: 0,
+    skipped: 0,
+    claimed: 0,
+    pendingSettlement: 0,
+    recoverable: 0,
+    reconciled: 0,
+    failed: 0,
+  }
+
+  // Each SIPA is an ERC-1167 clone of the Registry's implementation; the offline address
+  // derivation needs that implementation, read once per sync (memoized across syncs).
+  const sipaImplementation = EthAddress.fromString(
+    await readSipaImplementation(deps.publicClient, tuple.registry as Address),
+  )
+
+  const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
+  const seen = new Set<string>()
+
+  // One head bounds every SIPA's scan this run, and is what each persists as scanned-through — so
+  // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
+  // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
+  // would ever walk back over them.
+  const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
+  const now = Date.now()
+
+  // Per-token, so one read serves the whole run — and none at all if no SIPA reaches the probe.
+  let feeRead: Promise<bigint> | undefined
+  const depositFee = () =>
+    (feeRead ??= readDepositFee(
+      deps.publicClient,
+      tuple.depositFeeStore as Address,
+      deps.token.address,
+    ))
+
+  for (const note of notes) {
+    const secretHex = note.sharedSecretSalt.toString()
+    if (seen.has(secretHex)) continue
+    seen.add(secretHex)
+    try {
+      await syncOneNote(deps, note, sipaImplementation, result, { head, now, depositFee })
+    } catch (err) {
+      result.failed += 1
+      logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
+    }
+  }
+  return result
+}
+
+/** Values shared by every note in one run: the scan's upper bound, its clock, its fee floor. */
+interface SyncRunContext {
+  head: bigint
+  now: number
+  depositFee: () => Promise<bigint>
+}
+
+async function syncOneNote(
+  deps: SipaDepositSyncDeps,
+  note: SipaNote,
+  sipaImplementation: EthAddress,
+  result: SipaDepositSyncResult,
+  run: SyncRunContext,
+): Promise<void> {
+  const { tuple } = deps
+  const sharedSecretSalt = note.sharedSecretSalt
+  const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
+  const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
+  const sipa = computeSIPAAddress({
+    registry: EthAddress.fromString(tuple.registry!),
+    sipaImplementation,
+    recipientCommitment,
+    recoveryAddress,
+    rollupVersion: BigInt(tuple.rollupVersion),
+    depositPool: EthAddress.fromString(tuple.pool!),
+    depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
+    resweepable: note.resweepable,
+  })
+  const sipaAddress = sipa.toString() as Address
+  result.discovered += 1
+
+  const fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase"> = {
+    recipientL2Address: deps.recipient.toString(),
+    messageSecret: sharedSecretSalt.toString(),
+    recipientHash: recipientCommitment.toString(),
+    recoveryAddress: recoveryAddress.toString(),
+    l1ChainId: deps.l1ChainId,
+    amount: "0",
+    tokenSymbol: deps.token.symbol,
+    startTime: Date.now(),
+    tokenAddress: deps.token.address,
+  }
+  const existing = deps.store.get(sipaAddress)
+  if (!existing) {
+    await deps.store.upsert(sipaAddress, { phase: "broadcast" }, fallback)
+  } else {
+    // Self-initiated records are created pre-discovery with empty derived
+    // fields — backfill them so the deposit is enumerable. Monotonic: never
+    // overwrite a non-empty value.
+    const backfill: Partial<SIPADepositRecord> = {}
+    if (!existing.messageSecret) backfill.messageSecret = fallback.messageSecret
+    if (!existing.recipientHash) backfill.recipientHash = fallback.recipientHash
+    if (!existing.recoveryAddress) backfill.recoveryAddress = fallback.recoveryAddress
+    if (Object.keys(backfill).length > 0) {
+      await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })
+    }
+  }
+
+  const record = deps.store.get(sipaAddress)
+  const phase = record?.phase ?? "broadcast"
+  if (isFastLane(record, run.now)) {
+    result.active += 1
+  } else if (run.now - (record?.lastScanAt ?? 0) < SLOW_SCAN_INTERVAL_MS) {
+    result.skipped += 1
+    return
+  }
+
+  // Resume where the last scan stopped; the full look-back runs only for a SIPA never scanned.
+  const scannedThrough = record?.lastScannedBlock ? BigInt(record.lastScannedBlock) : undefined
+  const fromBlock =
+    scannedThrough === undefined
+      ? undefined
+      : scannedThrough > SCAN_REORG_OVERLAP_BLOCKS
+      ? scannedThrough - SCAN_REORG_OVERLAP_BLOCKS
+      : 0n
+
+  const sweeps = await readSweepEvents(
+    deps.publicClient as never,
+    sipaAddress as never,
+    fromBlock,
+    run.head,
+  )
+
+  if (sweeps.length === 0) {
+    // A note means the resolver broadcast, so a sweep should follow within
+    // moments — a persistent zero here is the derivation-mismatch signature
+    // (derived address ≠ the funded SIPA) or a stuck relayer. Once a sweep has
+    // been claimed off this SIPA an empty window is just the steady state.
+    if (!record?.claimedInboxIndexes?.length) {
+      logger.log(
+        `[sipaClaims] note → ${sipaAddress.slice(
+          0,
+          10,
+        )}… has no sweeps on L1 yet (sweep in flight, or derived address mismatch)`,
+      )
+    }
+    const funding = await readSipaFundingStatus(deps.publicClient as never, {
+      sipa: sipaAddress as never,
+      token: deps.token.address as never,
+      depositFeeStore: tuple.depositFeeStore as never,
+      fee: await run.depositFee(),
+    })
+    // Capture the gross funding + fee here — the third-party flow has no hook
+    // to stamp them, and this is the only point both are in hand before a
+    // sweep overwrites `amount` with the net.
+    const funded = {
+      amount: formatUnits(funding.balance, deps.token.decimals),
+      fee: funding.fee.toString(),
+    }
+    const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
+    if (funding.balance > 0n && !funding.sweepable) {
+      // Can never be swept — Pool.tippedDeposit requires balance > fee.
+      await deps.store.upsert(
+        sipaAddress,
+        { phase: "recoverable", ...funded, ...scanned },
+        fallback,
+      )
+      result.recoverable += 1
+    } else if (funding.balance > 0n) {
+      await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
+    } else {
+      await deps.store.upsert(sipaAddress, { phase, ...scanned }, fallback)
+    }
+    return
+  }
+
+  // The cursor stops below the oldest sweep this run left unresolved: advancing past one
+  // would drop it out of every future window, and the retry would never see it again.
+  let unresolvedFrom: bigint | undefined
+  const leaveForRetry = (blockNumber: bigint) => {
+    if (unresolvedFrom === undefined || blockNumber < unresolvedFrom) unresolvedFrom = blockNumber
+  }
+
+  // Per-SWEEP isolation: one sweep's failure must not block the SIPA's other
+  // sweeps (a re-used SIPA accumulates several), and a deposit the PXE
+  // already holds — claimed before the store write landed — is reconciled
+  // into the record instead of retried forever.
+  const claimedIndexes = new Set(record?.claimedInboxIndexes ?? [])
+  for (const sweep of sweeps) {
+    const indexKey = sweep.index.toString()
+    if (claimedIndexes.has(indexKey)) continue
+
+    const markClaimed = async () => {
+      claimedIndexes.add(indexKey)
+      await deps.store.upsert(sipaAddress, {
+        phase: "claimed",
+        inboxIndex: indexKey,
+        claimedInboxIndexes: Array.from(claimedIndexes),
+        netAmount: sweep.amount.toString(),
+        amount: formatUnits(sweep.amount, deps.token.decimals),
+        sweepTxHash: sweep.txHash,
+        // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
+        reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
+      })
+    }
+
+    try {
+      const messageKey = await readDepositMessageKey(
+        deps.publicClient as never,
+        tuple.portal as never,
+        sweep.txHash as never,
+        sweep.index,
+      )
+      if (!messageKey) {
+        throw new Error(
+          `sweep tx ${sweep.txHash} has no portal Deposit event for inbox index ${indexKey}`,
+        )
+      }
+
+      if (!(await isSweepMessageReady(deps.node, messageKey as never))) {
+        logger.log(
+          `[sipaClaims] sweep ${indexKey}: message ${String(messageKey).slice(
+            0,
+            10,
+          )}… not yet settled on L2 — will retry`,
+        )
+        await deps.store.upsert(sipaAddress, {
+          phase: "pendingClaim",
+          inboxIndex: indexKey,
+          netAmount: sweep.amount.toString(),
+          sweepTxHash: sweep.txHash,
+        })
+        result.pendingSettlement += 1
+        leaveForRetry(sweep.blockNumber)
+        continue
+      }
+
+      logger.log(`[sipaClaims] sweep ${indexKey}: settled — claiming into PXE…`)
+      await deps.tokenService.claimSweptDeposit({
+        inboxIndex: sweep.index,
+        amount: sweep.amount,
+        recipient: deps.recipient,
+        sharedSecretSalt,
+      })
+      await markClaimed()
+      result.claimed += 1
+      logger.log(
+        `[sipaClaims] sweep ${indexKey}: CLAIMED ${formatUnits(
+          sweep.amount,
+          deps.token.decimals,
+        )} ${deps.token.symbol} — balance should reflect it`,
+      )
+    } catch (err) {
+      if (isAlreadyClaimedError(err)) {
+        await markClaimed()
+        result.reconciled += 1
+        continue
+      }
+      result.failed += 1
+      leaveForRetry(sweep.blockNumber)
+      logger.warn(`[sipaClaims] sweep ${indexKey} failed (will retry next sync):`, err)
+    }
+  }
+
+  const cursor = unresolvedFrom === undefined ? run.head : unresolvedFrom - 1n
+  await deps.store.upsert(sipaAddress, {
+    phase: deps.store.get(sipaAddress)?.phase ?? phase,
+    lastScannedBlock: (cursor < 0n ? 0n : cursor).toString(),
+    lastScanAt: run.now,
+  })
+}

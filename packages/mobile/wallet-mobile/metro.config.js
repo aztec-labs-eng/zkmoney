@@ -166,12 +166,9 @@ config.resolver.blockList = exclusionList([
   ),
 
   // Block node_modules in mobile workspace packages (Metro should only use 'dest' folders)
-  ...[
-    "../aztec/foundation",
-    "../noir/acvm_rn_js",
-    "../noir/noirc_abi_rn",
-    "../aztec/bb-rn.js",
-  ].map((pkg) => createBlockRegex(`${pkg}/node_modules`)),
+  ...["../aztec/foundation", "../noir/acvm_rn_js", "../noir/noirc_abi_rn", "../aztec/bb-rn.js"].map(
+    (pkg) => createBlockRegex(`${pkg}/node_modules`),
+  ),
 
   // Block test files and helpers — these are Vitest-only and must not land in the RN bundle.
   // Added as literal regexes (not via createBlockRegex) because these are content-based
@@ -266,12 +263,23 @@ config.watcher = {
 config.watchFolders = [
   // Mobile workspace packages (source files)
   path.resolve(__dirname, "../aztec/foundation"),
+  // v4 native-crypto graft (generationV4Resolver resolves @aztec/foundation/crypto/<bb-dep> here).
+  path.resolve(__dirname, "../aztec/foundation-v4"),
   path.resolve(__dirname, "../aztec/bb-rn.js"),
   path.resolve(__dirname, "../noir/acvm_rn_js"),
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/sdk-mobile"),
+  // Frozen-generation (v4) sdk wrapper + its snapshot tree. sdk-mobile-v4
+  // re-exports @obsidion/sdk-impl-v4 (generations/v4/sdk) and the 4.3.0
+  // @aztec/* install (generations/v4/node_modules), all resolved v4-origin
+  // via generationV4Resolver — Metro must watch both to compute their SHA-1.
+  path.resolve(__dirname, "../obsidion/sdk-mobile-v4"),
+  // Frozen-generation (v4) kernel-prover wrapper; its vendored impl lives
+  // under generations/v4/prover (covered by the entry below).
+  path.resolve(__dirname, "../obsidion/prover-mobile-v4"),
+  path.resolve(__dirname, "../generations/v4"),
   path.resolve(__dirname, "../../proving-progress"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
@@ -300,6 +308,11 @@ config.watchFolders = [
   // Watch the whole `vendor/oxide/yarn-project` tree because all imported
   // oxide packages (oxide-client, tee, l1-contracts, ...) live under it.
   path.resolve(__dirname, "../../../vendor/oxide/yarn-project"),
+  // The refund/escape-door circuit artifacts: refund-proof's compiled
+  // `dest/*/artifact.js` imports `../../../../noir-projects/<c>/target/<c>.json`,
+  // which resolves into this tree. Must be watched so Metro can serve the JSON
+  // (the resolver rewrite in metroResolvers/index.js anchors the path).
+  path.resolve(__dirname, "../../../vendor/oxide/noir-projects"),
 ]
 
 module.exports = config

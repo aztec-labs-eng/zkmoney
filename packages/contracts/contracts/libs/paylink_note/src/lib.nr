@@ -11,7 +11,7 @@ use aztec::{
     utils::comparison::Comparator,
 };
 use poseidon::poseidon2::Poseidon2;
-use public_checks::utils::privately_check_timestamp;
+use aztec::public_checks::privately_check_timestamp;
 
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
@@ -97,7 +97,7 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
 // TRANSFER HELPER
 // =============================================
 
-/// Calls OxideToken::transfer_private_to_private.
+/// Calls OxideToken::transfer.
 pub fn transfer(
     from: AztecAddress,
     to: AztecAddress,
@@ -114,7 +114,7 @@ pub fn transfer(
         [amount as Field, token_address.to_field()],
     );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
-    OxideToken::at(token_address).transfer_private_to_private(from, to, amount, 0).call(context);
+    OxideToken::at(token_address).transfer(from, to, amount, 0).call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 
@@ -188,7 +188,7 @@ pub fn _get_note(context: &mut PrivateContext, storage_slot: Field) -> PaylinkNo
     let note = get_note(context, Option::none(), storage_slot).note;
 
     let nullifier = Poseidon2::hash([context.this_address().to_field(), storage_slot], 2);
-    context.push_nullifier(nullifier);
+    context.push_nullifier_unsafe(nullifier);
 
     note
 }

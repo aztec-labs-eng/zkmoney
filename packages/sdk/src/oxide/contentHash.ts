@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { computeRecipientHash as oxideComputeRecipientHash } from "@oxide/oxide-lib/content_hash.js"
+import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import type { Hex } from "viem"
 
 function frFromBigInt(value: bigint): Fr {
@@ -9,12 +9,17 @@ function frFromBigInt(value: bigint): Fr {
 }
 
 function aztecAddressFrom(value: AztecAddress | `0x${string}`): AztecAddress {
-  return typeof value === "string" ? AztecAddress.fromString(value) : value
+  return typeof value === "string" ? AztecAddress.fromStringUnsafe(value) : value
 }
 
-export function computeStealthRecipientHash(
+/** The deposit message's recipient commitment: blinds the recipient behind the shared-secret salt. */
+export async function computeStealthRecipientHash(
   sharedSecret: bigint,
   recipient: AztecAddress | `0x${string}`,
-): Hex {
-  return oxideComputeRecipientHash(frFromBigInt(sharedSecret), aztecAddressFrom(recipient)).toString() as Hex
+): Promise<Hex> {
+  const commitment = await computeRecipientCommitment(
+    frFromBigInt(sharedSecret),
+    aztecAddressFrom(recipient),
+  )
+  return commitment.toString() as Hex
 }

@@ -158,7 +158,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
       // Alpha-account-owned notes are nullified by the deposit's inner
-      // `transfer_private_to_private`, so we hand the TEE dispatch helper
+      // `transfer`, so we hand the TEE dispatch helper
       // the alpha's resolver (Schnorr-fixture resolver wouldn't recognize
       // the owner address).
       const resolveSpendMetadata = await alphaAccount.makeSpendMetadataResolver()

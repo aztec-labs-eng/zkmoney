@@ -14,6 +14,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractService, ContractName } from "@obsidion/contracts"
 import type {
+  DepositSpendMetadata,
+  DepositSpendMetadataResolver,
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
@@ -49,11 +51,9 @@ export class ObsidionAccountContractManager {
     await manager.getContractInstance()
 
     if (register) {
-      manager.contractRegistration = manager
-        .registerAccount()
-        .catch((error) => {
-          console.error("Error during account registration:", error)
-        })
+      manager.contractRegistration = manager.registerAccount().catch((error) => {
+        console.error("Error during account registration:", error)
+      })
     }
 
     return manager
@@ -71,22 +71,22 @@ export class ObsidionAccountContractManager {
     const contractClass = await getContractClassFromArtifact(manager.artifact)
 
     manager.instance = {
-      version: 1,
+      version: 2,
       salt: DEFAULT_ACCOUNT_SALT,
       deployer: AztecAddress.ZERO,
       currentContractClassId: contractClass.id,
       originalContractClassId: contractClass.id,
       initializationHash: Fr.ZERO,
+      // v5 folds immutables into address derivation; accounts carry none.
+      immutablesHash: Fr.ZERO,
       publicKeys: completeAddress.publicKeys,
       address: completeAddress.address,
     }
 
     if (register) {
-      manager.contractRegistration = manager
-        .registerAccount()
-        .catch((error) => {
-          console.error("Error during account registration:", error)
-        })
+      manager.contractRegistration = manager.registerAccount().catch((error) => {
+        console.error("Error during account registration:", error)
+      })
     }
 
     return manager
@@ -112,13 +112,10 @@ export class ObsidionAccountContractManager {
   async getContractInstance(): Promise<ContractInstanceWithAddress> {
     if (this.instance) return this.instance
 
-    this.instance = await getContractInstanceFromInstantiationParams(
-      this.artifact,
-      {
-        salt: DEFAULT_ACCOUNT_SALT,
-        publicKeys: (await deriveKeys(this.secretKey)).publicKeys,
-      },
-    )
+    this.instance = await getContractInstanceFromInstantiationParams(this.artifact, {
+      salt: DEFAULT_ACCOUNT_SALT,
+      publicKeys: (await deriveKeys(this.secretKey)).publicKeys,
+    })
     return this.instance
   }
 
@@ -141,6 +138,15 @@ export class ObsidionAccountContractManager {
       await (await this.getCompleteAddress()).getPreaddress(),
       deriveMasterIncomingViewingSecretKey(this.secretKey),
     )
+  }
+
+  /**
+   * Raw master tagging public key point. v5 `PublicKeys` carries only the
+   * domain-separated hash, so consumers that need the point (tag attestation,
+   * app-attest enrollment) re-derive it from the account secret here.
+   */
+  public async getMasterTaggingPublicKey() {
+    return (await deriveKeys(this.secretKey)).masterTaggingPublicKey
   }
 
   private async registerAccount(): Promise<void> {
@@ -177,8 +183,31 @@ export class ObsidionAccountContractManager {
       return {
         creationTxHash: nullified.creationTxHash,
         ownerAddressPreimage: completeAddress,
-        masterNullifierHidingKey: keys.masterNullifierHidingKey,
+        masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
         masterTaggingSecretKey: keys.masterTaggingSecretKey,
+      }
+    }
+  }
+
+  /**
+   * Resolves a spent deposit's recipient into the metadata the
+   * TEE needs to key the deposit-message nullifier. Same guard shape as
+   * {@link makeSpendMetadataResolver}: the closure asserts the claim's
+   * recipient is this account.
+   */
+  public async makeDepositSpendMetadataResolver(): Promise<DepositSpendMetadataResolver> {
+    const completeAddress = await this.getCompleteAddress()
+    const keys = await deriveKeys(this.secretKey)
+    const ownerAddress = completeAddress.address
+    return async (recipient): Promise<DepositSpendMetadata> => {
+      if (!recipient.equals(ownerAddress)) {
+        throw new Error(
+          `[ObsidionAccountContractManager.makeDepositSpendMetadataResolver] Recipient mismatch: deposit claim recipient ${recipient} != account address ${ownerAddress}`,
+        )
+      }
+      return {
+        ownerAddressPreimage: completeAddress,
+        masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
       }
     }
   }

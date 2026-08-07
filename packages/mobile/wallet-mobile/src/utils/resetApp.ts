@@ -6,6 +6,7 @@ import {
   SecurePasskeyIdentityMap,
 } from "@obsidion/react-native-keys"
 import * as Updates from "expo-updates"
+import { configService } from "../platform/config/configService"
 import { logger } from "@/utils/logger"
 
 /**
@@ -48,8 +49,7 @@ export function resetApp(opts?: {
   wipeIdentityMap?: boolean
 }) {
   const title = opts?.title ?? "Reset App"
-  const message =
-    opts?.message ?? "Clear all data and restart? This will delete your account."
+  const message = opts?.message ?? "Clear all data and restart? This will delete your account."
   const confirmLabel = opts?.confirmLabel ?? "Reset"
   Alert.alert(title, message, [
     { text: "Cancel", style: "cancel" },
@@ -73,11 +73,19 @@ export function resetApp(opts?: {
             } catch {}
           }
           // Wipe PXE SQLite databases by deleting files directly
-          // (opening a second connection while PXE is alive causes SIGABRT)
+          // (opening a second connection while PXE is alive causes SIGABRT).
+          // Covers every generation×network prefix plus the legacy unprefixed
+          // names from before generation keying.
           try {
             const RNFS = require("react-native-fs")
+            const { GENERATIONS } = require("@obsidion/core/constants")
             const dbDir = RNFS.LibraryDirectoryPath
-            for (const prefix of ["sandbox", "testnet", "mainnet"]) {
+            const networks = ["sandbox", "testnet", "mainnet"]
+            const prefixes = networks.flatMap((net) => [
+              net, // legacy unprefixed store
+              ...GENERATIONS.map((g: { version: number }) => `v${g.version}_${net}`),
+            ])
+            for (const prefix of prefixes) {
               const dbName = `${prefix}_pxe_data`
               for (const suffix of ["", "-wal", "-shm"]) {
                 const path = `${dbDir}/${dbName}${suffix}`
@@ -91,6 +99,14 @@ export function resetApp(opts?: {
             }
           } catch (e) {
             logger.warn("[Reset] Failed to wipe PXE stores:", e)
+          }
+          // Config sqlite: clear through the live service connection. Deleting
+          // the file while the adapter's connection is open risks the same
+          // SIGABRT as a second PXE connection.
+          try {
+            await configService.reset()
+          } catch (e) {
+            logger.warn("[Reset] Failed to clear config store:", e)
           }
           logger.log("[Reset] All data cleared, reloading...")
           await reloadApp()

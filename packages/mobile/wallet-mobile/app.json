@@ -21,7 +21,10 @@
         "webcredentials:auth.test.zk.money",
         "applinks:paylink.zk.money",
         "applinks:paylink.test.zk.money"
-      ]
+      ],
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "zk.money connects to a local Aztec node and backend services on your network for sandbox/development."
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png"

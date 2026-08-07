@@ -18,6 +18,11 @@ import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
 import type { DomainConfig } from "./config.js"
 
+// A chain-read blip clears in a block or two, so the client should come straight back.
+const RETRY_AFTER_CLOCK_SEC = 15
+// A last-good chain read younger than this still anchors the deadline; L1 blocks land ~12s apart.
+const CLOCK_STALENESS_WINDOW_MS = 60_000
+
 export interface SignNameInput {
   keyId: string
   nameHash: Hex
@@ -31,11 +36,47 @@ export interface SignNameOutput {
 }
 
 export class DomainService {
+  /**
+   * `chainNow` supplies the clock the deadline is signed against. The Registry
+   * enforces `block.timestamp`, so when an L1 RPC is configured the chain's
+   * clock is the correct one — local aztec networks warp anvil time far ahead
+   * of wall clock, and wall-clock deadlines there expire at birth. Deployments
+   * that configure no L1 RPC at all sign against wall time, which matches
+   * chain time on real networks.
+   */
   constructor(
     private readonly config: DomainConfig,
     private readonly signer: OperatorSigner,
     private readonly claims: PgClaimStore,
+    private readonly chainNow?: () => Promise<number>,
   ) {}
+
+  private lastChainRead: { chainSeconds: number; atMs: number } | null = null
+
+  /**
+   * Refusing beats falling back to wall time here. A claim signed off the wrong clock is not
+   * degraded, it is unusable: the sponsor clamps every grant against this deadline in block time,
+   * so a chain running ahead makes the fresh claim too short to sponsor, and the client re-claims
+   * against the same failure. A recent chain read still anchors the deadline through an RPC blip
+   * (projected forward on the wall clock); past the staleness window the refusal is a 503 that
+   * consumes no attempt.
+   */
+  private async nowSeconds(): Promise<number> {
+    if (!this.chainNow) return Math.floor(Date.now() / 1000)
+    try {
+      const chainSeconds = await this.chainNow()
+      this.lastChainRead = { chainSeconds, atMs: Date.now() }
+      return chainSeconds
+    } catch {
+      const last = this.lastChainRead
+      if (last && Date.now() - last.atMs <= CLOCK_STALENESS_WINDOW_MS) {
+        return last.chainSeconds + Math.floor((Date.now() - last.atMs) / 1000)
+      }
+      throw new HttpError(503, "L1 clock unreadable — cannot sign a NameClaim deadline", {
+        retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+      })
+    }
+  }
 
   get registry(): Address {
     return this.config.registry
@@ -49,8 +90,13 @@ export class DomainService {
     return this.signer.address
   }
 
+  /** Uncompressed key behind `domainOwner` — ClaimFPC pins it to verify NameClaims in-circuit. */
+  get domainOwnerPubKey(): Hex {
+    return this.signer.publicKey
+  }
+
   async signName(input: SignNameInput): Promise<SignNameOutput> {
-    const nowSeconds = Math.floor(Date.now() / 1000)
+    const nowSeconds = await this.nowSeconds()
     const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
 
     // Only the store calls are wrapped for 503; the HttpErrors below are thrown
@@ -85,13 +131,17 @@ export class DomainService {
       throw new HttpError(409, "a NameClaim for this device/name is already in flight")
     }
     if (reservation.kind === "exhausted") {
-      throw new HttpError(429, "too many NameClaim attempts for this device/name")
+      // The reason distinguishes this from the route limiter's 429: only THIS class may
+      // terminal-fail a client-side registration; a rate-limit 429 must only back off.
+      throw new HttpError(429, "too many NameClaim attempts for this device/name", {
+        details: { reason: "claim_attempts_exhausted" },
+      })
     }
 
     // reservation.kind === "reserved": sign under the held reservation, then finalize.
     const typedData = buildNameClaimTypedData({
       chainId: this.config.chainId,
-      registry: this.config.registry,
+      accountRegistry: this.config.registry,
       nameHash: input.nameHash,
       userAddress: input.userAddress,
       nonce: reservation.nonce,

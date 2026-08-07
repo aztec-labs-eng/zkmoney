@@ -9,6 +9,7 @@ import { StatusBar } from "expo-status-bar"
 import { NativeBootLoadingView } from "../modules/native-ui"
 
 import {
+  ConfigProvider,
   ObsidionCoreProvider,
   ObsidionAppProvider,
   useAccountContext,
@@ -23,19 +24,28 @@ import {
   TxRaceStorage,
   EncryptedStorageAdapter,
   PendingTxStore,
+  ZkJwtStorage,
   TestAlphaAuthService,
   createOxideTeeSignerSource,
+  generationStorePrefix,
+  manifestCanonicalVersion,
+  prePrefixLineageVersion,
   type TeeSignerSource,
 } from "@obsidion/front-core"
 
-import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
+import { adoptLegacyPxeStore } from "../src/utils/adoptLegacyPxeStore"
+import { buildBridgeTxDetailDTO } from "../src/platform/bridge/txDetail"
+import { getGenerationToolchain } from "../src/platform/generationToolchain"
+import { createV4BootWallet } from "../src/platform/v4BootWallet"
+import { ReorgBootMount } from "../src/backend/reorg/ReorgBootMount"
+import { GENERATIONS } from "@obsidion/core/constants"
+import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
-import { resolveWithdrawalWiring } from "../src/wallet/withdrawalWiring"
+import { resolveWithdrawalWiring } from "@obsidion/front-core"
 import {
   handleWithdrawRaceTerminal,
   replayTerminalRaceRecords,
@@ -52,7 +62,11 @@ import {
   registerTransferNotificationTargets,
   PaylinkClaimedNotificationProducer,
   registerPaylinkClaimedNotificationTargets,
+  ReorgNotificationProducer,
+  registerReorgNotificationTargets,
+  resolveGenerationArtifact,
 } from "../src/platform"
+import { configService } from "../src/platform/config/configService"
 import { TransactionStorage } from "@obsidion/front-core"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
@@ -60,6 +74,10 @@ import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthS
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator, useShakeToReset } from "../src/hooks"
+import {
+  pendingRegistrationStore,
+  providePendingRegistrationAdapter,
+} from "../src/onboarding/pendingRegistrationStore"
 import {
   IS_TEST_ACCOUNT,
   NETWORK,
@@ -83,8 +101,10 @@ import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { RegistrationResumeMount } from "../src/backend/oxide/RegistrationResumeMount"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
+import { MigrationMount } from "../src/migration/MigrationMount"
 import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
 import { PaylinkClaimProvider } from "../src/contexts/PaylinkClaimContext"
 import { PaylinkClaimMount } from "../src/components/PaylinkClaimMount"
@@ -95,6 +115,10 @@ import { logger } from "@/utils/logger"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
+// Pending tag registration. Plain storage — the record holds no bearer material. The provider seam
+// is fed at module scope, ahead of any render, so every consumer reads through it unguarded.
+providePendingRegistrationAdapter(asyncStorageAdapter)
+void pendingRegistrationStore().load()
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const contractServiceOptions = {
@@ -112,6 +136,9 @@ const contractServiceOptions = {
   // the config.ts release guards inspect, so guard and runtime fetch can never
   // diverge (origin D3).
   oxideEnvProfile: OXIDE_ENV_OVERRIDE,
+  // Hardcoded-artifact generation seam: on a v4-canonical device the on-chain
+  // classes are the v4 compilation, so registration uses the vendored v4 set.
+  resolveGenerationArtifact,
   onL1AddressesLoaded: setL1Addresses,
 }
 
@@ -162,15 +189,24 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         try {
           logger.log("[_layout.tsx] Initializing PXE...")
           setPxeStage("Initializing wallet…")
-          const simulator = new ACVMRNSimulator()
-          const prover = new BBRNPrivateKernelProver(simulator)
+          await configService.init()
+          // The canonical generation's {simulator, prover}, not a hardcoded
+          // version. Same classes/order as before for v5.
+          const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
           const storeLogger = createLogger("pxe:store:sqlite")
           setPxeStage("Loading encrypted storage…")
-          const store = await createStore(
-            "pxe_data",
-            { dataDirectory: currentNetwork.name },
-            storeLogger,
+          // Store keyed by generation×network (`v{N}_${network}_pxe_data`).
+          // Adopt (rename) the legacy unprefixed store first so a pre-upgrade
+          // user's store isn't orphaned. It was written by the pre-prefix
+          // lineage (oldest generation) — post-cutover that is the FROZEN
+          // generation, not the canonical one the live store opens under.
+          const lineagePrefix = generationStorePrefix(
+            prePrefixLineageVersion(),
+            currentNetwork.name,
           )
+          await adoptLegacyPxeStore(currentNetwork.name, lineagePrefix)
+          const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
+          const store = await createStore("pxe_data", { dataDirectory: genPrefix }, storeLogger)
 
           // Construct the encrypted PendingTxStore + TxRaceStorage
           // singletons BEFORE wallet construction so the wallet's
@@ -252,12 +288,43 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // Side effect: also construct the TxRaceStorage singleton so
           // TxLifecycleBoot picks up the same instance.
           TxRaceStorage.get(encryptedAdapter)
+          // Prime the ZkJwtStorage singleton so createZkJwtService (lazily
+          // built in the claim screen) encrypts the proof cache at rest with
+          // this same mode-resolved crypto provider.
+          ZkJwtStorage.get(encryptedAdapter)
           // Build a MasterKeyProvider that derives ovsk + tsk from the
           // unlocked MSK via the same recovery helpers used by
           // `recover_account`.
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
-          await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+          // Generation seam: a stack:"v4" canonical generation must build its
+          // wallet from the frozen sdk create path — front-core's v5 node
+          // client can't handshake a 4.3.0 node (see v4BootWallet).
+          const canonical = GENERATIONS.find(
+            (g: GenerationManifestEntry) => g.version === manifestCanonicalVersion(),
+          )
+          logger.log("[_layout.tsx] boot generation", {
+            canonicalVersion: manifestCanonicalVersion(),
+            stack: canonical?.stack ?? "v5",
+            bootPath: canonical?.stack === "v4" ? "v4BootWallet" : "v5",
+          })
+          if (canonical?.stack === "v4") {
+            const wallet = await createV4BootWallet({
+              nodeUrl: currentNetwork.nodeUrl,
+              dataDirectory: genPrefix,
+              isTestAccount: IS_TEST_ACCOUNT,
+              prover,
+              store,
+              simulator,
+              pendingTxStore,
+              masterKeyProvider,
+              network: currentNetwork.type as Network,
+              contractOptions: contractServiceOptions,
+            })
+            await initializePXE({ wallet })
+          } else {
+            await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+          }
           logger.log("[_layout.tsx] PXE initialized")
           setPxeStage("Restoring activity…")
 
@@ -329,6 +396,17 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               }),
             )
 
+            // Reorg alert producer + target resolver. Outcomes are fed through
+            // handleOutcome by <ReorgBootMount />'s monitor wiring. Withdrawal-originated
+            // outcomes resolve against WithdrawalStorage, like bridge notifications.
+            registerReorgNotificationTargets(undefined, (txHash) => {
+              const record = WithdrawalStorage.get(asyncStorageAdapter).get(txHash)
+              return record ? buildBridgeTxDetailDTO({ kind: "withdrawal", record }) : null
+            })
+            notificationProducers.register(
+              ReorgNotificationProducer.getOrCreate({ notificationStore }),
+            )
+
             notificationProducers.start()
 
             // XmtpInboxReceiverDriver is wired in <XmtpInboxReceiverDriverMount />
@@ -336,7 +414,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             // useAssetContext / useAccountContext / useAztecContext for the
             // TokenService, obsidionAccount, and rollupAddress the driver's
             // currentAccount resolver needs.
-
           } catch (err) {
             logger.warn("[_layout.tsx] bridge resume failed:", err)
           }
@@ -409,15 +486,22 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <PaylinkClaimReconcilerMount />
+      <RegistrationResumeMount />
       <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
           <WithdrawalTrackingBoot />
+          <ReorgBootMount asyncStorage={asyncStorageAdapter} />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               <RefundFlowProvider>
-                <RequestResultProvider>{children}</RequestResultProvider>
+                <RequestResultProvider>
+                  {/* Above MigrationMount: it reads useCurrentWalletIdentity for reclaim tag. */}
+                  <UserProfileProvider>
+                    <MigrationMount>{children}</MigrationMount>
+                  </UserProfileProvider>
+                </RequestResultProvider>
               </RefundFlowProvider>
               <AppKitModal />
               <BootOverlay />
@@ -725,7 +809,9 @@ function WithdrawalTrackingBoot() {
           // clients are runtime-identical; the cast bridges the two Chain/Client
           // type copies (same seam as the l1Chain cast below). Cast to the reader's
           // own expected param type so a real ctor-signature change still surfaces.
-          publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
+          publicClient as unknown as ConstructorParameters<
+            typeof L1WithdrawalFinalizationReader
+          >[0],
           { portal: wiring.portal, pool: wiring.pool },
         )
         const tracker = WithdrawalTrackingService.get({
@@ -782,45 +868,47 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <ObsidionCoreProvider
-        networkConfig={{
-          activeNetwork: NETWORK,
-          nodeUrl: NODE_URL || undefined,
-          l1RpcUrl: L1_RPC_URL || undefined,
-          enableMainnet: ENABLE_MAINNET,
-        }}
-        storageAdapter={asyncStorageAdapter}
-        contractServiceStorage={contractServiceStorage}
-        contractServiceOptions={contractServiceOptions}
-        isTestAccount={IS_TEST_ACCOUNT}
-      >
-        <PXEInitializer>
-          <UserProfileProvider>
-            <BottomSheetProvider>
-              <PaylinkClaimProvider>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="profile" />
-                  <Stack.Screen name="settings" />
-                  <Stack.Screen name="onboarding" />
-                </Stack>
-                {/* Global paylink-claim sheet + deeplink listener. Lives over
+      <ConfigProvider service={configService}>
+        <ObsidionCoreProvider
+          networkConfig={{
+            activeNetwork: NETWORK,
+            nodeUrl: NODE_URL || undefined,
+            l1RpcUrl: L1_RPC_URL || undefined,
+            enableMainnet: ENABLE_MAINNET,
+          }}
+          storageAdapter={asyncStorageAdapter}
+          contractServiceStorage={contractServiceStorage}
+          contractServiceOptions={contractServiceOptions}
+          isTestAccount={IS_TEST_ACCOUNT}
+        >
+          <PXEInitializer>
+            <UserProfileProvider>
+              <BottomSheetProvider>
+                <PaylinkClaimProvider>
+                  <Stack screenOptions={{ headerShown: false }}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen name="profile" />
+                    <Stack.Screen name="settings" />
+                    <Stack.Screen name="onboarding" />
+                  </Stack>
+                  {/* Global paylink-claim sheet + deeplink listener. Lives over
                     every tab (inside BottomSheetProvider for tab-bar hiding and
                     ObsidionAppProvider for the claim hooks) so a deeplinked
                     link surfaces the Accept/Decline sheet over Home, not just
                     inside the Send tab. */}
-                <PaylinkClaimMount />
-                {/* Inbound payment-request deeplinks route to the Send tab's
+                  <PaylinkClaimMount />
+                  {/* Inbound payment-request deeplinks route to the Send tab's
                     fulfill flow (see PaymentRequestClaimMount). */}
-                <PaymentRequestClaimMount />
-                {/* Global error/info modal: see src/errors/errorModal.ts. */}
-                <ErrorModalHost />
-              </PaylinkClaimProvider>
-            </BottomSheetProvider>
-          </UserProfileProvider>
-          <StatusBar style="light" />
-        </PXEInitializer>
-      </ObsidionCoreProvider>
+                  <PaymentRequestClaimMount />
+                  {/* Global error/info modal: see src/errors/errorModal.ts. */}
+                  <ErrorModalHost />
+                </PaylinkClaimProvider>
+              </BottomSheetProvider>
+            </UserProfileProvider>
+            <StatusBar style="light" />
+          </PXEInitializer>
+        </ObsidionCoreProvider>
+      </ConfigProvider>
     </SafeAreaProvider>
   )
 }

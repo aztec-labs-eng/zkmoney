@@ -22,7 +22,7 @@
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts);
 #   inline env vars still override it. Modes default to deposits-only — withdrawals
-#   need a registered enclave (RemoteTeeSigner.connect fails without one), so set
+#   need a registered enclave (FleetSigner.connect fails without one), so set
 #   OXIDE_RELAYER_MODES=deposits,withdrawals once the enclave is registered
 #   (start-servers-sandbox.sh --with-enclave does this).
 #
@@ -67,12 +67,16 @@ WORKDIR="${RELAYER_WORKDIR:-$SERVICE_DIR/runtime}"
 # sha it was built from), so a bumped pin never silently runs a stale relayer.
 STAMP="$WORKDIR/.vendor-sha"
 VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
+RESOLVER_PINNED_JSON="$VENDOR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
+RESOLVER_PINNED_VK="$VENDOR/noir-projects/resolver_circuit/pinned/vk"
+RUNTIME_RESOLVER_PINNED_JSON="$WORKDIR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
+RUNTIME_RESOLVER_PINNED_VK="$WORKDIR/noir-projects/resolver_circuit/pinned/vk"
 
 REBUILD=0
 BUILD_ONLY=0
 while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" ]]; do
   [[ "$1" == "--rebuild" ]] && REBUILD=1
-  [[ "$1" == "--build-only" ]] && { REBUILD=1; BUILD_ONLY=1; }
+  [[ "$1" == "--build-only" ]] && BUILD_ONLY=1
   shift
 done
 
@@ -80,7 +84,12 @@ if [[ "$BUILD_ONLY" == "0" ]]; then
   : "${L1_PRIVATE_KEY:?set L1_PRIVATE_KEY (any key works with --disable-submission true)}"
 fi
 
-if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]]; then
+[[ -f "$RESOLVER_PINNED_JSON" && -f "$RESOLVER_PINNED_VK" ]] || {
+  echo "ERROR: resolver_circuit pinned artifacts not found. Run scripts/build-oxide-resolver-circuit.sh first." >&2
+  exit 1
+}
+
+if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" || ! -f "$RUNTIME_RESOLVER_PINNED_JSON" || ! -f "$RUNTIME_RESOLVER_PINNED_VK" ]]; then
   echo "== building relayer runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
   mkdir -p "$WORKDIR"
   rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
@@ -92,6 +101,9 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
   done
   rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
+  mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
+  cp "$RESOLVER_PINNED_JSON" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
+  cp "$RESOLVER_PINNED_VK" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
   (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/oxide-relayer run build)
   echo "$VENDOR_SHA" > "$STAMP"
 fi
@@ -109,26 +121,26 @@ ENV_REGISTRY_URL="${OXIDE_ENV_REGISTRY_URL:?set OXIDE_ENV_REGISTRY_URL, written 
 # and the portal is no better (CREATE-deterministic on a fresh anvil: same deployer key
 # and nonces reproduce the same address). l2Token is the key the relayer's own
 # "state database deployment mismatch" guard compares, and it varies per deployment.
-read -r SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
+read -r SUBSIDY_MANAGER WITHDRAWAL_SUBSIDY_MANAGER L2_TOKEN <<<"$(node -e '
 fetch(process.argv[1]).then(r => r.json()).then(m => {
-  const c = m.versions?.v4?.current
-  if (!c?.subsidyManager) throw new Error("no versions.v4.current.subsidyManager in the manifest")
-  if (!c.l2Token) throw new Error("no versions.v4.current.l2Token in the manifest")
-  console.log(c.subsidyManager, c.l2Token)
-})' "$ENV_REGISTRY_URL")"
+  const c = m.versions?.[process.argv[2]]?.current
+  if (!c?.depositSubsidyManager) throw new Error("no versions." + process.argv[2] + ".current.depositSubsidyManager in the manifest")
+  if (!c.withdrawalSubsidyManager) throw new Error("no versions." + process.argv[2] + ".current.withdrawalSubsidyManager in the manifest")
+  if (!c.l2Token) throw new Error("no versions." + process.argv[2] + ".current.l2Token in the manifest")
+  console.log(c.depositSubsidyManager, c.withdrawalSubsidyManager, c.l2Token)
+})' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
 DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
+echo "== withdrawalSubsidyManager (live manifest): $WITHDRAWAL_SUBSIDY_MANAGER =="
 echo "== state db tag: $DEPLOYMENT_TAG =="
 
-# The relayer CLI splits the subsidy manager into --deposit-subsidy-manager and
-# --withdrawal-subsidy-manager with no cross-fallback, so withdrawals mode
-# hard-throws without the withdrawal flag. Pass the single manifest SubsidyManager
-# as both. It is passed for its address but left unfunded — --allow-unprofitable
-# covers withdrawals too, so the relayer finalizes zero-tip exits by absorbing the
-# gas itself instead of drawing a subsidy reward. deposits-only is the baseline;
-# withdrawals additionally need a registered enclave. --resolver-scope all is the
-# relayer's own CLI default, stated explicitly.
+# The Pool draws deposit and withdrawal subsidies from distinct manager contracts,
+# both published in the sandbox manifest. Each is passed for its address but left
+# unfunded — --allow-unprofitable covers withdrawals too, so the relayer finalizes
+# zero-tip exits by absorbing the gas itself instead of drawing a subsidy reward.
+# deposits-only is the baseline; withdrawals additionally need a registered
+# enclave. --resolver-scope all is the relayer's own CLI default, stated explicitly.
 MODES="${OXIDE_RELAYER_MODES:-deposits}"
 ARGS=(run
   --env-registry "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}"
@@ -141,7 +153,7 @@ ARGS=(run
   --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
   --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.sqlite3")
 if [[ "$MODES" == *withdrawals* ]]; then
-  ARGS+=(--withdrawal-subsidy-manager "$SUBSIDY_MANAGER")
+  ARGS+=(--withdrawal-subsidy-manager "$WITHDRAWAL_SUBSIDY_MANAGER")
 fi
 
 exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" "${ARGS[@]}" "$@"

@@ -31,9 +31,11 @@ export {
   RequestDecodeError,
   RequestEncodeError,
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
-export type {
-  RequestInlinePacket,
-} from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+
+// Shared payment-request feed projection (pure transform, no runtime deps).
+export { buildRequestRows } from "../../../../front-core/src/utils/requestRows"
+export type { RequestRowView } from "../../../../front-core/src/utils/requestRows"
+export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
 // Serverless connect-back retry outbox (pure storage + flusher).
 export {
@@ -56,6 +58,11 @@ export type {
 export type { TokenAction, TokenInTxService } from "../../../../front-core/src/types/tokens"
 
 export { paylinkRefundEligibility } from "../../../../front-core/src/core/services/paylink/refundParamsFromRow"
+export {
+  PAYLINK_STATUS_LABEL,
+  paylinkStatusFor,
+} from "../../../../front-core/src/core/services/paylink/paylinkStatus"
+export type { PaylinkStatusKind } from "../../../../front-core/src/core/services/paylink/paylinkStatus"
 export type { PaylinkRefundIneligibleReason } from "../../../../front-core/src/core/services/paylink/refundParamsFromRow"
 
 // XMTP transfer receiver — pure type re-exports (no runtime). Adapters in
@@ -92,7 +99,52 @@ export function isZeroAddress(value: string | undefined | null): boolean {
   return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
 }
 
-export { composeWireNameHash } from "../../../../front-core/src/core/services/wireDomain"
+export {
+  composeWireNameHash,
+  matchWireNameHash,
+} from "../../../../front-core/src/core/services/wireDomain"
+
+// Generation store naming (pure — no node-client import).
+export {
+  generationStorePrefix,
+  legacyStoreBaseName,
+  prePrefixLineageVersion,
+} from "../../../../front-core/src/core/migration/storeNames"
+
+// Migration generation-stack seam (pure TS — type-only @aztec imports, no runtime).
+// v4GenerationStack + generationStackFactory + migrationFlow are dependency-free, so
+// the mobile escape-proof-creation tests exercise the real register/get/adapt path.
+export { makeV4GenerationStack } from "../../../../front-core/src/core/migration/v4GenerationStack"
+export type { V4StackDeps } from "../../../../front-core/src/core/migration/v4GenerationStack"
+export {
+  registerGenerationStack,
+  getGenerationStack,
+  clearGenerationStacks,
+  withFailClosedValidation,
+} from "../../../../front-core/src/core/migration/generationStackFactory"
+export {
+  advanceMigration,
+  newMigrationRecord,
+  retryMigrationRecord,
+  unitsAwaitingExecution,
+  withExitOperation,
+  MIGRATION_TERMINAL_PHASES,
+  MAX_DEPOSIT_ATTEMPTS,
+  MigrationStepError,
+} from "../../../../front-core/src/core/migration/migrationFlow"
+export type {
+  BroadcastEntryRef,
+  ExitOperationEntry,
+  ExitOperations,
+  ExitOperationState,
+  MigrationPhase,
+  MigrationRecord,
+  MigrationResidual,
+  MigrationSteps,
+  PersistMigration,
+  SubmitWithdrawalResult,
+} from "../../../../front-core/src/core/migration/migrationFlow"
+export { ExitBundleCodecError } from "../../../../front-core/src/core/migration/exitBundleCodec"
 
 export { SIPADepositStore } from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
 export type {
@@ -103,6 +155,43 @@ export type {
 export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 
+// Shared string/url helpers (pure).
+export { truncateMiddle } from "../../../../front-core/src/utils/shortenAddr"
+export { l2ExplorerTxEffectsBase } from "../../../../front-core/src/utils/explorer"
+
+// Shared counterparty→contact resolution (pure, no runtime deps).
+export {
+  resolveContactByCounterparty,
+  resolveContactForTx,
+} from "../../../../front-core/src/core/txContactResolution"
+export type { TxContactDirectory } from "../../../../front-core/src/core/txContactResolution"
+
+// Shared contact-chat assembly (pure presenter, no runtime deps).
+export {
+  buildChatMessages,
+  buildContactPayload,
+  formatDateLabel,
+  formatTimeLabel,
+} from "../../../../front-core/src/core/paymentsChat"
+export type {
+  BuildChatMessageSources,
+  ChatMessage,
+  ChatMessageRole,
+  ContactChatPayload,
+  PaylinkChatItem,
+  SelectedContact,
+} from "../../../../front-core/src/core/paymentsChat"
+
+// Payment-request store + type family + storage key (mobile delegates to the class over AsyncStorage).
+export { REQUEST_STORAGE_KEY } from "../../../../front-core/src/core/storages/storage-constants"
+export { RequestStorage } from "../../../../front-core/src/core/storages/RequestStorage"
+export type {
+  PaymentRequest,
+  RequestDirection,
+  RequestKind,
+  RequestStatus,
+} from "../../../../front-core/src/core/storages/RequestStorage"
+
 export {
   RegistryTagResolver,
   TagValidationError,
@@ -111,6 +200,81 @@ export type {
   RegistryTagResolution,
   RegistryTagResolverConfig,
 } from "../../../../front-core/src/core/services/RegistryTagResolver"
+
+// Oxide onboarding + SIPA + tag resolution, lifted into front-core/src/oxide.
+// Re-exported so mobile's platform shims, hooks, and their tests resolve the
+// single front-core source through this vitest alias.
+export {
+  AccountServiceClient,
+  AccountServiceError,
+  ATTEST_KEY_PREIMAGE,
+} from "../../../../front-core/src/oxide/accountServiceClient"
+export type {
+  AssertionProvider,
+  SponsorResponse,
+  UserOpReceipt,
+} from "../../../../front-core/src/oxide/accountServiceClient"
+
+export {
+  deriveBootstrapKey,
+  deriveStealthKey,
+} from "../../../../front-core/src/oxide/oxideAccountKeys"
+
+export {
+  createOxideL1Reader,
+  fetchSignupResolver,
+  oxideEnvFromTuple,
+  resolveOxideAccountFactory,
+  resolveStoredR1Key,
+} from "../../../../front-core/src/oxide/oxideRegistrationDeps"
+
+export {
+  adoptSponsorship,
+  packedToJson,
+  resumeOxideRegistration,
+  startOxideRegistrationSession,
+  waitForUserOpReceipt,
+} from "../../../../front-core/src/oxide/oxideRegistration"
+export type {
+  OxideAccountServiceRoutes,
+  OxideL1Reader,
+  OxideOptimisticSessionDeps,
+  OxideRegistrationEnv,
+  OxideResumeDeps,
+  OxideResumeOutcome,
+  OxideSessionResult,
+  OxideSignDeps,
+  ResumeOptions,
+} from "../../../../front-core/src/oxide/oxideRegistration"
+
+export { pubkeyToR1KeyArg, toWebAuthnAuthArg } from "../../../../front-core/src/oxide/oxideWebAuthn"
+
+export { setupSipaDiscovery } from "../../../../front-core/src/oxide/sipaDiscovery"
+export { syncSipaDeposits } from "../../../../front-core/src/oxide/sipaClaims"
+export { runSipaRecovery } from "../../../../front-core/src/oxide/sipaRecovery"
+
+export { loadOxideManifestTuple } from "../../../../front-core/src/oxide/loadOxideManifestTuple"
+
+export {
+  isTagRegisteredOnRegistry,
+  resolveTagViaRegistry,
+} from "../../../../front-core/src/oxide/registryTagResolution"
+
+// Optimistic-onboarding pending record: the badge hooks, pending copy, and resume mount all
+// drive the real store over an in-memory adapter.
+export {
+  ESCALATION_MAX_AGE_MS,
+  ESCALATION_MAX_RETRIES,
+  PendingRegistrationStore,
+  isRegistrationEscalated,
+  isTerminalRegistrationPhase,
+  registrationUiState,
+} from "../../../../front-core/src/core/services/registration"
+export type {
+  PendingRegistrationPhase,
+  PendingRegistrationRecord,
+  RegistrationUiState,
+} from "../../../../front-core/src/core/services/registration"
 
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"

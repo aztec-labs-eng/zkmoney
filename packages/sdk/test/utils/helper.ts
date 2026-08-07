@@ -6,14 +6,16 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount, NO_FROM } from "@aztec/aztec.js/account"
+import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   ContractService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
-  TokenContract,
+  TestTokenContract,
   CONTRACT_SERVICE_VERSION,
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
@@ -26,36 +28,29 @@ import { PXE } from "@aztec/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { ensurePublicChecksPublished } from "./standardContracts.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 dotenv.config()
 
-// SDK unit tests use `wonderland_token` as the test ERC20-equivalent rather
-// than the production `oxide_token_contract`. OxideToken's PXE-side
-// `validate_note` requires the full TEE flow (signer registered on L2,
-// signed notes, DA capsules) — without it, every minted note is dropped
-// during discovery and `_subtract_balance` reports zero. These tests are
-// about entrypoint / FPC / paylink logic, not the bridge token, so the
-// realistic-but-TEE-free wonderland_token is the right substrate. The
-// asserted-token suites use OxideToken via the sandbox TEE-portal stack
-// in `assertedTokenOxideSandbox.ts`, which sets up the TEE flow end-to-end.
+// SDK unit tests use `test_token` as the asset rather than the production
+// `oxide_token_contract`. OxideToken's PXE-side `validate_note` requires the
+// full TEE flow (signer registered on L2, signed notes, DA capsules) — without
+// it, every minted note is dropped during discovery and `_subtract_balance`
+// reports zero. These tests are about entrypoint / FPC / paylink logic, not
+// the bridge token, so TestToken exposes OxideToken's `transfer`/`balance_of`/
+// `Transfer`-event surface over plain notes plus a minter-gated
+// `mint_to_private`. TEE-path suites exercise the real bridge token via
+// `assertedTokenOxideSandbox.ts`.
 const getTokenArtifact = async () => {
   const artifactJson = await import(
-    "../../../contracts/src/artifacts/target/wonderland_token/token_contract-Token.json"
+    "../../../contracts/src/artifacts/target/test_token/test_token-TestToken.json"
   )
 
   const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
   return artifact
 }
-
-// const getDripperArtifact = async () => {
-//   // const artifactJson = await import("../../src/artifacts/target/dripper/dripper-Dripper.json")
-//   // const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-//   const artifact = (await import("@defi-wonderland/aztec-standards/current/artifacts/Dripper.js"))
-//     .DripperContractArtifact
-//   return artifact
-// }
 
 export interface TestSetupResult {
   node: AztecNode
@@ -74,17 +69,22 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   const wallet = await ObsidionWalletTest.create(node)
   const accountsData = await getInitialTestAccountsData()
   const secretKeys: Fr[] = []
-  const accounts = await Promise.all(
+  const managers = await Promise.all(
     accountsData.map(async (accountData) => {
       secretKeys.push(accountData.secret)
-      const manager = await wallet.createSchnorrAccount(
+      return wallet.createSchnorrAccount(
         accountData.secret,
         accountData.salt,
         accountData.signingKey,
+        accountData.type,
       )
-      const completeAddress = await manager.getCompleteAddress()
-      return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
     }),
+  )
+  const accounts = await Promise.all(
+    managers.map(
+      async (manager) =>
+        manager.getAccountContract().getAccount(await manager.getCompleteAddress()) as BaseAccount,
+    ),
   )
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
@@ -120,13 +120,39 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
 
   console.log("registering sponsored fpc contract...")
-  await wallet.pxe.registerContract({
-    instance: sponsoredFPCInstance,
-    artifact: SponsoredFPCContractArtifact,
-  })
+  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await wallet.pxe.registerContract(sponsoredFPCInstance)
 
   // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
+  // Non-initializerless Schnorr accounts need an on-chain deploy before their
+  // first tx. Initializerless fixtures were seeded locally by createSchnorrAccount.
+  const { txsLimits } = await node.getNodeInfo()
+  const gasSettings = GasSettings.fallback({
+    maxFeesPerGas: await node.getCurrentMinFees(),
+    gasLimits: Gas.from(txsLimits.gas),
+  })
+  for (const [i, manager] of managers.entries()) {
+    if (accountsData[i]?.type === "schnorr_initializerless") continue
+    const address = manager.address
+    const meta = await wallet.getContractMetadata(address)
+    if (meta.initializationStatus === ContractInitializationStatus.INITIALIZED) continue
+    const instance = await manager.getInstance()
+    const deployMethod = await manager.getDeployMethod()
+    // Object-first assignment so TS's excess-property check accepts
+    // `universalDeploy` (runtime-honored, absent from the declared type).
+    const deploySendOptions = {
+      from: NO_FROM,
+      universalDeploy: true,
+      contractAddressSalt: instance.salt,
+      fee: { paymentMethod: sponsoredFeePaymentMethod, gasSettings },
+    }
+    await deployMethod.send(deploySendOptions)
+  }
+
+  // Paylink deposit/claim call the canonical PublicChecks contract; a fresh sandbox doesn't have it.
+  await ensurePublicChecksPublished(wallet, accounts[0]!.getAddress())
 
   return {
     node,
@@ -172,6 +198,7 @@ export const setupAdditionalPXE = async (
         accountData.secret,
         accountData.salt,
         accountData.signingKey,
+        accountData.type,
       )
       const completeAddress = await manager.getCompleteAddress()
       return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
@@ -182,13 +209,13 @@ export const setupAdditionalPXE = async (
 
   // Register sponsored FPC
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
-  await wallet.pxe.registerContract({
-    instance: sponsoredFPCInstance,
-    artifact: SponsoredFPCContractArtifact,
-  })
+  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+  await wallet.pxe.registerContract(sponsoredFPCInstance)
 
   // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
+  await ensurePublicChecksPublished(wallet, accounts[0]!.getAddress())
 
   return {
     wallet,
@@ -239,16 +266,16 @@ export async function deployTestToken(
   const deployment = Contract.deploy(
     adminWallet,
     tokenArtifact,
-    [name, symbol, decimals, minterAddress, adminAddress],
-    "constructor_with_minter",
+    [name, symbol, decimals, minterAddress],
+    "constructor",
   )
 
   console.log("deployment created")
 
-  let contract: TokenContract
+  let contract: TestTokenContract
   try {
     const deployResult = await deployment.send(sendOptions)
-    contract = deployResult.contract as TokenContract
+    contract = deployResult.contract as TestTokenContract
   } catch (err) {
     console.error("DEPLOY SEND FAILED\n", err instanceof Error ? err.stack : err)
     throw err
@@ -283,11 +310,11 @@ export async function mintTokensToPrivate(
   options: SendInteractionOptions,
 ) {
   const tokenArtifact = await getTokenArtifact()
-  const tokenAsMinter: TokenContract = (await Contract.at(
+  const tokenAsMinter: TestTokenContract = (await Contract.at(
     token.address,
     tokenArtifact,
     minterWallet,
-  )) as TokenContract
+  )) as TestTokenContract
   assert(tokenAsMinter, "Token contract not found")
   if (!tokenAsMinter.methods) {
     throw new Error("Token contract methods not available")

@@ -1,6 +1,7 @@
 import { QueueStatus } from "@obsidion/sdk"
 import type { OriginalFlowKind } from "@obsidion/proving-progress"
 import { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
+import type { TxStatus } from "@aztec/stdlib/tx"
 
 // TransactionType discriminates the storage shape. This alias is consumed
 // by the optional `TransactionQueueItem.type` field; it is not a persisted
@@ -47,6 +48,15 @@ export type BaseTransaction = {
    * that pre-date the kind field.
    */
   kind?: OriginalFlowKind
+  /** Network the row was created on (rollup L1 address). Unset only pre-boot. */
+  networkId?: string
+  // Reorg anchors: block inclusion data, re-writable on re-inclusion.
+  blockNumber?: number
+  blockHash?: string
+  /** Internal six-tier status; the binary `status` stays the user-facing truth. */
+  tier?: TxStatus
+  /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
+  reorgEpoch?: number
 }
 
 // Token-related transaction.
@@ -118,6 +128,9 @@ export type PaylinkTransaction = BaseTransaction & {
   paylink?: string
   isRefunded?: boolean
   isClaimed?: boolean
+  // Escrow exited by the v4->v5 migration and landed on L1. No chain signal ever reaches this row
+  // post-cutover (the reconciler polls the canonical node), so this local flip is the only truth.
+  isMigrated?: boolean
 }
 
 export type AccountCreationTransaction = BaseTransaction & {

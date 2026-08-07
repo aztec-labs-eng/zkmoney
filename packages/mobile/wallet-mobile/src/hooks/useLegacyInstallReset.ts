@@ -10,18 +10,42 @@
 
 import { useEffect, useRef } from "react"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { http, createPublicClient, type Address, type PublicClient } from "viem"
+import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import { getUser } from "@oxide/l1-contracts"
-import { composeWireNameHash, normalizeTag, useAccountContext } from "@obsidion/front-core"
+import {
+  AccountServiceClient,
+  createOxideL1Reader,
+  deriveBootstrapKey,
+  matchWireNameHash,
+  resolveOxideAccountFactory,
+  useAccountContext,
+} from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
-import { generate } from "random-words"
 
-import { L1_RPC_URL, NETWORK } from "../config"
+import {
+  ACCOUNT_SERVICE_TEST_MODE,
+  ACCOUNT_SERVICE_URL,
+  IS_TEST_ACCOUNT,
+  L1_RPC_URL,
+  NETWORK,
+} from "../config"
+import { clearAddressUpdatePending } from "../migration/addressUpdatePending"
 import { TARGET_CHAIN } from "../wallet/config"
-import { deriveBootstrapKey } from "../platform/oxide/oxideAccountKeys"
-import { createOxideL1Reader, resolveOxideAccountFactory } from "../platform/oxide/oxideRegistrationDeps"
-import { claimRandomTag } from "../onboarding/claimRandomTag"
+import { runOxideL2AddressUpdate } from "../platform/oxide/oxideL2AddressUpdate"
+import { makeOxideR1UserOpSigner } from "../platform/oxide/oxideR1UserOpSigner"
+import { PasskeyAPIMobile } from "../platform/passkey/PasskeyAPIMobile"
+import { AccountStorage } from "@obsidion/front-core"
+import {
+  AccountServiceAttestClient,
+  appAttestAssertionProvider,
+} from "../platform/accountService/AccountServiceAttestClient"
+import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
+import {
+  claimRandomTag,
+  generateRandomTag as generateSharedRandomTag,
+  toOnboardingTagResult,
+} from "../onboarding/claimRandomTag"
 import {
   runLegacyInstallReset,
   type LegacyInstallResetOutcome,
@@ -38,9 +62,9 @@ const MARKER_PREFIX = "oxide.legacyInstallReset.v1:"
 
 const ZERO_NAMEHASH = "0x" + "00".repeat(32)
 
-function generateRandomTag(): string {
-  return (generate({ exactly: 2, minLength: 4 }) as string[]).join("-")
-}
+// Historical shape for this flow only — longer floor, no ceiling — kept so a dedup cannot
+// silently narrow the candidate pool of the caller with the smallest retry budget.
+const generateRandomTag = () => generateSharedRandomTag({ minLength: 4, maxLength: undefined })
 
 export function useLegacyInstallReset(): void {
   const { obsidionAccount, getSecretKey } = useAccountContext()
@@ -88,7 +112,8 @@ export function useLegacyInstallReset(): void {
 
         const profileStorage = UserProfileStorage.get(l2Address)
         await profileStorage.load()
-        const localTag = normalizeTag(profileStorage.get().tag ?? "") || null
+        // As stored: the matcher canonicalizes structure itself and needs the casing intact.
+        const localTag = (profileStorage.get().tag ?? "").trim() || null
 
         const outcome: LegacyInstallResetOutcome = await runLegacyInstallReset({
           readOwnUser: async () => {
@@ -105,7 +130,8 @@ export function useLegacyInstallReset(): void {
               rollupVersion: BigInt(user.rollupVersion),
             }
           },
-          composeNameHash: (tag) => composeWireNameHash(tag, tuple.ensDomain as string),
+          matchTag: (candidate, nameHash) =>
+            matchWireNameHash(candidate, tuple.ensDomain as string, nameHash as Hex),
           localTag,
           ownL2Address: l2Address,
           currentRollupVersion: BigInt(tuple.rollupVersion as string),
@@ -119,12 +145,8 @@ export function useLegacyInstallReset(): void {
           claimFreshTag: (preferredTag) =>
             claimRandomTag({
               preferredTag: preferredTag ?? generateRandomTag(),
-              register: async (tag) => {
-                const result = await registerOxideAccount(tag, obsidionAccount)
-                return result.status === "registered"
-                  ? { status: "registered" as const, tag }
-                  : { status: "taken" as const }
-              },
+              register: async (tag) =>
+                toOnboardingTagResult(await registerOxideAccount(tag, obsidionAccount), tag),
               generateTag: generateRandomTag,
             }),
           persistTag: async (tag) => {
@@ -137,11 +159,65 @@ export function useLegacyInstallReset(): void {
           logger.warn("[LegacyInstallReset] failed; will retry next launch:", outcome.error)
           return
         }
-        if (outcome.status === "kept" && outcome.stale) {
-          logger.warn(
-            "[LegacyInstallReset] Registry record is stale (rolled rollupVersion or obsolete " +
-              "l2Address); self-heal awaits sponsored profile mutations",
-          )
+        // The launch-time self-heal is the durable retry engine for the in-flow migration
+        // address-update: a stale record means an earlier attempt didn't land. Passkey-only, so a
+        // test account (no passkey) can't self-heal — skip it.
+        if (outcome.status === "kept" && outcome.stale && IS_TEST_ACCOUNT) {
+          logger.log("[LegacyInstallReset] test account — skipping stale-record self-heal")
+        } else if (outcome.status === "kept" && outcome.stale) {
+          // Land a gasless, r1(passkey)-signed updateUserL2Address so the resolver record names the
+          // current generation's rollup version + L2 address. Non-fatal — a failure leaves no
+          // terminal marker and retries next launch. Signing prompts the passkey.
+          const webauthnData = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
+          if (!webauthnData) {
+            logger.warn(
+              "[LegacyInstallReset] no passkey on the current account — cannot self-heal",
+            )
+          } else {
+            try {
+              if (!ACCOUNT_SERVICE_URL)
+                throw new Error("stale self-heal requires ACCOUNT_SERVICE_URL")
+              if (!tuple.entryPoint) throw new Error("oxide manifest lacks entryPoint")
+              const accountService = new AccountServiceClient(ACCOUNT_SERVICE_URL, {
+                testMode: ACCOUNT_SERVICE_TEST_MODE,
+                // sponsor + bundle are gated; without this the client refuses to construct
+                // outside test mode.
+                assertionProvider: appAttestAssertionProvider,
+              })
+              const attest = new AccountServiceAttestClient(
+                accountService,
+                {
+                  getAccountKeyId: () => AppAttestStorage.get().getAccountKeyId(),
+                  saveAccountKeyId: (keyId) => AppAttestStorage.get().saveAccountKeyId(keyId),
+                },
+                { testMode: ACCOUNT_SERVICE_TEST_MODE },
+              )
+              await runOxideL2AddressUpdate({
+                registry: tuple.registry as Address,
+                entryPoint: tuple.entryPoint as Address,
+                oxideAccount,
+                l2Address: l2Address as Hex,
+                rollupVersion: BigInt(tuple.rollupVersion as string),
+                signUserOpHash: makeOxideR1UserOpSigner({
+                  passkey: new PasskeyAPIMobile(),
+                  credentialId: webauthnData.credentialId,
+                  pubkey: webauthnData.pubkey,
+                  getAuthKeys: () => l1.getAuthKeys(oxideAccount),
+                }),
+                accountService,
+                attest,
+                l1,
+              })
+              await clearAddressUpdatePending(l2Address)
+              logger.log("[LegacyInstallReset] stale record self-healed via updateUserL2Address")
+            } catch (updateErr) {
+              logger.warn(
+                "[LegacyInstallReset] stale-record self-heal failed; will retry next launch:",
+                updateErr,
+              )
+              return
+            }
+          }
         }
         logger.log(`[LegacyInstallReset] ${outcome.status}`, "tag" in outcome ? outcome.tag : "")
         await AsyncStorage.setItem(marker, JSON.stringify({ at: Date.now(), ...outcome }))

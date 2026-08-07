@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react"
-import { AccountStorage, NetworkStorage, selectRecoveredMsk } from "src/core"
+import {
+  AccountStorage,
+  NetworkStorage,
+  selectRecoveredMsk,
+  canonicalGenerationStack,
+} from "src/core"
 import {
   TESTNET_TIMEOUT,
   ObsidionAccount,
@@ -11,20 +16,20 @@ import {
   // buildRecoveryTxRequest,
   // ContractService,
   // DEFAULT_CONTRACTS,
+  // DEFAULT_WAIT_OPTS,
   // proveTxWithProgress,
 } from "@obsidion/sdk"
 // Used only by the temporarily-disabled recoverSigningKey (see below):
 // import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
-import { isDefined } from "src/utils"
+import { completeAddressWireFormat, isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { logger } from "src/utils/logger"
-// Used only by the temporarily-disabled recoverSigningKey (see below):
-// import { GasSettings } from "@aztec/stdlib/gas"
-// import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-// import { waitForTx } from "@aztec/aztec.js/node"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { waitForTx } from "@aztec/aztec.js/node"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
@@ -107,9 +112,29 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         return
       }
 
-      const storedCompleteAddress = currentAccount.completeAddress
-        ? await CompleteAddress.fromString(currentAccount.completeAddress)
-        : undefined
+      // front-core's `CompleteAddress` is the v5 parser — the 288-byte
+      // layout. A v4 (320-byte) address parsed here silently misaligns the
+      // publicKeys (→ off-curve `ivpkM`, a cryptic downstream crash). Gated on
+      // canonical stack: only the v5 stack parses 288B blobs and persists a
+      // rewrite; v4-canonical still skips a v5 misparse / re-derives via
+      // the live wallet but leaves AccountStorage alone.
+      const stack = canonicalGenerationStack()
+      let storedCompleteAddress: CompleteAddress | undefined = undefined
+      const storedFormat = currentAccount.completeAddress
+        ? completeAddressWireFormat(currentAccount.completeAddress)
+        : "unknown"
+      if (stack === "v5" && currentAccount.completeAddress && storedFormat === "v5") {
+        storedCompleteAddress = await CompleteAddress.fromString(currentAccount.completeAddress)
+      } else if (currentAccount.completeAddress) {
+        // Do not pass the blob through the v5 parser (wrong size or v4-canonical).
+        if (stack === "v5") {
+          const byteLength = currentAccount.completeAddress.replace(/^0x/i, "").length / 2
+          console.log(
+            `[Account restore] stored completeAddress is ${storedFormat} (${byteLength}B) on canonical v5 — ` +
+              `re-deriving via the generation wallet instead of mis-parsing`,
+          )
+        }
+      }
 
       const obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
@@ -123,6 +148,21 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         "obsidionAccount in getAccountContract: ",
         obsidionAccount?.getAddress().toString(),
       )
+
+      if (stack === "v5" && obsidionAccount && storedFormat !== "v5") {
+        const derived = obsidionAccount.getCompleteAddress().toString()
+        if (derived !== currentAccount.completeAddress) {
+          await AccountStorage.get().setAccount({
+            ...currentAccount,
+            completeAddress: derived,
+          })
+          console.log(
+            `[Account restore] rewrote stored completeAddress to v5 wire form (${completeAddressWireFormat(
+              derived,
+            )})`,
+          )
+        }
+      }
 
       return obsidionAccount
     } catch (error) {
@@ -225,12 +265,19 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         // The MSK comes out of credential creation, never in: mobile derives
         // it from the passkey's PRF output (regenerable at login from the
         // credential itself); the test-mode service mints its own.
-        const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid, authenticatorType } =
-          await authService.createPasskey(accountName, updateStatus, {
-            mode: opts?.mode,
-          })
+        const {
+          authProvider,
+          credentialId,
+          pubkey,
+          secretKey,
+          prfSlot,
+          prfAaguid,
+          authenticatorType,
+        } = await authService.createPasskey(accountName, updateStatus, {
+          mode: opts?.mode,
+        })
 
-        // No-backup acknowledgement gate (R4): a security-key wallet has no iCloud
+        // No-backup acknowledgement gate: a security-key wallet has no iCloud
         // backup. Fire AFTER the class is detected and BEFORE the on-chain deploy,
         // so a decline leaves only an orphan passkey — no on-chain account, no
         // recovery record, no committed MSK. (Below 26.4 a security key is never
@@ -342,7 +389,10 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.("Building recovery transaction...")
       const nodeInfo = await obsidionWallet.node.getNodeInfo()
       const minFees = await obsidionWallet.node.getCurrentMinFees()
-      const gasSettings = GasSettings.fallback({ maxFeesPerGas: minFees })
+      const gasSettings = GasSettings.fallback({
+        maxFeesPerGas: minFees,
+        gasLimits: Gas.from(nodeInfo.txsLimits.gas),
+      })
 
       // Build fee call to our custom SponsorFPC (fee_entrypoint_private)
       const fpcAddress = await ContractService.getInstance().getContractAddress(
@@ -396,7 +446,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.("Submitting recovery transaction...")
       provingProgress.emitStageStart(ProvingStage.Mining)
       await obsidionWallet.node.sendTx(tx)
-      await waitForTx(obsidionWallet.node, txHash)
+      await waitForTx(obsidionWallet.node, txHash, DEFAULT_WAIT_OPTS)
       provingProgress.emitStageComplete(ProvingStage.Mining)
 
       // 6. Switch to the new auth provider, and refresh the service's cached

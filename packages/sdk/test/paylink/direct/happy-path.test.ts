@@ -40,6 +40,7 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
 import {
@@ -67,6 +68,7 @@ describe("PaylinkDirect: deposit flows", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let resolveSpendMetadata: SpendMetadataResolver
+  let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   beforeAll(async () => {
     // Align the sandbox's relayer/holder indices with `SENDER_ACCOUNT_INDEX`
@@ -82,6 +84,7 @@ describe("PaylinkDirect: deposit flows", () => {
     contractService = sandbox.contractService
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     node = sandbox.node
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
@@ -123,10 +126,8 @@ describe("PaylinkDirect: deposit flows", () => {
       token,
       sandbox.teeSigner,
     )
-    await receiverWallet.pxe.registerContract({
-      instance: tokenInstance,
-      artifact: tokenArtifact,
-    })
+    await receiverWallet.pxe.registerContractClass(tokenArtifact)
+    await receiverWallet.pxe.registerContract(tokenInstance)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(
@@ -162,7 +163,7 @@ describe("PaylinkDirect: deposit flows", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -235,7 +236,7 @@ describe("PaylinkDirect: deposit flows", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -292,7 +293,7 @@ describe("PaylinkDirect: deposit flows", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { profile, resolveSpendMetadata },
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)

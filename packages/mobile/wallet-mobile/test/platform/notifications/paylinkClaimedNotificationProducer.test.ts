@@ -132,6 +132,34 @@ describe("PaylinkClaimedNotificationProducer", () => {
     expect(store.list()[0].target).toEqual({ type: "paylink.claimed", txHash: "0xpay-1" })
   })
 
+  it("mints one corrective notice when a demote invalidates a sent claimed notification", async () => {
+    const { store, producer } = build({ txs: [paylinkRow({ isClaimed: false })] })
+    producer.start()
+    await producer.flush()
+    globalEventEmitter.emitPaylinkClaimed({ txHash: "0xpay-1" })
+    await producer.flush()
+    globalEventEmitter.emitPaylinkClaimDemoted({ txHash: "0xpay-1" })
+    globalEventEmitter.emitPaylinkClaimDemoted({ txHash: "0xpay-1" })
+    await producer.flush()
+    producer.stop()
+
+    const list = store.list()
+    expect(list).toHaveLength(2)
+    const corrective = list.find((n) => n.id === "paylink:claim-reversed:0xpay-1")
+    expect(corrective?.title).toBe("Paylink claim reversed")
+    expect(corrective?.target).toEqual({ type: "paylink.claimed", txHash: "0xpay-1" })
+  })
+
+  it("a demote with no prior claimed notification stays silent", async () => {
+    const { store, producer } = build({ txs: [] })
+    producer.start()
+    await producer.flush()
+    globalEventEmitter.emitPaylinkClaimDemoted({ txHash: "0xpay-1" })
+    await producer.flush()
+    producer.stop()
+    expect(store.list()).toHaveLength(0)
+  })
+
   it("start() is idempotent (single subscription)", async () => {
     const { store, producer } = build({ txs: [paylinkRow({ isClaimed: false })] })
     producer.start()

@@ -24,6 +24,7 @@ struct NativeTxDetailInfoRowDTO: Decodable {
     let label: String
     let value: String
     var opensExplorer: Bool? = nil
+    var url: String? = nil
 }
 
 /// Wire shape for `NativeSendFundsLinkSuccessDetail`. Decoded into the
@@ -284,7 +285,8 @@ public final class NativeTxDetailExpoView: ExpoView {
             ActivityTxInfoRow(
                 label: rowDTO.label,
                 value: rowDTO.value,
-                opensExplorer: rowDTO.opensExplorer ?? false
+                opensExplorer: rowDTO.opensExplorer ?? false,
+                url: rowDTO.url
             )
         }
 

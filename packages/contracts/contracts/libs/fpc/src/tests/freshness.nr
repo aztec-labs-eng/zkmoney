@@ -31,7 +31,7 @@ fn quote_accepts_one_hour_ttl() {
 
     let valid_until = anchor_ts + 3600;
     assert_fresh_quote(&mut context, valid_until);
-    assert_eq(context.expiration_timestamp, valid_until);
+    assert_eq(context.finish().expiration_timestamp, valid_until);
 }
 
 #[test(should_fail_with = "quote expired")]
@@ -57,10 +57,10 @@ fn sponsor_accepts_anchor_date_and_sets_one_hour_expiry() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(anchor_date));
-    assert_eq(context.expiration_timestamp, anchor_ts + 3600);
+    assert_eq(context.finish().expiration_timestamp, anchor_ts + 3600);
 }
 
-#[test(should_fail_with = "invalid sponsor date")]
+#[test(should_fail_with = "invalid authorization day")]
 fn sponsor_rejects_yesterday() {
     let anchor_ts = normal_anchor_ts();
     let yesterday = Date::from_timestamp(anchor_ts - 86400);
@@ -69,7 +69,7 @@ fn sponsor_rejects_yesterday() {
     assert_fresh_app_attest_approval(&mut context, pack_date(yesterday));
 }
 
-#[test(should_fail_with = "invalid sponsor date")]
+#[test(should_fail_with = "invalid authorization day")]
 fn sponsor_rejects_tomorrow() {
     let anchor_ts = normal_anchor_ts();
     let tomorrow = Date::from_timestamp(anchor_ts + 86400);
@@ -86,7 +86,7 @@ fn sponsor_expiry_is_capped_at_end_of_utc_day() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(anchor_date));
-    assert_eq(context.expiration_timestamp, anchor_day_start + 86399);
+    assert_eq(context.finish().expiration_timestamp, anchor_day_start + 86399);
 }
 
 // --- UTC boundary tests ---
@@ -98,7 +98,7 @@ fn sponsor_accepts_at_2259_utc_full_ttl() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(anchor_date));
-    assert_eq(context.expiration_timestamp, anchor_ts + 3600);
+    assert_eq(context.finish().expiration_timestamp, anchor_ts + 3600);
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn sponsor_expiry_caps_at_2300_utc() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(anchor_date));
-    assert_eq(context.expiration_timestamp, day_start + 86399);
+    assert_eq(context.finish().expiration_timestamp, day_start + 86399);
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn sponsor_accepts_at_2359_utc_zero_slack() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(anchor_date));
-    assert_eq(context.expiration_timestamp, anchor_ts);
+    assert_eq(context.finish().expiration_timestamp, anchor_ts);
 }
 
 // --- Grace window: next day accepted in last hour ---
@@ -132,7 +132,7 @@ fn sponsor_accepts_next_day_date_at_2359_utc() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(next_day));
-    assert_eq(context.expiration_timestamp, anchor_ts); // capped at end of anchor day
+    assert_eq(context.finish().expiration_timestamp, anchor_ts); // capped at end of anchor day
 }
 
 #[test]
@@ -144,10 +144,10 @@ fn sponsor_accepts_next_day_date_at_2300_utc() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(next_day));
-    assert_eq(context.expiration_timestamp, day_start + 86399);
+    assert_eq(context.finish().expiration_timestamp, day_start + 86399);
 }
 
-#[test(should_fail_with = "invalid sponsor date")]
+#[test(should_fail_with = "invalid authorization day")]
 fn sponsor_rejects_next_day_date_at_2259_utc() {
     let anchor_ts = Date::new(2026, 3, 8).to_timestamp() + 82799; // 22:59:59 - one second before grace
     let next_day = Date::new(2026, 3, 9);
@@ -165,7 +165,7 @@ fn sponsor_accepts_yesterday_at_midnight() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(yesterday));
-    assert_eq(context.expiration_timestamp, anchor_ts + 3600);
+    assert_eq(context.finish().expiration_timestamp, anchor_ts + 3600);
 }
 
 #[test]
@@ -176,10 +176,10 @@ fn sponsor_accepts_yesterday_at_0059_utc() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(yesterday));
-    assert_eq(context.expiration_timestamp, anchor_ts + 3600);
+    assert_eq(context.finish().expiration_timestamp, anchor_ts + 3600);
 }
 
-#[test(should_fail_with = "invalid sponsor date")]
+#[test(should_fail_with = "invalid authorization day")]
 fn sponsor_rejects_yesterday_at_0100_utc() {
     let anchor_ts = Date::new(2026, 3, 9).to_timestamp() + 3600; // 01:00:00 - one second past grace
     let yesterday = Date::new(2026, 3, 8);
@@ -197,5 +197,5 @@ fn sponsor_accepts_new_day_at_midnight() {
     let mut context = context_at(anchor_ts);
 
     assert_fresh_app_attest_approval(&mut context, pack_date(new_day));
-    assert_eq(context.expiration_timestamp, anchor_ts + 3600);
+    assert_eq(context.finish().expiration_timestamp, anchor_ts + 3600);
 }

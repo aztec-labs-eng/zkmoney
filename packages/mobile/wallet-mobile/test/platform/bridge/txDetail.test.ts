@@ -3,7 +3,7 @@ import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 
 vi.mock("../../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://l1.example/tx/${hash}`,
-  l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
+  l2ExplorerTxUrl: (hash: string) => `https://l2.example/tx/${hash}`,
 }))
 
 // `txDetail.ts` imports the real `isWithdrawalDelayed` — a front-core value that
@@ -97,6 +97,33 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
     )
     expect(detail.steps?.every((step) => step.status === "done")).toBe(true)
     expect(detail.bottomAction).toBe("viewOnEtherscan")
+    // The displayed tx is the L2 claim — its row links to the L2 explorer,
+    // while the bottom CTA keeps the L1 sweep link.
+    expect(detail.infoRows?.find((r) => r.label === "Transaction ID")?.url).toBe(
+      "https://l2.example/tx/0x3333333333333333333333333333333333333333333333333333333333333333",
+    )
+    expect(detail.explorerUrl).toBe(
+      "https://l1.example/tx/0x2222222222222222222222222222222222222222222222222222222222222222",
+    )
+  })
+
+  it("links the Transaction ID row to L1 when only an L1 tx exists", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "sipaDeposit",
+      record: {
+        ...baseSipaDeposit,
+        phase: "recovered",
+        recoveryTxHash: ("0x" + "77".repeat(32)) as SIPADepositRecord["recoveryTxHash"],
+      },
+    })
+    expect(detail.infoRows?.find((r) => r.label === "Transaction ID")?.url).toBe(
+      `https://l1.example/tx/${"0x" + "77".repeat(32)}`,
+    )
+  })
+
+  it("keeps the Transaction ID row link-less while the deposit is pending", () => {
+    const detail = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: baseSipaDeposit })
+    expect(detail.infoRows?.find((r) => r.label === "Transaction ID")?.url).toBeUndefined()
   })
 
   it("falls back to zero progress for unknown phases", () => {
@@ -195,6 +222,25 @@ describe("buildBridgeTxDetailDTO — withdrawals", () => {
     expect(detail.steps?.every((step) => step.status === "done")).toBe(true)
     expect(detail.bottomAction).toBe("viewOnEtherscan")
     expect(detail.explorerUrl).toBe(`https://l1.example/tx/${l1TxHash}`)
+    // The displayed hash is the L1 release tx, so the row links to Etherscan.
+    expect(detail.infoRows?.find((r) => r.label === "Transaction ID")?.url).toBe(
+      `https://l1.example/tx/${l1TxHash}`,
+    )
+  })
+
+  it("links the Transaction ID row to the L2 explorer when the record is done without an L1 hash", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "withdrawal",
+      record: { ...baseWithdrawal, phase: "done", endTime: Date.UTC(2026, 1, 15, 11, 40) },
+    })
+    expect(detail.infoRows?.find((r) => r.label === "Transaction ID")?.url).toBe(
+      `https://l2.example/tx/${baseWithdrawal.l2TxHash}`,
+    )
+  })
+
+  it("keeps the Transaction ID row link-less while the withdrawal is pending", () => {
+    const detail = buildBridgeTxDetailDTO({ kind: "withdrawal", record: baseWithdrawal })
+    expect(detail.infoRows?.find((r) => r.label === "Transaction ID")?.url).toBeUndefined()
   })
 
   it("overlays a 'taking longer than usual' sub-label on a delayed record (never a failure)", () => {

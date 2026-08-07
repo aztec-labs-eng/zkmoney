@@ -6,13 +6,13 @@ title: Foundation
 Mobile fork of `@aztec/foundation` adapted for React Native.
 
 Upstream source: `aztec-packages/yarn-project/foundation`
-Last synced: v4.3.0
+Last synced: v5.0.0-nightly.20260701
 
 ---
 
 ## Overview
 
-This fork modifies the `crypto/*`, `curves/bn254/*`, `log/*`, and `testing/*` areas
+This fork modifies the `crypto/*`, `curves/bn254/*`, `serialize/*`, `log/*`, and `testing/*` areas
 to work in React Native.
 
 We aim to keep **runtime** modules outside those areas identical to upstream. Some **test files** may
@@ -29,6 +29,7 @@ diverge (or be stubbed) to avoid Node-only dependencies and RN bundler issues.
 | `crypto/sync`        | `BarretenbergSync` wrappers                         | **Deleted** - not usable in RN                                | Node-only WASM sync module                                    |
 | `curves/bn254/field` | Uses `BarretenbergSync` for field sqrt              | Uses `BarretenbergApiNative`, async calls                     | Same as crypto - sync to async change                         |
 | `curves/bn254/point` | Uses `BarretenbergSync` + `BN254_G*_GENERATOR`      | Uses `BarretenbergApiNative` + hardcoded generators           | bb-rn.js doesn't export generated curve constants             |
+| `serialize/buffer_sink` | Streaming serializer exported from `serialize` | Kept upstream-compatible                                      | v5 stdlib migrated serializers call `BufferSink.serialize()`  |
 | `log/*`              | Pino logger with Node.js streams                    | Simple console-based logger                                   | Pino depends on Node.js modules unavailable in RN             |
 | `log/gcloud-*`       | Google Cloud pino config                            | Stubbed (empty export)                                        | pino not available on mobile                                  |
 | `log/libp2p_logger`  | Uses `pino.child()`                                 | Rewritten to use the mobile `createLogger` factory                          | No pino on mobile                                             |
@@ -91,8 +92,13 @@ public async poseidon2Hash(input: Fieldable[]): Promise<Fr> {
 
 ### curves/bn254/
 
-- `field.ts` - `Fr.sqrt()` and `Fq.sqrt()` use async `BarretenbergApiNative`
+- `field.ts` - `Fr.sqrt()` and `Fq.sqrt()` use async `BarretenbergApiNative`; exports upstream-compatible `BaseFr` for branded scalar subtypes such as stdlib `BlockHash`
 - `point.ts` - `Bn254G1Point` / `Bn254G2Point` use `BarretenbergApiNative` with hardcoded generators
+
+### serialize/
+
+- `buffer_sink.ts` - upstream-compatible streaming serializer used by v5 stdlib `toBuffer(sink?)` callers
+- `index.ts` - re-exports `BufferSink`, `serializeToSink`, and `serializeArrayToSink`
 
 ### log/
 
@@ -129,6 +135,13 @@ Added upstream deps:
 
 - `@noble/hashes` (for `crypto/bls`)
 - `@scure/bip39` (for `crypto/bls`)
+
+Version-critical:
+
+- `zod` must be `^4` — v5 `schemas/*`, `noir/*`, and `json-rpc/fixtures/*` use the zod 4 API
+  (`.def`, new `ZodFunction`/`ZodTuple` shapes). The mobile workspace `pnpm.overrides` in
+  `packages/mobile/package.json` pins `zod` to `^4.4.3` so the fork and all v5 `@aztec/*` packages
+  resolve a single zod 4 instance; a zod 3 pin here silently breaks v5 schema validation at runtime.
 
 ---
 

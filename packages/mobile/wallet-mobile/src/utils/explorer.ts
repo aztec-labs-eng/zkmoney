@@ -9,6 +9,7 @@
  * routes through the same NETWORK-aware resolver.
  */
 
+import { l2ExplorerTxEffectsBase as l2ExplorerTxEffectsBaseCore } from "@obsidion/front-core"
 import { AZTEC_NODE_URL, L1_RPC_URL, Network } from "@obsidion/sdk"
 import { NETWORK } from "../config"
 
@@ -41,15 +42,12 @@ export function l1ExplorerTxUrl(txHash: string, network: NetworkKind = NETWORK):
 
 /** Return the L2 (Aztec) explorer tx-effects base URL. */
 export function l2ExplorerTxEffectsBase(network: NetworkKind = NETWORK): string {
-  switch (network) {
-    case Network.MAINNET:
-      return "https://aztecscan.xyz/tx-effects/"
-    case Network.SANDBOX:
-      return `${AZTEC_NODE_URL}/tx-effects/`
-    case Network.TESTNET:
-    default:
-      return "https://testnet.aztecscan.xyz/tx-effects/"
-  }
+  return l2ExplorerTxEffectsBaseCore(network, AZTEC_NODE_URL)
+}
+
+/** Return the L2 (Aztec) explorer URL for a given tx hash. */
+export function l2ExplorerTxUrl(txHash: string, network: NetworkKind = NETWORK): string {
+  return `${l2ExplorerTxEffectsBase(network)}${txHash}`
 }
 
 /** True when no meaningful public explorer exists for this network. */

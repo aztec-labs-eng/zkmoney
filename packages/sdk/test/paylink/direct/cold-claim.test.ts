@@ -23,12 +23,14 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 
 import {
+  DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { ensurePublicChecksPublished } from "../../utils/standardContracts"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -47,6 +49,9 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let resolveSpendMetadata: Awaited<
     ReturnType<typeof setupAssertedTokenSandbox>
   >["resolveSpendMetadata"]
+  let resolveDepositSpendMetadata: Awaited<
+    ReturnType<typeof setupAssertedTokenSandbox>
+  >["resolveDepositSpendMetadata"]
 
   let claimerWallet: ObsidionWalletTest
   let claimerAccount: BaseAccount
@@ -63,6 +68,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     contractService = sandbox.contractService
     token = sandbox.tokenContract.address
     resolveSpendMetadata = sandbox.resolveSpendMetadata
+    resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
 
     const senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
     creatorAddress = senderAccount.getAddress()
@@ -106,17 +112,22 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       recipientData.secret,
       recipientData.salt,
       recipientData.signingKey,
+      recipientData.type,
     )
     claimerAccount = manager
       .getAccountContract()
       .getAccount(await manager.getCompleteAddress()) as BaseAccount
     await claimerWallet.setAccounts([claimerAccount])
 
-    await claimerWallet.pxe.registerContract({ instance: tokenInstance!, artifact: tokenArtifact })
-    await claimerWallet.pxe.registerContract({
-      instance: await getSponsoredFPCInstance(),
-      artifact: SponsoredFPCContractArtifact,
-    })
+    await ensurePublicChecksPublished(
+      claimerWallet,
+      sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!.getAddress(),
+    )
+
+    await claimerWallet.pxe.registerContractClass(tokenArtifact)
+    await claimerWallet.pxe.registerContract(tokenInstance!)
+    await claimerWallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
+    await claimerWallet.pxe.registerContract(await getSponsoredFPCInstance())
 
     claimerTokenService = await TokenService.create(
       claimerWallet,
@@ -146,15 +157,15 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { resolveSpendMetadata },
+      { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
     await waitForPaylinkDepositMined(node, paylinkParams)
 
     // Isolation control: the creator is neither a registered sender nor a
     // keystore account in the claimer PXE. The only route to the note is the
     // paylink installed during claim reconstruction.
-    const senders = await claimerWallet.pxe.getSenders()
-    expect(senders.some((s) => s.equals(creatorAddress))).toBe(false)
+    const senders = await claimerWallet.pxe.getTaggingSecretSources({ kind: "address-derived" })
+    expect(senders.some((s) => s.sender.equals(creatorAddress))).toBe(false)
 
     const balanceBefore = await claimerTokenService.getBalance(claimerAccount)
     const claim = await claimerPaylinkService.claimPaylink(

@@ -77,7 +77,12 @@ function buildAttestationObject(aaguidHex: string, flags = 0x45): string {
   // attestationObject: a3 + "authData":<bstr> + "fmt":"none" + "attStmt":{}
   const authDataKey = Buffer.concat([Buffer.from([0x68]), Buffer.from("authData")])
   const authDataVal = Buffer.concat([Buffer.from([0x58, authData.length]), authData]) // bstr, 1-byte len
-  const fmt = Buffer.concat([Buffer.from([0x63]), Buffer.from("fmt"), Buffer.from([0x64]), Buffer.from("none")])
+  const fmt = Buffer.concat([
+    Buffer.from([0x63]),
+    Buffer.from("fmt"),
+    Buffer.from([0x64]),
+    Buffer.from("none"),
+  ])
   const attStmt = Buffer.concat([Buffer.from([0x67]), Buffer.from("attStmt"), Buffer.from([0xa0])])
   const cbor = Buffer.concat([Buffer.from([0xa3]), authDataKey, authDataVal, fmt, attStmt])
 
@@ -114,7 +119,9 @@ function getAssertionResult(id: string, prf: { first?: Uint8Array; second?: Uint
     response: {
       clientDataJSON: Buffer.from('{"type":"webauthn.get","challenge":"x"}').toString("base64url"),
       authenticatorData: Buffer.alloc(37, 0).toString("base64url"),
-      signature: Buffer.from([0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01]).toString("base64url"),
+      signature: Buffer.from([0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01]).toString(
+        "base64url",
+      ),
       userHandle: "",
     },
     clientExtensionResults: { prf: { results: prf } },
@@ -152,7 +159,11 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick (platform default)",
 
   it("sends BOTH PRF salts as Uint8Arrays (never number[]) in the create request", async () => {
     createPlatformKeyMock.mockResolvedValue(
-      createResult({ aaguid: ZERO_AAGUID, cls: "platform", prf: { first: PRF_FIRST, second: PRF_SECOND } }),
+      createResult({
+        aaguid: ZERO_AAGUID,
+        cls: "platform",
+        prf: { first: PRF_FIRST, second: PRF_SECOND },
+      }),
     )
 
     await api.createNewWebauthnCredential("@alice")
@@ -165,7 +176,11 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick (platform default)",
 
   it("iCloud (zero AAGUID) → slot 'first', returns the first slot's PRF output", async () => {
     createPlatformKeyMock.mockResolvedValue(
-      createResult({ aaguid: ZERO_AAGUID, cls: "platform", prf: { first: PRF_FIRST, second: PRF_SECOND } }),
+      createResult({
+        aaguid: ZERO_AAGUID,
+        cls: "platform",
+        prf: { first: PRF_FIRST, second: PRF_SECOND },
+      }),
     )
 
     const result = await api.createNewWebauthnCredential("@alice")
@@ -197,8 +212,12 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick (platform default)",
     // GPM AAGUID → slot "second". Create returns no PRF, so the code chains an
     // assertion (force-getPlatformKey, since the detected class is platform) and
     // must index prfOutputs.second.
-    createPlatformKeyMock.mockResolvedValue(createResult({ id: "cred-gpm", aaguid: GPM_AAGUID, cls: "platform" }))
-    getPlatformKeyMock.mockResolvedValue(getAssertionResult("cred-gpm", { first: PRF_FIRST, second: PRF_SECOND }))
+    createPlatformKeyMock.mockResolvedValue(
+      createResult({ id: "cred-gpm", aaguid: GPM_AAGUID, cls: "platform" }),
+    )
+    getPlatformKeyMock.mockResolvedValue(
+      getAssertionResult("cred-gpm", { first: PRF_FIRST, second: PRF_SECOND }),
+    )
 
     const result = await api.createNewWebauthnCredential("@bob")
 
@@ -211,7 +230,12 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick (platform default)",
     // pickPrfSlot fails closed; createNewWebauthnCredential rethrows the typed
     // error carrying the provider AAGUID + the orphan credentialId.
     createPlatformKeyMock.mockResolvedValue(
-      createResult({ id: "cred-unk", aaguid: UNKNOWN_AAGUID, cls: "platform", prf: { first: PRF_FIRST } }),
+      createResult({
+        id: "cred-unk",
+        aaguid: UNKNOWN_AAGUID,
+        cls: "platform",
+        prf: { first: PRF_FIRST },
+      }),
     )
 
     const err = await expectCreateError(api.createNewWebauthnCredential("@alice"))
@@ -224,7 +248,13 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick (platform default)",
     // The internal CBOR/attestation parse throw is reachable only after the
     // credential minted, so it's typed `unexpected` and keeps the orphan id.
     createPlatformKeyMock.mockResolvedValue(
-      createResult({ id: "cred-x", aaguid: ZERO_AAGUID, cls: "platform", prf: { first: PRF_FIRST }, flags: 0x01 }),
+      createResult({
+        id: "cred-x",
+        aaguid: ZERO_AAGUID,
+        cls: "platform",
+        prf: { first: PRF_FIRST },
+        flags: 0x01,
+      }),
     )
 
     const err = await expectCreateError(api.createNewWebauthnCredential("@x"))
@@ -245,7 +275,12 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick (platform default)",
 
   it("platform class carrying a SECURITY-KEY AAGUID → typed 'unexpected' (contradiction, never slot 'first')", async () => {
     createPlatformKeyMock.mockResolvedValue(
-      createResult({ id: "cred-mix", aaguid: YUBIKEY_AAGUID, cls: "platform", prf: { first: PRF_FIRST } }),
+      createResult({
+        id: "cred-mix",
+        aaguid: YUBIKEY_AAGUID,
+        cls: "platform",
+        prf: { first: PRF_FIRST },
+      }),
     )
 
     const err = await expectCreateError(api.createNewWebauthnCredential("@alice"))
@@ -272,7 +307,9 @@ describe("PasskeyAPIMobile — combined dispatch (iOS 26.4+) + detect-from-class
   })
 
   it("mode:'combined' → security-key class (even with a ZERO AAGUID) → slot 'first', chained get FORCES the key", async () => {
-    createMock.mockResolvedValue(createResult({ id: "cred-yk", aaguid: ZERO_AAGUID, cls: "security-key" }))
+    createMock.mockResolvedValue(
+      createResult({ id: "cred-yk", aaguid: ZERO_AAGUID, cls: "security-key" }),
+    )
     getSecurityKeyMock.mockResolvedValue(getAssertionResult("cred-yk", { first: PRF_FIRST }))
 
     const result = await api.createNewWebauthnCredential("@alice", { mode: "combined" })
@@ -291,8 +328,12 @@ describe("PasskeyAPIMobile — combined dispatch (iOS 26.4+) + detect-from-class
   })
 
   it("mode:'combined' → platform class (GPM) → pickPrfSlot → 'second'", async () => {
-    createMock.mockResolvedValue(createResult({ id: "cred-gpm", aaguid: GPM_AAGUID, cls: "platform" }))
-    getPlatformKeyMock.mockResolvedValue(getAssertionResult("cred-gpm", { first: PRF_FIRST, second: PRF_SECOND }))
+    createMock.mockResolvedValue(
+      createResult({ id: "cred-gpm", aaguid: GPM_AAGUID, cls: "platform" }),
+    )
+    getPlatformKeyMock.mockResolvedValue(
+      getAssertionResult("cred-gpm", { first: PRF_FIRST, second: PRF_SECOND }),
+    )
 
     const result = await api.createNewWebauthnCredential("@alice", { mode: "combined" })
 
@@ -301,9 +342,14 @@ describe("PasskeyAPIMobile — combined dispatch (iOS 26.4+) + detect-from-class
     expect(result.prfOutput).toEqual(PRF_SECOND)
   })
 
-  it("security-key class carrying a NON-YubiKey-5 AAGUID → typed 'unsupported-security-key' (acceptance gate / R8 cross-case)", async () => {
+  it("security-key class carrying a NON-YubiKey-5 AAGUID → typed 'unsupported-security-key' (acceptance gate)", async () => {
     createMock.mockResolvedValue(
-      createResult({ id: "cred-bad", aaguid: GPM_AAGUID, cls: "security-key", prf: { first: PRF_FIRST } }),
+      createResult({
+        id: "cred-bad",
+        aaguid: GPM_AAGUID,
+        cls: "security-key",
+        prf: { first: PRF_FIRST },
+      }),
     )
 
     const err = await expectCreateError(
@@ -344,7 +390,12 @@ describe("PasskeyAPIMobile — forced dispatch (gated fallback button)", () => {
 
   it("mode:'security-key' force-dispatches createSecurityKey (cross-platform attachment), slot 'first'", async () => {
     createSecurityKeyMock.mockResolvedValue(
-      createResult({ id: "cred-yk", aaguid: YUBIKEY_AAGUID, cls: "security-key", prf: { first: PRF_FIRST } }),
+      createResult({
+        id: "cred-yk",
+        aaguid: YUBIKEY_AAGUID,
+        cls: "security-key",
+        prf: { first: PRF_FIRST },
+      }),
     )
 
     const result = await api.createNewWebauthnCredential("@alice", { mode: "security-key" })
@@ -352,9 +403,9 @@ describe("PasskeyAPIMobile — forced dispatch (gated fallback button)", () => {
     expect(createSecurityKeyMock).toHaveBeenCalledTimes(1)
     expect(createMock).not.toHaveBeenCalled()
     expect(createPlatformKeyMock).not.toHaveBeenCalled()
-    expect(createSecurityKeyMock.mock.calls[0][0].authenticatorSelection.authenticatorAttachment).toBe(
-      "cross-platform",
-    )
+    expect(
+      createSecurityKeyMock.mock.calls[0][0].authenticatorSelection.authenticatorAttachment,
+    ).toBe("cross-platform")
     expect(result.authenticatorType).toBe("security-key")
     expect(result.prfSlot).toBe("first")
   })
@@ -406,7 +457,7 @@ describe("PasskeyAPIMobile — iOS PRF floors (gate at the create/recover entry 
   })
 
   it("mode:'combined' below 26.4 degrades to the platform-only controller (security key never offered)", async () => {
-    setIosVersion("18.0")
+    setIosVersion("18.4")
     createPlatformKeyMock.mockResolvedValue(
       createResult({ aaguid: ZERO_AAGUID, cls: "platform", prf: { first: PRF_FIRST } }),
     )
@@ -421,7 +472,12 @@ describe("PasskeyAPIMobile — iOS PRF floors (gate at the create/recover entry 
   it("rotation (requirePlatformPrf:false) is exempt — mints a replacement signer on iOS 17", async () => {
     setIosVersion("17.5")
     createPlatformKeyMock.mockResolvedValue(
-      createResult({ id: "cred-rot", aaguid: ZERO_AAGUID, cls: "platform", prf: { first: PRF_FIRST } }),
+      createResult({
+        id: "cred-rot",
+        aaguid: ZERO_AAGUID,
+        cls: "platform",
+        prf: { first: PRF_FIRST },
+      }),
     )
 
     const result = await api.createNewWebauthnCredential("@alice", {
@@ -438,7 +494,9 @@ describe("PasskeyAPIMobile — iOS PRF floors (gate at the create/recover entry 
     // Security keys have their own, higher floor (iOS 26.4) — they do NOT fall
     // through the platform-18 floor; below 26.4 they fail fast before the key is
     // ever touched.
-    await expect(api.createNewWebauthnCredential("@alice", { mode: "security-key" })).rejects.toThrow(/26\.4/)
+    await expect(
+      api.createNewWebauthnCredential("@alice", { mode: "security-key" }),
+    ).rejects.toThrow(/26\.4/)
     expect(createSecurityKeyMock).not.toHaveBeenCalled()
     expect(createPlatformKeyMock).not.toHaveBeenCalled()
   })

@@ -31,8 +31,8 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TESTNET_NODE_URL, AZTEC_NODE_URL, L1_RPC_URL, L1_CHAIN_ID, Network } from "@obsidion/sdk"
-import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
-import { FPCDeployer } from "../fees/src/FPCDeployer.js"
+import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
+import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import dotenv from "dotenv"
 dotenv.config()
@@ -115,7 +115,7 @@ async function main() {
 
   const network = values.network as Network.SANDBOX | Network.TESTNET | Network.MAINNET
   const isSandbox = network === Network.SANDBOX
-  const recipient = AztecAddress.fromString(values.recipient)
+  const recipient = AztecAddress.fromStringUnsafe(values.recipient)
   const amount = BigInt(values.amount!) * 10n ** 18n
   const timeout = parseInt(values.timeout!)
   const sponsoredFpcAddress = values.sponsoredFpcAddress

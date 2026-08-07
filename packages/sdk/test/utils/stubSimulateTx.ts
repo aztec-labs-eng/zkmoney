@@ -8,8 +8,9 @@ import { Gas } from "@aztec/stdlib/gas"
  * not stub; the tests only care about the prove/submit/persist pipeline.
  *
  * Returned shape satisfies both `collectOffchainEffects` (empty effects ->
- * no authwit capture) and `getGasLimits(_, 0)` (zeroed totalGas/teardownGas
- * via `Gas.empty()`). Use as:
+ * no authwit capture) and `getGasLimits(_, txsLimits, 0)` (zeroed
+ * totalGas/teardownGas via `Gas.empty()`). Pair with `stubNodeInfo()` from
+ * `./obsidionWalletStubs.js` so `sendTx` can read `txsLimits.gas`.
  *
  *     ;(wallet as any).simulateTx = stubSimulateTx
  *

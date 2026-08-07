@@ -1,0 +1,360 @@
+/**
+ * Web glue for the ClaimFPC-sponsored DIRECT paylink rail. The sponsored
+ * create/claim/view orchestration lives in the shared `PaylinkService`
+ * (converged with mobile); this module only supplies the web-specific
+ * inputs: the `PaylinkSponsorContext` (ClaimFPC address+artifact + per-chain-day
+ * sponsor index), the localStorage-parked funding-deposit redemption, and the
+ * amount/link formatting. Screens build `PaylinkService` from the shared
+ * front-core contexts and call these helpers.
+ */
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { formatUnits } from "viem"
+import {
+  PaylinkService,
+  ContractService,
+  encodePaylinkInline,
+  decodePaylinkInline,
+  nextOperationId,
+  PaylinkActionEnum,
+  QueueStatus,
+  type ObsidionAccount,
+  type ObsidionWallet,
+  type PaylinkSponsorContext,
+  type TeeSigner,
+  type TokenService,
+} from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  parseEscrowAmount,
+  TransactionStorage,
+  TxLifecycleService,
+  type PaylinkTransaction,
+} from "@obsidion/front-core"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { getConfig } from "../../config/env"
+import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
+import type { CreateStage, PaymentLink } from "./types"
+
+/** How long a fresh link stays claimable. */
+const CLAIM_WINDOW_SECONDS = 30n * 86400n
+const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
+
+export interface SponsoredPaylinkDeps {
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  tokenService: TokenService
+  contractService: ContractService
+  teeSigner: TeeSigner
+}
+
+/** Wallet + contract service are enough for the nullifier status read (no passkey). */
+export interface ViewLinkDeps {
+  wallet: ObsidionWallet
+  contractService: ContractService
+  /** When present, refine the display amount from the escrow note. */
+  account?: ObsidionAccount
+  tokenService?: TokenService
+}
+
+interface PendingDeposit {
+  leafIndex: string
+  amount: string
+  recipient: string
+  messageSecret: string
+}
+
+async function tokenDecimals(deps: SponsoredPaylinkDeps): Promise<number> {
+  return (await deps.tokenService.fetchTokenInformation()).decimals
+}
+
+function service(deps: SponsoredPaylinkDeps): PaylinkService {
+  return new PaylinkService(
+    deps.wallet,
+    deps.account,
+    deps.tokenService,
+    deps.contractService,
+    undefined,
+    deps.teeSigner,
+  )
+}
+
+/**
+ * ClaimFPC address + artifact, plus the subscribe leg when the live FPC has no subscription for
+ * this account — the sponsored leg then rides `subscribe_with_name_claim`, folding the subscription
+ * (and account setup) into this very tx.
+ */
+async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponsorContext> {
+  const fpcAddress = (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
+  const fpcArtifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+  return {
+    fpcAddress,
+    fpcArtifact,
+    subscribe: await subscribeContext({
+      wallet: deps.wallet,
+      account: deps.account,
+      config: getConfig(),
+      fpcAddress,
+      fpcArtifact,
+    }),
+  }
+}
+
+/**
+ * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-asserted`
+ * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
+ * the create tx then claims the deposit lazily.
+ */
+async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> {
+  let pending: PendingDeposit[]
+  try {
+    pending = JSON.parse(localStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
+  } catch {
+    return
+  }
+  if (!Array.isArray(pending) || pending.length === 0) return
+  const token = await deps.tokenService.getTokenContract()
+  const user = deps.account.getAddress()
+  const remaining: PendingDeposit[] = []
+  for (const dep of pending) {
+    try {
+      await token.methods.store_deposit!(
+        new Fr(BigInt(dep.leafIndex)),
+        BigInt(dep.amount),
+        AztecAddress.fromStringUnsafe(dep.recipient),
+        Fr.fromHexString(dep.messageSecret),
+      ).simulate({ from: user })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (!/already|dedup/i.test(msg)) remaining.push(dep)
+    }
+  }
+  localStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+}
+
+/**
+ * Activity rows ride the same TxLifecycleService → TransactionStorage path as mobile: a
+ * Pending PaylinkTransaction row before sign/prove, txHash (+ paylink fields) patched after
+ * submit. No lifecycle poller runs on web, so the row is terminalized here as soon as the
+ * sponsored call resolves.
+ */
+export async function startPaylinkRow(
+  deps: SponsoredPaylinkDeps,
+  svc: PaylinkService,
+  kind: "paylink-create" | "paylink-claim",
+  action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM,
+  amountHuman: number,
+): Promise<string> {
+  TransactionStorage.get(new WebStorageAdapter())
+  const lifecycle = TxLifecycleService.getInstance()
+  const queueId = await lifecycle.startTrackingTx(action, 240_000, svc)
+  const token = await deps.tokenService.fetchTokenInformation()
+  await lifecycle.recordPreSubmitPaylinkRow(queueId, nextOperationId(kind), {
+    action,
+    flavor: "direct",
+    kind,
+    token: {
+      symbol: token.symbol,
+      name: token.name,
+      address: token.address,
+      logo: "",
+      amount: amountHuman,
+      decimals: token.decimals,
+      // Single USD-pegged asset; the activity feed multiplies amount × price.
+      price: 1,
+      hasUnknownAmount: false,
+    },
+    obsidionAccountAddress: deps.account.getAddress().toString(),
+    tokenAddress: token.address,
+  })
+  return queueId
+}
+
+export async function finishPaylinkRow(
+  queueId: string,
+  txHash: string,
+  paylinkFields?: Parameters<TxLifecycleService["patchPaylinkSynthRow"]>[1],
+): Promise<void> {
+  const lifecycle = TxLifecycleService.getInstance()
+  await lifecycle.patchTxHashForQueue(queueId, txHash)
+  if (paylinkFields) await lifecycle.patchPaylinkSynthRow(queueId, paylinkFields)
+  lifecycle.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+}
+
+export function failPaylinkRow(queueId: string, error: unknown): void {
+  TxLifecycleService.getInstance().completeTransaction(
+    queueId,
+    QueueStatus.FAILED,
+    undefined,
+    error instanceof Error ? error.message : String(error),
+  )
+}
+
+/** When this account created the link, flip its PAY row to claimed (mobile's markTransactionAsClaimed). */
+export async function markCreateRowClaimed(secret: string, account: string): Promise<void> {
+  try {
+    await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
+      (tx) => {
+        const ptx = tx as Partial<PaylinkTransaction>
+        return (
+          ptx.emailPaymentAction === PaylinkActionEnum.PAY &&
+          ptx.payToEmailSecret === secret &&
+          ptx.obsidionAccountAddress === account
+        )
+      },
+      (tx) => {
+        const ptx = tx as PaylinkTransaction
+        ptx.isClaimed = true
+        ptx.paylink = undefined
+      },
+    )
+  } catch (e) {
+    console.warn("marking own paylink row claimed failed:", e)
+  }
+}
+
+/** Create a ClaimFPC-sponsored DIRECT paylink; returns the self-contained share link. */
+export async function createSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  amountDisplay: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<PaymentLink> {
+  onStage?.("building")
+  const svc = service(deps)
+  const sponsor = await sponsorContext(deps)
+  await redeemPendingDeposits(deps)
+
+  const decimals = await tokenDecimals(deps)
+  const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
+  const block = await deps.wallet.node.getBlock("latest" as never)
+  if (!block) throw new Error("no L2 block — is the node running?")
+  const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
+
+  const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human)
+  // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
+  // proving marker around it (the fine-grained sheet is the passkey prompt itself).
+  onStage?.("proving")
+  try {
+    const params = await svc.createSponsoredPaylink(
+      { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
+      sponsor,
+    )
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    onStage?.("submitting")
+    const fragment = encodePaylinkInline(params)
+    const link = { ...linkShape(fragment, amount, decimals), createdAt: Date.now() }
+    await finishPaylinkRow(queueId, params.txHash, {
+      payToEmailSecret: params.secret.toString(),
+      partialAddress: params.initHash.toString(),
+      taggingSecret: params.taggingSecret?.toString(),
+      // The sponsored deposit passes from_claimable = 0 (claimable immediately).
+      fromClaimable: 0,
+      untilClaimable: Number(until),
+      paylink: link.url,
+    })
+    return link
+  } catch (e) {
+    failPaylinkRow(queueId, e)
+    throw e
+  }
+}
+
+/** Sponsored claim of a DIRECT paylink, paying out to the active account. */
+export async function claimSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
+  onStage?.("building")
+  const svc = service(deps)
+  const sponsor = await sponsorContext(deps)
+  const params = decodePaylinkInline(fragment)
+  const decimals = await tokenDecimals(deps)
+  const queueId = await startPaylinkRow(
+    deps,
+    svc,
+    "paylink-claim",
+    PaylinkActionEnum.CLAIM,
+    Number(formatUnits(params.amount, decimals)),
+  )
+  onStage?.("proving")
+  try {
+    const txHash = await svc.claimSponsoredPaylink(params, sponsor)
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    onStage?.("submitting")
+    await finishPaylinkRow(queueId, txHash)
+    await markCreateRowClaimed(params.secret.toString(), deps.account.getAddress().toString())
+  } catch (e) {
+    failPaylinkRow(queueId, e)
+    throw e
+  }
+}
+
+function linkShape(fragment: string, amount: bigint, decimals: number): PaymentLink {
+  return {
+    id: fragment.slice(0, 8),
+    url: `${location.origin}/link#${fragment}`,
+    fragment,
+    amount: formatUnits(amount, decimals),
+    status: "unclaimed",
+    createdAt: 0,
+  }
+}
+
+/**
+ * Decode a link fragment into its display shape — no wallet needed (a
+ * not-yet-onboarded visitor can still see the amount, formatted with the
+ * network token's decimals since no token service exists yet). Status starts
+ * unclaimed until `viewLink` reads the paylink nullifier.
+ */
+export function decodeLink(fragment: string): PaymentLink {
+  const params = decodePaylinkInline(fragment)
+  return linkShape(fragment, params.amount, tokenDecimalsForNetwork(getConfig().network))
+}
+
+/**
+ * `PaylinkService` requires an Account/TokenService in its constructor, but
+ * `isPaylinkClaimed` only uses wallet.node + contractService. Placeholder keeps
+ * the status path runnable before passkey unlock.
+ */
+function statusService(deps: ViewLinkDeps): PaylinkService {
+  const sender =
+    deps.account ??
+    ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
+  const tokenService = deps.tokenService ?? ({} as TokenService)
+  return new PaylinkService(deps.wallet, sender, tokenService, deps.contractService)
+}
+
+/**
+ * Decode a link + read its on-chain status via the paylink nullifier tree
+ * (`PaylinkService.isPaylinkClaimed`). Needs only wallet + contractService — no
+ * passkey. When unlocked, refine the amount from the escrow note.
+ */
+export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
+  const params = decodePaylinkInline(fragment)
+  const link = decodeLink(fragment)
+  const svc = statusService(deps)
+  const claimed = await svc.isPaylinkClaimed(
+    params.paylinkType as never,
+    params.initHash,
+    params.secret,
+    params.taggingPublicKey,
+  )
+  if (claimed) return { ...link, status: "claimed" }
+  if (deps.account && deps.tokenService) {
+    try {
+      const note = await svc.sync_note(
+        params.paylinkType as never,
+        params.secret,
+        params.initHash,
+        params.taggingPublicKey,
+        deps.account,
+      )
+      const decimals = await deps.tokenService.fetchTokenInformation().then((t) => t.decimals)
+      return { ...link, status: "unclaimed", amount: formatUnits(note.amount, decimals) }
+    } catch {
+      // Note sync failed but nullifier says unclaimed — keep the decoded amount.
+    }
+  }
+  return { ...link, status: "unclaimed" }
+}
