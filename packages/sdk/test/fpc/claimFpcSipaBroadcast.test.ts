@@ -30,7 +30,6 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   deployDepositFeeStore,
-  deployAccountRegistryAndSIPAFactory,
   deployDepositSubsidyManager,
   encodeDeploySIPAContract,
   encodeSweep,
@@ -88,7 +87,6 @@ import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 
 const MAX_FEE = 10n ** 21n
 const NONCE = 4242
-const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n
 const BOOTSTRAP_PK = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("sipa-broadcast")))
@@ -204,17 +202,13 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     const broadcasterInstance = await node.getContract(broadcaster.address)
     await wallet.registerContract(broadcasterInstance!, broadcasterArtifact)
 
-    // L1: the SIPA periphery around the already-deployed portal + token. The CCIP verifier is
-    // never exercised here, so the Registry gets the zero address.
+    // L1: the SIPA periphery around the already-deployed portal + token. Reuse the stack's
+    // AccountRegistry rather than deploying a second one — the Pool binds one registry immutably
+    // and admits deposits only from the SIPAs it deployed, so a SIPA from any other registry is
+    // rejected with `Pool__CallerNotSIPA`.
     const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
     const relayerAddress = relayerWallet.account!.address
-    const deployment = await deployAccountRegistryAndSIPAFactory(
-      relayerWallet,
-      publicClient,
-      ZERO_ADDRESS,
-      relayerAddress,
-    )
-    registry = deployment.accountRegistry
+    registry = l1Deployment.accountRegistry
     const extendedClient = createExtendedL1Client(
       [L1_RPC_URL.LOCAL],
       OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,

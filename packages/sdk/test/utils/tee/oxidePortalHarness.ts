@@ -84,6 +84,12 @@ export interface DeploymentResultWithNitro {
   tokenPortal: Address
   testToken: Address
   registryAddress: Address
+  /**
+   * The oxide AccountRegistry the Pool binds as the sole issuer of SIPAs it admits deposits from —
+   * NOT `registryAddress`, which is the Aztec rollup registry. Any test that deploys a SIPA must
+   * use this one, or the Pool rejects its deposit with `Pool__CallerNotSIPA`.
+   */
+  accountRegistry: Address
   pool: Address
   portal: OxidePortalContract
   nitroValidatorAddress: Address
@@ -188,6 +194,7 @@ export async function deploySandboxOxidePortalStack(
     tokenPortal: portal.address.toString() as Address,
     testToken,
     registryAddress: aztec.registry.toString() as Address,
+    accountRegistry,
     pool: poolEth.toString() as Address,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,
