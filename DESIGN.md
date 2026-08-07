@@ -252,7 +252,7 @@ fee eligibility off the trusted-server path.
 regardless of the struct's packed size), and each entrypoint reads it — callers pass nothing. The
 config carries the L1 constants (domain owner, Registry domain separator halves, factory +
 implementation addresses), `max_daily_tx` + `refill_period` (the per-window allowance and its
-length; 86400s in production, short in test deployments), and a typed whitelist of up to 10 entries —
+length; 86400s in production, short in test deployments), and a typed whitelist of up to 12 entries —
 `ByAddress(target, selector)`, `ByClass(class_id, selector)` (per-call
 `ClassWitness{class_id, salted_initialization_hash, public_keys}` proves
 `target == AztecAddress::compute_from_class_id(...)`, covering per-link paylink escrows and fresh
@@ -326,9 +326,16 @@ is refreshed for the new artifact, and `PaylinkDirectClaimService` passes the re
 `PaylinkEmail.deposit` takes the SAME explicit `sender` (same authwit-gated pull, same one-flow
 shape), so email-locked CREATION is sponsorable too: its `deposit` is whitelisted `ByClass` with
 the direct deposit's budget (identical note + pull shape) and the paylinkEmail class-id pin is
-refreshed for the new artifact. `PaylinkEmail.claim` still pays `msg_sender` — it needs the same
-treatment (plus a browser zkJWT prover) before its sponsored claim can be whitelisted; email links
-are claimed through the app's fee-paying path.
+refreshed for the new artifact. `PaylinkEmail.refund_pre_claim` / `refund_post_claim` take the same
+`sender` + `#[authorize_once]` treatment — `execute_refund` still binds the payout to the note's
+sender_hash, so the authwit adds consent without widening who can be paid — and both are
+whitelisted `ByClass` at the claim budget (same escrow-note spend, one timestamp check instead of
+two + the registry view). Email refunds matter more than direct's: a direct creator can always
+sponsored-claim their own link back, but an email escrow with a mistyped address is claimable by
+nobody, and the web account has no fee rail — the sponsored refund is its only exit.
+`PaylinkEmail.claim` still pays `msg_sender` — it needs the same treatment (plus a browser zkJWT
+prover) before its sponsored claim can be whitelisted; email links are claimed through the app's
+fee-paying path.
 
 The web wallet runs the sponsored rail for real over the SAME `PaylinkService` as mobile: the
 ClaimFPC-sponsored, TEE-attested create/claim orchestration lives in
@@ -340,8 +347,12 @@ ClaimFPC-sponsored, TEE-attested create/claim orchestration lives in
 both flavors: an optional `email` arg (address + OidcKeyRegistry address + zkJWT vkey hash) flips
 the escrow to `paylinkEmail`, routing the deposit args through the flavor processor; the web
 NewLink screen exposes it as "Require email to claim" and the fragment carries the flavor + email
-hint. Sponsored CLAIM stays direct-only (asserted in `claimSponsoredPaylink`); the web /link view
-shows the email lock and hands claiming off to the app. The browser-side wiring — config
+hint, and an optional `from_claimable` opens a grace window (default 0 = claimable immediately).
+Sponsored CLAIM stays direct-only; the web /link view shows the email lock and hands claiming off
+to the app. `refundSponsoredPaylink` (email-only, mirroring the claim leg with the refund intent)
+backs the /link view's creator-side "Reclaim funds" CTA, offered once an email link this device
+created sits unclaimed past `untilClaimable` (web deposits open immediately, so post-expiry is the
+only refund window; the stored create row supplies creator identity and expiry). The browser-side wiring — config
 resolution, the X-session popup, the paylink/SIPA glue, the PXE boot chain, the vite plugins, the
 Playwright e2e — is §3.8.
 

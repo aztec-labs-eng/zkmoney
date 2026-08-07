@@ -170,10 +170,23 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           max_fee: MAX_FEE,
         },
         {
-          // Email flavor: only the deposit is sponsorable (claim pays msg_sender).
+          // Email flavor: deposit + sender-authorized refunds are sponsorable
+          // (claim pays msg_sender and stays app-side).
           kind: KIND_BY_CLASS,
           target: paylinkEmailClassId,
           selector: await artifactSelector(paylinkEmailArtifact, "deposit"),
+          max_fee: MAX_FEE,
+        },
+        {
+          kind: KIND_BY_CLASS,
+          target: paylinkEmailClassId,
+          selector: await artifactSelector(paylinkEmailArtifact, "refund_pre_claim"),
+          max_fee: MAX_FEE,
+        },
+        {
+          kind: KIND_BY_CLASS,
+          target: paylinkEmailClassId,
+          selector: await artifactSelector(paylinkEmailArtifact, "refund_post_claim"),
           max_fee: MAX_FEE,
         },
         {
@@ -189,7 +202,9 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           max_fee: MAX_FEE,
         },
       ],
-      { maxDailyTx: 8 },
+      // Allowance: subscribe + direct create/claim + email create/claim leg + grace
+      // create/refund + transfer + withdraw = 9 sponsored batches.
+      { maxDailyTx: 10 },
     )
     fpc = await setupClaimFPC(
       wallet,
@@ -385,7 +400,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
   )
 
   it(
-    "sponsors an EMAIL paylink creation via createSponsoredPaylink, then the recipient zk-claims it",
+    "sponsors EMAIL paylink create (recipient zk-claims) and a grace-window sponsored refund",
     async () => {
       const { wallet, node, contractService, tokenContract, teeSigner } = sandbox
       const deployerAccount = sandbox.accounts[0]!
@@ -501,6 +516,40 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
 
       const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
       expect(balanceAfter - balanceBefore).toBe(PAYLINK_AMOUNT)
+
+      // ── Grace-window link: sponsored create + sponsored sender-authorized refund ──
+      // The web's post-expiry reclaim rides the same authorize_once + execute_refund
+      // path (only the Comparator direction differs); the grace window avoids waiting
+      // out a claim window in-test.
+      const creatorBalance = async () =>
+        BigInt(
+          (await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })).result,
+        )
+      const balBeforeGrace = await creatorBalance()
+      const graceStart = BigInt((await getChainTimestamp(node)) + 3600)
+      const graceParams = await paylinkService.createSponsoredPaylink(
+        {
+          amount: PAYLINK_AMOUNT,
+          token: tokenContract.address,
+          until_claimable: graceStart + 86400n,
+          from_claimable: graceStart,
+          email: {
+            address: FIXTURE_EMAIL,
+            registryAddress: oidcKeyRegistryAddress,
+            vkeyHash: fixtureVkeyHash(fixture),
+          },
+        },
+        { fpcAddress: fpc.fpcAddress, fpcArtifact: fpc.fpcArtifact },
+      )
+      await waitForPaylinkDepositMined(node, graceParams)
+      expect(await creatorBalance()).toBe(balBeforeGrace - PAYLINK_AMOUNT)
+
+      const refundTx = await paylinkService.refundSponsoredPaylink(graceParams, true, {
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+      })
+      expect(refundTx).toBeTruthy()
+      expect(await creatorBalance()).toBe(balBeforeGrace)
     },
     TIMEOUT,
   )

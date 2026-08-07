@@ -209,8 +209,6 @@ export class PaylinkService extends ServiceBase {
     )
 
     const processor = PaylinkProcessorFactory.create(paylinkType)
-    // Both flavors take an explicit funding sender (asserted in the processors),
-    // injected here from the service's account.
     return processor.getConstructorArgs({ ...args, sender: this.sender?.getAddress() })
   }
 
@@ -389,9 +387,13 @@ export class PaylinkService extends ServiceBase {
     // terminalize through the hook-owned path.
     assertNotCancelled(options)
 
+    // Email refunds take an explicit sender (`#[authorize_once]` — sponsorable); the
+    // self-refund path here passes nonce 0. Direct refunds stay msg_sender-gated, no args.
+    const refundArgs =
+      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? [this.sender.getAddress(), 0] : []
     const interaction = gracePeriod
-      ? contractInstance.methods.refund_pre_claim!()
-      : contractInstance.methods.refund_post_claim!()
+      ? contractInstance.methods.refund_pre_claim!(...refundArgs)
+      : contractInstance.methods.refund_post_claim!(...refundArgs)
 
     const submitContext = this.buildClaimSubmitContext({
       paylinkInstance: instance,
@@ -836,6 +838,8 @@ export class PaylinkService extends ServiceBase {
       amount: bigint
       token: AztecAddress
       until_claimable: bigint
+      /** Claims open at this timestamp; before it only the grace refund can spend. Default 0 = claimable immediately. */
+      from_claimable?: bigint
       /** Lock the claim to this email (zkJWT-gated at claim). Absent = direct flavor. */
       email?: { address: string; registryAddress: AztecAddress; vkeyHash: FieldLike }
     },
@@ -862,7 +866,7 @@ export class PaylinkService extends ServiceBase {
       amount: args.amount,
       hash: commitment,
       token: args.token,
-      from_claimable: 0n,
+      from_claimable: args.from_claimable ?? 0n,
       until_claimable: args.until_claimable,
       ...(args.email
         ? { registry_address: args.email.registryAddress, vkey_hash: args.email.vkeyHash }
@@ -975,13 +979,6 @@ export class PaylinkService extends ServiceBase {
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
   ): Promise<string> {
-    // Sponsored claim exists only for the direct flavor: PaylinkEmail.claim needs a
-    // zkJWT proof and pays msg_sender (the FPC on this rail), and it is not on the
-    // ClaimFPC whitelist. Email links are claimed through the fee-paying app path.
-    assert(
-      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkDirect,
-      `sponsored claim supports only direct paylinks, got ${claimParams.paylinkType}`,
-    )
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -1070,6 +1067,120 @@ export class PaylinkService extends ServiceBase {
       sent as { receipt?: { txHash?: { toString(): string } } }
     ).receipt?.txHash?.toString()
     if (!txHash) throw new Error("sponsored paylink claim returned no tx hash")
+    return txHash
+  }
+
+  /**
+   * ClaimFPC-sponsored, TEE-attested EMAIL paylink refund. The refund is
+   * authorized BY the original sender (msg_sender is the FPC), so the escrow
+   * consumes the sender's authwit over the fresh-nonce'd refund intent;
+   * `execute_refund` still binds the payout to the note's sender_hash.
+   * `gracePeriod` selects refund_pre_claim (before from_claimable) vs
+   * refund_post_claim (after until_claimable). Returns the refund tx hash.
+   */
+  public async refundSponsoredPaylink(
+    claimParams: PaylinkParams,
+    gracePeriod: boolean,
+    sponsor: PaylinkSponsorContext,
+    options?: { operationId?: string },
+  ): Promise<string> {
+    // Direct links don't need a sponsored refund (anyone with the link — the
+    // creator included — can sponsored-claim it back), and their refund fns
+    // are still msg_sender-gated and un-whitelisted.
+    assert(
+      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail,
+      `sponsored refund supports only email paylinks, got ${claimParams.paylinkType}`,
+    )
+    const account = this.asObsidionAccount()
+    const user = account.getAddress()
+    const { chainId, version } = await chainInfoFields(this.wallet)
+
+    const publicKeys = await reconstructPaylinkPublicKeys(
+      claimParams.secret,
+      claimParams.taggingPublicKey,
+    )
+    const paylinkType = claimParams.paylinkType as ContractName
+    const { instance } = await this.reconstructPaylinkContract(
+      paylinkType,
+      claimParams.secret,
+      claimParams.initHash,
+      publicKeys,
+    )
+    await this.wallet.registerSender(instance.address)
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const escrow = Contract.at(instance.address, artifact, this.wallet)
+
+    const token = await this.tokenService.getTokenContract()
+    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
+
+    const refundInteraction = gracePeriod
+      ? escrow.methods.refund_pre_claim!(user, Fr.random())
+      : escrow.methods.refund_post_claim!(user, Fr.random())
+    const refundIntentHash = await computeAuthWitMessageHash(
+      { caller: sponsor.fpcAddress, action: refundInteraction },
+      { chainId, version },
+    )
+    const combinedWitness = await account
+      .getAuthProvider()
+      .createAuthWit(await computeIntentsOnlySignatureHash([refundIntentHash]))
+
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [refundIntentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
+    const op = await buildSponsoredTeeOperation(
+      {
+        wallet: this.wallet,
+        node: this.wallet.node as never,
+        operationId: options?.operationId,
+        benchmarkFlow: "paylink-refund",
+      },
+      {
+        fpcAddress: sponsor.fpcAddress,
+        fpcArtifact,
+        user,
+        tokenContract: token,
+        signer: this.getTeeSigner(),
+        operations: [
+          {
+            kind: "outerCall",
+            interaction: refundInteraction,
+            additionalScopes: [instance.address],
+          },
+        ],
+        buildOperationCall,
+        resolveSpendMetadata: makePaylinkSpendMetadataResolver(
+          instance,
+          TxHash.fromString(claimParams.txHash),
+          {
+            secretKey: claimParams.secret,
+            publicKeys: instance.publicKeys,
+          },
+        ),
+        operationClassWitnesses: [await contractClassWitness(instance)],
+        accountCall,
+        intentHashes: [refundIntentHash],
+        combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
+      },
+    )
+
+    const sent = await this.wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
+      operationId: options?.operationId,
+      kind: "paylink-refund",
+    })
+    const txHash = (
+      sent as { receipt?: { txHash?: { toString(): string } } }
+    ).receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored paylink refund returned no tx hash")
     return txHash
   }
 }

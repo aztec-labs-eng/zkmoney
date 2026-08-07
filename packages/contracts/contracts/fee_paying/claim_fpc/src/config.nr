@@ -6,7 +6,7 @@ use aztec::protocol::{
 };
 use std::meta::derive;
 
-pub global MAX_WHITELIST_ENTRIES: u32 = 10;
+pub global MAX_WHITELIST_ENTRIES: u32 = 12;
 
 pub global KIND_EMPTY: u8 = 0;
 pub global KIND_BY_ADDRESS: u8 = 1;

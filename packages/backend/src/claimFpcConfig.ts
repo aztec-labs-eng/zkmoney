@@ -162,9 +162,9 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 /**
  * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct
- * paylink create/claim pair, the email paylink create (claim is deliberately excluded — see the
- * entry), the alpha account's setup + intent-authorization entrypoints, and — when SIPA is
- * pinned — the FPC's own `broadcast_sipa_with_proof`.
+ * paylink create/claim pair, the email paylink create + sender-authorized refunds (claim is
+ * deliberately excluded — see the entry), the alpha account's setup + intent-authorization
+ * entrypoints, and — when SIPA is pinned — the FPC's own `broadcast_sipa_with_proof`.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
@@ -265,6 +265,22 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
         // through the fee-paying app path.
         selector: await selectorField(artifacts.paylinkEmail, "deposit"),
         max_fee: pricedFee(mPaylinkDeposit),
+      },
+      // Email refunds are sender-authorized (`#[authorize_once]`) so a creator with no fee rail
+      // (web) can reclaim a stranded escrow. The claim budget dominates: refund is the same
+      // escrow-note spend + payout with ONE timestamp check instead of claim's two + the
+      // registry view.
+      {
+        kind: KIND_BY_CLASS,
+        target: paylinkEmailClassId,
+        selector: await selectorField(artifacts.paylinkEmail, "refund_pre_claim"),
+        max_fee: pricedFee(mPaylinkClaim),
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: paylinkEmailClassId,
+        selector: await selectorField(artifacts.paylinkEmail, "refund_post_claim"),
+        max_fee: pricedFee(mPaylinkClaim),
       },
       {
         kind: KIND_BY_CLASS,
