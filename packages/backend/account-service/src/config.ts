@@ -18,6 +18,8 @@ import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { Address, Hex } from "viem"
 
 import type { PimlicoConfig } from "./pimlico_client.js"
+import { SPONSOR_DEADLINE_MS, SETTLE_WRITE_DEADLINE_MS } from "./services/paymaster/router.js"
+import { SETTLE_RETRY_BUDGET_MS } from "./services/paymaster/settleRetry.js"
 
 export type SubService = "domain" | "paymaster" | "bundler" | "xauth"
 
@@ -65,6 +67,21 @@ export interface AccountServiceConfig {
   reservationLeaseSeconds: number
   /** Max reserve attempts per (device, name) before giving up (plan U5). */
   maxClaimAttempts: number
+
+  /**
+   * Sponsored ops one verified subject may take per rolling window — the Sybil bound Pimlico
+   * cannot provide, since its per-user cap keys on the rotatable smart-account address. 0
+   * disables the ledger and is refused on a deployed tier without ALLOW_QUOTA_DISABLED=true.
+   */
+  sponsorshipQuotaMax: number
+  sponsorshipQuotaWindowSeconds: number
+
+  /**
+   * Keys limiter counters so client identifiers are never stored in the clear. Must be the SAME
+   * value on every replica — a per-process secret would make each one count the same client
+   * separately, which is the bug the shared store exists to fix.
+   */
+  rateLimitPepper: string
 
   // ── a1 gasless stack (paymaster + bundler) — required only when enabled ──
   /** L1 JSON-RPC endpoint (userOpHash computation + the self-mode clients). */
@@ -166,6 +183,66 @@ function assertExactlyOneKey(
 /** Chains on which IS_TEST_MODE may run without an explicit override — local anvil/sandbox only. */
 const DEV_CHAIN_IDS = new Set<bigint>([31337n])
 
+/** A positive integer, or a loud failure — a NaN or negative budget must never read as "unlimited". */
+function requirePositiveInt(name: string, raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw === "") return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} must be a positive integer (got "${raw}")`)
+  }
+  return value
+}
+
+/** Same, but 0 is meaningful (it disables the quota) — still no NaN, still no negatives. */
+function requireNonNegativeInt(name: string, raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw === "") return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${name} must be a non-negative integer (got "${raw}")`)
+  }
+  return value
+}
+
+/**
+ * How long after its grant a slot may still be receiving settle writes: the sponsor wait, the
+ * inline settle attempt, then the background retries.
+ */
+export const SETTLE_SAFETY_BOUND_MS =
+  SPONSOR_DEADLINE_MS + SETTLE_WRITE_DEADLINE_MS + SETTLE_RETRY_BUDGET_MS
+
+/**
+ * A quota window shorter than that bound lets a slot age out while its own settle is still in
+ * flight — `claimSlot` sends an out-of-window row down the fresh-slot path, whose upsert clears
+ * `sponsored_at`, so the late write would stamp a row that is no longer the one it paid for.
+ */
+function assertQuotaWindowOutlastsSettle(windowSeconds: number): void {
+  if (windowSeconds * 1_000 > SETTLE_SAFETY_BOUND_MS) return
+  throw new Error(
+    `ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS=${windowSeconds} is below the ` +
+      `${SETTLE_SAFETY_BOUND_MS}ms a sponsorship can still be settling — a slot could age out ` +
+      `mid-settle and be re-admitted uncounted.`,
+  )
+}
+
+/**
+ * Disabling the sponsorship quota removes the only Sybil bound on sponsored spend, so it gets
+ * the same treatment as the other bypasses (ALLOW_RAW_KEYS, ALLOW_TEST_MODE): fine on a local
+ * dev chain, refused on anything deployed without a deliberate override.
+ */
+function assertQuotaDisableAllowed(chainId: bigint, isTestMode: boolean): void {
+  if (isTestMode) return
+  if (process.env.ALLOW_QUOTA_DISABLED === "true") return
+  const nodeEnv = process.env.NODE_ENV
+  const deployedTier = !!nodeEnv && nodeEnv !== "test" && nodeEnv !== "development"
+  if (!DEV_CHAIN_IDS.has(chainId) || deployedTier) {
+    const reason = !DEV_CHAIN_IDS.has(chainId) ? `chainId ${chainId}` : `NODE_ENV=${nodeEnv}`
+    throw new Error(
+      `refusing ACCOUNT_SPONSORSHIP_QUOTA_MAX=0 on ${reason} — it removes the per-subject Sybil ` +
+        `bound on sponsored spend. Set ALLOW_QUOTA_DISABLED=true for a deliberate override.`,
+    )
+  }
+}
+
 /**
  * IS_TEST_MODE makes the App-Attest gate a pass-through and disables rate limits —
  * a local/CI affordance. On any real deployment that's a full auth bypass on a
@@ -211,6 +288,24 @@ export function loadConfig(): AccountServiceConfig {
   const IS_TEST_MODE = process.env.IS_TEST_MODE === "true"
   const chainId = BigInt(process.env.OXIDE_ACCOUNT_CHAIN_ID ?? "31337")
   assertTestModeAllowed(chainId, IS_TEST_MODE)
+
+  const sponsorshipQuotaMax = requireNonNegativeInt(
+    "ACCOUNT_SPONSORSHIP_QUOTA_MAX",
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX,
+    5,
+  )
+  if (sponsorshipQuotaMax === 0) assertQuotaDisableAllowed(chainId, IS_TEST_MODE)
+
+  const sponsorshipQuotaWindowSeconds = requirePositiveInt(
+    "ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS",
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS,
+    86_400,
+  )
+  // Only meaningful where the ledger actually decides something: a disabled quota or a tier with no
+  // paymaster never reads this window, and failing boot over it would be a refusal about nothing.
+  if (enabledServices.includes("paymaster") && sponsorshipQuotaMax > 0) {
+    assertQuotaWindowOutlastsSettle(sponsorshipQuotaWindowSeconds)
+  }
 
   // X sign-in. Fail closed both ways: minting sessions nobody accepts is dead weight, and accepting
   // a credential we cannot mint locks browsers out with a 401 that looks like a client bug.
@@ -315,6 +410,12 @@ export function loadConfig(): AccountServiceConfig {
     ),
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
+    sponsorshipQuotaMax,
+    // No default: a shared constant would be no secret at all, and a per-process random value
+    // would silently un-share the counters. Only needed outside test mode, where the limiters
+    // are pass-throughs and the store is never constructed.
+    rateLimitPepper: IS_TEST_MODE ? "" : requireEnv("ACCOUNT_RATE_LIMIT_PEPPER"),
+    sponsorshipQuotaWindowSeconds,
     l1RpcUrl,
     factory,
     pimlico,

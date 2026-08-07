@@ -3,51 +3,49 @@
 #   docker build -f iac/backend-compose/Dockerfile.service \
 #     --build-arg SERVICE_DIR=packages/backend/<svc> --build-arg ENTRY=app.ts -t obsidion/<svc> .
 #
-# Three stages, each cached on a different cache key:
-#   1. `deps`     — pnpm install. Invalidates ONLY when a package.json or
-#                   the lockfile changes. Source edits don't touch this stage.
-#   2. `build`    — TypeScript compile of the @obsidion/sdk chain. Invalidates
+# Four stages, each cached on a different cache key:
+#   0. `manifests` — extract lockfile + every package.json from the context.
+#                   Re-runs on any context change, but is cheap; its OUTPUT is
+#                   content-addressed, which is what the deps cache keys on.
+#   1. `fetch`    — pnpm fetch. Invalidates only when the lockfile family
+#                   changes; holds the pnpm store as a real layer, so the
+#                   registry cache restores it instead of npm re-downloading
+#                   it on every ephemeral runner.
+#   2. `deps`     — pnpm install from the fetched store. Invalidates ONLY when
+#                   a package.json or the lockfile changes — the COPY from
+#                   `manifests` is checksum-keyed, so identical manifests hit
+#                   even though `manifests` itself re-ran. (A bind-mount RUN
+#                   was tried for this and keys on the WHOLE context.)
+#   3. `build`    — TypeScript compile of the @obsidion/sdk chain. Invalidates
 #                   when any source under packages/{core,contracts,sdk,
 #                   front-core,proving-progress} changes.
-#   3. `runtime`  — minimal final image. tsx executes the service entry
+#   4. `runtime`  — minimal final image. tsx executes the service entry
 #                   point directly; no transpile step at container boot.
 #
 # Base: node:22-trixie-slim. Trixie ships GLIBCXX_3.4.32 (required by bb.js's
 # nodejs_module.node); Node 22 ships Set.prototype.intersection (required by
 # @aztec/pxe). Alpine is out — musl can't load the glibc-linked .node binary.
 #
-# Requires BuildKit (default in Docker 20.10+, compose v2). Uses:
-#   - RUN --mount=type=bind for manifest-only context extraction
-#   - RUN --mount=type=cache for pnpm's content-addressed store
+# Requires BuildKit (default in Docker 20.10+, compose v2).
 
 ARG NODE_IMAGE=node:22-trixie-slim
 
-# ── Stage 1: deps ────────────────────────────────────────────────────────────
-# Bind-mount the build context read-only, then extract only the manifests
-# (pnpm-lock.yaml, pnpm-workspace.yaml, every package.json) into a clean
-# working tree. This is the trick that makes the cache key for pnpm install
-# depend only on manifest contents — NOT on every source file change.
-#
-# Pairs with iac/backend-compose/.dockerignore which keeps node_modules,
-# dist/, packages/mobile, and other noise out of the context tarball that
-# arrives at the daemon.
-FROM ${NODE_IMAGE} AS deps
-
-ENV PNPM_HOME=/pnpm
-ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
-
-WORKDIR /repo
-
-# Extract just the manifests via tar (preserves directory structure).
+# ── Stage 0: manifests ───────────────────────────────────────────────────────
 # vendor/oxide/yarn-project/* are listed in pnpm-workspace.yaml; their
 # package.json files MUST land in /repo for pnpm install to walk the workspace.
 # yarn-project packages use `dest/` (not `dist/`) for build output — exclude
 # both so we don't capture stale build artifacts as manifests.
-RUN --mount=type=bind,source=.,target=/src,readonly \
-    cp /src/pnpm-lock.yaml /src/pnpm-workspace.yaml /src/package.json /repo/ \
- && if [ -d /src/patches ]; then cp -r /src/patches /repo/; fi \
- && cd /src \
+#
+# Pairs with iac/backend-compose/.dockerignore which keeps node_modules,
+# dist/, packages/mobile, and other noise out of the context tarball that
+# arrives at the daemon.
+FROM ${NODE_IMAGE} AS manifests
+
+WORKDIR /src
+COPY . .
+RUN mkdir -p /repo \
+ && cp pnpm-lock.yaml pnpm-workspace.yaml package.json /repo/ \
+ && if [ -d patches ]; then cp -r patches /repo/; fi \
  && find packages vendor/oxide -name 'package.json' \
       -not -path '*/node_modules/*' \
       -not -path '*/dist/*' \
@@ -56,12 +54,33 @@ RUN --mount=type=bind,source=.,target=/src,readonly \
     | tar --null -czf - -T - \
     | tar -xzf - -C /repo/
 
-# pnpm store cache survives across builds — content-addressed, safe to share.
-# Setting --reporter=silent cuts ~100 lines/sec of progress output from the log.
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store,sharing=locked \
-    pnpm install --frozen-lockfile --ignore-scripts --reporter=silent
+# ── Stage 1: fetch ───────────────────────────────────────────────────────────
+# The pnpm store as an image layer, keyed on the lockfile family alone. A
+# cache mount was used before: buildkit cache mounts are daemon-local state,
+# so ephemeral CI runners re-downloaded the entire store from npm every build.
+FROM ${NODE_IMAGE} AS fetch
 
-# ── Stage 2: build ───────────────────────────────────────────────────────────
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+
+WORKDIR /repo
+
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY patches patches
+RUN pnpm config set store-dir /pnpm/store \
+ && pnpm fetch --reporter=silent
+
+# ── Stage 2: deps ────────────────────────────────────────────────────────────
+# --prefer-offline resolves from the fetched store and only touches the
+# network for anything pnpm fetch cannot pre-download.
+# --reporter=silent cuts ~100 lines/sec of progress output from the log.
+FROM fetch AS deps
+
+COPY --from=manifests /repo /repo
+RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
+
+# ── Stage 3: build ───────────────────────────────────────────────────────────
 # Compile the SDK chain (@obsidion/core → contracts → sdk → front-core →
 # proving-progress). Each service's runtime stage just COPYs the resulting
 # dist/ trees — they don't re-compile.
@@ -138,11 +157,11 @@ COPY vendor vendor
 
 # Build the SDK chain. pnpm walks workspace topology to compile in the right
 # order. tsbuildinfo is captured in each dist/ so an incremental rebuild on
-# the same cache hit can short-circuit unchanged packages.
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store,sharing=locked \
-    pnpm --filter @obsidion/sdk build
+# the same cache hit can short-circuit unchanged packages. node_modules is
+# fully materialized by the deps stage, so no store is needed here.
+RUN pnpm --filter @obsidion/sdk build
 
-# ── Stage 3: runtime ─────────────────────────────────────────────────────────
+# ── Stage 4: runtime ─────────────────────────────────────────────────────────
 # Minimal final image. Same node base + tsx (already in node_modules); no
 # additional toolchain.
 FROM ${NODE_IMAGE} AS runtime

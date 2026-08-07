@@ -39,7 +39,7 @@
 
   /* ---- Gradients ---- */
   --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
-  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #cacaca 69.5%); /* titleTextGradient */
+  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%); /* titleTextGradient, tail softened from SwiftUI's #cacaca */
   --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%); /* iconGradient */
   --gradient-bg: linear-gradient(
     to top,
@@ -867,8 +867,12 @@
   display: flex;
   align-items: center;
   gap: 16px;
+  /* border-box so the 63px capsule = 4px padding + 55px indicator/tabs + 4px.
+     Side padding is 4px + the lens overhang (TabBar.tsx LENS_OVERHANG) so an
+     edge-tab lens still clears the bar's rounded end by 4px. */
+  box-sizing: border-box;
   height: 63px;
-  padding: 4px;
+  padding: 4px 7px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.07);
 }

@@ -1,26 +1,43 @@
 /**
- * Prove the sipa_user_resolution circuit for arbitrary inputs: write Prover.toml, witness via
- * aztec-nargo, prove via @aztec/bb.js UltraHonk (noir-recursive target — the settings ClaimFPC's
- * `verify_proof_with_type` expects). Same pipeline as the zkJWT fixture generator; mobile would
- * prove through bb-rn instead.
+ * Prove the sipa_user_resolution circuit for arbitrary inputs: witness via noir_js, prove via
+ * @aztec/bb.js UltraHonk (noir-recursive target — the settings ClaimFPC's `verify_proof_with_type`
+ * expects). Mobile would prove through bb-rn instead.
+ *
+ * The compiled circuit is consumed as a build output, exactly like a contract artifact:
+ * `pnpm build-contracts` runs aztec-nargo over `circuits/` and copies the result into
+ * `contracts/src/artifacts/target/`, the directory CI caches on the `.nr` sources and hands to every
+ * consumer job. That is what keeps circuit compilation out of the test run — `nargo execute`
+ * recompiles on every invocation (~17s of its ~18s), so shelling out to it per proof re-paid for a
+ * compile the build had already done.
+ *
+ * The vkey is the shipped `SIPA_RESOLUTION_VK_BASE64`, the same key production clients send and a
+ * deploy pins; `test/services/sipaResolutionVkey.test.ts` guards it against the circuit's committed
+ * vk fixture.
  */
 
-import { execSync } from "child_process"
-import { existsSync, readFileSync, writeFileSync } from "fs"
-import { dirname, join, resolve } from "path"
+import { existsSync, readFileSync } from "fs"
+import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
+import { Noir } from "@aztec/noir-noir_js"
 import { Fr } from "@aztec/aztec.js/fields"
-import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import { k1PointLimbs, type SipaK1Point } from "@obsidion/sdk"
+import {
+  computeSipaResolutionVkeyHash,
+  getSipaResolutionVkey,
+  k1PointLimbs,
+  type SipaK1Point,
+} from "@obsidion/sdk"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const CIRCUIT_DIR = resolve(__dirname, "../../../contracts/circuits/sipa_user_resolution")
-const NARGO = process.env.NARGO ?? "aztec-nargo"
+const CIRCUIT = "sipa_user_resolution"
+/** The build's central artifact copy, then a bare `aztec-nargo compile` left in the circuit dir. */
+const ARTIFACT_PATHS = [
+  resolve(__dirname, `../../../contracts/src/artifacts/target/${CIRCUIT}/${CIRCUIT}.json`),
+  resolve(__dirname, `../../../contracts/circuits/${CIRCUIT}/target/${CIRCUIT}.json`),
+]
 
 export const SIPA_RESOLUTION_PROOF_FIELDS = 458
-export const SIPA_RESOLUTION_VKEY_FIELDS = 115
 
 export interface SipaResolutionProofInputs {
   day: number
@@ -37,67 +54,69 @@ export interface SipaResolutionProof {
   vkeyHash: Fr
   publicInputs: Fr[]
   /** Wall-clock legs of local proof generation. */
-  timings: { witnessMs: number; vkMs: number; proveMs: number }
+  timings: { witnessMs: number; proveMs: number }
+}
+
+type CompiledCircuit = ConstructorParameters<typeof Noir>[0]
+
+let compiled: CompiledCircuit | undefined
+
+function loadCircuit(): CompiledCircuit {
+  if (!compiled) {
+    const path = ARTIFACT_PATHS.find(existsSync)
+    if (!path) {
+      throw new Error(
+        `no compiled ${CIRCUIT} circuit — build it with \`pnpm build-contracts -c ${CIRCUIT}\` ` +
+          `(looked in ${ARTIFACT_PATHS.join(", ")})`,
+      )
+    }
+    compiled = JSON.parse(readFileSync(path, "utf-8")) as CompiledCircuit
+  }
+  return compiled
 }
 
 function hex128(value: bigint): string {
   return "0x" + value.toString(16).padStart(32, "0")
 }
 
-function proverToml(inputs: SipaResolutionProofInputs): string {
-  const user = k1PointLimbs(inputs.userPublicKey)
-  const resolver = k1PointLimbs(inputs.resolverPublicKey)
+function pointLimbs(point: SipaK1Point) {
+  const limbs = k1PointLimbs(point)
+  return {
+    xhi: hex128(limbs.xHi.toBigInt()),
+    xlo: hex128(limbs.xLo.toBigInt()),
+    yhi: hex128(limbs.yHi.toBigInt()),
+    ylo: hex128(limbs.yLo.toBigInt()),
+  }
+}
+
+/** The circuit's `main` parameters, by name. */
+function circuitInputs(inputs: SipaResolutionProofInputs) {
   const mask = (1n << 128n) - 1n
-  return `day = ${inputs.day}
-nonce = ${inputs.nonce}
-
-[user_private_key]
-scalar_hi = "${hex128(inputs.userPrivateKey >> 128n)}"
-scalar_lo = "${hex128(inputs.userPrivateKey & mask)}"
-
-[user_public_key]
-xhi = "${hex128(user.xHi.toBigInt())}"
-xlo = "${hex128(user.xLo.toBigInt())}"
-yhi = "${hex128(user.yHi.toBigInt())}"
-ylo = "${hex128(user.yLo.toBigInt())}"
-
-[resolver_public_key]
-xhi = "${hex128(resolver.xHi.toBigInt())}"
-xlo = "${hex128(resolver.xLo.toBigInt())}"
-yhi = "${hex128(resolver.yHi.toBigInt())}"
-ylo = "${hex128(resolver.yLo.toBigInt())}"
-
-[user_l2_address]
-inner = "${inputs.userL2Address.toString()}"
-`
+  return {
+    day: inputs.day,
+    nonce: inputs.nonce,
+    user_private_key: {
+      scalar_hi: hex128(inputs.userPrivateKey >> 128n),
+      scalar_lo: hex128(inputs.userPrivateKey & mask),
+    },
+    user_public_key: pointLimbs(inputs.userPublicKey),
+    resolver_public_key: pointLimbs(inputs.resolverPublicKey),
+    user_l2_address: { inner: inputs.userL2Address.toString() },
+  }
 }
 
 export async function generateSipaResolutionProof(
   inputs: SipaResolutionProofInputs,
 ): Promise<SipaResolutionProof> {
-  const bytecodeFile = join(CIRCUIT_DIR, "target/sipa_user_resolution.json")
-  if (!existsSync(bytecodeFile)) {
-    execSync(`${NARGO} compile`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
-  }
-  writeFileSync(join(CIRCUIT_DIR, "Prover.toml"), proverToml(inputs))
-  const witnessStart = Date.now()
-  execSync(`${NARGO} execute`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
-  const witnessMs = Date.now() - witnessStart
+  const circuit = loadCircuit()
 
-  const acir = JSON.parse(readFileSync(bytecodeFile, "utf-8")) as { bytecode: string }
-  const witness = readFileSync(join(CIRCUIT_DIR, "target/sipa_user_resolution.gz"))
+  const witnessStart = Date.now()
+  const { witness } = await new Noir(circuit).execute(circuitInputs(inputs))
+  const witnessMs = Date.now() - witnessStart
 
   const api = await Barretenberg.new({})
   try {
-    const backend = new UltraHonkBackend(acir.bytecode, api)
-    const vkStart = Date.now()
-    const vkBytes = await backend.getVerificationKey({ verifierTarget: "noir-recursive" })
-    const vkMs = Date.now() - vkStart
-    const vkey: Fr[] = []
-    for (let i = 0; i < SIPA_RESOLUTION_VKEY_FIELDS; i++) {
-      vkey.push(Fr.fromBuffer(Buffer.from(vkBytes.subarray(i * 32, (i + 1) * 32))))
-    }
-
+    const backend = new UltraHonkBackend(circuit.bytecode, api)
     const proveStart = Date.now()
     const { proof, publicInputs } = await backend.generateProof(witness, {
       verifierTarget: "noir-recursive",
@@ -113,10 +132,10 @@ export async function generateSipaResolutionProof(
 
     return {
       proof: proofFields,
-      vkey,
-      vkeyHash: await poseidon2Hash(vkey),
+      vkey: getSipaResolutionVkey(),
+      vkeyHash: await computeSipaResolutionVkeyHash(),
       publicInputs: publicInputs.map((p) => Fr.fromHexString(p)),
-      timings: { witnessMs, vkMs, proveMs },
+      timings: { witnessMs, proveMs },
     }
   } finally {
     await api.destroy().catch(() => {})

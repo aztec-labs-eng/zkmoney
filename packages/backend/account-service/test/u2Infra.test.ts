@@ -11,12 +11,15 @@ import {
   createL1PublicClient,
 } from "../src/clients.js"
 import { createApp } from "../app.js"
+import { domainOnlyConfig } from "./harness/config.js"
 
 const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const KMS_ARN = "arn:aws:kms:us-east-1:000000000000:key/dummy"
 const REGISTRY = `0x${"11".repeat(20)}`
 const ADDR = `0x${"22".repeat(20)}`
 
+// Required outside test mode; captured in the snapshot so resetEnv keeps restoring it.
+process.env.ACCOUNT_RATE_LIMIT_PEPPER = "test-pepper"
 const ENV_SNAPSHOT = { ...process.env }
 function resetEnv(): void {
   for (const k of Object.keys(process.env)) if (!(k in ENV_SNAPSHOT)) delete process.env[k]
@@ -171,23 +174,11 @@ describe("clients — chain selection + ENTRYPOINT", () => {
 
 describe("freeze kill-switch", () => {
   function fullConfig(over: Partial<AccountServiceConfig>): AccountServiceConfig {
-    return {
-      port: 0,
-      enabledServices: ["domain"],
-      IS_TEST_MODE: true,
-      freeze: false,
-      chainId: 31337n,
+    return domainOnlyConfig({
       registry: REGISTRY as `0x${string}`,
       domainOwnerPrivateKey: KEY,
-      domainValidityWindowSeconds: 3600,
-      reservationLeaseSeconds: 120,
-      maxClaimAttempts: 5,
-      paymasterValidityWindowSeconds: 3600,
-      paymasterVerificationGasLimit: 100000n,
-      paymasterPostOpGasLimit: 50000n,
-      acceptedCredentials: ["app-attest"],
       ...over,
-    }
+    })
   }
 
   it("FREEZE=true 503s a mutating route but leaves GET /health live", async () => {

@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { ActivityListSkeleton } from "../Skeletons"
 import type { ActivityRowView } from "./activityView"
 import { TxDetailModal } from "./TxDetailModal"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
@@ -16,7 +17,7 @@ function matches(entry: ActivityEntry, filter: Filter): boolean {
 /** Activity page: the unified feed with direction/pending filter chips. */
 export function ActivityScreen() {
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
-  const entries = useActivityEntries(setDetail)
+  const { entries, hydrated } = useActivityEntries(setDetail)
   const [filter, setFilter] = useState<Filter>("All")
   const visible = entries.filter((e) => matches(e, filter))
 
@@ -70,8 +71,9 @@ export function ActivityScreen() {
           maxWidth: 640,
         }}
       >
-        {visible.map((entry) => entry.node)}
-        {visible.length === 0 && (
+        {!hydrated && <ActivityListSkeleton rows={5} />}
+        {hydrated && visible.map((entry) => entry.node)}
+        {hydrated && visible.length === 0 && (
           <div
             style={{
               padding: "24px 16px",

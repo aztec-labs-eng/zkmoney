@@ -1,8 +1,9 @@
 /**
  * Sponsored-op allowlist — a neutral module shared by the paymaster `sponsor`
  * (sign-time) and the bundler `bundle` (submit-time) so the two call sites can
- * never drift. It bounds *what op* gets sponsored: gas/spend is bounded by the
- * sponsor itself (Pimlico policy, or the dev paymaster's deposit in self mode).
+ * never drift. It bounds *what op* gets sponsored; how many a caller may take is
+ * the per-subject quota ledger's job, and what each one may cost is the sponsor's
+ * (Pimlico policy, or the dev paymaster's deposit in self mode).
  *
  * A sponsorable op is an ERC-7821 batch (`execute(mode, executionData)`) in one
  * of exactly four shapes — `[userSignup]` optionally followed, IN ORDER, by an

@@ -18,6 +18,7 @@ name: CI — App Attest VK Drift Guard
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "packages/contracts/circuits/app_attest_chain/**"
       - "packages/contracts/contracts/libs/app_attest_chain/**"
@@ -37,6 +38,7 @@ jobs:
   vk-drift:
     name: VK Drift Guard
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # Bound the whole job — `Barretenberg.new({})` and `getVerificationKey`
     # have hung in the past on this circuit; without this, a wedged helper
     # would burn the GitHub-default 360-minute timeout.

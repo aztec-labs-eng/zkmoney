@@ -18,6 +18,11 @@ export interface TabBarProps {
 /** Optics for the sliding active-tab lens: thin frost, gentle bend, strong RGB split. */
 const INDICATOR_OPTICS = { frost: 2, strength: 0.08, dispersion: 0.5 }
 
+/** Horizontal overhang of the lens past the active tab cell, per side. */
+const LENS_OVERHANG = 3
+/** Bar side padding budgets for the overhang; must match .zkm-tab-bar's side padding. */
+const BAR_SIDE_PAD = 4 + LENS_OVERHANG
+
 /**
  * Bottom pill tab bar with a sliding liquid-glass indicator. 63px capsule
  * chrome; both the bar and the indicator are live glass (@samasante/liquid-glass):
@@ -41,8 +46,11 @@ export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps)
         style={{
           // Glass only honors position from the style prop (it pins relative inline otherwise).
           position: "absolute",
-          width: `calc((100% - 8px - ${16 * (n - 1)}px) / ${n})`,
-          transform: `translateX(calc(${activeIndex} * (100% + 16px)))`,
+          left: `${BAR_SIDE_PAD - LENS_OVERHANG}px`,
+          width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${16 * (n - 1)}px) / ${n} + ${2 * LENS_OVERHANG}px)`,
+          // translateX % is relative to the lens's own (overhung) width, so the
+          // per-tab step trims the overhang back out: lensW + (gap - 2*overhang) = tabW + gap.
+          transform: `translateX(calc(${activeIndex} * (100% + ${16 - 2 * LENS_OVERHANG}px)))`,
         }}
       />
       {tabs.map((t) => {

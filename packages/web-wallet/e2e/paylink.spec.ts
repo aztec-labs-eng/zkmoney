@@ -2,7 +2,12 @@ import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import { addVirtualAuthenticator, hasCachedNameClaim, onboard } from "./helpers"
+import {
+  addVirtualAuthenticator,
+  forwardBrowserProblems,
+  hasCachedNameClaim,
+  onboard,
+} from "./helpers"
 
 // The DIRECT-paylink rail on the REAL (oxide/asserted) token, end to end:
 // onboard (ClaimFPC subscription) → fund via the bridge's stored-unclaimed-
@@ -19,6 +24,7 @@ const FUND_AMOUNT = (100n * 10n ** 18n).toString()
 test("paylink: sponsored create → sponsored claim", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT + 420_000)
   const handle = `pl${Date.now().toString(36)}`
+  forwardBrowserProblems(page)
   await addVirtualAuthenticator(context, page)
 
   const address = await onboard(page, handle, FLOW_TIMEOUT)
@@ -47,6 +53,12 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByLabel("Amount (zkUSD)").fill("5")
   await page.getByRole("button", { name: "Continue" }).click()
   await expect(page.getByText("Free — sponsored")).toBeVisible()
+  // The CTA reads "Connecting…" until the background TEE signer connect lands.
+  // Assert it flips within a bounded window — a bricked connect should fail
+  // here in minutes, not eat the whole test timeout on the click below.
+  await expect(page.getByRole("button", { name: "Create link" })).toBeEnabled({
+    timeout: 180_000,
+  })
   await page.getByRole("button", { name: "Create link" }).click()
   await raceErrorModal(page, "Link created")
   // The batched subscribe landed with the create tx — the sponsored CLAIM below is what proves it,

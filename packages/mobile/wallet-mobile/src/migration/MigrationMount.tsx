@@ -56,7 +56,7 @@ import { asyncStorageAdapter } from "../platform/adapters"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { makeHasLocalState } from "./hasLocalState"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
-import { broadcastExitOperation } from "./broadcastExitOperation"
+import { broadcastExitOperations } from "./broadcastExitOperation"
 import { useMigrationDetection } from "./useMigrationDetection"
 import { createMigrationSteps } from "./createMigrationSteps"
 import { makeDepositExitEnumeration, memoizeDepositExitEnumeration } from "./depositExitDeps"
@@ -261,15 +261,15 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         // "finalized" is the node's own view; no wall-clock fallback, since firing early would
         // publish an extra live operation for no benefit.
         finalizedL2Block: async () => Number(await obsidionWallet.node.getBlockNumber("finalized")),
-        broadcastOperation: (payload) =>
-          broadcastExitOperation(
+        broadcastOperations: (payloads) =>
+          broadcastExitOperations(
             {
               wallet: obsidionWallet,
               node: obsidionWallet.node,
               sender: AztecAddress.fromStringUnsafe(v5Account),
               broadcasterAddress,
             },
-            payload,
+            payloads,
           ),
         // Re-assert the frozen generation's ambient native selectors — a prior
         // exit's afterExit restored the canonical ones (side-effect-only; cheap).
