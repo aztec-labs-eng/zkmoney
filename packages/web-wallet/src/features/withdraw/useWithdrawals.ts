@@ -2,6 +2,8 @@ import { useCallback, useEffect } from "react"
 import { useAztecContext, useCachedRecords } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { ensureWithdrawalTracker, getWithdrawalStore } from "./withdrawGateway"
+import { reportWithdrawFunnel } from "./withdrawFunnel"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 
 export interface WithdrawalsState {
   records: WithdrawalRecord[]
@@ -20,6 +22,14 @@ export function useWithdrawals(): WithdrawalsState {
   const { obsidionWallet } = useAztecContext()
   const store = getWithdrawalStore()
   const { records, hydrated } = useCachedRecords(store)
+
+  // Gated on `hydrated`: the pre-hydration empty list would prune the persisted reported-phase
+  // map and re-report every finalization. An L1 leg that completed while no tab was open is
+  // reported from the record's own timestamps.
+  useEffect(() => {
+    if (!hydrated) return
+    reportWithdrawFunnel(records, new WebStorageAdapter())
+  }, [records, hydrated])
 
   useEffect(() => {
     if (!obsidionWallet) return

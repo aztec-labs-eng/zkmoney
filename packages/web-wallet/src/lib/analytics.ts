@@ -3,6 +3,7 @@ export type AnalyticsEvent =
   | ONBOARDING_EVENT
   | ACTION_EVENT
   | DEPOSIT_EVENT
+  | WITHDRAW_EVENT
   | TX_TIMING_EVENT
 
 export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
@@ -25,6 +26,19 @@ export type ONBOARDING_EVENT =
 
 /** Screen-action failures, reported by useAsyncAction for any named action. */
 export type ACTION_EVENT = "action_failed"
+
+/**
+ * Withdraw funnel (ULT-503). The screen emits the first three; the last two ride the persisted
+ * record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1 wait that
+ * outlives the tab still reports on the next mount. `l1_wait_ms` (finalization-ready → finalized)
+ * is the headline number.
+ */
+export type WITHDRAW_EVENT =
+  | "withdraw_opened"
+  | "withdraw_confirmed"
+  | "withdraw_submitted"
+  | "withdraw_finalization_ready"
+  | "withdraw_finalized"
 
 /**
  * SIPA deposit funnel (ULT-502). The resolve pair times the address derivation; the publish pair
