@@ -3,6 +3,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
+  deployAccountRegistryAndSIPAFactory,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
@@ -142,7 +143,22 @@ export async function deploySandboxOxidePortalStack(
 
   const certManagerEth = await deployTestCertManager(extendedClient, fixture.rootArgs)
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
-  const poolEth = await deployPool(extendedClient, aztec.rollup, owner)
+  // The Pool binds an AccountRegistry immutably — sole issuer of the SIPAs it admits deposits
+  // from — and reads `sipaImplementation()` off it in its constructor, so a real registry has to
+  // exist first. Nothing here resolves a name, so the verifier slot takes the owner address; the
+  // registry mints its own SIPA implementation.
+  const { accountRegistry } = await deployAccountRegistryAndSIPAFactory(
+    walletClient,
+    publicClient,
+    account.address,
+    account.address,
+  )
+  const poolEth = await deployPool(
+    extendedClient,
+    aztec.rollup,
+    owner,
+    EthAddress.fromString(accountRegistry),
+  )
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
