@@ -47,19 +47,4 @@ jobs:
       - name: Create and push tag
         env:
           VERSION: ${{ inputs.version }}
-        run: |
-          RC_TAG="rc-$VERSION"
-
-          if git ls-remote --exit-code --tags origin "refs/tags/$RC_TAG" >/dev/null; then
-            echo "ERROR: Tag $RC_TAG already exists."
-            exit 1
-          fi
-
-          git config user.name "release-bot[bot]"
-          git config user.email "release-bot[bot]@users.noreply.github.com"
-
-          echo "Creating tag $RC_TAG..."
-          git tag -a "$RC_TAG" -m "Release candidate $RC_TAG"
-
-          # App-token push bypasses the tag ruleset
-          git push origin "$RC_TAG"
+        run: .github/scripts/release-tag-rc.sh

@@ -1,10 +1,37 @@
 name: CI — Sandbox Tests
 
-# Reached only through ci.yml, which owns the pull_request/push triggers and
-# the path gating. A direct trigger here would double every run — and this is
-# the most expensive suite in the repo.
+# ci.yml owns the pull_request/push triggers and the path gating; a second automatic trigger
+# here would double every run, and this is the most expensive suite in the repo.
+#
+# workflow_dispatch is the manual backstop for a change ci.yml gates out — a CI-only PR, or a
+# path the flags don't reach. It forces every job on: `inputs` is empty on a dispatch, so each
+# job's guard names the event explicitly rather than reading a boolean that isn't there.
+# The Actions UI only offers it once this file is on the default branch; before then, and for
+# any branch after, use `gh workflow run ci-sandbox.yml --ref <branch>`.
 on:
+  workflow_dispatch:
   workflow_call:
+    # One input per job. build-contracts has none — it produces the artifact every other job
+    # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
+    inputs:
+      run_contracts_unit:
+        type: boolean
+        default: true
+      run_sdk:
+        type: boolean
+        default: true
+      run_fpc:
+        type: boolean
+        default: true
+      run_front_core:
+        type: boolean
+        default: true
+      run_web_wallet:
+        type: boolean
+        default: true
+      run_e2e:
+        type: boolean
+        default: true
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -88,6 +115,7 @@ jobs:
     name: Contracts Unit Tests
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_contracts_unit
 
     steps:
       - uses: actions/checkout@v4
@@ -125,6 +153,7 @@ jobs:
     name: SDK Integration Tests (${{ matrix.shard.name }})
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
 
     strategy:
       fail-fast: false
@@ -286,6 +315,7 @@ jobs:
     name: FPC Deploy Helpers + Claim FPC
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
 
     steps:
       - uses: actions/checkout@v4
@@ -400,6 +430,7 @@ jobs:
     name: Front Core
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
 
     steps:
       - uses: actions/checkout@v4
@@ -475,6 +506,7 @@ jobs:
     name: Web Wallet
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_web_wallet
 
     steps:
       - uses: actions/checkout@v4
@@ -520,6 +552,7 @@ jobs:
     name: Web Wallet E2E
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds and real WASM
     # proving stays a local exercise rather than a per-PR cost.
