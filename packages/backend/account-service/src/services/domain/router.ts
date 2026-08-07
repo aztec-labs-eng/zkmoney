@@ -7,11 +7,12 @@
  * (CAS the counter) -> handler (name binding, then sign). The gate's clientDataHash binds the
  * assertion to this exact (nameHash, userAddress) per plan §4.1.
  *
- * A credential that vouches for an identity handle may only claim that handle: the handler
- * recomputes the wire nameHash from the verified handle + `ensDomain` and 403s a mismatch, so the
- * domainOwner never signs a claim for a name the identity provider didn't vouch for (DESIGN.md
- * §3.5). The binding travels with the handle, not the credential kind — a credential that resolves
- * none (App Attest) claims free-form tags.
+ * A credential that vouches for an identity may only claim that identity's name: the session
+ * stores a peppered digest of the handle's wire nameHash (never the handle), the handler hashes
+ * the incoming nameHash the same way and 403s a mismatch, so the domainOwner never signs a claim
+ * for a name the identity provider didn't vouch for (DESIGN.md §3.5). The binding travels with the
+ * digest, not the credential kind — a credential that resolves none (App Attest) claims free-form
+ * tags.
  */
 
 import { Router, type Request, type RequestHandler } from "express"
@@ -25,7 +26,8 @@ import {
   type CredentialGateOptions,
 } from "../../gating/credential.js"
 import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
-import { composeWireNameHash } from "./wireNameHash.js"
+import type { IdentityHasher } from "../../stores/identityHash.js"
+import { boundNameDigest } from "./wireNameHash.js"
 import type { DomainService } from "./domain_service.js"
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
@@ -48,8 +50,8 @@ export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiters: Pick<AccountServiceLimiters, "onboardingGated">,
-  /** Wire ENS domain for the handle binding; boot requires it whenever a handle-vouching credential is accepted. */
-  ensDomain?: string,
+  /** Hashes the incoming nameHash for the bound-name check; must be the hasher sessions were minted with. */
+  hasher?: IdentityHasher,
 ): Router {
   const router = Router()
 
@@ -83,13 +85,13 @@ export function createDomainRouter(
         if (!ctx.credentialKind && !gateDeps.testMode) {
           throw new Error("gated request reached the handler with no verified credential kind")
         }
-        const handle = ctx.credentialHandle
-        if (handle) {
-          // Boot coupling makes a missing ensDomain impossible on a configured tier; refuse
-          // rather than skip the binding.
-          if (!ensDomain) throw new HttpError(403, "name binding unavailable — try again later")
-          if (req.body.nameHash.toLowerCase() !== composeWireNameHash(handle, ensDomain)) {
-            throw new HttpError(403, `this sign-in may only claim its verified handle (@${handle})`)
+        const boundName = ctx.credentialBoundName
+        if (boundName) {
+          // A missing hasher on a tier that mints bound sessions is a wiring bug; refuse rather
+          // than skip the binding.
+          if (!hasher) throw new HttpError(403, "name binding unavailable — try again later")
+          if (!boundNameDigest(hasher, req.body.nameHash).equals(boundName)) {
+            throw new HttpError(403, "this sign-in may only claim its verified X handle")
           }
         }
         const out = await service.signName({

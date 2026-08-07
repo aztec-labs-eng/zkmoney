@@ -15,7 +15,10 @@ export const INSECURE_TEST_PEPPER = "insecure-test-pepper"
 /** Separates label from input in the HMAC preimage; cannot occur in a label. */
 const SEPARATOR = Buffer.from([0])
 
-export type IdentityHashLabel = "domain-claims:user-address" | "sponsorship-quota:account"
+export type IdentityHashLabel =
+  | "domain-claims:user-address"
+  | "sponsorship-quota:account"
+  | "x-session:bound-name"
 
 export class IdentityHasher {
   constructor(private readonly pepper: string) {

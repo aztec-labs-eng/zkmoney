@@ -48,10 +48,10 @@ Design: DESIGN.md §3.5 (backend services).
   `sha256(preimage) || u32be(counter)` from a non-extractable key the browser mints, bound to an X
   account by `ENABLED_SERVICES=xauth` (OAuth 2.0 + PKCE, verifier held server-side).
   `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS` defaults to `app-attest` alone, so this is opt-in per tier;
-  both can run at once. An x-session may only claim its own verified X handle: the session stores
-  the lowercased `username` from `/2/users/me`, and `/domain/sign` 403s any nameHash that isn't
-  `namehash(<handle>.<OXIDE_ACCOUNT_ENS_DOMAIN>)` — that env is required alongside x-session
-  (DESIGN.md §3.5).
+  both can run at once. An x-session may only claim its own verified X handle: at mint the session
+  stores a peppered digest of `namehash(<handle>.<OXIDE_ACCOUNT_ENS_DOMAIN>)` — never the handle —
+  and `/domain/sign` hashes the incoming nameHash the same way and 403s a mismatch. That env is
+  required with xauth (DESIGN.md §3.5).
 - ✅ **local-anvil harness e2e** (§5) — proves the full gasless flow end-to-end in self mode against
   `anvil --odyssey` (the EIP-7951 P-256 precompile at 0x100).
 

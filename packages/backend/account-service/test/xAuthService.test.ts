@@ -7,6 +7,8 @@ import { generateKeyPairSync } from "node:crypto"
 
 import { XAuthService } from "../src/services/xauth/x_auth_service.js"
 import { subjectForXUser } from "../src/gating/xSessionCredential.js"
+import { boundNameDigest, composeWireNameHash } from "../src/services/domain/wireNameHash.js"
+import { IdentityHasher } from "../src/stores/identityHash.js"
 import { HttpError } from "../src/httpError.js"
 
 const CONFIG = {
@@ -16,6 +18,8 @@ const CONFIG = {
   handshakeTtlSeconds: 600,
 }
 
+const BINDING = { hasher: new IdentityHasher("test-pepper"), ensDomain: "oxidestaging.eth" }
+
 const { publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
 const PUBLIC_JWK = publicKey.export({ format: "jwk" }) as { kty: string; crv: string; x: string; y: string }
 
@@ -24,7 +28,7 @@ function fakeStore() {
   const sessions: Array<{
     sessionId: string
     subject: string
-    handle: string
+    boundName: Buffer
     publicKey: JsonWebKey
   }> = []
   return {
@@ -40,7 +44,7 @@ function fakeStore() {
       return v
     }),
     createSession: vi.fn(
-      async (p: { sessionId: string; subject: string; handle: string; publicKey: JsonWebKey }) => {
+      async (p: { sessionId: string; subject: string; boundName: Buffer; publicKey: JsonWebKey }) => {
         sessions.push(p)
       },
     ),
@@ -57,7 +61,7 @@ function fakeApi(id = "9876", handle = "Alice_X") {
 describe("XAuthService.start", () => {
   it("returns an S256 PKCE authorize URL and stashes the verifier server-side", async () => {
     const store = fakeStore()
-    const service = new XAuthService(fakeApi(), store as never, CONFIG)
+    const service = new XAuthService(fakeApi(), store as never, CONFIG, BINDING)
 
     const { authorizeUrl, state } = await service.start()
     const url = new URL(authorizeUrl)
@@ -76,7 +80,7 @@ describe("XAuthService.start", () => {
   })
 
   it("mints unguessable, unique state per call", async () => {
-    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG)
+    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG, BINDING)
     const a = await service.start()
     const b = await service.start()
     expect(a.state).not.toBe(b.state)
@@ -88,7 +92,7 @@ describe("XAuthService.createSession", () => {
   it("binds the client key to the X account's derived subject", async () => {
     const store = fakeStore()
     const api = fakeApi("9876")
-    const service = new XAuthService(api, store as never, CONFIG)
+    const service = new XAuthService(api, store as never, CONFIG, BINDING)
     const { state } = await service.start()
 
     const session = await service.createSession({ code: "code", state, publicKey: PUBLIC_JWK })
@@ -100,19 +104,23 @@ describe("XAuthService.createSession", () => {
     expect(api.exchangeCode).toHaveBeenCalledWith("code", expect.any(String))
   })
 
-  it("stores and returns the verified handle, lowercased", async () => {
+  it("returns the verified handle lowercased, storing only its bound-name digest", async () => {
     const store = fakeStore()
-    const service = new XAuthService(fakeApi("9876", "Alice_X"), store as never, CONFIG)
+    const service = new XAuthService(fakeApi("9876", "Alice_X"), store as never, CONFIG, BINDING)
     const { state } = await service.start()
 
     const session = await service.createSession({ code: "code", state, publicKey: PUBLIC_JWK })
 
     expect(session.handle).toBe("alice_x")
-    expect(store.sessions[0].handle).toBe("alice_x")
+    expect(store.sessions[0].boundName).toEqual(
+      boundNameDigest(BINDING.hasher, composeWireNameHash("alice_x", BINDING.ensDomain)),
+    )
+    // The plaintext handle must never reach the store — that is the property this digest buys.
+    expect(store.sessions[0]).not.toHaveProperty("handle")
   })
 
   it("refuses a replayed state — the handshake is one-shot", async () => {
-    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG)
+    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG, BINDING)
     const { state } = await service.start()
 
     await service.createSession({ code: "code", state, publicKey: PUBLIC_JWK })
@@ -122,14 +130,14 @@ describe("XAuthService.createSession", () => {
   })
 
   it("refuses an unknown state", async () => {
-    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG)
+    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG, BINDING)
     await expect(
       service.createSession({ code: "code", state: "never-issued", publicKey: PUBLIC_JWK }),
     ).rejects.toThrow(/unknown or expired/)
   })
 
   it("refuses a key carrying a private component", async () => {
-    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG)
+    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG, BINDING)
     const { state } = await service.start()
     const withPrivate = { ...PUBLIC_JWK, d: "should-never-be-sent" }
     await expect(
@@ -138,7 +146,7 @@ describe("XAuthService.createSession", () => {
   })
 
   it("refuses a non-P-256 key", async () => {
-    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG)
+    const service = new XAuthService(fakeApi(), fakeStore() as never, CONFIG, BINDING)
     const { state } = await service.start()
     await expect(
       service.createSession({
@@ -154,7 +162,7 @@ describe("XAuthService.createSession", () => {
     api.exchangeCode = vi.fn(async () => {
       throw new Error("X API 400")
     })
-    const service = new XAuthService(api, fakeStore() as never, CONFIG)
+    const service = new XAuthService(api, fakeStore() as never, CONFIG, BINDING)
     const { state } = await service.start()
 
     await expect(

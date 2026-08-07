@@ -163,7 +163,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // X sign-in: how a browser acquires a credential, the counterpart to /attest for a device.
   if (config.enabledServices.includes("xauth")) {
     if (!config.xAuth) throw new Error("xauth enabled without X config")
-    const xAuthService = new XAuthService(new HttpXApi(config.xAuth), xSessionStore, config.xAuth)
+    if (!config.ensDomain) throw new Error("xauth enabled without OXIDE_ACCOUNT_ENS_DOMAIN")
+    const xAuthService = new XAuthService(new HttpXApi(config.xAuth), xSessionStore, config.xAuth, {
+      hasher: identityHasher,
+      ensDomain: config.ensDomain,
+    })
     app.use("/xauth", createXAuthRouter(xAuthService, config.IS_TEST_MODE, limiters))
   }
 
@@ -198,7 +202,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       ? async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)
       : undefined
     domainService = new DomainService(domainConfigFrom(config), signer, claimStore, chainNow)
-    app.use("/domain", createDomainRouter(domainService, gateDeps, limiters, config.ensDomain))
+    app.use("/domain", createDomainRouter(domainService, gateDeps, limiters, identityHasher))
   }
 
   // The op allowlist both a1 routers enforce: only onboarding-shaped ops get sponsored,

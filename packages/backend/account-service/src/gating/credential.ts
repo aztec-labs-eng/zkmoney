@@ -50,11 +50,14 @@ export interface CredentialVerifier {
   /**
    * Verify the credential against `clientDataHash` and consume its replay counter atomically.
    * Resolves the subject keying the ledger + quota, and — when the credential vouches for a
-   * specific identity handle — that handle, which /domain/sign binds the claimable name to.
-   * Throws when verification or counter consumption fails, and propagates
+   * specific identity — that identity's bound-name digest, the only name /domain/sign will sign
+   * for it. Throws when verification or counter consumption fails, and propagates
    * `CredentialStoreUnavailable` from the stores it reads.
    */
-  verifyAndConsume(req: Request, clientDataHash: Buffer): Promise<{ subject: string; handle?: string }>
+  verifyAndConsume(
+    req: Request,
+    clientDataHash: Buffer,
+  ): Promise<{ subject: string; boundName?: Buffer }>
 }
 
 export interface CredentialGateOptions {
@@ -71,8 +74,8 @@ export interface CredentialGateOptions {
 export interface CredentialContext {
   credentialKind?: CredentialKind
   credentialSubject?: string
-  /** The credential's verified handle, when it vouches for one — the only name /domain/sign will bind for it. */
-  credentialHandle?: string
+  /** The credential's bound-name digest, when it vouches for one — the only name /domain/sign will sign for it. */
+  credentialBoundName?: Buffer
 }
 
 export function requireCredential(opts: CredentialGateOptions): RequestHandler {
@@ -100,7 +103,7 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
 
     try {
       const clientDataHash = createHash("sha256").update(opts.preimage(req)).digest()
-      const { subject, handle } = await verifier.verifyAndConsume(req, clientDataHash)
+      const { subject, boundName } = await verifier.verifyAndConsume(req, clientDataHash)
       if (subject !== declared) {
         // The caller asked us to spend a subject its credential does not own.
         res.status(401).json({ error: "credential subject mismatch" })
@@ -109,7 +112,7 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
       const ctx = req as Request & CredentialContext
       ctx.credentialKind = verifier.kind
       ctx.credentialSubject = subject
-      ctx.credentialHandle = handle
+      ctx.credentialBoundName = boundName
       next()
     } catch (err) {
       // A store the gate had to read is down, not a credential that failed. Reporting that as 401

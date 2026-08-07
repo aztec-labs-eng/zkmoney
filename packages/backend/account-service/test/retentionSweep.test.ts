@@ -35,14 +35,14 @@ describe("PgXSessionStore.cleanupExpired", () => {
     await sessions.createSession({
       sessionId: "dead",
       subject: "x_a",
-      handle: "alice",
+      boundName: Buffer.alloc(32, 1),
       publicKey: {},
       expiresAtSeconds: now - 60,
     })
     await sessions.createSession({
       sessionId: "live",
       subject: "x_b",
-      handle: "bob",
+      boundName: Buffer.alloc(32, 2),
       publicKey: {},
       expiresAtSeconds: now + 3600,
     })

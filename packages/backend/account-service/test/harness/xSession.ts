@@ -25,14 +25,14 @@ export function generateSessionKeys() {
 }
 
 /** An X session store stubbed to one in-memory session, with a real monotonic CAS. Omitting
- * `handle` yields a session that vouches for no name, so /domain/sign skips the binding. */
-export function fakeSessionStore(subject: string, publicKey: JsonWebKey, handle?: string) {
+ * `boundName` yields a session that vouches for no name, so /domain/sign skips the binding. */
+export function fakeSessionStore(subject: string, publicKey: JsonWebKey, boundName?: Buffer) {
   let counter = 0
   return {
     store: {
       getSession: vi.fn(async (id: string) =>
         id === SESSION_ID
-          ? { subject, handle, publicKey, counter, expiresAt: Date.now() + 60_000 }
+          ? { subject, boundName, publicKey, counter, expiresAt: Date.now() + 60_000 }
           : undefined,
       ),
       advanceCounter: vi.fn(async (id: string, next: number) => {

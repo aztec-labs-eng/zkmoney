@@ -16,8 +16,8 @@ import { credentialStoreRead } from "./storeUnavailable.js"
 
 export interface XSessionRecord {
   subject: string
-  /** Verified X handle, lowercased — the only name /domain/sign will bind this session to. */
-  handle: string
+  /** Peppered digest of the verified handle's wire nameHash — the only name /domain/sign will bind this session to. The plaintext handle is deliberately not stored. */
+  boundName: Buffer
   publicKey: JsonWebKey
   counter: number
   expiresAt: number
@@ -29,14 +29,14 @@ export class PgXSessionStore {
   async createSession(p: {
     sessionId: string
     subject: string
-    handle: string
+    boundName: Buffer
     publicKey: JsonWebKey
     expiresAtSeconds: number
   }): Promise<void> {
     await this.pool.query(
-      `INSERT INTO x_sessions (session_id, subject, handle, public_key, expires_at)
+      `INSERT INTO x_sessions (session_id, subject, bound_name, public_key, expires_at)
        VALUES ($1, $2, $3, $4::jsonb, to_timestamp($5))`,
-      [p.sessionId, p.subject, p.handle, JSON.stringify(p.publicKey), p.expiresAtSeconds],
+      [p.sessionId, p.subject, p.boundName, JSON.stringify(p.publicKey), p.expiresAtSeconds],
     )
   }
 
@@ -44,7 +44,7 @@ export class PgXSessionStore {
   async getSession(sessionId: string): Promise<XSessionRecord | undefined> {
     const result = await credentialStoreRead("x-session lookup", () =>
       this.pool.query(
-        `SELECT subject, handle, public_key, counter, expires_at
+        `SELECT subject, bound_name, public_key, counter, expires_at
        FROM x_sessions WHERE session_id = $1 AND expires_at > now()`,
         [sessionId],
       ),
@@ -53,7 +53,7 @@ export class PgXSessionStore {
     const row = result.rows[0]
     return {
       subject: row.subject,
-      handle: row.handle as string,
+      boundName: row.bound_name as Buffer,
       publicKey: row.public_key as JsonWebKey,
       counter: Number(row.counter),
       expiresAt: new Date(row.expires_at).getTime(),

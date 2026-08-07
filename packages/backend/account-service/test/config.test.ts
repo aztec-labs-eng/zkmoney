@@ -75,7 +75,7 @@ describe("loadConfig — accepted credentials", () => {
     expect(config.ensDomain).toBe("oxidestaging.eth")
   })
 
-  it("refuses a domain signer that accepts x-session without the wire ENS domain", () => {
+  it("refuses xauth without the wire ENS domain — the binding is minted into the session", () => {
     setDevLivePimlicoEnv()
     process.env.ENABLED_SERVICES = "domain,paymaster,bundler,xauth"
     process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"

@@ -14,6 +14,8 @@ import { createHash, randomBytes } from "crypto"
 
 import { HttpError } from "../../httpError.js"
 import { subjectForXUser } from "../../gating/xSessionCredential.js"
+import { boundNameDigest, composeWireNameHash } from "../domain/wireNameHash.js"
+import type { IdentityHasher } from "../../stores/identityHash.js"
 import type { PgXSessionStore } from "../../stores/PgXSessionStore.js"
 import type { XApi } from "./x_api.js"
 
@@ -50,6 +52,8 @@ export class XAuthService {
     private readonly api: XApi,
     private readonly sessions: PgXSessionStore,
     private readonly config: XAuthServiceConfig,
+    /** Turns the verified handle into the stored name binding at mint time; the DB never sees the handle. */
+    private readonly binding: { hasher: IdentityHasher; ensDomain: string },
   ) {}
 
   get redirectUri(): string {
@@ -108,10 +112,15 @@ export class XAuthService {
 
     const sessionId = randomBytes(32).toString("base64url")
     const expiresAt = Math.floor(Date.now() / 1000) + this.config.sessionTtlSeconds
+    // ensDomain is boot-fixed, so the binding check reduces to digest equality at /domain/sign.
+    // The plaintext handle goes only to the client (below), from this in-memory value.
     await this.sessions.createSession({
       sessionId,
       subject,
-      handle,
+      boundName: boundNameDigest(
+        this.binding.hasher,
+        composeWireNameHash(handle, this.binding.ensDomain),
+      ),
       publicKey: p.publicKey as JsonWebKey,
       expiresAtSeconds: expiresAt,
     })
