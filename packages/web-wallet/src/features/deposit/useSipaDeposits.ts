@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { useAssetContext, useAztecContext } from "@obsidion/front-core"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  SIPADepositStore,
+  useAssetContext,
+  useAztecContext,
+  useCachedRecords,
+} from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { fireEvent } from "../../lib/analytics"
 import { getSipaDepositGateway } from "./sipaGateway"
 
@@ -11,6 +17,8 @@ const IDLE_SYNC_INTERVAL_MS = 60_000
 
 export interface SipaDepositsState {
   records: SIPADepositRecord[]
+  /** True once the last-known records were read back from storage. */
+  hydrated: boolean
   syncing: boolean
   /** Force a discovery/claim pass now. */
   refresh: () => void
@@ -36,8 +44,8 @@ export function newlyClaimedRecords(
 }
 
 /**
- * Reports the claims that settle from `since` onward, deduped by address. The gateway loads its
- * records asynchronously and delivers an empty list first, so delivery order can't separate
+ * Reports the claims that settle from `since` onward, deduped by address. Records hydrate
+ * cache-first and asynchronously, starting from an empty list, so arrival order can't separate
  * history from a live claim — `endTime` can: a record that settled before this session started is
  * history whenever it shows up. A claimed record with no `endTime` is treated as history, since a
  * duplicate funnel entry costs more than a missing one.
@@ -55,37 +63,35 @@ export function createClaimSweepReporter(
 
 /**
  * Drives the browser SIPA deposit loop: discovery (once) + a claim sync pass
- * on an interval. Balance is NOT read here — a claim credits the shared asset
- * layer, so this hook triggers front-core's `loadAssets` and `useBalance`
- * renders the result. Sync is a no-op while the wallet is locked (the claim
- * path needs the unlocked key), so a refreshed session starts crediting
- * deposits as soon as it unlocks.
+ * on an interval. Records render cache-first — the persisted store hydrates
+ * immediately and the sync pass overwrites it as fresh chain state lands.
+ * Balance is NOT read here — a claim credits the shared asset layer, so this
+ * hook triggers front-core's `loadAssets` and `useBalance` renders the result.
+ * Sync is a no-op while the wallet is locked (the claim path needs the
+ * unlocked key), so a refreshed session starts crediting deposits as soon as
+ * it unlocks.
  */
 export function useSipaDeposits(): SipaDepositsState {
   const { obsidionWallet } = useAztecContext()
   const { tokenService, loadAssets } = useAssetContext()
   const gateway = getSipaDepositGateway()
 
-  const [records, setRecords] = useState<SIPADepositRecord[]>(() => gateway.records())
+  const store = useMemo(() => SIPADepositStore.get(new WebStorageAdapter()), [])
+  const { records, hydrated } = useCachedRecords(store)
   const [syncing, setSyncing] = useState(false)
   const [tick, setTick] = useState(0)
 
-  // Per-mount, so a StrictMode re-subscribe reuses the same reporter and re-reports nothing.
+  // Per-mount, so a StrictMode re-run reuses the same reporter and re-reports nothing.
   const reportSweeps = useRef<ReturnType<typeof createClaimSweepReporter> | null>(null)
   reportSweeps.current ??= createClaimSweepReporter()
 
-  useEffect(
-    () =>
-      gateway.subscribe((next) => {
-        setRecords(next)
-        for (const r of reportSweeps.current!(next)) {
-          fireEvent("deposit_swept", {
-            duration_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
-          })
-        }
-      }),
-    [gateway],
-  )
+  useEffect(() => {
+    for (const r of reportSweeps.current!(records)) {
+      fireEvent("deposit_swept", {
+        duration_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
+      })
+    }
+  }, [records])
 
   useEffect(() => {
     if (!obsidionWallet || !tokenService) return
@@ -143,5 +149,5 @@ export function useSipaDeposits(): SipaDepositsState {
 
   const refresh = useCallback(() => setTick((t) => t + 1), [])
 
-  return { records, syncing, refresh }
+  return { records, hydrated, syncing, refresh }
 }

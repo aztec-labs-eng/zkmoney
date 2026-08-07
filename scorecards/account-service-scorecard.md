@@ -118,7 +118,7 @@ See [user-journeys.md](user-journeys.md).
       key in use today was generated in oxide's KMS and shared over Slack, and this key cannot
       rotate without a `Registry` redeploy. The agreed target: zk.money generates the key itself,
       imports it into its own AWS KMS so it also holds an offline backup, and gives oxide only the
-      derived address. `iac/envs/prod/secrets.tf` implements that target, but it is not deployed
+      derived address. `iac/envs/prod/app/secrets.tf` implements that target, but it is not deployed
       yet. The Pimlico API key must be seeded into the tiers' SSM bundles. tracked:
       [ULT-510](https://linear.app/aztec-labs/issue/ULT-510)
 2. Who can touch prod? Least-privilege behind [SSO](glossary.md#sso-and-mfa)+MFA?

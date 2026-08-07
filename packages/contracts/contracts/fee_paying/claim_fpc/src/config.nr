@@ -17,6 +17,11 @@ pub global KIND_BY_SELF: u8 = 3;
 /// (BY_CLASS -- per-instance addresses like paylink escrows or fresh accounts are unknowable at
 /// deploy time, their class is not), or unused and zero (BY_SELF -- the FPC's own `#[only_self]`
 /// functions, where the target is the FPC address by definition).
+///
+/// `max_fee` is the call's MARGINAL fee budget; a batch's cap is the entrypoint overhead
+/// (`gas.nr`, priced at the config's fee-per-gas) plus the sum over its calls, so multi-call batches
+/// pay that overhead once. Values come from differencing measured whole sponsored txs, priced at the
+/// same fee-per-gas -- see the gas table in the deploy config.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 pub struct WhitelistEntry {
     pub kind: u8,
@@ -61,6 +66,12 @@ pub struct Config {
     pub sipa_vkey_hash: Field,
     /// Refill window in seconds (86400 in production; short in test deployments).
     pub refill_period: u64,
+    /// The price this FPC sponsors at, per gas dimension -- the single fee decision a deploy makes.
+    /// The circuit prices its own `CLAIM_FPC_OVERHEAD_GAS` (gas.nr) at these, and every entry's
+    /// `max_fee` is that call's marginal gas priced the same way. A network base fee above them
+    /// stops sponsorship until it falls back or a new FPC is deployed.
+    pub max_fee_per_da_gas: u128,
+    pub max_fee_per_l2_gas: u128,
     pub entries: [WhitelistEntry; MAX_WHITELIST_ENTRIES],
 }
 
@@ -222,6 +233,8 @@ fn test_config(entry: WhitelistEntry) -> Config {
         sipa_resolver_pub_key_y_hi: 0,
         sipa_vkey_hash: 0,
         refill_period: 0,
+        max_fee_per_da_gas: 0,
+        max_fee_per_l2_gas: 0,
         entries,
     }
 }

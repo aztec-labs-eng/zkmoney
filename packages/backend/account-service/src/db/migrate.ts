@@ -25,7 +25,9 @@ async function migrate() {
         console.log(`Migration ${file} applied successfully`)
       } catch (err: any) {
         if (err.message?.includes("already exists") || err.message?.includes("does not exist")) {
-          console.log(`Migration ${file} already applied, skipping`)
+          // Raw message included: this heuristic cannot tell a re-applied CREATE from a data
+          // migration that silently did nothing because its table was missing.
+          console.log(`Migration ${file} already applied, skipping — ${err.message}`)
         } else {
           throw err
         }

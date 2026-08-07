@@ -75,6 +75,23 @@ HAVING count(DISTINCT c.paylink_pid) >= 5; -- k-anonymity, k=5
 
 -- Claims with no created sibling: the creator declined consent (or created pre-rollout). Makes
 -- one-sided consent measurable.
+-- Poisoning visibility: pids where the same stage carries contradictory rows (different amount
+-- buckets). The route is unauthenticated and paylink_ph is chain-derivable, so a fabricated
+-- pre-insert can win the earliest-row dedup — this view makes that measurable instead of silent.
+-- Deliberately no k-anonymity floor: it counts contradictions, not user behavior, and suppressing
+-- small counts would hide exactly the signal it exists for.
+CREATE OR REPLACE VIEW paylink_conflicts_weekly AS
+SELECT
+  date_trunc('week', min_ts) AS week,
+  count(*) AS conflicting_pid_stages
+FROM (
+  SELECT paylink_pid, stage, min(ts_hour) AS min_ts
+  FROM paylink_events
+  GROUP BY paylink_pid, stage
+  HAVING count(DISTINCT amount_bucket) > 1
+) conflicts
+GROUP BY 1;
+
 CREATE OR REPLACE VIEW paylink_orphan_claims_weekly AS
 SELECT
   date_trunc('week', cl.ts_hour) AS week,
@@ -97,7 +114,8 @@ DO $$
 BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'zkmoney_reporting') THEN
     EXECUTE 'GRANT SELECT ON paylink_funnel_weekly, paylink_time_to_claim_weekly,
-      paylink_expired_weekly, paylink_orphan_claims_weekly TO zkmoney_reporting';
+      paylink_expired_weekly, paylink_orphan_claims_weekly, paylink_conflicts_weekly
+      TO zkmoney_reporting';
     EXECUTE 'REVOKE ALL ON paylink_events, paylink_events_deduped FROM zkmoney_reporting';
   ELSE
     RAISE WARNING 'zkmoney_reporting role absent; views created without grants. Create it as master, then re-run.';

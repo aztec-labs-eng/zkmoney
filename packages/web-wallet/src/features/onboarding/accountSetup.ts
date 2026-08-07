@@ -49,9 +49,23 @@ export interface SponsorLegDeps {
   fpcArtifact: ContractArtifact
 }
 
+// Initialization is terminal, so only a confirmed "initialized" is held; "needs init" re-asks
+// (the setup tx flips it) and a failed read is never pinned.
+const initializedAccounts = new Set<string>()
+
 /** True while the L2 account contract still has to be initialized in-tx. */
 export async function accountNeedsInit(account: ObsidionAccount): Promise<boolean> {
-  return !(await account.getIsInitialized().catch(() => true))
+  const key = account.getAddress().toString()
+  if (initializedAccounts.has(key)) return false
+  try {
+    const initialized = await account.getIsInitialized()
+    if (initialized) initializedAccounts.add(key)
+    return !initialized
+  } catch {
+    // Assume initialized: batching a setup call onto an already-initialized account reverts the
+    // whole tx, while a genuinely uninitialized account fails loudly and retries.
+    return false
+  }
 }
 
 // One utility call per (account, FPC), not per transaction. Keying on the FPC address is what makes

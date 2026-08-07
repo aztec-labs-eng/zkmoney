@@ -55,7 +55,7 @@ so the tfvars value is the **bare SHA**, not `<service>-<sha>`. The
 etc. — a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
 
 ```sh
-cd iac/envs/staging
+cd iac/envs/staging/app
 # in terraform.tfvars, set to the Step-4 short SHA (no service prefix):
 #   email_registry_image_tag   = "<sha>"
 #   account_service_image_tag  = "<sha>"   # first bring-up also needs track=false — see "Adding account-service"
@@ -80,13 +80,13 @@ It creates a database + LOGIN role per service and writes
 
 ```sh
 aws ssm start-session \
-  --target $(terraform -chdir=iac/envs/staging output -raw bastion_instance_id)
+  --target $(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)
 
 # inside the session:
 export TIER=staging
 export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(terraform -chdir=iac/envs/staging output -raw rds_master_secret_arn)
-export RDS_ENDPOINT=$(terraform -chdir=iac/envs/staging output -raw rds_endpoint)
+export RDS_MASTER_SECRET_ARN=$(terraform -chdir=iac/envs/staging/app output -raw rds_master_secret_arn)
+export RDS_ENDPOINT=$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)
 export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
@@ -203,7 +203,7 @@ for sub in email-registry account-service; do
 done
 
 # Paylink API (HTTP-API v2 — must NOT return the stub shape after Step 7)
-curl -fsS "$(terraform -chdir=iac/envs/staging output -raw paylink_api_endpoint)/paylink/health" || true
+curl -fsS "$(terraform -chdir=iac/envs/staging/app output -raw paylink_api_endpoint)/paylink/health" || true
 ```
 
 ### Seed initial state
@@ -250,7 +250,7 @@ with a warning (no ECS service yet) — still a green run.
 ### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
-cd iac/envs/staging
+cd iac/envs/staging/app
 # in terraform.tfvars:
 #   account_service_image_tag            = "<sha>"
 #   account_service_track_deployed_image = false   # brand-new family; flip true in AS-8
@@ -326,9 +326,9 @@ Instead tunnel RDS to a local checkout and run the real `migrate.ts`:
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
 aws ssm start-session --region eu-west-2 \
-  --target "$(terraform -chdir=iac/envs/staging output -raw bastion_instance_id)" \
+  --target "$(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "{\"host\":[\"$(terraform -chdir=iac/envs/staging output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
+  --parameters "{\"host\":[\"$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
 
 # 2) in another shell, from a local oxide-bump checkout — take the SSM DATABASE_URL,
 #    rewrite the host to localhost:5432, and KEEP the ?sslmode=no-verify query:
@@ -338,17 +338,23 @@ DATABASE_URL="$(echo "$DB" | sed -E 's#@[^/]+/#@localhost:5432/#')" \
   pnpm --filter @obsidion/account-service db:migrate
 ```
 
-The migrations (`001`/`002`/`003`) are idempotent `CREATE … IF NOT EXISTS`; the
-service role has `GRANT ALL ON SCHEMA public`, enough for the DDL. Fallback:
-paste the three
-`packages/backend/account-service/src/db/migrations/00{1,2,3}_*.sql` files as
-heredocs into a bastion `psql` session.
+The migrations are idempotent — DDL is `CREATE … IF NOT EXISTS`, and `008`'s data
+purge is predicate-guarded so re-runs are no-ops; the service role has
+`GRANT ALL ON SCHEMA public`, enough for both. Fallback: paste the
+`packages/backend/account-service/src/db/migrations/*.sql` files as heredocs
+into a bastion `psql` session.
+
+For a release carrying a data migration (first: `008`, the plaintext-identity
+purge), run the migrate step **before AND after** the AS-8 roll — the trailing
+run purges rows the outgoing task generation wrote during the ECS overlap.
+Correctness never depends on the ordering (new code cannot match pre-`008`
+rows), so a missed run degrades retention timing, not behavior.
 
 ### AS-8 — Flip `track_deployed_image`, re-roll, smoke
 
 ```sh
 # in terraform.tfvars: account_service_track_deployed_image = true
-cd iac/envs/staging && terraform apply
+cd iac/envs/staging/app && terraform apply
 aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
@@ -380,7 +386,7 @@ refuses to boot when the two disagree, which is exactly why it is derived.
 ```sh
 # in terraform.tfvars:
 #   account_service_enabled_services = "domain,paymaster,bundler,xauth"
-cd iac/envs/staging && terraform apply
+cd iac/envs/staging/app && terraform apply
 ```
 
 Apply creates the three shells holding `REPLACE`, and
@@ -487,7 +493,14 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
      --name /obsidion/staging/zkmoney-api/ANALYTICS_PEPPER \
      --value "$(openssl rand -hex 32)"
+   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
+     --name /obsidion/staging/zkmoney-api/ANALYTICS_PEPPER_VERSION \
+     --value 1
    ```
+
+   Both parameters are created as `REPLACE` shells and the validate gate
+   rejects every remaining sentinel, so seeding only the pepper still blocks
+   all deploys — always seed the version with it.
 
    Do NOT rotate casually: a rotation orphans every in-flight created↔claimed
    join for a full 30-day claim window (DESIGN.md §2.3). When you do rotate,

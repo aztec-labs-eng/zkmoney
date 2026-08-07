@@ -22,6 +22,7 @@ on:
   # Scoped to the harness, not the reorg sources it exercises: the suite is not
   # yet a trustworthy gate (see below), so it should not fire on product edits.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/ci-reorg-e2e.yml"
       - "packages/front-core/test/e2e/**"
@@ -36,6 +37,7 @@ jobs:
   reorg-e2e:
     name: Reorg E2E (forced L1 rollbacks)
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # Each leg can wait out the node's ~2min reorg-detection lag; this is a backstop, not a target.
     timeout-minutes: 60
 

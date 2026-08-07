@@ -14,10 +14,12 @@
 
 import type { BenchmarkFlow, BenchmarkSample, SimFunctionTiming } from "@obsidion/core/types"
 
-/** TEE-leg contribution (the `enclave` phase), from the finalizer. */
+/** TEE-leg contribution (the `enclave` phase + spent-note count), from the finalizer. */
 export interface TeeLegContribution {
   flow: BenchmarkFlow
   enclave: number
+  /** Notes the tx nullifies — count only, never values. */
+  notesUsed?: number
 }
 
 /**
@@ -76,6 +78,7 @@ function finalize(tee: TeeLegContribution, prove: ProveLegContribution): Benchma
     status: prove.incomplete ? "incomplete" : "ok",
   }
   if (prove.simFunctions !== undefined) sample.simFunctions = prove.simFunctions
+  if (tee.notesUsed !== undefined) sample.notesUsed = tee.notesUsed
   return sample
 }
 
@@ -99,6 +102,7 @@ function finalizeOrphan(entry: PartialEntry): BenchmarkSample {
     note: `orphan: missing ${tee ? "prove" : "tee"} leg`,
   }
   if (prove?.simFunctions !== undefined) sample.simFunctions = prove.simFunctions
+  if (tee?.notesUsed !== undefined) sample.notesUsed = tee.notesUsed
   return sample
 }
 

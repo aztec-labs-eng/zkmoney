@@ -18,6 +18,7 @@ import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { accountNeedsInit } from "../onboarding/accountSetup"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
@@ -58,6 +59,10 @@ export function ReceiveScreen() {
   // A string (not the object) so the resolve effect below doesn't re-fire every
   // render — loadWalletIdentity() returns a fresh object each call.
   const handle = loadWalletIdentity()?.handle
+  // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
+  // publishing a deposit address for a name that may be lost must not happen at all.
+  const claiming = useTagPresentationPending()
+  const escalated = useRegistrationEscalated()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
@@ -163,10 +168,51 @@ export function ReceiveScreen() {
   // sponsored-broadcast slot, so a context value re-identifying must not silently buy another.
   const resolved = useRef(false)
   useEffect(() => {
-    if (needsGesture !== false || resolved.current) return
+    // The claiming gate is effectful, not cosmetic: while the registration is unconfirmed, no
+    // address may be derived or published for a name that may be lost. It never consumes the
+    // once-per-mount ref, so pending → settled re-triggers the auto-resolve without a remount.
+    if (claiming || needsGesture !== false || resolved.current) return
     resolved.current = true
     resolveAddress()
-  }, [resolveAddress, needsGesture])
+  }, [resolveAddress, claiming, needsGesture])
+
+  if (claiming) {
+    return (
+      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        <ScreenNavBar title="Add funds" leadingIcon="back" onLeading={() => navigate("/")} />
+        <Card>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              textAlign: "center",
+              padding: "18px 8px",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span>
+              Your @tag is still being claimed — deposit addresses become available once it settles.{" "}
+              {escalated
+                ? "This is taking longer than usual."
+                : "This usually takes about a minute."}
+            </span>
+            {/* The gate is closed until the claim settles, and web has no background re-sign —
+                the claim page is where the status check and the start-over live. */}
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-type-body-sm"
+              style={{ color: "var(--accent-green, #6c9)" }}
+              onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
+            >
+              Check on your claim
+            </button>
+          </div>
+        </Card>
+      </div>
+    )
+  }
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
@@ -220,6 +266,14 @@ export function ReceiveScreen() {
         </div>
       )}
 
+      {/* The init check is a chain read; hold the surface until it settles rather than flashing
+          the funding form at someone about to be shown the passkey card instead. */}
+      {phase === "form" && needsGesture === undefined && (
+        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0" }}>
+          <Spinner size={20} />
+        </div>
+      )}
+
       {/* Also shown while the address itself is being generated: that runs an
           in-browser proof and a broadcast, so the screen would otherwise sit blank for seconds. */}
       {(phase === "depositing" || (stage && !deposit)) && (
@@ -246,7 +300,7 @@ export function ReceiveScreen() {
         </>
       )}
 
-      {phase === "form" && !(needsGesture && !deposit) && (
+      {phase === "form" && needsGesture !== undefined && !(needsGesture && !deposit) && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>

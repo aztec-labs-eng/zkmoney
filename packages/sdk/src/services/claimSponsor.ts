@@ -10,7 +10,11 @@ import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
-import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  ensureContractRegisteredInPXE,
+} from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
@@ -48,9 +52,9 @@ export async function registerSponsorFpc(
   wallet: ObsidionWallet,
   sponsor: ClaimSponsorContext,
 ): Promise<ContractArtifact> {
-  const instance = await wallet.node.getContract(sponsor.fpcAddress)
-  if (!instance) throw new Error(`ClaimFPC not found on-chain at ${sponsor.fpcAddress}`)
-  await wallet.registerContract(instance, sponsor.fpcArtifact)
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, sponsor.fpcAddress, () =>
+    Promise.resolve(sponsor.fpcArtifact),
+  )
   return sponsor.fpcArtifact
 }
 

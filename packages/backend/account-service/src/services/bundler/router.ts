@@ -15,9 +15,9 @@ import { z } from "zod"
 import type { Hex } from "viem"
 
 import { validateRequest } from "../../middleware/validation.js"
-import { HttpError } from "../../httpError.js"
+import { HttpError, respondHttpError } from "../../httpError.js"
 import { requireCredential, type CredentialGateOptions } from "../../gating/credential.js"
-import { onboardingLimiter } from "../../gating/rateLimiting.js"
+import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import { UserOpSchema, toPackedUserOp } from "../userOp.js"
 import { opAllowlist, type OpAllowlistConfig } from "../opAllowlist.js"
 import type { BundlerService } from "./bundler_service.js"
@@ -41,6 +41,7 @@ export function createBundlerRouter(
   service: BundlerService,
   allowlist: OpAllowlistConfig,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
+  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "subject" | "receipt">,
 ): Router {
   const router = Router()
 
@@ -69,10 +70,14 @@ export function createBundlerRouter(
 
   router.post(
     "/bundle",
-    onboardingLimiter(gateDeps.testMode),
+    limiters.onboardingGated,
     validateRequest(BundleSchema),
     computeUserOpHash,
     bundleGate,
+    // Submission is a metered upstream call, so it carries the same per-subject volume bound as
+    // sponsorship. The quota ledger itself is not consulted here: a bundleable op already holds
+    // a grant issued through /paymaster/sponsor, where the slot was accounted.
+    limiters.subject,
     async (req, res) => {
       try {
         const userOp = toPackedUserOp(req.body.userOp)
@@ -88,28 +93,23 @@ export function createBundlerRouter(
           res.status(502).json({ error: "bundling failed (op validation rejected)" })
           return
         }
-        respondError(res, err, "bundler/bundle")
+        respondHttpError(res, err, "bundler/bundle")
       }
     },
   )
 
-  router.post("/receipt", validateRequest(ReceiptSchema), async (req, res) => {
-    try {
-      res.json({ receipt: await service.getReceipt(req.body.userOpHash as Hex) })
-    } catch (err) {
-      respondError(res, err, "bundler/receipt")
-    }
-  })
+  router.post(
+    "/receipt",
+    limiters.receipt,
+    validateRequest(ReceiptSchema),
+    async (req, res) => {
+      try {
+        res.json({ receipt: await service.getReceipt(req.body.userOpHash as Hex) })
+      } catch (err) {
+        respondHttpError(res, err, "bundler/receipt")
+      }
+    },
+  )
 
   return router
-}
-
-function respondError(res: import("express").Response, err: unknown, label: string): void {
-  if (err instanceof HttpError) {
-    console.warn(`[${label}] refused:`, err.status, err.message)
-    res.status(err.status).json({ error: err.message })
-  } else {
-    console.error(`[${label}] error:`, err)
-    res.status(500).json({ error: "internal error" })
-  }
 }

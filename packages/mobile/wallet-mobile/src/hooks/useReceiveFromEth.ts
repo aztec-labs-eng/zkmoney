@@ -47,6 +47,7 @@ import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { L1_RPC_URL, NETWORK, toDeviceUrl } from "../config"
 import { showErrorModal } from "../errors/errorModal"
+import { depositResolveErrorCopy } from "../onboarding/registrationPendingCopy"
 import { asyncStorageAdapter } from "../platform"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -354,12 +355,7 @@ export function useReceiveFromEth({
       .catch((err) => {
         logger.error("[ReceiveEth] Failed to resolve deposit address:", err)
         if (!cancelled) {
-          showErrorModal({
-            title: "Couldn't get deposit address",
-            message:
-              "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-            context: "receive-from-eth:resolve",
-          })
+          showErrorModal({ ...depositResolveErrorCopy(), context: "receive-from-eth:resolve" })
         }
       })
       .finally(() => {
