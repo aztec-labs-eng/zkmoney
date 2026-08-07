@@ -1,4 +1,8 @@
-import { OidcKeyRegistryServer } from "./OidcKeyRegistryServer.js"
+import {
+  APPLE_OIDC_ISSUER,
+  GOOGLE_OIDC_ISSUER,
+  OidcKeyRegistryServer,
+} from "./OidcKeyRegistryServer.js"
 import { PublicKeyRegistry } from "@obsidion/sdk"
 import RegistryStore from "../registryStore.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -24,24 +28,20 @@ export class JWKSyncService {
     added: bigint[]
     removed: bigint[]
   }> {
-    // 1. Fetch the keys from the providers
     const providerJWKs = await this.fetchKeysFromProviders()
-    console.log("providerJWKs", providerJWKs)
-
-    // 2. Fetch the keys from the db
     const dbJWKs = await this.fetchKeysFromDb()
-    console.log("dbJWKs", dbJWKs)
 
-    // 3. Categorize the keys
     const flattenedProviderJwks = [...providerJWKs.google, ...providerJWKs.apple]
     const { newKeys, expiredKeys } = this.categorizeKeys(flattenedProviderJwks, dbJWKs)
-    console.log("newKeys", newKeys)
-    console.log("expiredKeys", expiredKeys)
 
-    // 4. Atomically replace issuer-scoped key sets on-chain
+    if (newKeys.length === 0 && expiredKeys.length === 0) {
+      console.log("JWK sets unchanged — skipping on-chain write")
+      return { added: [], removed: [] }
+    }
+    console.log("JWK change detected:", { newKeys, expiredKeys })
+
+    // Contract before DB: a failed write leaves the diff in place, so the next run retries.
     await this.writeProviderKeysToContract(providerJWKs, options)
-
-    // 5. Mirror the flattened provider set in the DB cache
     await this.addKeysToDb(newKeys)
     await this.removeKeysFromDb(expiredKeys)
 
@@ -54,13 +54,19 @@ export class JWKSyncService {
   public async fetchKeysFromProviders(): Promise<ProviderJwkSets> {
     const publicKeyRegistry = new PublicKeyRegistry()
     const [googleKeys, appleKeys] = await Promise.all([
-      publicKeyRegistry.getGooglePublicKeys(),
-      publicKeyRegistry.getApplePublicKeys(),
+      publicKeyRegistry.getPublicKeysByIssuer(GOOGLE_OIDC_ISSUER),
+      publicKeyRegistry.getPublicKeysByIssuer(APPLE_OIDC_ISSUER),
     ])
-    return {
+    const sets = {
       google: googleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
       apple: appleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
     }
+    // An empty set would zero out that issuer's on-chain allowlist and brick its claims —
+    // treat it as a bad fetch, never a rotation.
+    if (sets.google.length === 0 || sets.apple.length === 0) {
+      throw new Error("Provider returned an empty JWKS — refusing to sync")
+    }
+    return sets
   }
 
   public async fetchKeysFromDb(): Promise<bigint[]> {

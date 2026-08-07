@@ -103,6 +103,13 @@ export class PublicKeyRegistry {
     return this.getPublicKeysByUrl("https://www.googleapis.com/oauth2/v3/certs")
   }
 
+  /** OIDC discovery: resolve the issuer's `.well-known/openid-configuration` to its current `jwks_uri`. */
+  public async getPublicKeysByIssuer(issuer: string): Promise<PublicKey[]> {
+    const response = await fetch(`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`)
+    const { jwks_uri } = z.object({ jwks_uri: z.string().url() }).parse(await response.json())
+    return this.getPublicKeysByUrl(jwks_uri)
+  }
+
   public async getApplePublicKeys() {
     return this.getPublicKeysByUrl("https://appleid.apple.com/auth/keys")
   }
