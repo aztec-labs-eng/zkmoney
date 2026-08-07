@@ -10,22 +10,22 @@ import {
 vi.mock("@aztec/aztec.js/contracts", () => ({ BatchCall: class {} }))
 
 // Resolves to test/stubs/obsidionSdk.ts via the vitest.config alias.
-import { PublicKeyRegistry, type PublicKey } from "@obsidion/sdk"
-import { JWKSyncService } from "../src/services/JWKSyncService.js"
 import {
+  APPLE_OIDC_ISSUER,
   GOOGLE_OIDC_ISSUER,
-  type OidcKeyRegistryServer,
-} from "../src/services/OidcKeyRegistryServer.js"
+  PublicKeyRegistry,
+  type PublicKey,
+} from "@obsidion/sdk"
+import { JWKSyncService } from "../src/services/JWKSyncService.js"
+import type { OidcKeyRegistryServer } from "../src/services/OidcKeyRegistryServer.js"
 import RegistryStore from "../src/registryStore.js"
 
 const TEST_NETWORK_ID = "7".repeat(77)
 
-function stubProviders(google: string[], apple: string[]) {
+function stubProviders(byIssuer: Record<string, string[]>) {
   vi.spyOn(PublicKeyRegistry.prototype, "getPublicKeysByIssuer").mockImplementation(
     async (issuer: string) =>
-      (issuer === GOOGLE_OIDC_ISSUER ? google : apple).map(
-        (jwk_id) => ({ jwk_id }) as unknown as PublicKey,
-      ),
+      (byIssuer[issuer] ?? []).map((jwk_id) => ({ jwk_id }) as unknown as PublicKey),
   )
 }
 
@@ -36,12 +36,10 @@ async function dbIds(): Promise<bigint[]> {
 }
 
 describe("JWKSyncService change-gated sync", () => {
-  const setGoogleJwks = vi.fn()
-  const setAppleJwks = vi.fn()
+  const setIssuerJwks = vi.fn()
   const server = {
     networkId: TEST_NETWORK_ID,
-    setGoogleJwks,
-    setAppleJwks,
+    setIssuerJwks,
   } as unknown as OidcKeyRegistryServer
   const service = new JWKSyncService(server)
 
@@ -59,8 +57,7 @@ describe("JWKSyncService change-gated sync", () => {
   beforeEach(async () => {
     if (dbAvailable) await cleanDatabase()
     vi.clearAllMocks()
-    setGoogleJwks.mockResolvedValue(undefined)
-    setAppleJwks.mockResolvedValue(undefined)
+    setIssuerJwks.mockResolvedValue(undefined)
   })
 
   afterAll(async () => {
@@ -68,30 +65,38 @@ describe("JWKSyncService change-gated sync", () => {
   })
 
   it("writes both issuers on first sync, then skips when unchanged", async () => {
-    stubProviders(["0x1", "0x2"], ["0x3"])
+    stubProviders({
+      [GOOGLE_OIDC_ISSUER]: ["0x1", "0x2"],
+      [APPLE_OIDC_ISSUER]: ["0x3"],
+    })
 
     const first = await service.syncJwkKeys()
     expect(first.added).toEqual([1n, 2n, 3n])
-    expect(setGoogleJwks).toHaveBeenCalledWith([1n, 2n], undefined)
-    expect(setAppleJwks).toHaveBeenCalledWith([3n], undefined)
+    expect(setIssuerJwks).toHaveBeenCalledWith(GOOGLE_OIDC_ISSUER, [1n, 2n], undefined)
+    expect(setIssuerJwks).toHaveBeenCalledWith(APPLE_OIDC_ISSUER, [3n], undefined)
     expect(await dbIds()).toEqual(expect.arrayContaining([1n, 2n, 3n]))
 
     const second = await service.syncJwkKeys()
     expect(second).toEqual({ added: [], removed: [] })
-    expect(setGoogleJwks).toHaveBeenCalledTimes(1)
-    expect(setAppleJwks).toHaveBeenCalledTimes(1)
+    expect(setIssuerJwks).toHaveBeenCalledTimes(2)
   })
 
   it("re-writes on rotation and updates the db mirror", async () => {
-    stubProviders(["0x1", "0x2"], ["0x3"])
+    stubProviders({
+      [GOOGLE_OIDC_ISSUER]: ["0x1", "0x2"],
+      [APPLE_OIDC_ISSUER]: ["0x3"],
+    })
     await service.syncJwkKeys()
 
-    stubProviders(["0x9", "0x2"], ["0x3"])
+    stubProviders({
+      [GOOGLE_OIDC_ISSUER]: ["0x9", "0x2"],
+      [APPLE_OIDC_ISSUER]: ["0x3"],
+    })
     const result = await service.syncJwkKeys()
     expect(result.added).toEqual([9n])
     expect(result.removed).toEqual([1n])
-    expect(setGoogleJwks).toHaveBeenLastCalledWith([9n, 2n], undefined)
-    expect(setAppleJwks).toHaveBeenCalledTimes(2)
+    expect(setIssuerJwks).toHaveBeenCalledWith(GOOGLE_OIDC_ISSUER, [9n, 2n], undefined)
+    expect(setIssuerJwks).toHaveBeenCalledTimes(4)
 
     const ids = await dbIds()
     expect(ids).toEqual(expect.arrayContaining([9n, 2n, 3n]))
@@ -99,23 +104,32 @@ describe("JWKSyncService change-gated sync", () => {
   })
 
   it("refuses to sync when a provider returns an empty JWKS", async () => {
-    stubProviders(["0x1"], ["0x3"])
+    stubProviders({
+      [GOOGLE_OIDC_ISSUER]: ["0x1"],
+      [APPLE_OIDC_ISSUER]: ["0x3"],
+    })
     await service.syncJwkKeys()
 
-    stubProviders([], ["0x3"])
+    stubProviders({
+      [GOOGLE_OIDC_ISSUER]: [],
+      [APPLE_OIDC_ISSUER]: ["0x3"],
+    })
     await expect(service.syncJwkKeys()).rejects.toThrow(/empty JWKS/)
-    expect(setGoogleJwks).toHaveBeenCalledTimes(1)
+    expect(setIssuerJwks).toHaveBeenCalledTimes(2)
     expect(await dbIds()).toContain(1n)
   })
 
   it("retries on the next run when the contract write fails (db not advanced)", async () => {
-    stubProviders(["0x1"], ["0x3"])
-    setGoogleJwks.mockRejectedValueOnce(new Error("tx failed"))
+    stubProviders({
+      [GOOGLE_OIDC_ISSUER]: ["0x1"],
+      [APPLE_OIDC_ISSUER]: ["0x3"],
+    })
+    setIssuerJwks.mockRejectedValueOnce(new Error("tx failed"))
     await expect(service.syncJwkKeys()).rejects.toThrow("tx failed")
     expect(await dbIds()).toEqual([])
 
     const retry = await service.syncJwkKeys()
     expect(retry.added).toEqual([1n, 3n])
-    expect(setGoogleJwks).toHaveBeenLastCalledWith([1n], undefined)
+    expect(setIssuerJwks).toHaveBeenCalledWith(GOOGLE_OIDC_ISSUER, [1n], undefined)
   })
 })

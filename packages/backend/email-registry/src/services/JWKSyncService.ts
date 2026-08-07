@@ -1,9 +1,5 @@
-import {
-  APPLE_OIDC_ISSUER,
-  GOOGLE_OIDC_ISSUER,
-  OidcKeyRegistryServer,
-} from "./OidcKeyRegistryServer.js"
-import { PublicKeyRegistry } from "@obsidion/sdk"
+import { OidcKeyRegistryServer } from "./OidcKeyRegistryServer.js"
+import { PublicKeyRegistry, SUPPORTED_OIDC_ISSUERS } from "@obsidion/sdk"
 import RegistryStore from "../registryStore.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
@@ -12,10 +8,8 @@ type SortedKeys = {
   expiredKeys: bigint[]
 }
 
-type ProviderJwkSets = {
-  google: bigint[]
-  apple: bigint[]
-}
+/** Per-issuer JWK id sets, keyed by OIDC issuer URL. */
+type ProviderJwkSets = Record<string, bigint[]>
 
 export class JWKSyncService {
   private emailRegistryServer: OidcKeyRegistryServer
@@ -31,7 +25,7 @@ export class JWKSyncService {
     const providerJWKs = await this.fetchKeysFromProviders()
     const dbJWKs = await this.fetchKeysFromDb()
 
-    const flattenedProviderJwks = [...providerJWKs.google, ...providerJWKs.apple]
+    const flattenedProviderJwks = Object.values(providerJWKs).flat()
     const { newKeys, expiredKeys } = this.categorizeKeys(flattenedProviderJwks, dbJWKs)
 
     if (newKeys.length === 0 && expiredKeys.length === 0) {
@@ -53,20 +47,19 @@ export class JWKSyncService {
 
   public async fetchKeysFromProviders(): Promise<ProviderJwkSets> {
     const publicKeyRegistry = new PublicKeyRegistry()
-    const [googleKeys, appleKeys] = await Promise.all([
-      publicKeyRegistry.getPublicKeysByIssuer(GOOGLE_OIDC_ISSUER),
-      publicKeyRegistry.getPublicKeysByIssuer(APPLE_OIDC_ISSUER),
-    ])
-    const sets = {
-      google: googleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
-      apple: appleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
-    }
-    // An empty set would zero out that issuer's on-chain allowlist and brick its claims —
-    // treat it as a bad fetch, never a rotation.
-    if (sets.google.length === 0 || sets.apple.length === 0) {
-      throw new Error("Provider returned an empty JWKS — refusing to sync")
-    }
-    return sets
+    const entries = await Promise.all(
+      SUPPORTED_OIDC_ISSUERS.map(async (issuer) => {
+        const keys = await publicKeyRegistry.getPublicKeysByIssuer(issuer)
+        const ids = keys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!))
+        // An empty set would zero out that issuer's on-chain allowlist and brick its claims —
+        // treat it as a bad fetch, never a rotation.
+        if (ids.length === 0) {
+          throw new Error(`Provider returned an empty JWKS for ${issuer} — refusing to sync`)
+        }
+        return [issuer, ids] as const
+      }),
+    )
+    return Object.fromEntries(entries)
   }
 
   public async fetchKeysFromDb(): Promise<bigint[]> {
@@ -91,8 +84,9 @@ export class JWKSyncService {
     jwks: ProviderJwkSets,
     options?: SendInteractionOptions,
   ): Promise<void> {
-    await this.emailRegistryServer.setGoogleJwks(jwks.google, options)
-    await this.emailRegistryServer.setAppleJwks(jwks.apple, options)
+    for (const [issuer, jwkIds] of Object.entries(jwks)) {
+      await this.emailRegistryServer.setIssuerJwks(issuer, jwkIds, options)
+    }
   }
 
   private async addKeysToDb(keys: bigint[]): Promise<void> {

@@ -8,14 +8,13 @@ import {
   DEFAULT_CONTRACTS,
   OidcKeyRegistryContract,
   PublicKeyRegistry,
+  SUPPORTED_OIDC_ISSUERS,
   ServiceContractBase,
   processAud,
   processIssuer,
 } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
-export const GOOGLE_OIDC_ISSUER = "https://accounts.google.com"
-export const APPLE_OIDC_ISSUER = "https://appleid.apple.com"
 const MAX_KEYS_PER_ISSUER = 10
 
 export class OidcKeyRegistryServer extends ServiceContractBase {
@@ -98,18 +97,14 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
 
   public async syncProviderJwksToContract(options?: SendInteractionOptions) {
     const pkr = new PublicKeyRegistry()
-    const [googleKeys, appleKeys] = await Promise.all([
-      pkr.getGooglePublicKeys(),
-      pkr.getApplePublicKeys(),
-    ])
-    await this.setGoogleJwks(
-      googleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
-      options,
-    )
-    await this.setAppleJwks(
-      appleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
-      options,
-    )
+    for (const issuer of SUPPORTED_OIDC_ISSUERS) {
+      const keys = await pkr.getPublicKeysByIssuer(issuer)
+      await this.setIssuerJwks(
+        issuer,
+        keys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
+        options,
+      )
+    }
   }
 
   /** @deprecated OIDC JWK rotation is issuer-scoped; prefer setIssuerJwks. */
@@ -181,37 +176,32 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     jwkIds: bigint[],
     options?: SendInteractionOptions,
   ) {
-    await this.batchAddAudsAndIssuerJwks(auds, jwkIds, jwkIds, options)
+    const issuerJwks = Object.fromEntries(SUPPORTED_OIDC_ISSUERS.map((issuer) => [issuer, jwkIds]))
+    await this.batchAddAudsAndIssuerJwks(auds, issuerJwks, options)
   }
 
   public async batchAddAudsAndIssuerJwks(
     auds: string[],
-    googleJwkIds: bigint[],
-    appleJwkIds: bigint[],
+    issuerJwks: Record<string, bigint[]>,
     options?: SendInteractionOptions,
   ) {
     const emailRegistry = await this.getOidcKeyRegistry()
     const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
-    const paddedGoogleJwkIds = this.padJwkIds(googleJwkIds)
-    const paddedAppleJwkIds = this.padJwkIds(appleJwkIds)
-    const googleIssuerHash = this.issuerToHash(GOOGLE_OIDC_ISSUER)
-    const appleIssuerHash = this.issuerToHash(APPLE_OIDC_ISSUER)
+    const issuerEntries = Object.entries(issuerJwks)
+    const totalJwks = issuerEntries.reduce((sum, [, ids]) => sum + ids.length, 0)
 
     const calls = [
       ...auds.map((aud) => emailRegistry.methods.add_aud(BigInt(processAud(aud)))),
-      emailRegistry.methods.set_issuer_jwks(
-        googleIssuerHash,
-        paddedGoogleJwkIds,
-        googleJwkIds.length,
-      ),
-      emailRegistry.methods.set_issuer_jwks(
-        appleIssuerHash,
-        paddedAppleJwkIds,
-        appleJwkIds.length,
+      ...issuerEntries.map(([issuer, jwkIds]) =>
+        emailRegistry.methods.set_issuer_jwks(
+          this.issuerToHash(issuer),
+          this.padJwkIds(jwkIds),
+          jwkIds.length,
+        ),
       ),
     ]
 
-    if (auds.length === 0 && googleJwkIds.length === 0 && appleJwkIds.length === 0) {
+    if (auds.length === 0 && totalJwks === 0) {
       console.log("No AUDs or JWKs to add")
       return
     }
@@ -220,7 +210,7 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     // So we can fit at most 4 calls per batch.
     const MAX_CALLS_PER_BATCH = 4
     console.log(
-      `Batch adding ${auds.length} AUDs, ${googleJwkIds.length} Google JWKs, and ${appleJwkIds.length} Apple JWKs...`,
+      `Batch adding ${auds.length} AUDs and ${totalJwks} JWKs across ${issuerEntries.length} issuers...`,
     )
 
     for (let i = 0; i < calls.length; i += MAX_CALLS_PER_BATCH) {
