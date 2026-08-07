@@ -5,11 +5,15 @@ struct HomeTopBar: View {
     let userHandle: String
     var hasUnviewedStory: Bool = true
     var hasUnreadNotifications: Bool = false
+    /// Tag registration progress: "none" | "pending" | "escalated" | "failed".
+    /// Anything but "none" renders a status capsule under the tag.
+    var registrationState: String = "none"
     var onAvatarTap: () -> Void = {}
     var onNotificationTap: () -> Void
     /// History / clock icon → Activity (frame 1 top bar). Defaults to a no-op so
     /// existing previews that don't wire it still compile.
     var onHistoryTap: () -> Void = {}
+    var onRegistrationBadgeTap: () -> Void = {}
 
     private let nameGradient = LinearGradient(
         colors: [.white, Color(hex: "#DEDEDE")],
@@ -29,6 +33,23 @@ struct HomeTopBar: View {
     private var tagSuffix: String {
         guard let dotIndex = userHandle.firstIndex(of: ".") else { return "" }
         return String(userHandle[dotIndex...])
+    }
+
+    private var registrationBadgeLabel: String? {
+        switch registrationState {
+        case "pending": return "Registering…"
+        case "escalated": return "Still registering — tap for info"
+        case "failed": return "Tag unavailable — tap to fix"
+        default: return nil
+        }
+    }
+
+    private var registrationBadgeColor: Color {
+        switch registrationState {
+        case "failed": return AppTheme.accentPink
+        case "escalated": return Color.orange
+        default: return AppTheme.secondaryText
+        }
     }
 
     var body: some View {
@@ -55,6 +76,21 @@ struct HomeTopBar: View {
                     Text(tagSuffix)
                         .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                         .foregroundColor(AppTheme.secondaryText)
+                    if let badgeLabel = registrationBadgeLabel {
+                        Button(action: onRegistrationBadgeTap) {
+                            Text(badgeLabel)
+                                .font(.scaledInter(11, weight: .semibold, relativeTo: .caption2))
+                                .foregroundColor(registrationBadgeColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(registrationBadgeColor.opacity(0.15))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 3)
+                        .accessibilityLabel("Tag registration status: \(badgeLabel)")
+                        .accessibilityIdentifier("home-registration-badge")
+                    }
                 }
             }
 
@@ -122,6 +158,45 @@ struct HomeTopBar: View {
             hasUnreadNotifications: true,
             onAvatarTap: { print("avatar_tap") },
             onNotificationTap: { print("notification_tap") }
+        )
+    }
+    .colorScheme(.dark)
+}
+
+#Preview("Registration pending") {
+    ZStack(alignment: .top) {
+        AuroraBackground()
+        HomeTopBar(
+            userName: "honktheg00se",
+            userHandle: "@honktheg00se.zk.money",
+            registrationState: "pending",
+            onNotificationTap: {}
+        )
+    }
+    .colorScheme(.dark)
+}
+
+#Preview("Registration escalated") {
+    ZStack(alignment: .top) {
+        AuroraBackground()
+        HomeTopBar(
+            userName: "honktheg00se",
+            userHandle: "@honktheg00se.zk.money",
+            registrationState: "escalated",
+            onNotificationTap: {}
+        )
+    }
+    .colorScheme(.dark)
+}
+
+#Preview("Registration failed") {
+    ZStack(alignment: .top) {
+        AuroraBackground()
+        HomeTopBar(
+            userName: "honktheg00se",
+            userHandle: "@honktheg00se.zk.money",
+            registrationState: "failed",
+            onNotificationTap: {}
         )
     }
     .colorScheme(.dark)

@@ -19,6 +19,7 @@ import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
+import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
@@ -84,6 +85,21 @@ function createAppServices() {
       }),
     },
   }
+}
+
+/**
+ * Non-deferrable lost-race/completion detection on app load — credential-free (a read-only
+ * account-service client + public RPC), so it runs before and independent of unlock. A pending
+ * identity is retracted if the name was lost and settled once the Registry confirms; the tag
+ * presentation gate stays in claiming-in-progress until this first tick settles. The detection
+ * loop then keeps polling while a record is open, so an in-session claim settles without a reload.
+ */
+function RegistrationDetectionMount() {
+  useEffect(() => {
+    void runBootDetection(getConfig()).catch(() => {})
+    return startDetectionLoop(getConfig())
+  }, [])
+  return null
 }
 
 /**
@@ -199,6 +215,7 @@ export function App() {
           oxideEnvProfile: services.config.oxideProfile,
         }}
       >
+        <RegistrationDetectionMount />
         <PxeBootProvider>
           <BrowserRouter>
             <Routes>

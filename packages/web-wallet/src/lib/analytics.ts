@@ -9,7 +9,11 @@ export type ONBOARDING_EVENT =
   | "onboarding_started"
   | "onboarding_signin_completed"
   | "onboarding_account_created"
+  // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
+  // (optimistic path). The confirmed event for a submitted op fires from the detection tick with
+  // custody_to_confirmed_ms from the durable record, so the pair never needs cross-session pairing.
   | "onboarding_tag_claimed"
+  | "onboarding_tag_custody"
   | "onboarding_oxide_stage"
   | "onboarding_email_step"
   | "onboarding_completed"
@@ -41,13 +45,15 @@ export function analyticsEnabled(): boolean {
 
 /**
  * Consent disclosure, shared by the onboarding modal and the Settings caption so the two can't
- * drift. Paylink events carry amount ranges, so neither may promise that amounts are never sent.
+ * drift. Paylink events carry amount ranges and a hashed link identifier (derived from the
+ * on-chain initHash), so neither may promise that amounts are never sent nor that nothing is
+ * chain-derived — "anonymized link identifier" is the honest phrasing.
  */
 export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous usage events — onboarding progress, timings, and payment-link activity as amount ranges (like “under $50”). Never exact amounts, addresses, tags, or anything on-chain. You can change this any time in Settings."
+  "Share anonymous usage events — onboarding progress, timings, and payment-link activity as amount ranges (like “under $50”) tied to an anonymized link identifier. Never exact amounts, addresses, or tags. You can change this any time in Settings."
 
 export const ANALYTICS_SETTINGS_COPY =
-  "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges. Never exact amounts, addresses, tags, or anything on-chain."
+  "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
 
 /** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
 export function sessionId(): string {

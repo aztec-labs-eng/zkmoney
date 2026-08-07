@@ -923,6 +923,7 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "paylink-create",
     })
@@ -1033,6 +1034,7 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "paylink-claim",
     })

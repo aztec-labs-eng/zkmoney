@@ -725,6 +725,132 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
+   * ClaimFPC-sponsored, TEE-attested transfer — the `NO_FROM`, gasless counterpart of
+   * {@link sendToken} for fronts with no fee service (web). Batch shape
+   * `[authorize_intents, transfer, publish_da]`: the FPC dispatches `transfer(from=user, ...)`
+   * itself, so msg_sender is the FPC and the spend rides a delegated intent the user signs once.
+   * Requires `transfer` on the FPC's deploy-time whitelist.
+   *
+   * Resolves once the transfer is mined — there is no intermediate `sentTx`/`txPromise` handle as on
+   * the self-paid path, because the sponsored send owns the whole simulate-attest-prove pipeline.
+   */
+  public async sendTokenSponsored(
+    recipient: AztecAddress,
+    amount: string,
+    sponsor: ClaimSponsorContext,
+    options?: MethodOptions<{
+      userAccount?: ObsidionAccount
+      useRawAmount?: boolean
+      resolveSpendMetadata?: SpendMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+    }>,
+  ): Promise<{
+    txHash: string
+    blockNumber: number
+    amount: bigint
+    humanReadableAmount: string
+    recipient: string
+  }> {
+    this.assertPositiveAmount(amount, "Send")
+    await this.ensureContractsRegistered()
+
+    const userAccount = options?.userAccount ?? this.account
+    if (!(userAccount instanceof ObsidionAccount)) {
+      throw new Error("sendTokenSponsored requires an ObsidionAccount user")
+    }
+    const user = userAccount.getAddress()
+    const rawAmount = options?.useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
+
+    this.emitInit()
+    const humanReadableAmount = await this.formatAmount(rawAmount)
+    assertNotCancelled(options)
+
+    const resolveSpendMetadata =
+      options?.resolveSpendMetadata ?? (await userAccount.makeSpendMetadataResolver())
+    const resolveDepositSpendMetadata = await this.resolveDepositSpendMetadataFor(
+      userAccount,
+      options,
+    )
+
+    const tokenContract = await this.getTokenContract()
+    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
+    const { chainId, version } = await chainInfoFields(this.wallet)
+
+    // The fresh nonce salts the authwit hash, so repeat sends of the same amount to the same
+    // recipient never collide on the authwit nullifier.
+    const authwitNonce = Fr.random()
+    const transferOp: Operation = {
+      kind: "transfer",
+      from: user,
+      to: recipient,
+      amount: rawAmount,
+      authwitNonce,
+    }
+    const transferInteraction = this.buildTokenOperationCall(tokenContract, transferOp, [])
+    const intentHash = await computeAuthWitMessageHash(
+      { caller: sponsor.fpcAddress, action: transferInteraction },
+      { chainId, version },
+    )
+    const combinedWitness = await userAccount
+      .getAuthProvider()
+      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [intentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
+
+    const op = await buildSponsoredTeeOperation(
+      { wallet: this.wallet, node: this.wallet.node as never },
+      {
+        fpcAddress: sponsor.fpcAddress,
+        fpcArtifact,
+        user,
+        tokenContract,
+        signer: this.getTeeSigner(),
+        operations: [transferOp],
+        buildOperationCall: (op, capsules) =>
+          this.buildTokenOperationCall(tokenContract, op, capsules),
+        resolveSpendMetadata,
+        resolveDepositSpendMetadata,
+        // `transfer` targets the token ByAddress — whitelist-matched without a witness.
+        operationClassWitnesses: [undefined],
+        accountCall,
+        intentHashes: [intentHash],
+        combinedAuthWitness: combinedWitness,
+        claim: sponsor.subscribe?.claim,
+      },
+    )
+
+    const sent = await this.wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
+      operationId: options?.operationId,
+      kind: options?.kind ?? "send",
+      confirmGate: options?.confirmGate,
+      isCancelled: options?.isCancelled,
+    })
+    const receipt = (
+      sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
+    ).receipt
+    const txHash = receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored transfer returned no tx hash")
+
+    return {
+      txHash,
+      blockNumber: Number(receipt?.blockNumber ?? NaN),
+      amount: rawAmount,
+      humanReadableAmount,
+      recipient: recipient.toString(),
+    }
+  }
+
+  /**
    * ClaimFPC-sponsored, TEE-attested exit to L1 — the `NO_FROM`, gasless counterpart of
    * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
@@ -839,6 +965,7 @@ export class TokenService extends ServiceContractBase {
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
       operationId: options?.operationId,
       kind: "withdraw",
       isCancelled: options?.isCancelled,

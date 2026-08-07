@@ -1,16 +1,15 @@
 /**
- * Send + request rails to a saved contact. Send is a sponsor-FPC-paid `TokenService.sendToken`
- * (web has no fee service, and unlike withdraw there is no ClaimFPC-sponsored transfer batch —
- * the registry's sponsorFPC is the only fee rail, mirroring the xmtp-bot's resolver) followed by
- * a best-effort XMTP transfer broadcast; the recipient's PXE scan is the fallback if XMTP misses.
- * Request is an XMTP announce, persisted to RequestStorage only on confirmed delivery.
+ * Send + request rails to a saved contact. Send is a ClaimFPC-sponsored
+ * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
+ * send folds the subscription (and account setup) into its own batch — followed by a best-effort
+ * XMTP transfer broadcast; the recipient's PXE scan is the fallback if XMTP misses. Request is an
+ * XMTP announce, persisted to RequestStorage only on confirmed delivery.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import {
   ContractService,
-  ObsidionFeeJuicePaymentMethod,
   nextOperationId,
+  type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
@@ -27,6 +26,7 @@ import { getConfig } from "../../config/env"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { getXmtpSender, getXmtpUiState } from "../../platform/xmtp/xmtpLifecycle"
+import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
@@ -38,19 +38,22 @@ export interface ContactPayDeps {
   contractService: ContractService
 }
 
-/** Registry sponsorFPC wrapped as the fee payer; fails loud where none is deployed (mainnet). */
-async function sponsorFeeMethod(deps: ContactPayDeps): Promise<ObsidionFeeJuicePaymentMethod> {
-  const fpcAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-  if (!fpcAddress) throw new Error("No sponsor FPC on this network — sends unavailable")
-  const instance = await deps.wallet.node.getContract(fpcAddress)
-  if (!instance) throw new Error(`Sponsor FPC not found on-chain at ${fpcAddress}`)
-  const artifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-  await deps.wallet.registerContract(instance, artifact)
-  const gasSettings = GasSettings.fallback({
-    maxFeesPerGas: await deps.wallet.node.getCurrentMinFees(),
-    gasLimits: Gas.from((await deps.wallet.node.getNodeInfo()).txsLimits.gas),
-  })
-  return new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
+/** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
+async function sponsorContext(deps: ContactPayDeps): Promise<ClaimSponsorContext> {
+  const fpcAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
+  if (!fpcAddress) throw new Error("No ClaimFPC on this network — sends unavailable")
+  const fpcArtifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+  return {
+    fpcAddress,
+    fpcArtifact,
+    subscribe: await subscribeContext({
+      wallet: deps.wallet,
+      account: deps.account,
+      config: getConfig(),
+      fpcAddress,
+      fpcArtifact,
+    }),
+  }
 }
 
 function networkId(): string {
@@ -80,39 +83,40 @@ export async function sendToContact(
 ): Promise<{ txHash: string }> {
   onStage("resolving")
   const resolved = await resolveContact(args.tag)
-  const [fee, token, resolveSpendMetadata] = await Promise.all([
-    sponsorFeeMethod(deps),
+  const [sponsor, token, resolveSpendMetadata] = await Promise.all([
+    sponsorContext(deps),
     deps.tokenService.fetchTokenInformation(),
     deps.account.makeSpendMetadataResolver(),
   ])
 
   onStage("proving")
-  const result = await deps.tokenService.sendToken(
+  // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
+  // so there is no pre-mine handle to broadcast against.
+  const result = await deps.tokenService.sendTokenSponsored(
     AztecAddress.fromStringUnsafe(resolved.l2Address),
     args.amountDisplay,
+    sponsor,
     {
       resolveSpendMetadata,
+      userAccount: deps.account,
       // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
       operationId: nextOperationId("send"),
-      sendOptions: { from: deps.account.getAddress(), fee: { paymentMethod: fee } },
     },
   )
-  const txHash = await result.txHash
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  const txHash = result.txHash
   onStage("submitting")
 
-  // Best-effort broadcast, fired while the mine is awaited. Requires this tab to be the XMTP
-  // leader; the on-chain TransferEvent remains the recipient's source of truth either way.
+  // Best-effort broadcast. Requires this tab to be the XMTP leader; the on-chain TransferEvent
+  // remains the recipient's source of truth either way.
   const xmtp = getXmtpSender()
   if (xmtp) {
-    const sentTx = (await result.sentTx) as { amount?: bigint }
     void new TransferBroadcaster(xmtp)
       .broadcast({
         recipientXmtpAddress: resolved.xmtpAddress,
         senderTag: args.senderTag,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-        amountAtomic: (
-          sentTx.amount ?? parseUnits(args.amountDisplay, token.decimals)
-        ).toString(),
+        amountAtomic: result.amount.toString(),
         networkId: networkId(),
         txHash,
       })
@@ -121,7 +125,6 @@ export async function sendToContact(
       })
   }
 
-  await result.txPromise
   const bold = resolveAssetConstants(getConfig().network).BOLD
   await TransactionStorage.get(new WebStorageAdapter()).addTokenTransaction(
     "send",

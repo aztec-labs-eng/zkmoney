@@ -5,7 +5,6 @@
  * a client bug. The same set is whitelisted on the CloudFront origin-request policy.
  */
 import { describe, expect, it } from "vitest"
-import type { AddressInfo } from "node:net"
 import cors from "cors"
 import express, { type Express } from "express"
 
@@ -16,6 +15,7 @@ import {
   SESSION_HEADER,
   SESSION_SIGNATURE_HEADER,
 } from "../src/gating/xSessionCredential.js"
+import { withServer } from "./harness/withServer.js"
 
 /** Mirrors createApp()'s cors() options; app.ts is not importable without a live config + DB. */
 function corsApp(): Express {
@@ -31,17 +31,6 @@ function corsApp(): Express {
   )
   app.post("/bundler/deploy", (_req, res) => res.json({ ok: true }))
   return app
-}
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
 }
 
 describe("CORS credential headers", () => {
