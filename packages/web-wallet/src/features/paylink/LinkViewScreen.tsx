@@ -85,11 +85,15 @@ export function LinkViewScreen() {
   const [checking, setChecking] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
+  const [chainNow, setChainNow] = useState<number>()
   const { copied, copy } = useCopy()
 
   // Creator-side reclaim: only for an email link this device created, still unclaimed,
   // and past its claim window (web deposits open immediately, so post-expiry is the
-  // only refund window). Reclaiming additionally needs the creator's account unlocked.
+  // only refund window). The window is defined in CHAIN time — the contract's check
+  // runs against block timestamps — so gate on the chain tip when it's readable and
+  // only fall back to wall clock while it isn't. Reclaiming additionally needs the
+  // creator's account unlocked.
   const expiredCreatorLink =
     link?.flavor === "email" &&
     link.status === "unclaimed" &&
@@ -97,7 +101,7 @@ export function LinkViewScreen() {
     !creatorRow.isRefunded &&
     !creatorRow.isClaimed &&
     typeof creatorRow.untilClaimable === "number" &&
-    Date.now() / 1000 > creatorRow.untilClaimable
+    (chainNow ?? Date.now() / 1000) > creatorRow.untilClaimable
   const reclaimable =
     expiredCreatorLink &&
     !!obsidionAccount &&
@@ -119,6 +123,13 @@ export function LinkViewScreen() {
     }
     void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
     if (viewDeps) {
+      void viewDeps.wallet.node
+        .getBlock("latest" as never)
+        .then(
+          (b) =>
+            !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)),
+        )
+        .catch(() => {})
       setChecking(true)
       viewLink(viewDeps, fragment)
         .then((l) => !cancelled && setLink(l))
