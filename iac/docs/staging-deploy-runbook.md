@@ -338,11 +338,17 @@ DATABASE_URL="$(echo "$DB" | sed -E 's#@[^/]+/#@localhost:5432/#')" \
   pnpm --filter @obsidion/account-service db:migrate
 ```
 
-The migrations (`001`/`002`/`003`) are idempotent `CREATE … IF NOT EXISTS`; the
-service role has `GRANT ALL ON SCHEMA public`, enough for the DDL. Fallback:
-paste the three
-`packages/backend/account-service/src/db/migrations/00{1,2,3}_*.sql` files as
-heredocs into a bastion `psql` session.
+The migrations are idempotent — DDL is `CREATE … IF NOT EXISTS`, and `008`'s data
+purge is predicate-guarded so re-runs are no-ops; the service role has
+`GRANT ALL ON SCHEMA public`, enough for both. Fallback: paste the
+`packages/backend/account-service/src/db/migrations/*.sql` files as heredocs
+into a bastion `psql` session.
+
+For a release carrying a data migration (first: `008`, the plaintext-identity
+purge), run the migrate step **before AND after** the AS-8 roll — the trailing
+run purges rows the outgoing task generation wrote during the ECS overlap.
+Correctness never depends on the ordering (new code cannot match pre-`008`
+rows), so a missed run degrades retention timing, not behavior.
 
 ### AS-8 — Flip `track_deployed_image`, re-roll, smoke
 
@@ -458,6 +464,35 @@ A `/health` 200 means all three passed. A crash-loop past AS-8 means one didn't
 > root key.
 
 ---
+
+## Adding zkmoney-api (analytics ingest)
+
+Same incremental-add shape as account-service, with no operator keys — the only
+secret is `DATABASE_URL`, which `rds-bootstrap.sh` writes. Steps mirror AS-1 →
+AS-8:
+
+1. **Build the image** — dispatch `deploy-backend-staging` with
+   `services: zkmoney-api`; the roll step skips green (no service yet). Note the
+   8-char `<sha>`.
+2. **Apply** — in `terraform.tfvars`: `zkmoney_api_image_tag = "<sha>"`,
+   `zkmoney_api_track_deployed_image = false`; `terraform apply`. The task
+   crash-loops until the DB exists — expected.
+3. **Bootstrap the DB** — re-run `rds-bootstrap.sh` from the bastion (Step 5b);
+   idempotent, adds the `zkmoney_api` DB + role and writes
+   `/obsidion/staging/zkmoney-api/DATABASE_URL`.
+4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
+   tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
+   `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
+   migrations are idempotent `CREATE … IF NOT EXISTS`.
+5. **Re-roll + flip** — re-dispatch with `services: zkmoney-api`, then set
+   `zkmoney_api_track_deployed_image = true` and apply. Smoke:
+   `curl https://zkmoney.staging.zk.money/health` (DB-backed — a 200 proves
+   Postgres is reachable), then POST a test event through the edge and confirm
+   the stored `user_agent` is the client's, not "Amazon CloudFront".
+6. **Point the wallet at it** — set the GitHub repo variable
+   `WEB_WALLET_ZKMONEY_API_URL=https://zkmoney.staging.zk.money`; the next
+   web-wallet deploy from `next` bakes it in. Unset, the wallet's analytics
+   client is a silent no-op by design.
 
 ## Viewing logs
 

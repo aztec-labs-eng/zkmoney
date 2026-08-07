@@ -45,6 +45,7 @@ describe("loadConfig", () => {
     })
   })
 
+
   it("VITE_OXIDE_* overrides the baked profile", () => {
     const config = loadConfig({
       VITE_OXIDE_MANIFEST_URL: "https://example.test/manifest.json",

@@ -5,6 +5,8 @@ export type WalletIdentity = {
   handle: string
   address: string
   claimedAt: number
+  /** The L1 registration is not yet confirmed — tag surfaces render claiming-in-progress. */
+  pending?: boolean
 }
 
 const STORAGE_KEY = "webwallet.identity"
@@ -32,6 +34,19 @@ export function saveWalletIdentity(identity: WalletIdentity): void {
 
 export function clearWalletIdentity(): void {
   localStorage.removeItem(STORAGE_KEY)
+}
+
+/** L1 confirmed: drop the pending marker so tag surfaces render settled ownership. */
+export function confirmWalletIdentity(): void {
+  const identity = loadWalletIdentity()
+  if (!identity?.pending) return
+  const { pending: _pending, ...settled } = identity
+  saveWalletIdentity(settled)
+}
+
+/** The name race was lost: a pending identity must never be presented as owned. */
+export function retractPendingWalletIdentity(): void {
+  if (loadWalletIdentity()?.pending) clearWalletIdentity()
 }
 
 /**

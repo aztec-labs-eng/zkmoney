@@ -1,13 +1,18 @@
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 
 import { createPool } from "../src/db/pool.js"
 import { PgClaimStore, type ReserveParams } from "../src/stores/PgClaimStore.js"
+import { IdentityHasher } from "../src/stores/identityHash.js"
 
 // createPool() reads DATABASE_URL set by globalSetup; max:10 gives the
 // concurrent-reserve tests ≥2 real connections so reserves overlap at the DB.
 const pool = createPool()
-const store = new PgClaimStore(pool)
+const hasher = new IdentityHasher("test-pepper")
+const store = new PgClaimStore(pool, hasher)
 
 const NAME = ("0x" + "11".repeat(32)) as Hex
 const ADDR_A = ("0x" + "aa".repeat(20)) as Address
@@ -15,6 +20,8 @@ const ADDR_B = ("0x" + "bb".repeat(20)) as Address
 const SIG = ("0x" + "cc".repeat(65)) as Hex
 const KEY = "device-key-1"
 const buf = (h: string): Buffer => Buffer.from(h.slice(2), "hex")
+// Rows written by raw SQL must carry the digest the store compares against.
+const digest = (addr: string): Buffer => hasher.hash("domain-claims:user-address", buf(addr))
 
 function params(over: Partial<ReserveParams> = {}): ReserveParams {
   return {
@@ -58,7 +65,7 @@ describe("PgClaimStore", () => {
         `INSERT INTO domain_claims
            (key_id, name_hash, user_address, nonce, deadline, status, attempts, lease_expires_at)
          VALUES ($1, $2, $3, $4, $5, 'reserved', 1, $6)`,
-        [KEY, buf(NAME), buf(ADDR_A), "1", String(now + 3600), new Date(Date.now() + 120_000)],
+        [KEY, buf(NAME), digest(ADDR_A), "1", String(now + 3600), new Date(Date.now() + 120_000)],
       )
       // This reserve enters ON CONFLICT and blocks until the blocker commits.
       const loser = store.reserve(params({ freshNonce: 2n }))
@@ -167,5 +174,134 @@ describe("PgClaimStore", () => {
     expect(
       (await store.reserve(params({ freshNonce: 405n, userAddress: ADDR_B, nowSeconds: t0 + 100 }))).kind,
     ).toBe("conflict")
+  })
+
+  it("the same address in different hex casing still replays (digest is over parsed bytes)", async () => {
+    const res = await store.reserve(params({ freshNonce: 500n, userAddress: ADDR_A }))
+    if (res.kind !== "reserved") throw new Error("expected reserved")
+    await store.finalize(KEY, NAME, res.nonce, res.deadline, SIG)
+    const upper = ("0x" + "AA".repeat(20)) as Address
+    const replay = await store.reserve(params({ freshNonce: 501n, userAddress: upper }))
+    expect(replay.kind).toBe("issued")
+  })
+
+  it("credential-kind prefixes keep the same declared key apart", async () => {
+    const a = await store.reserve(params({ keyId: "app-attest:K", freshNonce: 600n }))
+    expect(a.kind).toBe("reserved")
+    // Same declared key, different kind, different address: a distinct row, not a conflict.
+    const b = await store.reserve(
+      params({ keyId: "x-session:K", freshNonce: 601n, userAddress: ADDR_B }),
+    )
+    expect(b.kind).toBe("reserved")
+    const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
+    expect(rows.rows[0].n).toBe(2)
+  })
+
+  it("a legacy row (unprefixed key, raw 20-byte address) is invisible to new-code lookups", async () => {
+    const now = Math.floor(Date.now() / 1000)
+    await pool.query(
+      `INSERT INTO domain_claims
+         (key_id, name_hash, user_address, nonce, deadline, status, attempts, lease_expires_at)
+       VALUES ($1, $2, $3, $4, $5, 'reserved', 1, $6)`,
+      ["K", buf(NAME), buf(ADDR_A), "1", String(now + 3600), new Date(Date.now() + 120_000)],
+    )
+    const res = await store.reserve(params({ keyId: "test:K", freshNonce: 700n }))
+    expect(res.kind).toBe("reserved")
+    const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
+    expect(rows.rows[0].n).toBe(2)
+  })
+})
+
+describe("PgClaimStore.cleanupExpired", () => {
+  it("deletes rows past deadline + grace, keeps in-window rows, respects the batch bound", async () => {
+    // Synthetic caller-clock epochs put deadlines far in the DB clock's past.
+    const t0 = 2_000_000
+    for (const [key, nonce] of [
+      ["expired-1", 1n],
+      ["expired-2", 2n],
+      ["expired-3", 3n],
+    ] as const) {
+      await store.reserve(params({ keyId: key, freshNonce: nonce, nowSeconds: t0 }))
+    }
+    // A genuinely in-window row: deadline sits in the DB clock's future.
+    await store.reserve(
+      params({ keyId: "live", freshNonce: 4n, nowSeconds: Math.floor(Date.now() / 1000) }),
+    )
+
+    // The sweep needs both clocks to agree: age created_at past the grace window as well.
+    await pool.query(
+      "UPDATE domain_claims SET created_at = now() - interval '48 hours' WHERE key_id <> 'live'",
+    )
+
+    expect(await store.cleanupExpired(2)).toBe(2)
+    expect(await store.cleanupExpired(10)).toBe(1)
+    const rows = await pool.query("SELECT key_id FROM domain_claims")
+    expect(rows.rows.map((r) => r.key_id)).toEqual(["live"])
+  })
+
+  it("never sweeps a freshly-created row, however far behind the chain clock runs", async () => {
+    // A lagging L1 head signs deadlines deep in the DB clock's past; wall-clock row age is what
+    // keeps the grant alive.
+    await store.reserve(params({ keyId: "chain-lagged", freshNonce: 1n, nowSeconds: 2_000_000 }))
+    expect(await store.cleanupExpired()).toBe(0)
+    const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
+    expect(rows.rows[0].n).toBe(1)
+  })
+
+  it("never sweeps a row reissued against a lagging chain clock", async () => {
+    const t0 = 2_000_000
+    await store.reserve(params({ freshNonce: 1n, nowSeconds: t0, validityWindowSeconds: 10 }))
+    // Age the first cycle past both floors, then reissue: the new cycle is live on chain time
+    // even though its deadline is still far behind DB wall time.
+    await pool.query("UPDATE domain_claims SET created_at = now() - interval '48 hours'")
+    // Past both the deadline and the lease, so this is a reissue rather than an inflight repeat.
+    const reissued = await store.reserve(
+      params({ freshNonce: 2n, nowSeconds: t0 + 500, validityWindowSeconds: 10 }),
+    )
+    expect(reissued.kind).toBe("reserved")
+
+    expect(await store.cleanupExpired()).toBe(0)
+    const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
+    expect(rows.rows[0].n).toBe(1)
+  })
+
+  it("absorbs a sweep deleting the row between the conflicting insert and the lock", async () => {
+    const t0 = 2_000_000
+    await store.reserve(params({ freshNonce: 1n, nowSeconds: t0 }))
+    // Delete mid-reserve, the window ON CONFLICT leaves open; the retry's insert wins.
+    const raced = store.reserve(params({ freshNonce: 2n, nowSeconds: t0 }))
+    await pool.query("DELETE FROM domain_claims")
+    expect((await raced).kind).toBe("reserved")
+  })
+})
+
+describe("migration 008 predicate", () => {
+  const sql = readFileSync(
+    resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../src/db/migrations/008_purge_plaintext_identity.sql",
+    ),
+    "utf-8",
+  )
+
+  it("deletes 20-byte plaintext rows and never touches 32-byte digests, so re-runs are no-ops", async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const insert = (key: string, address: Buffer) =>
+      pool.query(
+        `INSERT INTO domain_claims
+           (key_id, name_hash, user_address, nonce, deadline, status, attempts, lease_expires_at)
+         VALUES ($1, $2, $3, '1', $4, 'reserved', 1, $5)`,
+        [key, buf(NAME), address, String(now + 3600), new Date(Date.now() + 120_000)],
+      )
+    await insert("plaintext", buf(ADDR_A))
+    await insert("hashed", digest(ADDR_A))
+
+    await pool.query(sql)
+    const first = await pool.query("SELECT key_id FROM domain_claims")
+    expect(first.rows.map((r) => r.key_id)).toEqual(["hashed"])
+
+    await pool.query(sql)
+    const second = await pool.query("SELECT key_id FROM domain_claims")
+    expect(second.rows.map((r) => r.key_id)).toEqual(["hashed"])
   })
 })
