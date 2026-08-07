@@ -41,106 +41,26 @@ jobs:
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
       backend:   ${{ steps.filter.outputs.backend }}
       iac:       ${{ steps.filter.outputs.iac }}
+      sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
+      sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
+      sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
+      sbx_front_core:     ${{ steps.filter.outputs.sbx_front_core }}
+      sbx_web_wallet:     ${{ steps.filter.outputs.sbx_web_wallet }}
+      sbx_e2e:            ${{ steps.filter.outputs.sbx_e2e }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
       - name: Compute domain flags
         id: filter
         uses: actions/github-script@v7
         with:
           script: |
-            // For pull_request events: every file in the PR. For push events:
-            // every file across the whole pushed range — `next` allows rebase
-            // merges, which push N commits, and only comparing the tip would
-            // miss the first N-1.
-            let files = [];
-            if (context.eventName === 'pull_request') {
-              // paginate() returns the flattened item array, not a response object.
-              const items = await github.paginate(github.rest.pulls.listFiles, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                pull_number: context.payload.pull_request.number,
-                per_page: 100,
-              });
-              files = items.map(f => f.filename);
-            } else {
-              const before = context.payload.before;
-              try {
-                if (!before || /^0+$/.test(before)) throw new Error('no before SHA');
-                const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  basehead: `${before}...${context.payload.after}`,
-                });
-                files = (cmp.files || []).map(f => f.filename);
-              } catch {
-                // Branch creation, or the compare failed — run everything.
-                files = ['_all_'];
-              }
-            }
-
-            // Docs never change what a suite asserts. Dropping them here is what
-            // the per-workflow `!**/*.md` globs did before the router.
-            if (!files.includes('_all_')) {
-              files = files.filter(f => !f.endsWith('.md'));
-            }
-
-            const any = (...prefixes) => files.some(f => prefixes.some(p => f.startsWith(p)));
-            const exact = (...names) => files.some(f => names.includes(f));
-
-            // Fail open: an edit to CI itself, to a root manifest, or a diff
-            // past the listFiles page budget runs the whole suite. A false
-            // negative here silently ships untested code.
-            const all =
-              files.includes('_all_') ||
-              files.length >= 300 ||
-              any('.github/workflows/', '.github/scripts/', '.github/actions/', 'scripts/', 'patches/') ||
-              exact('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json');
-
-            // `all` deliberately does NOT reach `mobile`: macos-15 minutes are the
-            // scarcest resource in the repo, and a workflow edit or lockfile bump is
-            // not evidence the parity suite needs re-running.
-            const allMobile =
-              files.includes('_all_') ||
-              files.length >= 300 ||
-              any('.github/workflows/ci.yml', '.github/workflows/ci-bb-rn.yml',
-                  '.github/scripts/bbrn-', '.github/scripts/pick-ios-simulator.sh',
-                  '.github/scripts/select-xcode.sh') ||
-              exact('pnpm-lock.yaml');
-
-            const flags = {
-              // Unit + isolation suites (ci-unit.yml). The mobile wrapper packages and
-              // packages/mobile/package.json are in scope because the nested workspace's
-              // pnpm.overrides map is what decides which sources the vitest suite resolves
-              // (@obsidion/front-core -> obsidion/front-core-mobile -> packages/front-core).
-              app:       all || any('packages/backend/', 'packages/core/', 'packages/sdk/', 'packages/contracts/',
-                                    'packages/mobile/wallet-mobile/', 'packages/front-core/',
-                                    'packages/mobile/obsidion/', 'packages/mobile/noir/',
-                                    'packages/mobile/patches/', 'packages/mobile/scripts/')
-                             || exact('packages/mobile/package.json', 'packages/mobile/pnpm-lock.yaml',
-                                      'packages/mobile/pnpm-workspace.yaml'),
-              sdk:       all || any('packages/sdk/', 'packages/core/', 'packages/contracts/', 'packages/proving-progress/', 'vendor/oxide'),
-              contracts: all || any('packages/contracts/', 'vendor/oxide/noir-projects/'),
-              wallet:    all || any('packages/web-wallet/', 'packages/design-system/', 'packages/front-core/'),
-              // bb-rn parity on macos-15 (ci-bb-rn.yml) — the scarcest runner
-              // minutes in the repo, so this list stays tight.
-              mobile:    allMobile || any('packages/mobile/aztec/bb-rn.js/', 'packages/mobile/bb-rn-tester/', 'packages/mobile/aztec/foundation/', 'packages/contracts/contracts/alpha/alpha_account/Nargo.toml'),
-              // Drift guards (ci-drift-guards.yml), one flag per job so a paylink edit
-              // doesn't pay for the 30-minute nargo+bb VK rebuild and vice versa.
-              drift_vk:  all || any('packages/contracts/circuits/app_attest_chain/', 'packages/contracts/contracts/libs/app_attest_chain/',
-                                    'packages/core/src/constants/', 'packages/sdk/scripts/app-attest/')
-                             || exact('packages/sdk/package.json', 'packages/contracts/package.json'),
-              drift_pay: all || any('packages/contracts/contracts/paylink/', 'packages/contracts/contracts/libs/paylink_note/',
-                                    'packages/contracts/circuits/zkJWT/', 'packages/core/src/constants/')
-                             || exact('packages/backend/address-registry/deployed-contracts.json', 'packages/backend/src/deploy.ts',
-                                      'packages/backend/scripts/check-paylink-freshness.ts', 'packages/backend/src/checkPaylinkFreshness.test.ts',
-                                      'packages/backend/package.json', 'packages/core/package.json', 'packages/contracts/package.json'),
-              backend:   all || any('packages/backend/', 'packages/core/src/constants/'),
-              iac:       all || any('iac/'),
-            };
-
-            for (const [key, val] of Object.entries(flags)) {
-              core.setOutput(key, val ? 'true' : 'false');
-              core.info(`${key}: ${val}`);
-            }
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/detect-domains.mjs`;
+            const { default: detect } = await import(pathToFileURL(mod).href);
+            await detect({ github, context, core });
 
   # ── Stage 2: Unit + isolation tests ───────────────────────────────────────
   # Covers: address-registry, zkmoney-api, @obsidion/core isolation,
@@ -168,17 +88,27 @@ jobs:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
   # ── Stage 2: Full sandbox integration suite ────────────────────────────────
-  # Most expensive job (~45 min). Path-gated so it doesn't run on infra-only
-  # or doc-only changes.
+  # Most expensive job (~45 min). One input per job: only sdk-tests, fpc-helpers
+  # and web-wallet-e2e start a sandbox, and the other three are there for the
+  # contract artifact and the sdk build chain, so they gate on far less.
   sandbox-tests:
     name: Sandbox Tests
     needs: detect
     if: |
-      needs.detect.outputs.sdk == 'true' ||
-      needs.detect.outputs.contracts == 'true' ||
-      needs.detect.outputs.wallet == 'true' ||
-      needs.detect.outputs.backend == 'true'
+      needs.detect.outputs.sbx_contracts_unit == 'true' ||
+      needs.detect.outputs.sbx_sdk == 'true' ||
+      needs.detect.outputs.sbx_fpc == 'true' ||
+      needs.detect.outputs.sbx_front_core == 'true' ||
+      needs.detect.outputs.sbx_web_wallet == 'true' ||
+      needs.detect.outputs.sbx_e2e == 'true'
     uses: ./.github/workflows/ci-sandbox.yml
+    with:
+      run_contracts_unit: ${{ needs.detect.outputs.sbx_contracts_unit == 'true' }}
+      run_sdk:            ${{ needs.detect.outputs.sbx_sdk == 'true' }}
+      run_fpc:            ${{ needs.detect.outputs.sbx_fpc == 'true' }}
+      run_front_core:     ${{ needs.detect.outputs.sbx_front_core == 'true' }}
+      run_web_wallet:     ${{ needs.detect.outputs.sbx_web_wallet == 'true' }}
+      run_e2e:            ${{ needs.detect.outputs.sbx_e2e == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
