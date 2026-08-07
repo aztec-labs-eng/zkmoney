@@ -143,37 +143,36 @@ jobs:
           # owner's account and cannot be disabled.)
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             ALIAS="launch-campaign-web-pr-${{ github.event.pull_request.number }}-zkpassport.vercel.app"
-            vercel alias set "$DEPLOY_URL" "$ALIAS" --token=${{ secrets.VERCEL_TOKEN }}
+            vercel alias set "$DEPLOY_URL" "$ALIAS" --scope zkpassport --token=${{ secrets.VERCEL_TOKEN }}
             echo "alias=https://$ALIAS" >> $GITHUB_OUTPUT
           fi
 
-      - name: Comment deployment URL on PR
+      - name: Report deploy on PR
         if: github.event_name == 'pull_request'
         uses: actions/github-script@v7
         with:
           script: |
-            const marker = '<!-- launch-campaign-deploy-url -->';
-            const body = `${marker}\n🚀 **Launch campaign preview:** ${{ steps.deploy.outputs.alias }}\n(immutable: ${{ steps.deploy.outputs.url }})`;
-
-            // Delete the previous deploy comment and post a fresh one: an
-            // edited comment keeps its old timeline position and notifies
-            // nobody, while this keeps one visible comment at the bottom of
-            // the thread per deploy.
-            const { data: comments } = await github.rest.issues.listComments({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-            });
-            for (const c of comments.filter((c) => c.body && c.body.includes(marker))) {
-              await github.rest.issues.deleteComment({
-                comment_id: c.id,
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-              });
-            }
+            // One new comment per successful deploy, immutable URL, bottom of
+            // the thread.
             await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body,
+              body: `🚀 **Launch campaign preview:** ${{ steps.deploy.outputs.url }}`,
             });
+
+            // Append the stable per-PR alias to the PR description, once.
+            const alias = '${{ steps.deploy.outputs.alias }}';
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+            });
+            if (!(pr.body || '').includes(alias)) {
+              await github.rest.pulls.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.issue.number,
+                body: `${pr.body || ''}\n\n---\n🚀 **Launch campaign preview** (\`${pr.head.ref}\`, PR #${pr.number}): ${alias}`,
+              });
+            }
