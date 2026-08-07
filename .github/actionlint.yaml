@@ -1,0 +1,6 @@
+# Self-hosted ephemeral spot runners (gantry). actionlint only knows GitHub-hosted labels and
+# rejects anything else, so they have to be declared.
+self-hosted-runner:
+  labels:
+    - gantry-aztec-8cpu
+    - gantry-x64-8cpu

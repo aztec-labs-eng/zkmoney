@@ -20,9 +20,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ── Stage 1: Detect changed domains ───────────────────────────────────────
+  # ── Stage 1: Plan the run ─────────────────────────────────────────────────
+  # Resolves the changed files against the CI graph (.github/scripts/ci-graph*.mjs) into one
+  # output per job, plus `record` — the JSON with a booking path and dep chain per job, which
+  # `gate` reconciles against so a job that silently never starts fails the run.
   detect:
-    name: Detect changed domains
+    name: Plan
     runs-on: ubuntu-latest
     # Draft PRs skip CI entirely (repo convention — see CLAUDE.md). Guarding
     # here rather than in each sub-workflow means one skip cascades to all of
@@ -32,46 +35,48 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      app:       ${{ steps.filter.outputs.app }}
-      sdk:       ${{ steps.filter.outputs.sdk }}
-      contracts: ${{ steps.filter.outputs.contracts }}
-      wallet:    ${{ steps.filter.outputs.wallet }}
-      mobile:    ${{ steps.filter.outputs.mobile }}
-      drift_vk:  ${{ steps.filter.outputs.drift_vk }}
-      drift_pay: ${{ steps.filter.outputs.drift_pay }}
-      backend:   ${{ steps.filter.outputs.backend }}
-      iac:       ${{ steps.filter.outputs.iac }}
-      sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
-      sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
-      sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
-      sbx_front_core:     ${{ steps.filter.outputs.sbx_front_core }}
-      sbx_web_wallet:     ${{ steps.filter.outputs.sbx_web_wallet }}
-      sbx_e2e:            ${{ steps.filter.outputs.sbx_e2e }}
+      record:      ${{ steps.plan.outputs.record }}
+      ci_checks:   ${{ steps.plan.outputs.ci_checks }}
+      bbrn_parity: ${{ steps.plan.outputs.bbrn_parity }}
+      unit_any:                 ${{ steps.plan.outputs.unit_any }}
+      unit_address_registry:    ${{ steps.plan.outputs.unit_address_registry }}
+      unit_zkmoney_api:         ${{ steps.plan.outputs.unit_zkmoney_api }}
+      unit_core_isolation:      ${{ steps.plan.outputs.unit_core_isolation }}
+      unit_mobile_wallet:       ${{ steps.plan.outputs.unit_mobile_wallet }}
+      postgres_email_registry:  ${{ steps.plan.outputs.postgres_email_registry }}
+      postgres_account_service: ${{ steps.plan.outputs.postgres_account_service }}
+      sandbox_build_contracts:  ${{ steps.plan.outputs.sandbox_build_contracts }}
+      sandbox_contracts_unit:   ${{ steps.plan.outputs.sandbox_contracts_unit }}
+      sandbox_sdk_tests:        ${{ steps.plan.outputs.sandbox_sdk_tests }}
+      sandbox_fpc_helpers:      ${{ steps.plan.outputs.sandbox_fpc_helpers }}
+      sandbox_front_core:       ${{ steps.plan.outputs.sandbox_front_core }}
+      sandbox_web_wallet:       ${{ steps.plan.outputs.sandbox_web_wallet }}
+      sandbox_web_wallet_e2e:   ${{ steps.plan.outputs.sandbox_web_wallet_e2e }}
+      drift_vk:                 ${{ steps.plan.outputs.drift_vk }}
+      drift_paylink:            ${{ steps.plan.outputs.drift_paylink }}
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/scripts
 
-      - name: Compute domain flags
-        id: filter
+      - name: Resolve the CI graph
+        id: plan
         uses: actions/github-script@v7
         with:
           script: |
             const { pathToFileURL } = require('node:url');
-            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/detect-domains.mjs`;
-            const { default: detect } = await import(pathToFileURL(mod).href);
-            await detect({ github, context, core });
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-resolve.mjs`;
+            const { default: plan } = await import(pathToFileURL(mod).href);
+            await plan({ github, context, core });
 
   # ── Stage 2: Unit + isolation tests ───────────────────────────────────────
-  # Covers: address-registry, zkmoney-api, @obsidion/core isolation,
-  #         mobile wallet vitest.
+  # Four suites in one matrix — address-registry, zkmoney-api, @obsidion/core isolation,
+  # mobile wallet vitest. A matrix cannot skip individual entries, so all four still share
+  # one condition; splitting it is what lets each gate on its own input.
   unit-tests:
     name: Unit Tests
     needs: detect
-    if: |
-      needs.detect.outputs.app == 'true' ||
-      needs.detect.outputs.sdk == 'true' ||
-      needs.detect.outputs.mobile == 'true'
+    if: needs.detect.outputs.unit_any == 'true'
     uses: ./.github/workflows/ci-unit.yml
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
@@ -81,9 +86,12 @@ jobs:
     name: Postgres Tests
     needs: detect
     if: |
-      needs.detect.outputs.backend == 'true' ||
-      needs.detect.outputs.sdk == 'true'
+      needs.detect.outputs.postgres_email_registry == 'true' ||
+      needs.detect.outputs.postgres_account_service == 'true'
     uses: ./.github/workflows/ci-postgres.yml
+    with:
+      run_email_registry:  ${{ needs.detect.outputs.postgres_email_registry == 'true' }}
+      run_account_service: ${{ needs.detect.outputs.postgres_account_service == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -94,21 +102,15 @@ jobs:
   sandbox-tests:
     name: Sandbox Tests
     needs: detect
-    if: |
-      needs.detect.outputs.sbx_contracts_unit == 'true' ||
-      needs.detect.outputs.sbx_sdk == 'true' ||
-      needs.detect.outputs.sbx_fpc == 'true' ||
-      needs.detect.outputs.sbx_front_core == 'true' ||
-      needs.detect.outputs.sbx_web_wallet == 'true' ||
-      needs.detect.outputs.sbx_e2e == 'true'
+    if: needs.detect.outputs.sandbox_build_contracts == 'true'
     uses: ./.github/workflows/ci-sandbox.yml
     with:
-      run_contracts_unit: ${{ needs.detect.outputs.sbx_contracts_unit == 'true' }}
-      run_sdk:            ${{ needs.detect.outputs.sbx_sdk == 'true' }}
-      run_fpc:            ${{ needs.detect.outputs.sbx_fpc == 'true' }}
-      run_front_core:     ${{ needs.detect.outputs.sbx_front_core == 'true' }}
-      run_web_wallet:     ${{ needs.detect.outputs.sbx_web_wallet == 'true' }}
-      run_e2e:            ${{ needs.detect.outputs.sbx_e2e == 'true' }}
+      run_contracts_unit: ${{ needs.detect.outputs.sandbox_contracts_unit == 'true' }}
+      run_sdk:            ${{ needs.detect.outputs.sandbox_sdk_tests == 'true' }}
+      run_fpc:            ${{ needs.detect.outputs.sandbox_fpc_helpers == 'true' }}
+      run_front_core:     ${{ needs.detect.outputs.sandbox_front_core == 'true' }}
+      run_web_wallet:     ${{ needs.detect.outputs.sandbox_web_wallet == 'true' }}
+      run_e2e:            ${{ needs.detect.outputs.sandbox_web_wallet_e2e == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -118,18 +120,57 @@ jobs:
     needs: detect
     if: |
       needs.detect.outputs.drift_vk == 'true' ||
-      needs.detect.outputs.drift_pay == 'true'
+      needs.detect.outputs.drift_paylink == 'true'
     uses: ./.github/workflows/ci-drift-guards.yml
     with:
       run_vk: ${{ needs.detect.outputs.drift_vk == 'true' }}
-      run_paylink: ${{ needs.detect.outputs.drift_pay == 'true' }}
+      run_paylink: ${{ needs.detect.outputs.drift_paylink == 'true' }}
 
   # ── Stage 2: bb-rn.js parity (iOS simulator) ──────────────────────────────
   mobile-tests:
     name: Mobile Tests (bb-rn)
     needs: detect
-    if: needs.detect.outputs.mobile == 'true'
+    if: needs.detect.outputs.bbrn_parity == 'true'
     uses: ./.github/workflows/ci-bb-rn.yml
+
+  # ── Stage 2: CI's own checks ───────────────────────────────────────────────
+  # What proves a .github/ change. The suites above run only where the graph says an edit
+  # reaches them, so a router or workflow change is held to these instead: the YAML parses,
+  # the graph's invariants hold, and its generated half is not stale.
+  ci-checks:
+    name: CI Checks
+    needs: detect
+    if: needs.detect.outputs.ci_checks == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install actionlint
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl -fsSL -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz"
+          echo "${SHA256}  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+
+      # Only warning and above from shellcheck: the deploy workflows carry a long tail of
+      # SC2086/SC2129 style notes that would fail every run without saying anything useful.
+      - name: Lint workflows
+        env:
+          SHELLCHECK_OPTS: -S warning
+        run: ./actionlint -color
+
+      - name: CI graph
+        run: node --test .github/scripts/ci-graph.test.mjs
 
   # The required check. Runs on `always()` so it reports whatever the suites did —
   # narrowing that to a domain condition would leave the check unreported and block
@@ -143,6 +184,7 @@ jobs:
       - sandbox-tests
       - drift-guards
       - mobile-tests
+      - ci-checks
     runs-on: ubuntu-latest
     if: always()
     steps:
@@ -150,7 +192,7 @@ jobs:
         with:
           sparse-checkout: .github/scripts
 
-      # `detect` is in the list because an errored detect skips every suite, which
+      # `detect` is in the list because an errored plan skips every suite, which
       # would otherwise read as green on a run that tested nothing.
       - name: Check all required jobs
         env:
@@ -161,4 +203,20 @@ jobs:
             sandbox-tests  ${{ needs.sandbox-tests.result }}
             drift-guards   ${{ needs.drift-guards.result }}
             mobile-tests   ${{ needs.mobile-tests.result }}
+            ci-checks      ${{ needs.ci-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"
+
+      # A suite that the plan booked but that never reported reads as `skipped`, which the
+      # check above passes. Reconciling against the record is what catches it.
+      - name: Reconcile against the plan
+        if: needs.detect.result == 'success'
+        env:
+          RECORD: ${{ needs.detect.outputs.record }}
+          REPORTED: |
+            unit-tests     ${{ needs.unit-tests.result }}
+            postgres-tests ${{ needs.postgres-tests.result }}
+            sandbox-tests  ${{ needs.sandbox-tests.result }}
+            drift-guards   ${{ needs.drift-guards.result }}
+            mobile-tests   ${{ needs.mobile-tests.result }}
+            ci-checks      ${{ needs.ci-checks.result }}
+        run: .github/scripts/ci-reconcile.mjs

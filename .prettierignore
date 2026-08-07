@@ -11,6 +11,10 @@ packages/contracts/src/artifacts/*.ts
 # parse import attributes.
 packages/contracts/src/artifacts/lazy/*.ts
 
+# The CI graph's generated half. `ci-graph-gen.mjs --check` compares the file byte-for-byte
+# against what the generator emits, so a reformat would make it permanently stale.
+.github/scripts/ci-graph.generated.mjs
+
 # Build output and vendored sources.
 **/dist/
 vendor/

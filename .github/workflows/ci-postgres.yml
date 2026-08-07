@@ -4,6 +4,13 @@ name: CI — Postgres-backed Services
 # the path gating. A direct trigger here would double every run.
 on:
   workflow_call:
+    inputs:
+      run_email_registry:
+        type: boolean
+        default: true
+      run_account_service:
+        type: boolean
+        default: true
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -20,7 +27,9 @@ jobs:
   email-registry:
     name: Email Registry
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: |
+      inputs.run_email_registry &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
 
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +64,9 @@ jobs:
   account-service:
     name: Account Service
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: |
+      inputs.run_account_service &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
 
     steps:
       - uses: actions/checkout@v4
