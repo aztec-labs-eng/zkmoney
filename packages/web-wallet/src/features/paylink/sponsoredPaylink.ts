@@ -1,11 +1,12 @@
 /**
- * Web glue for the ClaimFPC-sponsored DIRECT paylink rail. The sponsored
- * create/claim/view orchestration lives in the shared `PaylinkService`
- * (converged with mobile); this module only supplies the web-specific
- * inputs: the `PaylinkSponsorContext` (ClaimFPC address+artifact + per-chain-day
- * sponsor index), the localStorage-parked funding-deposit redemption, and the
- * amount/link formatting. Screens build `PaylinkService` from the shared
- * front-core contexts and call these helpers.
+ * Web glue for the ClaimFPC-sponsored paylink rail (direct + email-locked
+ * create; claim is direct-only — the email claim needs a zkJWT proof and runs
+ * in the app). The sponsored create/claim/view orchestration lives in the
+ * shared `PaylinkService` (converged with mobile); this module only supplies
+ * the web-specific inputs: the `PaylinkSponsorContext` (ClaimFPC
+ * address+artifact + per-chain-day sponsor index), the localStorage-parked
+ * funding-deposit redemption, and the amount/link formatting. Screens build
+ * `PaylinkService` from the shared front-core contexts and call these helpers.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -24,7 +25,11 @@ import {
   type TeeSigner,
   type TokenService,
 } from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  DEFAULT_CONTRACTS,
+  tokenDecimalsForNetwork,
+  ZKJWT_VKEY_HASH,
+} from "@obsidion/core/constants"
 import {
   parseEscrowAmount,
   TransactionStorage,
@@ -35,7 +40,7 @@ import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { amountBucket, firePaylinkEvent, paylinkPh } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
-import type { CreateStage, PaymentLink } from "./types"
+import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable. */
 const CLAIM_WINDOW_SECONDS = 30n * 86400n
@@ -145,6 +150,7 @@ export async function startPaylinkRow(
   kind: "paylink-create" | "paylink-claim",
   action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM,
   amountHuman: number,
+  opts?: { flavor?: LinkFlavor; to?: string },
 ): Promise<string> {
   TransactionStorage.get(new WebStorageAdapter())
   const lifecycle = TxLifecycleService.getInstance()
@@ -152,8 +158,9 @@ export async function startPaylinkRow(
   const token = await deps.tokenService.fetchTokenInformation()
   await lifecycle.recordPreSubmitPaylinkRow(queueId, nextOperationId(kind), {
     action,
-    flavor: "direct",
+    flavor: opts?.flavor ?? "direct",
     kind,
+    ...(opts?.to !== undefined ? { to: opts.to } : {}),
     token: {
       symbol: token.symbol,
       name: token.name,
@@ -220,6 +227,7 @@ export async function markCreateRowClaimed(secret: string, account: string): Pro
  */
 function emitPaylinkStage(
   stage: "created" | "claimed",
+  flavor: LinkFlavor,
   initHash: { toBuffer(): Uint8Array },
   amount: bigint,
   decimals: number,
@@ -228,7 +236,7 @@ function emitPaylinkStage(
     .then((ph) =>
       firePaylinkEvent({
         stage,
-        flavor: "direct",
+        flavor,
         amount_bucket: amountBucket(amount, decimals),
         paylink_ph: ph,
       }),
@@ -236,16 +244,36 @@ function emitPaylinkStage(
     .catch(() => {})
 }
 
-/** Create a ClaimFPC-sponsored DIRECT paylink; returns the self-contained share link. */
+/**
+ * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
+ * set); returns the self-contained share link.
+ */
 export async function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
+  email?: string,
 ): Promise<PaymentLink> {
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await sponsorContext(deps)
   await redeemPendingDeposits(deps)
+
+  let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
+  if (email) {
+    // The claim-side zkJWT proof is checked against this registry + vkey, bound
+    // into the escrow note at deposit.
+    const registryAddress = await deps.contractService.getContractAddress(
+      DEFAULT_CONTRACTS.oidcKeyRegistry,
+    )
+    if (!registryAddress) {
+      throw new Error(
+        "Identity registry not available — email links can't be created on this network",
+      )
+    }
+    emailInit = { address: email, registryAddress, vkeyHash: Fr.fromString(ZKJWT_VKEY_HASH) }
+  }
+  const flavor: LinkFlavor = email ? "email" : "direct"
 
   const decimals = await tokenDecimals(deps)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
@@ -253,7 +281,10 @@ export async function createSponsoredLink(
   if (!block) throw new Error("no L2 block — is the node running?")
   const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
 
-  const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human)
+  const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human, {
+    flavor,
+    to: email,
+  })
   // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
   // proving marker around it (the fine-grained sheet is the passkey prompt itself).
   onStage?.("proving")
@@ -261,7 +292,7 @@ export async function createSponsoredLink(
   let link: PaymentLink
   try {
     params = await svc.createSponsoredPaylink(
-      { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
+      { amount, token: deps.tokenService.tokenAddress, until_claimable: until, email: emailInit },
       sponsor,
       // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
       { operationId: nextOperationId("paylink-create") },
@@ -269,7 +300,7 @@ export async function createSponsoredLink(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
-    link = { ...linkShape(fragment, amount, decimals), createdAt: Date.now() }
+    link = { ...linkShape(fragment, amount, decimals, flavor, email), createdAt: Date.now() }
     await finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
@@ -283,7 +314,7 @@ export async function createSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("created", params.initHash, amount, decimals)
+  emitPaylinkStage("created", flavor, params.initHash, amount, decimals)
   return link
 }
 
@@ -297,6 +328,9 @@ export async function claimSponsoredLink(
   const svc = service(deps)
   const sponsor = await sponsorContext(deps)
   const params = decodePaylinkInline(fragment)
+  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
+    throw new Error("This link is locked to an email — claim it in the zk.money app")
+  }
   const decimals = await tokenDecimals(deps)
   const queueId = await startPaylinkRow(
     deps,
@@ -318,16 +352,24 @@ export async function claimSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("claimed", params.initHash, params.amount, decimals)
+  emitPaylinkStage("claimed", "direct", params.initHash, params.amount, decimals)
 }
 
-function linkShape(fragment: string, amount: bigint, decimals: number): PaymentLink {
+function linkShape(
+  fragment: string,
+  amount: bigint,
+  decimals: number,
+  flavor: LinkFlavor,
+  email?: string,
+): PaymentLink {
   return {
     id: fragment.slice(0, 8),
     url: `${location.origin}/link#${fragment}`,
     fragment,
     amount: formatUnits(amount, decimals),
     status: "unclaimed",
+    flavor,
+    email,
     createdAt: 0,
   }
 }
@@ -340,7 +382,13 @@ function linkShape(fragment: string, amount: bigint, decimals: number): PaymentL
  */
 export function decodeLink(fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
-  return linkShape(fragment, params.amount, tokenDecimalsForNetwork(getConfig().network))
+  return linkShape(
+    fragment,
+    params.amount,
+    tokenDecimalsForNetwork(getConfig().network),
+    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
+    params.email,
+  )
 }
 
 /**

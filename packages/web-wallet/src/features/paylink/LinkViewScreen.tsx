@@ -192,7 +192,9 @@ export function LinkViewScreen() {
                 ? "Claimed to your account"
                 : link.status === "claimed"
                   ? "This link has already been claimed"
-                  : "This link holds"}
+                  : link.flavor === "email"
+                    ? `This link holds — locked to ${link.email ?? "an email"}`
+                    : "This link holds"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
@@ -254,6 +256,25 @@ export function LinkViewScreen() {
                 buttonStyle="dark"
                 onClick={() => navigate("/")}
               />
+            ) : link.flavor === "email" ? (
+              <>
+                {/* No web claim for email links: the zkJWT claim proof is app-only. */}
+                <div
+                  style={{
+                    textAlign: "center",
+                    color: "var(--text-secondary)",
+                    fontSize: 13,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Claim this link in the zk.money app on iPhone by signing in with{" "}
+                  {link.email ?? "the locked email"}.
+                </div>
+                <PrimaryGradientButton
+                  title={copied ? "Copied!" : "Copy link"}
+                  onClick={() => copy(link.url)}
+                />
+              </>
             ) : (
               <>
                 {obsidionAccount ? (
