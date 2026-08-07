@@ -8,6 +8,9 @@ name: Deploy Launch Campaign (Vercel)
 #   - push to `next`           -> production slot
 #   - PRs touching these paths -> preview slot, from ready_for_review (drafts
 #                                 and fork PRs deploy nothing)
+#   - `vercel-deploy` label    -> opts a draft PR into previews; re-adding the
+#                                 label re-triggers a deploy on any PR (the
+#                                 paths filter still applies)
 #
 # Build/output settings live in packages/launch-campaign-web/vercel.json; the
 # project's dashboard must keep Root Directory EMPTY (the CLI runs with --cwd).
@@ -25,7 +28,7 @@ on:
       - "package.json"
       - ".github/workflows/deploy-launch-campaign.yml"
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "packages/launch-campaign-web/**"
       - "pnpm-lock.yaml"
@@ -55,11 +58,16 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # Drafts deploy nothing (previews start at ready_for_review). Fork PRs get
-    # no secrets, so skip them instead of failing at vercel pull.
+    # Drafts deploy nothing (previews start at ready_for_review) unless the
+    # vercel-deploy label opts them in; re-adding that label re-triggers a
+    # deploy, while additions of any other label do not. Fork PRs get no
+    # secrets, so skip them instead of failing at vercel pull.
     if: >-
-      github.event_name != 'pull_request' || (!github.event.pull_request.draft &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'labeled' || github.event.label.name == 'vercel-deploy') &&
+      (!github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'vercel-deploy')))
     steps:
       - uses: actions/checkout@v4
         with:

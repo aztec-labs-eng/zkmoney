@@ -16,8 +16,9 @@ and `vercel deploy --prebuilt` uploads the result, so Vercel's build container n
 Vercel project has no connected Git repository, making this workflow the only deploy path: anyone
 who can push or PR to this repo (including bots) triggers deploys without being a Vercel team
 member. A push to `next` hits the project's production slot; PRs touching this package get a preview
-from ready-for-review (drafts and fork PRs deploy nothing). Build/output settings are pinned in
-`vercel.json`.
+from ready-for-review (drafts and fork PRs deploy nothing). The `vercel-deploy` label opts a draft
+PR into previews, and removing + re-adding it re-triggers a deploy on any PR (the path filter still
+applies). Build/output settings are pinned in `vercel.json`.
 
 One-time setup:
 
