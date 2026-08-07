@@ -3,6 +3,7 @@ import { useAztecContext, useCachedRecords } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { ensureWithdrawalTracker, getWithdrawalStore } from "./withdrawGateway"
 import { reportWithdrawFunnel } from "./withdrawFunnel"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 
 export interface WithdrawalsState {
   records: WithdrawalRecord[]
@@ -27,7 +28,7 @@ export function useWithdrawals(): WithdrawalsState {
   // reported from the record's own timestamps.
   useEffect(() => {
     if (!hydrated) return
-    reportWithdrawFunnel(records)
+    reportWithdrawFunnel(records, new WebStorageAdapter())
   }, [records, hydrated])
 
   useEffect(() => {
