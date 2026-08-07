@@ -1,0 +1,261 @@
+name: Deploy Launch Campaign (Vercel)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Prebuilt Vercel deploy for packages/launch-campaign-web
+# ─────────────────────────────────────────────────────────────────────────────
+# Same trigger + authorization model as deploy-web-wallet.yml, minus the
+# wallet's toolchain: the campaign is a plain Vite + React app with no
+# workspace deps, so the deploy job is install -> vercel pull -> vercel build
+# -> vercel deploy --prebuilt. Vercel's build container never runs.
+#
+# One Vercel project, secret VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID:
+#   - push to `next` -> production slot
+#   - PRs            -> preview slot, only when the PR touches campaign paths
+#                       (or carries the `deploy-preview` label)
+# Domains attached to the project auto-alias on prod-slot deploys.
+#
+# SOURCE OF TRUTH = the DEFAULT branch (next). A `workflow_run` workflow always
+# executes the default branch's copy regardless of which branch CI ran on.
+# Build/output settings live in packages/launch-campaign-web/vercel.json; the
+# project's dashboard must keep Root Directory EMPTY (the CLI runs with --cwd)
+# and Git builds disabled.
+#
+# The optional basic-auth gate (middleware.ts) reads BASIC_AUTH_USER/PASS from
+# the Vercel project's runtime env at the edge, so nothing is baked at build
+# time and credentials rotate without a redeploy.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  # Fires when CI finishes; `workflow_run.conclusion` gates on success, so a
+  # failed/cancelled CI run simply doesn't deploy (no red deploy check). Like
+  # pull_request_target, this file runs with secrets even for PR heads, so the
+  # `gate` job authorizes untrusted PR code before anything is built.
+  workflow_run:
+    workflows: ["CI — Sandbox Tests"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      production:
+        description: "Deploy to the production slot (only honored on next; false -> preview)"
+        required: false
+        default: true
+        type: boolean
+
+env:
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: deploy-launch-campaign-${{ github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # Decide whether (and to which slot) to deploy from the CI run that just
+    # finished, or a manual dispatch.
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+      slot: ${{ steps.decide.outputs.slot }}
+      head_sha: ${{ steps.decide.outputs.head_sha }}
+      pr_number: ${{ steps.decide.outputs.pr_number }}
+    steps:
+      - name: Decide target + authorize
+        id: decide
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const out = (k, v) => core.setOutput(k, v);
+            out('deploy', 'false');
+            const skip = (msg) => core.info(`Not deploying: ${msg}`);
+
+            // Paths that can change the deployed bundle: the campaign has no
+            // workspace deps, so only the package itself and the root install
+            // manifests matter.
+            const RELEVANT = [
+              'packages/launch-campaign-web/',
+              'pnpm-lock.yaml',
+              'pnpm-workspace.yaml',
+              'package.json',
+              '.github/workflows/deploy-launch-campaign.yml',
+            ];
+            const touchesCampaign = (files) =>
+              files.some((f) => RELEVANT.some((p) => f.startsWith(p)));
+
+            if (context.eventName === 'workflow_dispatch') {
+              const branch = context.ref.replace('refs/heads/', '');
+              out('head_sha', context.sha);
+              // Only next may hit the production slot; any other ref previews.
+              const prod = branch === 'next' && context.payload.inputs.production !== 'false';
+              out('slot', prod ? 'production' : 'preview');
+              out('deploy', 'true');
+              return;
+            }
+
+            const run = context.payload.workflow_run;
+            out('head_sha', run.head_sha);
+
+            if (run.event === 'push') {
+              // Only next tracks the project's production slot. main/alpha
+              // pushes don't deploy, matching the web-wallet arrangement.
+              if (run.head_branch !== 'next') {
+                return skip(`push to ${run.head_branch} does not deploy`);
+              }
+              // getCommit diffs a merge commit against its first parent, i.e.
+              // exactly the merged PR's changes. Files are capped at 300; past
+              // the cap we can't see everything, so fail open and deploy.
+              const { data: commit } = await github.rest.repos.getCommit({
+                owner: context.repo.owner, repo: context.repo.repo, ref: run.head_sha,
+              });
+              const files = (commit.files || []).map((f) => f.filename);
+              if (files.length < 300 && !touchesCampaign(files)) {
+                return skip('push does not touch campaign-relevant paths');
+              }
+              out('slot', 'production');
+              out('deploy', 'true');
+              return;
+            }
+
+            if (run.event === 'pull_request') {
+              // workflow_run carries associated PRs for same-repo heads; fall
+              // back to a lookup by commit for fork heads.
+              let pr = (run.pull_requests || [])[0];
+              if (!pr) {
+                const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                  owner: context.repo.owner, repo: context.repo.repo, commit_sha: run.head_sha,
+                });
+                pr = data.find((p) => p.state === 'open');
+              }
+              if (!pr) return skip('no open PR for this CI run');
+              out('pr_number', String(pr.number));
+
+              const { data: full } = await github.rest.pulls.get({
+                owner: context.repo.owner, repo: context.repo.repo, pull_number: pr.number,
+              });
+
+              // Guard building untrusted PR code with secrets: trusted author
+              // or an explicit deploy-preview label.
+              const trusted = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+              const labels = (full.labels || []).map((l) => l.name);
+              if (!trusted.includes(full.author_association) && !labels.includes('deploy-preview')) {
+                return skip(
+                  `PR #${pr.number} from ${full.author_association} without deploy-preview label`,
+                );
+              }
+
+              // Previews only for PRs that can change the bundle; the
+              // deploy-preview label forces one on any PR.
+              if (!labels.includes('deploy-preview')) {
+                const files = await github.paginate(github.rest.pulls.listFiles, {
+                  owner: context.repo.owner, repo: context.repo.repo,
+                  pull_number: pr.number, per_page: 100,
+                });
+                if (!touchesCampaign(files.map((f) => f.filename))) {
+                  return skip(`PR #${pr.number} does not touch campaign-relevant paths`);
+                }
+              }
+
+              out('slot', 'preview');
+              out('deploy', 'true');
+              return;
+            }
+
+            skip(`CI event ${run.event} does not deploy`);
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [gate]
+    if: needs.gate.outputs.deploy == 'true'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Deploy the exact commit CI ran against (PR head / pushed commit /
+          # dispatch ref) as resolved by the gate job.
+          ref: ${{ needs.gate.outputs.head_sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      # Root install without the oxide submodule, like ci-core/ci-backend; the
+      # campaign only needs its own react + vite importer.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel environment
+        env:
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID }}
+        run:
+          vercel pull --yes --environment=${{ needs.gate.outputs.slot }} --token=${{
+          secrets.VERCEL_TOKEN }} --cwd packages/launch-campaign-web
+
+      - name: Build and deploy
+        id: deploy
+        env:
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID }}
+        run: |
+          PROD=""
+          [ "${{ needs.gate.outputs.slot }}" = "production" ] && PROD="--prod"
+          vercel build $PROD --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/launch-campaign-web
+          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ secrets.VERCEL_TOKEN }} --yes --cwd packages/launch-campaign-web)
+          echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
+
+      - name: Comment deployment URL on PR
+        if: needs.gate.outputs.pr_number != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = ${{ needs.gate.outputs.pr_number }};
+            const marker = '<!-- launch-campaign-deploy-url -->';
+            const body = `${marker}\n🚀 **Launch campaign preview:** ${{ steps.deploy.outputs.url }}`;
+
+            // Update the existing bot comment in place so PRs don't
+            // accumulate one comment per push.
+            const { data: comments } = await github.rest.issues.listComments({
+              issue_number: prNumber,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                comment_id: existing.id,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                issue_number: prNumber,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body,
+              });
+            }
