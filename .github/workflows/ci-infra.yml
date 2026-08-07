@@ -1,0 +1,137 @@
+name: CI — Infra
+
+# Terraform fmt/validate for every iac root and a plan for staging's. Prod roots
+# deliberately never plan on a PR — their plan role trusts `environment:infra-core` only, so
+# a prod plan job would put a reviewer in the merge path of any required check. Applying is
+# upgrade-infra.yml, which no PR event reaches.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [next]
+    paths:
+      - "iac/envs/**"
+      - "iac/modules/**"
+      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
+      - "!**.md"
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  AWS_REGION: eu-west-2
+  TF_VERSION: "1.10.5" # >= 1.10 for S3-native locking (use_lockfile)
+  TF_INPUT: "false"
+  TF_IN_AUTOMATION: "true"
+
+concurrency:
+  group: ci-infra-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: Detect roots
+    runs-on: ubuntu-latest
+    outputs:
+      check: ${{ steps.roots.outputs.check }}
+      plan: ${{ steps.roots.outputs.plan }}
+    steps:
+      # Not sparse: iac-roots.sh reads iac/envs/ off disk to discover subdirectory roots.
+      - uses: actions/checkout@v4
+
+      - id: roots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+          if [ "$DRAFT" != true ]; then
+            gh api --paginate \
+              "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
+              --jq '.[].filename'
+          fi | .github/scripts/iac-roots.sh pull_request
+
+  check:
+    name: Check — ${{ matrix.entry.label }}
+    needs: detect
+    # An empty matrix vector is a workflow error, so the guard is required.
+    if: needs.detect.outputs.check != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.detect.outputs.check) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: fmt
+        working-directory: ${{ matrix.entry.root }}
+        run: terraform fmt -check -diff .
+      - name: Init (no backend)
+        working-directory: ${{ matrix.entry.root }}
+        run: terraform init -backend=false -input=false
+      - name: Validate
+        working-directory: ${{ matrix.entry.root }}
+        run: terraform validate
+  plan:
+    name: Plan — ${{ matrix.entry.label }}
+    needs: detect
+    if: needs.detect.outputs.plan != '[]'
+    runs-on: ubuntu-latest
+    # No `environment:` — the staging plan role's trust accepts subject
+    # `repo:<repo>:pull_request`, which an environment would replace and break.
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.detect.outputs.plan) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Init
+        working-directory: ${{ matrix.entry.root }}
+        run: terraform init -input=false
+      - name: Validate
+        working-directory: ${{ matrix.entry.root }}
+        run: terraform validate
+      - name: Plan
+        id: plan
+        working-directory: ${{ matrix.entry.root }}
+        continue-on-error: true
+        # Without pipefail, tee's exit code masks a failing plan and outcome never sees it.
+        run: |
+          set -o pipefail
+          terraform plan -input=false -lock-timeout=120s -no-color -out=tfplan 2>&1 | tee plan_output.txt
+      - name: Build plan summary
+        working-directory: ${{ matrix.entry.root }}
+        run: |
+          "$GITHUB_WORKSPACE/.github/scripts/tf-plan-summary.sh" "${{ matrix.entry.root }}" "${{ steps.plan.outcome }}"
+      - name: Comment plan on PR
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/tf-plan-comment.sh \
+            "${{ matrix.entry.root }}" \
+            "<!-- iac-plan:${{ matrix.entry.root }} -->" \
+            "${{ github.event.pull_request.number }}" \
+            "${{ github.repository }}"
+      - name: Fail if plan errored
+        if: steps.plan.outcome == 'failure'
+        run: exit 1

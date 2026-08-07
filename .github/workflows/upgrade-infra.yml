@@ -1,0 +1,126 @@
+name: Upgrade Infra
+
+# Terraform apply for every iac root. No PR event reaches this — review-time fmt/validate
+# and the staging plan are ci-infra.yml. .github/scripts/iac-roots.sh holds the per-root
+# table: which roots a merge to next applies, which environment gates each, and which
+# refuses any ref but main's tip.
+
+on:
+  push:
+    branches: [next]
+    paths:
+      - "iac/envs/**"
+      - "iac/modules/**"
+      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
+      - "!**.md"
+  workflow_dispatch:
+    inputs:
+      roots:
+        description: "Comma-separated roots to apply (blank = all). e.g. iac/envs/prod/core"
+        required: false
+        default: ""
+      plan_only:
+        description: "Plan only; skip the apply"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-west-2
+  TF_VERSION: "1.10.5" # >= 1.10 for S3-native locking (use_lockfile)
+  TF_INPUT: "false"
+  TF_IN_AUTOMATION: "true"
+
+# `github.run_id` keeps runs out of a shared group; applies serialise per-root in the job.
+concurrency:
+  group: iac-apply-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: Detect roots
+    runs-on: ubuntu-latest
+    outputs:
+      apply: ${{ steps.roots.outputs.apply }}
+    steps:
+      # Not sparse: iac-roots.sh reads iac/envs/ off disk to discover subdirectory roots.
+      - uses: actions/checkout@v4
+
+      - id: roots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ARG: ${{ inputs.roots }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ]; then
+            gh api "repos/${{ github.repository }}/commits/${{ github.sha }}" \
+              --jq '.files[].filename'
+          fi | .github/scripts/iac-roots.sh "$EVENT" "$ARG"
+
+  apply:
+    name: Apply — ${{ matrix.entry.label }}
+    needs: detect
+    if: needs.detect.outputs.apply != '[]'
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.entry.applyEnv }}
+    concurrency:
+      group: iac-apply-${{ matrix.entry.root }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.detect.outputs.apply) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Never trust the dispatch ref picker: prod applies only from main's tip.
+      - name: Verify pinned to main HEAD
+        if: matrix.entry.pinToMainHead
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: mainBranch } = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
+            })
+            const mainSha = mainBranch.commit.sha
+            if (context.sha !== mainSha) {
+              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD (${mainSha}). ` +
+                `Prod only ever applies from main's tip — re-dispatch against main.`)
+            }
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ matrix.entry.tier == 'staging' && secrets.AWS_DEPLOY_ROLE_STAGING_INFRA || (matrix.entry.tier == 'core' && secrets.AWS_DEPLOY_ROLE_CORE || secrets.AWS_DEPLOY_ROLE_PROD) }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Init
+        working-directory: ${{ matrix.entry.root }}
+        run: terraform init -input=false
+      - name: Plan
+        working-directory: ${{ matrix.entry.root }}
+        run: terraform plan -input=false -lock-timeout=120s -out=tfplan
+      - name: Apply
+        if: ${{ !inputs.plan_only }}
+        working-directory: ${{ matrix.entry.root }}
+        run: terraform apply -input=false -lock-timeout=120s tfplan
+      - name: Summary
+        if: always()
+        env:
+          ROOT: ${{ matrix.entry.root }}
+        run: |
+          if [ "${{ inputs.plan_only }}" = "true" ]; then
+            echo "### 📋 \`$ROOT\` planned only (plan_only=true)" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${{ job.status }}" = "success" ]; then
+            echo "### ✅ \`$ROOT\` applied" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### ❌ \`$ROOT\` apply FAILED" >> "$GITHUB_STEP_SUMMARY"
+          fi
