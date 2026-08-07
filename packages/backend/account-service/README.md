@@ -202,12 +202,22 @@ budget.
 **Staging runs many onboardings from one operator account**, so raise the max there (or rotate
 test subjects) before a long smoke — the default refuses the sixth registration in a day.
 
-What this does NOT bound, deliberately: the price of any single op (that is the Pimlico
+`POST /bundler/receipt` is bounded differently, because it is open by necessity — a client
+polling for inclusion has no credential to present, so no subject exists to key a budget on.
+Instead its lookups are memoized per userOpHash (`src/services/bundler/receiptCache.ts`, wrapped
+around whichever bundler mode is selected): concurrent pollers share one upstream call, a landed
+receipt is final so it is served from memory until evicted, and only "not included yet" carries a
+short TTL. That caps upstream calls per hash per window regardless of how fast a caller replays
+it. Two bounds keep the mechanism from becoming its own problem: callers share an unsettled
+lookup only for a bounded stretch, so a hung upstream degrades to the un-cached behavior rather
+than pinning that hash, and eviction never drops a lookup someone is still waiting on. Receipts
+stay advisory either way — terminal decisions are made on Registry reads.
+
+What none of this bounds, deliberately: the price of any single op (that is the Pimlico
 sponsorship policy's per-op cap and monthly budget — both walls are needed); a device that
-reinstalls the app and mints a fresh App-Attest key id; someone who controls several real X
-accounts; and the ungated `POST /bundler/receipt`, which has no verified subject to key on. A
-slot abandoned by a crash before its release is redrivable only by a retry of the same op —
-otherwise it occupies one of the subject's slots until the window expires.
+reinstalls the app and mints a fresh App-Attest key id; and someone who controls several real X
+accounts. A slot abandoned by a crash before its release is redrivable only by a retry of the same
+op — otherwise it occupies one of the subject's slots until the window expires.
 
 Support query — "why is this user being refused?":
 
