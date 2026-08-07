@@ -1,0 +1,157 @@
+{
+  "title": "zk.money · 2 Onboarding",
+  "uid": "zkm-onboarding",
+  "tags": ["zkmoney", "usage-metrics"],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "time": { "from": "now-30d", "to": "now" },
+  "refresh": "",
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "platform",
+        "label": "platform",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+        "query": "SELECT DISTINCT platform FROM events ORDER BY 1",
+        "includeAll": true,
+        "allValue": "%",
+        "current": { "text": "All", "value": "$__all" },
+        "refresh": 2
+      },
+      {
+        "name": "app_version",
+        "label": "app_version",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+        "query": "SELECT DISTINCT app_version FROM events ORDER BY 1 DESC",
+        "includeAll": true,
+        "allValue": "%",
+        "current": { "text": "All", "value": "$__all" },
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "bargauge",
+      "title": "Onboarding funnel (session-scoped)",
+      "description": "Presence-based per session: the UI cannot reach a later step without the earlier one in the same session, so bool_or per step is a safe ordered funnel. Breakdown by mode/claim_status: duplicate the panel and add payload filters.",
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "WITH s AS (SELECT session_id, bool_or(event = 'onboarding_started') AS s1, bool_or(event = 'onboarding_signin_completed') AS s2, bool_or(event = 'onboarding_account_created') AS s3, bool_or(event = 'onboarding_tag_claimed') AS s4, bool_or(event = 'onboarding_email_step') AS s5, bool_or(event = 'onboarding_completed') AS s6 FROM events WHERE $__timeFilter(created_at) AND platform LIKE '$platform' AND app_version LIKE '$app_version' AND event LIKE 'onboarding%' GROUP BY session_id) SELECT v.step, count(*) FILTER (WHERE v.hit) AS sessions FROM s CROSS JOIN LATERAL (VALUES ('1 onboarding_started', s1), ('2 onboarding_signin_completed', s2), ('3 onboarding_account_created', s3), ('4 onboarding_tag_claimed', s4), ('5 onboarding_email_step', s5), ('6 onboarding_completed', s6)) AS v(step, hit) GROUP BY v.step ORDER BY v.step"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": { "values": true, "calcs": ["lastNotNull"], "fields": "/sessions/" }
+      },
+      "fieldConfig": { "defaults": { "color": { "mode": "continuous-BlPu" }, "min": 0, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "barchart",
+      "title": "Tag-claim stage p50 (onboarding_oxide_stage)",
+      "description": "Median prev_stage_ms per oxide registration stage: claim, sponsor, bundle, receipt, verify.",
+      "gridPos": { "h": 10, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT payload->>'stage' AS stage, percentile_cont(0.5) WITHIN GROUP (ORDER BY (payload->>'prev_stage_ms')::numeric) AS p50_ms FROM events WHERE $__timeFilter(created_at) AND event = 'onboarding_oxide_stage' AND platform LIKE '$platform' AND app_version LIKE '$app_version' GROUP BY 1 ORDER BY array_position(ARRAY['claim','sponsor','bundle','receipt','verify'], payload->>'stage')"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": { "displayMode": "hidden" }
+      },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" }, "unit": "ms" }, "overrides": [] }
+    },
+    {
+      "type": "barchart",
+      "title": "Onboarding failures by code",
+      "description": "action_failed during signin / create_account / reuse_account. Codes are the closed FailureCode set — raw error text never reaches the backend.",
+      "gridPos": { "h": 10, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT payload->>'code' AS code, count(*) AS failures FROM events WHERE $__timeFilter(created_at) AND event = 'action_failed' AND payload->>'action' IN ('signin', 'create_account', 'reuse_account') AND platform LIKE '$platform' AND app_version LIKE '$app_version' GROUP BY 1 ORDER BY 2 DESC"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": { "displayMode": "hidden" }
+      },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "red" }, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Completion rate by week",
+      "description": "onboarding_completed sessions ÷ onboarding_started sessions.",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 10 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(created_at, '1w') AS time, 100.0 * count(DISTINCT session_id) FILTER (WHERE event = 'onboarding_completed') / NULLIF(count(DISTINCT session_id) FILTER (WHERE event = 'onboarding_started'), 0) AS completion_pct FROM events WHERE $__timeFilter(created_at) AND event IN ('onboarding_started', 'onboarding_completed') AND platform LIKE '$platform' AND app_version LIKE '$app_version' GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" },
+          "unit": "percent",
+          "max": 100,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Total onboarding duration p50 / p90",
+      "description": "onboarding_completed.total_duration_ms, weekly percentiles.",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 10 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(created_at, '1w') AS time, percentile_cont(0.5) WITHIN GROUP (ORDER BY (payload->>'total_duration_ms')::numeric) / 1000.0 AS p50_s, percentile_cont(0.9) WITHIN GROUP (ORDER BY (payload->>'total_duration_ms')::numeric) / 1000.0 AS p90_s FROM events WHERE $__timeFilter(created_at) AND event = 'onboarding_completed' AND platform LIKE '$platform' AND app_version LIKE '$app_version' GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "type": "text",
+      "title": "Mobile phase machine (OnboardingV3Phase)",
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 19 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Create branch:** `idle → introCreate → creatingAccount → preparingWallet → registeringTag → idle (done)`\n\n**Login branch:** `idle → chooseAccount → loggingIn` · or `typeTag → loggingIn` · `typeTag → noAccountFound → introCreate`\n\nMobile emits one event per phase transition plus `onboarding_failed(phase, reason)`; the slow steps are `creatingAccount` / `preparingWallet`. Full state machines and event recipes: `docs/metrics/posthog-dashboard-blueprint.html`."
+      }
+    }
+  ]
+}

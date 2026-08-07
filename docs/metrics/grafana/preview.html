@@ -1,0 +1,925 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zk.money Usage Metrics — Grafana Preview</title>
+<style>
+  /* Single-theme page by design: this is a faithful mock of Grafana's dark UI, the way the
+     dashboards will actually render. Every color is painted explicitly. */
+  :root {
+    --canvas: #111217;        /* Grafana dashboard canvas */
+    --panel: #181b1f;         /* panel background */
+    --panel-border: #24272e;
+    --chrome: #181b1f;
+    --ink: #ccccdc;
+    --ink-2: rgba(204, 204, 220, 0.65);
+    --ink-3: rgba(204, 204, 220, 0.45);
+    --grid: rgba(204, 204, 220, 0.07);
+    --axis: rgba(204, 204, 220, 0.18);
+    --input: #22252b;
+    --input-border: #34383f;
+    --brand: #f46800;         /* Grafana orange */
+    --link: #6e9fff;
+    /* Grafana classic palette */
+    --g-green: #73bf69; --g-yellow: #fade2a; --g-blue: #5794f2; --g-orange: #ff9830;
+    --g-red: #f2495c; --g-purple: #b877d9; --g-cyan: #6ed0e0; --g-pink: #ffa6b0;
+    /* continuous-BlPu endpoints for bar gauges */
+    --bg-lo: #5794f2; --bg-hi: #b877d9;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0; background: var(--canvas); color: var(--ink);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  a { color: var(--link); }
+
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px 90px; }
+
+  /* ------- intro ------- */
+  header.intro { padding: 40px 0 8px; }
+  .eyebrow { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--brand); font-weight: 650; }
+  h1 { font-size: 27px; margin: 8px 0 10px; line-height: 1.25; color: #fff; letter-spacing: -0.01em; text-wrap: balance; }
+  .lede { color: var(--ink-2); max-width: 76ch; margin: 0 0 14px; }
+  .lede b, .lede code { color: var(--ink); }
+  .lede code { background: rgba(110,159,255,.12); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .filelist {
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 6px;
+    padding: 12px 16px; font-family: ui-monospace, Menlo, monospace; font-size: 12px;
+    color: var(--ink-2); line-height: 1.8; overflow-x: auto; white-space: nowrap;
+  }
+  .filelist b { color: var(--g-green); font-weight: 500; }
+  .maptable { overflow-x: auto; margin: 16px 0; }
+  .maptable table { border-collapse: collapse; font-size: 12.5px; min-width: 640px; }
+  .maptable th { text-align: left; color: var(--ink-3); font-weight: 600; text-transform: uppercase; font-size: 10.5px; letter-spacing: .07em; padding: 6px 18px 6px 0; border-bottom: 1px solid var(--panel-border); }
+  .maptable td { padding: 6px 18px 6px 0; border-bottom: 1px solid var(--panel-border); color: var(--ink-2); }
+  .maptable td:first-child { color: var(--ink); }
+  .maptable td code { font-size: 11.5px; color: var(--g-cyan); }
+
+  /* ------- grafana chrome ------- */
+  .gwin { margin-top: 38px; border: 1px solid var(--panel-border); border-radius: 8px; overflow: hidden; scroll-margin-top: 16px; }
+  .gtop {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: var(--chrome); border-bottom: 1px solid var(--panel-border);
+    padding: 9px 14px;
+  }
+  .glogo { width: 20px; height: 20px; flex: 0 0 auto; }
+  .gcrumb { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gcrumb b { color: #fff; font-weight: 550; }
+  .gcrumb .sep { margin: 0 6px; color: var(--ink-3); }
+  .gspacer { flex: 1; }
+  .gbtn {
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    font-size: 12.5px; color: var(--ink); background: var(--input);
+    border: 1px solid var(--input-border); border-radius: 3px; padding: 4px 10px;
+  }
+  .gvars { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 8px 14px; background: var(--canvas); border-bottom: 1px solid var(--panel-border); }
+  .gvar { font-size: 12.5px; color: var(--ink-2); }
+  .gvar b { color: var(--ink); font-weight: 550; margin-left: 5px; }
+  .gvar .car { color: var(--ink-3); font-size: 10px; margin-left: 4px; }
+
+  .ggrid { display: grid; grid-template-columns: repeat(24, 1fr); gap: 8px; padding: 8px; background: var(--canvas); }
+  .gp { grid-column: span 12; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 2px; display: flex; flex-direction: column; min-width: 0; }
+  .gp.c4 { grid-column: span 4; } .gp.c6 { grid-column: span 6; } .gp.c8 { grid-column: span 8; }
+  .gp.c16 { grid-column: span 16; } .gp.c24 { grid-column: span 24; }
+  @media (max-width: 980px) { .gp, .gp.c4, .gp.c6, .gp.c8, .gp.c16 { grid-column: span 12; } }
+  @media (max-width: 640px) { .gp, .gp.c4, .gp.c6, .gp.c8, .gp.c16 { grid-column: span 24; } }
+
+  .gp-h { display: flex; align-items: center; gap: 7px; padding: 7px 10px 5px; }
+  .gp-h h3 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .info { flex: 0 0 auto; width: 14px; height: 14px; border: 1px solid var(--ink-3); border-radius: 50%; color: var(--ink-3); font-size: 9.5px; line-height: 12px; text-align: center; cursor: default; }
+  .abadge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 650; letter-spacing: .04em; padding: 1px 7px; border-radius: 999px; }
+  .abadge.ok { color: var(--g-green); border: 1px solid rgba(115,191,105,.4); }
+  .abadge.firing { color: var(--g-red); border: 1px solid rgba(242,73,92,.5); }
+  .pbadge { flex: 0 0 auto; font-size: 10px; font-weight: 650; letter-spacing: .05em; color: var(--ink-3); border: 1px dashed var(--input-border); border-radius: 999px; padding: 1px 7px; }
+  .gp-b { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+
+  details.q { border-top: 1px solid var(--panel-border); }
+  details.q summary {
+    list-style: none; cursor: pointer; padding: 5px 10px;
+    font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3);
+  }
+  details.q summary::before { content: "▸ "; }
+  details.q[open] summary::before { content: "▾ "; }
+  details.q pre {
+    margin: 0; padding: 8px 12px 12px; overflow-x: auto;
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px; line-height: 1.6;
+    color: var(--g-cyan); background: #14161b;
+  }
+
+  /* ------- panel content pieces ------- */
+  .stat { display: flex; flex-direction: column; justify-content: center; flex: 1; padding: 4px 4px 0; }
+  .stat .v { font-size: 34px; font-weight: 550; color: var(--g-green); line-height: 1.1; }
+  .stat .v small { font-size: 15px; color: var(--ink-2); font-weight: 400; }
+  .stat .v.blue { color: var(--g-blue); } .stat .v.red { color: var(--g-red); } .stat .v.plain { color: var(--ink); }
+  .stat svg { width: 100%; height: 34px; margin-top: 6px; display: block; }
+
+  .bglist { display: flex; flex-direction: column; gap: 6px; }
+  .bgrow { display: grid; grid-template-columns: 218px 1fr; gap: 10px; align-items: center; }
+  @media (max-width: 640px) { .bgrow { grid-template-columns: 1fr; gap: 2px; } .bgrow .lb { text-align: left !important; } }
+  .bgrow .lb { font-size: 11.5px; color: var(--ink-2); text-align: right; font-family: ui-monospace, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bgtrack { position: relative; height: 20px; background: rgba(204,204,220,0.05); border-radius: 1px; }
+  .bgfill { height: 100%; border-radius: 1px; min-width: 2px; }
+  .bgval { position: absolute; right: 6px; top: 0; line-height: 20px; font-size: 11.5px; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 0 4px rgba(0,0,0,.7); }
+  .bgpct { font-size: 10.5px; color: var(--ink-3); margin-left: 6px; }
+
+  .cols { display: flex; align-items: flex-end; gap: 5px; height: 128px; padding-top: 14px; }
+  .cols .col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; min-width: 0; }
+  .cols .bar { width: 100%; max-width: 30px; border-radius: 1px 1px 0 0; }
+  .cols .xl { font-size: 10px; color: var(--ink-3); white-space: nowrap; }
+  .cols .vl { font-size: 10.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+  .hb { display: flex; flex-direction: column; gap: 6px; }
+  .hb .row { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; }
+  @media (max-width: 640px) { .hb .row { grid-template-columns: 1fr; gap: 2px; } .hb .lb { text-align: left !important; } }
+  .hb .lb { font-size: 11.5px; color: var(--ink-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hb .tr { position: relative; height: 16px; display: flex; align-items: center; gap: 0; }
+  .hb .fl { height: 14px; border-radius: 1px; min-width: 2px; }
+  .hb .vv { font-size: 11px; color: var(--ink); margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hb .vv small { color: var(--ink-3); }
+
+  .stackh { display: flex; height: 18px; border-radius: 1px; overflow: hidden; gap: 1px; }
+  .stackh > div { min-width: 2px; }
+  .gleg { display: flex; flex-wrap: wrap; gap: 3px 14px; font-size: 11.5px; color: var(--ink-2); padding-top: 2px; }
+  .gleg .k { display: inline-flex; align-items: center; gap: 6px; }
+  .gleg .ln { width: 14px; height: 3px; border-radius: 2px; }
+  .gleg .sw { width: 10px; height: 10px; border-radius: 2px; }
+
+  .plot svg { width: 100%; height: auto; display: block; }
+  .grid-l { stroke: var(--grid); stroke-width: 1; }
+  .axis-l { stroke: var(--axis); stroke-width: 1; }
+  .tick-t { fill: var(--ink-3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .end-t { fill: var(--ink); font-size: 11px; font-weight: 600; }
+  .series-ln { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .area { opacity: 0.10; }
+  .dot { stroke: var(--panel); stroke-width: 2; }
+
+  .rt { overflow-x: auto; }
+  .rt table { border-collapse: collapse; font-size: 11.5px; width: 100%; min-width: 480px; }
+  .rt th { text-align: right; color: var(--ink-3); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--panel-border); }
+  .rt th:first-child, .rt td:first-child { text-align: left; color: var(--ink-2); }
+  .rt td { text-align: right; padding: 4px 8px; font-variant-numeric: tabular-nums; color: #0b0b0b; }
+  .rt td.na { background: transparent !important; color: var(--ink-3); }
+
+  .gtext { font-size: 12.5px; color: var(--ink-2); line-height: 1.7; }
+  .gtext code { font-size: 11.5px; color: var(--g-cyan); background: #14161b; padding: 1px 5px; border-radius: 3px; }
+  .gtext b { color: var(--ink); }
+
+  #tip {
+    position: fixed; z-index: 90; pointer-events: none; background: #0b0c0e; color: #e6e6ee;
+    border: 1px solid var(--input-border); font-size: 12px; line-height: 1.45;
+    padding: 6px 10px; border-radius: 4px; max-width: 280px; opacity: 0; transition: opacity 80ms linear;
+  }
+  @media (prefers-reduced-motion: reduce) { #tip { transition: none; } }
+  #tip.on { opacity: 1; }
+  #tip b { font-weight: 650; color: #fff; }
+  [data-tip] { cursor: default; }
+
+  nav.jump { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+  nav.jump a { font-size: 12.5px; text-decoration: none; color: var(--ink-2); background: var(--input); border: 1px solid var(--input-border); border-radius: 999px; padding: 4px 12px; }
+  nav.jump a:hover { color: #fff; border-color: var(--ink-3); }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+  footer.pf { margin-top: 46px; font-size: 12px; color: var(--ink-3); border-top: 1px solid var(--panel-border); padding-top: 14px; }
+</style>
+
+<div class="wrap">
+
+<header class="intro">
+  <div class="eyebrow">zk.money · Usage Metrics v1 · Grafana Edition</div>
+  <h1>How the usage-metrics dashboards look in Grafana</h1>
+  <p class="lede">
+    A faithful mock of the provisioned Grafana folder <b>zk.money Usage Metrics</b> — seven dashboards over the
+    <code>zkmoney-api</code> Postgres, read through the <code>zkmoney_reporting</code> role. Panels backed by live events
+    render normally; panels awaiting mobile events carry a dashed <b>awaits events</b> badge. Each panel's real SQL is
+    under its <b>SQL</b> toggle. The provisioning that produces this for real lives beside this file:
+  </p>
+  <div class="filelist">docs/metrics/grafana/
+&nbsp;&nbsp;<b>docker-compose.yml</b> · one-command local spin-up
+&nbsp;&nbsp;provisioning/ · datasource (uid zkmoney-pg) + folder provider
+&nbsp;&nbsp;dashboards/ · <b>zkm-overview.json</b> · <b>zkm-onboarding.json</b> · <b>zkm-paylinks.json</b> (live-data dashboards, import-ready)
+&nbsp;&nbsp;sql/ · deposits · send · withdraw_proving · reliability_retention (panel queries for the rest)</div>
+
+  <div class="maptable"><table>
+    <thead><tr><th>Blueprint tile</th><th>Grafana panel type</th><th>Data source</th></tr></thead>
+    <tbody>
+      <tr><td>Funnels</td><td>Bar gauge · horizontal, gradient (continuous-BlPu)</td><td><code>events</code> — session-scoped <code>bool_or</code> SQL</td></tr>
+      <tr><td>KPI tiles</td><td>Stat · area sparkline, threshold colors</td><td><code>events</code> / paylink views</td></tr>
+      <tr><td>Trends, p50/p90</td><td>Time series · 2px line, 10% fill</td><td><code>percentile_cont</code> + <code>$__timeGroup</code></td></tr>
+      <tr><td>Histograms / breakdowns</td><td>Bar chart</td><td>CASE-bucket SQL</td></tr>
+      <tr><td>Phase stacks</td><td>Bar chart · horizontal, stacked</td><td><code>tx_timing</code> medians</td></tr>
+      <tr><td>Notes-vs-time scatter</td><td>XY chart</td><td><code>tx_timing</code> rows</td></tr>
+      <tr><td>Retention matrix</td><td>Table · cell color-background</td><td>cohort SQL (needs install id)</td></tr>
+      <tr><td>State machines</td><td>Text panel (markdown) linking the blueprint</td><td>—</td></tr>
+      <tr><td>Alerts (3)</td><td>Grafana alert rules → Slack</td><td>README table</td></tr>
+    </tbody>
+  </table></div>
+
+  <nav class="jump" aria-label="Dashboards">
+    <a href="#w-overview">1 Overview</a><a href="#w-onboarding">2 Onboarding</a><a href="#w-funding">3 Funding</a>
+    <a href="#w-payments">4 Payments</a><a href="#w-paylinks">5 Paylinks</a><a href="#w-withdraw">6 Withdraw &amp; Proving</a>
+    <a href="#w-rel">7 Reliability &amp; Retention</a>
+  </nav>
+</header>
+
+<!-- ================= 1 OVERVIEW ================= -->
+<section class="gwin" id="w-overview">
+  <div class="gtop">
+    <svg class="glogo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f46800" d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.7 3.7-6.7 3.7L5.3 8 12 4.3zM5 9.7l6 3.3v6.7l-6-3.3V9.7zm14 6.7-6 3.3V13l6-3.3v6.7z"/></svg>
+    <span class="gcrumb">Dashboards <span class="sep">/</span> zk.money Usage Metrics <span class="sep">/</span> <b>1 Overview</b></span>
+    <span class="gspacer"></span>
+    <span class="gbtn">⏱ Last 30 days ⌄</span><span class="gbtn">⟳</span>
+  </div>
+  <div class="gvars">
+    <span class="gvar">platform<b>All</b><span class="car">▾</span></span>
+    <span class="gvar">app_version<b>All</b><span class="car">▾</span></span>
+  </div>
+  <div class="ggrid">
+    <div class="gp c4"><div class="gp-h"><h3>Monthly active users</h3><span class="info" data-tip="Unique anonymous ids. Web session_id is per-tab — lower bound until a stable install id ships; scope to ios for honest MAU.|">i</span></div>
+      <div class="gp-b"><div class="stat"><span class="v">4,820</span>
+      <svg viewBox="0 0 130 34"><polyline class="series-ln" style="stroke:var(--g-green)" points="2,26 15,25 28,22 41,23 54,19 67,18 80,15 93,16 106,12 119,9 128,7"/><polygon class="area" style="fill:var(--g-green)" points="2,26 15,25 28,22 41,23 54,19 67,18 80,15 93,16 106,12 119,9 128,7 128,34 2,34"/></svg></div></div>
+      <details class="q"><summary>SQL</summary><pre>SELECT $__timeGroup(created_at,'1w') AS time, count(DISTINCT session_id)
+FROM events WHERE $__timeFilter(created_at) GROUP BY 1 ORDER BY 1</pre></details></div>
+
+    <div class="gp c4"><div class="gp-h"><h3>New users activated</h3></div>
+      <div class="gp-b"><div class="stat"><span class="v">1,286</span>
+      <svg viewBox="0 0 130 34"><polyline class="series-ln" style="stroke:var(--g-green)" points="2,24 15,25 28,21 41,22 54,18 67,19 80,16 93,13 106,14 119,10 128,9"/><polygon class="area" style="fill:var(--g-green)" points="2,24 15,25 28,21 41,22 54,18 67,19 80,16 93,13 106,14 119,10 128,9 128,34 2,34"/></svg></div></div>
+      <details class="q"><summary>SQL</summary><pre>... event = 'onboarding_completed' — see zkm-overview.json</pre></details></div>
+
+    <div class="gp c4"><div class="gp-h"><h3>Payments completed</h3></div>
+      <div class="gp-b"><div class="stat"><span class="v">9,412</span>
+      <svg viewBox="0 0 130 34"><polyline class="series-ln" style="stroke:var(--g-green)" points="2,26 15,24 28,24 41,21 54,20 67,17 80,18 93,14 106,13 119,11 128,9"/><polygon class="area" style="fill:var(--g-green)" points="2,26 15,24 28,24 41,21 54,20 67,17 80,18 93,14 106,13 119,11 128,9 128,34 2,34"/></svg></div></div>
+      <details class="q"><summary>SQL</summary><pre>... event = 'send_submitted' — see zkm-overview.json</pre></details></div>
+
+    <div class="gp c4"><div class="gp-h"><h3>Median confirm → mined</h3></div>
+      <div class="gp-b"><div class="stat"><span class="v blue">34<small> s</small></span></div></div>
+      <details class="q"><summary>SQL</summary><pre>SELECT percentile_cont(0.5) WITHIN GROUP
+  (ORDER BY (payload-&gt;&gt;'duration_ms')::numeric)/1000
+FROM events WHERE ... event='send_submitted'</pre></details></div>
+
+    <div class="gp c4"><div class="gp-h"><h3>Paylink claim rate</h3><span class="info" data-tip="claimed ÷ created from paylink_funnel_weekly (k=5 suppression applies).|">i</span></div>
+      <div class="gp-b"><div class="stat"><span class="v blue">68<small> %</small></span></div></div>
+      <details class="q"><summary>SQL</summary><pre>SELECT 100.0*sum(paylinks) FILTER (WHERE stage='claimed')
+  / NULLIF(sum(paylinks) FILTER (WHERE stage='created'),0)
+FROM paylink_funnel_weekly WHERE $__timeFilter(week)</pre></details></div>
+
+    <div class="gp c4"><div class="gp-h"><h3>PXE boot success</h3><span class="abadge ok">♥ ok</span></div>
+      <div class="gp-b"><div class="stat"><span class="v">99.2<small> %</small></span></div></div>
+      <details class="q"><summary>SQL</summary><pre>alert rule: &lt; 98 → firing (README)</pre></details></div>
+
+    <div class="gp c16"><div class="gp-h"><h3>Weekly active users</h3><span class="info" data-tip="Unique anonymous ids per week; web ids per-tab — see MAU caveat.|">i</span></div>
+      <div class="gp-b"><div class="plot" data-chart="wau"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>wau</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>SELECT $__timeGroup(created_at,'1w') AS time, count(DISTINCT session_id) AS wau
+FROM events WHERE $__timeFilter(created_at)
+  AND platform LIKE '$platform' AND app_version LIKE '$app_version'
+GROUP BY 1 ORDER BY 1</pre></details></div>
+
+    <div class="gp c8"><div class="gp-h"><h3>Activation by week</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="activation"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>web</span><span class="k"><span class="ln" style="background:var(--g-yellow)"></span>ios</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>... platform AS metric ... GROUP BY 1, 2 — see zkm-overview.json</pre></details></div>
+  </div>
+</section>
+
+<!-- ================= 2 ONBOARDING ================= -->
+<section class="gwin" id="w-onboarding">
+  <div class="gtop">
+    <svg class="glogo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f46800" d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.7 3.7-6.7 3.7L5.3 8 12 4.3zM5 9.7l6 3.3v6.7l-6-3.3V9.7zm14 6.7-6 3.3V13l6-3.3v6.7z"/></svg>
+    <span class="gcrumb">Dashboards <span class="sep">/</span> zk.money Usage Metrics <span class="sep">/</span> <b>2 Onboarding</b></span>
+    <span class="gspacer"></span>
+    <span class="gbtn">⏱ Last 30 days ⌄</span><span class="gbtn">⟳</span>
+  </div>
+  <div class="gvars">
+    <span class="gvar">platform<b>All</b><span class="car">▾</span></span>
+    <span class="gvar">app_version<b>All</b><span class="car">▾</span></span>
+  </div>
+  <div class="ggrid">
+    <div class="gp"><div class="gp-h"><h3>Onboarding funnel (session-scoped)</h3><span class="info" data-tip="Bar gauge, gradient continuous-BlPu. Presence-based bool_or per step — UI ordering guarantees step order within a session.|">i</span></div>
+      <div class="gp-b"><div class="plot" data-chart="onbFunnel"></div></div>
+      <details class="q"><summary>SQL</summary><pre>WITH s AS (
+  SELECT session_id,
+    bool_or(event='onboarding_started')          AS s1,
+    bool_or(event='onboarding_signin_completed') AS s2,
+    bool_or(event='onboarding_account_created')  AS s3,
+    bool_or(event='onboarding_tag_claimed')      AS s4,
+    bool_or(event='onboarding_email_step')       AS s5,
+    bool_or(event='onboarding_completed')        AS s6
+  FROM events WHERE $__timeFilter(created_at) AND event LIKE 'onboarding%'
+  GROUP BY session_id)
+SELECT v.step, count(*) FILTER (WHERE v.hit) AS sessions
+FROM s CROSS JOIN LATERAL (VALUES
+  ('1 onboarding_started',s1), ('2 onboarding_signin_completed',s2),
+  ('3 onboarding_account_created',s3), ('4 onboarding_tag_claimed',s4),
+  ('5 onboarding_email_step',s5), ('6 onboarding_completed',s6)
+) v(step,hit) GROUP BY v.step ORDER BY v.step</pre></details></div>
+
+    <div class="gp c6"><div class="gp-h"><h3>Tag-claim stage p50</h3><span class="info" data-tip="onboarding_oxide_stage.prev_stage_ms medians per oxide stage.|">i</span></div>
+      <div class="gp-b"><div class="plot" data-chart="oxide"></div></div>
+      <details class="q"><summary>SQL</summary><pre>SELECT payload-&gt;&gt;'stage', percentile_cont(0.5) WITHIN GROUP
+  (ORDER BY (payload-&gt;&gt;'prev_stage_ms')::numeric)
+FROM events WHERE event='onboarding_oxide_stage' GROUP BY 1</pre></details></div>
+
+    <div class="gp c6"><div class="gp-h"><h3>Failures by code</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="onbFail"></div></div>
+      <details class="q"><summary>SQL</summary><pre>SELECT payload-&gt;&gt;'code', count(*) FROM events
+WHERE event='action_failed' AND payload-&gt;&gt;'action'
+  IN ('signin','create_account','reuse_account')
+GROUP BY 1 ORDER BY 2 DESC</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>Completion rate by week</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="onbRate"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>completion %</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>completed sessions ÷ started sessions, weekly — see zkm-onboarding.json</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>Total onboarding duration p50 / p90</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="onbDur"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>p50</span><span class="k"><span class="ln" style="background:var(--g-yellow)"></span>p90</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>percentile_cont(0.5 / 0.9) over onboarding_completed.total_duration_ms</pre></details></div>
+
+    <div class="gp c24"><div class="gp-h"><h3>Mobile phase machine (OnboardingV3Phase) — text panel</h3></div>
+      <div class="gp-b"><p class="gtext"><b>Create:</b> <code>idle → introCreate → creatingAccount → preparingWallet → registeringTag → idle (done)</code> ·
+      <b>Login:</b> <code>idle → chooseAccount → loggingIn</code> · <code>typeTag → noAccountFound → introCreate</code> —
+      mobile emits one event per transition plus <code>onboarding_failed(phase, reason)</code>; slow steps are <code>creatingAccount</code> / <code>preparingWallet</code>.
+      Full state machines: the blueprint page.</p></div></div>
+  </div>
+</section>
+
+<!-- ================= 3 FUNDING ================= -->
+<section class="gwin" id="w-funding">
+  <div class="gtop">
+    <svg class="glogo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f46800" d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.7 3.7-6.7 3.7L5.3 8 12 4.3zM5 9.7l6 3.3v6.7l-6-3.3V9.7zm14 6.7-6 3.3V13l6-3.3v6.7z"/></svg>
+    <span class="gcrumb">Dashboards <span class="sep">/</span> zk.money Usage Metrics <span class="sep">/</span> <b>3 Funding — SIPA deposits</b></span>
+    <span class="gspacer"></span>
+    <span class="gbtn">⏱ Last 30 days ⌄</span><span class="gbtn">⟳</span>
+  </div>
+  <div class="ggrid">
+    <div class="gp"><div class="gp-h"><h3>Deposit funnel</h3><span class="info" data-tip="PR #835 events. Failure legs address_resolve_failed / address_publish_failed break down by code.|">i</span></div>
+      <div class="gp-b"><div class="plot" data-chart="depFunnel"></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/deposits.sql — session-scoped bool_or over the six deposit events</pre></details></div>
+
+    <div class="gp c6"><div class="gp-h"><h3>Fresh resolve duration</h3><span class="info" data-tip="cached=false → the ZK resolution proof ran. Headline: p50 32s / p90 58s.|">i</span></div>
+      <div class="gp-b"><div class="plot" data-chart="resolveHist"></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/deposits.sql — CASE buckets over duration_ms, cached='false'</pre></details></div>
+
+    <div class="gp c6"><div class="gp-h"><h3>Pre-warm hit rate</h3></div>
+      <div class="gp-b">
+        <div class="stat"><span class="v blue">42<small> %</small></span></div>
+        <div class="bgtrack" style="height:10px" data-tip="42% of resolves served from cache — target ≥ 60%|"><div class="bgfill" style="width:42%;background:linear-gradient(90deg,var(--bg-lo),var(--bg-hi))"></div></div>
+      </div>
+      <details class="q"><summary>SQL</summary><pre>cached='true' ÷ all address_resolve_succeeded</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>Funding channel</h3><span class="pbadge">awaits wallet_provider prop · ULT-354</span></div>
+      <div class="gp-b"><div class="plot" data-chart="channels"></div></div>
+      <details class="q"><summary>SQL</summary><pre>COALESCE(payload-&gt;&gt;'wallet_provider','third-party (no sender)')
+-- slugs: rainbow | metamask | coinbase | trust | unknown</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>Median time-to-first-funding</h3><span class="pbadge">awaits install id · ULT-354</span></div>
+      <div class="gp-b"><div class="plot" data-chart="ttff"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>median TTFF (h)</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/deposits.sql — first deposit_swept minus first-seen, per anon install id</pre></details></div>
+  </div>
+</section>
+
+<!-- ================= 4 PAYMENTS ================= -->
+<section class="gwin" id="w-payments">
+  <div class="gtop">
+    <svg class="glogo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f46800" d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.7 3.7-6.7 3.7L5.3 8 12 4.3zM5 9.7l6 3.3v6.7l-6-3.3V9.7zm14 6.7-6 3.3V13l6-3.3v6.7z"/></svg>
+    <span class="gcrumb">Dashboards <span class="sep">/</span> zk.money Usage Metrics <span class="sep">/</span> <b>4 Payments — send &amp; requests</b></span>
+    <span class="gspacer"></span>
+    <span class="gbtn">⏱ Last 30 days ⌄</span><span class="gbtn">⟳</span>
+  </div>
+  <div class="ggrid">
+    <div class="gp"><div class="gp-h"><h3>Send funnel</h3><span class="pbadge">awaits mobile events · ULT-497</span></div>
+      <div class="gp-b"><div class="plot" data-chart="sendFunnel"></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/send.sql — five step events; abandon = opened without confirm</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>Confirm → mined p50 / p90</h3><span class="abadge ok">♥ ok</span></div>
+      <div class="gp-b"><div class="plot" data-chart="sendDur"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>p50</span><span class="k"><span class="ln" style="background:var(--g-yellow)"></span>p90</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/send.sql — percentiles over send_submitted.duration_ms (LIVE)</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>Terminal outcome share</h3><span class="pbadge">awaits tx_terminal_state</span></div>
+      <div class="gp-b">
+        <div class="stackh" style="height:20px">
+          <div style="width:96.2%;background:var(--g-green)" data-tip="96.2%|mined-as-original"></div>
+          <div style="width:2.1%;background:#4a4d55" data-tip="2.1%|cancelled-local"></div>
+          <div style="width:0.6%;background:var(--g-yellow)" data-tip="0.6%|mined-as-replacement"></div>
+          <div style="width:0.7%;background:var(--g-orange)" data-tip="0.7%|submit-error"></div>
+          <div style="width:0.4%;background:var(--g-red)" data-tip="0.4%|both-failed"></div>
+        </div>
+        <div class="gleg">
+          <span class="k"><span class="sw" style="background:var(--g-green)"></span>mined-as-original 96.2%</span>
+          <span class="k"><span class="sw" style="background:#4a4d55"></span>cancelled-local 2.1%</span>
+          <span class="k"><span class="sw" style="background:var(--g-yellow)"></span>mined-as-replacement 0.6%</span>
+          <span class="k"><span class="sw" style="background:var(--g-orange)"></span>submit-error 0.7%</span>
+          <span class="k"><span class="sw" style="background:var(--g-red)"></span>both-failed 0.4%</span>
+        </div>
+        <p class="gtext" style="margin:2px 0 0">Alert rule: mined-as-original &lt; 95% → firing. States are the <code>TxRaceTerminalState</code> union from proving-progress.</p>
+      </div>
+      <details class="q"><summary>SQL</summary><pre>sql/send.sql — tx_terminal_state breakdown, flow='send'</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>Requests — both sides, measured independently</h3><span class="pbadge">awaits mobile events · ULT-500</span></div>
+      <div class="gp-b"><div class="plot" data-chart="requests"></div>
+      <p class="gtext" style="margin:0">No cross-user join by design — paid ÷ opened is aggregate conversion only.</p></div>
+      <details class="q"><summary>SQL</summary><pre>sql/send.sql — requester leg + payer leg in one bar gauge</pre></details></div>
+  </div>
+</section>
+
+<!-- ================= 5 PAYLINKS ================= -->
+<section class="gwin" id="w-paylinks">
+  <div class="gtop">
+    <svg class="glogo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f46800" d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.7 3.7-6.7 3.7L5.3 8 12 4.3zM5 9.7l6 3.3v6.7l-6-3.3V9.7zm14 6.7-6 3.3V13l6-3.3v6.7z"/></svg>
+    <span class="gcrumb">Dashboards <span class="sep">/</span> zk.money Usage Metrics <span class="sep">/</span> <b>5 Paylinks</b></span>
+    <span class="gspacer"></span>
+    <span class="gbtn">⏱ Last 90 days ⌄</span><span class="gbtn">⟳</span>
+  </div>
+  <div class="ggrid">
+    <div class="gp"><div class="gp-h"><h3>Created vs claimed, weekly</h3><span class="info" data-tip="paylink_funnel_weekly (k=5). Under-floor weeks are absent, not zero — gaps are suppression, not outages.|">i</span></div>
+      <div class="gp-b"><div class="plot" data-chart="plWeekly"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>created</span><span class="k"><span class="ln" style="background:var(--g-blue)"></span>claimed</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>SELECT week AS time, stage AS metric, sum(paylinks)
+FROM paylink_funnel_weekly WHERE $__timeFilter(week)
+  AND stage IN ('created','claimed') GROUP BY 1,2 ORDER BY 1</pre></details></div>
+
+    <div class="gp c6"><div class="gp-h"><h3>Time to claim</h3><span class="info" data-tip="same_hour is the honest fastest bucket — ±1h resolution by design.|">i</span></div>
+      <div class="gp-b"><div class="plot" data-chart="ttc"></div></div>
+      <details class="q"><summary>SQL</summary><pre>paylink_time_to_claim_weekly — fixed bucket order via array_position</pre></details></div>
+
+    <div class="gp c6"><div class="gp-h"><h3>Amount ranges (created)</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="plAmounts"></div></div>
+      <details class="q"><summary>SQL</summary><pre>paylink_funnel_weekly, stage='created', by amount_bucket</pre></details></div>
+
+    <div class="gp c8"><div class="gp-h"><h3>Expired links, weekly</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="plExpired"></div></div>
+      <details class="q"><summary>SQL</summary><pre>paylink_expired_weekly — created 30d+ ago, no claim/refund sibling</pre></details></div>
+
+    <div class="gp c4"><div class="gp-h"><h3>Orphan claims</h3><span class="info" data-tip="Creator never consented — one-sided opt-in, expected > 0.|">i</span></div>
+      <div class="gp-b"><div class="stat"><span class="v plain">14</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>paylink_orphan_claims_weekly</pre></details></div>
+
+    <div class="gp c4"><div class="gp-h"><h3>Poisoning monitor</h3><span class="abadge ok">♥ ok</span></div>
+      <div class="gp-b"><div class="stat"><span class="v">0</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>paylink_conflicts_weekly — alert &gt; 0</pre></details></div>
+
+    <div class="gp c8"><div class="gp-h"><h3>Create funnel</h3><span class="pbadge">awaits mobile events · ULT-498</span></div>
+      <div class="gp-b"><div class="plot" data-chart="plCreate"></div></div>
+      <details class="q"><summary>SQL</summary><pre>paylink_create_opened → amount_entered → confirmed → link_created → link_shared
+breakdown share_method: share_sheet | copy — an unshared link is a lost payment</pre></details></div>
+
+    <div class="gp c8"><div class="gp-h"><h3>Claim funnel</h3><span class="pbadge">awaits mobile events · ULT-499</span></div>
+      <div class="gp-b"><div class="plot" data-chart="plClaim"></div></div>
+      <details class="q"><summary>SQL</summary><pre>claim_link_opened → claim_screen_viewed → claim_started → claim_succeeded
+legs: claim_failed(reason) · claim_expired · flag fresh_install (22%)</pre></details></div>
+
+    <div class="gp c8"><div class="gp-h"><h3>Lifecycle — text panel</h3></div>
+      <div class="gp-b"><p class="gtext"><code>created → awaitingClaim → claimed</code> · <code>refunded</code> · <code>expired</code> (derived, 30d) · <code>migrated</code>.
+      Precedence <b>refunded → claimed → migrated → expired → awaitingClaim</b>; claimed is derived from the nullifier tree.
+      Keyed by <code>paylink_pid</code> — peppered HMAC of the initHash, never the link. Flavors <code>direct | email | zk</code>; v1 emits direct only.</p></div></div>
+  </div>
+</section>
+
+<!-- ================= 6 WITHDRAW & PROVING ================= -->
+<section class="gwin" id="w-withdraw">
+  <div class="gtop">
+    <svg class="glogo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f46800" d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.7 3.7-6.7 3.7L5.3 8 12 4.3zM5 9.7l6 3.3v6.7l-6-3.3V9.7zm14 6.7-6 3.3V13l6-3.3v6.7z"/></svg>
+    <span class="gcrumb">Dashboards <span class="sep">/</span> zk.money Usage Metrics <span class="sep">/</span> <b>6 Withdraw &amp; Proving</b></span>
+    <span class="gspacer"></span>
+    <span class="gbtn">⏱ Last 30 days ⌄</span><span class="gbtn">⟳</span>
+  </div>
+  <div class="ggrid">
+    <div class="gp"><div class="gp-h"><h3>Withdraw funnel (incl. WithdrawalPhase)</h3><span class="pbadge">awaits events · ULT-503</span></div>
+      <div class="gp-b"><div class="plot" data-chart="wdFunnel"></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/withdraw_proving.sql — step events + withdrawal_phase transitions
+machine: submitting → l2_mined → awaiting_proven → finalizing_l1 → done | failed
+'delayed' is derived (phaseEnteredAt + threshold), never stored</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>L1 finalization wait (l2_mined → done)</h3><span class="pbadge">awaits events</span></div>
+      <div class="gp-b"><div class="plot" data-chart="l1Wait"></div>
+      <p class="gtext" style="margin:0">p50 92 min · 6% cross the <code>delayed</code> threshold — the number users feel.</p></div>
+      <details class="q"><summary>SQL</summary><pre>sql/withdraw_proving.sql — prev_phase_ms on the 'done' transition</pre></details></div>
+
+    <div class="gp c24"><div class="gp-h"><h3>tx_timing — p50 phase breakdown by flow</h3><span class="info" data-tip="Phases sum to total; mining excluded by design. status='ok' only.|">i</span></div>
+      <div class="gp-b">
+        <div class="gleg" id="phaseLeg"></div>
+        <div class="plot" data-chart="phases"></div>
+      </div>
+      <details class="q"><summary>SQL</summary><pre>SELECT payload-&gt;&gt;'flow',
+  percentile_cont(0.5) WITHIN GROUP (ORDER BY (payload-&gt;&gt;'sync_ms')::numeric),
+  ... simulation_ms, enclave_ms, user_witgen_ms, kernel_witgen_ms, proving_ms
+FROM events WHERE event='tx_timing' AND payload-&gt;&gt;'status'='ok' GROUP BY 1</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>Notes used vs total time — XY chart</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="notes"></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/withdraw_proving.sql — notes_used vs total_ms per tx (count only, never values)</pre></details></div>
+
+    <div class="gp c6"><div class="gp-h"><h3>Sample status</h3></div>
+      <div class="gp-b">
+        <div class="stackh" style="height:20px">
+          <div style="width:97.1%;background:var(--g-green)" data-tip="97.1%|ok"></div>
+          <div style="width:2.2%;background:var(--g-yellow)" data-tip="2.2%|incomplete"></div>
+          <div style="width:0.7%;background:var(--g-red)" data-tip="0.7%|failed"></div>
+        </div>
+        <div class="gleg">
+          <span class="k"><span class="sw" style="background:var(--g-green)"></span>ok 97.1%</span>
+          <span class="k"><span class="sw" style="background:var(--g-yellow)"></span>incomplete 2.2%</span>
+          <span class="k"><span class="sw" style="background:var(--g-red)"></span>failed 0.7%</span>
+        </div>
+      </div></div>
+
+    <div class="gp c6"><div class="gp-h"><h3>Total by flow p50 · p90</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="flowTotals"></div></div>
+      <details class="q"><summary>SQL</summary><pre>percentile_cont 0.5 / 0.9 over total_ms by flow</pre></details></div>
+  </div>
+</section>
+
+<!-- ================= 7 RELIABILITY & RETENTION ================= -->
+<section class="gwin" id="w-rel">
+  <div class="gtop">
+    <svg class="glogo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f46800" d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.7 3.7-6.7 3.7L5.3 8 12 4.3zM5 9.7l6 3.3v6.7l-6-3.3V9.7zm14 6.7-6 3.3V13l6-3.3v6.7z"/></svg>
+    <span class="gcrumb">Dashboards <span class="sep">/</span> zk.money Usage Metrics <span class="sep">/</span> <b>7 Reliability &amp; Retention</b></span>
+    <span class="gspacer"></span>
+    <span class="gbtn">⏱ Last 90 days ⌄</span><span class="gbtn">⟳</span>
+  </div>
+  <div class="ggrid">
+    <div class="gp"><div class="gp-h"><h3>Failures by code (action_failed)</h3></div>
+      <div class="gp-b"><div class="plot" data-chart="failCodes"></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/reliability_retention.sql — closed FailureCode set; a surge of
+'unknown' means a new failure mode needs a pattern + label</pre></details></div>
+
+    <div class="gp"><div class="gp-h"><h3>PXE boot success by week</h3><span class="abadge ok">♥ ok</span></div>
+      <div class="gp-b"><div class="plot" data-chart="bootRate"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>success %</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>alert &lt; 98% — see README alert table</pre></details></div>
+
+    <div class="gp c16"><div class="gp-h"><h3>Weekly cohort retention — table, cell color-background</h3><span class="pbadge">awaits install id</span></div>
+      <div class="gp-b"><div class="plot rt" data-chart="cohorts"></div>
+      <p class="gtext" style="margin:4px 0 0">Cohort = week of <code>onboarding_completed</code>; return = any payment event. Web session_id is per-tab
+      (reads as 100% churn) — scope to mobile until web ships an install id. Month-1 = w4 column.</p></div>
+      <details class="q"><summary>SQL</summary><pre>sql/reliability_retention.sql — conditional aggregation w1..w6 per cohort</pre></details></div>
+
+    <div class="gp c8"><div class="gp-h"><h3>Repeat payment rate</h3><span class="pbadge">awaits install id</span></div>
+      <div class="gp-b"><div class="plot" data-chart="repeat"></div>
+      <div class="gleg"><span class="k"><span class="ln" style="background:var(--g-green)"></span>2nd payment ≤ 30d</span></div></div>
+      <details class="q"><summary>SQL</summary><pre>sql/reliability_retention.sql — row_number over send_submitted per id</pre></details></div>
+  </div>
+</section>
+
+<footer class="pf">
+  zk.money Usage Metrics v1 · Grafana preview (mock — all values illustrative). Import-ready provisioning:
+  <span class="mono">docs/metrics/grafana/</span>. Event names verified against branch <span class="mono">next</span> +
+  PRs #833 / #835 / #852; tile semantics documented in the blueprint page.
+</footer>
+
+</div>
+
+<div id="tip" role="status" aria-hidden="true"></div>
+
+<script>
+(() => {
+  "use strict";
+  const fmt = (n) => n.toLocaleString("en-US");
+  const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+
+  /* tooltip */
+  const tip = document.getElementById("tip");
+  let raf = null;
+  document.addEventListener("pointermove", (ev) => {
+    const t = ev.target.closest("[data-tip]");
+    if (!t) { tip.classList.remove("on"); return; }
+    tip.textContent = "";
+    const parts = String(t.dataset.tip).split("|");
+    const b = document.createElement("b"); b.textContent = parts[0];
+    tip.appendChild(b);
+    if (parts[1]) tip.appendChild(document.createTextNode(" " + parts[1]));
+    tip.classList.add("on");
+    if (raf) cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const r = tip.getBoundingClientRect();
+      let x = ev.clientX + 14, y = ev.clientY + 14;
+      if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
+      if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 14;
+      tip.style.left = x + "px"; tip.style.top = y + "px";
+    });
+  });
+
+  /* bar gauge (Grafana funnel look): gradient by position, value inside right */
+  function barGauge(plot, steps) {
+    const max = steps[0].v;
+    const wrap = el("div", "bglist");
+    steps.forEach((s, i) => {
+      const row = el("div", "bgrow");
+      const lb = el("div", "lb"); lb.textContent = s.n;
+      const track = el("div", "bgtrack");
+      const fill = el("div", "bgfill");
+      const pct = s.v / max;
+      fill.style.width = Math.max(2, pct * 100) + "%";
+      fill.style.background = `linear-gradient(90deg, var(--bg-lo), color-mix(in oklab, var(--bg-lo), var(--bg-hi) ${Math.round(pct * 100)}%))`;
+      fill.dataset.tip = `${fmt(s.v)}|${s.n}${i ? " · " + Math.round((s.v / steps[i - 1].v) * 100) + "% of prev" : ""}`;
+      const val = el("span", "bgval"); val.textContent = fmt(s.v);
+      track.append(fill, val);
+      row.append(lb, track);
+      wrap.appendChild(row);
+    });
+    plot.appendChild(wrap);
+  }
+
+  /* horizontal bar chart (single hue) */
+  function hbar(plot, rows, color, unit = "") {
+    const max = Math.max(...rows.map((r) => r.v));
+    const wrap = el("div", "hb");
+    rows.forEach((r) => {
+      const row = el("div", "row");
+      const lb = el("div", "lb"); lb.textContent = r.n;
+      const tr = el("div", "tr");
+      const fl = el("div", "fl");
+      fl.style.width = Math.max(2, (r.v / max) * 78) + "%";
+      fl.style.background = r.color || color;
+      fl.dataset.tip = `${fmt(r.v)}${unit}|${r.n}`;
+      const vv = el("span", "vv"); vv.textContent = fmt(r.v) + unit;
+      tr.append(fl, vv);
+      row.append(lb, tr);
+      wrap.appendChild(row);
+    });
+    plot.appendChild(wrap);
+  }
+
+  /* vertical bar chart */
+  function vbars(plot, cols, color, unit = "%") {
+    const max = Math.max(...cols.map((c) => c.v));
+    const wrap = el("div", "cols");
+    cols.forEach((c) => {
+      const col = el("div", "col");
+      const vl = el("span", "vl"); vl.textContent = c.v + unit;
+      const bar = el("div", "bar");
+      bar.style.height = Math.max(3, (c.v / max) * 86) + "%";
+      bar.style.background = c.color || color;
+      bar.dataset.tip = `${c.v}${unit}|${c.n}`;
+      const xl = el("span", "xl"); xl.textContent = c.n;
+      col.append(vl, bar, xl);
+      wrap.appendChild(col);
+    });
+    plot.appendChild(wrap);
+  }
+
+  /* time series (Grafana look: 2px line + 10% area) */
+  function ts(plot, xlabels, series, { unit = "", h = 170, w = 620 } = {}) {
+    const padL = 40, padR = 14, padT = 10, padB = 24;
+    const iw = w - padL - padR, ih = h - padT - padB;
+    const maxV = Math.max(...series.flatMap((s) => s.pts)) * 1.12;
+    const x = (i) => padL + (i / (xlabels.length - 1)) * iw;
+    const y = (v) => padT + ih - (v / maxV) * ih;
+    let svg = `<svg viewBox="0 0 ${w} ${h}" role="img">`;
+    for (let g = 0; g <= 3; g++) {
+      const gy = padT + (g / 3) * ih;
+      svg += `<line class="grid-l" x1="${padL}" y1="${gy}" x2="${w - padR}" y2="${gy}"/>`;
+      svg += `<text class="tick-t" x="${padL - 6}" y="${gy + 3.5}" text-anchor="end">${fmt(Math.round(maxV * (1 - g / 3)))}</text>`;
+    }
+    svg += `<line class="axis-l" x1="${padL}" y1="${padT + ih}" x2="${w - padR}" y2="${padT + ih}"/>`;
+    xlabels.forEach((xl, i) => {
+      if (i % Math.ceil(xlabels.length / 8) === 0 || i === xlabels.length - 1)
+        svg += `<text class="tick-t" x="${x(i)}" y="${h - 7}" text-anchor="middle">${xl}</text>`;
+    });
+    series.forEach((s) => {
+      const pts = s.pts.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+      svg += `<polygon class="area" style="fill:${s.c}" points="${pts} ${x(s.pts.length - 1).toFixed(1)},${(padT + ih).toFixed(1)} ${x(0).toFixed(1)},${(padT + ih).toFixed(1)}"/>`;
+      svg += `<polyline class="series-ln" style="stroke:${s.c}" points="${pts}"/>`;
+      const li = s.pts.length - 1;
+      svg += `<circle class="dot" style="fill:${s.c}" cx="${x(li)}" cy="${y(s.pts[li])}" r="4"/>`;
+      s.pts.forEach((v, i) => {
+        svg += `<circle cx="${x(i)}" cy="${y(v)}" r="11" fill="transparent" data-tip="${fmt(v)}${unit}|${s.name} · ${xlabels[i]}"/>`;
+      });
+    });
+    svg += `</svg>`;
+    plot.innerHTML = svg;
+  }
+
+  /* stacked horizontal bars (proving phases) */
+  function stackH(plot, rows, keys) {
+    const max = Math.max(...rows.map((r) => r.parts.reduce((a, v) => a + v, 0)));
+    const wrap = el("div", "hb");
+    rows.forEach((r) => {
+      const total = r.parts.reduce((a, v) => a + v, 0);
+      const row = el("div", "row");
+      const lb = el("div", "lb"); lb.textContent = r.n;
+      const tr = el("div", "tr");
+      const bar = el("div", "stackh");
+      bar.style.cssText = `width:${(total / max) * 80}%;height:14px`;
+      r.parts.forEach((v, i) => {
+        const seg = el("div");
+        seg.style.width = (v / total) * 100 + "%";
+        seg.style.background = keys[i].c;
+        seg.dataset.tip = `${(v / 1000).toFixed(1)}s|${keys[i].n} · ${r.n}`;
+        bar.appendChild(seg);
+      });
+      const vv = el("span", "vv"); vv.textContent = (total / 1000).toFixed(1) + "s";
+      tr.append(bar, vv);
+      row.append(lb, tr);
+      wrap.appendChild(row);
+    });
+    plot.appendChild(wrap);
+  }
+
+  /* scatter (XY chart) */
+  function scatter(plot, pts) {
+    const w = 620, h = 180, padL = 40, padR = 14, padT = 10, padB = 26;
+    const iw = w - padL - padR, ih = h - padT - padB;
+    const maxX = Math.max(...pts.map((p) => p[0])) + 1;
+    const maxY = Math.max(...pts.map((p) => p[1])) * 1.1;
+    const x = (v) => padL + (v / maxX) * iw;
+    const y = (v) => padT + ih - (v / maxY) * ih;
+    let svg = `<svg viewBox="0 0 ${w} ${h}" role="img">`;
+    for (let g = 0; g <= 3; g++) {
+      const gy = padT + (g / 3) * ih;
+      svg += `<line class="grid-l" x1="${padL}" y1="${gy}" x2="${w - padR}" y2="${gy}"/>`;
+      svg += `<text class="tick-t" x="${padL - 6}" y="${gy + 3.5}" text-anchor="end">${Math.round(maxY * (1 - g / 3))}s</text>`;
+    }
+    svg += `<line class="axis-l" x1="${padL}" y1="${padT + ih}" x2="${w - padR}" y2="${padT + ih}"/>`;
+    for (let t = 1; t < maxX; t++) svg += `<text class="tick-t" x="${x(t)}" y="${h - 8}" text-anchor="middle">${t}</text>`;
+    pts.forEach((p) => {
+      svg += `<circle style="fill:var(--g-blue)" class="dot" cx="${x(p[0])}" cy="${y(p[1])}" r="4.5"/>`;
+      svg += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="12" fill="transparent" data-tip="${p[1]}s|${p[0]} notes"/>`;
+    });
+    svg += `</svg>`;
+    plot.innerHTML = svg;
+  }
+
+  /* retention table with color-background cells */
+  function retention(plot, rows) {
+    const ramp = (v) => {
+      if (v === null) return null;
+      const stops = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"];
+      return stops[Math.min(stops.length - 1, Math.floor((v / 100) * stops.length))];
+    };
+    const table = document.createElement("table");
+    const thead = document.createElement("thead"); const hr = document.createElement("tr");
+    ["cohort", "size", "w1", "w2", "w3", "w4 · M1", "w5", "w6"].forEach((h) => { const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); });
+    thead.appendChild(hr); table.appendChild(thead);
+    const tb = document.createElement("tbody");
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      const td0 = document.createElement("td"); td0.textContent = r.n; tr.appendChild(td0);
+      const td1 = document.createElement("td"); td1.textContent = fmt(r.size); td1.className = "na"; tr.appendChild(td1);
+      r.vals.forEach((v) => {
+        const td = document.createElement("td");
+        if (v === null) { td.className = "na"; td.textContent = "—"; }
+        else {
+          const bg = ramp(v);
+          td.style.background = bg;
+          td.style.color = v >= 43 ? "#fff" : "#0b0b0b";
+          td.textContent = v + "%";
+          td.dataset.tip = `${v}%|${r.n}`;
+        }
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb);
+    plot.appendChild(table);
+  }
+
+  /* ---------------- data (illustrative) ---------------- */
+  const WKS = ["w-7", "w-6", "w-5", "w-4", "w-3", "w-2", "w-1", "now"];
+  const G = getComputedStyle(document.documentElement);
+  const green = G.getPropertyValue("--g-green").trim(), yellow = G.getPropertyValue("--g-yellow").trim(),
+        blue = G.getPropertyValue("--g-blue").trim(), orange = G.getPropertyValue("--g-orange").trim(),
+        red = G.getPropertyValue("--g-red").trim(), purple = G.getPropertyValue("--g-purple").trim(),
+        cyan = G.getPropertyValue("--g-cyan").trim();
+
+  const charts = {
+    wau: (p) => ts(p, WKS, [{ name: "wau", pts: [1650, 1710, 1820, 1795, 1990, 2140, 2260, 2410], c: green }]),
+    activation: (p) => ts(p, WKS, [
+      { name: "web", pts: [150, 160, 152, 178, 181, 190, 205, 214], c: green },
+      { name: "ios", pts: [90, 102, 103, 113, 121, 128, 135, 142], c: yellow },
+    ], { w: 400, h: 180 }),
+
+    onbFunnel: (p) => barGauge(p, [
+      { n: "1 onboarding_started", v: 2400 }, { n: "2 onboarding_signin_completed", v: 2050 },
+      { n: "3 onboarding_account_created", v: 1870 }, { n: "4 onboarding_tag_claimed", v: 1742 },
+      { n: "5 onboarding_email_step", v: 1644 }, { n: "6 onboarding_completed", v: 1286 },
+    ]),
+    oxide: (p) => hbar(p, [
+      { n: "claim", v: 850 }, { n: "sponsor", v: 640 }, { n: "bundle", v: 900 },
+      { n: "receipt", v: 2900 }, { n: "verify", v: 1150 },
+    ], blue, " ms"),
+    onbFail: (p) => hbar(p, [
+      { n: "signin_cancelled", v: 84 }, { n: "userop_timeout", v: 41 }, { n: "popup_blocked", v: 33 },
+      { n: "tag_taken", v: 27 }, { n: "unknown", v: 22 }, { n: "passkey_no_key_material", v: 19 },
+    ], red),
+    onbRate: (p) => ts(p, WKS, [{ name: "completion %", pts: [49, 51, 50, 52, 54, 53, 55, 54], c: green }], { unit: "%" }),
+    onbDur: (p) => ts(p, WKS, [
+      { name: "p50", pts: [96, 94, 95, 91, 88, 86, 84, 82], c: green },
+      { name: "p90", pts: [210, 204, 208, 196, 188, 182, 178, 171], c: yellow },
+    ], { unit: "s" }),
+
+    depFunnel: (p) => barGauge(p, [
+      { n: "1 deposit_sheet_opened", v: 1140 }, { n: "2 address_resolve_started", v: 980 },
+      { n: "3 address_resolve_succeeded", v: 942 }, { n: "4 address_published", v: 918 },
+      { n: "5 deposit_funded", v: 604 }, { n: "6 deposit_swept", v: 571 },
+    ]),
+    resolveHist: (p) => vbars(p, [
+      { n: "10–20s", v: 14 }, { n: "20–30s", v: 31 }, { n: "30–40s", v: 28 },
+      { n: "40–60s", v: 18 }, { n: ">60s", v: 9 },
+    ], blue),
+    channels: (p) => hbar(p, [
+      { n: "rainbow", v: 28 }, { n: "metamask", v: 22 }, { n: "coinbase", v: 16 },
+      { n: "trust", v: 5 }, { n: "unknown", v: 8 }, { n: "third-party (no sender)", v: 21, color: "#4a4d55" },
+    ], blue, "%"),
+    ttff: (p) => ts(p, WKS, [{ name: "median TTFF (h)", pts: [3.4, 3.1, 3.2, 2.8, 2.5, 2.2, 2.0, 1.9], c: green }], { unit: "h" }),
+
+    sendFunnel: (p) => barGauge(p, [
+      { n: "1 send_opened", v: 6200 }, { n: "2 recipient_selected", v: 5400 },
+      { n: "3 amount_entered", v: 4900 }, { n: "4 send_confirmed", v: 4450 }, { n: "5 send_submitted", v: 4310 },
+    ]),
+    sendDur: (p) => ts(p, WKS, [
+      { name: "p50", pts: [39, 38, 36, 37, 35, 34, 34, 34], c: green },
+      { name: "p90", pts: [84, 80, 79, 76, 75, 72, 73, 71], c: yellow },
+    ], { unit: "s" }),
+    requests: (p) => barGauge(p, [
+      { n: "1 request_created", v: 320 }, { n: "2 request_sent", v: 300 },
+      { n: "3 request_opened (payer)", v: 240 }, { n: "4 request_paid", v: 168 },
+    ]),
+
+    plWeekly: (p) => ts(p, WKS, [
+      { name: "created", pts: [140, 155, 150, 180, 210, 205, 240, 260], c: green },
+      { name: "claimed", pts: [88, 101, 99, 122, 150, 148, 175, 192], c: blue },
+    ]),
+    ttc: (p) => vbars(p, [
+      { n: "same_hour", v: 34 }, { n: "1-24h", v: 41 }, { n: "1-3d", v: 14 },
+      { n: "3-7d", v: 6 }, { n: ">7d", v: 3 }, { n: "ooo", v: 2 },
+    ], blue),
+    plAmounts: (p) => vbars(p, [
+      { n: "<5", v: 18 }, { n: "<10", v: 16 }, { n: "<50", v: 30 }, { n: "<100", v: 17 },
+      { n: "<500", v: 12 }, { n: "<1k", v: 4 }, { n: "≥1k", v: 3 },
+    ], blue),
+    plExpired: (p) => vbars(p, [
+      { n: "w-7", v: 11 }, { n: "w-6", v: 14 }, { n: "w-5", v: 12 }, { n: "w-4", v: 16 },
+      { n: "w-3", v: 18 }, { n: "w-2", v: 17 }, { n: "w-1", v: 21 }, { n: "now", v: 23 },
+    ], orange, ""),
+    plCreate: (p) => barGauge(p, [
+      { n: "1 paylink_create_opened", v: 900 }, { n: "2 amount_entered", v: 780 },
+      { n: "3 confirmed", v: 700 }, { n: "4 link_created", v: 690 }, { n: "5 link_shared", v: 520 },
+    ]),
+    plClaim: (p) => barGauge(p, [
+      { n: "1 claim_link_opened", v: 640 }, { n: "2 claim_screen_viewed", v: 590 },
+      { n: "3 claim_started", v: 470 }, { n: "4 claim_succeeded", v: 430 },
+    ]),
+
+    wdFunnel: (p) => barGauge(p, [
+      { n: "1 withdraw_opened", v: 480 }, { n: "2 amount_entered", v: 430 },
+      { n: "3 withdraw_confirmed", v: 396 }, { n: "4 withdraw_submitted", v: 388 },
+      { n: "5 phase l2_mined", v: 384 }, { n: "6 phase done", v: 371 },
+    ]),
+    l1Wait: (p) => vbars(p, [
+      { n: "<30m", v: 8 }, { n: "30–60m", v: 27 }, { n: "1–2h", v: 38 }, { n: "2–4h", v: 19 }, { n: ">4h", v: 8 },
+    ], blue),
+    phases: (p) => {
+      const keys = [
+        { n: "sync", c: green }, { n: "simulation", c: yellow }, { n: "enclave", c: blue },
+        { n: "userWitgen", c: orange }, { n: "kernelWitgen", c: purple }, { n: "proving", c: cyan },
+      ];
+      const leg = document.getElementById("phaseLeg");
+      keys.forEach((k) => {
+        const s = el("span", "k");
+        const sw = el("span", "sw"); sw.style.background = k.c;
+        s.appendChild(sw); s.appendChild(document.createTextNode(k.n));
+        leg.appendChild(s);
+      });
+      stackH(p, [
+        { n: "send", parts: [900, 2100, 450, 3800, 5200, 11900] },
+        { n: "paylink-create", parts: [1000, 2600, 500, 4200, 5600, 12800] },
+        { n: "paylink-claim", parts: [950, 2400, 480, 4000, 5400, 12300] },
+        { n: "withdraw", parts: [900, 2200, 460, 3900, 5300, 12100] },
+      ], keys);
+    },
+    notes: (p) => scatter(p, [
+      [1, 21.2], [1, 22.8], [2, 23.1], [2, 24.5], [3, 24.9], [3, 26.3],
+      [4, 26.8], [4, 28.1], [5, 28.6], [6, 29.8], [7, 31.2], [8, 32.4],
+    ]),
+    flowTotals: (p) => hbar(p, [
+      { n: "send", v: 24.4 }, { n: "paylink-create", v: 26.7 },
+      { n: "paylink-claim", v: 25.5 }, { n: "withdraw", v: 24.9 },
+    ], blue, "s"),
+
+    failCodes: (p) => hbar(p, [
+      { n: "signin_cancelled", v: 96 }, { n: "userop_timeout", v: 52 }, { n: "wallet_locked", v: 44 },
+      { n: "popup_blocked", v: 39 }, { n: "unknown", v: 31 }, { n: "contract_missing", v: 28 },
+    ], red),
+    bootRate: (p) => ts(p, WKS, [{ name: "success %", pts: [98.9, 99.1, 99.0, 99.3, 99.2, 99.4, 99.1, 99.2], c: green }], { unit: "%" }),
+    cohorts: (p) => retention(p, [
+      { n: "Jun 08", size: 240, vals: [48, 44, 41, 40, 38, 37] },
+      { n: "Jun 15", size: 262, vals: [47, 45, 43, 41, 39, null] },
+      { n: "Jun 22", size: 255, vals: [51, 46, 44, 42, null, null] },
+      { n: "Jun 29", size: 291, vals: [49, 47, 44, null, null, null] },
+      { n: "Jul 06", size: 302, vals: [52, 48, null, null, null, null] },
+      { n: "Jul 13", size: 318, vals: [54, null, null, null, null, null] },
+    ]),
+    repeat: (p) => ts(p, WKS, [{ name: "repeat %", pts: [31, 33, 32, 35, 36, 38, 39, 41], c: green }], { unit: "%", w: 400, h: 180 }),
+  };
+
+  document.querySelectorAll("[data-chart]").forEach((plotEl) => {
+    const fn = charts[plotEl.dataset.chart];
+    if (fn) fn(plotEl);
+  });
+})();
+</script>

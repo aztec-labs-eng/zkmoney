@@ -1,0 +1,19 @@
+# Local Grafana against the zkmoney-api Postgres.
+#   ZKMONEY_DB_HOST=localhost:5432 ZKMONEY_DB_NAME=zkmoney ZKMONEY_DB_USER=zkmoney_reporting \
+#   ZKMONEY_DB_PASSWORD=... docker compose up
+# Then http://localhost:3000 (admin/admin on first run).
+services:
+  grafana:
+    image: grafana/grafana-oss:11.4.0
+    ports:
+      - "3000:3000"
+    environment:
+      ZKMONEY_DB_HOST: ${ZKMONEY_DB_HOST}
+      ZKMONEY_DB_NAME: ${ZKMONEY_DB_NAME}
+      ZKMONEY_DB_USER: ${ZKMONEY_DB_USER}
+      ZKMONEY_DB_PASSWORD: ${ZKMONEY_DB_PASSWORD}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro

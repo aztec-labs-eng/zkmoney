@@ -1,0 +1,189 @@
+{
+  "title": "zk.money · 1 Overview",
+  "uid": "zkm-overview",
+  "tags": ["zkmoney", "usage-metrics"],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "time": { "from": "now-30d", "to": "now" },
+  "refresh": "",
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "platform",
+        "label": "platform",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+        "query": "SELECT DISTINCT platform FROM events ORDER BY 1",
+        "includeAll": true,
+        "allValue": "%",
+        "current": { "text": "All", "value": "$__all" },
+        "refresh": 2
+      },
+      {
+        "name": "app_version",
+        "label": "app_version",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+        "query": "SELECT DISTINCT app_version FROM events ORDER BY 1 DESC",
+        "includeAll": true,
+        "allValue": "%",
+        "current": { "text": "All", "value": "$__all" },
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Monthly active users",
+      "description": "Unique anonymous ids doing any allowlisted event. CAVEAT: web session_id is per-tab — treat web MAU as a lower bound until a stable anonymous install id ships; scope to platform=ios for honest MAU.",
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(created_at, '1w') AS time, count(DISTINCT session_id) AS mau FROM events WHERE $__timeFilter(created_at) AND platform LIKE '$platform' AND app_version LIKE '$app_version' GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "options": { "graphMode": "area", "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "green" }, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "New users activated",
+      "description": "onboarding_completed count in range.",
+      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(created_at, '1w') AS time, count(*) AS activated FROM events WHERE $__timeFilter(created_at) AND event = 'onboarding_completed' AND platform LIKE '$platform' AND app_version LIKE '$app_version' GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "options": { "graphMode": "area", "colorMode": "value", "reduceOptions": { "calcs": ["sum"], "values": false } },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "green" }, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Payments completed",
+      "description": "Settled contact transfers (send_submitted fires after mine).",
+      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(created_at, '1w') AS time, count(*) AS payments FROM events WHERE $__timeFilter(created_at) AND event = 'send_submitted' AND platform LIKE '$platform' AND app_version LIKE '$app_version' GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "options": { "graphMode": "area", "colorMode": "value", "reduceOptions": { "calcs": ["sum"], "values": false } },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "green" }, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Median confirm → mined",
+      "description": "p50 of send_submitted.duration_ms; the per-phase split lives on the Proving dashboard (tx_timing).",
+      "gridPos": { "h": 5, "w": 4, "x": 12, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY (payload->>'duration_ms')::numeric) / 1000.0 AS p50_s FROM events WHERE $__timeFilter(created_at) AND event = 'send_submitted' AND platform LIKE '$platform' AND app_version LIKE '$app_version'"
+        }
+      ],
+      "options": { "graphMode": "none", "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" }, "unit": "s", "decimals": 1 }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Paylink claim rate",
+      "description": "claimed ÷ created from the k-anonymous weekly view (k=5 suppression applies).",
+      "gridPos": { "h": 5, "w": 4, "x": 16, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT 100.0 * sum(paylinks) FILTER (WHERE stage = 'claimed') / NULLIF(sum(paylinks) FILTER (WHERE stage = 'created'), 0) AS claim_rate FROM paylink_funnel_weekly WHERE $__timeFilter(week)"
+        }
+      ],
+      "options": { "graphMode": "none", "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" }, "unit": "percent", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "PXE boot success",
+      "description": "pxe_boot_completed ÷ (completed + failed). Alert below 98%.",
+      "gridPos": { "h": 5, "w": 4, "x": 20, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT 100.0 * count(*) FILTER (WHERE event = 'pxe_boot_completed') / NULLIF(count(*), 0) AS boot_success FROM events WHERE $__timeFilter(created_at) AND event IN ('pxe_boot_completed', 'pxe_boot_failed') AND platform LIKE '$platform' AND app_version LIKE '$app_version'"
+        }
+      ],
+      "options": { "graphMode": "none", "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 98 } ] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Weekly active users",
+      "description": "Unique anonymous ids per week. Web ids are per-tab; see MAU caveat.",
+      "gridPos": { "h": 9, "w": 16, "x": 0, "y": 5 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(created_at, '1w') AS time, count(DISTINCT session_id) AS wau FROM events WHERE $__timeFilter(created_at) AND platform LIKE '$platform' AND app_version LIKE '$app_version' GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Activation by week",
+      "description": "onboarding_completed per week, by platform.",
+      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 5 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(created_at, '1w') AS time, platform AS metric, count(*) AS activated FROM events WHERE $__timeFilter(created_at) AND event = 'onboarding_completed' AND app_version LIKE '$app_version' GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "title": "zk.money · 3 Paylinks",
+  "uid": "zkm-paylinks",
+  "tags": ["zkmoney", "usage-metrics"],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "time": { "from": "now-90d", "to": "now" },
+  "refresh": "",
+  "schemaVersion": 39,
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Created vs claimed, weekly",
+      "description": "From paylink_funnel_weekly (k=5 suppression; hour-truncated source, ISO-week aggregated). Weeks under the k floor are absent, not zero.",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT week AS time, stage AS metric, sum(paylinks) AS paylinks FROM paylink_funnel_weekly WHERE $__timeFilter(week) AND stage IN ('created', 'claimed') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "type": "barchart",
+      "title": "Time to claim",
+      "description": "paylink_time_to_claim_weekly. same_hour is the honest fastest bucket (±1h resolution by design); out_of_order = claim row recorded before create.",
+      "gridPos": { "h": 9, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT bucket, sum(paylinks) AS paylinks FROM paylink_time_to_claim_weekly WHERE $__timeFilter(week) GROUP BY bucket ORDER BY array_position(ARRAY['same_hour','1-24h','1-3d','3-7d','>7d','out_of_order'], bucket)"
+        }
+      ],
+      "options": { "orientation": "vertical", "showValue": "always", "legend": { "displayMode": "hidden" } },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" }, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "barchart",
+      "title": "Amount ranges (created)",
+      "description": "Client-side buckets — exact amounts never leave the device.",
+      "gridPos": { "h": 9, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT amount_bucket, sum(paylinks) AS paylinks FROM paylink_funnel_weekly WHERE $__timeFilter(week) AND stage = 'created' GROUP BY amount_bucket ORDER BY array_position(ARRAY['<5','<10','<50','<100','<500','<1k','>=1k'], amount_bucket)"
+        }
+      ],
+      "options": { "orientation": "vertical", "showValue": "always", "legend": { "displayMode": "hidden" } },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" }, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Expired links, weekly",
+      "description": "paylink_expired_weekly: created 30+ days ago with no claim/refund sibling (mirrors the on-chain claim window).",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT week AS time, sum(paylinks) AS expired FROM paylink_expired_weekly WHERE $__timeFilter(week) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "orange" },
+          "custom": { "drawStyle": "bars", "lineWidth": 1, "fillOpacity": 60 },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "hidden" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "type": "stat",
+      "title": "Orphan claims (range)",
+      "description": "Claims whose creator never consented (or created pre-rollout) — one-sided opt-in is expected, this measures it.",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 9 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COALESCE(sum(paylinks), 0) AS orphan_claims FROM paylink_orphan_claims_weekly WHERE $__timeFilter(week)"
+        }
+      ],
+      "options": { "graphMode": "none", "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "text" }, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Poisoning monitor",
+      "description": "paylink_conflicts_weekly: pid+stage pairs with contradictory amount buckets. The ingest route is unauthenticated by design — this makes fabricated pre-inserts visible. ALERT: create a Grafana alert rule on > 0 (see README).",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 9 },
+      "datasource": { "type": "postgres", "uid": "zkmoney-pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COALESCE(sum(conflicting_pid_stages), 0) AS conflicts FROM paylink_conflicts_weekly WHERE $__timeFilter(week)"
+        }
+      ],
+      "options": { "graphMode": "none", "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "unit": "short",
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "text",
+      "title": "Lifecycle (PaylinkStatusKind) & pipeline",
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "`created → awaitingClaim → claimed` · `refunded` (refund_pre_claim | refund_post_claim) · `expired` (derived, 30d) · `migrated` — derivation precedence **refunded → claimed → migrated → expired → awaitingClaim**; `claimed` is derived from the nullifier tree, and claim + refund share one nullifier.\n\nPipeline rows are keyed by `paylink_pid` (server-peppered HMAC of the on-chain initHash) — never the link. Flavors: `direct | email | zk`; v1 emits `direct` only. Create/claim step funnels (ULT-498/499) land on the events table when mobile ships them — SQL patterns in `sql/`."
+      }
+    }
+  ]
+}

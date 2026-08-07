@@ -1,0 +1,20 @@
+# zkmoney-api Postgres, read via the zkmoney_reporting role (SELECT on the events
+# table and the k-anonymous paylink weekly views only — never the paylink base table).
+apiVersion: 1
+
+datasources:
+  - name: zkmoney-api Postgres
+    uid: zkmoney-pg
+    type: postgres
+    access: proxy
+    url: ${ZKMONEY_DB_HOST}
+    user: ${ZKMONEY_DB_USER}
+    secureJsonData:
+      password: ${ZKMONEY_DB_PASSWORD}
+    jsonData:
+      database: ${ZKMONEY_DB_NAME}
+      sslmode: require
+      postgresVersion: 1500
+      timescaledb: false
+    isDefault: true
+    editable: false
