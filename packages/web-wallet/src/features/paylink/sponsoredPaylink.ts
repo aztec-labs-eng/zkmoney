@@ -44,6 +44,11 @@ import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable. */
 const CLAIM_WINDOW_SECONDS = 30n * 86400n
+/** E2e-only: shortens EMAIL links' claim window so the post-expiry reclaim is testable
+ * without waiting out the real window. Production builds leave it unset. */
+const EMAIL_CLAIM_WINDOW_OVERRIDE = import.meta.env.VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS as
+  | string
+  | undefined
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
 
 export interface SponsoredPaylinkDeps {
@@ -147,8 +152,8 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
 export async function startPaylinkRow(
   deps: SponsoredPaylinkDeps,
   svc: PaylinkService,
-  kind: "paylink-create" | "paylink-claim",
-  action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM,
+  kind: "paylink-create" | "paylink-claim" | "paylink-refund",
+  action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK,
   amountHuman: number,
   opts?: { flavor?: LinkFlavor; to?: string },
 ): Promise<string> {
@@ -221,6 +226,52 @@ export async function markCreateRowClaimed(secret: string, account: string): Pro
   }
 }
 
+/** Flip the creator's PAY row to refunded (mobile's markTransactionAsRefunded). */
+export async function markCreateRowRefunded(secret: string, account: string): Promise<void> {
+  try {
+    await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
+      (tx) => {
+        const ptx = tx as Partial<PaylinkTransaction>
+        return (
+          ptx.emailPaymentAction === PaylinkActionEnum.PAY &&
+          ptx.payToEmailSecret === secret &&
+          ptx.obsidionAccountAddress === account
+        )
+      },
+      (tx) => {
+        const ptx = tx as PaylinkTransaction
+        ptx.isRefunded = true
+        ptx.paylink = undefined
+      },
+    )
+  } catch (e) {
+    console.warn("marking own paylink row refunded failed:", e)
+  }
+}
+
+/**
+ * This device's create row for a link, keyed by the fragment's secret — presence marks the
+ * viewer as the creator; `untilClaimable`/`isRefunded` gate the Reclaim CTA.
+ */
+export async function creatorRowFor(
+  fragment: string,
+): Promise<Pick<
+  PaylinkTransaction,
+  "untilClaimable" | "isClaimed" | "isRefunded" | "obsidionAccountAddress"
+> | null> {
+  try {
+    const secret = decodePaylinkInline(fragment).secret.toString()
+    const rows = await TransactionStorage.get(new WebStorageAdapter()).getTransactions()
+    const row = rows.find((tx) => {
+      const ptx = tx as Partial<PaylinkTransaction>
+      return ptx.emailPaymentAction === PaylinkActionEnum.PAY && ptx.payToEmailSecret === secret
+    }) as PaylinkTransaction | undefined
+    return row ?? null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Funnel event for a settled lifecycle stage. Never awaited and never throws: the payment has
  * already succeeded by the time this runs, so nothing here may fail it.
@@ -279,7 +330,11 @@ export async function createSponsoredLink(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   const block = await deps.wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
-  const until = block.header.globalVariables.timestamp + CLAIM_WINDOW_SECONDS
+  const windowSeconds =
+    email && EMAIL_CLAIM_WINDOW_OVERRIDE
+      ? BigInt(EMAIL_CLAIM_WINDOW_OVERRIDE)
+      : CLAIM_WINDOW_SECONDS
+  const until = block.header.globalVariables.timestamp + windowSeconds
 
   const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human, {
     flavor,
@@ -353,6 +408,47 @@ export async function claimSponsoredLink(
     throw e
   }
   emitPaylinkStage("claimed", "direct", params.initHash, params.amount, decimals)
+}
+
+/**
+ * Sponsored reclaim of an expired, unclaimed EMAIL link back to its creator. Web links deposit
+ * with from_claimable = 0, so the only refund window is post-expiry (`refund_post_claim`);
+ * the escrow consumes the creator's authwit and pays the note's bound sender.
+ */
+export async function refundSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
+  onStage?.("building")
+  const svc = service(deps)
+  const sponsor = await sponsorContext(deps)
+  const params = decodePaylinkInline(fragment)
+  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkEmail) {
+    throw new Error("Only email-locked links are reclaimed this way")
+  }
+  const decimals = await tokenDecimals(deps)
+  const queueId = await startPaylinkRow(
+    deps,
+    svc,
+    "paylink-refund",
+    PaylinkActionEnum.CLAIM_BACK,
+    Number(formatUnits(params.amount, decimals)),
+    { flavor: "email" },
+  )
+  onStage?.("proving")
+  try {
+    const txHash = await svc.refundSponsoredPaylink(params, false, sponsor, {
+      operationId: nextOperationId("paylink-refund"),
+    })
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    onStage?.("submitting")
+    await finishPaylinkRow(queueId, txHash)
+    await markCreateRowRefunded(params.secret.toString(), deps.account.getAddress().toString())
+  } catch (e) {
+    failPaylinkRow(queueId, e)
+    throw e
+  }
 }
 
 function linkShape(

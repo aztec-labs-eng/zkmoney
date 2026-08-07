@@ -24,7 +24,9 @@ import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import {
   claimSponsoredLink,
+  creatorRowFor,
   decodeLink,
+  refundSponsoredLink,
   viewLink,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
@@ -76,11 +78,30 @@ export function LinkViewScreen() {
 
   const fragment = location.hash.replace(/^#/, "")
   const [link, setLink] = useState<PaymentLink | null>()
-  const [phase, setPhase] = useState<"view" | "claiming" | "claimed">("view")
+  const [phase, setPhase] = useState<"view" | "claiming" | "claimed" | "reclaiming" | "reclaimed">(
+    "view",
+  )
   const [stage, setStage] = useState<CreateStage>()
   const [checking, setChecking] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
+  const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
   const { copied, copy } = useCopy()
+
+  // Creator-side reclaim: only for an email link this device created, still unclaimed,
+  // and past its claim window (web deposits open immediately, so post-expiry is the
+  // only refund window). Reclaiming additionally needs the creator's account unlocked.
+  const expiredCreatorLink =
+    link?.flavor === "email" &&
+    link.status === "unclaimed" &&
+    !!creatorRow &&
+    !creatorRow.isRefunded &&
+    !creatorRow.isClaimed &&
+    typeof creatorRow.untilClaimable === "number" &&
+    Date.now() / 1000 > creatorRow.untilClaimable
+  const reclaimable =
+    expiredCreatorLink &&
+    !!obsidionAccount &&
+    creatorRow?.obsidionAccountAddress === obsidionAccount.getAddress().toString()
 
   useEffect(() => {
     if (!fragment) {
@@ -96,6 +117,7 @@ export function LinkViewScreen() {
       setLink(null)
       return
     }
+    void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
     if (viewDeps) {
       setChecking(true)
       viewLink(viewDeps, fragment)
@@ -159,6 +181,25 @@ export function LinkViewScreen() {
     }
   }
 
+  const reclaim = async () => {
+    if (!claimDeps) {
+      showReportableError(
+        new Error("The wallet is still loading — try again in a moment"),
+        "paylink:reclaim",
+      )
+      return
+    }
+    setPhase("reclaiming")
+    try {
+      await refundSponsoredLink(claimDeps, fragment, setStage)
+      setPhase("reclaimed")
+    } catch (e) {
+      showReportableError(e, "paylink:reclaim")
+      fireEvent("action_failed", { action: "paylink:reclaim", code: failureCode(e) })
+      setPhase("view")
+    }
+  }
+
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
       <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
@@ -174,15 +215,15 @@ export function LinkViewScreen() {
           </div>
         </Card>
       )}
-      {link && phase === "claiming" && (
+      {link && (phase === "claiming" || phase === "reclaiming") && (
         <div style={{ marginTop: 32 }}>
           <StageProgress stages={CLAIM_STAGES} activeKey={stage} />
         </div>
       )}
-      {link && phase !== "claiming" && (
+      {link && phase !== "claiming" && phase !== "reclaiming" && (
         <>
           <div style={{ textAlign: "center", padding: "32px 0 24px" }}>
-            {(phase === "claimed" || link.status === "claimed") && (
+            {(phase === "claimed" || phase === "reclaimed" || link.status === "claimed") && (
               <div style={{ marginBottom: 12 }}>
                 <DoubleCheckIcon size={40} />
               </div>
@@ -190,19 +231,29 @@ export function LinkViewScreen() {
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
               {phase === "claimed"
                 ? "Claimed to your account"
-                : link.status === "claimed"
-                  ? "This link has already been claimed"
-                  : link.flavor === "email"
-                    ? `This link holds — locked to ${link.email ?? "an email"}`
-                    : "This link holds"}
+                : phase === "reclaimed"
+                  ? "Refunded to your account"
+                  : link.status === "claimed"
+                    ? "This link has already been claimed"
+                    : link.flavor === "email"
+                      ? `This link holds — locked to ${link.email ?? "an email"}`
+                      : "This link holds"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
               <StatusBadge
                 label={
-                  checking ? "Checking…" : link.status === "claimed" ? "Claimed" : "Unclaimed"
+                  phase === "reclaimed"
+                    ? "Refunded"
+                    : checking
+                      ? "Checking…"
+                      : link.status === "claimed"
+                        ? "Claimed"
+                        : "Unclaimed"
                 }
-                badgeStyle={link.status === "claimed" ? "pending" : "awaitingClaim"}
+                badgeStyle={
+                  phase === "reclaimed" || link.status === "claimed" ? "pending" : "awaitingClaim"
+                }
               />
             </div>
           </div>
@@ -221,7 +272,7 @@ export function LinkViewScreen() {
               </div>
             </Card>
           )}
-          {link.status === "unclaimed" && (
+          {link.status === "unclaimed" && phase !== "reclaimed" && (
             <GlassRowCard>
               <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                 <Icon name="link" size={18} color="var(--text-secondary)" />
@@ -250,7 +301,7 @@ export function LinkViewScreen() {
               gap: 12,
             }}
           >
-            {link.status !== "unclaimed" ? (
+            {phase === "reclaimed" || link.status !== "unclaimed" ? (
               <PrimaryGradientButton
                 title="Go to wallet"
                 buttonStyle="dark"
@@ -258,7 +309,8 @@ export function LinkViewScreen() {
               />
             ) : link.flavor === "email" ? (
               <>
-                {/* No web claim for email links: the zkJWT claim proof is app-only. */}
+                {/* No web claim for email links: the zkJWT claim proof is app-only. The
+                    creator can reclaim once the claim window has expired. */}
                 <div
                   style={{
                     textAlign: "center",
@@ -267,11 +319,29 @@ export function LinkViewScreen() {
                     lineHeight: 1.45,
                   }}
                 >
-                  Claim this link in the zk.money app on iPhone by signing in with{" "}
-                  {link.email ?? "the locked email"}.
+                  {expiredCreatorLink
+                    ? "This link expired unclaimed — reclaim the funds to your account."
+                    : `Claim this link in the zk.money app on iPhone by signing in with ${
+                        link.email ?? "the locked email"
+                      }.`}
                 </div>
+                {reclaimable ? (
+                  <PrimaryGradientButton
+                    title="Reclaim funds"
+                    isDisabled={checking}
+                    onClick={reclaim}
+                  />
+                ) : expiredCreatorLink && !obsidionAccount ? (
+                  <PrimaryGradientButton
+                    title="Sign in with passkey"
+                    isLoading={signingIn}
+                    isDisabled={checking}
+                    onClick={signIn}
+                  />
+                ) : null}
                 <PrimaryGradientButton
                   title={copied ? "Copied!" : "Copy link"}
+                  buttonStyle={expiredCreatorLink ? "dark" : undefined}
                   onClick={() => copy(link.url)}
                 />
               </>

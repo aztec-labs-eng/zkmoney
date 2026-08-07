@@ -15,7 +15,8 @@
     "sandbox:down": "../../scripts/dev-env/sandbox-down.sh",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test smoke",
-    "test:e2e:onboarding": "playwright test onboarding"
+    "test:e2e:onboarding": "playwright test onboarding",
+    "test:e2e:paylink": "playwright test paylink"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.1.0",

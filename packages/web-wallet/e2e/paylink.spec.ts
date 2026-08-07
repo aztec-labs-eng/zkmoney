@@ -18,8 +18,10 @@ import {
 // recipient-authorized) → create an EMAIL-locked link on the same rail
 // (escrow bound to the recipient email's hash; web is create-only — claiming
 // an email link is app-side, so the link view shows the lock and no claim
-// CTA). Requires the mock enclave registered (--with-enclave). Reaching
-// "Claimed" proves both sponsored TEE txs mined and the escrow paid.
+// CTA) → wait out the e2e-shortened email claim window and RECLAIM the
+// escrow (sponsored, sender-authorized refund). Requires the mock enclave
+// registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE
+// txs mined and the escrow paid.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
 const FUND_AMOUNT = (100n * 10n ** 18n).toString()
@@ -103,6 +105,20 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible()
+
+  // ── Reclaim: the e2e build shortens EMAIL claim windows to 90s
+  // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS). Wait out expiry, reload (the MSK is
+  // memory-lost, so the creator re-unlocks with the passkey), and reclaim the
+  // escrow — a ClaimFPC-sponsored, sender-authorized refund_post_claim.
+  await page.waitForTimeout(100_000)
+  await page.reload()
+  await expect(page.getByText("expired unclaimed")).toBeVisible({ timeout: 60_000 })
+  await page.getByRole("button", { name: "Sign in with passkey" }).click()
+  await expect(page.getByRole("button", { name: "Reclaim funds" })).toBeVisible({
+    timeout: 120_000,
+  })
+  await page.getByRole("button", { name: "Reclaim funds" }).click()
+  await raceErrorModal(page, "Refunded to your account")
 })
 
 /** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
