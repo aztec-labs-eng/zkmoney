@@ -62,6 +62,12 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository)
     steps:
       - uses: actions/checkout@v4
+        with:
+          # PR runs check out the head branch (attached), not the detached
+          # refs/pull/N/merge commit; the Vercel CLI reads the deployment's git
+          # metadata from the local checkout, and the merge ref would report
+          # "Merge X into Y" on branch HEAD.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || '' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
