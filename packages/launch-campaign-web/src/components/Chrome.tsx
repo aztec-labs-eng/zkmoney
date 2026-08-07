@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import logoMark from "../assets/logo-mark.svg"
 import bgGradient from "../assets/bg-gradient.svg"
 import type { WaitlistUser } from "../mocks"
@@ -47,7 +47,12 @@ export function UserHeader({ user }: { user: WaitlistUser }) {
   return (
     <header className="lcw-header">
       <div className="lcw-logo-group">
-        <img className="lcw-avatar" src={user.avatarUrl} alt="" />
+        <span
+          className="lcw-avatar"
+          role="img"
+          aria-label={`@${user.handle}`}
+          style={{ "--lcw-avatar-image": `url("${user.avatarUrl}")` } as CSSProperties}
+        />
         <div className="lcw-logo-text">
           <span className="lcw-logo-text__name">@{user.handle}</span>
           <span className="lcw-logo-text__tag">.zk.money</span>

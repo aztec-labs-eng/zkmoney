@@ -54,6 +54,7 @@ button {
 :root {
   --lcw-gradient-cta: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
   --lcw-mono: "Geist Mono", ui-monospace, monospace;
+  --Linear-zkMoney: #9c04ff;
 }
 
 /* ---- Screen scaffold + background ------------------------------------- */
@@ -183,13 +184,16 @@ button {
   color: var(--text-secondary);
 }
 
+/* Joined-user avatar. Cropped via the CSS background per the Figma export (Maria, review); the
+   image URL is injected per-user through --lcw-avatar-image so it stays dynamic. */
 .lcw-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  border: 1px solid #9c04ff;
-  box-shadow: 0 0 8px rgba(0, 0, 0, 0.15);
-  object-fit: cover;
+  width: 2.75rem;
+  height: 2.75rem;
+  aspect-ratio: 1 / 1;
+  border-radius: 62.4375rem;
+  border: 1px solid var(--Linear-zkMoney, #9c04ff);
+  background: var(--lcw-avatar-image) lightgray -2.983px 0px / 121.196% 100% no-repeat;
+  box-shadow: 0 0 8px 0 rgba(0, 0, 0, 0.15);
 }
 
 .lcw-status {
@@ -1723,4 +1727,192 @@ button {
 .lcw-dev__row button.is-active {
   background: #6d28d9;
   color: #fff;
+}
+
+/* ---- Responsive ---------------------------------------------------------- */
+
+/* Desktop (>1024px) keeps the fixed 1280px frame untouched. At and below 1024px
+   the fixed-width chrome goes fluid so nothing overflows the viewport (tablet). */
+@media (max-width: 1024px) {
+  html,
+  body {
+    min-width: 0;
+  }
+
+  /* Header spans the viewport instead of a centered 1280px band. */
+  .lcw-header {
+    left: 0;
+    width: 100%;
+    padding: 20px 24px;
+    transform: none;
+  }
+
+  /* The oversized side hero coins are placed for the 1280px frame; drop them
+     below desktop so they never crowd or overhang the centered content. */
+  .lcw-landing__coins {
+    display: none;
+  }
+
+  .lcw-landing__content,
+  .lcw-verified__content,
+  .lcw-queue__content {
+    width: 100%;
+    min-height: auto;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .lcw-landing__content {
+    align-items: center;
+    justify-content: flex-start;
+    padding-top: 132px;
+    padding-bottom: 40px;
+  }
+
+  .lcw-landing__text {
+    width: 100%;
+    max-width: 556px;
+  }
+
+  /* Feature strip flows under the hero instead of pinning to the frame. */
+  .lcw-landing__info {
+    position: static;
+    left: auto;
+    bottom: auto;
+    width: 100%;
+    max-width: 556px;
+    margin: 40px auto 0;
+  }
+
+  .lcw-verified__content,
+  .lcw-queue__content {
+    padding-top: 108px;
+    padding-bottom: 40px;
+  }
+
+  .lcw-verified__actions {
+    width: 100%;
+    max-width: 400px;
+  }
+
+  .lcw-queue__actions {
+    width: 100%;
+    max-width: 518px;
+  }
+
+  /* Sheets fit the viewport; inner flows fill the sheet width. */
+  .lcw-overlay {
+    padding: 16px;
+  }
+
+  .lcw-sheet {
+    width: 100%;
+    max-width: 500px;
+  }
+
+  .lcw-verify,
+  .lcw-wallets,
+  .lcw-share,
+  .lcw-invite,
+  .lcw-sharesheet {
+    width: 100%;
+  }
+
+  .lcw-sharecard {
+    width: 100%;
+    max-width: 358px;
+  }
+}
+
+/* Mobile (<640px): tighten type and spacing, stack the feature strip, and let
+   long row labels wrap so the queue actions never spill out. */
+@media (max-width: 639px) {
+  .lcw-header {
+    padding: 14px 16px;
+  }
+
+  .lcw-status {
+    padding: 8px 14px;
+  }
+
+  .lcw-logo-text__name {
+    font-size: 20px;
+  }
+
+  .lcw-landing__content {
+    padding-top: 116px;
+  }
+
+  .lcw-landing__badge {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .lcw-landing__headline {
+    font-size: 40px;
+  }
+
+  .lcw-landing__subhead {
+    font-size: 17px;
+  }
+
+  .lcw-landing__info {
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .lcw-landing__divider {
+    display: none;
+  }
+
+  .lcw-landing__feature-text b {
+    white-space: normal;
+  }
+
+  .lcw-btn-gradient {
+    padding-left: 32px;
+    padding-right: 32px;
+    font-size: 16px;
+  }
+
+  .lcw-verified__content,
+  .lcw-queue__content {
+    padding-left: 16px;
+    padding-right: 16px;
+    gap: 28px;
+  }
+
+  .lcw-verified__headline {
+    font-size: 26px;
+  }
+
+  .lcw-queue__number {
+    font-size: 52px;
+  }
+
+  .lcw-queue__actions {
+    padding: 16px;
+  }
+
+  .lcw-row {
+    gap: 10px;
+  }
+
+  .lcw-row__icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .lcw-row__title {
+    font-size: 16px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+
+  .lcw-row__cta {
+    width: auto;
+    min-width: 76px;
+    padding: 8px 14px;
+  }
 }
