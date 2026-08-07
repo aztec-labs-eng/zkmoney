@@ -134,6 +134,7 @@ export interface ClaimFpcConfigInputs {
   artifacts: {
     token: ContractArtifact
     paylinkDirect: ContractArtifact
+    paylinkEmail: ContractArtifact
     account: ContractArtifact
     /** The FPC's own artifact — `broadcast_sipa_with_proof` is whitelisted BY_SELF. */
     claimFpc: ContractArtifact
@@ -161,8 +162,9 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 /**
  * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct
- * paylink create/claim pair, the alpha account's setup + intent-authorization entrypoints, and —
- * when SIPA is pinned — the FPC's own `broadcast_sipa_with_proof`.
+ * paylink create/claim pair, the email paylink create (claim is deliberately excluded — see the
+ * entry), the alpha account's setup + intent-authorization entrypoints, and — when SIPA is
+ * pinned — the FPC's own `broadcast_sipa_with_proof`.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
@@ -190,6 +192,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 
   const accountClassId = (await getContractClassFromArtifact(artifacts.account)).id
   const paylinkClassId = (await getContractClassFromArtifact(artifacts.paylinkDirect)).id
+  const paylinkEmailClassId = (await getContractClassFromArtifact(artifacts.paylinkEmail)).id
   const tokenField = token.toField()
 
   const resolverKey = sipa ? k1PointLimbs(sipa.resolverStealthPublicKey) : null
@@ -252,6 +255,16 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
         target: paylinkClassId,
         selector: await selectorField(artifacts.paylinkDirect, "claim"),
         max_fee: pricedFee(mPaylinkClaim),
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: paylinkEmailClassId,
+        // Same budget as the direct deposit: both flavors emit one PaylinkNote + the funding
+        // transfer, so the structural gas model is identical. Email `claim` stays
+        // un-whitelisted — it pays msg_sender and needs a zkJWT proof, so it runs
+        // through the fee-paying app path.
+        selector: await selectorField(artifacts.paylinkEmail, "deposit"),
+        max_fee: pricedFee(mPaylinkDeposit),
       },
       {
         kind: KIND_BY_CLASS,

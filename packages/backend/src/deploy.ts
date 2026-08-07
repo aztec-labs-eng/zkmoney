@@ -2251,14 +2251,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         )
       }
 
-      const [tokenArtifact, paylinkArtifact, accountArtifact, claimFpcArtifact] = await Promise.all(
-        [
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-        ],
-      )
+      const [
+        tokenArtifact,
+        paylinkArtifact,
+        paylinkEmailArtifact,
+        accountArtifact,
+        claimFpcArtifact,
+      ] = await Promise.all([
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+      ])
 
       return await buildClaimFpcConfig({
         sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
@@ -2274,6 +2279,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         artifacts: {
           token: tokenArtifact,
           paylinkDirect: paylinkArtifact,
+          paylinkEmail: paylinkEmailArtifact,
           account: accountArtifact,
           claimFpc: claimFpcArtifact,
         },

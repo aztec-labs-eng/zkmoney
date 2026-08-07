@@ -46,8 +46,11 @@ pub contract PaylinkEmail {
         from_claimable: u64,
         until_claimable: u64,
         token_address: AztecAddress,
+        sender: AztecAddress,
     ) {
-        let sender = self.msg_sender();
+        // Explicit sender (not msg_sender) so the deposit is sponsorable: under the
+        // ClaimFPC rail msg_sender is the FPC. Same treatment as paylink_direct.
+        assert(!sender.is_zero(), "sender required");
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 

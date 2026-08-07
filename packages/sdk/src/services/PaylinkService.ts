@@ -209,8 +209,8 @@ export class PaylinkService extends ServiceBase {
     )
 
     const processor = PaylinkProcessorFactory.create(paylinkType)
-    // sender is optional in the args (email ignores it; direct asserts it is present),
-    // so pass it through only when set — arg-shaping without a live account stays valid.
+    // Both flavors take an explicit funding sender (asserted in the processors),
+    // injected here from the service's account.
     return processor.getConstructorArgs({ ...args, sender: this.sender?.getAddress() })
   }
 
@@ -824,14 +824,21 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * ClaimFPC-sponsored, TEE-attested DIRECT paylink creation. Mirrors
-   * `createPaylinkContract`'s key/instance setup, but instead of paying through
-   * the sender's account it wraps the escrow `deposit` in a ClaimFPC batch and
-   * submits NO_FROM; the escrow pulls funding from the sender via the collapsed
-   * authwit. Returns the reconstruction params for the share link.
+   * ClaimFPC-sponsored, TEE-attested paylink creation (direct, or email when
+   * `args.email` is set). Mirrors `createPaylinkContract`'s key/instance setup,
+   * but instead of paying through the sender's account it wraps the escrow
+   * `deposit` in a ClaimFPC batch and submits NO_FROM; the escrow pulls funding
+   * from the sender via the collapsed authwit. Returns the reconstruction
+   * params for the share link.
    */
   public async createSponsoredPaylink(
-    args: { amount: bigint; token: AztecAddress; until_claimable: bigint },
+    args: {
+      amount: bigint
+      token: AztecAddress
+      until_claimable: bigint
+      /** Lock the claim to this email (zkJWT-gated at claim). Absent = direct flavor. */
+      email?: { address: string; registryAddress: AztecAddress; vkeyHash: FieldLike }
+    },
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
   ): Promise<PaylinkParams> {
@@ -843,13 +850,25 @@ export class PaylinkService extends ServiceBase {
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
 
+    const paylinkType = args.email
+      ? DEFAULT_CONTRACTS.paylinkEmail
+      : DEFAULT_CONTRACTS.paylinkDirect
+    const commitment = await this.computeCommitmentHash(paylinkType, args.email?.address)
+
     // Counterfactual escrow — fixed salt/deployer so the link fragment alone
     // reconstructs the address.
     const paylinkKeys = await derivePaylinkKeys()
-    const depositArgs = [args.amount, 0n, args.until_claimable, args.token, user]
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.paylinkDirect,
-    )
+    const depositArgs = this.getConstructorArgs(paylinkType, {
+      amount: args.amount,
+      hash: commitment,
+      token: args.token,
+      from_claimable: 0n,
+      until_claimable: args.until_claimable,
+      ...(args.email
+        ? { registry_address: args.email.registryAddress, vkey_hash: args.email.vkeyHash }
+        : {}),
+    })
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       constructorArgs: depositArgs,
       constructorArtifact: "deposit",
@@ -936,8 +955,10 @@ export class PaylinkService extends ServiceBase {
       secret: paylinkKeys.secretKey,
       initHash: instance.initializationHash,
       txHash,
-      paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+      paylinkType,
       amount: args.amount,
+      commitment,
+      email: args.email?.address,
       taggingPublicKey: paylinkKeys.taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
     }
@@ -954,6 +975,13 @@ export class PaylinkService extends ServiceBase {
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
   ): Promise<string> {
+    // Sponsored claim exists only for the direct flavor: PaylinkEmail.claim needs a
+    // zkJWT proof and pays msg_sender (the FPC on this rail), and it is not on the
+    // ClaimFPC whitelist. Email links are claimed through the fee-paying app path.
+    assert(
+      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkDirect,
+      `sponsored claim supports only direct paylinks, got ${claimParams.paylinkType}`,
+    )
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)

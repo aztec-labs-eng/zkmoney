@@ -185,8 +185,17 @@ describe("PaylinkService Encryption and URL Tests", () => {
       vkey_hash: Fr.fromHexString(ZKJWT_VKEY_HASH),
     }
 
+    const senderAddress = await AztecAddress.random()
+    const mockSender = { getAddress: () => senderAddress }
+
     beforeEach(() => {
-      service = new PaylinkService(null as any, null as any, null as any, null as any, null as any)
+      service = new PaylinkService(
+        null as any,
+        mockSender as any,
+        null as any,
+        null as any,
+        null as any,
+      )
     })
 
     it("should get correct constructor arguments for email paylink", async () => {
@@ -199,7 +208,21 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.from_claimable,
         mockEmailInput.until_claimable,
         mockEmailInput.token,
+        senderAddress,
       ])
+    })
+
+    it("should reject a missing sender for email paylink", () => {
+      const senderless = new PaylinkService(
+        null as any,
+        null as any,
+        null as any,
+        null as any,
+        null as any,
+      )
+      expect(() =>
+        senderless.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, mockEmailInput),
+      ).toThrow("email paylink requires a sender")
     })
 
     it("should reject non-bigint amount", () => {

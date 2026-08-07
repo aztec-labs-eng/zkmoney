@@ -252,7 +252,7 @@ fee eligibility off the trusted-server path.
 regardless of the struct's packed size), and each entrypoint reads it — callers pass nothing. The
 config carries the L1 constants (domain owner, Registry domain separator halves, factory +
 implementation addresses), `max_daily_tx` + `refill_period` (the per-window allowance and its
-length; 86400s in production, short in test deployments), and a typed whitelist of up to 8 entries —
+length; 86400s in production, short in test deployments), and a typed whitelist of up to 10 entries —
 `ByAddress(target, selector)`, `ByClass(class_id, selector)` (per-call
 `ClassWitness{class_id, salted_initialization_hash, public_keys}` proves
 `target == AztecAddress::compute_from_class_id(...)`, covering per-link paylink escrows and fresh
@@ -323,16 +323,25 @@ the empty set is a constant (collides with the setup-only onboarding batch as "E
 `claim` is whitelisted `ByClass` (the deploy pipeline's config builder + sdk fixture; the whitelist
 is deploy-time immutable — `--force` redeploys), the paylinkDirect class-id pin in `@obsidion/core`
 is refreshed for the new artifact, and `PaylinkDirectClaimService` passes the recipient.
-`PaylinkEmail.claim` still pays `msg_sender` — it needs the same treatment before its sponsored
-claim can be whitelisted.
+`PaylinkEmail.deposit` takes the SAME explicit `sender` (same authwit-gated pull, same one-flow
+shape), so email-locked CREATION is sponsorable too: its `deposit` is whitelisted `ByClass` with
+the direct deposit's budget (identical note + pull shape) and the paylinkEmail class-id pin is
+refreshed for the new artifact. `PaylinkEmail.claim` still pays `msg_sender` — it needs the same
+treatment (plus a browser zkJWT prover) before its sponsored claim can be whitelisted; email links
+are claimed through the app's fee-paying path.
 
-The web wallet runs the DIRECT rail for real over the SAME `PaylinkService` as mobile: the
+The web wallet runs the sponsored rail for real over the SAME `PaylinkService` as mobile: the
 ClaimFPC-sponsored, TEE-attested create/claim orchestration lives in
 `PaylinkService.createSponsoredPaylink` / `claimSponsoredPaylink` (each wrapping
 `buildSponsoredTeeOperation` — create resolves the funding-pull note via
 `account.makeSpendMetadataResolver()`, claim via the escrow-keyed
 `makePaylinkSpendMetadataResolver`), an additive convergence that leaves mobile's self-paid
-`createPaylinkContract` / `claimPaylink` byte-for-byte untouched. The browser-side wiring — config
+`createPaylinkContract` / `claimPaylink` byte-for-byte untouched. `createSponsoredPaylink` covers
+both flavors: an optional `email` arg (address + OidcKeyRegistry address + zkJWT vkey hash) flips
+the escrow to `paylinkEmail`, routing the deposit args through the flavor processor; the web
+NewLink screen exposes it as "Require email to claim" and the fragment carries the flavor + email
+hint. Sponsored CLAIM stays direct-only (asserted in `claimSponsoredPaylink`); the web /link view
+shows the email lock and hands claiming off to the app. The browser-side wiring — config
 resolution, the X-session popup, the paylink/SIPA glue, the PXE boot chain, the vite plugins, the
 Playwright e2e — is §3.8.
 

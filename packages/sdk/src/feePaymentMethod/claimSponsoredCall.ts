@@ -19,7 +19,7 @@ import {
 } from "./sponsoredCall.js"
 
 /** Mirrors claim_fpc's config.nr. */
-export const MAX_WHITELIST_ENTRIES = 8
+export const MAX_WHITELIST_ENTRIES = 10
 export const KIND_EMPTY = 0
 export const KIND_BY_ADDRESS = 1
 export const KIND_BY_CLASS = 2
