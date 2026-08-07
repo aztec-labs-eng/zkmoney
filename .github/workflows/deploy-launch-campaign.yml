@@ -1,9 +1,10 @@
 name: Deploy Launch Campaign (Vercel)
 
-# Prebuilt Vercel deploy for packages/launch-campaign-web. The Vercel project
-# has no connected Git repository: this workflow is the only deploy path, so
-# anyone who can push or PR to this repo (including bots) triggers deploys
-# without being a Vercel team member.
+# Prebuilt Vercel deploy: `vercel build` runs here and `vercel deploy
+# --prebuilt` uploads the result, so Vercel's build container never runs. The
+# Vercel project has no connected Git repository: this workflow is the only
+# deploy path, and anyone who can push or PR to this repo (including bots)
+# triggers deploys without being a Vercel team member.
 #
 #   - push to `next`           -> production slot
 #   - PRs touching these paths -> preview slot, from ready_for_review (drafts
@@ -12,11 +13,25 @@ name: Deploy Launch Campaign (Vercel)
 #                                 label re-triggers a deploy on any PR (the
 #                                 paths filter still applies)
 #
-# Build/output settings live in packages/launch-campaign-web/vercel.json; the
-# project's dashboard must keep Root Directory EMPTY (the CLI runs with --cwd).
-# The optional basic-auth gate (middleware.ts) reads BASIC_AUTH_USER/PASS from
-# the Vercel project's runtime env, so nothing is baked at build time and
-# credentials rotate without a redeploy.
+# Every successful deploy records a GitHub Deployment (the PR's "This branch
+# was successfully deployed" section). PR deploys also get a stable
+# <project>-pr-<N>-<team> alias, a new PR comment with the immutable URL, and
+# the alias appended once to the PR description.
+#
+# Attribution: a VERCEL_TOKEN_<ACTOR> secret (GitHub username uppercased,
+# non-alphanumerics as _) deploys with that teammate's own token so Vercel
+# credits them as creator; everyone else uses the shared VERCEL_TOKEN.
+#
+# ── Duplicating this workflow for another Vercel project ─────────────────────
+#   1. Copy the file and change `name:` (the concurrency group derives from it).
+#   2. Edit the template-knobs env block below.
+#   3. Point VERCEL_PROJECT_ID at that project's *_PROJECT_ID repo secret.
+#   4. Update BOTH `paths:` lists under `on:` (package dir + this file's path).
+#   5. Vercel dashboard: Root Directory EMPTY (the CLI runs with --cwd), no
+#      connected Git repository.
+#   6. Drop the Typecheck step if the package has no `typecheck` script.
+# The vercel-deploy label and VERCEL_TOKEN_* secrets are repo-wide: no edits.
+# ─────────────────────────────────────────────────────────────────────────────
 
 on:
   push:
@@ -44,6 +59,13 @@ on:
         type: boolean
 
 env:
+  # Template knobs (paths above and the project-id secret below can't use env).
+  PKG_DIR: packages/launch-campaign-web # deployed package directory
+  PKG_NAME: "@obsidion/launch-campaign-web" # pnpm --filter name
+  PROJECT_NAME: launch-campaign-web # Vercel project; used in alias + environment names
+  DISPLAY_NAME: Launch campaign # PR comment wording
+  TEAM_SLUG: zkpassport
+  # Vercel auth + project link.
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID }}
 
@@ -54,7 +76,7 @@ permissions:
   deployments: write
 
 concurrency:
-  group: deploy-launch-campaign-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -65,10 +87,9 @@ jobs:
     # deploy, while additions of any other label do not. Fork PRs get no
     # secrets, so skip them instead of failing at vercel pull.
     if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action != 'labeled' || github.event.label.name == 'vercel-deploy') &&
-      (!github.event.pull_request.draft ||
+      github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name ==
+      github.repository && (github.event.action != 'labeled' || github.event.label.name ==
+      'vercel-deploy') && (!github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'vercel-deploy')))
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +98,8 @@ jobs:
           # refs/pull/N/merge commit; the Vercel CLI reads the deployment's git
           # metadata from the local checkout, and the merge ref would report
           # "Merge X into Y" on branch HEAD.
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || '' }}
+          ref:
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || '' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -101,15 +123,13 @@ jobs:
           key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
 
-      # Root install without the oxide submodule, like ci-core/ci-backend; the
-      # campaign only needs its own react + vite importer.
+      # Root install without the oxide submodule, like ci-core/ci-backend.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # `pnpm build` is vite + swc and never runs tsc, and no other CI covers
-      # this package.
+      # `pnpm build` is vite + swc and never runs tsc.
       - name: Typecheck
-        run: pnpm --filter @obsidion/launch-campaign-web typecheck
+        run: pnpm --filter "$PKG_NAME" typecheck
 
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
@@ -152,29 +172,32 @@ jobs:
       - name: Pull Vercel environment
         run:
           vercel pull --yes --environment=${{ steps.slot.outputs.slot }} --token=${{
-          steps.token.outputs.token }} --cwd packages/launch-campaign-web
+          steps.token.outputs.token }} --cwd "$PKG_DIR"
 
       - name: Build and deploy
         id: deploy
         run: |
           PROD=""
           [ "${{ steps.slot.outputs.slot }}" = "production" ] && PROD="--prod"
-          vercel build $PROD --token=${{ steps.token.outputs.token }} --cwd packages/launch-campaign-web
-          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ steps.token.outputs.token }} --yes --cwd packages/launch-campaign-web)
+          vercel build $PROD --token=${{ steps.token.outputs.token }} --cwd "$PKG_DIR"
+          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ steps.token.outputs.token }} --yes --cwd "$PKG_DIR")
           echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
 
           # Stable per-PR alias, re-pointed on every deploy. (The CLI's
           # automatic <project>-<user>-<team> alias is tied to the token
           # owner's account and cannot be disabled.)
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            ALIAS="launch-campaign-web-pr-${{ github.event.pull_request.number }}-zkpassport.vercel.app"
-            vercel alias set "$DEPLOY_URL" "$ALIAS" --scope zkpassport --token=${{ steps.token.outputs.token }}
+            ALIAS="${PROJECT_NAME}-pr-${{ github.event.pull_request.number }}-${TEAM_SLUG}.vercel.app"
+            vercel alias set "$DEPLOY_URL" "$ALIAS" --scope "$TEAM_SLUG" --token=${{ steps.token.outputs.token }}
             echo "alias=https://$ALIAS" >> $GITHUB_OUTPUT
           fi
 
       # A GitHub Deployment record, like the ones Vercel's GitHub App creates
       # for git-connected projects; surfaces in the PR's "This branch was
       # successfully deployed" section with a View deployment button.
+      # Non-transient on purpose: auto_inactive only retires prior
+      # non-transient deployments, and without it every deploy would linger as
+      # an extra "active" row.
       - name: Record GitHub deployment
         uses: actions/github-script@v7
         with:
@@ -186,10 +209,10 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               ref: isPR ? context.payload.pull_request.head.sha : context.sha,
-              environment: prod ? 'Production - launch-campaign-web' : 'Preview - launch-campaign-web',
+              environment: `${prod ? 'Production' : 'Preview'} - ${process.env.PROJECT_NAME}`,
               auto_merge: false,
               required_contexts: [],
-              transient_environment: !prod,
+              transient_environment: false,
               production_environment: prod,
             });
             await github.rest.repos.createDeploymentStatus({
@@ -207,13 +230,15 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const name = process.env.DISPLAY_NAME;
+
             // One new comment per successful deploy, immutable URL, bottom of
             // the thread.
             await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: `🚀 **Launch campaign preview:** ${{ steps.deploy.outputs.url }}`,
+              body: `🚀 **${name} preview:** ${{ steps.deploy.outputs.url }}`,
             });
 
             // Append the stable per-PR alias to the PR description, once.
@@ -228,6 +253,6 @@ jobs:
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 pull_number: context.issue.number,
-                body: `${pr.body || ''}\n\n---\n🚀 **Launch campaign preview** (\`${pr.head.ref}\`, PR #${pr.number}): ${alias}`,
+                body: `${pr.body || ''}\n\n---\n🚀 **${name} preview** (\`${pr.head.ref}\`, PR #${pr.number}): ${alias}`,
               });
             }
