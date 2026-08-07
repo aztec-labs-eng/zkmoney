@@ -34,6 +34,8 @@ on:
     paths:
       - "iac/envs/prod/app/**"
       - "iac/modules/**"
+      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
+      - "!**.md"
   workflow_dispatch:
     inputs:
       plan_only:
