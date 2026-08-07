@@ -13,10 +13,11 @@ name: Deploy Launch Campaign (Vercel)
 #                                 label re-triggers a deploy on any PR (the
 #                                 paths filter still applies)
 #
-# Every successful deploy records a GitHub Deployment (the PR's "This branch
-# was successfully deployed" section). PR deploys also get a stable
-# <project>-pr-<N>-<team> alias, a new PR comment with the immutable URL, and
-# the alias appended once to the PR description.
+# PR deploys get a stable <project>-pr-<N>-<team> alias. Reporting is
+# toggleable in the env block below: a GitHub Deployment record (the PR's
+# "This branch was successfully deployed" section, default on), the stable
+# alias appended once to the PR description (default on), and a per-deploy PR
+# comment with the immutable URL (default off).
 #
 # Attribution: a VERCEL_TOKEN_<ACTOR> secret (GitHub username uppercased,
 # non-alphanumerics as _) deploys with that teammate's own token so Vercel
@@ -65,6 +66,10 @@ env:
   PROJECT_NAME: launch-campaign-web # Vercel project; used in alias + environment names
   DISPLAY_NAME: Launch campaign # PR comment wording
   TEAM_SLUG: zkpassport
+  # Reporting toggles ("true"/"false").
+  GITHUB_DEPLOYMENTS: "true" # record in the PR's deployed-environments section
+  PR_DESCRIPTION_ALIAS: "true" # append the stable alias to the PR description once
+  PR_COMMENT_URL: "false" # per-deploy PR comment with the immutable URL
   # Vercel auth + project link.
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID }}
@@ -199,6 +204,7 @@ jobs:
       # non-transient deployments, and without it every deploy would linger as
       # an extra "active" row.
       - name: Record GitHub deployment
+        if: env.GITHUB_DEPLOYMENTS == 'true'
         uses: actions/github-script@v7
         with:
           script: |
@@ -226,7 +232,9 @@ jobs:
             });
 
       - name: Report deploy on PR
-        if: github.event_name == 'pull_request'
+        if: >-
+          github.event_name == 'pull_request' && (env.PR_COMMENT_URL == 'true' ||
+          env.PR_DESCRIPTION_ALIAS == 'true')
         uses: actions/github-script@v7
         with:
           script: |
@@ -234,25 +242,29 @@ jobs:
 
             // One new comment per successful deploy, immutable URL, bottom of
             // the thread.
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `🚀 **${name} preview:** ${{ steps.deploy.outputs.url }}`,
-            });
+            if (process.env.PR_COMMENT_URL === 'true') {
+              await github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: `🚀 **${name} preview:** ${{ steps.deploy.outputs.url }}`,
+              });
+            }
 
             // Append the stable per-PR alias to the PR description, once.
-            const alias = '${{ steps.deploy.outputs.alias }}';
-            const { data: pr } = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number,
-            });
-            if (!(pr.body || '').includes(alias)) {
-              await github.rest.pulls.update({
+            if (process.env.PR_DESCRIPTION_ALIAS === 'true') {
+              const alias = '${{ steps.deploy.outputs.alias }}';
+              const { data: pr } = await github.rest.pulls.get({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 pull_number: context.issue.number,
-                body: `${pr.body || ''}\n\n---\n🚀 **${name} preview** (\`${pr.head.ref}\`, PR #${pr.number}): ${alias}`,
               });
+              if (!(pr.body || '').includes(alias)) {
+                await github.rest.pulls.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: context.issue.number,
+                  body: `${pr.body || ''}\n\n---\n🚀 **${name} preview** (\`${pr.head.ref}\`, PR #${pr.number}): ${alias}`,
+                });
+              }
             }
