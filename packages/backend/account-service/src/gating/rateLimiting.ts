@@ -1,14 +1,20 @@
 /**
- * Rate limiting (plan §4.2). The pre-gate limiter is keyed by IP only — the
- * device keyId is caller-supplied and untrusted until the App-Attest gate
- * verifies it, so keying on it would let an attacker rotate keyIds to evade the
- * limit. The per-attested-device quota (the real Sybil backstop) belongs after
- * the gate and is future work. Disabled under IS_TEST_MODE so the local harness
- * isn't throttled.
+ * Rate limiting (plan §4.2). Limiters mounted BEFORE the credential gate are keyed by IP only —
+ * the device keyId is caller-supplied and untrusted until the gate verifies it, so keying on it
+ * there would let an attacker rotate keyIds to evade the limit. `subjectLimiter` is the
+ * counterpart mounted AFTER the gate, keyed on the verified subject, which an attacker cannot
+ * rotate for free; it bounds metered-upstream call volume the way the sponsorship quota bounds
+ * spend. Every limiter is disabled under IS_TEST_MODE so the local harness isn't throttled.
+ *
+ * All of these run on express-rate-limit's default in-process store, so N replicas would
+ * multiply every budget by N. Both tiers run a single task today; converting the whole file to
+ * a shared store is tracked separately.
  */
 
 import rateLimit from "express-rate-limit"
-import type { RequestHandler } from "express"
+import type { Request, RequestHandler } from "express"
+
+import type { CredentialContext } from "./credential.js"
 
 const ONBOARDING_WINDOW_MS = 15 * 60 * 1000
 const ONBOARDING_MAX = 10
@@ -25,6 +31,36 @@ export function onboardingLimiter(disabled = false): RequestHandler {
     legacyHeaders: false,
     keyGenerator: (req) => req.ip || "unknown",
     message: { error: "Too many onboarding requests" },
+  })
+}
+
+// Deliberately below ONBOARDING_MAX: on the gated routes the subject is the identity worth
+// bounding, so it must be what refuses first — an IP refusal arriving earlier would mean the
+// budget is really keyed on a rotatable address. One registration spends a single call per
+// route, so the headroom here is for retries, not for normal use.
+const SUBJECT_WINDOW_MS = 15 * 60 * 1000
+const SUBJECT_MAX = 6
+
+/**
+ * Post-gate limiter keyed on the credential subject. Requests without a verified subject are
+ * skipped rather than lumped together: that only happens under IS_TEST_MODE (where the gate is
+ * a pass-through and this limiter is disabled anyway), and keying them all on one bucket would
+ * make unrelated callers share a budget.
+ */
+export function subjectLimiter(disabled = false): RequestHandler {
+  if (disabled) {
+    return (_req, _res, next) => next()
+  }
+  const subjectOf = (req: Request): string | undefined =>
+    (req as Request & CredentialContext).credentialSubject
+  return rateLimit({
+    windowMs: SUBJECT_WINDOW_MS,
+    max: SUBJECT_MAX,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => subjectOf(req) === undefined,
+    keyGenerator: (req) => subjectOf(req) ?? "unknown",
+    message: { error: "Too many sponsored-onboarding requests for this device/user" },
   })
 }
 

@@ -134,7 +134,7 @@ describe("GET /bundler/status", () => {
   it("rate-limits an abusive burst", async () => {
     const { client } = fakePublicClient({ code: undefined, claimant: ZERO })
     const app = statusApp(client, true)
-    app.set("trust proxy", 1)
+    app.set("trust proxy", 2)
     await withServer(app, async (base) => {
       const url = `${base}/bundler/status?account=${ACCOUNT}&nameHash=${NAME_HASH}`
       let limited = 0
@@ -228,6 +228,8 @@ describe("CORS", () => {
       domainValidityWindowSeconds: 3600,
       reservationLeaseSeconds: 120,
       maxClaimAttempts: 5,
+      sponsorshipQuotaMax: 5,
+      sponsorshipQuotaWindowSeconds: 86_400,
       paymasterValidityWindowSeconds: 3600,
       paymasterVerificationGasLimit: 100000n,
       paymasterPostOpGasLimit: 50000n,

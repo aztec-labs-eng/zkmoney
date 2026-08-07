@@ -27,6 +27,7 @@ import { XAuthService } from "./src/services/xauth/x_auth_service.js"
 import { HttpXApi } from "./src/services/xauth/x_api.js"
 import { createXAuthRouter } from "./src/services/xauth/router.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
+import { PgSponsorshipQuotaStore } from "./src/stores/PgSponsorshipQuotaStore.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
@@ -35,7 +36,7 @@ import {
   createPaymasterService,
   type PaymasterService,
 } from "./src/services/paymaster/paymaster_service.js"
-import { createPaymasterRouter } from "./src/services/paymaster/router.js"
+import { createPaymasterRouter, type QuotaConfig } from "./src/services/paymaster/router.js"
 import {
   createBundlerService,
   type BundlerService,
@@ -91,8 +92,10 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
-  // Trust exactly one proxy hop so express-rate-limit reads the real client IP.
-  app.set("trust proxy", 1)
+  // CloudFront → ALB → here: trust both hops so express-rate-limit keys on the viewer IP.
+  // Safe only while the ALB refuses traffic that bypassed the distribution (x-origin-verify +
+  // cloudfront-origins prefix list); without that, X-Forwarded-For would be forgeable.
+  app.set("trust proxy", 2)
   app.use(
     cors({
       credentials: true,
@@ -188,7 +191,17 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
     paymasterService = createPaymasterService(config, publicClient)
-    app.use("/paymaster", createPaymasterRouter(paymasterService, allowlist, gateDeps))
+    // A max of 0 means the operator deliberately disabled the ledger (config.ts refuses that
+    // on a deployed tier without an explicit override).
+    const quota: QuotaConfig =
+      config.sponsorshipQuotaMax > 0
+        ? {
+            store: new PgSponsorshipQuotaStore(pool),
+            max: config.sponsorshipQuotaMax,
+            windowSeconds: config.sponsorshipQuotaWindowSeconds,
+          }
+        : null
+    app.use("/paymaster", createPaymasterRouter(paymasterService, allowlist, gateDeps, quota))
   }
 
   let bundlerService: BundlerService | null = null
@@ -258,6 +271,13 @@ async function main() {
       config.enabledServices.includes("bundler")
     ) {
       console.log(`  Sponsor mode: ${config.pimlico ? "pimlico" : "self"}`)
+      console.log(
+        `  Sponsorship quota: ${
+          config.sponsorshipQuotaMax > 0
+            ? `${config.sponsorshipQuotaMax} per subject / ${config.sponsorshipQuotaWindowSeconds}s`
+            : "DISABLED"
+        }`,
+      )
     }
     if (domainService) {
       console.log(`  Registry: ${domainService.registry}`)
