@@ -218,6 +218,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         sendMessagesAs: userAddr,
         additionalScopes: [fpc.fpcAddress, userAddr, ...createOp.sendOpts.additionalScopes],
         finalize: createOp.sendOpts.finalize,
+        fee: createOp.sendOpts.fee,
       })
       expect((created as { receipt?: { txHash?: unknown } }).receipt?.txHash).toBeTruthy()
 

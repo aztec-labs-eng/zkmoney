@@ -48,6 +48,7 @@ SERVICES=(
   # its DB, so RDS stays. Re-add the line below to re-enable.
   # "email-registry:email_registry"
   "account-service:account_service"
+  "zkmoney-api:zkmoney_api"
 )
 
 log() { echo "[bootstrap] $*" >&2; }

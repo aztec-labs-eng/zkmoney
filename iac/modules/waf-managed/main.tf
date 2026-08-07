@@ -8,7 +8,7 @@
 # Pass `scope = "REGIONAL"` for ALB-fronted services (fees, email-registry),
 # `scope = "CLOUDFRONT"` for CloudFront-fronted services (ens-gateway).
 
-# Declared here (not in iac/envs/staging/providers.tf) because callers pass
+# Declared here (not in iac/envs/staging/app/providers.tf) because callers pass
 # `providers = { aws = aws.us_east_1 }` to point this module at us-east-1
 # for the CloudFront-scoped instance. Without a required_providers entry,
 # TF can't validate that swap and emits a warning.

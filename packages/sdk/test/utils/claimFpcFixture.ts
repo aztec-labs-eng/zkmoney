@@ -197,7 +197,13 @@ export type ClaimFpcSipaConfig = Pick<
 /** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
 export function makeTestClaimFpcConfig(
   entries: ClaimFpcConfig["entries"],
-  opts?: { maxDailyTx?: number; sipa?: Partial<ClaimFpcSipaConfig>; refillPeriodSeconds?: bigint },
+  opts?: {
+    maxDailyTx?: number
+    sipa?: Partial<ClaimFpcSipaConfig>
+    refillPeriodSeconds?: bigint
+    /** Sponsored fee-per-gas (both dimensions); the circuit prices the entrypoint overhead at it. */
+    maxFeePerGas?: bigint
+  },
 ): ClaimFpcConfig {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
@@ -222,6 +228,8 @@ export function makeTestClaimFpcConfig(
     sipa_vkey_hash: Fr.ZERO,
     ...opts?.sipa,
     refill_period: opts?.refillPeriodSeconds ?? 86400n,
+    max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
+    max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     entries,
   })
 }

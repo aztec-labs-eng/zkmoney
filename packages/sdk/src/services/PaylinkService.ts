@@ -1072,6 +1072,7 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
     })
     const txHash = (
       sent as { receipt?: { txHash?: { toString(): string } } }
@@ -1174,6 +1175,7 @@ export class PaylinkService extends ServiceBase {
       sendMessagesAs: user,
       additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
     })
     const txHash = (
       sent as { receipt?: { txHash?: { toString(): string } } }

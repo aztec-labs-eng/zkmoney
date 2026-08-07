@@ -37,6 +37,7 @@ import { TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { depositFeeProps } from "./depositFeeProps"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { clearReceiveEthReturnPending } from "../wallet/pendingReceiveEthReturn"
+import { depositResolveErrorCopy } from "../onboarding/registrationPendingCopy"
 import { L1_RPC_URL, NETWORK, toDeviceUrl } from "../config"
 import { showErrorModal } from "../errors/errorModal"
 import { asyncStorageAdapter } from "../platform"
@@ -425,12 +426,7 @@ export function useSIPADepositFlow({
     setDepositStep("detail")
     void ensureResolvedAddress().catch((err) => {
       logger.error("[SIPADepositFlow] resolve failed:", err)
-      showErrorModal({
-        title: "Couldn't get deposit address",
-        message:
-          "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-        context: "deposit:resolve",
-      })
+      showErrorModal({ ...depositResolveErrorCopy(), context: "deposit:resolve" })
       // Only unwind if the user is still on this attempt's amount screen.
       setDepositStep((step) => (step === "detail" ? "connect" : step))
     })
@@ -443,12 +439,7 @@ export function useSIPADepositFlow({
       setDepositStep("manual")
     } catch (err) {
       logger.error("[SIPADepositFlow] manual resolve failed:", err)
-      showErrorModal({
-        title: "Couldn't get deposit address",
-        message:
-          "Couldn't resolve your deposit address. Check that your name is registered and the resolver is reachable.",
-        context: "deposit:manual-resolve",
-      })
+      showErrorModal({ ...depositResolveErrorCopy(), context: "deposit:manual-resolve" })
     } finally {
       setManualIsGenerating(false)
     }

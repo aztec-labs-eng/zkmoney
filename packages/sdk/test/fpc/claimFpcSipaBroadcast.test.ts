@@ -83,6 +83,8 @@ import {
   generateSipaResolutionProof,
   type SipaResolutionProof,
 } from "../utils/sipaResolutionProof.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 
 const MAX_FEE = 10n ** 21n
 const NONCE = 4242
@@ -92,10 +94,7 @@ const BOOTSTRAP_PK = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e8720
 const NAME_HASH = toBytes(keccak256(toBytes("sipa-broadcast")))
 /**
  * Setup needs its own budget, well above the shared per-test `TIMEOUT`: the sandbox accounts, the
- * L1 SIPA periphery and two resolution proofs all land in one hook, and on a cold nargo cache the
- * circuit compile in front of them fetches the pinned aztec-packages tree first. CI pre-compiles
- * the circuit in a separate step, so this only bites local and first-run-on-a-new-pin. It must
- * exceed the compile's own 600s `execSync` cap, or the hook dies before the compile can.
+ * L1 SIPA periphery and two resolution proofs all land in one hook.
  */
 const SETUP_TIMEOUT = 900_000
 
@@ -157,12 +156,22 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     })
   }
 
-  function sendBroadcast(payload: ExecutionPayload) {
-    return sandbox.wallet.sendTx(payload, {
+  const LONE_BROADCAST = "sponsor[fpc.broadcast_sipa_with_proof]"
+
+  function sendBroadcast(payload: ExecutionPayload, gasFlavor?: string) {
+    // The declared limits must match the shape the payload actually carries, or the tx runs out of
+    // gas in the private tail: the flavor when there is one (it names the shape), and the lone
+    // broadcast otherwise — every send here without a flavor carries exactly that.
+    const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
       additionalScopes: [fpc.fpcAddress, user.getAddress(), broadcaster.address],
-    })
+      fee: sponsoredFeeFor(gasFlavor ?? LONE_BROADCAST),
+    }
+    return sandbox.wallet.sendTx(
+      payload,
+      gasFlavor ? withClaimFpcGasRecord(gasFlavor, payload, opts) : opts,
+    )
   }
 
   function subscriptionUses() {
@@ -310,6 +319,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
           combinedAuthWitness: setupAuthWit,
           claim: claimWitness,
         }),
+        "subscribe[account_setup,fpc.broadcast_sipa_with_proof]",
       )
 
       expect(await user.getIsInitialized()).toBe(true)
@@ -334,7 +344,10 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
   it(
     "carries a later broadcast on `sponsor`, spending one subscription use",
     async () => {
-      await sendBroadcast(await sponsoredBroadcast(secondResolution, secondProof))
+      await sendBroadcast(
+        await sponsoredBroadcast(secondResolution, secondProof),
+        "sponsor[fpc.broadcast_sipa_with_proof]",
+      )
 
       const notes = await fetchSipaNotes(
         SIPABroadcasterContract.at(
@@ -392,7 +405,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
       const total = steps.reduce((acc, s) => acc + s.gates, 0)
       console.log(
         `[sipa-profile] resolution proof: witness ${proofBundle.timings.witnessMs}ms, ` +
-          `vk ${proofBundle.timings.vkMs}ms, prove ${proofBundle.timings.proveMs}ms`,
+          `prove ${proofBundle.timings.proveMs}ms`,
       )
       console.table(steps)
       console.log(`[sipa-profile] total gates: ${total}`)

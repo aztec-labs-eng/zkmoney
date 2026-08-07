@@ -1,7 +1,7 @@
 /**
- * Wiring helpers that assemble the real collaborators `runOxideRegistration`
- * consumes: the a1 environment from the resolved OxideEnvTuple, and the L1 reads
- * backed by a viem PublicClient + @oxide/l1-contracts.
+ * Wiring helpers that assemble the real collaborators the registration session and
+ * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
+ * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
 import type { Address, PublicClient } from "viem"
@@ -41,12 +41,6 @@ export async function fetchSignupResolver(
   network: Network,
 ): Promise<Address> {
   const { registry, pool, depositFeeStore } = tuple
-  logger.log("[OxideRegistration] fetchSignupResolver", {
-    registry,
-    pool,
-    depositFeeStore,
-    resolverGatewayUrl: tuple.resolverGatewayUrl,
-  })
   if (!registry || !pool || !depositFeeStore) {
     throw new Error(
       "oxide manifest lacks the resolver-selection surface (registry / pool / depositFeeStore) — " +
@@ -57,27 +51,13 @@ export async function fetchSignupResolver(
     publicClient as Parameters<typeof fetchSipaResolverRecords>[0],
     registry as Parameters<typeof fetchSipaResolverRecords>[1],
   )
-  logger.log("[OxideRegistration] resolver records", {
-    count: records.length,
-    records: records.map((record) => ({
-      owner: record.owner,
-      l2Address: record.l2Address,
-      url: record.url,
-      depositPool: record.depositPool,
-      depositFeeStore: record.depositFeeStore,
-    })),
-  })
   const record = selectManifestSipaResolver(records, {
     pool,
     depositFeeStore,
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
-  logger.log("[OxideRegistration] selected resolver", {
-    owner: record.owner,
-    l2Address: record.l2Address,
-    url: record.url,
-  })
+  logger.info("[oxideRegistration] signup resolver:", record.owner, `(${records.length} records)`)
   return record.owner as Address
 }
 
