@@ -11,6 +11,9 @@ on:
       - "packages/mobile/bb-rn-tester/**"
       - "packages/mobile/aztec/foundation/**"
       - "packages/contracts/contracts/alpha/alpha_account/Nargo.toml"
+      - ".github/scripts/bbrn-*.sh"
+      - ".github/scripts/pick-ios-simulator.sh"
+      - ".github/scripts/select-xcode.sh"
       - ".github/workflows/ci-bb-rn.yml"
       - "!**/*.md"
   pull_request:
@@ -20,6 +23,9 @@ on:
       - "packages/mobile/bb-rn-tester/**"
       - "packages/mobile/aztec/foundation/**"
       - "packages/contracts/contracts/alpha/alpha_account/Nargo.toml"
+      - ".github/scripts/bbrn-*.sh"
+      - ".github/scripts/pick-ios-simulator.sh"
+      - ".github/scripts/select-xcode.sh"
       - ".github/workflows/ci-bb-rn.yml"
       - "!**/*.md"
   workflow_dispatch:
@@ -44,48 +50,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Sequencing guard — committed fixtures
-        # If U3 ever lands ahead of U1, fail in seconds rather than burn an
-        # hour on a doomed simulator build. Asserts the exact category set,
-        # not just count — a rename or replace would slip past a count-only
-        # check.
-        run: |
-          set -euo pipefail
-          missing=0
-          for cat in aes blake2s bn254 ecdsa-k1 ecdsa-r1 grumpkin pedersen poseidon2 schnorr secp256k1; do
-            f="packages/mobile/bb-rn-tester/fixtures/${cat}.json"
-            if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
-              echo "::error::Required fixture $f is not committed"
-              missing=1
-            fi
-          done
-          if [ "$missing" -ne 0 ]; then
-            echo "::error::U1 fixture set incomplete — see missing entries above"
-            git ls-files 'packages/mobile/bb-rn-tester/fixtures/*.json' || true
-            exit 1
-          fi
-
+        run: .github/scripts/bbrn-assert-fixtures-committed.sh
       - name: Verify fixture version coherence
-        # Cheap PR-time tripwire: catches "bumped scripts/package.json but
-        # forgot to regenerate fixtures." Pure string compare — no bb.js
-        # execution, no WASM, sub-second. Not a substitute for a scheduled
-        # regenerator workflow (deferred), which is the authoritative loop.
-        run: |
-          set -euo pipefail
-          EXPECTED=$(jq -r '.dependencies["@aztec/bb.js"]' packages/mobile/bb-rn-tester/scripts/package.json)
-          if [ -z "$EXPECTED" ] || [ "$EXPECTED" = "null" ]; then
-            echo "::error::Could not read @aztec/bb.js version from packages/mobile/bb-rn-tester/scripts/package.json"
-            exit 1
-          fi
-          bad=0
-          for f in packages/mobile/bb-rn-tester/fixtures/*.json; do
-            ACTUAL=$(jq -r '.version' "$f")
-            if [ "$ACTUAL" != "$EXPECTED" ]; then
-              echo "::error::$f records version=$ACTUAL but scripts/package.json pins @aztec/bb.js=$EXPECTED — regenerate via 'cd packages/mobile/bb-rn-tester && pnpm generate-fixtures'"
-              bad=1
-            fi
-          done
-          [ "$bad" -eq 0 ]
-
+        run: .github/scripts/bbrn-assert-fixture-versions.sh
       - name: Diagnostic — runner image versions
         # Surfaces Xcode, simctl runtimes, pod, jq, cmake, ninja, sccache so
         # a future runner-image regression is debuggable from the job log.
@@ -102,63 +69,11 @@ jobs:
 
       - name: Select Xcode 26 (fmt patch targets Xcode 26.4+ clang)
         id: xcode
-        # macos-15's default Xcode is 16.x; Xcode 26 is preinstalled but not
-        # selected. Pick the highest installed Xcode_26*.app via a python3
-        # numeric-component sort — sidesteps both the `ls`-under-pipefail
-        # pitfall and any portability debate over `sort -V`. python3 is
-        # preinstalled on macos-15.
-        run: |
-          set -euo pipefail
-          XCODE=$(python3 - <<'PY'
-          import glob, os, re
-          cands = glob.glob("/Applications/Xcode_26*.app")
-          def ver(p):
-              return tuple(int(x) for x in re.findall(r"\d+", os.path.basename(p)))
-          cands.sort(key=ver)
-          print(cands[-1] if cands else "")
-          PY
-          )
-          if [ -z "$XCODE" ]; then
-            echo "::warning::No Xcode 26 found; falling back to runner default"
-          else
-            sudo xcode-select -s "$XCODE"
-            echo "Selected: $XCODE"
-            xcodebuild -version
-          fi
-          # Compact toolchain fingerprint for cache keys (e.g. "26.4-17E100").
-          VER=$(xcodebuild -version | awk 'NR==1{v=$2} NR==2{b=$3} END{print v"-"b}')
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-
+        # macos-15's default Xcode is 16.x; Xcode 26 is preinstalled but not selected.
+        run: .github/scripts/select-xcode.sh
       - name: Pick simulator UDID dynamically
         id: pick-sim
-        # Single jq pipeline: iterate iOS-MAJ-MIN runtimes in numeric
-        # descending order, emit available "iPhone *" UDIDs across them, take
-        # the first via `[ ... ] | first // empty`. No `grep -m 1` — that
-        # triggers SIGPIPE under pipefail.
-        run: |
-          set -euo pipefail
-          UDID=$(xcrun simctl list devices available --json | jq -r '
-            [
-              .devices
-              | to_entries
-              | map(select(.key | test("iOS-[0-9]+-[0-9]+")))
-              | map(. + { ver:
-                  (.key | capture("iOS-(?<maj>[0-9]+)-(?<min>[0-9]+)")
-                        | (.maj|tonumber) * 1000 + (.min|tonumber)) })
-              | sort_by(.ver) | reverse
-              | .[].value[]
-              | select(.name | test("^iPhone "))
-              | .udid
-            ] | first // empty
-          ')
-          if [ -z "$UDID" ]; then
-            echo "::error::No available iPhone simulator on this runner"
-            xcrun simctl list devices available
-            exit 1
-          fi
-          echo "Selected UDID: $UDID"
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-
+        run: .github/scripts/pick-ios-simulator.sh
       - name: Boot simulator (background)
         # Kick the ~90s cold boot off now so it overlaps the pnpm installs,
         # native build, and xcodebuild. The "Wait for simulator boot" step
@@ -201,51 +116,16 @@ jobs:
 
       - name: Resolve BARRETENBERG_VERSION (matches build.sh:65-67 in spirit)
         id: bbver
-        # Anchors on the `aztec = ` dependency line. Nargo.toml has multiple
-        # `tag = ` entries (sha256, etc.), so a generic `grep 'tag = ' | head -1`
-        # is fragile to dep ordering. Asserts file presence, non-empty parse,
-        # and a strict semver-ish tag shape (allowing -nightly / -rc suffixes).
-        # Empty / malformed = exit 1 before the cache step can collapse to a
-        # wide bucket. Exporting to GITHUB_ENV makes build.sh skip its own
-        # internal parse, keeping a single source of truth.
-        run: |
-          set -euo pipefail
-          NARGO=packages/contracts/contracts/alpha/alpha_account/Nargo.toml
-          if [ ! -f "$NARGO" ]; then
-            echo "::error::$NARGO not found — contracts layout has shifted; update build.sh + workflow"
-            exit 1
-          fi
-          # Anchor on the inline-table form `aztec = { ... tag = "..." ... }`
-          # AND require the tag to appear before the closing brace
-          # (`[^}]*[}]`). A trailing comment like `# was tag = "v3.0.0"`
-          # outside the braces won't match — defends against the greedy
-          # `.*tag` regex picking up a commented-out prior tag. Braces use
-          # `[{]` / `[}]` character classes so the same regex parses under
-          # both BSD sed (macOS default) and GNU sed.
-          BBVER=$(sed -n '/^aztec[[:space:]]*=[[:space:]]*[{]/s/.*tag[[:space:]]*=[[:space:]]*"v\{0,1\}\([^"]*\)"[^}]*[}].*/\1/p' "$NARGO")
-          if [ -z "$BBVER" ] || ! echo "$BBVER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)*$'; then
-            echo "::error::Could not parse strict semver-ish BARRETENBERG_VERSION from $NARGO aztec dep (got '$BBVER')"
-            exit 1
-          fi
-          echo "Resolved BARRETENBERG_VERSION=$BBVER"
-          echo "version=$BBVER" >> "$GITHUB_OUTPUT"
-          echo "BARRETENBERG_VERSION=$BBVER" >> "$GITHUB_ENV"
-
+        # Nargo.toml carries several `tag =` entries, so anchor on the aztec dep rather
+        # than the first match, and fail loudly instead of letting a bad parse collapse the
+        # cache key into a wide bucket. The GITHUB_ENV export stops build.sh re-parsing it.
+        run: .github/scripts/bbrn-resolve-bb-version.sh
       - name: Cache built frameworks (exact-input hash)
         id: cache-xcfw
-        # Output cache for the finished frameworks: base BBRN.xcframework plus
-        # the per-generation BBRN_v4/BBRN_v5 dynamic frameworks — all three are
-        # produced by the guarded build step, so they cache and restore as one
-        # unit. The key is an exact hash of EVERY input that feeds them: all
-        # tracked sources under native/Rust and native/Rust-v5 (Cargo.{toml,lock},
-        # build.rs, src/**, include/**, rust-toolchain.toml, .cargo/config.toml),
-        # the build scripts, the resolved barretenberg tag, and the selected
-        # Xcode toolchain. Deliberately NO restore-keys: any input change misses
-        # and rebuilds from source — a stale framework is never served. hashFiles
-        # runs before the cargo cache below can restore target/, so the hash
-        # covers only checked-out sources. .cargo/config.toml is listed
-        # explicitly — it is a build input, and hidden-file coverage of `**`
-        # is not worth betting the key on.
+        # The three frameworks are built together, so they cache as one unit, keyed on an
+        # exact hash of every source, script, barretenberg tag and Xcode version feeding
+        # them. No restore-keys deliberately: any input change rebuilds rather than
+        # serving a stale framework.
         uses: actions/cache@v4
         with:
           path: |
@@ -264,13 +144,9 @@ jobs:
 
       - name: Setup Rust 1.89.0 + iOS targets
         if: steps.cache-xcfw.outputs.cache-hit != 'true'
-        # rust-toolchain.toml at packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml
-        # already pins channel + simulator/device/macOS targets; `rustup show`
-        # installs them. The defensive `target add` ensures a clear error if
-        # the toml ever drops the sim target.
-        # build-generations.sh builds the v5 crate for BOTH device + simulator
-        # (its build-dynamic-framework wrap is per-slice), so the device target
-        # must be present even though the tester only links the sim slice.
+        # rust-toolchain.toml pins the channel and targets, which `rustup show` installs.
+        # The device target has to be present even though the tester links only the sim
+        # slice, because build-generations.sh builds both.
         working-directory: packages/mobile/aztec/bb-rn.js/native/Rust
         run: |
           rustup show
@@ -305,16 +181,9 @@ jobs:
       - name: Build BBRN + per-generation (v4/v5) xcframeworks
         if: steps.cache-xcfw.outputs.cache-hit != 'true'
         working-directory: packages/mobile/aztec/bb-rn.js/native
-        # macos-15 default runners are 3-vCPU Apple Silicon. build.sh
-        # defaults CONSERVATIVE_JOBS=24 (great on a 10-core dev machine,
-        # thrashy here) — override down to 4 to avoid scheduler/IO churn.
-        #
-        # build.sh ios_sim produces the base BBRN.xcframework (sim slice);
-        # build-generations.sh then wraps it as BBRN_v4.xcframework and builds
-        # BBRN_v5.xcframework from native/Rust-v5. bb-rn.podspec vendors the two
-        # per-generation frameworks and compiles HybridBBRNV4/V5, which reference
-        # the bb_*_v4 / bb_*_v5 aliases those frameworks export — without this the
-        # tester link fails ("_bb_srs_init_srs_v4/v5" symbols not found).
+        # macos-15 runners are 3-vCPU, where build.sh's CONSERVATIVE_JOBS=24 default just
+        # thrashes. The second script builds the per-generation BBRN_v4/v5 frameworks the
+        # podspec vendors; without it the tester can't resolve bb_*_v4/v5.
         env:
           CONSERVATIVE_JOBS: 4
         run: |
@@ -325,24 +194,7 @@ jobs:
         # Fails in 1s (whether freshly built or cache-restored) instead of as
         # a linker error 5 minutes into xcodebuild. Checks the per-generation
         # frameworks too — the pod vendors BBRN_v4/BBRN_v5.
-        run: |
-          set -euo pipefail
-          FW=packages/mobile/aztec/bb-rn.js/native/Frameworks
-          bad=0
-          for p in \
-            "$FW/BBRN.xcframework/ios-simulator-arm64/libBBRNLib.a" \
-            "$FW/BBRN_v4.xcframework/ios-arm64-simulator/BBRN_v4.framework" \
-            "$FW/BBRN_v5.xcframework/ios-arm64-simulator/BBRN_v5.framework"; do
-            if [ ! -e "$p" ]; then
-              echo "::error::$p missing — framework build or cache restore is broken"
-              bad=1
-            fi
-          done
-          if [ "$bad" -ne 0 ]; then
-            find "$FW" -maxdepth 3 2>/dev/null || true
-            exit 1
-          fi
-
+        run: .github/scripts/bbrn-assert-frameworks.sh
       - name: Cache CocoaPods
         uses: actions/cache@v4
         with:
@@ -360,47 +212,16 @@ jobs:
         # The Podfile post_install patch is silent on no-match (upstream fmt
         # rename, version bump). Without this assertion, the failure surfaces
         # 30 minutes later inside xcodebuild as a cryptic consteval error.
-        run: |
-          set -euo pipefail
-          fmt_base=packages/mobile/bb-rn-tester/ios/Pods/fmt/include/fmt/base.h
-          if [ ! -f "$fmt_base" ]; then
-            echo "::warning::Pods/fmt/include/fmt/base.h not present — fmt may have been removed from the pod graph"
-          else
-            if ! grep -q 'Patched by Podfile: force FMT_USE_CONSTEVAL=0' "$fmt_base"; then
-              echo "::error::fmt base.h is present but the FMT_USE_CONSTEVAL=0 patch did not apply — upstream fmt likely renamed the guard line; update the Podfile post_install hook"
-              exit 1
-            fi
-          fi
-
+        run: .github/scripts/bbrn-assert-fmt-patch.sh
       - name: Build bbrntester.app (Release, iphonesimulator)
         working-directory: packages/mobile/bb-rn-tester/ios
-        # ARCHS=arm64 is load-bearing on macos-15 + Xcode 26: with a
-        # `generic/platform=iOS Simulator` destination there is no "active"
-        # device, so ONLY_ACTIVE_ARCH=YES alone leaves Xcode building both
-        # arm64 AND x86_64 (PLATFORM_PREFERRED_ARCH=x86_64,
-        # ARCHS_STANDARD=arm64 x86_64). BBRN.xcframework ships only the
-        # ios-simulator-arm64 slice, so the x86_64 link step explodes with
-        # "symbol(s) not found for architecture x86_64". The runner itself is
-        # Apple Silicon (HOST_ARCH=arm64), so arm64 is the only arch we ever
-        # need on this job.
+        # ARCHS=arm64 is load-bearing: against a generic simulator destination there is no
+        # active device, so Xcode also builds x86_64 and fails to link against the
+        # arm64-only BBRN.xcframework.
+        #
+        # Absolute path because working-directory moves the cwd off the repo root.
         run: |
-          set -euo pipefail
-          xcodebuild \
-            -workspace bbrntester.xcworkspace \
-            -scheme bbrntester \
-            -configuration Release \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            ONLY_ACTIVE_ARCH=YES \
-            ARCHS=arm64 \
-            EXCLUDED_ARCHS=x86_64 \
-            build
-
+          "$GITHUB_WORKSPACE/.github/scripts/bbrn-build-tester.sh"
       - name: Verify CRS resources are bundled in the .app
         run: |
           set -euo pipefail
@@ -432,149 +253,9 @@ jobs:
 
       - name: Launch app + scrape [BBRN_TESTER] markers (dual capture)
         id: scrape
-        # PRIMARY: filtered os_log stream — well-understood under Actions'
-        # non-interactive shell, no PTY surprises.
-        # SECONDARY: --console-pty — captures Hermes stdout directly when it
-        # behaves; treated as a bonus signal, not the gate.
-        # The app emits [BBRN_TESTER] START at the top of handleRun (added
-        # in U1), so the smoke gate has a heartbeat before SRS init runs.
-        run: |
-          set -euo pipefail
-          UDID="${{ steps.pick-sim.outputs.udid }}"
-          OSLOG=/tmp/bbrn-oslog.log
-          STDOUT=/tmp/bbrn-stdout.log
-
-          LAUNCH_PID=""
-          OSLOG_PID=""
-
-          # Single cleanup path for both background processes — covers every
-          # exit (smoke fail, marker fail, parity fail, success, signal).
-          # Function form so trap fires with the LATEST PIDs after retries.
-          cleanup_capture() {
-            if [ -n "$LAUNCH_PID" ]; then
-              kill "$LAUNCH_PID" 2>/dev/null || true
-            fi
-            if [ -n "$OSLOG_PID" ]; then
-              kill "$OSLOG_PID" 2>/dev/null || true
-            fi
-          }
-          trap cleanup_capture EXIT
-
-          # Launch + smoke gate, retried up to 3 times. Most macos-15 sim
-          # flakes are first-launch timing where the app appears to launch
-          # (NSLog from native modules confirms it) but the JS bundle never
-          # mounts the React tree — so [BBRN_TESTER] START never fires.
-          # Killing the wedged launch + cold-launching usually clears it.
-          LAUNCH_ATTEMPTS=3
-          smoke_seen=0
-          for attempt in $(seq 1 "$LAUNCH_ATTEMPTS"); do
-            echo "Launch attempt $attempt of $LAUNCH_ATTEMPTS"
-
-            # Reset captures so an earlier wedged attempt's output (or, more
-            # importantly, the os_log filter-announcement banner — which
-            # contains the literal substring "[BBRN_TESTER]" because that's
-            # the predicate filter — doesn't false-trigger the smoke gate
-            # on the next attempt).
-            : > "$OSLOG"; : > "$STDOUT"
-
-            # Tear down the previous attempt's background processes + the
-            # app itself so the retry gets a clean cold launch.
-            if [ -n "$LAUNCH_PID" ]; then
-              kill "$LAUNCH_PID" 2>/dev/null || true
-            fi
-            if [ -n "$OSLOG_PID" ]; then
-              kill "$OSLOG_PID" 2>/dev/null || true
-            fi
-            xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
-            LAUNCH_PID=""; OSLOG_PID=""
-
-            # Primary: start os_log stream BEFORE launch and give it ~2s to
-            # attach so the START marker is not lost.
-            xcrun simctl spawn "$UDID" \
-              log stream --level=debug \
-              --predicate 'eventMessage CONTAINS "[BBRN_TESTER]"' \
-              >> "$OSLOG" 2>&1 &
-            OSLOG_PID=$!
-            sleep 2
-
-            # Secondary: --console-pty into a backgrounded redirect. Treat
-            # as best-effort — if PTY semantics misbehave under Actions the
-            # os_log stream alone is sufficient for pass/fail.
-            xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" \
-              >> "$STDOUT" 2>&1 &
-            LAUNCH_PID=$!
-
-            # Smoke gate: match the actual START marker emitted at the top
-            # of handleRun, not a bare [BBRN_TESTER] substring. The os_log
-            # stream's own filter-announcement banner contains the
-            # substring [BBRN_TESTER] (since that's the predicate it was
-            # configured with), so a substring grep would always match
-            # regardless of whether the app emitted anything — which is
-            # exactly what hid this hang for 25 minutes on the prior run.
-            # Wait up to 120s; that's well past the app's mount-then-1s
-            # setTimeout in App.tsx#L60-65.
-            for _ in $(seq 1 24); do
-              if grep -Eq '\[BBRN_TESTER\] (START|FAIL |ALL_TESTS_DONE)' \
-                "$OSLOG" "$STDOUT" 2>/dev/null; then
-                smoke_seen=1
-                break
-              fi
-              # Bail early on dead background processes — no point waiting
-              # 120s when the app has crashed.
-              if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
-                echo "Launch attempt $attempt: simctl launch exited before START marker"
-                break
-              fi
-              sleep 5
-            done
-
-            if [ "$smoke_seen" = "1" ]; then
-              echo "Launch attempt $attempt succeeded — [BBRN_TESTER] START observed"
-              break
-            fi
-
-            echo "::warning::Launch attempt $attempt produced no [BBRN_TESTER] marker within 120s"
-          done
-
-          if [ "$smoke_seen" != "1" ]; then
-            echo "::error::All $LAUNCH_ATTEMPTS launch attempts failed to produce a [BBRN_TESTER] marker — capture pipeline broken or app wedged at JS-bundle start"
-            echo "--- oslog (last 100) ---"; tail -100 "$OSLOG" || true
-            echo "--- stdout (last 100) ---"; tail -100 "$STDOUT" || true
-            exit 1
-          fi
-
-          # Main wait: poll both streams up to 25 minutes for the summary
-          # line. Bail early if either background process dies — silently
-          # polling a stale log for 25 minutes is the worst failure mode.
-          for _ in $(seq 1 300); do
-            if grep -q "ALL_TESTS_DONE" "$OSLOG" "$STDOUT" 2>/dev/null; then break; fi
-            if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
-              echo "::error::simctl launch exited before ALL_TESTS_DONE marker"
-              break
-            fi
-            if ! kill -0 "$OSLOG_PID" 2>/dev/null; then
-              echo "::error::simctl spawn log stream exited before ALL_TESTS_DONE marker"
-              break
-            fi
-            sleep 5
-          done
-
-          SUMMARY=$(grep -h "ALL_TESTS_DONE" "$OSLOG" "$STDOUT" | head -n 1 || true)
-          if [ -z "$SUMMARY" ]; then
-            echo "::error::Marker [BBRN_TESTER] ALL_TESTS_DONE never appeared"
-            echo "--- oslog (last 200) ---"; tail -200 "$OSLOG" || true
-            echo "--- stdout (last 200) ---"; tail -200 "$STDOUT" || true
-            exit 1
-          fi
-          echo "$SUMMARY"
-          PASS=$(echo "$SUMMARY" | sed -n 's/.*pass=\([0-9]*\).*/\1/p')
-          FAIL=$(echo "$SUMMARY" | sed -n 's/.*fail=\([0-9]*\).*/\1/p')
-          TOTAL=$(echo "$SUMMARY" | sed -n 's/.*total=\([0-9]*\).*/\1/p')
-          if [ "${TOTAL:-0}" -eq 0 ] || [ "${FAIL:-1}" -ne 0 ]; then
-            echo "::error::bb-rn parity failed (pass=$PASS fail=$FAIL total=$TOTAL)"
-            grep -h "\[BBRN_TESTER\] FAIL" "$OSLOG" "$STDOUT" || true
-            exit 1
-          fi
+        env:
+          UDID: ${{ steps.pick-sim.outputs.udid }}
+        run: .github/scripts/bbrn-run-parity.sh
 
       - name: Upload diagnostics
         # Always upload — having a passing run's launch trace on hand makes
