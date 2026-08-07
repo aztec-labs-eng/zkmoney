@@ -89,7 +89,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Only next hits the production slot; PRs and any other ref preview.
-      SLOT: ${{ (github.ref == 'refs/heads/next' && github.event_name != 'pull_request' &&
+      SLOT:
+        ${{ (github.ref == 'refs/heads/next' && github.event_name != 'pull_request' &&
         github.event.inputs.production != 'false') && 'production' || 'preview' }}
     # Drafts deploy nothing (previews start at ready_for_review) unless the
     # vercel-deploy label opts them in; re-adding that label re-triggers a
