@@ -20,6 +20,9 @@ export const DOMAIN_SEPARATORS: Readonly<Record<string, number>> = {
   // 4-byte selector for the XMTP local-store encryption key derivation.
   // Stable, cryptographically-irrelevant value; only needs to be unique.
   "xmtp-store": 0x584d5453, // ASCII "XMTS"
+  // 4-byte selector for the zkJWT proof-cache encryption key derivation.
+  // Stable, cryptographically-irrelevant value; only needs to be unique.
+  "zkjwt-store": 0x7a4a5753, // ASCII "zJWS"
 }
 
 /**
