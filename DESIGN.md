@@ -252,7 +252,7 @@ fee eligibility off the trusted-server path.
 regardless of the struct's packed size), and each entrypoint reads it — callers pass nothing. The
 config carries the L1 constants (domain owner, Registry domain separator halves, factory +
 implementation addresses), `max_daily_tx` + `refill_period` (the per-window allowance and its
-length; 86400s in production, short in test deployments), and a typed whitelist of up to 12 entries —
+length; 86400s in production, short in test deployments), and a typed whitelist of up to 11 entries — the ceiling is the constructor's public-data-write budget: the whole config deploys as ONE PublicImmutable, every entry (filled or empty) costs SSTOREs, and 12 entries exceeded the per-tx limit —
 `ByAddress(target, selector)`, `ByClass(class_id, selector)` (per-call
 `ClassWitness{class_id, salted_initialization_hash, public_keys}` proves
 `target == AztecAddress::compute_from_class_id(...)`, covering per-link paylink escrows and fresh
@@ -328,11 +328,14 @@ shape), so email-locked CREATION is sponsorable too: its `deposit` is whiteliste
 the direct deposit's budget (identical note + pull shape) and the paylinkEmail class-id pin is
 refreshed for the new artifact. `PaylinkEmail.refund_pre_claim` / `refund_post_claim` take the same
 `sender` + `#[authorize_once]` treatment — `execute_refund` still binds the payout to the note's
-sender_hash, so the authwit adds consent without widening who can be paid — and both are
-whitelisted `ByClass` at the claim budget (same escrow-note spend, one timestamp check instead of
-two + the registry view). Email refunds matter more than direct's: a direct creator can always
-sponsored-claim their own link back, but an email escrow with a mistyped address is claimable by
-nobody, and the web account has no fee rail — the sponsored refund is its only exit.
+sender_hash, so the authwit adds consent without widening who can be paid — and `refund_post_claim`
+is whitelisted `ByClass` at the claim budget (same escrow-note spend, one timestamp check instead
+of two + the registry view). The grace refund keeps the treatment but NOT a whitelist entry: web
+deposits open immediately (no grace window exists to refund in), mobile grace refunds are
+fee-paying, and the write-budget-bound whitelist has no room for a dead entry. Email refunds
+matter more than direct's: a direct creator can always sponsored-claim their own link back, but an
+email escrow with a mistyped address is claimable by nobody, and the web account has no fee rail —
+the sponsored refund is its only exit.
 `PaylinkEmail.claim` still pays `msg_sender` — it needs the same treatment (plus a browser zkJWT
 prover) before its sponsored claim can be whitelisted; email links are claimed through the app's
 fee-paying path.

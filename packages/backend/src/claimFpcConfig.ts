@@ -162,7 +162,7 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 /**
  * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct
- * paylink create/claim pair, the email paylink create + sender-authorized refunds (claim is
+ * paylink create/claim pair, the email paylink create + post-expiry sender-authorized refund (claim is
  * deliberately excluded — see the entry), the alpha account's setup + intent-authorization
  * entrypoints, and — when SIPA is pinned — the FPC's own `broadcast_sipa_with_proof`.
  */
@@ -266,16 +266,14 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
         selector: await selectorField(artifacts.paylinkEmail, "deposit"),
         max_fee: pricedFee(mPaylinkDeposit),
       },
-      // Email refunds are sender-authorized (`#[authorize_once]`) so a creator with no fee rail
-      // (web) can reclaim a stranded escrow. The claim budget dominates: refund is the same
-      // escrow-note spend + payout with ONE timestamp check instead of claim's two + the
-      // registry view.
-      {
-        kind: KIND_BY_CLASS,
-        target: paylinkEmailClassId,
-        selector: await selectorField(artifacts.paylinkEmail, "refund_pre_claim"),
-        max_fee: pricedFee(mPaylinkClaim),
-      },
+      // The post-expiry email refund is sender-authorized (`#[authorize_once]`) so a creator with
+      // no fee rail (web) can reclaim a stranded escrow. The claim budget dominates: refund is the
+      // same escrow-note spend + payout with ONE timestamp check instead of claim's two + the
+      // registry view. `refund_pre_claim` carries the same treatment in the contract but is NOT
+      // whitelisted: web deposits open immediately (no grace window to refund in), mobile grace
+      // refunds are fee-paying, and the whitelist is write-budget-bound — the whole config deploys
+      // as one PublicImmutable, so every entry (filled or empty) costs constructor SSTOREs and
+      // capacity 12 already exceeded the per-tx public-data-write limit.
       {
         kind: KIND_BY_CLASS,
         target: paylinkEmailClassId,

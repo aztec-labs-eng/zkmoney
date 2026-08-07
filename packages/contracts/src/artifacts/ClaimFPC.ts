@@ -74,7 +74,7 @@ export class ClaimFPCContract extends ContractBase {
       slot: new Fr(1n),
     },
 subscriptions: {
-      slot: new Fr(68n),
+      slot: new Fr(64n),
     }
       } as ContractStorageLayout<'config' | 'subscriptions'>;
     }
