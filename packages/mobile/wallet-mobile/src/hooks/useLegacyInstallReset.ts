@@ -14,16 +14,14 @@ import { http, createPublicClient, type Address, type Hex, type PublicClient } f
 import { getUser } from "@oxide/l1-contracts"
 import {
   AccountServiceClient,
-  composeWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
-  normalizeTag,
+  matchWireNameHash,
   resolveOxideAccountFactory,
   useAccountContext,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
-import { generate } from "random-words"
 
 import {
   ACCOUNT_SERVICE_TEST_MODE,
@@ -43,7 +41,11 @@ import {
   appAttestAssertionProvider,
 } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
-import { claimRandomTag } from "../onboarding/claimRandomTag"
+import {
+  claimRandomTag,
+  generateRandomTag as generateSharedRandomTag,
+  toOnboardingTagResult,
+} from "../onboarding/claimRandomTag"
 import {
   runLegacyInstallReset,
   type LegacyInstallResetOutcome,
@@ -60,9 +62,9 @@ const MARKER_PREFIX = "oxide.legacyInstallReset.v1:"
 
 const ZERO_NAMEHASH = "0x" + "00".repeat(32)
 
-function generateRandomTag(): string {
-  return (generate({ exactly: 2, minLength: 4 }) as string[]).join("-")
-}
+// Historical shape for this flow only — longer floor, no ceiling — kept so a dedup cannot
+// silently narrow the candidate pool of the caller with the smallest retry budget.
+const generateRandomTag = () => generateSharedRandomTag({ minLength: 4, maxLength: undefined })
 
 export function useLegacyInstallReset(): void {
   const { obsidionAccount, getSecretKey } = useAccountContext()
@@ -110,7 +112,8 @@ export function useLegacyInstallReset(): void {
 
         const profileStorage = UserProfileStorage.get(l2Address)
         await profileStorage.load()
-        const localTag = normalizeTag(profileStorage.get().tag ?? "") || null
+        // As stored: the matcher canonicalizes structure itself and needs the casing intact.
+        const localTag = (profileStorage.get().tag ?? "").trim() || null
 
         const outcome: LegacyInstallResetOutcome = await runLegacyInstallReset({
           readOwnUser: async () => {
@@ -127,7 +130,8 @@ export function useLegacyInstallReset(): void {
               rollupVersion: BigInt(user.rollupVersion),
             }
           },
-          composeNameHash: (tag) => composeWireNameHash(tag, tuple.ensDomain as string),
+          matchTag: (candidate, nameHash) =>
+            matchWireNameHash(candidate, tuple.ensDomain as string, nameHash as Hex),
           localTag,
           ownL2Address: l2Address,
           currentRollupVersion: BigInt(tuple.rollupVersion as string),
@@ -141,12 +145,8 @@ export function useLegacyInstallReset(): void {
           claimFreshTag: (preferredTag) =>
             claimRandomTag({
               preferredTag: preferredTag ?? generateRandomTag(),
-              register: async (tag) => {
-                const result = await registerOxideAccount(tag, obsidionAccount)
-                return result.status === "registered"
-                  ? { status: "registered" as const, tag }
-                  : { status: "taken" as const }
-              },
+              register: async (tag) =>
+                toOnboardingTagResult(await registerOxideAccount(tag, obsidionAccount), tag),
               generateTag: generateRandomTag,
             }),
           persistTag: async (tag) => {

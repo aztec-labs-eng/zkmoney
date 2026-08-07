@@ -96,6 +96,7 @@ export class PimlicoClient {
   }
 
   private async rpc(method: string, params: unknown[]): Promise<unknown> {
+    const t0 = Date.now()
     const res = await fetch(this.config.url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -111,6 +112,7 @@ export class PimlicoClient {
     if (body.error) {
       throw new Error(`pimlico ${method} → ${body.error.code}: ${body.error.message}`)
     }
+    console.log(`[pimlico] ${method} ${Date.now() - t0}ms`)
     return body.result
   }
 }

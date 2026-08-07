@@ -14,7 +14,7 @@ import { Router } from "express"
 import { z } from "zod"
 
 import { validateRequest } from "../../middleware/validation.js"
-import { onboardingLimiter } from "../../gating/rateLimiting.js"
+import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import type { XAuthService } from "./x_auth_service.js"
 
 const JwkSchema = z.object({
@@ -30,14 +30,18 @@ const SessionSchema = z.object({
   publicKey: JwkSchema,
 })
 
-export function createXAuthRouter(service: XAuthService, testMode: boolean): Router {
+export function createXAuthRouter(
+  service: XAuthService,
+  testMode: boolean,
+  limiters: Pick<AccountServiceLimiters, "openXAuthStart" | "openXAuthSession">,
+): Router {
   const router = Router()
 
   router.get("/info", (_req, res) => {
     res.json({ service: "xauth", available: true, redirectUri: service.redirectUri })
   })
 
-  router.post("/start", onboardingLimiter(testMode), async (_req, res, next) => {
+  router.post("/start", limiters.openXAuthStart, async (_req, res, next) => {
     try {
       res.json(await service.start())
     } catch (err) {
@@ -47,7 +51,7 @@ export function createXAuthRouter(service: XAuthService, testMode: boolean): Rou
 
   router.post(
     "/session",
-    onboardingLimiter(testMode),
+    limiters.openXAuthSession,
     validateRequest(SessionSchema),
     async (req, res, next) => {
       try {

@@ -3,8 +3,8 @@
 -- One live grant per (device, name). RESERVE before sign, ISSUE after, so a
 -- crash between can't leak an unrecorded signature. The random nonce + deadline
 -- are allocated at RESERVE time and replayed on in-window retry (never a fresh
--- nonce). Durable — rows are not vacuumed; they are the audit trail and the
--- single persistent record on the domain-only (a2) path.
+-- nonce). Retention is bounded — see PgClaimStore.cleanupExpired, which drops rows
+-- once both the chain deadline and the wall-clock floor have lapsed.
 --
 -- lease_expires_at (plan U5): distinguishes a still-in-flight first attempt
 -- (lease live -> 409) from an abandoned one (lease expired, deadline still

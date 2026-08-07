@@ -58,6 +58,11 @@ export interface ClaimFpcConfig {
   sipa_vkey_hash: Fr
   /** Refill window in seconds (86400 in production). */
   refill_period: bigint
+  /** The price the FPC sponsors at, per gas dimension. The circuit prices the contract's own
+   * `CLAIM_FPC_OVERHEAD_GAS` at these once per batch; entry `max_fee`s are marginal gas priced the
+   * same way. */
+  max_fee_per_da_gas: bigint
+  max_fee_per_l2_gas: bigint
   entries: ClaimFpcWhitelistEntry[]
 }
 
