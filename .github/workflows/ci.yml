@@ -161,9 +161,12 @@ jobs:
     if: needs.detect.outputs.mobile == 'true'
     uses: ./.github/workflows/ci-bb-rn.yml
 
-  # The required check. Runs on `always()` so it reports whatever the suites did —
-  # narrowing that to a domain condition would leave the check unreported and block
-  # every PR outside that domain.
+  # The required check. Runs on `always()` so it reports whatever the suites did — narrowing
+  # that to a domain condition would leave the check unreported and block every PR outside
+  # that domain. Draft PRs are the one exception: nothing can merge, so nothing needs
+  # reporting, and leaving the whole run skipped also keeps deploy-web-wallet's workflow_run
+  # gate (`conclusion == 'success'`) from building a preview. Keep this draft test identical
+  # to `detect`'s, or the gate reports green on a run that tested nothing.
   gate:
     name: gate
     needs:
@@ -175,7 +178,7 @@ jobs:
       - mobile-tests
       - infra-checks
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     steps:
       - uses: actions/checkout@v4
         with:
