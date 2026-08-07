@@ -2,6 +2,7 @@ export type AnalyticsEvent =
   | PXE_BOOT_EVENT
   | ONBOARDING_EVENT
   | ACTION_EVENT
+  | SEND_EVENT
   | DEPOSIT_EVENT
   | WITHDRAW_EVENT
   | TX_TIMING_EVENT
@@ -26,6 +27,12 @@ export type ONBOARDING_EVENT =
 
 /** Screen-action failures, reported by useAsyncAction for any named action. */
 export type ACTION_EVENT = "action_failed"
+
+/**
+ * Contact-send funnel (ULT-497): one event per settled transfer, confirm-to-mine duration plus the
+ * amount range. The per-phase breakdown (sim/enclave/witgen/proving) rides tx_timing, flow "send".
+ */
+export type SEND_EVENT = "send_submitted"
 
 /**
  * Withdraw funnel (ULT-503). The screen emits the first three; the last two ride the persisted
