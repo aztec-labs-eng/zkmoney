@@ -133,13 +133,21 @@ async function postJson(
   return { status: res.status, json }
 }
 
-/** A minimal valid UserArg: userSignup only validates nameHash + the domainAuth. */
+// secp256k1 generator. `userSignup` on-curve-validates the SIPA key
+// (AccountRegistry `_isValidPublicKey`), so a zero point reverts the whole batch and
+// every post-condition below reads as a gas failure. Which valid point is irrelevant here.
+const VALID_K1_POINT = {
+  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
+  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
+}
+
+/** A minimal valid UserArg: beyond the key, userSignup validates nameHash + the domainAuth. */
 function userRecord(nameHash: Hex): UserArg {
   return {
     nameHash,
     l2Address: `0x${"00".repeat(32)}` as Hex,
     rollupVersion: 1n,
-    publicKey: { x: 0n, y: 0n },
+    publicKey: VALID_K1_POINT,
     resolver: zeroAddress,
   }
 }

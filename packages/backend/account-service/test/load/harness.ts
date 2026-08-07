@@ -715,6 +715,13 @@ export async function onboard(base: string, device: LoadDevice): Promise<Onboard
   return { device, steps, mintMs, mints, register, sign, sponsor, bundle, userOpHash }
 }
 
+// secp256k1 generator. AccountRegistry `_isValidPublicKey` on-curve-validates the SIPA key,
+// so a zero point reverts userSignup. Which valid point is irrelevant for load shaping.
+const VALID_K1_POINT = {
+  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
+  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
+}
+
 /** The onboarding op the allowlist sanctions: `[userSignup, addAuthKey]`, deploying via initCode. */
 export function onboardingOp(
   device: LoadDevice,
@@ -730,7 +737,7 @@ export function onboardingOp(
           nameHash: device.nameHash,
           l2Address: `0x${"00".repeat(32)}` as Hex,
           rollupVersion: 1n,
-          publicKey: { x: 0n, y: 0n },
+          publicKey: VALID_K1_POINT,
           resolver: zeroAddress,
         },
         {
