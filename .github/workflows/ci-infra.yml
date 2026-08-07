@@ -1,19 +1,17 @@
 name: CI — Infra
 
-# fmt/validate every changed iac root, and plan staging's. Prod roots deliberately never plan
+# fmt/validate the whole iac tree, and plan staging's roots. Prod roots deliberately never plan
 # on a PR — their plan role trusts `environment:infra-core` only, so a prod plan job would put a
 # reviewer in the merge path of any required check. Applying is deploy-infra.yml.
 #
-# Reached only through ci.yml, which owns the triggers and the flags. Each job passes its own
-# id to the script, which derives the root from it, so a job cannot act on another's root.
+# Reached only through ci.yml, which owns the triggers and the flags. `check` takes no flag:
+# it is one whole-tree sweep, so a change to any root pays for all of them.
 
 on:
   workflow_call:
     inputs:
       staging_core: { required: true, type: boolean }
       staging_app: { required: true, type: boolean }
-      prod_core: { required: true, type: boolean }
-      prod_app: { required: true, type: boolean }
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: { required: true }
 
@@ -28,9 +26,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check-staging-core:
-    name: Check — Staging Core
-    if: inputs.staging_core
+  check:
+    name: Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,49 +37,7 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh ${{ github.job }}
-
-  check-staging-app:
-    name: Check — Staging App
-    if: inputs.staging_app
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh ${{ github.job }}
-
-  check-prod-core:
-    name: Check — Prod Core
-    if: inputs.prod_core
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh ${{ github.job }}
-
-  check-prod-app:
-    name: Check — Prod App
-    if: inputs.prod_app
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh ${{ github.job }}
+      - run: .github/scripts/tf-check.sh
 
   # No `environment:` — the staging plan role's trust accepts subject
   # `repo:<repo>:pull_request`, which an environment would replace and break.

@@ -244,20 +244,22 @@ stay deployable.
   explicit. The split is on the credential boundary, not plan-vs-apply: `ci-infra.yml` is a
   `workflow_call` callee of `ci.yml` holding `check` + `plan`, `deploy-infra.yml` is
   push/dispatch-only and holds `apply` — so a PR never lists an apply job it could not run.
-  Both are one fixed job per root, each gated on its own boolean flag. There is no root table:
-  each job passes `${{ github.job }}` to `tf-check.sh` / `tf-plan.sh` / `tf-apply.sh` and
-  `tf-root.sh` derives the root from the job id, so a job cannot act on another's root. Apply
-  jobs carry their environment and role literally. `detect-domains.mjs` computes the flags for
+  `ci-infra.yml` is one ungated `check` — `fmt -check -recursive` over the whole tree, then
+  validate each env root — plus a plan job per staging root. `deploy-infra.yml` is one apply job
+  per root. There is no root table: the plan and apply jobs pass `${{ github.job }}` to their
+  script and `tf-root.sh` derives the root from the job id, so a job cannot act on another's.
+  Apply jobs carry their environment and role literally. `detect-domains.mjs` computes the flags for
   both events — `ci.yml` for the PR, `deploy-infra.yml`'s own `detect` for the push. Deliberately outside the whole tag/promotion model — none of this infra ships with
   an app release, so nothing here waits on an `rc*`/`v*` cut.
-  - `check` — fmt + `init -backend=false` + validate, on every relevant root including prod's. No
-    AWS credentials, no OIDC, no environment; the only job that runs with nothing in the loop.
+  - `check` — `fmt -check -recursive` over all of `iac/`, then `init -backend=false` + validate
+    across the four env roots in parallel. No AWS credentials, no OIDC, no environment, and no
+    flag; the only job that runs with nothing in the loop.
   - `plan` — the two staging roots only, assuming `github-actions-infra-staging-plan` (read-only)
     via plain `pull_request`. No environment gate: that role's trust accepts subject
     `repo:<repo>:pull_request`, which an `environment:` would replace and break. CODEOWNERS
     approval on `/iac/` is the human gate for merging; plan itself mutates nothing.
-  - `apply` — `environment:` per the table (`staging` for the staging pair, `infra-core` for
-    prod/core, `production` for prod/app), assuming that tier's read-write role. The staging pair
+  - `apply` — each job names its `environment:` literally (`staging` for the staging pair,
+    `infra-core` for prod/core, `production` for prod/app) and its tier's read-write role. The staging pair
     and prod/core fire on a merge to `next` or a dispatch; prod/app is dispatch-only and verifies
     the dispatched ref is `main`'s current HEAD via the GitHub API first, so it can't become a side
     door around the fast-forward-only promotion invariant above. A `plan_only` input previews

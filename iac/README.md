@@ -29,8 +29,8 @@ The `prod` tier's own root lives at `envs/prod/app/` (`prod` isn't itself a root
 `envs/prod/core/` is not a fourth tier — it's account-level foundational infra (the zk.money DNS
 zone, its own narrowly-scoped OIDC role, and future pieces like log storage) that every tier depends
 on but none of them owns. It's nested under `envs/prod/` on disk only because it happens to share
-prod's AWS account, not because prod owns it — own state, own OIDC roles, and its own entry in
-the shared `ROOTS` table, entirely separate from `envs/prod/app`'s. See "Core infra"
+prod's AWS account, not because prod owns it — own state, own OIDC roles, and its own flag and
+apply job, entirely separate from `envs/prod/app`'s. See "Core infra"
 below for why it's applied differently from dev/staging/prod.
 
 `envs/staging/` gets the same `core`/`app` split, for the same reason but in reverse: `staging/core`
@@ -65,9 +65,9 @@ iac/
 
 `envs/prod/core` (one flat root today, `dns.tf` + `oidc_roles.tf`) holds account-level infrastructure
 that isn't shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record
-change has nothing to do with cutting an `rc*`/`v*` tag. It is one entry in
-one flag in `detect-domains.mjs`, with a job per phase named for it (see "Infra CI"
-below); what is specific to this root is its two roles, both defined in
+change has nothing to do with cutting an `rc*`/`v*` tag. It is one flag in
+`detect-domains.mjs` with an apply job named for it (see "Infra CI" below); what is specific to
+this root is its two roles, both defined in
 `envs/prod/core/oidc_roles.tf` and split by risk:
 
 - **`github-actions-infra-core`** (apply) — `AdministratorAccess` plus a no-op permissions
@@ -82,31 +82,36 @@ below); what is specific to this root is its two roles, both defined in
   read-only credential for a human investigating state, and as what a future gated preview job
   would use; retiring it is a separate call.
 
-Adding a new core root (e.g. `logs/`) takes a flag in `detect-domains.mjs` and three jobs named
-after it — `check-`, `plan-` (staging only) and `apply-` — plus its required permissions in both
-policies in `envs/prod/core/oidc_roles.tf`. Roots used to be auto-discovered by scanning for
-`*.tf`; that went when the root table did, and `tf-root.sh` now fails on a job id whose directory
-doesn't exist. The capability was never exercised — `envs/prod/core` has no subdirectories.
+Adding a new core root (e.g. `logs/`) takes a flag in `detect-domains.mjs` and an `apply-` job
+named after it, plus its required permissions in both policies in
+`envs/prod/core/oidc_roles.tf`. `check` picks it up for free — it validates every directory under
+`envs/`. Roots used to be auto-discovered by scanning for `*.tf`; that went when the root table
+did, and `tf-root.sh` now fails on a job id whose directory doesn't exist. The capability was
+never exercised — `envs/prod/core` has no subdirectories.
 
 ## Infra CI
 
 Unlike `dev` (SSM-driven, applied by hand), every root under `envs/` runs through two workflows split
 on the credential boundary — `ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and
-`deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Both are one fixed job per root, gated on a
-per-root flag — the same shape `ci-sandbox.yml` uses for its six suites. Each job passes its own
-id (`${{ github.job }}`) to `tf-check.sh` / `tf-plan.sh` / `tf-apply.sh`, and `tf-root.sh` derives
-the root from it (`apply-prod-core` -> `iac/envs/prod/core`), so a job cannot act on another's
-root and there is no table anywhere. `detect-domains.mjs` computes the flags for both events.
+`deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). `ci-infra.yml` is one ungated `check` plus a plan
+job per staging root; `deploy-infra.yml` is one apply job per root, each gated on a per-root flag.
+The plan and apply jobs pass their own id (`${{ github.job }}`) to their script, and `tf-root.sh`
+derives the root from it (`apply-prod-core` -> `iac/envs/prod/core`), so a job cannot act on
+another's root and there is no table anywhere. `check` needs no flag: `fmt` runs `-recursive`
+over the whole tree (a root's own `fmt .` does not descend into `../../modules`, so without it
+the shared modules are format-checked by nothing) and validate covers all four roots at once.
+`detect-domains.mjs` computes the flags for both events.
 
-- **`check`** — `terraform fmt -check` + `init -backend=false` + `validate`. No AWS credentials, no
-  OIDC, no environment, on every relevant root including prod's. The only job that runs without a
-  human or a role in the loop, and the only PR-time coverage prod roots get.
+- **`check`** — `fmt -check -recursive` over all of `iac/`, then `init -backend=false` +
+  `validate` across the four env roots in parallel (18s). No AWS credentials, no OIDC, no
+  environment, and no flag — the only job that runs with nothing in the loop, and the only
+  PR-time coverage prod roots get.
 - **`plan`** — the two staging roots only. Assumes `github-actions-infra-staging-plan` (read-only)
   via plain `pull_request` with no environment gate, because its trust accepts subject
   `repo:<repo>:pull_request` — an `environment:` would replace that subject and break the assume.
   Posts an upserted plan comment per root.
-- **`apply`** — `environment:` per the table: `staging` for the staging pair, `infra-core` for
-  `prod/core`, `production` for `prod/app`. The staging pair and `prod/core` apply on a merge to
+- **`apply`** — each job names its `environment:` literally: `staging` for the staging pair,
+  `infra-core` for `prod/core`, `production` for `prod/app`. The staging pair and `prod/core` apply on a merge to
   `next`; `prod/app` is `workflow_dispatch`-only and additionally verifies the dispatched ref is
   `main`'s current HEAD via the GitHub API — never trusting the dispatch ref picker alone — since
   prod only ever applies from a staging-proven `next` commit fast-forwarded onto `main`. A
