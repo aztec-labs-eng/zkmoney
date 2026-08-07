@@ -2,11 +2,6 @@ name: Upgrade Core Infra (Staging)
 
 # Applies iac/envs/staging/core — DNSSEC signing plus the tier's three CI OIDC roles.
 #
-# `detect` resolves path relevance through the API instead of a workflow-level `paths:`
-# filter, because check/plan are required status checks: a filtered workflow never runs on
-# an unrelated PR, so its check waits at "Expected" forever and blocks the merge, whereas a
-# job-level `if:` resolves to skipped, which branch protection passes.
-#
 # plan and apply share one pair of roles with the sibling staging root — a resource's ARN
 # doesn't depend on which root's *.tf declared it.
 
@@ -14,6 +9,9 @@ on:
   pull_request:
     types: [opened, synchronize, ready_for_review]
     branches: [next]
+    paths:
+      - "iac/envs/staging/core/**"
+      - "iac/modules/**"
   push:
     branches: [next]
     paths:
@@ -24,7 +22,7 @@ on:
 permissions:
   id-token: write # OIDC -> AWS
   contents: read
-  pull-requests: write # comment the plan on PRs, and detect reads the PR's changed-files list
+  pull-requests: write # comment the plan on PRs
 
 env:
   AWS_REGION: eu-west-2
@@ -40,33 +38,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  detect:
-    name: Detect core-relevant changes
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    outputs:
-      relevant: ${{ steps.filter.outputs.relevant }}
-    steps:
-      - id: filter
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const patterns = [/^iac\/envs\/staging\/core\//, /^iac\/modules\//]
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner: context.repo.owner, repo: context.repo.repo, pull_number: context.issue.number,
-            })
-            const relevant = files.some(f => patterns.some(p => p.test(f.filename)))
-            core.setOutput('relevant', relevant ? 'true' : 'false')
-
   check:
     name: Check
-    needs: detect
-    if: |
-      needs.detect.outputs.relevant == 'true' && (
-        github.event.action == 'ready_for_review' ||
-        (github.event.action == 'opened' && github.event.pull_request.draft == false) ||
-        (github.event.action == 'synchronize' && github.event.pull_request.draft == false)
-      )
+    # The event guard is load-bearing: on push `github.event.pull_request.draft` is null,
+    # and GitHub casts null and false alike to 0, so the draft test alone would pass there.
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     # No AWS credentials, no OIDC, no environment — fmt/validate touch nothing
     # but the checked-out files, so this runs safely on every qualifying PR.
@@ -90,8 +66,7 @@ jobs:
 
   plan:
     name: Plan
-    needs: detect
-    if: needs.detect.outputs.relevant == 'true' && github.event.pull_request.draft == false
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     # No `environment:` here — this role is read-only, same reasoning as
     # prod/core's plan role.
