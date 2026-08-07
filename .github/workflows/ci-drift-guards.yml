@@ -7,8 +7,16 @@ name: CI — Drift Guards
 # the standalone entry point for the daily default-branch check.
 on:
   workflow_call:
+    inputs:
+      run_vk:
+        type: boolean
+        default: true
+      run_paylink:
+        type: boolean
+        default: true
   schedule:
-    # Daily oxide-manifest drift check against the default branch.
+    # Daily oxide-manifest drift check against the default branch. Only job 3
+    # wants this cadence — see the guards on jobs 1 and 2.
     - cron: "0 6 * * *"
   workflow_dispatch:
 
@@ -20,7 +28,13 @@ jobs:
   vk-drift:
     name: App Attest VK Drift Guard
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # Excluded from the schedule: the cron exists for job 3, and this is a
+    # 30-minute nargo+bb rebuild that only its own sources can invalidate.
+    # `inputs` is empty on workflow_dispatch, hence the explicit first clause.
+    if: |
+      github.event_name != 'schedule' &&
+      (github.event_name == 'workflow_dispatch' || inputs.run_vk) &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     # Barretenberg.new({}) and getVerificationKey have hung on this circuit
     # in the past; without this the default 360-min timeout burns the runner.
     timeout-minutes: 30
@@ -94,7 +108,10 @@ jobs:
     name: Source / vkey / artifacts / constants freshness (Checks A + D + C)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: |
+      github.event_name != 'schedule' &&
+      (github.event_name == 'workflow_dispatch' || inputs.run_paylink) &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
 
     steps:
       - uses: actions/checkout@v4
@@ -134,9 +151,10 @@ jobs:
   # ── Job 3: Oxide manifest drift (Check B — scheduled only) ─────────────────
   oxide-manifest-drift:
     name: Oxide manifest drift (Check B)
-    # Never on PRs — a red here means oxide redeployed, which should alert,
-    # not block unrelated work.
-    if: github.event_name != 'pull_request'
+    # Schedule/dispatch only. A red here means oxide redeployed, which should
+    # alert — not block a PR, and not red the push gate on `next` either, which
+    # a bare `!= 'pull_request'` would do now that ci.yml calls this on push.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 

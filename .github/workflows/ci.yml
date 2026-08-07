@@ -37,7 +37,8 @@ jobs:
       contracts: ${{ steps.filter.outputs.contracts }}
       wallet:    ${{ steps.filter.outputs.wallet }}
       mobile:    ${{ steps.filter.outputs.mobile }}
-      drift:     ${{ steps.filter.outputs.drift }}
+      drift_vk:  ${{ steps.filter.outputs.drift_vk }}
+      drift_pay: ${{ steps.filter.outputs.drift_pay }}
       backend:   ${{ steps.filter.outputs.backend }}
       iac:       ${{ steps.filter.outputs.iac }}
     steps:
@@ -47,7 +48,9 @@ jobs:
         with:
           script: |
             // For pull_request events: every file in the PR. For push events:
-            // the files in the pushed commit.
+            // every file across the whole pushed range — `next` allows rebase
+            // merges, which push N commits, and only comparing the tip would
+            // miss the first N-1.
             let files = [];
             if (context.eventName === 'pull_request') {
               // paginate() returns the flattened item array, not a response object.
@@ -59,20 +62,29 @@ jobs:
               });
               files = items.map(f => f.filename);
             } else {
+              const before = context.payload.before;
               try {
-                const { data: commit } = await github.rest.repos.getCommit({
+                if (!before || /^0+$/.test(before)) throw new Error('no before SHA');
+                const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
-                  ref: context.sha,
+                  basehead: `${before}...${context.payload.after}`,
                 });
-                files = (commit.files || []).map(f => f.filename);
+                files = (cmp.files || []).map(f => f.filename);
               } catch {
-                // Can't determine changed files — run everything.
+                // Branch creation, or the compare failed — run everything.
                 files = ['_all_'];
               }
             }
 
+            // Docs never change what a suite asserts. Dropping them here is what
+            // the per-workflow `!**/*.md` globs did before the router.
+            if (!files.includes('_all_')) {
+              files = files.filter(f => !f.endsWith('.md'));
+            }
+
             const any = (...prefixes) => files.some(f => prefixes.some(p => f.startsWith(p)));
+            const exact = (...names) => files.some(f => names.includes(f));
 
             // Fail open: an edit to CI itself, to a root manifest, or a diff
             // past the listFiles page budget runs the whole suite. A false
@@ -80,20 +92,47 @@ jobs:
             const all =
               files.includes('_all_') ||
               files.length >= 300 ||
-              any('.github/workflows/', '.github/scripts/', 'scripts/', 'patches/') ||
-              files.some(f => ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json'].includes(f));
+              any('.github/workflows/', '.github/scripts/', '.github/actions/', 'scripts/', 'patches/') ||
+              exact('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json');
+
+            // `all` deliberately does NOT reach `mobile`: macos-15 minutes are the
+            // scarcest resource in the repo, and a workflow edit or lockfile bump is
+            // not evidence the parity suite needs re-running.
+            const allMobile =
+              files.includes('_all_') ||
+              files.length >= 300 ||
+              any('.github/workflows/ci.yml', '.github/workflows/ci-bb-rn.yml',
+                  '.github/scripts/bbrn-', '.github/scripts/pick-ios-simulator.sh',
+                  '.github/scripts/select-xcode.sh') ||
+              exact('pnpm-lock.yaml');
 
             const flags = {
-              // Unit + isolation suites (ci-unit.yml).
-              app:       all || any('packages/backend/', 'packages/core/', 'packages/sdk/', 'packages/contracts/', 'packages/mobile/wallet-mobile/'),
+              // Unit + isolation suites (ci-unit.yml). The mobile wrapper packages and
+              // packages/mobile/package.json are in scope because the nested workspace's
+              // pnpm.overrides map is what decides which sources the vitest suite resolves
+              // (@obsidion/front-core -> obsidion/front-core-mobile -> packages/front-core).
+              app:       all || any('packages/backend/', 'packages/core/', 'packages/sdk/', 'packages/contracts/',
+                                    'packages/mobile/wallet-mobile/', 'packages/front-core/',
+                                    'packages/mobile/obsidion/', 'packages/mobile/noir/',
+                                    'packages/mobile/patches/', 'packages/mobile/scripts/')
+                             || exact('packages/mobile/package.json', 'packages/mobile/pnpm-lock.yaml',
+                                      'packages/mobile/pnpm-workspace.yaml'),
               sdk:       all || any('packages/sdk/', 'packages/core/', 'packages/contracts/', 'packages/proving-progress/', 'vendor/oxide'),
               contracts: all || any('packages/contracts/', 'vendor/oxide/noir-projects/'),
-              wallet:    all || any('packages/web-wallet/', 'packages/design-system/', 'packages/front-core/', 'packages/l1-bridge/'),
+              wallet:    all || any('packages/web-wallet/', 'packages/design-system/', 'packages/front-core/'),
               // bb-rn parity on macos-15 (ci-bb-rn.yml) — the scarcest runner
               // minutes in the repo, so this list stays tight.
-              mobile:    all || any('packages/mobile/aztec/bb-rn.js/', 'packages/mobile/bb-rn-tester/', 'packages/mobile/aztec/foundation/', 'packages/contracts/contracts/alpha/alpha_account/Nargo.toml'),
-              // Committed-artifact/constant drift (ci-drift-guards.yml).
-              drift:     all || any('packages/contracts/circuits/', 'packages/contracts/contracts/', 'packages/core/src/constants/', 'packages/backend/', 'packages/sdk/scripts/app-attest/'),
+              mobile:    allMobile || any('packages/mobile/aztec/bb-rn.js/', 'packages/mobile/bb-rn-tester/', 'packages/mobile/aztec/foundation/', 'packages/contracts/contracts/alpha/alpha_account/Nargo.toml'),
+              // Drift guards (ci-drift-guards.yml), one flag per job so a paylink edit
+              // doesn't pay for the 30-minute nargo+bb VK rebuild and vice versa.
+              drift_vk:  all || any('packages/contracts/circuits/app_attest_chain/', 'packages/contracts/contracts/libs/app_attest_chain/',
+                                    'packages/core/src/constants/', 'packages/sdk/scripts/app-attest/')
+                             || exact('packages/sdk/package.json', 'packages/contracts/package.json'),
+              drift_pay: all || any('packages/contracts/contracts/paylink/', 'packages/contracts/contracts/libs/paylink_note/',
+                                    'packages/contracts/circuits/zkJWT/', 'packages/core/src/constants/')
+                             || exact('packages/backend/address-registry/deployed-contracts.json', 'packages/backend/src/deploy.ts',
+                                      'packages/backend/scripts/check-paylink-freshness.ts', 'packages/backend/src/checkPaylinkFreshness.test.ts',
+                                      'packages/backend/package.json', 'packages/core/package.json', 'packages/contracts/package.json'),
               backend:   all || any('packages/backend/', 'packages/core/src/constants/'),
               iac:       all || any('iac/'),
             };
@@ -137,7 +176,8 @@ jobs:
     if: |
       needs.detect.outputs.sdk == 'true' ||
       needs.detect.outputs.contracts == 'true' ||
-      needs.detect.outputs.wallet == 'true'
+      needs.detect.outputs.wallet == 'true' ||
+      needs.detect.outputs.backend == 'true'
     uses: ./.github/workflows/ci-sandbox.yml
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
@@ -146,8 +186,13 @@ jobs:
   drift-guards:
     name: Drift Guards
     needs: detect
-    if: needs.detect.outputs.drift == 'true'
+    if: |
+      needs.detect.outputs.drift_vk == 'true' ||
+      needs.detect.outputs.drift_pay == 'true'
     uses: ./.github/workflows/ci-drift-guards.yml
+    with:
+      run_vk: ${{ needs.detect.outputs.drift_vk == 'true' }}
+      run_paylink: ${{ needs.detect.outputs.drift_pay == 'true' }}
 
   # ── Stage 2: bb-rn.js parity (iOS simulator) ──────────────────────────────
   mobile-tests:
