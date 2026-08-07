@@ -138,13 +138,22 @@ jobs:
           DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ secrets.VERCEL_TOKEN }} --yes --cwd packages/launch-campaign-web)
           echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
 
+          # Stable per-PR alias, re-pointed on every deploy. (The CLI's
+          # automatic <project>-<user>-<team> alias is tied to the token
+          # owner's account and cannot be disabled.)
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ALIAS="launch-campaign-web-pr-${{ github.event.pull_request.number }}-zkpassport.vercel.app"
+            vercel alias set "$DEPLOY_URL" "$ALIAS" --token=${{ secrets.VERCEL_TOKEN }}
+            echo "alias=https://$ALIAS" >> $GITHUB_OUTPUT
+          fi
+
       - name: Comment deployment URL on PR
         if: github.event_name == 'pull_request'
         uses: actions/github-script@v7
         with:
           script: |
             const marker = '<!-- launch-campaign-deploy-url -->';
-            const body = `${marker}\n🚀 **Launch campaign preview:** ${{ steps.deploy.outputs.url }}`;
+            const body = `${marker}\n🚀 **Launch campaign preview:** ${{ steps.deploy.outputs.alias }}\n(immutable: ${{ steps.deploy.outputs.url }})`;
 
             // Delete the previous deploy comment and post a fresh one: an
             // edited comment keeps its old timeline position and notifies
