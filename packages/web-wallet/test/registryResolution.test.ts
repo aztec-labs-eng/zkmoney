@@ -32,7 +32,8 @@ vi.mock("viem", async (importOriginal) => {
             nameHash: "0x00",
             l2Address: L2_ADDRESS,
             rollupVersion: state.recordRollupVersion,
-            stealthPublicKey: { x: 1n, y: 2n },
+            // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
+            publicKey: { x: 1n, y: 2n },
             resolver: state.account,
           }
         if (functionName === "getData") return "0x"

@@ -20,10 +20,11 @@ import { type Hex, type PublicClient, decodeFunctionData } from "viem"
  * needed to decode calldata — the `@oxide/l1-contracts` barrel is not imported
  * (Metro-safety + realm decoupling).
  *
- * Three Pool process-entrypoint eras are carried: the current one (6-field
- * `subsidyContext` — `RewardContext` without `checkpointNumber` — and a `RewardFloors`
- * floor pair), plus the two earlier deployed shapes (5-field `subsidyContext` with a
- * `_minProcessorReward` floor; 7-field `subsidyContext` with `checkpointNumber`).
+ * Four Pool process-entrypoint eras are carried: the current one (3-arg, no floor
+ * argument — skip-on-failure is the only behavior, so there is no `AllowingSkip`
+ * variant), plus the three earlier deployed shapes (6-field `subsidyContext` with a
+ * `RewardFloors` floor pair; 5-field `subsidyContext` with a `_minProcessorReward`
+ * floor; 7-field `subsidyContext` with `checkpointNumber`).
  * They have distinct 4-byte selectors, so `decodeFunctionData` dispatches to
  * whichever shape the relayer actually submitted. The reader consumes only
  * `args[0]` (portal) and `args[2]` (withdrawals), whose positions are identical
@@ -31,6 +32,37 @@ import { type Hex, type PublicClient, decodeFunctionData } from "viem"
  * calldata, decoded via `OxidePortalAbi` to recover each `withdrawalId`.
  */
 const POOL_WITHDRAWAL_ABI = [
+  {
+    type: "function",
+    name: "processWithdrawals",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+    ],
+    outputs: [
+      { name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] },
+    ],
+  },
   {
     type: "function",
     name: "processWithdrawals",

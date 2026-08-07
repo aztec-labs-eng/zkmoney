@@ -219,8 +219,15 @@ if (!tsc) {
 // and the barrel index.ts re-exports it, so both drop out. Consumers import
 // oxide-client via subpaths (fleet_signer.js,
 // token_operations_collector.js, …), never the barrel.
+//
+// tee-enclave's src/testing/ holds worker entrypoints that only its own *.test.ts
+// spawn, by URL, for Node to run under native type stripping — so they import with
+// explicit .ts extensions, which tsc rejects unless allowImportingTsExtensions is on
+// (and that in turn forbids emit). Excluding the whole directory keeps them out of a
+// build that emits, and covers any worker oxide adds later.
 const EXTRA_EXCLUDES = {
   "oxide-client": ["src/broadcaster.ts", "src/index.ts"],
+  "tee-enclave": ["src/testing/**"],
 }
 
 function writeBuildConfig(pkgDir, pkg) {
@@ -248,5 +255,13 @@ for (const pkg of PACKAGES) {
   }
   console.error(`Building @oxide/${pkg} dest/ ...`)
   const buildConfig = writeBuildConfig(dir, pkg)
-  execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
+  try {
+    execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
+  } catch (err) {
+    // tsc emits what it could before failing, which leaves dest/ newer than src/ — the
+    // staleness check above would then treat the half-built package as current and skip it,
+    // so a second run reports success over a broken build. Drop the partial output.
+    rmSync(dest, { recursive: true, force: true })
+    throw err
+  }
 }

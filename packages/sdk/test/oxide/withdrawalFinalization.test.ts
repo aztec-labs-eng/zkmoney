@@ -62,6 +62,7 @@ function encodeWithdrawProcessData(withdrawalId: Hex, recipient: Hex, amount: bi
       {
         content: { recipient, amount, processorTip: 0n, proverTip: 0n, randomness: 0n },
         epochNumber: 0n,
+        numCheckpointsInEpoch: 0n,
         leafIndex: 0n,
         path: [],
         checkpointNumber: 0n,
@@ -144,9 +145,9 @@ function releaseTx(portal: Hex, withdrawalIds: Hex[], recipient: Hex, logRecipie
   }
 }
 
-// New-deployment Pool shape: 7-field subsidyContext (adds pathLength + policyData)
+// Floors-era Pool shape: 7-field subsidyContext (adds pathLength + policyData)
 // and a RewardFloors floor pair. Distinct selectors from POOL_ABI above; used to
-// encode post-cutover fixtures the reader must also decode.
+// encode fixtures from that era the reader must also decode.
 const POOL_ABI_NEW = [
   {
     type: "function",
@@ -267,6 +268,67 @@ function releaseTxNew(portal: Hex, withdrawalIds: Hex[], recipient: Hex, functio
   }
 }
 
+// Current Pool shape: 3 args, no floor pair — skip-on-failure is the only behavior, so there is
+// no `AllowingSkip` sibling. Selector differs from every earlier era.
+const POOL_ABI_CURRENT = [
+  {
+    type: "function",
+    name: "processWithdrawals",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+    ],
+    outputs: [{ name: "results", type: "tuple[]", components: [{ name: "success", type: "bool" }] }],
+  },
+] as const
+
+function releaseTxCurrent(portal: Hex, withdrawalIds: Hex[], recipient: Hex): FakeTx {
+  return {
+    to: POOL,
+    input: encodeFunctionData({
+      abi: POOL_ABI_CURRENT,
+      functionName: "processWithdrawals",
+      args: [
+        portal,
+        SUBSIDY_MANAGER,
+        withdrawalIds.map((id) => ({
+          processData: encodeWithdrawProcessData(id, recipient, AMOUNT),
+          subsidyContext: {
+            operationSelector: "0x00000000" as Hex,
+            epochNumber: 0n,
+            messageLeafIndex: 0n,
+            pathLength: 0n,
+            tip: 0n,
+            policyData: "0x" as Hex,
+          },
+        })),
+      ],
+    }),
+    status: "success",
+    logs: [{ recipient, amount: AMOUNT }],
+  }
+}
+
 describe("isSpent", () => {
   it("returns the mirrored-ABI $isWithdrawalSpent value", async () => {
     const spent = makeClient({}, true)
@@ -349,12 +411,26 @@ describe("resolveL1TxHash", () => {
   })
 })
 
-describe("dual-era Pool calldata mirror", () => {
+describe("multi-era Pool calldata mirror", () => {
   it("still decodes old-shape processWithdrawals (window-safety regression guard)", async () => {
     const { client } = makeClient({
       [TX1]: releaseTx(PORTAL, [WID_A], RECIPIENT, RECIPIENT, POOL),
     })
     expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBe(TX1)
+  })
+
+  it("decodes current-shape processWithdrawals (no floors arg)", async () => {
+    const { client } = makeClient({
+      [TX1]: releaseTxCurrent(PORTAL, [WID_A], RECIPIENT),
+    })
+    expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBe(TX1)
+  })
+
+  it("current-shape spoof guard: decoded portal arg != our portal → undefined", async () => {
+    const { client } = makeClient({
+      [TX1]: releaseTxCurrent(WRONG_PORTAL, [WID_A], RECIPIENT),
+    })
+    expect(await reader(client).resolveL1TxHash(WID_A, RECIPIENT, AMOUNT)).toBeUndefined()
   })
 
   it("decodes new-shape processWithdrawals and extracts the same portal + withdrawalId", async () => {

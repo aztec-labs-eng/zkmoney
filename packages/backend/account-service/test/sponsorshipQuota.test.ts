@@ -73,7 +73,7 @@ function signupOp(over: { sender?: Address; nonce?: bigint } = {}): PackedUserOp
         nameHash: `0x${"ab".repeat(32)}` as Hex,
         l2Address: `0x${"00".repeat(32)}` as Hex,
         rollupVersion: 1n,
-        stealthPublicKey: { x: 0n, y: 0n },
+        publicKey: { x: 0n, y: 0n },
         resolver: `0x${"00".repeat(20)}` as Address,
       },
       { nonce: 1n, deadline: 9_999_999_999n, signature: `0x${"cc".repeat(65)}` as Hex },
