@@ -6,9 +6,15 @@
  *   2. advanceCounter is a single atomic compare-and-swap, not a read-then-write,
  *      closing the TOCTOU replay race in front of a money/identity-signing op
  *      (plan §4.1). rowCount === 0 means the assertion is a replay.
+ *
+ * The two methods the credential gate reads carry `CredentialStoreUnavailable` on a rejected query,
+ * so the gate can answer 503 rather than reporting an outage as a bad credential. `register` does
+ * not: enrolment has no verification failure to be confused with.
  */
 
 import type { Pool } from "pg"
+
+import { credentialStoreRead } from "./storeUnavailable.js"
 
 export interface AttestRecord {
   publicKey: string
@@ -29,9 +35,11 @@ export class PgAppAttestStore {
   }
 
   async getByKeyId(keyId: string): Promise<AttestRecord | undefined> {
-    const result = await this.pool.query(
-      `SELECT public_key, counter, created_at FROM app_attest_keys WHERE key_id = $1`,
-      [keyId],
+    const result = await credentialStoreRead("app-attest key lookup", () =>
+      this.pool.query(
+        `SELECT public_key, counter, created_at FROM app_attest_keys WHERE key_id = $1`,
+        [keyId],
+      ),
     )
     if (result.rows.length === 0) return undefined
     const row = result.rows[0]
@@ -47,9 +55,11 @@ export class PgAppAttestStore {
    * the stored value. Returns true iff advanced; false means replay (or no row).
    */
   async advanceCounter(keyId: string, counter: number): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE app_attest_keys SET counter = $2 WHERE key_id = $1 AND counter < $2`,
-      [keyId, counter],
+    const result = await credentialStoreRead("app-attest counter CAS", () =>
+      this.pool.query(
+        `UPDATE app_attest_keys SET counter = $2 WHERE key_id = $1 AND counter < $2`,
+        [keyId, counter],
+      ),
     )
     return (result.rowCount ?? 0) > 0
   }

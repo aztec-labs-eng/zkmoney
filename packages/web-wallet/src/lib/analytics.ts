@@ -6,7 +6,11 @@ export type ONBOARDING_EVENT =
   | "onboarding_started"
   | "onboarding_signin_completed"
   | "onboarding_account_created"
+  // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
+  // (optimistic path). The confirmed event for a submitted op fires from the detection tick with
+  // custody_to_confirmed_ms from the durable record, so the pair never needs cross-session pairing.
   | "onboarding_tag_claimed"
+  | "onboarding_tag_custody"
   | "onboarding_oxide_stage"
   | "onboarding_email_step"
   | "onboarding_completed"

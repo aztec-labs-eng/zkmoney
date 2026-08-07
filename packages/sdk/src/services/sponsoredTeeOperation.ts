@@ -51,10 +51,12 @@ import {
   MAX_SPONSORED_CALLS,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
+  claimFpcSponsoredFee,
   type ClassWitnessInput,
   type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
-import { computePublishDaLogEmittedLengths, dedupeByAddressString } from "./teeOperation.js"
+import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
+import { dedupeByAddressString } from "./teeOperation.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
 const log = createLogger("wallet-sdk:sponsored-tee-operation")
@@ -95,6 +97,8 @@ export interface SponsoredTeeOperationResult {
   sendOpts: {
     additionalScopes: AztecAddress[]
     finalize: PayloadFinalizer
+    /** The batch's whitelist gas, declared as the tx's limits — see `claimFpcSponsoredFee`. */
+    fee: ReturnType<typeof claimFpcSponsoredFee>
   }
 }
 
@@ -147,7 +151,7 @@ export async function buildSponsoredTeeOperation(
     opCapsules: Capsule[],
     tail: { call: FunctionCall; classWitness?: undefined }[],
     extraCapsules: Capsule[],
-  ): Promise<ExecutionPayload> => {
+  ): Promise<{ payload: ExecutionPayload; innerCalls: FunctionCall[] }> => {
     const innerCalls: FunctionCall[] = []
     const classWitnesses: (ClassWitnessInput | undefined)[] = []
     if (args.accountCall) {
@@ -177,15 +181,16 @@ export async function buildSponsoredTeeOperation(
       combinedAuthWitness: args.combinedAuthWitness,
       extraCapsules: dedupeCapsules([...collectedOpCapsules, ...extraCapsules]),
     }
-    return args.claim
-      ? buildClaimSubscribePayload({ ...common, claim: args.claim })
-      : buildClaimSponsorPayload(common)
+    const payload = args.claim
+      ? await buildClaimSubscribePayload({ ...common, claim: args.claim })
+      : await buildClaimSponsorPayload(common)
+    return { payload, innerCalls }
   }
 
-  // Simulation shape: [auth?, reset, ...ops] with only the seed capsule — the
-  // wallet's single internal sim is both the gas source and the effects feed
-  // the TEE attests over.
-  const payload = await assembleSponsored([seedCapsule], [], [seedCapsule])
+  // Simulation shape: [auth?, ...ops] with only the seed capsule — the wallet's
+  // single internal sim is both the gas source and the effects feed the TEE
+  // attests over.
+  const { payload, innerCalls } = await assembleSponsored([seedCapsule], [], [seedCapsule])
 
   const finalize: PayloadFinalizer = async (simResult): Promise<FinalizedPayload> => {
     const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
@@ -305,7 +310,7 @@ export async function buildSponsoredTeeOperation(
       }),
     )
 
-    const finalizedPayload = await assembleSponsored(
+    const { payload: finalizedPayload } = await assembleSponsored(
       realCallCapsules,
       [{ call: publishDa.call }],
       [...realCallCapsules, ...publishDa.capsules],
@@ -333,7 +338,12 @@ export async function buildSponsoredTeeOperation(
     return { payload: finalizedPayload, gasDelta }
   }
 
-  return { payload, sendOpts: { additionalScopes, finalize } }
+  // The finalized batch appends `publish_da`, whose whitelist entry (and inventory marginal) is
+  // zero — the operation entries budget their own DA leg — so the simulated calls price the whole
+  // tx.
+  const fee = claimFpcSponsoredFee(innerCalls)
+
+  return { payload, sendOpts: { additionalScopes, finalize, fee } }
 }
 
 /** Capsules are keyed by (contract, slot); a duplicate key would shadow — keep the LAST writer. */

@@ -214,7 +214,8 @@ export class AppAttestVerifier {
   /**
    * Verify an Apple App Attest assertion for `keyId` over `clientDataHash`.
    * Returns the assertion's signCount; the gate advances the counter via its
-   * atomic CAS. Throws on any failure (the gate maps the throw to 401).
+   * atomic CAS. Throws on verification failure, and propagates
+   * `CredentialStoreUnavailable` from the key lookup below.
    */
   async verifyAssertion(
     keyId: string,

@@ -52,6 +52,7 @@ import {
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 
 const MAX_FEE = 10n ** 21n
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
@@ -196,6 +197,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           from: NO_FROM,
           sendMessagesAs: userAddr,
           additionalScopes: [fpc.fpcAddress, userAddr],
+          fee: sponsoredFeeFor("subscribe[account_setup]"),
         }),
       )
 
@@ -270,6 +272,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
             sendMessagesAs: userAddr,
             additionalScopes: [fpc.fpcAddress, userAddr, ...createOp.sendOpts.additionalScopes],
             finalize: createOp.sendOpts.finalize,
+            fee: createOp.sendOpts.fee,
           },
         ),
       )
@@ -327,6 +330,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
             sendMessagesAs: userAddr,
             additionalScopes: [fpc.fpcAddress, userAddr, ...claimOp.sendOpts.additionalScopes],
             finalize: claimOp.sendOpts.finalize,
+            fee: claimOp.sendOpts.fee,
           },
         ),
       )
@@ -406,6 +410,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
             sendMessagesAs: userAddr,
             additionalScopes: [fpc.fpcAddress, userAddr, ...teeOp.sendOpts.additionalScopes],
             finalize: teeOp.sendOpts.finalize,
+            fee: teeOp.sendOpts.fee,
           }),
         )
       }

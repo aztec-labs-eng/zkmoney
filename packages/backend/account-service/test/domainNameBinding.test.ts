@@ -11,6 +11,7 @@ import { createDomainRouter } from "../src/services/domain/router.js"
 import { composeWireNameHash } from "../src/services/domain/wireNameHash.js"
 import type { DomainService } from "../src/services/domain/domain_service.js"
 import type { CredentialVerifier } from "../src/gating/credential.js"
+import { disabledLimiters } from "./harness/limiters.js"
 
 const ENS_DOMAIN = "oxidestaging.eth"
 const SUBJECT = "x_test-subject"
@@ -45,6 +46,7 @@ async function withApp(
     createDomainRouter(
       service as unknown as DomainService,
       { testMode: false, verifiers: [verifier] },
+      disabledLimiters(),
       ensDomain,
     ),
   )
