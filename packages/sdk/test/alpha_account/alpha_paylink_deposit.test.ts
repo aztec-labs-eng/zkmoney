@@ -47,7 +47,6 @@ import {
 } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer.js"
-import { PublicKeyRegistry } from "../../src/email/index.js"
 import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
 
 describe("Alpha Account + PaylinkEmail deposit", () => {
@@ -107,11 +106,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     )
     oidcKeyRegistryAddress = emailRegistryContract.address
 
-    const pkr = new PublicKeyRegistry()
-    const publicKeys = await pkr.getPublicKeys()
-    for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
-    }
+    await emailRegistryServer.syncProviderJwksToContract()
 
     // 5. Reload the committed PaylinkEmail artifact into the contract service.
     const artifactJsonPath = resolve(

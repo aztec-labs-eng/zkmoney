@@ -49,7 +49,7 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
 
   public async simulatePublicIsValidJwk(
     jwkId: bigint,
-    issuerOrHash: string | bigint = GOOGLE_OIDC_ISSUER,
+    issuerOrHash: string | bigint,
   ): Promise<boolean> {
     const emailRegistry = await this.getOidcKeyRegistry()
     const hIss = this.issuerToHash(issuerOrHash)
@@ -87,14 +87,6 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     }
   }
 
-  public async setGoogleJwks(jwkIds: bigint[], options?: SendInteractionOptions) {
-    await this.setIssuerJwks(GOOGLE_OIDC_ISSUER, jwkIds, options)
-  }
-
-  public async setAppleJwks(jwkIds: bigint[], options?: SendInteractionOptions) {
-    await this.setIssuerJwks(APPLE_OIDC_ISSUER, jwkIds, options)
-  }
-
   public async syncProviderJwksToContract(options?: SendInteractionOptions) {
     const pkr = new PublicKeyRegistry()
     for (const issuer of SUPPORTED_OIDC_ISSUERS) {
@@ -107,14 +99,18 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     }
   }
 
-  /** @deprecated OIDC JWK rotation is issuer-scoped; prefer setIssuerJwks. */
-  public async addJWK(jwkId: bigint, options?: SendInteractionOptions) {
-    await this.setIssuerJwks(GOOGLE_OIDC_ISSUER, [jwkId], options)
+  /** @deprecated OIDC JWK rotation replaces an issuer set; prefer setIssuerJwks. */
+  public async addJWK(jwkId: bigint, issuer: string, options?: SendInteractionOptions) {
+    await this.setIssuerJwks(issuer, [jwkId], options)
   }
 
   /** @deprecated OIDC JWK rotation invalidates/replaces an issuer set, not a single key. */
-  public async removeJWK(_jwkId: bigint, options?: SendInteractionOptions): Promise<void> {
-    await this.setIssuerJwks(GOOGLE_OIDC_ISSUER, [], options)
+  public async removeJWK(
+    _jwkId: bigint,
+    issuer: string,
+    options?: SendInteractionOptions,
+  ): Promise<void> {
+    await this.setIssuerJwks(issuer, [], options)
   }
 
   public async addAudToContract(aud: string, options?: SendInteractionOptions) {

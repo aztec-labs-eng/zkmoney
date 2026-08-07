@@ -7,6 +7,7 @@ import { loadKeyPairs, generateJwks, generateJwt, KeyPair } from "./jwt.js"
 import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 import type { AztecNode } from "@aztec/aztec.js/node"
+import { GOOGLE_OIDC_ISSUER, APPLE_OIDC_ISSUER } from "../../src/email/PublicKeyRegistry.js"
 
 // ============ Constants ============
 
@@ -17,8 +18,11 @@ export const APPLE_AUD = process.env.APPLE_AUD || "signin.obsidion.xyz"
 export const EMAIL_REGISTRY_URL =
   process.env.EMAIL_REGISTRY_URL || `http://localhost:${SERVICE_PORTS.oidcKeyRegistry}/email`
 
+export { GOOGLE_OIDC_ISSUER, APPLE_OIDC_ISSUER }
 export const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 export const APPLE_CERTS_URL = "https://appleid.apple.com/auth/keys"
+export const GOOGLE_OIDC_DISCOVERY_URL = `${GOOGLE_OIDC_ISSUER}/.well-known/openid-configuration`
+export const APPLE_OIDC_DISCOVERY_URL = `${APPLE_OIDC_ISSUER}/.well-known/openid-configuration`
 
 export const LONG_TIMEOUT = 300_000 // 5 minutes for cross-PXE operations
 
@@ -147,9 +151,18 @@ export const setupJwtMocking = (
   const jwt = generateJwt(jwtPayload, signingKeyPair)
 
   const { restoreFetch } = setupFetchInterceptor({
-    shouldIntercept: (url) => url === GOOGLE_CERTS_URL || url === APPLE_CERTS_URL,
+    shouldIntercept: (url) =>
+      url === GOOGLE_CERTS_URL ||
+      url === APPLE_CERTS_URL ||
+      url === GOOGLE_OIDC_DISCOVERY_URL ||
+      url === APPLE_OIDC_DISCOVERY_URL,
     mockResponse: (url: any) => {
-      // Return Apple keys if URL is Apple and appleJwks is provided, otherwise return Google keys
+      if (url === GOOGLE_OIDC_DISCOVERY_URL) {
+        return { jwks_uri: GOOGLE_CERTS_URL }
+      }
+      if (url === APPLE_OIDC_DISCOVERY_URL) {
+        return { jwks_uri: APPLE_CERTS_URL }
+      }
       if (url === APPLE_CERTS_URL && appleJwks) {
         return appleJwks
       }

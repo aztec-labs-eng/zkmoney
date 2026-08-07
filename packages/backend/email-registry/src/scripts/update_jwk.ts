@@ -1,4 +1,4 @@
-// Update JWK IDs from Google public keys - adds new keys and removes outdated ones
+// Sync JWK IDs for SUPPORTED_OIDC_ISSUERS — adds new keys and removes outdated ones
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   const jwkSyncService = new JWKSyncService(emailRegistry)
 
   try {
-    console.log("Updating JWK IDs from Google public keys...")
+    console.log("Updating JWK IDs from supported OIDC issuers...")
     await jwkSyncService.syncJwkKeys()
     console.log("JWK IDs updated successfully")
   } catch (error) {
