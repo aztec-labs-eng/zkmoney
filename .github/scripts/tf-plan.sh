@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Plan one terraform root and upsert the plan as a PR comment, then exit with the plan's own
-# status — the comment has to be posted even when the plan errored, which is why this does not
-# `set -e`.
+# Plan the root this job is named for and upsert the plan as a PR comment, then exit with the
+# plan's own status — the comment has to be posted even when the plan errored, which is why
+# this does not `set -e`.
 #
-# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <root> <pr-number>
+# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <job-id> <pr-number>
 
 set -uo pipefail
 
-ROOT="${1:?root required}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$("${HERE}/tf-root.sh" "${1:?job id required}")"
 PR="${2:?pr number required}"
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
-
-HERE="$(cd "$(dirname "$0")" && pwd)"
 
 (cd "${ROOT}" && terraform init -input=false && terraform validate) || exit 1
 

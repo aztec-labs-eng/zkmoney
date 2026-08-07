@@ -4,27 +4,18 @@ name: CI — Infra
 # on a PR — their plan role trusts `environment:infra-core` only, so a prod plan job would put a
 # reviewer in the merge path of any required check. Applying is deploy-infra.yml.
 #
-# Reached only through ci.yml, which owns the triggers and the flags. A direct trigger here
-# would double every run.
+# Reached only through ci.yml, which owns the triggers and the flags. Each job passes its own
+# id to the script, which derives the root from it, so a job cannot act on another's root.
 
 on:
   workflow_call:
     inputs:
-      staging_core:
-        required: true
-        type: boolean
-      staging_app:
-        required: true
-        type: boolean
-      prod_core:
-        required: true
-        type: boolean
-      prod_app:
-        required: true
-        type: boolean
+      staging_core: { required: true, type: boolean }
+      staging_app: { required: true, type: boolean }
+      prod_core: { required: true, type: boolean }
+      prod_app: { required: true, type: boolean }
     secrets:
-      AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN:
-        required: true
+      AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: { required: true }
 
 env:
   AWS_REGION: eu-west-2
@@ -37,18 +28,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One job per root instead of a matrix, so nothing but this stops a copy-pasted job from
-  # checking the wrong root. Ungated: editing this file lights every iac flag.
-  consistency:
-    name: Job table
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          sparse-checkout: .github
-      - run: node .github/scripts/iac-jobs-check.mjs
-
   check-staging-core:
     name: Check — Staging Core
     if: inputs.staging_core
@@ -61,7 +40,7 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh iac/envs/staging/core
+      - run: .github/scripts/tf-check.sh ${{ github.job }}
 
   check-staging-app:
     name: Check — Staging App
@@ -75,7 +54,7 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh iac/envs/staging/app
+      - run: .github/scripts/tf-check.sh ${{ github.job }}
 
   check-prod-core:
     name: Check — Prod Core
@@ -89,7 +68,7 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh iac/envs/prod/core
+      - run: .github/scripts/tf-check.sh ${{ github.job }}
 
   check-prod-app:
     name: Check — Prod App
@@ -103,7 +82,7 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh iac/envs/prod/app
+      - run: .github/scripts/tf-check.sh ${{ github.job }}
 
   # No `environment:` — the staging plan role's trust accepts subject
   # `repo:<repo>:pull_request`, which an environment would replace and break.
@@ -125,7 +104,7 @@ jobs:
           terraform_wrapper: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/tf-plan.sh iac/envs/staging/core ${{ github.event.pull_request.number }}
+        run: .github/scripts/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}
 
   plan-staging-app:
     name: Plan — Staging App
@@ -145,4 +124,4 @@ jobs:
           terraform_wrapper: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/tf-plan.sh iac/envs/staging/app ${{ github.event.pull_request.number }}
+        run: .github/scripts/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}

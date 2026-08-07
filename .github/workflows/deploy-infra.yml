@@ -1,9 +1,8 @@
 name: Deploy Infra
 
-# Terraform apply for every iac root. No PR event reaches this — review-time fmt/validate
-# and the staging plan are ci-infra.yml. .github/scripts/iac-roots.sh holds the per-root
-# table: which roots a merge to next applies, which environment gates each, and which
-# refuses any ref but main's tip.
+# Terraform apply for every iac root. No PR event reaches this — review-time fmt/validate and
+# the staging plan are ci-infra.yml. `detect` answers which roots the push touched using the
+# same detect-domains.mjs that ci.yml uses, so both events resolve roots one way.
 
 on:
   push:
@@ -15,18 +14,14 @@ on:
       - "!**.md"
   workflow_dispatch:
     inputs:
-      roots:
-        description: "Comma-separated roots to apply (blank = all). e.g. iac/envs/prod/core"
-        required: false
-        default: ""
-      plan_only:
-        description: "Plan only; skip the apply"
-        required: false
-        type: boolean
-        default: false
+      staging_core: { description: "Apply iac/envs/staging/core", type: boolean, default: false }
+      staging_app: { description: "Apply iac/envs/staging/app", type: boolean, default: false }
+      prod_core: { description: "Apply iac/envs/prod/core", type: boolean, default: false }
+      prod_app: { description: "Apply iac/envs/prod/app", type: boolean, default: false }
+      plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
 
 permissions:
-  id-token: write
+  id-token: write # OIDC -> AWS
   contents: read
 
 env:
@@ -35,92 +30,134 @@ env:
   TF_INPUT: "false"
   TF_IN_AUTOMATION: "true"
 
-# `github.run_id` keeps runs out of a shared group; applies serialise per-root in the job.
-concurrency:
-  group: iac-apply-${{ github.run_id }}
-  cancel-in-progress: false
-
 jobs:
   detect:
     name: Detect roots
     runs-on: ubuntu-latest
     outputs:
-      apply: ${{ steps.roots.outputs.apply }}
+      staging_core: ${{ steps.roots.outputs.iac_staging_core }}
+      staging_app: ${{ steps.roots.outputs.iac_staging_app }}
+      prod_core: ${{ steps.roots.outputs.iac_prod_core }}
     steps:
-      # Not sparse: iac-roots.sh reads iac/envs/ off disk to discover subdirectory roots.
       - uses: actions/checkout@v4
-
       - id: roots
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          ARG: ${{ inputs.roots }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" = push ]; then
-            gh api "repos/${{ github.repository }}/commits/${{ github.sha }}" \
-              --jq '.files[].filename'
-          fi | .github/scripts/iac-roots.sh "$EVENT" "$ARG"
-
-  apply:
-    name: Apply — ${{ matrix.entry.label }}
-    needs: detect
-    if: needs.detect.outputs.apply != '[]'
-    runs-on: ubuntu-latest
-    environment: ${{ matrix.entry.applyEnv }}
-    concurrency:
-      group: iac-apply-${{ matrix.entry.root }}
-      cancel-in-progress: false
-    strategy:
-      fail-fast: false
-      matrix:
-        entry: ${{ fromJSON(needs.detect.outputs.apply) }}
-    steps:
-      - uses: actions/checkout@v4
-
-      # Never trust the dispatch ref picker: prod applies only from main's tip.
-      - name: Verify pinned to main HEAD
-        if: matrix.entry.pinToMainHead
         uses: actions/github-script@v7
         with:
           script: |
-            const { data: mainBranch } = await github.rest.repos.getBranch({
-              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
-            })
-            const mainSha = mainBranch.commit.sha
-            if (context.sha !== mainSha) {
-              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD (${mainSha}). ` +
-                `Prod only ever applies from main's tip — re-dispatch against main.`)
-            }
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/detect-domains.mjs`;
+            const { iacRoots, iacFlag, IAC_ROOTS, listChangedFiles } = await import(pathToFileURL(mod).href);
+            const reached = iacRoots(await listChangedFiles({ github, context }));
+            for (const r of IAC_ROOTS) core.setOutput(iacFlag(r), reached.includes(r));
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+  apply-staging-core:
+    name: Apply — Staging Core
+    needs: detect
+    # `staging` restricts deployments to next / rc-* / release/*. No required reviewers —
+    # branch-gated, not human-gated.
+    environment: staging
+    if: >-
+      (github.event_name == 'push' && needs.detect.outputs.staging_core == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.staging_core)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-staging-core
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ matrix.entry.tier == 'staging' && secrets.AWS_DEPLOY_ROLE_STAGING_INFRA || (matrix.entry.tier == 'core' && secrets.AWS_DEPLOY_ROLE_CORE || secrets.AWS_DEPLOY_ROLE_PROD) }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - name: Init
-        working-directory: ${{ matrix.entry.root }}
-        run: terraform init -input=false
-      - name: Plan
-        working-directory: ${{ matrix.entry.root }}
-        run: terraform plan -input=false -lock-timeout=120s -out=tfplan
-      - name: Apply
-        if: ${{ !inputs.plan_only }}
-        working-directory: ${{ matrix.entry.root }}
-        run: terraform apply -input=false -lock-timeout=120s tfplan
-      - name: Summary
-        if: always()
-        env:
-          ROOT: ${{ matrix.entry.root }}
-        run: |
-          if [ "${{ inputs.plan_only }}" = "true" ]; then
-            echo "### 📋 \`$ROOT\` planned only (plan_only=true)" >> "$GITHUB_STEP_SUMMARY"
-          elif [ "${{ job.status }}" = "success" ]; then
-            echo "### ✅ \`$ROOT\` applied" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "### ❌ \`$ROOT\` apply FAILED" >> "$GITHUB_STEP_SUMMARY"
-          fi
+      - env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: .github/scripts/tf-apply.sh ${{ github.job }}
+
+  apply-staging-app:
+    name: Apply — Staging App
+    needs: detect
+    environment: staging
+    if: >-
+      (github.event_name == 'push' && needs.detect.outputs.staging_app == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.staging_app)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-staging-app
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: .github/scripts/tf-apply.sh ${{ github.job }}
+
+  apply-prod-core:
+    name: Apply — Prod Core
+    needs: detect
+    environment: infra-core # reviewer-gated: approve to apply
+    if: >-
+      (github.event_name == 'push' && needs.detect.outputs.prod_core == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.prod_core)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-prod-core
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_CORE }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: .github/scripts/tf-apply.sh ${{ github.job }}
+
+  # Dispatch only, and only from main's tip: `production` refuses any other branch, and the
+  # check below refuses any ref but its current HEAD, so this cannot become a side door around
+  # the fast-forward-only promotion invariant.
+  apply-prod-app:
+    name: Apply — Prod App
+    environment: production
+    if: github.event_name == 'workflow_dispatch' && inputs.prod_app
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-prod-app
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: main } = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
+            })
+            if (context.sha !== main.commit.sha) {
+              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
+                `(${main.commit.sha}). Prod only ever applies from main's tip.`)
+            }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: .github/scripts/tf-apply.sh ${{ github.job }}

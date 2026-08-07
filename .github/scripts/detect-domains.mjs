@@ -194,11 +194,10 @@ function sandboxFlags(all, any, exact) {
 }
 
 // ── Terraform roots ──────────────────────────────────────────────────────────────────────
-// ci-infra.yml plans what this names, so a staging/app edit must not reach prod/core. The
-// policy per root — who plans it, which environment gates its apply — stays in
-// .github/scripts/iac-roots.sh; only the paths are duplicated here.
+// ci-infra.yml plans what this names, so a staging/app edit must not reach prod/core. Which
+// environment and role each root applies under is literal in deploy-infra.yml's jobs.
 
-/** ci-infra.yml has one job per entry, keyed off the flag this derives — see iac-jobs-check.mjs. */
+/** ci-infra.yml and deploy-infra.yml carry one job per entry, keyed off the flag this derives. */
 export const IAC_ROOTS = [
   "iac/envs/staging/core",
   "iac/envs/staging/app",
@@ -212,9 +211,7 @@ const IAC_SHARED = [
   "iac/modules/",
   ".github/workflows/ci-infra.yml",
   ".github/workflows/deploy-infra.yml",
-  ".github/scripts/iac-roots.sh",
-  ".github/scripts/tf-plan-summary.sh",
-  ".github/scripts/tf-plan-comment.sh",
+  ".github/scripts/tf-",
 ]
 
 /** @param {string[]} rawFiles @returns {string[]} the roots this diff reaches */

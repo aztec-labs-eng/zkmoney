@@ -244,10 +244,11 @@ stay deployable.
   explicit. The split is on the credential boundary, not plan-vs-apply: `ci-infra.yml` is a
   `workflow_call` callee of `ci.yml` holding `check` + `plan`, `deploy-infra.yml` is
   push/dispatch-only and holds `apply` — so a PR never lists an apply job it could not run.
-  `ci-infra.yml` is one fixed job per root, each gated on a per-root flag `ci.yml`'s `detect`
-  derives, with the step bodies in `tf-check.sh` / `tf-plan.sh`; `iac-jobs-check.mjs` asserts the
-  jobs and the roots stay in step. `deploy-infra.yml` keeps the `ROOTS` table in
-  `.github/scripts/iac-roots.sh`, since its roots differ by apply role and environment. Deliberately outside the whole tag/promotion model — none of this infra ships with
+  Both are one fixed job per root, each gated on its own boolean flag. There is no root table:
+  each job passes `${{ github.job }}` to `tf-check.sh` / `tf-plan.sh` / `tf-apply.sh` and
+  `tf-root.sh` derives the root from the job id, so a job cannot act on another's root. Apply
+  jobs carry their environment and role literally. `detect-domains.mjs` computes the flags for
+  both events — `ci.yml` for the PR, `deploy-infra.yml`'s own `detect` for the push. Deliberately outside the whole tag/promotion model — none of this infra ships with
   an app release, so nothing here waits on an `rc*`/`v*` cut.
   - `check` — fmt + `init -backend=false` + validate, on every relevant root including prod's. No
     AWS credentials, no OIDC, no environment; the only job that runs with nothing in the loop.

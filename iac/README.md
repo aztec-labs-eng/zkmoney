@@ -66,7 +66,7 @@ iac/
 `envs/prod/core` (one flat root today, `dns.tf` + `oidc_roles.tf`) holds account-level infrastructure
 that isn't shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record
 change has nothing to do with cutting an `rc*`/`v*` tag. It is one entry in
-the `ROOTS` table in `.github/scripts/iac-roots.sh`, which covers all four roots (see "Infra CI"
+one entry in `detect-domains.mjs`'s `IAC_ROOTS`, with a job per phase named for it (see "Infra CI"
 below); what is specific to this root is its two roles, both defined in
 `envs/prod/core/oidc_roles.tf` and split by risk:
 
@@ -90,12 +90,11 @@ does need its required permissions added to both policies in `envs/prod/core/oid
 
 Unlike `dev` (SSM-driven, applied by hand), every root under `envs/` runs through two workflows split
 on the credential boundary — `ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and
-`deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). `ci-infra.yml` has one fixed job per
-root, gated on a per-root flag from `ci.yml`'s `detect` — the same shape `ci-sandbox.yml` uses for
-its six suites — with the step bodies in `tf-check.sh` / `tf-plan.sh` so the jobs stay short.
-`iac-jobs-check.mjs` asserts every job's id, flag, display name and root path agree, which is what
-makes the repetition safe. `deploy-infra.yml` keeps a table in `.github/scripts/iac-roots.sh`,
-because its roots differ by apply role and environment rather than by nothing.
+`deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Both are one fixed job per root, gated on a
+per-root flag — the same shape `ci-sandbox.yml` uses for its six suites. Each job passes its own
+id (`${{ github.job }}`) to `tf-check.sh` / `tf-plan.sh` / `tf-apply.sh`, and `tf-root.sh` derives
+the root from it (`apply-prod-core` -> `iac/envs/prod/core`), so a job cannot act on another's
+root and there is no table anywhere. `detect-domains.mjs` computes the flags for both events.
 
 - **`check`** — `terraform fmt -check` + `init -backend=false` + `validate`. No AWS credentials, no
   OIDC, no environment, on every relevant root including prod's. The only job that runs without a
