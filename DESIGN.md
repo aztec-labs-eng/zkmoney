@@ -494,12 +494,15 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. Both 
 pipeline:
 
 1. **Sender** computes a flavor-specific commitment to the recipient identity.
-2. Deploys a small per-paylink escrow contract via `PaylinkService`. The `deposit()` initializer
-   takes no arguments — the deposit params
-   `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` ride in a
-   wallet-provided capsule, are constrained into the escrow note, and the deposit emits a private
-   log containing the ciphertext payload. `amount`, `token` and the funder are transitively bound by
-   the funding pull's authwit, so a lying capsule fails the deposit.
+2. Registers a small counterfactual, initializerless per-paylink escrow via `PaylinkService`, then
+   calls `deposit(...)`. The deposit params
+   `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` are ordinary
+   private calldata, are constrained into the escrow note, and the deposit emits a private log
+   containing the ciphertext payload. At the end of the call the contract manually emits its
+   one-time private initialization nullifier with
+   `mark_as_initialized_from_private_initializer(self.context, false)`; claim, refund and note-sync
+   entrypoints explicitly assert initialization because the contract has no `#[initializer]`
+   macro. `amount`, `token` and the funder are transitively bound by the funding pull's authwit.
 3. Generates a self-contained sharable URL: `https://paylink.zk.money/claim#<base64url-cbor>` (host
    overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload —
    `{secret, initHash, txHash, paylinkType, amount, commitment?, email?, taggingPublicKey}` — rides
@@ -511,10 +514,11 @@ pipeline:
    already a bearer secret addressed to that recipient. Both of a paylink's secrets are derived from
    the creator's master secret and a `(day, n)` nonce
    (`packages/sdk/src/services/paylink/paylinkKeys.ts`), under separate frozen domain separators —
-   `day` is days since the unix epoch at creation, `n` the first free slot that day, probed against
+   creation requires that master secret (or bring-your-own `paylinkKeys`); there is no random-key
+   fallback. `day` is days since the unix epoch at creation, `n` the first free slot that day, probed against
    the chain and the local PXE (two devices racing the same slot revert on the duplicate
-   initialization nullifier and retry). Because `deposit()` takes no initializer args, `initHash` is
-   a per-class constant and the escrow address is a pure function of the key material — which is
+   initialization nullifier and retry). Because the contract instance is initializerless,
+   `initHash` is always zero and the escrow address is a pure function of the key material — which is
    what makes master-secret-only recovery possible (see Refunds). A link
    holder knows `secret` but not the master secret, so the tagging secret stays creator-only;
    `taggingPublicKey` is therefore always carried and is the _only_ public key the link holds — the recipient derives the
@@ -598,7 +602,7 @@ at the next balance sync (refund reconstructs the paylink first, so it is unaffe
 pending create would re-tag `(creator → paylink)` — currently UI-unreachable, so left as a guarded
 TODO rather than threaded through `PendingTxRecord`.
 
-**Refunds:** the constructor takes `from_claimable` and `until_claimable` timestamps. If the
+**Refunds:** the deposit calldata includes `from_claimable` and `until_claimable` timestamps. If the
 recipient never claims, the depositor can claim back. Refund is depositor-only and rebuilds the
 paylink key material from `secret` plus the **tagging secret**, so the reconstructed address matches
 the deposit's and the spend carries the real master tagging secret key. A claimant instead
@@ -607,7 +611,7 @@ the tagging secret. Refund needs four inputs — `secret`, `initHash`, `txHash` 
 of which the share link carries the first three; the tagging secret never rides the link. It reaches
 a refund by two routes: the stored paylink row (`PaylinkTransaction.taggingSecret`), or the
 master-secret-only recovery scan (`PaylinkService.recoverPaylinks`), which needs no link and no
-local state — derive the `(day, n)` key grid, compute each counterfactual address (constant
+local state — derive the `(day, n)` key grid, compute each counterfactual address (zero
 `initHash`, keys as the only variable input), probe its private initialization nullifier in the
 public nullifier tree, and read the deposit `txHash` out of the hit block's tx effects. A depositor
 therefore enumerates and refunds every paylink they ever created from the passkey alone.
@@ -3282,7 +3286,7 @@ emits via `provingProgress` → `node.sendTx` → `PendingTxStore` (front-core) 
 (front-core) polls → `TransactionStorage` updates → `globalEventEmitter` → Activity tab re-renders.
 
 **Create paylink** — Create-Paylink SwiftUI → `useCreatePaylink` → `PaylinkService.createPaylink`
-(sdk) builds + deploys escrow contract → `paylinkEmail.methods.constructor` → `generatePaymentLink`
+(sdk) registers an initializerless counterfactual escrow → `paylinkEmail.methods.deposit(...)` → `generatePaymentLink`
 encodes the reconstruction payload inline via `encodePaylinkInline` (sdk) → returns the
 self-contained URL (no server).
 

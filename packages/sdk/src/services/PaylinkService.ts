@@ -34,9 +34,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { type PublicKey } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
-import { Capsule, TxEffect, TxHash } from "@aztec/stdlib/tx"
+import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
-import { Buffer } from "buffer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec/stdlib/hash"
 import { epochDay } from "../utils/helper.js"
@@ -79,21 +78,6 @@ export type { PaylinkNoteView } from "./paylink/paylinkNoteData.js"
 // PAYLINK_DOMAIN env var (e.g. https://claim.staging.zk.money for staging), mirroring the
 // backend's ALLOWED_PAYLINK_DOMAINS env pattern.
 const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
-
-// Mirrors DEPOSIT_PARAMS_CAPSULE_SLOT in the paylink contracts.
-const DEPOSIT_PARAMS_CAPSULE_SLOT = new Fr(1)
-
-/** The deposit params in the contract's capsule layout — `deposit()` takes no args and reads these. */
-export function depositParamsCapsule(escrow: AztecAddress, params: FieldLike[]): Capsule {
-  const data = params.map((p) =>
-    typeof p === "bigint" || typeof p === "number"
-      ? new Fr(p)
-      : Buffer.isBuffer(p)
-      ? Fr.fromBuffer(p)
-      : p.toField(),
-  )
-  return new Capsule(escrow, DEPOSIT_PARAMS_CAPSULE_SLOT, data)
-}
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -226,11 +210,13 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Get constructor arguments for a paylink contract
-   * Different contract types have different constructor signatures
+   * Get deposit arguments for a paylink contract.
+   *
+   * The method name is retained for SDK compatibility; paylink instances are initializerless and
+   * these values are passed as private calldata to `deposit`.
    * @param paylinkType - The type of paylink
-   * @param args - The paylink initialization parameters
-   * @returns Array of constructor arguments in the correct order
+   * @param args - The paylink deposit parameters
+   * @returns Array of deposit arguments in the correct order
    */
   public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): FieldLike[] {
     // TODO: we can probs do the same here for the other paylink types to make it cleaner.
@@ -469,10 +455,9 @@ export class PaylinkService extends ServiceBase {
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ) {
-    // All paylink contracts share the arg-less `#[initializer] fn deposit()` shape; the deposit
-    // params ride in a capsule so `initHash` stays a per-class constant. The contract name is the
-    // paylink type verbatim.
-    const depositParams = this.getConstructorArgs(paylinkType, args)
+    // Paylink instances are initializerless, so initHash is always zero and only their key material
+    // varies the deterministic address. The deposit values are ordinary private calldata.
+    const depositArgs = this.getConstructorArgs(paylinkType, args)
 
     // `args.token` has two consumers that MUST agree
     assert(
@@ -490,7 +475,7 @@ export class PaylinkService extends ServiceBase {
     const { instance, secret, artifact } = await this.getContractInstance(
       paylinkType,
       [],
-      "deposit",
+      undefined,
       paylinkKeys,
     )
 
@@ -502,7 +487,7 @@ export class PaylinkService extends ServiceBase {
     })
 
     // create the auth witness for the token transfer inside deposit. Paylink's
-    // `deposit` initializer calls `OxideToken::transfer(
+    // `deposit` entrypoint calls `OxideToken::transfer(
     // sender, paylink, amount)`. Inside the token, `_validate_from_private`
     // sees `from = sender ≠ msg_sender = paylink`, so it falls through to the
     // authwit branch — this witness is what satisfies it.
@@ -520,13 +505,9 @@ export class PaylinkService extends ServiceBase {
     // `kind: 'outerCall'` op so the seed / TEE notes / TEE metadata /
     // strict-mode capsules are populated for the inner call — without this,
     // the token contract's `capsules::load(...).unwrap()` reverts on
-    // `AssertedNote::create`. The outer call is the paylink's arg-less
-    // `deposit()` initializer, which reads its params from the attached
-    // capsule; the token's `_validate_from_private` authwit branch is
-    // satisfied by `authwit`.
-    const depositInteraction = contract.methods.deposit!().with({
-      capsules: [depositParamsCapsule(instance.address, depositParams)],
-    })
+    // `AssertedNote::create`. The outer call is the paylink's manual initializer;
+    // the token's `_validate_from_private` authwit branch is satisfied by `authwit`.
+    const depositInteraction = contract.methods.deposit!(...depositArgs)
     const { batchCall, sendOpts } = await prepareDepositSubmit({
       wallet: this.wallet,
       node: this.wallet.node,
@@ -663,8 +644,6 @@ export class PaylinkService extends ServiceBase {
     for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
       const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n)
       const instance = await getContractInstanceFromInstantiationParams(artifact, {
-        constructorArgs: [],
-        constructorArtifact: "deposit",
         salt: new Fr(0n),
         publicKeys: keys.publicKeys,
       })
@@ -701,15 +680,21 @@ export class PaylinkService extends ServiceBase {
     initializerName: string | undefined,
     paylinkKeys: PaylinkKeyMaterial,
   ) {
+    // Retain the published SDK signature for callers migrating from initializer-backed paylinks.
+    // The legacy shape only ever accepted an empty constructor argument list and `deposit` as the
+    // initializer; both are now intentionally excluded from instance derivation.
+    assert(constructorArgs.length === 0, "paylink instances do not accept constructor arguments")
+    assert(
+      initializerName === undefined || initializerName === "deposit",
+      `unsupported legacy paylink initializer: ${initializerName}`,
+    )
     const secret = paylinkKeys.secretKey
 
     const artifact = await this.contractService.getArtifactForContract(escrowtype)
 
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      constructorArgs,
       salt: new Fr(0n),
       publicKeys: paylinkKeys.publicKeys,
-      ...(initializerName ? { constructorArtifact: initializerName } : {}),
     })
 
     // Assert class ID matches expected value for supported paylink types
@@ -992,9 +977,9 @@ export class PaylinkService extends ServiceBase {
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
 
-    // Counterfactual escrow — fixed salt/deployer so the link fragment alone
-    // reconstructs the address. Deposit params ride in a capsule; `deposit()` takes no args.
-    const depositParams = [args.amount, 0n, args.until_claimable, args.token, user]
+    // Counterfactual initializerless escrow — fixed salt/deployer and zero initHash, so the link
+    // fragment alone reconstructs the address. Deposit params are private calldata.
+    const depositArgs = [args.amount, 0n, args.until_claimable, args.token, user]
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.paylinkDirect,
     )
@@ -1003,8 +988,6 @@ export class PaylinkService extends ServiceBase {
       args.masterSecret,
     )
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      constructorArgs: [],
-      constructorArtifact: "deposit",
       salt: new Fr(0n),
       publicKeys: paylinkKeys.publicKeys,
     })
@@ -1049,9 +1032,7 @@ export class PaylinkService extends ServiceBase {
         operations: [
           {
             kind: "outerCall",
-            interaction: escrow.methods.deposit!().with({
-              capsules: [depositParamsCapsule(instance.address, depositParams)],
-            }),
+            interaction: escrow.methods.deposit!(...depositArgs),
             additionalScopes: [instance.address],
           },
         ],

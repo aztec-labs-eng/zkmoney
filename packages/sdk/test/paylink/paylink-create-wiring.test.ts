@@ -22,6 +22,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 
+const { depositSpy } = vi.hoisted(() => ({
+  depositSpy: vi.fn(() => ({ __fake: "depositInteraction" })),
+}))
+
 // Stub `prepareDepositSubmit` so the dispatch test never runs buildTeeOperation
 // / simulation / TEE signing — it just hands back a fake { batchCall, sendOpts }.
 vi.mock("../../src/services/paylink/paylinkDepositSubmit.js", () => ({
@@ -41,7 +45,7 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
       ...(actual.Contract as object),
       at: vi.fn(() => ({
         methods: {
-          deposit: vi.fn(() => ({ with: vi.fn(() => ({ __fake: "depositInteraction" })) })),
+          deposit: depositSpy,
         },
       })),
     },
@@ -157,7 +161,37 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     // Self-tag: deposit notes tagged (paylink → paylink) for cold discovery.
     expect(opts.sendOptions.sendMessagesAs).toBe(INSTANCE_ADDR)
 
+    // Deposit values are private calldata. The paylink instance itself is initializerless, so
+    // these values do not influence its deterministic initialization hash/address.
+    expect(depositSpy).toHaveBeenCalledWith(
+      emailInitParams.amount,
+      emailInitParams.registry_address,
+      emailInitParams.vkey_hash,
+      emailInitParams.hash,
+      emailInitParams.from_claimable,
+      emailInitParams.until_claimable,
+      emailInitParams.token,
+    )
+
     // txHash is read off the `sentTx` result, not txPromise.
     expect(params.txHash).toBe("0xabc")
+  })
+
+  it("passes direct-paylink deposit values as private calldata in ABI order", async () => {
+    const { service } = makeService()
+
+    await service.createPaylinkContract(
+      emailInitParams,
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+
+    expect(depositSpy).toHaveBeenCalledWith(
+      emailInitParams.amount,
+      emailInitParams.from_claimable,
+      emailInitParams.until_claimable,
+      emailInitParams.token,
+      SENDER_ADDR,
+    )
   })
 })

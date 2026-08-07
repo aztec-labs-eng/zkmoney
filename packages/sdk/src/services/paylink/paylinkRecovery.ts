@@ -31,7 +31,7 @@ export interface RecoveredPaylinkEscrow {
 
 /**
  * Enumerate every escrow a creator ever made from the master secret alone: derive the `(day, n)`
- * key grid, compute each candidate's counterfactual address (constant `initHash`, keys as the only
+ * key grid, compute each candidate's counterfactual address (zero `initHash`, keys as the only
  * variable input) and probe its private initialization nullifier — public tree data, no notes, no
  * logs, no local state.
  */
@@ -54,8 +54,6 @@ export async function scanPaylinkEscrows(args: {
       Array.from({ length: noncesPerDay }, async (_, n) => {
         const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n)
         const instance = await getContractInstanceFromInstantiationParams(artifact, {
-          constructorArgs: [],
-          constructorArtifact: "deposit",
           salt: new Fr(0n),
           publicKeys: keys.publicKeys,
         })

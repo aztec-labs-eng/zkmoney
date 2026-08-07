@@ -83,8 +83,8 @@ export class PaylinkEmailContract extends ContractBase {
     /** claim(zkjwt_vkey: array, zkjwt_proof: array, caller: field, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field, h_iss: field) */
     claim: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], caller: FieldLike, email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike, h_iss: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit() */
-    deposit: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, oidc_key_registry: struct, vkey_hash: field, emailhash: field, from_claimable: integer, until_claimable: integer, token_address: struct) */
+    deposit: ((amount: (bigint | number), oidc_key_registry: AztecAddressLike, vkey_hash: FieldLike, emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

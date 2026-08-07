@@ -3,12 +3,16 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkDirect {
     use aztec::{
-        macros::{functions::{authorize_once, external, initializer}, storage::storage},
+        macros::{functions::{authorize_once, external}, storage::storage},
         messages::delivery::MessageDelivery,
-        oracle::capsules,
-        protocol::{address::AztecAddress, traits::{FromField, ToField}},
+        protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
+    };
+
+    use aztec::macros::functions::initialization_utils::{
+        assert_is_initialized_private, assert_is_initialized_utility,
+        mark_as_initialized_from_private_initializer,
     };
 
     use aztec::public_checks::privately_check_timestamp;
@@ -19,9 +23,6 @@ pub contract PaylinkDirect {
 
     /// Fixed commitment hash -- anyone who holds the link can claim.
     global DIRECT_HASH: Field = 0;
-
-    /// Wallet-provided deposit params: [amount, from_claimable, until_claimable, token, sender].
-    global DEPOSIT_PARAMS_CAPSULE_SLOT: Field = 1;
 
     #[storage]
     struct Storage<Context> {
@@ -37,25 +38,14 @@ pub contract PaylinkDirect {
     /// sender) needs nothing; a sponsored creation (msg_sender is the FPC) consumes the sender's
     /// authwit.
     ///
-    /// Using the capule here to follow us to recover the contracts with a constant initHash.
     #[external("private")]
-    #[initializer]
-    fn deposit() {
-        // Safety: Supplied by PXE, providing incorrect values here spoofs the sender. That is silly
-        let params: [Field; 5] = unsafe {
-            capsules::load(
-                self.address,
-                DEPOSIT_PARAMS_CAPSULE_SLOT,
-                AztecAddress::zero(),
-            )
-                .unwrap()
-        };
-        let amount = params[0] as u128;
-        let from_claimable = params[1] as u64;
-        let until_claimable = params[2] as u64;
-        let token_address = AztecAddress::from_field(params[3]);
-        let sender = AztecAddress::from_field(params[4]);
-
+    fn deposit(
+        amount: u128,
+        from_claimable: u64,
+        until_claimable: u64,
+        token_address: AztecAddress,
+        sender: AztecAddress,
+    ) {
         assert(!sender.is_zero(), "sender required");
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
@@ -76,6 +66,8 @@ pub contract PaylinkDirect {
         );
 
         transfer(sender, self.address, amount, token_address, self.context);
+
+        mark_as_initialized_from_private_initializer(self.context, false);
     }
 
     // =============================================
@@ -92,6 +84,7 @@ pub contract PaylinkDirect {
     #[authorize_once("recipient", "authwit_nonce")]
     #[external("private")]
     fn claim(recipient: AztecAddress, authwit_nonce: Field) {
+        assert_is_initialized_private(self.context);
         assert(!recipient.is_zero(), "recipient required");
         let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
             self.context,
@@ -116,6 +109,7 @@ pub contract PaylinkDirect {
 
     #[external("private")]
     fn refund_post_claim() {
+        assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
         let (_, until_claimable_val) =
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
@@ -125,6 +119,7 @@ pub contract PaylinkDirect {
 
     #[external("private")]
     fn refund_pre_claim() {
+        assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
         let (from_claimable_val, _) =
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
@@ -135,6 +130,7 @@ pub contract PaylinkDirect {
     // utility function to get the note
     #[external("utility")]
     unconstrained fn sync_note() -> pub PaylinkNote {
+        assert_is_initialized_utility(self.context);
         let note = self.storage.paylink_direct_note.view_note();
         note
     }

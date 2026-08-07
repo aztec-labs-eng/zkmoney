@@ -63,16 +63,17 @@ struct PaylinkNote {
 `PaylinkService.createPaylinkContract(args, flavor)` computes the identity commitment, instantiates
 the escrow, authorizes the funding transfer, and submits the deposit.
 
-- Both contracts are initialized through an arg-less `#[initializer] fn deposit()` method (**not**
-  a constructor). The deposit params ride in a wallet-provided capsule
-  (`DEPOSIT_PARAMS_CAPSULE_SLOT = 1`), so `initHash` is a per-class constant and the escrow address
-  is a pure function of the key material. `amount`/`token`/funder are transitively bound by the
-  funding pull's authwit; the claim window only shapes the creator's own note.
+- Both contracts are initializerless: their registered instance has `initHash = 0`, so the escrow
+  address is a pure function of the key material. Deposit params are ordinary private calldata to
+  `deposit(...)`; after constructing every deposit effect, that function manually emits the
+  one-time private initialization nullifier. Claim, refund and note-sync entrypoints explicitly
+  assert initialization. `amount`/`token`/funder are transitively bound by the funding pull's
+  authwit; the claim window only shapes the creator's own note.
 - The escrow's `secret` and `taggingSecret` are derived from the creator's master secret and a
   `(day, n)` nonce, under separate frozen domain separators (`deriveDeterministicPaylinkKeys`).
   `n` is the first free slot that day, probed via the candidate address's initialization nullifier
   and the local PXE; two devices racing the same slot revert on the duplicate init nullifier and
-  the retry lands on `n + 1`. Callers that pass no master secret fall back to random secrets.
+  the retry lands on `n + 1`. Creation requires a master secret (or bring-your-own `paylinkKeys`).
 - The funding transfer (`sender → escrow`) rides on an **auth witness** built for the bound token;
   `deposit` performs the private-to-private transfer internally
   (`AssertedToken::transfer_private_to_private(sender, paylink, amount)`), and nullifies the

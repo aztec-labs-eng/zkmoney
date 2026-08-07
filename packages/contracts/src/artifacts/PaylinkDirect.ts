@@ -83,8 +83,8 @@ export class PaylinkDirectContract extends ContractBase {
     /** claim(recipient: struct, authwit_nonce: field) */
     claim: ((recipient: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit() */
-    deposit: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, from_claimable: integer, until_claimable: integer, token_address: struct, sender: struct) */
+    deposit: ((amount: (bigint | number), from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

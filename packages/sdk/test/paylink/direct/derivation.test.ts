@@ -241,11 +241,11 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   }, 600_000)
 
-  // The recovery scan rests on `initHash` being a per-class constant: `deposit()` takes no args, so
-  // only the keys move the address.
-  it("computes a constant initHash so only the keys move the address", async () => {
+  // The recovery scan rests on initializerless paylinks having initHash zero, so only the keys move
+  // the address.
+  it("uses a zero initHash so only the keys move the address", async () => {
     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
-    const opts = { constructorArgs: [], constructorArtifact: "deposit", salt: new Fr(0n) }
+    const opts = { salt: new Fr(0n) }
 
     const withDefaults = await getContractInstanceFromInstantiationParams(artifact, opts)
     const withDerived = await getContractInstanceFromInstantiationParams(artifact, {
@@ -253,9 +253,8 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       publicKeys: (await deriveDeterministicPaylinkKeys(Fr.random(), 20671, 0)).publicKeys,
     })
 
-    expect(withDerived.initializationHash.toString()).toBe(
-      withDefaults.initializationHash.toString(),
-    )
+    expect(withDefaults.initializationHash.equals(Fr.ZERO)).toBe(true)
+    expect(withDerived.initializationHash.equals(Fr.ZERO)).toBe(true)
     expect(withDerived.address.equals(withDefaults.address)).toBe(false)
   })
 

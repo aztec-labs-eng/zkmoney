@@ -34,7 +34,6 @@ import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
 } from "../../src/services/paylink/paylinkKeys.js"
-import { depositParamsCapsule } from "../../src/services/PaylinkService.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
@@ -151,8 +150,6 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
       const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
-        constructorArgs: [],
-        constructorArtifact: "deposit",
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
       })
@@ -197,9 +194,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
           operations: [
             {
               kind: "outerCall",
-              interaction: escrow.methods
-                .deposit!()
-                .with({ capsules: [depositParamsCapsule(instance.address, depositArgs)] }),
+              interaction: escrow.methods.deposit!(...depositArgs),
               additionalScopes: [instance.address],
             },
           ],

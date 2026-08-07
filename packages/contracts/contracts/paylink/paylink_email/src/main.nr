@@ -3,12 +3,16 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkEmail {
     use aztec::{
-        macros::{functions::{external, initializer}, storage::storage},
+        macros::{functions::external, storage::storage},
         messages::delivery::MessageDelivery,
-        oracle::capsules,
-        protocol::{address::AztecAddress, traits::{FromField, ToField}},
+        protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
+    };
+
+    use aztec::macros::functions::initialization_utils::{
+        assert_is_initialized_private, assert_is_initialized_utility,
+        mark_as_initialized_from_private_initializer,
     };
 
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name).
@@ -16,9 +20,6 @@ pub contract PaylinkEmail {
     global VKEY_SIZE: u32 = 115;
     global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
-
-    /// Wallet-provided deposit params, see `deposit` for the layout.
-    global DEPOSIT_PARAMS_CAPSULE_SLOT: Field = 1;
 
     use std::verify_proof_with_type;
 
@@ -40,27 +41,16 @@ pub contract PaylinkEmail {
     // DEPOSIT
     // =============================================
 
-    /// Using the capule here to follow us to recover the contracts with a constant initHash.
     #[external("private")]
-    #[initializer]
-    fn deposit() {
-        // Safety: Supplied by PXE, providing incorrect values here spoofs the sender. That is silly
-        let params: [Field; 7] = unsafe {
-            capsules::load(
-                self.address,
-                DEPOSIT_PARAMS_CAPSULE_SLOT,
-                AztecAddress::zero(),
-            )
-                .unwrap()
-        };
-        let amount = params[0] as u128;
-        let oidc_key_registry = AztecAddress::from_field(params[1]);
-        let vkey_hash = params[2];
-        let emailhash = params[3];
-        let from_claimable = params[4] as u64;
-        let until_claimable = params[5] as u64;
-        let token_address = AztecAddress::from_field(params[6]);
-
+    fn deposit(
+        amount: u128,
+        oidc_key_registry: AztecAddress,
+        vkey_hash: Field,
+        emailhash: Field,
+        from_claimable: u64,
+        until_claimable: u64,
+        token_address: AztecAddress,
+    ) {
         let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
@@ -81,6 +71,8 @@ pub contract PaylinkEmail {
         );
 
         transfer(sender, self.address, amount, token_address, self.context);
+
+        mark_as_initialized_from_private_initializer(self.context, false);
     }
 
     // =============================================
@@ -106,6 +98,7 @@ pub contract PaylinkEmail {
         jwk_id: Field,
         h_iss: Field,
     ) {
+        assert_is_initialized_private(self.context);
         let sender = self.msg_sender();
 
         // Bind proof to caller - prevent proof transfer between addresses
@@ -150,6 +143,7 @@ pub contract PaylinkEmail {
 
     #[external("private")]
     fn refund_post_claim() {
+        assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
         let (_, until_claimable_val) =
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
@@ -159,6 +153,7 @@ pub contract PaylinkEmail {
 
     #[external("private")]
     fn refund_pre_claim() {
+        assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
         let (from_claimable_val, _) =
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
@@ -169,6 +164,7 @@ pub contract PaylinkEmail {
     // utility function to get the note
     #[external("utility")]
     unconstrained fn sync_note() -> pub PaylinkNote {
+        assert_is_initialized_utility(self.context);
         let note = self.storage.paylink_email_note.view_note();
         note
     }
