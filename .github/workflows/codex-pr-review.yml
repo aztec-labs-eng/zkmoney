@@ -354,13 +354,7 @@ jobs:
 
             const summary =
               '\n### 💡 Codex Review\n\n' +
-              'Here are some automated review suggestions for this pull request.\n\n' +
-              '**Reviewed commit:** `' + shortSha + '`\n\n' +
-              '<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\n' +
-              'Automated review generated via the OpenAI Codex API in GitHub Actions. ' +
-              'Runs on non-draft pull requests labeled `codex-review`. ' +
-              'Findings already posted by earlier runs are not repeated. ' +
-              'Findings are advisory — verify before making changes.\n\n</details>';
+              '**Reviewed commit:** `' + shortSha + '`';
 
             const baseReview = {
               owner: context.repo.owner,
