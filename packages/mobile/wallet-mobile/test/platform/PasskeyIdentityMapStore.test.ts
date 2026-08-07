@@ -106,7 +106,11 @@ describe("PasskeyIdentityMapStore", () => {
     expect((await store.findByL2Address("0xAA"))?.credentialId).toBe("local-cred")
   })
 
-  it("replaces a foreign-RP entry wholesale when the same credentialId is upserted", async () => {
+  it("leaves a foreign-RP entry untouched when the same credentialId is upserted", async () => {
+    // Reachable on an upgraded install: AccountStorage still holds the
+    // pre-cutover credentialId, and a background breadcrumb upsert supplies
+    // it. The entry describes a credential bound to the OLD RP; relabeling it
+    // would drop recovery-critical fields (prfSlot, isMskRoot, ...).
     const backend = new FakeBackend()
     backend.value = JSON.stringify({
       version: 2,
@@ -124,11 +128,14 @@ describe("PasskeyIdentityMapStore", () => {
 
     await store.upsert("cred-1", { usertag: "bob" })
 
-    const entry = await store.lookup("cred-1")
-    expect(entry).toMatchObject({ usertag: "bob", rpId: PASSKEY_RP_ID })
-    // Fields from the foreign-RP incarnation are not inherited.
-    expect(entry?.prfSlot).toBeUndefined()
-    expect(entry?.l2Address).toBe("")
+    const doc = JSON.parse(backend.value!)
+    expect(doc.entries["cred-1"]).toMatchObject({
+      usertag: "alice",
+      rpId: FOREIGN_RP,
+      prfSlot: "second",
+    })
+    // Still hidden from this build's lookups.
+    expect(await store.lookup("cred-1")).toBeNull()
   })
 
   it("merges partial patches without dropping existing fields", async () => {

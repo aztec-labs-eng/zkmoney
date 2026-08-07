@@ -128,11 +128,13 @@ export class PasskeyIdentityMapStore {
   ): Promise<void> {
     const task = this.writeQueue.then(async () => {
       const doc = await this.read()
-      // A same-credentialId entry under another RP (impossible in practice —
-      // credential ids are unique per registration) is replaced wholesale, not
-      // merged: its fields describe a different credential.
       const stored = doc.entries[credentialId]
-      const previous = stored?.rpId === PASSKEY_RP_ID ? stored : undefined
+      // A same-credentialId entry under another RP is left untouched: it
+      // describes a credential bound to that RP. Reachable when a breadcrumb
+      // upsert supplies a credentialId persisted before an RP cutover;
+      // overwriting would relabel the credential and drop its recovery fields.
+      if (stored && stored.rpId !== PASSKEY_RP_ID) return
+      const previous = stored
       const pubkey = normalizePubkeyHex(patch.pubkey) ?? previous?.pubkey
       const prfSlot = patch.prfSlot ?? previous?.prfSlot
       const prfAaguid = patch.prfAaguid ?? previous?.prfAaguid
