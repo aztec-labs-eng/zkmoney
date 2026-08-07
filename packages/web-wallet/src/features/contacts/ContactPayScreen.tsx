@@ -18,6 +18,7 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { StageProgress } from "../../ui/StageProgress"
 import { requestFromContact, sendToContact, type PayStage } from "./contactPay"
@@ -82,6 +83,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   const submit = async () => {
     setPhase("working")
+    const elapsed = lapTimer()
     try {
       const tag = targetTag
       const senderTag = loadOnboardedIdentity()?.handle
@@ -100,6 +102,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           { tag, senderTag, amountDisplay: amount },
           setStage,
         )
+        // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
+        // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
+        fireEvent("send_submitted", {
+          duration_ms: elapsed(),
+          amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+        })
         if (request) {
           // Fire-and-forget, mirroring mobile: flip the local row + signal the requester, and
           // save an unsaved requester as a contact. The on-chain transfer is the fallback truth.
@@ -123,6 +131,10 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       }
       setPhase("success")
     } catch (e) {
+      fireEvent("action_failed", {
+        action: isSend ? "contact:send" : "contact:request",
+        code: failureCode(e),
+      })
       showReportableError(e, isSend ? "contact:send" : "contact:request")
       setPhase("confirm")
     }

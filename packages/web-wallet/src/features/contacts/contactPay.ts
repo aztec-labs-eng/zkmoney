@@ -8,6 +8,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   ContractService,
+  nextOperationId,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -95,7 +96,12 @@ export async function sendToContact(
     AztecAddress.fromStringUnsafe(resolved.l2Address),
     args.amountDisplay,
     sponsor,
-    { resolveSpendMetadata, userAccount: deps.account },
+    {
+      resolveSpendMetadata,
+      userAccount: deps.account,
+      // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
+      operationId: nextOperationId("send"),
+    },
   )
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
   const txHash = result.txHash

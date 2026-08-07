@@ -103,6 +103,7 @@ function sanitizeSample(s: BenchmarkSample): BenchmarkSample {
   }
   if (s.thermalState !== undefined) out.thermalState = s.thermalState
   if (s.note !== undefined) out.note = s.note
+  if (typeof s.notesUsed === "number") out.notesUsed = s.notesUsed
   // Array.isArray (not just !== undefined): a legacy pre-single-sim capture
   // carried simFunctions as a { tee, preProve } object — replayed through the
   // public serializer it must read as "no sim stats" (key omitted), never as

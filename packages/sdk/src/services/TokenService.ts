@@ -934,7 +934,12 @@ export class TokenService extends ServiceContractBase {
     )
 
     const op = await buildSponsoredTeeOperation(
-      { wallet: this.wallet, node: this.wallet.node as never },
+      {
+        wallet: this.wallet,
+        node: this.wallet.node as never,
+        operationId: options?.operationId,
+        benchmarkFlow: "withdraw",
+      },
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,

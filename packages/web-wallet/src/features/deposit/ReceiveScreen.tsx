@@ -15,6 +15,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
@@ -79,18 +80,39 @@ export function ReceiveScreen() {
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
 
+  useEffect(() => {
+    fireEvent("deposit_sheet_opened")
+  }, [])
+
   // `fresh` derives and broadcasts a new address instead of serving the cached one — an
   // in-browser proof plus a broadcast, so it is only ever user-initiated.
   const resolveAddress = useCallback(
     (fresh = false) => {
       if (!handle || !obsidionWallet || !contractService) return
+      // Funnel timing: `elapsed` spans start → address; `stageLap` measures each gateway stage (the
+      // "proving" stage lap is the ZK resolution proof, the headline number). A cached republish
+      // never fires "resolving", so `cached` is the pre-warm hit signal.
+      const elapsed = lapTimer()
+      const stageLap = lapTimer()
+      let sawResolving = false
+      fireEvent("address_resolve_started", { fresh })
+      const onStage = (next: DepositStage) => {
+        if (next === "resolving") sawResolving = true
+        fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
+        setStage(next)
+      }
       // `stage` is cleared per terminal branch, never on the outer chain: `depositAddress` settles
       // as soon as the address is known, while the publish behind it keeps reporting stages. A
       // single outer `finally` would clear the stage before those arrive and leave it stuck on the
       // last one forever — which disables the refresh control below for the rest of the mount.
       gateway
-        .depositAddress(obsidionWallet, contractService, handle, { fresh, onStage: setStage })
+        .depositAddress(obsidionWallet, contractService, handle, { fresh, onStage })
         .then((next) => {
+          fireEvent("address_resolve_succeeded", {
+            duration_ms: elapsed(),
+            cached: !sawResolving,
+            fresh,
+          })
           setDeposit(next)
           // The address is usable immediately; publishing is what makes it sweepable, so it gets
           // its own indicator rather than blocking the address behind a spinner.
@@ -100,14 +122,23 @@ export function ReceiveScreen() {
             return
           }
           setPublishing(true)
+          const publishLap = lapTimer()
           next.published
-            .catch((e) => showReportableError(e, "deposit:publish", { message: friendlyError(e) }))
+            .then(() => fireEvent("address_published", { duration_ms: publishLap() }))
+            .catch((e) => {
+              fireEvent("address_publish_failed", {
+                duration_ms: publishLap(),
+                code: failureCode(e),
+              })
+              showReportableError(e, "deposit:publish", { message: friendlyError(e) })
+            })
             .finally(() => {
               setPublishing(false)
               setStage(undefined)
             })
         })
         .catch((e) => {
+          fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
           showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
           setStage(undefined)
         })
@@ -186,6 +217,7 @@ export function ReceiveScreen() {
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
     setPhase("depositing")
+    const elapsed = lapTimer()
     try {
       const res = await gateway.deposit(obsidionWallet, contractService, {
         target: deposit,
@@ -196,7 +228,13 @@ export function ReceiveScreen() {
       })
       setDeposit({ address: res.address, name: res.name })
       setPhase("sent")
+      // Display units are whole-token, so bucket the integer part with decimals 0.
+      fireEvent("deposit_funded", {
+        duration_ms: elapsed(),
+        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      })
     } catch (e) {
+      fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
       showReportableError(e, "deposit:send", { message: friendlyError(e) })
       setPhase("form")
     }

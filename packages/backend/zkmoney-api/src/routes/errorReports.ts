@@ -13,7 +13,8 @@ export const ErrorReportSchema = z.object({
   context: z.string().max(64).optional(),
   session_id: z.string().max(64).optional(),
   platform: z.string().max(32).optional(),
-  app_version: z.string().max(32).optional(),
+  // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
+  app_version: z.string().max(64).optional(),
 })
 
 // A user hitting Report is a rare, deliberate act — anything past a trickle is abuse.

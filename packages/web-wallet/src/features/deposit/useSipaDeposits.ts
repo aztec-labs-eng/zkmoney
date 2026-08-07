@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   SIPADepositStore,
   useAssetContext,
@@ -7,6 +7,7 @@ import {
 } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { fireEvent } from "../../lib/analytics"
 import { getSipaDepositGateway } from "./sipaGateway"
 
 /** Poll cadence while a deposit is in flight. */
@@ -21,6 +22,43 @@ export interface SipaDepositsState {
   syncing: boolean
   /** Force a discovery/claim pass now. */
   refresh: () => void
+}
+
+/**
+ * Records that just reached the terminal `claimed` phase (balance-visible), against `seen` —
+ * which it mutates, so each claim reports exactly once. Seed `seen` with the already-claimed
+ * records at mount or history re-fires. Addresses stay in-memory dedup keys; only durations
+ * are ever emitted.
+ */
+export function newlyClaimedRecords(
+  records: SIPADepositRecord[],
+  seen: Set<string>,
+): SIPADepositRecord[] {
+  const fresh: SIPADepositRecord[] = []
+  for (const r of records) {
+    if (r.phase !== "claimed" || seen.has(r.sipaAddress)) continue
+    seen.add(r.sipaAddress)
+    fresh.push(r)
+  }
+  return fresh
+}
+
+/**
+ * Reports the claims that settle from `since` onward, deduped by address. Records hydrate
+ * cache-first and asynchronously, starting from an empty list, so arrival order can't separate
+ * history from a live claim — `endTime` can: a record that settled before this session started is
+ * history whenever it shows up. A claimed record with no `endTime` is treated as history, since a
+ * duplicate funnel entry costs more than a missing one.
+ *
+ * ponytail: in-memory dedupe. A reload re-derives everything from `since`, so it can't
+ * double-count; persist `seen` only if a sweep ever needs to survive one.
+ */
+export function createClaimSweepReporter(
+  since: number = Date.now(),
+): (records: SIPADepositRecord[]) => SIPADepositRecord[] {
+  const seen = new Set<string>()
+  return (records) =>
+    newlyClaimedRecords(records, seen).filter((r) => r.endTime !== undefined && r.endTime >= since)
 }
 
 /**
@@ -42,6 +80,18 @@ export function useSipaDeposits(): SipaDepositsState {
   const { records, hydrated } = useCachedRecords(store)
   const [syncing, setSyncing] = useState(false)
   const [tick, setTick] = useState(0)
+
+  // Per-mount, so a StrictMode re-run reuses the same reporter and re-reports nothing.
+  const reportSweeps = useRef<ReturnType<typeof createClaimSweepReporter> | null>(null)
+  reportSweeps.current ??= createClaimSweepReporter()
+
+  useEffect(() => {
+    for (const r of reportSweeps.current!(records)) {
+      fireEvent("deposit_swept", {
+        duration_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
+      })
+    }
+  }, [records])
 
   useEffect(() => {
     if (!obsidionWallet || !tokenService) return

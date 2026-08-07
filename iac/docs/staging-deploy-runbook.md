@@ -467,9 +467,9 @@ A `/health` 200 means all three passed. A crash-loop past AS-8 means one didn't
 
 ## Adding zkmoney-api (analytics ingest)
 
-Same incremental-add shape as account-service, with no operator keys — the only
-secret is `DATABASE_URL`, which `rds-bootstrap.sh` writes. Steps mirror AS-1 →
-AS-8:
+Same incremental-add shape as account-service. `rds-bootstrap.sh` writes
+`DATABASE_URL`; the one operator-seeded secret is `ANALYTICS_PEPPER` (the
+paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
 
 1. **Build the image** — dispatch `deploy-backend-staging` with
    `services: zkmoney-api`; the roll step skips green (no service yet). Note the
@@ -479,11 +479,48 @@ AS-8:
    crash-loops until the DB exists — expected.
 3. **Bootstrap the DB** — re-run `rds-bootstrap.sh` from the bastion (Step 5b);
    idempotent, adds the `zkmoney_api` DB + role and writes
-   `/obsidion/staging/zkmoney-api/DATABASE_URL`.
+   `/obsidion/staging/zkmoney-api/DATABASE_URL`. It also creates the
+   `zkmoney_reporting` group role that migration 004 grants the funnel views to
+   — the per-service LOGIN role has no `CREATEROLE`, so the migration cannot
+   create it itself.
+3b. **Seed the pepper** — the apply creates
+   `/obsidion/staging/zkmoney-api/ANALYTICS_PEPPER` as a `REPLACE` shell, and
+   `validate-staging-secrets.sh` blocks every deploy until it is set (the
+   service also refuses to boot on a missing, sentinel, or under-32-char value).
+   Seed it before rolling an image that carries `/paylink-events`:
+
+   ```sh
+   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
+     --name /obsidion/staging/zkmoney-api/ANALYTICS_PEPPER \
+     --value "$(openssl rand -hex 32)"
+   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
+     --name /obsidion/staging/zkmoney-api/ANALYTICS_PEPPER_VERSION \
+     --value 1
+   ```
+
+   Both parameters are created as `REPLACE` shells and the validate gate
+   rejects every remaining sentinel, so seeding only the pepper still blocks
+   all deploys — always seed the version with it.
+
+   Do NOT rotate casually: a rotation orphans every in-flight created↔claimed
+   join for a full 30-day claim window (DESIGN.md §2.3). When you do rotate,
+   bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
 4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
    tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
    `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
-   migrations are idempotent `CREATE … IF NOT EXISTS`.
+   migrations are idempotent `CREATE … IF NOT EXISTS`. Run this before the
+   wallet starts emitting (step 6) — until the tables exist, events are dropped
+   by the client's fire-and-forget transport rather than queued.
+
+   To give an analyst read access to the funnel, create a login role and join it
+   to the group — never hand out the service's own `DATABASE_URL` credential,
+   which can read the raw table:
+
+   ```sql
+   CREATE ROLE zkm_analyst LOGIN PASSWORD '<generated>';
+   GRANT CONNECT ON DATABASE zkmoney_api TO zkm_analyst;
+   GRANT zkmoney_reporting TO zkm_analyst;
+   ```
 5. **Re-roll + flip** — re-dispatch with `services: zkmoney-api`, then set
    `zkmoney_api_track_deployed_image = true` and apply. Smoke:
    `curl https://zkmoney.staging.zk.money/health` (DB-backed — a 200 proves
