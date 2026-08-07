@@ -90,9 +90,12 @@ does need its required permissions added to both policies in `envs/prod/core/oid
 
 Unlike `dev` (SSM-driven, applied by hand), every root under `envs/` runs through two workflows split
 on the credential boundary — `ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and
-`deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Both resolve the event
-through `.github/scripts/iac-roots.sh`, whose `ROOTS` table is the single place to read to answer
-"what can run against this root, and who has to approve it".
+`deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). `ci-infra.yml` has one fixed job per
+root, gated on a per-root flag from `ci.yml`'s `detect` — the same shape `ci-sandbox.yml` uses for
+its six suites — with the step bodies in `tf-check.sh` / `tf-plan.sh` so the jobs stay short.
+`iac-jobs-check.mjs` asserts every job's id, flag, display name and root path agree, which is what
+makes the repetition safe. `deploy-infra.yml` keeps a table in `.github/scripts/iac-roots.sh`,
+because its roots differ by apply role and environment rather than by nothing.
 
 - **`check`** — `terraform fmt -check` + `init -backend=false` + `validate`. No AWS credentials, no
   OIDC, no environment, on every relevant root including prod's. The only job that runs without a

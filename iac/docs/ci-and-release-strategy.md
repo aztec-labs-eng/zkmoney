@@ -241,13 +241,13 @@ stay deployable.
   `check`/`plan`/`apply` for all four roots under `iac/envs/`, replacing the four
   `upgrade-{staging,prod}-{core,app}-infra.yml` workflows, which shared one job body and differed
   only in root, role, environment, and which triggers reached which job. Those differences are now
-  data, in the `ROOTS` table in `.github/scripts/iac-roots.sh`: one entry per root, each declaring
-  whether a PR plans it, whether a merge to `next` applies it, which GitHub Environment gates the
-  apply, and whether the apply refuses any ref but `main`'s tip. The split is on the credential
-  boundary, not plan-vs-apply: `ci-infra.yml` is `pull_request`-only and holds `check` + `plan`,
-  `deploy-infra.yml` is push/dispatch-only and holds `apply` — so a PR never lists an apply job it
-  could not run. Each workflow's `detect` maps the changed-file list onto the table and emits one
-  matrix per job. Deliberately outside the whole tag/promotion model — none of this infra ships with
+  explicit. The split is on the credential boundary, not plan-vs-apply: `ci-infra.yml` is a
+  `workflow_call` callee of `ci.yml` holding `check` + `plan`, `deploy-infra.yml` is
+  push/dispatch-only and holds `apply` — so a PR never lists an apply job it could not run.
+  `ci-infra.yml` is one fixed job per root, each gated on a per-root flag `ci.yml`'s `detect`
+  derives, with the step bodies in `tf-check.sh` / `tf-plan.sh`; `iac-jobs-check.mjs` asserts the
+  jobs and the roots stay in step. `deploy-infra.yml` keeps the `ROOTS` table in
+  `.github/scripts/iac-roots.sh`, since its roots differ by apply role and environment. Deliberately outside the whole tag/promotion model — none of this infra ships with
   an app release, so nothing here waits on an `rc*`/`v*` cut.
   - `check` — fmt + `init -backend=false` + validate, on every relevant root including prod's. No
     AWS credentials, no OIDC, no environment; the only job that runs with nothing in the loop.

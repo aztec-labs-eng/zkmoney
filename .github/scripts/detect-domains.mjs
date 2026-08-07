@@ -198,6 +198,7 @@ function sandboxFlags(all, any, exact) {
 // policy per root — who plans it, which environment gates its apply — stays in
 // .github/scripts/iac-roots.sh; only the paths are duplicated here.
 
+/** ci-infra.yml has one job per entry, keyed off the flag this derives — see iac-jobs-check.mjs. */
 export const IAC_ROOTS = [
   "iac/envs/staging/core",
   "iac/envs/staging/app",
@@ -216,13 +217,16 @@ const IAC_SHARED = [
   ".github/scripts/tf-plan-comment.sh",
 ]
 
-/** @param {string[]} rawFiles @returns {string} comma-separated roots, "" for none */
+/** @param {string[]} rawFiles @returns {string[]} the roots this diff reaches */
+/** "iac/envs/staging/core" -> "iac_staging_core"; ci-infra.yml's input names derive the same way. */
+export const iacFlag = (root) => `iac_${root.split("/").slice(2).join("_")}`
+
 export function iacRoots(rawFiles) {
   const files = stripDocs(rawFiles)
   const blind = files.includes(ALL) || files.length >= PAGE_BUDGET
   const shared = files.some((f) => IAC_SHARED.some((p) => f === p || f.startsWith(p)))
-  if (blind || shared) return IAC_ROOTS.join(",")
-  return IAC_ROOTS.filter((r) => files.some((f) => f.startsWith(r + "/"))).join(",")
+  if (blind || shared) return IAC_ROOTS
+  return IAC_ROOTS.filter((r) => files.some((f) => f.startsWith(r + "/")))
 }
 
 // ── IO ───────────────────────────────────────────────────────────────────────────────────
@@ -266,10 +270,13 @@ export default async function detect({ github, context, core }) {
     core.setOutput(key, val ? "true" : "false")
     core.info(`${key}: ${val}`)
   }
-  const roots = iacRoots(files)
-  core.setOutput("iac_roots", roots)
-  core.info(`iac_roots: ${roots || "(none)"}`)
-  return { ...flags, iac_roots: roots }
+  const reached = iacRoots(files)
+  const iac = Object.fromEntries(IAC_ROOTS.map((r) => [iacFlag(r), reached.includes(r)]))
+  for (const [key, val] of Object.entries(iac)) {
+    core.setOutput(key, val ? "true" : "false")
+    core.info(`${key}: ${val}`)
+  }
+  return { ...flags, ...iac }
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────────────────
@@ -284,5 +291,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
   console.error(`${files.length} changed, ${stripDocs(files).length} after the doc filter`)
   for (const [key, val] of Object.entries(computeFlags(files))) console.log(`${key}: ${val}`)
-  console.log(`iac_roots: ${iacRoots(files) || "(none)"}`)
+  const reached = iacRoots(files)
+  for (const r of IAC_ROOTS) console.log(`${iacFlag(r)}: ${reached.includes(r)}`)
 }

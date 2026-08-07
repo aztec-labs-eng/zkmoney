@@ -40,7 +40,10 @@ jobs:
       drift_vk:  ${{ steps.filter.outputs.drift_vk }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
       backend:   ${{ steps.filter.outputs.backend }}
-      iac_roots: ${{ steps.filter.outputs.iac_roots }}
+      iac_staging_core: ${{ steps.filter.outputs.iac_staging_core }}
+      iac_staging_app:  ${{ steps.filter.outputs.iac_staging_app }}
+      iac_prod_core:    ${{ steps.filter.outputs.iac_prod_core }}
+      iac_prod_app:     ${{ steps.filter.outputs.iac_prod_app }}
       sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
       sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
       sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
@@ -125,20 +128,29 @@ jobs:
       run_paylink: ${{ needs.detect.outputs.drift_pay == 'true' }}
 
   # ── Stage 2: Terraform fmt/validate + the staging plans ───────────────────
-  # `roots` is resolved here, not in the callee, so there is one implementation of "which
-  # roots does this diff touch". Guarded to pull_request: applying is deploy-infra.yml, and
-  # routing an apply through the gate would leave the required check pending on a reviewer.
+  # One flag per terraform root, same shape as ci-sandbox's per-job inputs. Guarded to
+  # pull_request: applying is deploy-infra.yml, and routing an apply through the gate would
+  # leave the required check pending on an environment reviewer.
   infra-checks:
     name: Infra Checks
     needs: detect
-    if: github.event_name == 'pull_request' && needs.detect.outputs.iac_roots != ''
+    if: |
+      github.event_name == 'pull_request' && (
+        needs.detect.outputs.iac_staging_core == 'true' ||
+        needs.detect.outputs.iac_staging_app == 'true' ||
+        needs.detect.outputs.iac_prod_core == 'true' ||
+        needs.detect.outputs.iac_prod_app == 'true'
+      )
     permissions:
       id-token: write # OIDC -> the read-only staging plan role
       contents: read
       pull-requests: write # upserts the plan comment
     uses: ./.github/workflows/ci-infra.yml
     with:
-      roots: ${{ needs.detect.outputs.iac_roots }}
+      staging_core: ${{ needs.detect.outputs.iac_staging_core == 'true' }}
+      staging_app:  ${{ needs.detect.outputs.iac_staging_app == 'true' }}
+      prod_core:    ${{ needs.detect.outputs.iac_prod_core == 'true' }}
+      prod_app:     ${{ needs.detect.outputs.iac_prod_app == 'true' }}
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
 
