@@ -66,7 +66,7 @@ iac/
 `envs/prod/core` (one flat root today, `dns.tf` + `oidc_roles.tf`) holds account-level infrastructure
 that isn't shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record
 change has nothing to do with cutting an `rc*`/`v*` tag. It is one entry in
-one entry in `detect-domains.mjs`'s `IAC_ROOTS`, with a job per phase named for it (see "Infra CI"
+one flag in `detect-domains.mjs`, with a job per phase named for it (see "Infra CI"
 below); what is specific to this root is its two roles, both defined in
 `envs/prod/core/oidc_roles.tf` and split by risk:
 
@@ -82,9 +82,11 @@ below); what is specific to this root is its two roles, both defined in
   read-only credential for a human investigating state, and as what a future gated preview job
   would use; retiring it is a separate call.
 
-Adding a new core root (e.g. `logs/`) needs no workflow change — this root carries `discover` in the
-`ROOTS` table, so the flat root itself plus any subdirectory with a `*.tf` file is picked up — but
-does need its required permissions added to both policies in `envs/prod/core/oidc_roles.tf`.
+Adding a new core root (e.g. `logs/`) takes a flag in `detect-domains.mjs` and three jobs named
+after it — `check-`, `plan-` (staging only) and `apply-` — plus its required permissions in both
+policies in `envs/prod/core/oidc_roles.tf`. Roots used to be auto-discovered by scanning for
+`*.tf`; that went when the root table did, and `tf-root.sh` now fails on a job id whose directory
+doesn't exist. The capability was never exercised — `envs/prod/core` has no subdirectories.
 
 ## Infra CI
 

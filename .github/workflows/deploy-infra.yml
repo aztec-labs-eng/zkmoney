@@ -1,8 +1,8 @@
 name: Deploy Infra
 
 # Terraform apply for every iac root. No PR event reaches this — review-time fmt/validate and
-# the staging plan are ci-infra.yml. `detect` answers which roots the push touched using the
-# same detect-domains.mjs that ci.yml uses, so both events resolve roots one way.
+# the staging plan are ci-infra.yml. `detect` runs the same detect-domains.mjs loader ci.yml
+# does, so a push and a PR resolve roots identically.
 
 on:
   push:
@@ -46,9 +46,8 @@ jobs:
           script: |
             const { pathToFileURL } = require('node:url');
             const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/detect-domains.mjs`;
-            const { iacRoots, iacFlag, IAC_ROOTS, listChangedFiles } = await import(pathToFileURL(mod).href);
-            const reached = iacRoots(await listChangedFiles({ github, context }));
-            for (const r of IAC_ROOTS) core.setOutput(iacFlag(r), reached.includes(r));
+            const { default: detect } = await import(pathToFileURL(mod).href);
+            await detect({ github, context, core });
 
   apply-staging-core:
     name: Apply — Staging Core

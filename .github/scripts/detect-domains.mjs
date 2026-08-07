@@ -40,17 +40,18 @@ export function computeFlags(rawFiles) {
   // a dependency patch, or a diff too large to read. `.github/**` is deliberately absent — a
   // workflow or CI-script edit lands in nearly every PR of the CI stack, and catching it here
   // books the whole suite each time.
+  // "We could not read the diff", shared by the three catch-alls below.
+  const blind = files.includes(ALL) || files.length >= PAGE_BUDGET
+
   const all =
-    files.includes(ALL) ||
-    files.length >= PAGE_BUDGET ||
+    blind ||
     any("scripts/", "patches/") ||
     exact("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json")
 
   // Mobile keeps its own catch-all: macos-15 minutes are the scarcest resource in the repo, so
   // only the parity suite's own definition earns a run, never a lockfile-adjacent CI edit.
   const allMobile =
-    files.includes(ALL) ||
-    files.length >= PAGE_BUDGET ||
+    blind ||
     any(
       ".github/workflows/ci-bb-rn.yml",
       ".github/scripts/bbrn-",
@@ -58,6 +59,17 @@ export function computeFlags(rawFiles) {
       ".github/scripts/select-xcode.sh",
     ) ||
     exact("pnpm-lock.yaml")
+
+  // Terraform roots get their own catch-all for the opposite reason to mobile's: `all` is true
+  // for a lockfile or `patches/` edit, and these flags assume an AWS role and run a plan.
+  const allIac =
+    blind ||
+    any(
+      "iac/modules/",
+      ".github/workflows/ci-infra.yml",
+      ".github/workflows/deploy-infra.yml",
+      ".github/scripts/tf-",
+    )
 
   return {
     // Unit + isolation suites (ci-unit.yml). The mobile wrappers and packages/mobile/package.json
@@ -140,6 +152,13 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
+    // One per terraform root. ci-infra.yml and deploy-infra.yml carry a job per flag, named
+    // for the root so tf-root.sh can derive the path from the job id.
+    iac_staging_core: allIac || any("iac/envs/staging/core/"),
+    iac_staging_app: allIac || any("iac/envs/staging/app/"),
+    iac_prod_core: allIac || any("iac/envs/prod/core/"),
+    iac_prod_app: allIac || any("iac/envs/prod/app/"),
+
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
     // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact
     // and the sdk build chain, which is what `chain` below stands for.
@@ -193,39 +212,6 @@ function sandboxFlags(all, any, exact) {
   }
 }
 
-// ── Terraform roots ──────────────────────────────────────────────────────────────────────
-// ci-infra.yml plans what this names, so a staging/app edit must not reach prod/core. Which
-// environment and role each root applies under is literal in deploy-infra.yml's jobs.
-
-/** ci-infra.yml and deploy-infra.yml carry one job per entry, keyed off the flag this derives. */
-export const IAC_ROOTS = [
-  "iac/envs/staging/core",
-  "iac/envs/staging/app",
-  "iac/envs/prod/core",
-  "iac/envs/prod/app",
-]
-
-/** Anything that can change every root's plan. Deliberately not the blanket `all`: that is
- *  true for any `scripts/` or `patches/` edit, which would assume an AWS role for nothing. */
-const IAC_SHARED = [
-  "iac/modules/",
-  ".github/workflows/ci-infra.yml",
-  ".github/workflows/deploy-infra.yml",
-  ".github/scripts/tf-",
-]
-
-/** @param {string[]} rawFiles @returns {string[]} the roots this diff reaches */
-/** "iac/envs/staging/core" -> "iac_staging_core"; ci-infra.yml's input names derive the same way. */
-export const iacFlag = (root) => `iac_${root.split("/").slice(2).join("_")}`
-
-export function iacRoots(rawFiles) {
-  const files = stripDocs(rawFiles)
-  const blind = files.includes(ALL) || files.length >= PAGE_BUDGET
-  const shared = files.some((f) => IAC_SHARED.some((p) => f === p || f.startsWith(p)))
-  if (blind || shared) return IAC_ROOTS
-  return IAC_ROOTS.filter((r) => files.some((f) => f.startsWith(r + "/")))
-}
-
 // ── IO ───────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -261,19 +247,12 @@ export async function listChangedFiles({ github, context }) {
 
 /** github-script entry point. */
 export default async function detect({ github, context, core }) {
-  const files = await listChangedFiles({ github, context })
-  const flags = computeFlags(files)
+  const flags = computeFlags(await listChangedFiles({ github, context }))
   for (const [key, val] of Object.entries(flags)) {
     core.setOutput(key, val ? "true" : "false")
     core.info(`${key}: ${val}`)
   }
-  const reached = iacRoots(files)
-  const iac = Object.fromEntries(IAC_ROOTS.map((r) => [iacFlag(r), reached.includes(r)]))
-  for (const [key, val] of Object.entries(iac)) {
-    core.setOutput(key, val ? "true" : "false")
-    core.info(`${key}: ${val}`)
-  }
-  return { ...flags, ...iac }
+  return flags
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────────────────
@@ -288,6 +267,4 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
   console.error(`${files.length} changed, ${stripDocs(files).length} after the doc filter`)
   for (const [key, val] of Object.entries(computeFlags(files))) console.log(`${key}: ${val}`)
-  const reached = iacRoots(files)
-  for (const r of IAC_ROOTS) console.log(`${iacFlag(r)}: ${reached.includes(r)}`)
 }
