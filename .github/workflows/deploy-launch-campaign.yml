@@ -112,6 +112,29 @@ jobs:
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
 
+      # Per-actor attribution: a secret named VERCEL_TOKEN_<ACTOR> (GitHub
+      # username uppercased, non-alphanumerics as _, e.g.
+      # VERCEL_TOKEN_MICHAELELLIOT) makes Vercel show that teammate as the
+      # deployment creator; actors without one deploy with the shared token.
+      - name: Select deploy token
+        id: token
+        env:
+          ACTOR: ${{ github.actor }}
+          # Full secrets blob so a new VERCEL_TOKEN_* secret needs no workflow
+          # edit. Confined to this step; secret values are masked in logs.
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: |
+          KEY="VERCEL_TOKEN_$(printf '%s' "$ACTOR" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9' '_')"
+          TOKEN=$(jq -r --arg k "$KEY" '.[$k] // empty' <<<"$SECRETS_JSON")
+          if [ -n "$TOKEN" ]; then
+            echo "deploying as $ACTOR (found $KEY)"
+          else
+            echo "no $KEY secret; deploying with the shared VERCEL_TOKEN"
+            TOKEN=$(jq -r '.VERCEL_TOKEN // empty' <<<"$SECRETS_JSON")
+          fi
+          [ -n "$TOKEN" ] || { echo "::error::VERCEL_TOKEN is unset"; exit 1; }
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
       # Only next hits the production slot; PRs and any other ref preview.
       - name: Decide slot
         id: slot
@@ -127,15 +150,15 @@ jobs:
       - name: Pull Vercel environment
         run:
           vercel pull --yes --environment=${{ steps.slot.outputs.slot }} --token=${{
-          secrets.VERCEL_TOKEN }} --cwd packages/launch-campaign-web
+          steps.token.outputs.token }} --cwd packages/launch-campaign-web
 
       - name: Build and deploy
         id: deploy
         run: |
           PROD=""
           [ "${{ steps.slot.outputs.slot }}" = "production" ] && PROD="--prod"
-          vercel build $PROD --token=${{ secrets.VERCEL_TOKEN }} --cwd packages/launch-campaign-web
-          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ secrets.VERCEL_TOKEN }} --yes --cwd packages/launch-campaign-web)
+          vercel build $PROD --token=${{ steps.token.outputs.token }} --cwd packages/launch-campaign-web
+          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token=${{ steps.token.outputs.token }} --yes --cwd packages/launch-campaign-web)
           echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
 
           # Stable per-PR alias, re-pointed on every deploy. (The CLI's
@@ -143,7 +166,7 @@ jobs:
           # owner's account and cannot be disabled.)
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             ALIAS="launch-campaign-web-pr-${{ github.event.pull_request.number }}-zkpassport.vercel.app"
-            vercel alias set "$DEPLOY_URL" "$ALIAS" --scope zkpassport --token=${{ secrets.VERCEL_TOKEN }}
+            vercel alias set "$DEPLOY_URL" "$ALIAS" --scope zkpassport --token=${{ steps.token.outputs.token }}
             echo "alias=https://$ALIAS" >> $GITHUB_OUTPUT
           fi
 

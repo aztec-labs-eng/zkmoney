@@ -25,7 +25,10 @@ One-time setup:
 - Vercel dashboard: Root Directory empty (the CLI runs with `--cwd packages/launch-campaign-web`),
   no connected Git repository (deploys come only from the workflow).
 - GitHub secrets: `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
-  `VERCEL_ORG_ID`.
+  `VERCEL_ORG_ID`. Optional: a `VERCEL_TOKEN_<GITHUB_USERNAME>` secret (username uppercased,
+  non-alphanumerics as `_`, e.g. `VERCEL_TOKEN_MICHAELELLIOT`) holding that teammate's own Vercel
+  token gets their deploys attributed to them on Vercel; actors without one fall back to the shared
+  token.
 
 ## Basic auth
 
