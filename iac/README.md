@@ -90,7 +90,7 @@ does need its required permissions added to both policies in `envs/prod/core/oid
 
 Unlike `dev` (SSM-driven, applied by hand), every root under `envs/` runs through two workflows split
 on the credential boundary — `ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and
-`upgrade-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Both resolve the event
+`deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Both resolve the event
 through `.github/scripts/iac-roots.sh`, whose `ROOTS` table is the single place to read to answer
 "what can run against this root, and who has to approve it".
 

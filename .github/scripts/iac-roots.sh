@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Resolve which terraform roots an event checks, plans and applies, as the job matrices in
-# ci-infra.yml (check, plan) and upgrade-infra.yml (apply). Changed files on stdin.
+# ci-infra.yml (check, plan) and deploy-infra.yml (apply). Changed files on stdin.
 #
 # Usage: git diff --name-only origin/next... | iac-roots.sh pull_request
+#        iac-roots.sh pull_request iac/envs/staging/app,…   (roots already resolved)
 #        iac-roots.sh workflow_dispatch [roots-csv]
 
 set -euo pipefail
@@ -47,14 +48,25 @@ emit() {
 ROWS="$(expand)"
 ALL_ROOTS="$(awk '{print $1}' <<< "${ROWS}" | paste -sd, -)"
 
+# Matches a named root and any subroot `discover` found beneath it, so a caller that only
+# knows the four table paths still reaches iac/envs/prod/core/<sub>.
+if [ -n "${ARG}" ]; then
+  for r in ${ARG//,/ }; do
+    grep -qE "^${r}( |/)" <<< "${ROWS}" || { echo "Unknown root: ${r}. Known: ${ALL_ROOTS}" >&2; exit 1; }
+  done
+  ROWS="$(grep -E "^($(tr ',' '|' <<< "${ARG}"))( |/)" <<< "${ROWS}")"
+fi
+
 if [ "${EVENT}" = workflow_dispatch ]; then
-  if [ -n "${ARG}" ]; then
-    for r in ${ARG//,/ }; do
-      grep -qE "^${r} " <<< "${ROWS}" || { echo "Unknown root: ${r}. Known: ${ALL_ROOTS}" >&2; exit 1; }
-    done
-    ROWS="$(grep -E "^($(tr ',' '|' <<< "${ARG}")) " <<< "${ROWS}")"
-  fi
   emit check ""; emit plan ""; emit apply "${ROWS}"
+  exit 0
+fi
+
+# ci-infra.yml passes roots ci.yml's detect already resolved, so there is no diff to read.
+if [ "${EVENT}" = pull_request ] && [ -n "${ARG}" ]; then
+  emit check "${ROWS}"
+  emit plan "$(awk '$3==1' <<< "${ROWS}")"
+  emit apply ""
   exit 0
 fi
 

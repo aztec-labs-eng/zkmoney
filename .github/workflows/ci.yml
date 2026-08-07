@@ -40,7 +40,7 @@ jobs:
       drift_vk:  ${{ steps.filter.outputs.drift_vk }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
       backend:   ${{ steps.filter.outputs.backend }}
-      iac:       ${{ steps.filter.outputs.iac }}
+      iac_roots: ${{ steps.filter.outputs.iac_roots }}
       sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
       sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
       sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
@@ -124,6 +124,24 @@ jobs:
       run_vk: ${{ needs.detect.outputs.drift_vk == 'true' }}
       run_paylink: ${{ needs.detect.outputs.drift_pay == 'true' }}
 
+  # ── Stage 2: Terraform fmt/validate + the staging plans ───────────────────
+  # `roots` is resolved here, not in the callee, so there is one implementation of "which
+  # roots does this diff touch". Guarded to pull_request: applying is deploy-infra.yml, and
+  # routing an apply through the gate would leave the required check pending on a reviewer.
+  infra-checks:
+    name: Infra Checks
+    needs: detect
+    if: github.event_name == 'pull_request' && needs.detect.outputs.iac_roots != ''
+    permissions:
+      id-token: write # OIDC -> the read-only staging plan role
+      contents: read
+      pull-requests: write # upserts the plan comment
+    uses: ./.github/workflows/ci-infra.yml
+    with:
+      roots: ${{ needs.detect.outputs.iac_roots }}
+    secrets:
+      AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
+
   # ── Stage 2: bb-rn.js parity (iOS simulator) ──────────────────────────────
   mobile-tests:
     name: Mobile Tests (bb-rn)
@@ -143,6 +161,7 @@ jobs:
       - sandbox-tests
       - drift-guards
       - mobile-tests
+      - infra-checks
     runs-on: ubuntu-latest
     if: always()
     steps:
@@ -161,4 +180,5 @@ jobs:
             sandbox-tests  ${{ needs.sandbox-tests.result }}
             drift-guards   ${{ needs.drift-guards.result }}
             mobile-tests   ${{ needs.mobile-tests.result }}
+            infra-checks   ${{ needs.infra-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"

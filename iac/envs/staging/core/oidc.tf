@@ -184,7 +184,7 @@ locals {
   ]
 }
 
-# Read-write policy for `terraform apply` (upgrade-infra.yml's staging roots'
+# Read-write policy for `terraform apply` (deploy-infra.yml's staging roots'
 # `apply` jobs). One statement per AWS service family either staging root's
 # modules actually touch — check the `module` blocks in both core/ and app/
 # before adding/removing a family.

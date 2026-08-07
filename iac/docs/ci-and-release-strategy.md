@@ -237,7 +237,7 @@ stay deployable.
   The dispatch trigger doubles as the hotfix deploy path (above).
 - **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
-- **`ci-infra.yml`** ("CI — Infra") and **`upgrade-infra.yml`** ("Upgrade Infra") — Terraform
+- **`ci-infra.yml`** ("CI — Infra") and **`deploy-infra.yml`** ("Deploy Infra") — Terraform
   `check`/`plan`/`apply` for all four roots under `iac/envs/`, replacing the four
   `upgrade-{staging,prod}-{core,app}-infra.yml` workflows, which shared one job body and differed
   only in root, role, environment, and which triggers reached which job. Those differences are now
@@ -245,7 +245,7 @@ stay deployable.
   whether a PR plans it, whether a merge to `next` applies it, which GitHub Environment gates the
   apply, and whether the apply refuses any ref but `main`'s tip. The split is on the credential
   boundary, not plan-vs-apply: `ci-infra.yml` is `pull_request`-only and holds `check` + `plan`,
-  `upgrade-infra.yml` is push/dispatch-only and holds `apply` — so a PR never lists an apply job it
+  `deploy-infra.yml` is push/dispatch-only and holds `apply` — so a PR never lists an apply job it
   could not run. Each workflow's `detect` maps the changed-file list onto the table and emits one
   matrix per job. Deliberately outside the whole tag/promotion model — none of this infra ships with
   an app release, so nothing here waits on an `rc*`/`v*` cut.

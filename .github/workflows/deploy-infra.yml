@@ -1,4 +1,4 @@
-name: Upgrade Infra
+name: Deploy Infra
 
 # Terraform apply for every iac root. No PR event reaches this — review-time fmt/validate
 # and the staging plan are ci-infra.yml. .github/scripts/iac-roots.sh holds the per-root

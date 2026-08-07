@@ -140,8 +140,6 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
-    iac: all || any("iac/"),
-
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
     // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact
     // and the sdk build chain, which is what `chain` below stands for.
@@ -195,6 +193,38 @@ function sandboxFlags(all, any, exact) {
   }
 }
 
+// ── Terraform roots ──────────────────────────────────────────────────────────────────────
+// ci-infra.yml plans what this names, so a staging/app edit must not reach prod/core. The
+// policy per root — who plans it, which environment gates its apply — stays in
+// .github/scripts/iac-roots.sh; only the paths are duplicated here.
+
+export const IAC_ROOTS = [
+  "iac/envs/staging/core",
+  "iac/envs/staging/app",
+  "iac/envs/prod/core",
+  "iac/envs/prod/app",
+]
+
+/** Anything that can change every root's plan. Deliberately not the blanket `all`: that is
+ *  true for any `scripts/` or `patches/` edit, which would assume an AWS role for nothing. */
+const IAC_SHARED = [
+  "iac/modules/",
+  ".github/workflows/ci-infra.yml",
+  ".github/workflows/deploy-infra.yml",
+  ".github/scripts/iac-roots.sh",
+  ".github/scripts/tf-plan-summary.sh",
+  ".github/scripts/tf-plan-comment.sh",
+]
+
+/** @param {string[]} rawFiles @returns {string} comma-separated roots, "" for none */
+export function iacRoots(rawFiles) {
+  const files = stripDocs(rawFiles)
+  const blind = files.includes(ALL) || files.length >= PAGE_BUDGET
+  const shared = files.some((f) => IAC_SHARED.some((p) => f === p || f.startsWith(p)))
+  if (blind || shared) return IAC_ROOTS.join(",")
+  return IAC_ROOTS.filter((r) => files.some((f) => f.startsWith(r + "/"))).join(",")
+}
+
 // ── IO ───────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -230,12 +260,16 @@ export async function listChangedFiles({ github, context }) {
 
 /** github-script entry point. */
 export default async function detect({ github, context, core }) {
-  const flags = computeFlags(await listChangedFiles({ github, context }))
+  const files = await listChangedFiles({ github, context })
+  const flags = computeFlags(files)
   for (const [key, val] of Object.entries(flags)) {
     core.setOutput(key, val ? "true" : "false")
     core.info(`${key}: ${val}`)
   }
-  return flags
+  const roots = iacRoots(files)
+  core.setOutput("iac_roots", roots)
+  core.info(`iac_roots: ${roots || "(none)"}`)
+  return { ...flags, iac_roots: roots }
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────────────────
@@ -250,4 +284,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
   console.error(`${files.length} changed, ${stripDocs(files).length} after the doc filter`)
   for (const [key, val] of Object.entries(computeFlags(files))) console.log(`${key}: ${val}`)
+  console.log(`iac_roots: ${iacRoots(files) || "(none)"}`)
 }

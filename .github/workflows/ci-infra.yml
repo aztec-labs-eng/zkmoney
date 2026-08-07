@@ -1,24 +1,23 @@
 name: CI — Infra
 
-# Terraform fmt/validate for every iac root and a plan for staging's. Prod roots
-# deliberately never plan on a PR — their plan role trusts `environment:infra-core` only, so
-# a prod plan job would put a reviewer in the merge path of any required check. Applying is
-# upgrade-infra.yml, which no PR event reaches.
+# Terraform fmt/validate for every changed iac root and a plan for staging's. Prod roots
+# deliberately never plan on a PR — their plan role trusts `environment:infra-core` only, so a
+# prod plan job would put a reviewer in the merge path of any required check. Applying is
+# deploy-infra.yml, which no PR event reaches.
+#
+# Reached only through ci.yml, which owns the triggers and resolves `roots`. A direct trigger
+# here would double every run.
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [next]
-    paths:
-      - "iac/envs/**"
-      - "iac/modules/**"
-      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
-      - "!**.md"
-
-permissions:
-  id-token: write
-  contents: read
-  pull-requests: write
+  workflow_call:
+    inputs:
+      roots:
+        description: "Comma-separated iac roots, from ci.yml's detect"
+        required: true
+        type: string
+    secrets:
+      AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN:
+        required: true
 
 env:
   AWS_REGION: eu-west-2
@@ -27,12 +26,12 @@ env:
   TF_IN_AUTOMATION: "true"
 
 concurrency:
-  group: ci-infra-pr-${{ github.event.pull_request.number }}
+  group: ci-infra-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   detect:
-    name: Detect roots
+    name: Resolve roots
     runs-on: ubuntu-latest
     outputs:
       check: ${{ steps.roots.outputs.check }}
@@ -40,18 +39,8 @@ jobs:
     steps:
       # Not sparse: iac-roots.sh reads iac/envs/ off disk to discover subdirectory roots.
       - uses: actions/checkout@v4
-
       - id: roots
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-        run: |
-          set -euo pipefail
-          if [ "$DRAFT" != true ]; then
-            gh api --paginate \
-              "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
-              --jq '.[].filename'
-          fi | .github/scripts/iac-roots.sh pull_request
+        run: .github/scripts/iac-roots.sh pull_request '${{ inputs.roots }}'
 
   check:
     name: Check — ${{ matrix.entry.label }}
