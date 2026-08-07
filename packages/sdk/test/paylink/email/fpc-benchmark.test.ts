@@ -284,7 +284,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           vkey_hash: fixtureVkeyHash(fixture),
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-        },
+        masterSecret: Fr.random(),
+      },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
       )
@@ -392,7 +393,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           vkey_hash: fixtureVkeyHash(fixture),
           from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
           until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
-        },
+        masterSecret: Fr.random(),
+      },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
       )

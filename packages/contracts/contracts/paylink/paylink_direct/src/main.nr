@@ -3,18 +3,23 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkDirect {
     use aztec::{
-        macros::{functions::{authorize_once, external, initializer}, storage::storage},
+        macros::{functions::{authorize_once, external}, storage::storage},
         messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
 
+    use aztec::macros::functions::initialization_utils::{
+        assert_is_initialized_private, assert_is_initialized_utility,
+        mark_as_initialized_from_private_initializer,
+    };
+
+    use aztec::public_checks::privately_check_timestamp;
     use paylink_note::{
         execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
-    use aztec::public_checks::privately_check_timestamp;
 
     /// Fixed commitment hash -- anyone who holds the link can claim.
     global DIRECT_HASH: Field = 0;
@@ -32,8 +37,8 @@ pub contract PaylinkDirect {
     /// standard gate on the pull below: a self-created link (account entrypoint, msg_sender ==
     /// sender) needs nothing; a sponsored creation (msg_sender is the FPC) consumes the sender's
     /// authwit.
+    ///
     #[external("private")]
-    #[initializer]
     fn deposit(
         amount: u128,
         from_claimable: u64,
@@ -61,6 +66,8 @@ pub contract PaylinkDirect {
         );
 
         transfer(sender, self.address, amount, token_address, self.context);
+
+        mark_as_initialized_from_private_initializer(self.context, false);
     }
 
     // =============================================
@@ -77,6 +84,7 @@ pub contract PaylinkDirect {
     #[authorize_once("recipient", "authwit_nonce")]
     #[external("private")]
     fn claim(recipient: AztecAddress, authwit_nonce: Field) {
+        assert_is_initialized_private(self.context);
         assert(!recipient.is_zero(), "recipient required");
         let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
             self.context,
@@ -101,6 +109,7 @@ pub contract PaylinkDirect {
 
     #[external("private")]
     fn refund_post_claim() {
+        assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
         let (_, until_claimable_val) =
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
@@ -110,6 +119,7 @@ pub contract PaylinkDirect {
 
     #[external("private")]
     fn refund_pre_claim() {
+        assert_is_initialized_private(self.context);
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
         let (from_claimable_val, _) =
             execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
@@ -120,6 +130,7 @@ pub contract PaylinkDirect {
     // utility function to get the note
     #[external("utility")]
     unconstrained fn sync_note() -> pub PaylinkNote {
+        assert_is_initialized_utility(self.context);
         let note = self.storage.paylink_direct_note.view_note();
         note
     }

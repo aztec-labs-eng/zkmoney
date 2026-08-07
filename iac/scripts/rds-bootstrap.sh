@@ -120,6 +120,29 @@ ensure_extensions() {
   done
 }
 
+# Create the group roles a service's migrations GRANT to, AS MASTER. Same
+# constraint as ensure_extensions: the per-service LOGIN role has no CREATEROLE,
+# so a migration doing `CREATE ROLE` hits 42501. Pre-creating here lets the
+# migration's pg_roles guard short-circuit before the privilege check.
+ensure_roles() {
+  local db="$1"
+  local roles=""
+  case "$db" in
+    # zkmoney-api's 004 migration grants SELECT on the k-anonymous paylink views
+    # to this group; analysts get read access by being GRANTed into it.
+    zkmoney_api) roles="zkmoney_reporting" ;;
+    *) roles="" ;;
+  esac
+  for role in $roles; do
+    log "ensuring group role ${role}"
+    psql_master -c "DO \$\$ BEGIN
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') THEN
+        CREATE ROLE \"${role}\" NOLOGIN;
+      END IF;
+    END \$\$"
+  done
+}
+
 # Write DATABASE_URL as its own SecureString parameter under the service's
 # path. Per-key model: one parameter per env var, no JSON blob to patch.
 put_database_url_parameter() {
@@ -154,6 +177,7 @@ for entry in "${SERVICES[@]}"; do
 
   grant_role_on_database "$pg_name" "$pg_name"
   ensure_extensions "$pg_name"
+  ensure_roles "$pg_name"
 
   if [ -n "$new_pass" ]; then
     # no-verify (not require): node-postgres' pg-connection-string maps

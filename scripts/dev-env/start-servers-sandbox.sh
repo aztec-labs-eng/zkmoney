@@ -318,13 +318,25 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   # no-op once built.
   node "$REPO_ROOT/scripts/build-oxide-tee.mjs"
 
+  # The enclave initializes Barretenberg's WASM CRS before it serves, which on a cold CI runner
+  # takes well over the 30s this used to allow — and the old loop registered anyway when the wait
+  # ran out, turning "not up yet" into an opaque 502/ECONNREFUSED from the registration RPC.
+  wait_enclave() {
+    for _ in $(seq 1 "${ENCLAVE_BOOT_SECS:-180}"); do
+      curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && return 0
+      sleep 1
+    done
+    echo "Enclave did not answer /health on $ENCLAVE_HTTP_PORT within ${ENCLAVE_BOOT_SECS:-180}s."
+    return 1
+  }
+
   echo "Starting mock TEE/enclave..."
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
-  for i in $(seq 1 30); do
-    curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && break
-    sleep 1
-  done
+  wait_enclave || {
+    kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+    exit 1
+  }
 
   echo "Registering enclave..."
   if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
@@ -337,10 +349,10 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     lsof -ti:$ENCLAVE_TCP_PORT 2>/dev/null | xargs kill -9 2>/dev/null || true
     (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
-    for i in $(seq 1 30); do
-      curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && break
-      sleep 1
-    done
+    wait_enclave || {
+      kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      exit 1
+    }
     if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
       kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true

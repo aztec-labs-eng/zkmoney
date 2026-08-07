@@ -1,6 +1,7 @@
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { DomainSeparator } from "@aztec/constants"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -79,11 +80,43 @@ type PatchedKeyStore = KeyStoreMethods & {
 
 const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
 
-export async function derivePaylinkKeys(
-  input: { secretKey?: Fr; taggingSecret?: Fr } = {},
+// Frozen 4-byte ASCII selectors ("PLNK" / "PLTG"). Changing either orphans the refund path for
+// every paylink already created under it.
+const PAYLINK_SECRET_SEPARATOR = 0x504c4e4b
+const PAYLINK_TAGGING_SEPARATOR = 0x504c5447
+
+// Per-day nonce ceiling shared by creation (first free slot) and recovery (scan width). Raising it
+// widens the recovery scan for all history, so bump deliberately.
+export const MAX_PAYLINK_NONCES_PER_DAY = 64
+
+/**
+ * Paylink key material bound to the creator's master secret and a `(day, n)` nonce — `day` is days
+ * since the unix epoch at creation, `n` the first free slot that day.
+ *
+ * A link holder knows `secret` but not the master secret, so the tagging secret stays creator-only.
+ */
+export async function deriveDeterministicPaylinkKeys(
+  masterSecret: Fr,
+  day: number,
+  n: number,
 ): Promise<PaylinkDerivedKeyMaterial> {
-  const secretKey = input.secretKey ?? Fr.random()
-  const taggingSecret = input.taggingSecret ?? Fr.random()
+  // Catches a seconds/ms timestamp or a DDMMYYYY-style date passed as `day`; 100_000 is year ~2243.
+  if (!Number.isInteger(day) || day < 0 || day > 100_000) {
+    throw new Error(`paylink day must be an epoch-day index (see epochDay()), got ${day}`)
+  }
+  const nonceFields = [masterSecret, new Fr(day), new Fr(n)]
+  const [secretKey, taggingSecret] = await Promise.all([
+    poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
+    poseidon2HashWithSeparator(nonceFields, PAYLINK_TAGGING_SEPARATOR),
+  ])
+  return derivePaylinkKeys({ secretKey, taggingSecret })
+}
+
+export async function derivePaylinkKeys(input: {
+  secretKey: Fr
+  taggingSecret: Fr
+}): Promise<PaylinkDerivedKeyMaterial> {
+  const { secretKey, taggingSecret } = input
 
   const masterTaggingSecretKey = derivePaylinkTaggingSecretKey(taggingSecret)
   const taggingPublicKey = await derivePublicKeyFromSecretKey(masterTaggingSecretKey)

@@ -14,6 +14,7 @@ import { getConfig } from "../../config/env"
 import { useAccountContext } from "@obsidion/front-core"
 import { accountNeedsInit } from "../../features/onboarding/accountSetup"
 import { clearWalletIdentity, loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { ANALYTICS_SETTINGS_COPY } from "../../lib/analytics"
 import { useCopy } from "../hooks"
 import { useHideBalances } from "../prefs"
 
@@ -111,8 +112,7 @@ export function SettingsScreen() {
             />
           </div>
           <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-            Anonymous events only — onboarding progress and timings. Never addresses, tags, amounts,
-            or anything on-chain.
+            {ANALYTICS_SETTINGS_COPY}
           </span>
         </div>
 

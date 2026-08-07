@@ -379,9 +379,11 @@ jobs:
         if: contains(matrix.shard.groups, 'paylink-email')
         run: cd packages/sdk && pnpm test -- paylink/email
 
-      - name: Run Paylink Direct Tests
+      # recovery.test.ts covers both flavors, so it sits in test/paylink/ rather than either
+      # flavor's folder; it rides the direct shard because it is the lighter of the two.
+      - name: Run Paylink Direct + Recovery Tests
         if: contains(matrix.shard.groups, 'paylink-direct')
-        run: cd packages/sdk && pnpm test -- paylink/direct
+        run: cd packages/sdk && pnpm test -- paylink/direct paylink/recovery.test.ts
 
       - name: Run Paylink Service Tests
         if: contains(matrix.shard.groups, 'paylink-service')

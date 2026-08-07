@@ -16,6 +16,7 @@
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
@@ -222,6 +223,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         vkey_hash: fixtureVkeyHash(fixture),
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
       { resolveSpendMetadata, resolveDepositSpendMetadata },

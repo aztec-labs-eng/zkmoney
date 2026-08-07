@@ -11,16 +11,19 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { beforeAll, describe, expect, it } from "vitest"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   TokenService,
+  deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   reconstructPaylinkPublicKeys,
   type PaylinkKeyMaterial,
 } from "../../../src"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { PaylinkService } from "../../../src/services/PaylinkService"
+import { epochDay } from "../../../src/utils/helper.js"
 import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
@@ -112,7 +115,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   }, 600_000)
 
   it("deposit -> claim with tagging-public-key reconstruction and no recipient tagging secret", async () => {
-    const creatorPaylinkKeys = await derivePaylinkKeys()
+    const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(
       creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
@@ -147,20 +150,16 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
-    expect(
-      paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey),
-    ).toBe(true)
+    expect(paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey)).toBe(true)
     // The creator's params carry the tagging secret so the depositor can store
     // it and refund later; the recipient's parsed params (line below) never do.
     expect("taggingSecret" in paylinkParams).toBe(true)
 
     const paylinkUrl = await paylinkService.generatePaymentLink(paylinkParams)
     const parsedPaylinkParams = await PaylinkService.parsePaylinkUrl(paylinkUrl)
-    expect(
-      parsedPaylinkParams.taggingPublicKey?.equals(
-        creatorPaylinkKeys.taggingPublicKey,
-      ),
-    ).toBe(true)
+    expect(parsedPaylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey)).toBe(
+      true,
+    )
     expect("taggingSecret" in parsedPaylinkParams).toBe(false)
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -195,7 +194,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   }, 600_000)
 
   it("deposit -> refund (grace period) with tagging-public-key reconstruction", async () => {
-    const creatorPaylinkKeys = await derivePaylinkKeys()
+    const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(
       creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
@@ -217,9 +216,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
-    expect(
-      paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey),
-    ).toBe(true)
+    expect(paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.taggingPublicKey)).toBe(true)
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
@@ -243,4 +240,22 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   }, 600_000)
+
+  // The recovery scan rests on initializerless paylinks having initHash zero, so only the keys move
+  // the address.
+  it("uses a zero initHash so only the keys move the address", async () => {
+    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
+    const opts = { salt: new Fr(0n) }
+
+    const withDefaults = await getContractInstanceFromInstantiationParams(artifact, opts)
+    const withDerived = await getContractInstanceFromInstantiationParams(artifact, {
+      ...opts,
+      publicKeys: (await deriveDeterministicPaylinkKeys(Fr.random(), 20671, 0)).publicKeys,
+    })
+
+    expect(withDefaults.initializationHash.equals(Fr.ZERO)).toBe(true)
+    expect(withDerived.initializationHash.equals(Fr.ZERO)).toBe(true)
+    expect(withDerived.address.equals(withDefaults.address)).toBe(false)
+  })
+
 })

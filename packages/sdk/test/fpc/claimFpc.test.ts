@@ -558,11 +558,9 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       // Counterfactual escrow: per-link instances are unknowable at deploy time -- exactly what
       // BY_CLASS whitelisting exists for. Deployed with keys from a known secret so the escrow's
       // self-owned note (and its token notes) are discoverable in this shared test PXE.
-      const paylinkKeys = await derivePaylinkKeys()
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, token.address, user.getAddress()]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
-        constructorArgs: depositArgs,
-        constructorArtifact: "deposit",
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
       })

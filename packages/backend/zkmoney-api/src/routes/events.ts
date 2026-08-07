@@ -9,7 +9,8 @@ export const EventSchema = z.object({
   event: z.string().min(1).max(64),
   session_id: z.string().max(64).optional(),
   platform: z.string().max(32).optional(),
-  app_version: z.string().max(32).optional(),
+  // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
+  app_version: z.string().max(64).optional(),
   props: z.record(z.string(), z.unknown()).optional(),
 })
 

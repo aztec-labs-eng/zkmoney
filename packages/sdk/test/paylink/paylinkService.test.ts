@@ -36,7 +36,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
         amount: 1_000_000n,
         commitment: Fr.random(),
-        taggingPublicKey: (await derivePaylinkKeys()).taggingPublicKey,
+        taggingPublicKey: (await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })).taggingPublicKey,
       }
 
       const service = new PaylinkService(null as any, null as any, null as any, null as any)

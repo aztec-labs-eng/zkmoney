@@ -21,14 +21,23 @@ export {
 } from "./paylinkNoteData.js"
 export {
   buildPaylinkCompleteAddress,
+  deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   derivePaylinkTaggingPublicKey,
   derivePaylinkTaggingSecretKey,
+  MAX_PAYLINK_NONCES_PER_DAY,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,
   type PaylinkDerivedKeyMaterial,
   type PaylinkKeyMaterial,
 } from "./paylinkKeys.js"
+export {
+  findDepositTxHash,
+  PAYLINK_NONCE_EPOCH_DAY,
+  scanPaylinkEscrows,
+  type PaylinkScanNode,
+  type RecoveredPaylinkEscrow,
+} from "./paylinkRecovery.js"
 export type {
   CommitmentInput,
   DirectClaimInput,
