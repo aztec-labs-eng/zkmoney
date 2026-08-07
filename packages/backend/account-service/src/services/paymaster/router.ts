@@ -25,7 +25,7 @@ import {
   type CredentialContext,
   type CredentialGateOptions,
 } from "../../gating/credential.js"
-import { onboardingLimiter, subjectLimiter } from "../../gating/rateLimiting.js"
+import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import { UserOpSchema, toPackedUserOp } from "../userOp.js"
 import { opAllowlist, type OpAllowlistConfig } from "../opAllowlist.js"
 import type { PgSponsorshipQuotaStore } from "../../stores/PgSponsorshipQuotaStore.js"
@@ -111,9 +111,13 @@ export function createPaymasterRouter(
   allowlist: OpAllowlistConfig,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   quota: QuotaConfig,
-  opts: { sponsorDeadlineMs?: number } = {},
+  opts: {
+    sponsorDeadlineMs?: number
+    limiters: Pick<AccountServiceLimiters, "onboardingGated" | "subject">
+  },
 ): Router {
   const sponsorDeadlineMs = opts.sponsorDeadlineMs ?? SPONSOR_DEADLINE_MS
+  const { limiters } = opts
   const router = Router()
 
   router.get("/info", (_req, res) => {
@@ -128,10 +132,10 @@ export function createPaymasterRouter(
 
   router.post(
     "/sponsor",
-    onboardingLimiter(gateDeps.testMode),
+    limiters.onboardingGated,
     validateRequest(SponsorSchema),
     gate,
-    subjectLimiter(gateDeps.testMode),
+    limiters.subject,
     async (req, res) => {
       const userOp = toPackedUserOp(req.body.userOp)
       const slot = quotaSlotFor(req, userOp, quota)

@@ -74,6 +74,13 @@ export interface AccountServiceConfig {
   sponsorshipQuotaMax: number
   sponsorshipQuotaWindowSeconds: number
 
+  /**
+   * Keys limiter counters so client identifiers are never stored in the clear. Must be the SAME
+   * value on every replica — a per-process secret would make each one count the same client
+   * separately, which is the bug the shared store exists to fix.
+   */
+  rateLimitPepper: string
+
   // ── a1 gasless stack (paymaster + bundler) — required only when enabled ──
   /** L1 JSON-RPC endpoint (userOpHash computation + the self-mode clients). */
   l1RpcUrl?: string
@@ -370,6 +377,10 @@ export function loadConfig(): AccountServiceConfig {
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
     sponsorshipQuotaMax,
+    // No default: a shared constant would be no secret at all, and a per-process random value
+    // would silently un-share the counters. Only needed outside test mode, where the limiters
+    // are pass-throughs and the store is never constructed.
+    rateLimitPepper: IS_TEST_MODE ? "" : requireEnv("ACCOUNT_RATE_LIMIT_PEPPER"),
     sponsorshipQuotaWindowSeconds: requirePositiveInt(
       "ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS",
       process.env.ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS,

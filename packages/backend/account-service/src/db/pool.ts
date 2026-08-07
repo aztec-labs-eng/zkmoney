@@ -1,37 +1,67 @@
 /**
- * Postgres pool for the account-service (App-Attest counters + claim ledgers).
- * Uses DATABASE_URL; falls back to localhost defaults for local dev. Mirrors
- * ens-gateway/src/db/pool.ts.
+ * Postgres pools for the account-service. Uses DATABASE_URL; falls back to
+ * localhost defaults for local dev. Mirrors ens-gateway/src/db/pool.ts.
+ *
+ * Every pool sets an explicit acquisition timeout. node-postgres defaults it to
+ * 0 — wait forever — so a saturated pool produces a hang rather than an error,
+ * and every catch-based failure posture in the service stops working: the quota
+ * ledger cannot return its fail-closed 503, and the limiters cannot fail open.
+ * A bounded wait is what turns saturation into a decision instead of a stall.
  */
 
 import pg from "pg"
 
 const { Pool } = pg
 
-export function createPool(): pg.Pool {
-  const connectionString = process.env.DATABASE_URL
+/** Long enough to ride out a brief burst, short enough that callers still get an answer. */
+const ACQUIRE_TIMEOUT_MS = 3_000
+const STATEMENT_TIMEOUT_MS = 5_000
 
+/**
+ * Limiter writes land on their own pool. They run on nearly every request, far more often than
+ * the ledgers, and a shared pool would let that volume queue ahead of quota-ledger work — letting
+ * cheap traffic starve the control that protects money.
+ */
+const LIMITER_POOL_MAX = 5
+const LEDGER_POOL_MAX = 10
+
+function poolConfig(max: number): pg.PoolConfig {
+  const connectionString = process.env.DATABASE_URL
+  const base = {
+    max,
+    connectionTimeoutMillis: ACQUIRE_TIMEOUT_MS,
+    statement_timeout: STATEMENT_TIMEOUT_MS,
+  }
   if (connectionString) {
     // Plaintext-local hosts (localhost, loopback, dotless compose service
     // names) get ssl off; everything else encrypts without cert verification
     // (private-subnet RDS, Amazon-CA-signed cert).
-    return new Pool({
+    return {
+      ...base,
       connectionString,
-      max: 10,
       ssl: /@(localhost|127\.0\.0\.1|postgres[^.:/]*)[:/]/.test(connectionString)
         ? false
         : { rejectUnauthorized: false },
-    })
+    }
   }
-
-  return new Pool({
+  return {
+    ...base,
     host: process.env.PGHOST ?? "localhost",
     port: parseInt(process.env.PGPORT ?? "5432", 10),
     database: process.env.PGDATABASE ?? "account_service",
     user: process.env.PGUSER ?? "postgres",
     password: process.env.PGPASSWORD ?? "postgres",
-    max: 10,
-  })
+  }
+}
+
+/** The ledger pool: App-Attest counters, claim ledger, sponsorship quota. */
+export function createPool(): pg.Pool {
+  return new Pool(poolConfig(LEDGER_POOL_MAX))
+}
+
+/** The limiter pool, isolated from the ledgers so its volume cannot queue ahead of them. */
+export function createLimiterPool(): pg.Pool {
+  return new Pool(poolConfig(LIMITER_POOL_MAX))
 }
 
 export type { Pool } from "pg"

@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest"
+import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { AddressInfo } from "node:net"
 import type { Express } from "express"
 import type { Address, Hex } from "viem"
 
 import { createApp } from "../app.js"
 import type { AccountServiceConfig } from "../src/config.js"
+import { createPool } from "../src/db/pool.js"
+import { ONBOARDING_GATED_MAX } from "../src/gating/rateLimiting.js"
+import { resetLimiterCounters } from "./harness/limiters.js"
 
 const NAME = ("0x" + "11".repeat(32)) as Hex
 const ADDR = ("0x" + "22".repeat(20)) as Address
@@ -15,8 +18,19 @@ const EDGE = "198.51.100.7"
 const VIEWER_A = "203.0.113.10"
 const VIEWER_B = "203.0.113.11"
 
-// onboardingLimiter's per-key budget.
-const ONBOARDING_MAX = 10
+// Imported, never copied: a local constant silently desyncs the next time a budget moves.
+const BUDGET = ONBOARDING_GATED_MAX
+
+// Counters are shared storage; without a reset this suite inherits earlier counts.
+const pool = createPool()
+
+beforeEach(async () => {
+  await resetLimiterCounters(pool)
+})
+
+afterAll(async () => {
+  await pool.end()
+})
 
 function domainOnlyConfig(): AccountServiceConfig {
   return {
@@ -31,6 +45,7 @@ function domainOnlyConfig(): AccountServiceConfig {
     reservationLeaseSeconds: 120,
     maxClaimAttempts: 5,
     sponsorshipQuotaMax: 5,
+    rateLimitPepper: "test-pepper",
     sponsorshipQuotaWindowSeconds: 86_400,
     paymasterValidityWindowSeconds: 3600,
     paymasterVerificationGasLimit: 100000n,
@@ -67,7 +82,7 @@ describe("client IP resolution behind CloudFront → ALB", () => {
     const { app, shutdown } = await createApp(domainOnlyConfig())
     try {
       await withServer(app, async (base) => {
-        for (let i = 0; i < ONBOARDING_MAX; i++) {
+        for (let i = 0; i < BUDGET; i++) {
           expect((await sign(base, `${VIEWER_A}, ${EDGE}`)).status).toBe(401)
         }
         expect((await sign(base, `${VIEWER_A}, ${EDGE}`)).status).toBe(429)

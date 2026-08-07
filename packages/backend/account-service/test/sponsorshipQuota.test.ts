@@ -32,6 +32,7 @@ import type { Sponsorship } from "../src/services/paymaster/paymaster_service.js
 import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCredential.js"
 import type { OpAllowlistConfig } from "../src/services/opAllowlist.js"
 import { fakeSessionStore, generateSessionKeys, xSessionHeaders } from "./harness/xSession.js"
+import { disabledLimiters } from "./harness/limiters.js"
 
 const REGISTRY = `0x${"12".repeat(20)}` as Address
 const FACTORY = `0x${"44".repeat(20)}` as Address
@@ -105,7 +106,9 @@ function buildApp(opts: {
       ALLOWLIST,
       { testMode: false, verifiers: [new XSessionCredential(sessions.store as never)] },
       opts.quota,
-      { sponsorDeadlineMs: opts.sponsorDeadlineMs },
+      // Pass-throughs: this suite asserts on quota behavior, and its ~19 gate-passing requests
+      // under one subject would otherwise spend the shared subject budget.
+      { sponsorDeadlineMs: opts.sponsorDeadlineMs, limiters: disabledLimiters() },
     ),
   )
   return { app, sponsor }

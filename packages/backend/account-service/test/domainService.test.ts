@@ -138,10 +138,19 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
       signName: vi.fn(async () => ({ signature: SIG, nonce: "1", deadline: "2" })),
     } as unknown as import("../src/services/domain/domain_service.js").DomainService
     const { createDomainRouter } = await import("../src/services/domain/router.js")
+    const { liveLimiters, resetLimiterCounters } = await import("./harness/limiters.js")
+    const { ONBOARDING_GATED_MAX } = await import("../src/gating/rateLimiting.js")
+    const { createPool } = await import("../src/db/pool.js")
+
+    const pool = createPool()
+    await resetLimiterCounters(pool)
 
     const app = express()
     app.use(express.json())
-    app.use("/domain", createDomainRouter(service, { testMode: false, verifiers: [] }))
+    app.use(
+      "/domain",
+      createDomainRouter(service, { testMode: false, verifiers: [] }, liveLimiters(pool)),
+    )
 
     const server = app.listen(0)
     await new Promise((r) => server.once("listening", r))
@@ -149,7 +158,7 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
     try {
       const body = JSON.stringify({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
       let limited: Response | undefined
-      for (let i = 0; i < 12 && !limited; i++) {
+      for (let i = 0; i < ONBOARDING_GATED_MAX + 1 && !limited; i++) {
         const res = await fetch(`${base}/domain/sign`, {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -161,6 +170,9 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
       expect(await limited!.json()).not.toHaveProperty("reason")
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
+      // The budget is exhausted on purpose; counters are shared storage, so leave it clean.
+      await resetLimiterCounters(pool)
+      await pool.end()
     }
   })
 })
@@ -187,6 +199,7 @@ describe("createApp — domain-only clock wiring", () => {
       reservationLeaseSeconds: 120,
       maxClaimAttempts: 5,
       sponsorshipQuotaMax: 5,
+      rateLimitPepper: "test-pepper",
       sponsorshipQuotaWindowSeconds: 86_400,
       paymasterValidityWindowSeconds: 3600,
       paymasterVerificationGasLimit: 100000n,

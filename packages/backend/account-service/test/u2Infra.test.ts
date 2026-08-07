@@ -17,6 +17,8 @@ const KMS_ARN = "arn:aws:kms:us-east-1:000000000000:key/dummy"
 const REGISTRY = `0x${"11".repeat(20)}`
 const ADDR = `0x${"22".repeat(20)}`
 
+// Required outside test mode; captured in the snapshot so resetEnv keeps restoring it.
+process.env.ACCOUNT_RATE_LIMIT_PEPPER = "test-pepper"
 const ENV_SNAPSHOT = { ...process.env }
 function resetEnv(): void {
   for (const k of Object.keys(process.env)) if (!(k in ENV_SNAPSHOT)) delete process.env[k]
@@ -183,6 +185,7 @@ describe("freeze kill-switch", () => {
       reservationLeaseSeconds: 120,
       maxClaimAttempts: 5,
       sponsorshipQuotaMax: 5,
+      rateLimitPepper: "test-pepper",
       sponsorshipQuotaWindowSeconds: 86_400,
       paymasterValidityWindowSeconds: 3600,
       paymasterVerificationGasLimit: 100000n,
