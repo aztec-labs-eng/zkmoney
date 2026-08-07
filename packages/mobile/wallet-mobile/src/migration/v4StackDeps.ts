@@ -102,10 +102,12 @@ export interface MobileV4Prover {
    * The next L1-operation payload for a not-yet-landed batch, or null when none remain — the
    * caller's signal that everything for this round has been broadcast.
    *
-   * One per call: the caller broadcasts one operation per invocation, so proving every batch
-   * would waste v4 TEE work and single-use SIPA resolutions on payloads it then discards. The
-   * recipient is resolved fresh per payload rather than reused from boot, since a resolved SIPA
-   * address is single-use; each operation therefore binds its own freshly-gated address.
+   * One payload per call: the caller fills its per-tx batch by invoking this repeatedly with an
+   * accumulating skip set, so proving stays lazy — only payloads that will be broadcast this
+   * round are built, and no v4 TEE work or single-use SIPA resolution is spent on a payload
+   * that gets discarded. The recipient is resolved fresh per payload rather than reused from
+   * boot, since a resolved SIPA address is single-use; each operation therefore binds its own
+   * freshly-gated address.
    */
   nextExitPayload(request?: MobileV4PayloadRequest): Promise<MobileV4ExitPayload | null>
   /**

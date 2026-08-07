@@ -114,6 +114,9 @@ minter: {
     /** name() */
     name: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** noop() */
+    noop: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

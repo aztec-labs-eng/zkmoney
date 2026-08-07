@@ -1,0 +1,86 @@
+import type { WithdrawalRecord } from "@obsidion/front-core"
+import { fireEvent, type AnalyticsProps } from "../../lib/analytics"
+
+/**
+ * L1-leg funnel reporting for withdrawals. The tracker's phases and timestamps live in the
+ * persisted record (`phaseEnteredAt` = when finalizing_l1 began, untouched by the `done` patch;
+ * `endTime` = terminal stamp), so durations survive reloads — an L1 wait typically outlives the
+ * tab. What must NOT survive twice is the report itself, so the reported-phase map persists in
+ * localStorage, keyed by the withdrawal's random localId, and prunes to ids still in the store.
+ * Only phase names and durations are emitted — never the recipient, amount, or any hash.
+ */
+
+const REPORTED_KEY = "webwallet.analytics.withdrawFunnel"
+
+/** Highest phase already reported per localId. */
+export type ReportedPhases = Record<string, "finalizing_l1" | "done">
+
+export interface FunnelEvent {
+  event: "withdraw_finalization_ready" | "withdraw_finalized"
+  props: AnalyticsProps
+}
+
+function readyProps(r: WithdrawalRecord): AnalyticsProps {
+  return {
+    since_confirm_ms: r.phaseEnteredAt !== undefined ? r.phaseEnteredAt - r.startTime : undefined,
+  }
+}
+
+function finalizedProps(r: WithdrawalRecord): AnalyticsProps {
+  return {
+    l1_wait_ms:
+      r.endTime !== undefined && r.phaseEnteredAt !== undefined
+        ? r.endTime - r.phaseEnteredAt
+        : undefined,
+    total_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
+  }
+}
+
+/**
+ * Events owed for the current records against what was already reported. A `done` record that was
+ * never seen entering finalizing_l1 (tab closed through the whole L1 leg) reports both steps at
+ * once — the record's timestamps carry the durations regardless of when we look.
+ */
+export function withdrawTransitions(
+  records: WithdrawalRecord[],
+  reported: ReportedPhases,
+): { events: FunnelEvent[]; next: ReportedPhases } {
+  const events: FunnelEvent[] = []
+  const next: ReportedPhases = {}
+  for (const r of records) {
+    const prior = reported[r.localId]
+    if (r.phase === "finalizing_l1") {
+      if (prior === undefined)
+        events.push({ event: "withdraw_finalization_ready", props: readyProps(r) })
+      next[r.localId] = "finalizing_l1"
+    } else if (r.phase === "done") {
+      if (prior === undefined)
+        events.push({ event: "withdraw_finalization_ready", props: readyProps(r) })
+      if (prior !== "done") events.push({ event: "withdraw_finalized", props: finalizedProps(r) })
+      next[r.localId] = "done"
+    } else if (prior !== undefined) {
+      // Reorg demoted the record below finalizing_l1 — keep the mark so re-entry doesn't re-report.
+      next[r.localId] = prior
+    }
+  }
+  return { events, next }
+}
+
+function readReported(): ReportedPhases {
+  try {
+    return (JSON.parse(localStorage.getItem(REPORTED_KEY) ?? "{}") as ReportedPhases) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+/** Diff the records against the persisted reported map, emit what's owed, persist the new map. */
+export function reportWithdrawFunnel(records: WithdrawalRecord[]): void {
+  try {
+    const { events, next } = withdrawTransitions(records, readReported())
+    for (const e of events) fireEvent(e.event, e.props)
+    localStorage.setItem(REPORTED_KEY, JSON.stringify(next))
+  } catch {
+    // Analytics must never break the withdrawals view.
+  }
+}

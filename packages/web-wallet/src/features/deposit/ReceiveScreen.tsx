@@ -15,8 +15,10 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { accountNeedsInit } from "../onboarding/accountSetup"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
@@ -57,6 +59,10 @@ export function ReceiveScreen() {
   // A string (not the object) so the resolve effect below doesn't re-fire every
   // render — loadWalletIdentity() returns a fresh object each call.
   const handle = loadWalletIdentity()?.handle
+  // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
+  // publishing a deposit address for a name that may be lost must not happen at all.
+  const claiming = useTagPresentationPending()
+  const escalated = useRegistrationEscalated()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
@@ -74,18 +80,39 @@ export function ReceiveScreen() {
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
 
+  useEffect(() => {
+    fireEvent("deposit_sheet_opened")
+  }, [])
+
   // `fresh` derives and broadcasts a new address instead of serving the cached one — an
   // in-browser proof plus a broadcast, so it is only ever user-initiated.
   const resolveAddress = useCallback(
     (fresh = false) => {
       if (!handle || !obsidionWallet || !contractService) return
+      // Funnel timing: `elapsed` spans start → address; `stageLap` measures each gateway stage (the
+      // "proving" stage lap is the ZK resolution proof, the headline number). A cached republish
+      // never fires "resolving", so `cached` is the pre-warm hit signal.
+      const elapsed = lapTimer()
+      const stageLap = lapTimer()
+      let sawResolving = false
+      fireEvent("address_resolve_started", { fresh })
+      const onStage = (next: DepositStage) => {
+        if (next === "resolving") sawResolving = true
+        fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
+        setStage(next)
+      }
       // `stage` is cleared per terminal branch, never on the outer chain: `depositAddress` settles
       // as soon as the address is known, while the publish behind it keeps reporting stages. A
       // single outer `finally` would clear the stage before those arrive and leave it stuck on the
       // last one forever — which disables the refresh control below for the rest of the mount.
       gateway
-        .depositAddress(obsidionWallet, contractService, handle, { fresh, onStage: setStage })
+        .depositAddress(obsidionWallet, contractService, handle, { fresh, onStage })
         .then((next) => {
+          fireEvent("address_resolve_succeeded", {
+            duration_ms: elapsed(),
+            cached: !sawResolving,
+            fresh,
+          })
           setDeposit(next)
           // The address is usable immediately; publishing is what makes it sweepable, so it gets
           // its own indicator rather than blocking the address behind a spinner.
@@ -95,14 +122,23 @@ export function ReceiveScreen() {
             return
           }
           setPublishing(true)
+          const publishLap = lapTimer()
           next.published
-            .catch((e) => showReportableError(e, "deposit:publish", { message: friendlyError(e) }))
+            .then(() => fireEvent("address_published", { duration_ms: publishLap() }))
+            .catch((e) => {
+              fireEvent("address_publish_failed", {
+                duration_ms: publishLap(),
+                code: failureCode(e),
+              })
+              showReportableError(e, "deposit:publish", { message: friendlyError(e) })
+            })
             .finally(() => {
               setPublishing(false)
               setStage(undefined)
             })
         })
         .catch((e) => {
+          fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
           showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
           setStage(undefined)
         })
@@ -132,14 +168,56 @@ export function ReceiveScreen() {
   // sponsored-broadcast slot, so a context value re-identifying must not silently buy another.
   const resolved = useRef(false)
   useEffect(() => {
-    if (needsGesture !== false || resolved.current) return
+    // The claiming gate is effectful, not cosmetic: while the registration is unconfirmed, no
+    // address may be derived or published for a name that may be lost. It never consumes the
+    // once-per-mount ref, so pending → settled re-triggers the auto-resolve without a remount.
+    if (claiming || needsGesture !== false || resolved.current) return
     resolved.current = true
     resolveAddress()
-  }, [resolveAddress, needsGesture])
+  }, [resolveAddress, claiming, needsGesture])
+
+  if (claiming) {
+    return (
+      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        <ScreenNavBar title="Add funds" leadingIcon="back" onLeading={() => navigate("/")} />
+        <Card>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              textAlign: "center",
+              padding: "18px 8px",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span>
+              Your @tag is still being claimed — deposit addresses become available once it settles.{" "}
+              {escalated
+                ? "This is taking longer than usual."
+                : "This usually takes about a minute."}
+            </span>
+            {/* The gate is closed until the claim settles, and web has no background re-sign —
+                the claim page is where the status check and the start-over live. */}
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-type-body-sm"
+              style={{ color: "var(--accent-green, #6c9)" }}
+              onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
+            >
+              Check on your claim
+            </button>
+          </div>
+        </Card>
+      </div>
+    )
+  }
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
     setPhase("depositing")
+    const elapsed = lapTimer()
     try {
       const res = await gateway.deposit(obsidionWallet, contractService, {
         target: deposit,
@@ -150,7 +228,13 @@ export function ReceiveScreen() {
       })
       setDeposit({ address: res.address, name: res.name })
       setPhase("sent")
+      // Display units are whole-token, so bucket the integer part with decimals 0.
+      fireEvent("deposit_funded", {
+        duration_ms: elapsed(),
+        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      })
     } catch (e) {
+      fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
       showReportableError(e, "deposit:send", { message: friendlyError(e) })
       setPhase("form")
     }
@@ -182,6 +266,14 @@ export function ReceiveScreen() {
         </div>
       )}
 
+      {/* The init check is a chain read; hold the surface until it settles rather than flashing
+          the funding form at someone about to be shown the passkey card instead. */}
+      {phase === "form" && needsGesture === undefined && (
+        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0" }}>
+          <Spinner size={20} />
+        </div>
+      )}
+
       {/* Also shown while the address itself is being generated: that runs an
           in-browser proof and a broadcast, so the screen would otherwise sit blank for seconds. */}
       {(phase === "depositing" || (stage && !deposit)) && (
@@ -208,7 +300,7 @@ export function ReceiveScreen() {
         </>
       )}
 
-      {phase === "form" && !(needsGesture && !deposit) && (
+      {phase === "form" && needsGesture !== undefined && !(needsGesture && !deposit) && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>

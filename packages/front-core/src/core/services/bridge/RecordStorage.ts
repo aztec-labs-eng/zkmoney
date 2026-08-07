@@ -29,6 +29,13 @@ export interface RecordStorageOptions<TRecord> {
   sortBy?: (record: TRecord) => number
   /** Label used in console warnings. Defaults to "RecordStorage". */
   label?: string
+  /** Optional: rewrite each record as it comes off storage — e.g. drop keys the schema no longer has. */
+  normalize?: (record: TRecord) => TRecord
+  /**
+   * When true, a failed storage write rejects the mutation instead of warn-and-swallow.
+   * For stores whose callers must know a record durably exists before acting on it.
+   */
+  strict?: boolean
 }
 
 type UpdatedListener<TRecord> = (record: TRecord) => void
@@ -40,6 +47,8 @@ export class RecordStorage<TRecord> {
   private keyOf: (record: TRecord) => string
   private sortBy?: (record: TRecord) => number
   private label: string
+  private strict: boolean
+  private normalize?: (record: TRecord) => TRecord
 
   private records = new Map<string, TRecord>()
   private loaded = false
@@ -63,6 +72,8 @@ export class RecordStorage<TRecord> {
     this.keyOf = options.keyOf
     this.sortBy = options.sortBy
     this.label = options.label ?? "RecordStorage"
+    this.strict = options.strict ?? false
+    this.normalize = options.normalize
   }
 
   // ============================================================================
@@ -74,12 +85,15 @@ export class RecordStorage<TRecord> {
     if (this.loadPromise) return this.loadPromise
 
     this.loadPromise = (async () => {
+      let rewritten = false
       try {
         const raw = await this.storage.getItem(this.storageKey)
         if (raw) {
           const parsed = JSON.parse(raw) as Record<string, TRecord>
           for (const [k, record] of Object.entries(parsed)) {
-            this.records.set(k, record)
+            const next = this.normalize ? this.normalize(record) : record
+            if (JSON.stringify(next) !== JSON.stringify(record)) rewritten = true
+            this.records.set(k, next)
           }
         }
       } catch (err) {
@@ -87,6 +101,10 @@ export class RecordStorage<TRecord> {
       } finally {
         this.loaded = true
       }
+      // `normalize` rewrites memory only. Without this write-back the stale at-rest copy — the keys
+      // a normalizer exists to drop — survives until some unrelated mutation happens to rewrite it.
+      // Best-effort: a store that cannot persist here still serves the normalized records.
+      if (rewritten) await this.persist().catch(() => {})
     })()
 
     await this.loadPromise
@@ -116,6 +134,7 @@ export class RecordStorage<TRecord> {
       await this.storage.setItem(this.storageKey, JSON.stringify(obj))
     } catch (err) {
       logger.warn(`[${this.label}] Failed to persist:`, err)
+      if (this.strict) throw err
     }
   }
 
@@ -147,8 +166,17 @@ export class RecordStorage<TRecord> {
    */
   async setRecord(key: string, record: TRecord): Promise<TRecord> {
     await this.load()
+    const previous = this.records.get(key)
     this.records.set(key, record)
-    await this.persist()
+    try {
+      await this.persist()
+    } catch (err) {
+      // Strict stores promise the caller that a rejected write left no trace: without the
+      // rollback the in-memory value survives and a later successful write commits it.
+      if (previous === undefined) this.records.delete(key)
+      else this.records.set(key, previous)
+      throw err
+    }
     this.emitUpdated(record)
     this.emitListChanged()
     return record

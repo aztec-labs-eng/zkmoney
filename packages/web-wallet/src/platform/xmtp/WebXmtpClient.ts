@@ -14,6 +14,7 @@ import {
   Client,
   ConsentState,
   IdentifierKind,
+  LogLevel,
   Opfs,
   SortDirection,
   type ClientOptions,
@@ -106,6 +107,9 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       env: options.env,
       dbEncryptionKey: options.dbEncryptionKey,
       codecs: webXmtpCodecs,
+      // Silences libxmtp's wasm tracing output and the SDK's per-action worker-bridge logging.
+      // Raise to LogLevel.Debug to get either back.
+      loggingLevel: LogLevel.Off,
     } as unknown as ClientOptions
     const cachedInboxId = await options.storage.getItem(XMTP_INBOX_ID_STORAGE_KEY)
     const client = cachedInboxId

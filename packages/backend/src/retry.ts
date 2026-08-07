@@ -26,13 +26,36 @@ export interface RetryOptions {
   description?: string
 }
 
+// Shared with backoffTotalMs, so a derived budget cannot drift from the schedule actually walked.
+const DEFAULT_MAX_ATTEMPTS = 10
+const DEFAULT_BASE_DELAY_MS = 2_000
+const DEFAULT_MAX_DELAY_MS = 60_000
+
+/**
+ * Total delay retryWithBackoff sleeps across a full run — one delay between each consecutive pair
+ * of attempts. Callers derive time budgets from this (settleRetry's safety bound; jwk-cron's
+ * stated operational window rides the no-options total).
+ */
+export function backoffTotalMs(
+  options: Pick<RetryOptions, "maxAttempts" | "baseDelayMs" | "maxDelayMs"> = {},
+): number {
+  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
+  const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS
+  const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS
+  let total = 0
+  for (let attempt = 1; attempt < maxAttempts; attempt++) {
+    total += Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt - 1))
+  }
+  return total
+}
+
 export async function retryWithBackoff<T>(
   op: () => Promise<T>,
   options: RetryOptions = {},
 ): Promise<T> {
-  const maxAttempts = options.maxAttempts ?? 10
-  const baseDelayMs = options.baseDelayMs ?? 2_000
-  const maxDelayMs = options.maxDelayMs ?? 60_000
+  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
+  const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS
+  const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS
   const description = options.description ?? "operation"
 
   let lastErr: unknown

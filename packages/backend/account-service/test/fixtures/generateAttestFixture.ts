@@ -9,6 +9,10 @@
  *   - generateAssertion takes a Buffer clientDataHash (matching the gate's
  *     32-byte digest boundary), not a hex string.
  *
+ * The CA chain is process-wide, the credential key is per call: pass a
+ * `createTestCredential()` result to mint a distinct keyId (one simulated
+ * device); omit it and every call shares one key, and therefore one subject.
+ *
  * Uses @peculiar/x509 for cert generation with precise control over the Apple
  * nonce extension encoding. Produces CBOR blobs that pass AppAttestVerifier.
  */
@@ -28,23 +32,33 @@ const APPLE_NONCE_OID = "1.2.840.113635.100.8.2"
 /** Development-environment AAGUID — inject as AppAttestVerifier opts.aaguid in tests. */
 export const TEST_AAGUID = Buffer.from("appattestdevelop", "ascii")
 
-// ── Cached cert chain ───────────────────────────────────────────────────────
+// ── Cached cert chain + credential keys ─────────────────────────────────────
 
 interface TestChain {
   rootCert: x509.X509Certificate
   rootKeyPair: CryptoKeyPair
   intermediateKeyPair: CryptoKeyPair
   intermediateCertDer: ArrayBuffer
-  credentialKeyPair: CryptoKeyPair
-  credentialPrivateKeyRaw: Uint8Array
-  credentialPublicKeyUncompressed: Uint8Array
 }
 
-let _chain: TestChain | null = null
+/** One device's credential key. keyId is its digest, so a distinct key is a distinct subject. */
+export interface TestCredential {
+  keyPair: CryptoKeyPair
+  privateKeyRaw: Uint8Array
+  publicKeyUncompressed: Uint8Array
+}
 
-async function getChain(): Promise<TestChain> {
-  if (_chain) return _chain
+// Memoized as promises, not values: callers minting credentials in parallel must share one root
+// CA, or a verifier pinned to one PEM rejects the other's chain.
+let _chain: Promise<TestChain> | null = null
+let _defaultCredential: Promise<TestCredential> | null = null
 
+function getChain(): Promise<TestChain> {
+  if (!_chain) _chain = buildChain()
+  return _chain
+}
+
+async function buildChain(): Promise<TestChain> {
   // Root CA (P-384).
   const rootAlg: EcKeyGenParams = { name: "ECDSA", namedCurve: "P-384" }
   const rootKeyPair = await globalThis.crypto.subtle.generateKey(rootAlg, true, ["sign", "verify"])
@@ -70,27 +84,28 @@ async function getChain(): Promise<TestChain> {
     signingAlgorithm: { name: "ECDSA", hash: "SHA-384" },
   })
 
-  // Credential key (P-256).
-  const credAlg: EcKeyGenParams = { name: "ECDSA", namedCurve: "P-256" }
-  const credentialKeyPair = await globalThis.crypto.subtle.generateKey(credAlg, true, ["sign", "verify"])
-
-  // Extract the raw private key.
-  const jwk = await globalThis.crypto.subtle.exportKey("jwk", credentialKeyPair.privateKey)
-  const credentialPrivateKeyRaw = new Uint8Array(Buffer.from(jwk.d!, "base64url"))
-
-  // Uncompressed public key (65 bytes).
-  const credentialPublicKeyUncompressed = p256.getPublicKey(credentialPrivateKeyRaw, false)
-
-  _chain = {
+  return {
     rootCert,
     rootKeyPair,
     intermediateKeyPair,
     intermediateCertDer: intermediateCert.rawData,
-    credentialKeyPair,
-    credentialPrivateKeyRaw,
-    credentialPublicKeyUncompressed,
   }
-  return _chain
+}
+
+/** A fresh P-256 credential key under the same test CA — one simulated device. */
+export async function createTestCredential(): Promise<TestCredential> {
+  const credAlg: EcKeyGenParams = { name: "ECDSA", namedCurve: "P-256" }
+  const keyPair = await globalThis.crypto.subtle.generateKey(credAlg, true, ["sign", "verify"])
+  const jwk = await globalThis.crypto.subtle.exportKey("jwk", keyPair.privateKey)
+  const privateKeyRaw = new Uint8Array(Buffer.from(jwk.d!, "base64url"))
+  // Uncompressed public key (65 bytes).
+  return { keyPair, privateKeyRaw, publicKeyUncompressed: p256.getPublicKey(privateKeyRaw, false) }
+}
+
+/** The process-wide credential used whenever a caller passes none. */
+function defaultCredential(): Promise<TestCredential> {
+  if (!_defaultCredential) _defaultCredential = createTestCredential()
+  return _defaultCredential
 }
 
 // ── Apple nonce extension encoder ───────────────────────────────────────────
@@ -177,11 +192,12 @@ export async function getTestRootCaPem(): Promise<string> {
  * `preimage(keyId)` is the attest-challenge string the cert nonce binds — pass
  * the route's canonical ATTEST_KEY_PREIMAGE so the fixture and the route agree
  * byte-for-byte. The returned `clientDataHash` is the 32-byte digest the
- * verifier expects.
+ * verifier expects. `opts.credential` mints the attestation under a caller-owned
+ * key; without it every call shares one key and therefore one keyId.
  */
 export async function generateAttestation(
   preimage: (keyId: string) => string,
-  opts?: { credentialNotAfter?: Date },
+  opts?: { credentialNotAfter?: Date; credential?: TestCredential },
 ): Promise<{
   attestation: string
   keyId: string
@@ -189,12 +205,13 @@ export async function generateAttestation(
   clientDataHash: Buffer
 }> {
   const chain = await getChain()
+  const credential = opts?.credential ?? (await defaultCredential())
 
   // keyId is derived from the credential pubkey first; the challenge binds it.
-  const keyId = createHash("sha256").update(chain.credentialPublicKeyUncompressed).digest("base64")
+  const keyId = createHash("sha256").update(credential.publicKeyUncompressed).digest("base64")
   const clientDataHash = createHash("sha256").update(preimage(keyId), "utf-8").digest()
 
-  const authData = buildAttestationAuthData(chain.credentialPublicKeyUncompressed)
+  const authData = buildAttestationAuthData(credential.publicKeyUncompressed)
 
   // nonce = SHA-256(authData || clientDataHash).
   const nonce = createHash("sha256").update(Buffer.concat([authData, clientDataHash])).digest()
@@ -208,7 +225,7 @@ export async function generateAttestation(
     notBefore: new Date("2025-06-01"),
     notAfter: opts?.credentialNotAfter ?? new Date("2035-06-01"),
     signingKey: chain.intermediateKeyPair.privateKey,
-    publicKey: chain.credentialKeyPair.publicKey,
+    publicKey: credential.keyPair.publicKey,
     signingAlgorithm: { name: "ECDSA", hash: "SHA-256" },
     extensions: [new x509.Extension(APPLE_NONCE_OID, false, nonceExtValue)],
   })
@@ -224,7 +241,7 @@ export async function generateAttestation(
   return {
     attestation: Buffer.from(encode(attestationObj)).toString("base64"),
     keyId,
-    publicKey: Buffer.from(chain.credentialPublicKeyUncompressed).toString("hex"),
+    publicKey: Buffer.from(credential.publicKeyUncompressed).toString("hex"),
     clientDataHash,
   }
 }
@@ -232,15 +249,17 @@ export async function generateAttestation(
 /**
  * Generate a CBOR-encoded App Attest assertion over `clientDataHash` (a 32-byte
  * Buffer — the same digest the gate passes the verifier). `appId` defaults to
- * the test app id; override it to forge an rpIdHash mismatch.
+ * the test app id; override it to forge an rpIdHash mismatch. `credential` must
+ * be the one the matching attestation was minted under.
  */
 export async function generateAssertion(
   clientDataHash: Buffer,
   counter: number,
   appId: string = TEST_APP_ID,
   highS: boolean = false,
+  credential?: TestCredential,
 ): Promise<string> {
-  const chain = await getChain()
+  const key = credential ?? (await defaultCredential())
   const authenticatorData = buildAssertionAuthData(counter, appId)
 
   const nonce = createHash("sha256")
@@ -250,7 +269,7 @@ export async function generateAssertion(
   // prehash matches real devices: the Secure Enclave signs SHA256(nonce). A real
   // Secure Enclave emits either s-half; `highS` forges the high-s variant to prove
   // the verifier (noble p256, lowS:false) still accepts it.
-  const sig = p256.sign(nonce, chain.credentialPrivateKeyRaw, { lowS: true, prehash: true })
+  const sig = p256.sign(nonce, key.privateKeyRaw, { lowS: true, prehash: true })
   const signature = highS
     ? derEncodeSig(sig.r, p256.CURVE.n - sig.s)
     : Buffer.from(sig.toDERRawBytes())

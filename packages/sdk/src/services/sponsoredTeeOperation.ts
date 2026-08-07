@@ -51,11 +51,17 @@ import {
   MAX_SPONSORED_CALLS,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
+  claimFpcSponsoredFee,
   type ClassWitnessInput,
   type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
-import { computePublishDaLogEmittedLengths, dedupeByAddressString } from "./teeOperation.js"
+import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
+import { dedupeByAddressString } from "./teeOperation.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { BenchmarkFlow } from "@obsidion/core/types"
+import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
+import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
+import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
 const log = createLogger("wallet-sdk:sponsored-tee-operation")
 
@@ -95,14 +101,25 @@ export interface SponsoredTeeOperationResult {
   sendOpts: {
     additionalScopes: AztecAddress[]
     finalize: PayloadFinalizer
+    /** The batch's whitelist gas, declared as the tx's limits — see `claimFpcSponsoredFee`. */
+    fee: ReturnType<typeof claimFpcSponsoredFee>
   }
 }
 
 export async function buildSponsoredTeeOperation(
-  ctx: { wallet: ObsidionWallet; node: AztecNode },
+  ctx: {
+    wallet: ObsidionWallet
+    node: AztecNode
+    /** Benchmark correlation id; when set (and the flag is on) the finalizer contributes the TEE leg. */
+    operationId?: string
+    benchmarkFlow?: BenchmarkFlow
+  },
   args: SponsoredTeeOperationArgs,
 ): Promise<SponsoredTeeOperationResult> {
   const { node } = ctx
+  // Time-perf benchmark TEE-leg span, same gate as `buildTeeOperation`: flag on
+  // AND a caller-threaded operationId. `contributeTee` never throws into the flow.
+  const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
   const {
     fpcAddress,
     fpcArtifact,
@@ -147,7 +164,7 @@ export async function buildSponsoredTeeOperation(
     opCapsules: Capsule[],
     tail: { call: FunctionCall; classWitness?: undefined }[],
     extraCapsules: Capsule[],
-  ): Promise<ExecutionPayload> => {
+  ): Promise<{ payload: ExecutionPayload; innerCalls: FunctionCall[] }> => {
     const innerCalls: FunctionCall[] = []
     const classWitnesses: (ClassWitnessInput | undefined)[] = []
     if (args.accountCall) {
@@ -177,15 +194,16 @@ export async function buildSponsoredTeeOperation(
       combinedAuthWitness: args.combinedAuthWitness,
       extraCapsules: dedupeCapsules([...collectedOpCapsules, ...extraCapsules]),
     }
-    return args.claim
-      ? buildClaimSubscribePayload({ ...common, claim: args.claim })
-      : buildClaimSponsorPayload(common)
+    const payload = args.claim
+      ? await buildClaimSubscribePayload({ ...common, claim: args.claim })
+      : await buildClaimSponsorPayload(common)
+    return { payload, innerCalls }
   }
 
-  // Simulation shape: [auth?, reset, ...ops] with only the seed capsule — the
-  // wallet's single internal sim is both the gas source and the effects feed
-  // the TEE attests over.
-  const payload = await assembleSponsored([seedCapsule], [], [seedCapsule])
+  // Simulation shape: [auth?, ...ops] with only the seed capsule — the wallet's
+  // single internal sim is both the gas source and the effects feed the TEE
+  // attests over.
+  const { payload, innerCalls } = await assembleSponsored([seedCapsule], [], [seedCapsule])
 
   const finalize: PayloadFinalizer = async (simResult): Promise<FinalizedPayload> => {
     const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
@@ -251,7 +269,9 @@ export async function buildSponsoredTeeOperation(
       nullifiedNotes: collected.nullifiedNotes.length,
       deposits: deposits.length,
     })
+    const t_enclave = timingBench ? benchNow() : 0
     const signOutput = await signer.signTokenOperation(tokenOperation)
+    const enclaveMs = timingBench ? benchNow() - t_enclave : 0
     const {
       signatures,
       requiredNullifiers,
@@ -305,7 +325,7 @@ export async function buildSponsoredTeeOperation(
       }),
     )
 
-    const finalizedPayload = await assembleSponsored(
+    const { payload: finalizedPayload } = await assembleSponsored(
       realCallCapsules,
       [{ call: publishDa.call }],
       [...realCallCapsules, ...publishDa.capsules],
@@ -330,10 +350,25 @@ export async function buildSponsoredTeeOperation(
       gasDelta: { daGas: gasDelta.daGas, l2Gas: gasDelta.l2Gas },
     })
 
+    // Benchmark TEE-leg contribution, at the END of the finalizer so a throw
+    // anywhere above leaves no partial in the registry (same as `buildTeeOperation`).
+    if (timingBench && ctx.operationId) {
+      benchmarkRegistry.contributeTee(ctx.operationId, {
+        flow: ctx.benchmarkFlow ?? "send",
+        enclave: enclaveMs,
+        notesUsed: collected.nullifiedNotes.length,
+      })
+    }
+
     return { payload: finalizedPayload, gasDelta }
   }
 
-  return { payload, sendOpts: { additionalScopes, finalize } }
+  // The finalized batch appends `publish_da`, whose whitelist entry (and inventory marginal) is
+  // zero — the operation entries budget their own DA leg — so the simulated calls price the whole
+  // tx.
+  const fee = claimFpcSponsoredFee(innerCalls)
+
+  return { payload, sendOpts: { additionalScopes, finalize, fee } }
 }
 
 /** Capsules are keyed by (contract, slot); a duplicate key would shadow — keep the LAST writer. */

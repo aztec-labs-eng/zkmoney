@@ -263,6 +263,8 @@ export async function createSponsoredLink(
     params = await svc.createSponsoredPaylink(
       { amount, token: deps.tokenService.tokenAddress, until_claimable: until },
       sponsor,
+      // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
+      { operationId: nextOperationId("paylink-create") },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage?.("submitting")
@@ -305,7 +307,9 @@ export async function claimSponsoredLink(
   )
   onStage?.("proving")
   try {
-    const txHash = await svc.claimSponsoredPaylink(params, sponsor)
+    const txHash = await svc.claimSponsoredPaylink(params, sponsor, {
+      operationId: nextOperationId("paylink-claim"),
+    })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
