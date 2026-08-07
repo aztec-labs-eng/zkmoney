@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { withdrawTransitions, type ReportedPhases } from "../src/features/withdraw/withdrawFunnel"
+import {
+  reportWithdrawFunnel,
+  withdrawTransitions,
+  type ReportedPhases,
+} from "../src/features/withdraw/withdrawFunnel"
+import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import { fireEvent } from "../src/lib/analytics"
+
+vi.mock("../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fireEvent: vi.fn(),
+}))
 
 function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
   return {
@@ -64,5 +75,29 @@ describe("withdrawTransitions", () => {
       { event: "withdraw_finalization_ready", props: { since_confirm_ms: undefined } },
       { event: "withdraw_finalized", props: { l1_wait_ms: undefined, total_ms: undefined } },
     ])
+  })
+})
+
+describe("reportWithdrawFunnel", () => {
+  it("persists through the shared adapter and reports each phase once", async () => {
+    // jsdom has no Web Locks; run the callback directly.
+    Object.defineProperty(navigator, "locks", {
+      value: { request: (_name: string, cb: () => Promise<void>) => cb() },
+      configurable: true,
+    })
+    localStorage.clear()
+    const fired = vi.mocked(fireEvent)
+    fired.mockClear()
+
+    reportWithdrawFunnel([record({})], new WebStorageAdapter())
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fired).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem("obsidion.analytics.withdrawFunnel")).toBe(
+      JSON.stringify({ wdraw_a: "finalizing_l1" }),
+    )
+
+    reportWithdrawFunnel([record({})], new WebStorageAdapter())
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fired).toHaveBeenCalledTimes(1)
   })
 })

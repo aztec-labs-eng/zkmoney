@@ -1,16 +1,19 @@
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { IStorageAdapter, WithdrawalRecord } from "@obsidion/front-core"
 import { fireEvent, type AnalyticsProps } from "../../lib/analytics"
 
 /**
  * L1-leg funnel reporting for withdrawals. The tracker's phases and timestamps live in the
  * persisted record (`phaseEnteredAt` = when finalizing_l1 began, untouched by the `done` patch;
  * `endTime` = terminal stamp), so durations survive reloads — an L1 wait typically outlives the
- * tab. What must NOT survive twice is the report itself, so the reported-phase map persists in
- * localStorage, keyed by the withdrawal's random localId, and prunes to ids still in the store.
- * Only phase names and durations are emitted — never the recipient, amount, or any hash.
+ * tab. What must NOT survive twice is the report itself, so the reported-phase map persists via
+ * the shared storage adapter, keyed by the withdrawal's random localId, and prunes to ids still
+ * in the store. Reporting runs under a Web Lock so two tabs re-read and diff in turn instead of
+ * both emitting. Only phase names and durations are emitted — never the recipient, amount, or
+ * any hash.
  */
 
-const REPORTED_KEY = "webwallet.analytics.withdrawFunnel"
+const REPORTED_KEY = "analytics.withdrawFunnel"
+const REPORT_LOCK = "webwallet.analytics.withdrawFunnel"
 
 /** Highest phase already reported per localId. */
 export type ReportedPhases = Record<string, "finalizing_l1" | "done">
@@ -66,20 +69,24 @@ export function withdrawTransitions(
   return { events, next }
 }
 
-function readReported(): ReportedPhases {
+async function readReported(storage: IStorageAdapter): Promise<ReportedPhases> {
   try {
-    return (JSON.parse(localStorage.getItem(REPORTED_KEY) ?? "{}") as ReportedPhases) ?? {}
+    return (JSON.parse((await storage.getItem(REPORTED_KEY)) ?? "{}") as ReportedPhases) ?? {}
   } catch {
     return {}
   }
 }
 
 /** Diff the records against the persisted reported map, emit what's owed, persist the new map. */
-export function reportWithdrawFunnel(records: WithdrawalRecord[]): void {
+export function reportWithdrawFunnel(records: WithdrawalRecord[], storage: IStorageAdapter): void {
   try {
-    const { events, next } = withdrawTransitions(records, readReported())
-    for (const e of events) fireEvent(e.event, e.props)
-    localStorage.setItem(REPORTED_KEY, JSON.stringify(next))
+    void navigator.locks
+      .request(REPORT_LOCK, async () => {
+        const { events, next } = withdrawTransitions(records, await readReported(storage))
+        for (const e of events) fireEvent(e.event, e.props)
+        await storage.setItem(REPORTED_KEY, JSON.stringify(next))
+      })
+      .catch(() => {})
   } catch {
     // Analytics must never break the withdrawals view.
   }
