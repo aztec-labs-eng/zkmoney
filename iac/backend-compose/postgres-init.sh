@@ -80,4 +80,19 @@ SQL
   # GRANT ALL is idempotent.
   psql -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d postgres \
     -c "GRANT ALL ON DATABASE \"$db\" TO \"$db\""
+
+  # Group roles a service's migrations GRANT to. Created here because the
+  # per-service LOGIN role has no CREATEROLE (mirrors rds-bootstrap.sh's
+  # ensure_roles, so local matches staging).
+  if [ "$db" = "zkmoney_api" ]; then
+    psql -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d postgres <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'zkmoney_reporting') THEN
+    CREATE ROLE "zkmoney_reporting" NOLOGIN;
+  END IF;
+END
+$$;
+SQL
+  fi
 done
