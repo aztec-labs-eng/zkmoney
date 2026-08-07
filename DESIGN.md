@@ -3706,20 +3706,30 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin (`5e839cdb`) is the cut oxide is rolling onto staging/testnet, and
-`GENERATIONS[v5].expectedGitSha` is synced to it in the same change — the pin bump and the profile
-sha usually move on separate steps, and here they were collapsed because the roll was imminent. Until
-that roll lands the drift WARN fires in reverse (live tuple `gitSha` = `78028604`, expected =
-`5e839cdb`), and the class-id sentinels' on-chain leg (`VERIFY_ONCHAIN_CLASS_ID=1`) has no instance
-running the pinned bytecode to check against; the local-build leg still gates every commit. If the
-roll slips, that WARN is the expected signal, not a regression.
+The current pin (`5e839cdb`) is the deploy sha of oxide's live staging/testnet v5 cut, and
+`GENERATIONS[v5].expectedGitSha` matches it, so the drift WARN is silent and the class-id sentinels'
+on-chain leg (`VERIFY_ONCHAIN_CLASS_ID=1`) passes for both the token and the broadcaster — the pin's
+artifacts and the deployed bytecode are confirmed identical, not merely assumed. The pin bump and the
+sha sync landed in one change here rather than the usual two steps, because the roll was imminent.
 
-The preceding pin (`78028604`) is the sha of the cut this one replaces. Its roll was a **full
-redeploy, not an upgrade**: `l2Token`, `l2SipaBroadcaster`, `portal`, `pool`, both subsidy managers
-and the refund verifiers moved, and so did the whole `shared` L1 stack — `accountRegistry`,
-`accountFactory` and `sipaFactory` are new contracts with empty storage, which is how a registry
-reset frees every previously-claimed tag. `rollupVersion` did NOT move, so obsidion's own L2
-contracts in the registry's `0.0.3` slot survived untouched.
+That roll was a **per-version upgrade, not a full redeploy** — the opposite shape from its
+predecessor, and the distinction is what sizes the cutover. Only `versions.v5.current` moved
+(`portal`, `pool`, `l2Token`, `l2SipaBroadcaster`, both subsidy managers, `operationExecutor`, and
+`pcr0` for the new enclave image). The entire `shared` L1 block is byte-identical:
+`accountRegistry`, `accountFactory` and `sipaFactory` all survive, so no tag was freed, every
+already-issued SIPA is still one the Pool's bound registry deployed (deposit addresses keep working
+under the new registry-gating), the account-service's `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` need no
+edit, and `domain_claims` needs no reset — its identity digests key on the factory-predicted address
+and its stored signatures on the registry's EIP-712 domain, neither of which moved. `rollupVersion`
+held too, so obsidion's own L2 contracts in the registry's `0.0.3` slot are untouched. What DOES
+follow the roll: `GENERATIONS[v5].portalAddress`, the two sentinels' `LIVE_*` addresses, an
+address-registry `pnpm sync` (the `0.0.3` slot's `assertedToken` tracks `l2Token`), an
+email-registry restart for the new `EXPECTED_TOKEN_CLASS_ID`, and a ClaimFPC redeploy — its
+immutable config binds the token and the broadcaster, and both moved.
+
+The preceding pin (`78028604`) was the full-redeploy shape: it moved the whole `shared` L1 stack as
+well, making `accountRegistry`, `accountFactory` and `sipaFactory` new contracts with empty storage —
+which is how a registry reset frees every previously-claimed tag.
 
 That split is the shape of every cutover. Anything read live from the manifest needs no edit at all
 (§3.2.1); what does are the values that TRACK the deployment rather than read it —
@@ -3843,8 +3853,8 @@ constant renames) shifted the bytecode, so `EXPECTED_TOKEN_CLASS_ID` moved too. 
 did NOT: its source is untouched and its `oxide_lib` dependency only renamed constants, so only its
 deployed instance moves. Sandbox redeploys from the pin, and the class-id sentinels
 (`assertedTokenClassId.test.ts`, `sipaBroadcasterClassId.test.ts`) pin the LOCAL build and cross-check
-it against whichever live instance runs that bytecode — `LIVE_ASSERTED_TOKEN_ADDRESS` is repointed
-once a deployment from the pin exists. The `OxideAccountFactory`
+it against whichever live instance runs that bytecode — both `LIVE_*` addresses track the staging
+deployment and move with each roll even when the class id does not. The `OxideAccountFactory`
 address is manifest-`shared` on testnet/staging — it rolls with the deployment, not with the
 vendored account sources, so a contract bump migrates no existing account. (On mainnet oxide ships
 no account factory; we self-deploy one and read its address from the registry

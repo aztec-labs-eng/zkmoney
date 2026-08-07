@@ -8,9 +8,8 @@
  * in #427, k1 constant renames) moved the class id off the previous cut's.
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` checks the local build against the live instance
- * running it. No deployment runs this cut yet — staging's `v5.current.l2Token` is
- * still the `78028604` cut, so the on-chain leg fails until oxide rolls a
- * deployment from `5e839cdb` and `LIVE_ASSERTED_TOKEN_ADDRESS` is repointed at it.
+ * running it: staging's `v5.current.l2Token`, deployed from this pin, so local build
+ * and deployed bytecode agree.
  *
  * Re-pin per oxide deployment roll:
  * 1. Bump `vendor/oxide` to the new deploy commit.
@@ -33,7 +32,7 @@ const EXPECTED_CLASS_ID = "0x2dab35fe062ac12451b668acdab9e9d5d6399ba2242167b9962
 
 const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 const LIVE_ASSERTED_TOKEN_ADDRESS =
-  "0x147b2eb969c65c4c6abfea7f039116dd926571449e5ea3da8cb4dc43ce4695ab"
+  "0x1f83569d040daa5a126db19246b26d690ec03cffca181e49925818a3c0b7e56b"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
