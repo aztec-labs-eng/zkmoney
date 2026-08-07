@@ -4,8 +4,8 @@ import { addVirtualAuthenticator, onboard, wipeBrowserData } from "./helpers"
 // The real-components onboarding flow (test plan §1 exit criterion, first half):
 // passkey (PRF) → MSK → L2 account → gasless L1 NameClaim through account-service.
 // The ClaimFPC subscribe_with_name_claim carrying the sponsored account setup is
-// deferred: onboarding stashes the claim artifacts and the first
-// transaction-submitting flow batches them into its own tx. The X session
+// deferred: the first transaction-submitting flow batches it into its own tx,
+// recovering the claim witness from the Registry's NameClaimed log. The X session
 // runs in account-service test mode (sandbox); everything else is live. The
 // stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)

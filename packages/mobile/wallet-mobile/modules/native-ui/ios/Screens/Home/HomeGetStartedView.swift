@@ -9,6 +9,8 @@ struct HomeGetStartedView: View {
     var userHasFunded: Bool = false
     var hasUnviewedStory: Bool = true
     var hasUnreadNotifications: Bool = false
+    /// Tag registration progress: "none" | "pending" | "escalated" | "failed" (top-bar capsule).
+    var registrationState: String = "none"
     var balanceError: String? = nil
     var showInviteCard: Bool = true
     /// Live "balance fetch in flight" flag. Drives the shimmer overlay
@@ -41,6 +43,7 @@ struct HomeGetStartedView: View {
     var onTransactionTap: ((String) -> Void)?
     var onSeeAllTap: (() -> Void)?
     var onRefresh: (() -> Void)?
+    var onRegistrationBadgeTap: (() -> Void)?
     /// Closure provider for the live `isRefreshing` flag. Passed as a
     /// closure (not a `Bool`) so `PullToRefreshBridge`'s state sync reads
     /// the latest value on every update — capturing a `Bool` here would
@@ -156,9 +159,11 @@ struct HomeGetStartedView: View {
                 userHandle: userHandle,
                 hasUnviewedStory: hasUnviewedStory,
                 hasUnreadNotifications: hasUnreadNotifications,
+                registrationState: registrationState,
                 onAvatarTap: { onAvatarTap?() },
                 onNotificationTap: { onNotificationTap?() },
-                onHistoryTap: { onSeeAllTap?() }
+                onHistoryTap: { onSeeAllTap?() },
+                onRegistrationBadgeTap: { onRegistrationBadgeTap?() }
             )
 
             // Spinner sits below the top bar — an edge-anchored

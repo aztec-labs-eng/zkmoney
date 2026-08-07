@@ -35,11 +35,6 @@ export interface SipaSelfResolution {
   recoveryAddress: EthAddress
 }
 
-/** Days since epoch — the circuit's u32 `day`. Feed it the chain's anchor timestamp, not wall clock. */
-export function epochDay(timestampSeconds: number | bigint): number {
-  return Number(BigInt(timestampSeconds) / 86400n)
-}
-
 /** The circuit's K1Point limb serialization: (lo, hi) 16-byte halves per coordinate. */
 export function k1PointLimbs(point: SipaK1Point): { xLo: Fr; xHi: Fr; yLo: Fr; yHi: Fr } {
   const mask = (1n << 128n) - 1n

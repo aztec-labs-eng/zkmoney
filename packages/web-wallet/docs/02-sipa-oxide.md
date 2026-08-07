@@ -25,7 +25,7 @@ The oxide `Registry` (`vendor/oxide/l1-contracts/src/periphery/Registry.sol`) is
 the user registry, the ENSIP-10 resolver, and the SIPA CREATE2 predictor.
 
 - `userSignup` (`Registry.sol:322`) stores
-  `User { nameHash, l2Address, rollupVersion, stealthPublicKey (secp256k1), resolver }`.
+  `User { nameHash, l2Address, rollupVersion, publicKey (secp256k1), resolver }`.
 - Every claim needs a `DomainAuth`: an EIP-712 `NameClaim(nameHash, userAddress, nonce, deadline)`
   signature by the `domainOwner` (`Registry.sol:75, 307-318`) — this is what **our**
   `account-service` signs (see [X-signup §1](./01-x-signup.md#1-the-existing-tag-claim-rail-reference));

@@ -54,7 +54,7 @@ export async function readUserByNameHash(
   return {
     account,
     l2Address: user.l2Address,
-    sipaStealthPublicKey: user.stealthPublicKey,
+    sipaStealthPublicKey: user.publicKey,
     rollupVersion: user.rollupVersion,
     resolver: user.resolver,
   }

@@ -49,6 +49,50 @@ const erc20ApproveAbi = [
   },
 ] as const
 
+// Era-pinned `Pool.processWithdrawals` for the FROZEN generation's pool. The exit path submits to
+// the pool the frozen portal's `POOL()` points at, whose deployed bytecode permanently speaks the
+// 4-arg floors-era selector — the vendored `PoolAbi` tracks the current cut (3-arg, no floors) and
+// must not be used here.
+const FROZEN_POOL_PROCESS_WITHDRAWALS_ABI = [
+  {
+    type: "function",
+    name: "processWithdrawals",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "_portal", type: "address" },
+      { name: "_subsidyManager", type: "address" },
+      {
+        name: "_withdrawals",
+        type: "tuple[]",
+        components: [
+          { name: "processData", type: "bytes" },
+          {
+            name: "subsidyContext",
+            type: "tuple",
+            components: [
+              { name: "operationSelector", type: "bytes4" },
+              { name: "epochNumber", type: "uint256" },
+              { name: "messageLeafIndex", type: "uint256" },
+              { name: "pathLength", type: "uint256" },
+              { name: "tip", type: "uint256" },
+              { name: "policyData", type: "bytes" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "_floors",
+        type: "tuple",
+        components: [
+          { name: "perOp", type: "uint256" },
+          { name: "batch", type: "uint256" },
+        ],
+      },
+    ],
+    outputs: [],
+  },
+] as const
+
 type PortalWriteOptions = { waitForReceipt?: boolean }
 
 type FrozenNotesPortal = {
@@ -625,7 +669,6 @@ export class MigrationService {
     exitSubsidyManager: Address
     resolveSpendMetadata?: SpendMetadataResolver
   }): Promise<{ target: Address; payoutToken: Address; calldata: Hex }> {
-    const { PoolAbi } = await import("@oxide/l1-contracts")
     const { toRewardContextArgs } = await import("@oxide/l1-contracts/pool.js")
     const { buildProcessRefundFrozenNotesRequest } = await import(
       "@oxide/oxide-client/atlatl/process_refund_requests.js"
@@ -653,7 +696,7 @@ export class MigrationService {
     )
     const [pool, payoutToken] = await Promise.all([portal.getPool(), portal.getUnderlying()])
     const calldata = encodeFunctionData({
-      abi: PoolAbi,
+      abi: FROZEN_POOL_PROCESS_WITHDRAWALS_ABI,
       functionName: "processWithdrawals",
       args: [
         portal.address.toString() as Address,

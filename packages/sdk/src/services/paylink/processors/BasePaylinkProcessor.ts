@@ -46,7 +46,7 @@ export abstract class BasePaylinkProcessor {
    * @param args - The paylink constructor parameters
    * @returns Array of arguments in the order expected by the contract constructor
    */
-  abstract getConstructorArgs(args: PaylinkConstructorArgs): unknown[]
+  abstract getConstructorArgs(args: PaylinkConstructorArgs): FieldLike[]
 
   /**
    * Prepare claim inputs for the contract claim method

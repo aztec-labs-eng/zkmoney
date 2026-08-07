@@ -24,7 +24,11 @@ export {
 // sponsor-zk fee payment cannot be served. Mobile dispatches on `reason`.
 export { FeeUnavailableError, type FeeUnavailableReason } from "./FeeUnavailableError.js"
 // Public proving-progress helper (PerfBucketAccumulator stays internal).
-export { proveTxWithProgress, readTimingBenchFlag } from "./proving-progress-helpers.js"
+export {
+  proveTxWithProgress,
+  readTimingBenchFlag,
+  setTimingBenchFlag,
+} from "./proving-progress-helpers.js"
 
 // Time-performance benchmark (docs/plans/2026-06-03-001). The registry sink API
 // is consumed by the front-core driver + accumulator; flag-gated and inert

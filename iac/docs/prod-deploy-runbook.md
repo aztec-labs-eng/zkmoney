@@ -125,7 +125,10 @@ launch (`email-registry` is commented out — deferred).
   `RDS_ENDPOINT` / `RDS_PORT` from the terraform outputs.
 - **todo** — Apply account-service DB migrations through an RDS tunnel (the runtime image has no AWS
   CLI) — see [the staging runbook, AS-7](./staging-deploy-runbook.md#as-7--apply-schema-migrations)
-  for the tunnel pattern.
+  for the tunnel pattern. For a release carrying a data migration (first: `008`, the
+  plaintext-identity purge), run the migrate step before AND after the image roll — the trailing
+  run purges rows the outgoing task generation wrote during the ECS overlap; a missed run degrades
+  retention timing, never correctness.
 
 ## Phase 5 — Deploy mainnet contracts + publish the address registry
 

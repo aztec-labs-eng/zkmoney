@@ -76,6 +76,13 @@ locals {
     zkmoney-api = {
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
       DATABASE_URL = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
+      # HMAC pepper for the paylink-analytics join key. The service refuses to
+      # boot while this is unset or still "REPLACE" — seed before rolling an
+      # image that carries the /paylink-events route.
+      ANALYTICS_PEPPER = "Random 32+ byte secret peppering paylink_pid derivation; rotation orphans in-flight funnel joins (see DESIGN.md)"
+      # Stamped on every row so a rotation partitions history instead of corrupting it.
+      # Bump together with ANALYTICS_PEPPER and the filter in 004_paylink_views.sql.
+      ANALYTICS_PEPPER_VERSION = "Integer pepper generation, starting at 1"
     }
     account-service = merge({
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap
@@ -97,6 +104,10 @@ locals {
       # (service env) permits it outside IS_TEST_MODE. Non-rotatable if leaked —
       # treat it as a root key.
       OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
+      # Keys the rate-limiter counters so client IPs are never stored in the clear. The service
+      # refuses to boot without it, and every task must share the SAME value — a per-task secret
+      # would make each one count the same client separately. Rotating it resets all counters.
+      ACCOUNT_RATE_LIMIT_PEPPER = "Random 32-byte hex (openssl rand -hex 32) — keys rate-limiter counters; identical across tasks"
     }, local.account_service_xauth_secrets)
 
   }

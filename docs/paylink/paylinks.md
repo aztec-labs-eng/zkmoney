@@ -63,8 +63,17 @@ struct PaylinkNote {
 `PaylinkService.createPaylinkContract(args, flavor)` computes the identity commitment, instantiates
 the escrow, authorizes the funding transfer, and submits the deposit.
 
-- Both contracts are initialized through an `#[initializer] fn deposit(...)` method (**not** a
-  constructor).
+- Both contracts are initializerless: their registered instance has `initHash = 0`, so the escrow
+  address is a pure function of the key material. Deposit params are ordinary private calldata to
+  `deposit(...)`; after constructing every deposit effect, that function manually emits the
+  one-time private initialization nullifier. Claim, refund and note-sync entrypoints explicitly
+  assert initialization. `amount`/`token`/funder are transitively bound by the funding pull's
+  authwit; the claim window only shapes the creator's own note.
+- The escrow's `secret` and `taggingSecret` are derived from the creator's master secret and a
+  `(day, n)` nonce, under separate frozen domain separators (`deriveDeterministicPaylinkKeys`).
+  `n` is the first free slot that day, probed via the candidate address's initialization nullifier
+  and the local PXE; two devices racing the same slot revert on the duplicate init nullifier and
+  the retry lands on `n + 1`. Creation requires a master secret (or bring-your-own `paylinkKeys`).
 - The funding transfer (`sender → escrow`) rides on an **auth witness** built for the bound token;
   `deposit` performs the private-to-private transfer internally
   (`AssertedToken::transfer_private_to_private(sender, paylink, amount)`), and nullifies the
@@ -115,6 +124,11 @@ helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
   decision). Email/JWT commitments use the packed-hash migration described in
   [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md), so old email links and cached proofs are not
   compatible.
+- **A creator can recover from the master secret alone.** `PaylinkService.recoverPaylinks` scans
+  the `(day, n)` grid, probes each candidate address's private initialization nullifier (public
+  tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
+  `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
+  landed have random secrets and are refundable only from the local paylink row or link.
 
 ## 8. Key files
 
