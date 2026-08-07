@@ -1,6 +1,9 @@
-export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT | ACTION_EVENT
+export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT | ACTION_EVENT | TX_TIMING_EVENT
 
 export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
+
+/** Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry. */
+export type TX_TIMING_EVENT = "tx_timing"
 
 export type ONBOARDING_EVENT =
   | "onboarding_started"

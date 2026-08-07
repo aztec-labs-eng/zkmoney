@@ -111,6 +111,12 @@ export interface BenchmarkSample {
   status: BenchmarkSampleStatus
   note?: string
   simFunctions?: SimFunctionTiming[]
+  /**
+   * Number of token notes the tx nullifies (spends), from the TEE leg's
+   * collected offchain effects. Count only — never values or owners. Enables
+   * time-vs-note-count correlation; omitted when the TEE leg never reported.
+   */
+  notesUsed?: number
 }
 
 /**
