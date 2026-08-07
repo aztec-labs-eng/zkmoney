@@ -20,17 +20,21 @@ on:
     paths:
       - "iac/envs/prod/core/**"
       - "iac/modules/**"
+      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
+      - "!**.md"
   pull_request_target:
     types: [labeled, synchronize]
     branches: [next]
     paths:
       - "iac/envs/prod/core/**"
       - "iac/modules/**"
+      - "!**.md"
   push:
     branches: [next]
     paths:
       - "iac/envs/prod/core/**"
       - "iac/modules/**"
+      - "!**.md"
   workflow_dispatch:
     inputs:
       roots:

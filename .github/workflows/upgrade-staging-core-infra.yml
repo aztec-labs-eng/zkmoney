@@ -12,11 +12,14 @@ on:
     paths:
       - "iac/envs/staging/core/**"
       - "iac/modules/**"
+      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
+      - "!**.md"
   push:
     branches: [next]
     paths:
       - "iac/envs/staging/core/**"
       - "iac/modules/**"
+      - "!**.md"
   workflow_dispatch: {}
 
 permissions:
