@@ -1,11 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
-import type { AddressInfo } from "node:net"
 import express, { type Express } from "express"
 
 import { createPool } from "../src/db/pool.js"
 import { PgAppAttestStore } from "../src/stores/PgAppAttestStore.js"
 import { AppAttestVerifier } from "../src/gating/AppAttestVerifier.js"
 import { disabledLimiters } from "./harness/limiters.js"
+import { withServer } from "./harness/withServer.js"
 import {
   ATTEST_KEY_PREIMAGE,
   createAttestRouter,
@@ -37,17 +37,6 @@ function buildApp(verifier: AttestationVerifier, isTestMode: boolean): Express {
     createAttestRouter(verifier, store, { IS_TEST_MODE: isTestMode }, disabledLimiters()),
   )
   return app
-}
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
 }
 
 function post(base: string, body: unknown): Promise<Response> {

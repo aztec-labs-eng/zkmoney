@@ -99,7 +99,10 @@ export function isZeroAddress(value: string | undefined | null): boolean {
   return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
 }
 
-export { composeWireNameHash } from "../../../../front-core/src/core/services/wireDomain"
+export {
+  composeWireNameHash,
+  matchWireNameHash,
+} from "../../../../front-core/src/core/services/wireDomain"
 
 // Generation store naming (pure — no node-client import).
 export {

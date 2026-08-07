@@ -58,15 +58,13 @@ const SUBJECT_WINDOW_MS = 15 * 60 * 1000
  */
 export const SUBJECT_MAX = 12
 
-const STATUS_WINDOW_MS = 60 * 1000
-const STATUS_MAX = 60
-
 // The receipt route fronts a metered Pimlico call, but the client's detection loop legitimately
 // polls it every 5s for as long as a registration is in flight and several users can share one
-// IP/NAT — the budget must clear a handful of concurrent registrations. Distinct from
-// statusLimiter: the two routes have unrelated legitimate cadences.
+// IP/NAT — the budget must clear a handful of concurrent registrations. Repeat polls on one hash
+// cost nothing upstream (the receipt cache absorbs them), so what this still bounds is a caller
+// spraying distinct hashes, which misses every time.
 const RECEIPT_WINDOW_MS = 60 * 1000
-const RECEIPT_MAX = 300
+const RECEIPT_MAX = 600
 
 const byIp = (req: Request): string => req.ip || "unknown"
 
@@ -80,7 +78,6 @@ export interface AccountServiceLimiters {
   openXAuthSession: RequestHandler
   onboardingGated: RequestHandler
   subject: RequestHandler
-  status: RequestHandler
   receipt: RequestHandler
 }
 
@@ -102,7 +99,6 @@ export function createLimiters(
       openXAuthSession: passThrough,
       onboardingGated: passThrough,
       subject: passThrough,
-      status: passThrough,
       receipt: passThrough,
     }
   }
@@ -168,7 +164,6 @@ export function createLimiters(
       (req) => subjectOf(req) ?? "unknown",
       (req) => subjectOf(req) === undefined,
     ),
-    status: build("status", STATUS_WINDOW_MS, STATUS_MAX, "Too many status requests", byIp),
     receipt: build("receipt", RECEIPT_WINDOW_MS, RECEIPT_MAX, "Too many receipt requests", byIp),
   }
 }

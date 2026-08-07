@@ -18,6 +18,8 @@ import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { Address, Hex } from "viem"
 
 import type { PimlicoConfig } from "./pimlico_client.js"
+import { SPONSOR_DEADLINE_MS, SETTLE_WRITE_DEADLINE_MS } from "./services/paymaster/router.js"
+import { SETTLE_RETRY_BUDGET_MS } from "./services/paymaster/settleRetry.js"
 
 export type SubService = "domain" | "paymaster" | "bundler" | "xauth"
 
@@ -202,6 +204,27 @@ function requireNonNegativeInt(name: string, raw: string | undefined, fallback: 
 }
 
 /**
+ * How long after its grant a slot may still be receiving settle writes: the sponsor wait, the
+ * inline settle attempt, then the background retries.
+ */
+export const SETTLE_SAFETY_BOUND_MS =
+  SPONSOR_DEADLINE_MS + SETTLE_WRITE_DEADLINE_MS + SETTLE_RETRY_BUDGET_MS
+
+/**
+ * A quota window shorter than that bound lets a slot age out while its own settle is still in
+ * flight — `claimSlot` sends an out-of-window row down the fresh-slot path, whose upsert clears
+ * `sponsored_at`, so the late write would stamp a row that is no longer the one it paid for.
+ */
+function assertQuotaWindowOutlastsSettle(windowSeconds: number): void {
+  if (windowSeconds * 1_000 > SETTLE_SAFETY_BOUND_MS) return
+  throw new Error(
+    `ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS=${windowSeconds} is below the ` +
+      `${SETTLE_SAFETY_BOUND_MS}ms a sponsorship can still be settling — a slot could age out ` +
+      `mid-settle and be re-admitted uncounted.`,
+  )
+}
+
+/**
  * Disabling the sponsorship quota removes the only Sybil bound on sponsored spend, so it gets
  * the same treatment as the other bypasses (ALLOW_RAW_KEYS, ALLOW_TEST_MODE): fine on a local
  * dev chain, refused on anything deployed without a deliberate override.
@@ -272,6 +295,17 @@ export function loadConfig(): AccountServiceConfig {
     5,
   )
   if (sponsorshipQuotaMax === 0) assertQuotaDisableAllowed(chainId, IS_TEST_MODE)
+
+  const sponsorshipQuotaWindowSeconds = requirePositiveInt(
+    "ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS",
+    process.env.ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS,
+    86_400,
+  )
+  // Only meaningful where the ledger actually decides something: a disabled quota or a tier with no
+  // paymaster never reads this window, and failing boot over it would be a refusal about nothing.
+  if (enabledServices.includes("paymaster") && sponsorshipQuotaMax > 0) {
+    assertQuotaWindowOutlastsSettle(sponsorshipQuotaWindowSeconds)
+  }
 
   // X sign-in. Fail closed both ways: minting sessions nobody accepts is dead weight, and accepting
   // a credential we cannot mint locks browsers out with a 401 that looks like a client bug.
@@ -381,11 +415,7 @@ export function loadConfig(): AccountServiceConfig {
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.
     rateLimitPepper: IS_TEST_MODE ? "" : requireEnv("ACCOUNT_RATE_LIMIT_PEPPER"),
-    sponsorshipQuotaWindowSeconds: requirePositiveInt(
-      "ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS",
-      process.env.ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS,
-      86_400,
-    ),
+    sponsorshipQuotaWindowSeconds,
     l1RpcUrl,
     factory,
     pimlico,

@@ -39,12 +39,12 @@ import {
   type PaymasterService,
 } from "./src/services/paymaster/paymaster_service.js"
 import { createPaymasterRouter, type QuotaConfig } from "./src/services/paymaster/router.js"
+import { createSettleRetryRunner } from "./src/services/paymaster/settleRetry.js"
 import {
   createBundlerService,
   type BundlerService,
 } from "./src/services/bundler/bundler_service.js"
 import { createBundlerRouter } from "./src/services/bundler/router.js"
-import { createBundlerStatusHandler } from "./src/services/bundler/status.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 import { createAttestRouter } from "./src/services/attest/router.js"
 import type { OpAllowlistConfig } from "./src/services/opAllowlist.js"
@@ -206,6 +206,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const allowlist: OpAllowlistConfig | null =
     needsL1 && config.factory ? { registry: config.registry, factory: config.factory } : null
 
+  const settleRetry = createSettleRetryRunner()
+
   let paymasterService: PaymasterService | null = null
   if (config.enabledServices.includes("paymaster")) {
     if (!publicClient || !allowlist) {
@@ -224,7 +226,10 @@ export async function createApp(config: AccountServiceConfig): Promise<{
         : null
     app.use(
       "/paymaster",
-      createPaymasterRouter(paymasterService, allowlist, gateDeps, quota, { limiters }),
+      createPaymasterRouter(paymasterService, allowlist, gateDeps, quota, {
+        limiters,
+        settleRetry,
+      }),
     )
   }
 
@@ -234,12 +239,6 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
     bundlerService = createBundlerService(config, publicClient)
-    // Standalone chain-derived status handler, mounted here rather than in the bundler router.
-    app.get(
-      "/bundler/status",
-      limiters.status,
-      createBundlerStatusHandler(publicClient, config.registry),
-    )
     app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps, limiters))
   }
 
@@ -268,13 +267,18 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       void sweep("sponsorship-quota", () =>
         quotaStore.cleanupExpired(config.sponsorshipQuotaWindowSeconds),
       )
+      // Terminalizes slots nothing is still settling, so they stop being re-ownable.
+      void sweep("sponsorship-settle", () => quotaStore.settleAbandoned())
     }, RETENTION_SWEEP_INTERVAL_MS)
     retentionTimer.unref()
   }
 
   const shutdown = async () => {
-    // Timers first, pools last: a sweep firing after the pools end would reject on a closed pool.
+    // Timers first, then outstanding settle writes, pools last: anything still holding a client
+    // when the pools end would reject on a closed pool. The drain is capped, so a stalled write
+    // cannot hold SIGTERM past the container stop grace.
     if (retentionTimer) clearInterval(retentionTimer)
+    await settleRetry.drain()
     await rateLimitStore?.shutdown()
     await Promise.all([pool.end(), limiterPool.end()])
   }

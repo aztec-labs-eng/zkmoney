@@ -6,11 +6,13 @@
 
 import { useEffect, useState } from "react"
 import {
-  PendingRegistrationStore,
   registrationUiState,
+  type PendingRegistrationStore,
   type PendingRegistrationRecord,
   type RegistrationUiState,
 } from "@obsidion/front-core"
+
+import { pendingRegistrationStore } from "../onboarding/pendingRegistrationStore"
 
 const ESCALATION_RECHECK_MS = 60_000
 
@@ -28,13 +30,7 @@ export function useRegistrationState(): RegistrationSnapshot {
   const [snapshot, setSnapshot] = useState<RegistrationSnapshot>({ state: "none", record: null })
 
   useEffect(() => {
-    let store: PendingRegistrationStore
-    try {
-      store = PendingRegistrationStore.get()
-    } catch {
-      // Store not registered yet (boot ordering) — stays "none" until a re-mount.
-      return
-    }
+    const store = pendingRegistrationStore()
     const recompute = () => {
       const record = badgeRecord(store)
       setSnapshot({ state: registrationUiState(record), record })

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
+import type { PoolClient } from "pg"
 import type { Address } from "viem"
 
 import { createPool } from "../src/db/pool.js"
@@ -38,6 +39,69 @@ async function backdate(p: Pick<ClaimSlotParams, "subject" | "account" | "nonce"
       WHERE subject = $1 AND account = $2 AND nonce = $3`,
     [p.subject, accountDigest(p.account), p.nonce.toString(), ms / 1000],
   )
+}
+
+/** The default slot's row, or undefined once it is gone. */
+async function slotRow(): Promise<
+  { grantedAt: Date; sponsoredAt: Date | null; settled: boolean } | undefined
+> {
+  const r = await pool.query(
+    `SELECT granted_at, sponsored_at FROM sponsorship_quota
+      WHERE subject = $1 AND account = $2 AND nonce = $3`,
+    [SUBJECT, accountDigest(ACCOUNT_A), "0"],
+  )
+  const row = r.rows[0] as { granted_at: Date; sponsored_at: Date | null } | undefined
+  if (!row) return undefined
+  return {
+    grantedAt: row.granted_at,
+    sponsoredAt: row.sponsored_at,
+    settled: row.sponsored_at !== null,
+  }
+}
+
+/**
+ * Block until a claim is parked on the row lock. Without this the blocker commits first, the claim
+ * reads an already-stamped row, and the test proves the ordinary replay path instead of the race.
+ *
+ * Scoped to this database, to a waiter blocked BY the blocker's own backend, and to the guarded
+ * UPDATE specifically — an unrelated lock waiter would otherwise satisfy it and hand back a pass
+ * for the path this is meant to exclude.
+ */
+async function waitForBlockedClaim(blocker: PoolClient): Promise<void> {
+  const pid = (
+    (await blocker.query("SELECT pg_backend_pid() AS pid")).rows[0] as { pid: number }
+  ).pid
+  for (let i = 0; i < 300; i++) {
+    const r = await pool.query(
+      `SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND wait_event_type = 'Lock'
+          AND $1 = ANY(pg_blocking_pids(pid))
+          AND query ILIKE '%UPDATE sponsorship_quota SET lease_id%'`,
+      [pid],
+    )
+    if ((r.rows[0] as { n: number }).n > 0) return
+    await new Promise((res) => setTimeout(res, 10))
+  }
+  throw new Error("claim never parked on the guarded update")
+}
+
+/** Stamp and commit from a connection holding the row lock, releasing a blocked claim into it. */
+async function settleFromBlocker(blocker: PoolClient): Promise<void> {
+  await blocker.query(
+    `UPDATE sponsorship_quota SET sponsored_at = clock_timestamp()
+      WHERE subject = $1 AND account = $2 AND nonce = $3`,
+    [SUBJECT, accountDigest(ACCOUNT_A), "0"],
+  )
+  await blocker.query("COMMIT")
+}
+
+async function deleteFromBlocker(blocker: PoolClient): Promise<void> {
+  await blocker.query(
+    `DELETE FROM sponsorship_quota WHERE subject = $1 AND account = $2 AND nonce = $3`,
+    [SUBJECT, accountDigest(ACCOUNT_A), "0"],
+  )
+  await blocker.query("COMMIT")
 }
 
 async function countRows(subject = SUBJECT): Promise<number> {
@@ -288,5 +352,124 @@ describe("PgSponsorshipQuotaStore.cleanupExpired", () => {
     // The same (subject, account, nonce) no longer replays: the spend record is gone.
     const again = await store.claimSlot(params({ max: 1 }))
     expect(again.kind).toBe("new")
+  })
+})
+
+describe("PgSponsorshipQuotaStore — terminalizing an abandoned slot", () => {
+  it("stamps a slot left unsettled past the settle window", async () => {
+    await store.claimSlot(params())
+    await backdate(params(), SETTLE_WINDOW_MS + 5_000)
+
+    expect(await store.settleAbandoned()).toBe(1)
+    expect(await slotRow()).toMatchObject({ settled: true })
+  })
+
+  it("leaves a slot alone while its own attempt could still be settling", async () => {
+    await store.claimSlot(params())
+
+    expect(await store.settleAbandoned()).toBe(0)
+    expect(await slotRow()).toMatchObject({ settled: false })
+  })
+
+  it("keeps the original timestamp on a slot that settled itself", async () => {
+    await store.claimSlot(params())
+    await store.markSponsored(params())
+    const settledAt = (await slotRow())!.sponsoredAt
+    await backdate(params(), SETTLE_WINDOW_MS + 5_000)
+
+    expect(await store.settleAbandoned()).toBe(0)
+    expect((await slotRow())!.sponsoredAt).toEqual(settledAt)
+  })
+
+  it("re-owns nothing once the slot is stamped — the next attempt replays", async () => {
+    await store.claimSlot(params())
+    await backdate(params(), SETTLE_WINDOW_MS + 5_000)
+    await store.settleAbandoned()
+    const before = (await slotRow())!.grantedAt
+
+    const again = await store.claimSlot(params())
+    expect(again.kind).toBe("replay")
+    // A redrive would push the window out; a replay must not touch it.
+    expect((await slotRow())!.grantedAt).toEqual(before)
+  })
+
+  it("replays rather than re-owns when the stamp lands mid-claim", async () => {
+    await store.claimSlot(params())
+    await backdate(params(), SETTLE_WINDOW_MS + 5_000)
+    const before = (await slotRow())!.grantedAt
+
+    // Hold the row so claimSlot reads it unstamped and then blocks on its guarded update.
+    const blocker = await pool.connect()
+    let claimed: Awaited<ReturnType<typeof store.claimSlot>>
+    try {
+      await blocker.query("BEGIN")
+      await blocker.query(
+        `SELECT 1 FROM sponsorship_quota WHERE subject = $1 AND account = $2 AND nonce = $3 FOR UPDATE`,
+        [SUBJECT, accountDigest(ACCOUNT_A), "0"],
+      )
+      const inflight = store.claimSlot(params())
+      await waitForBlockedClaim(blocker)
+      await settleFromBlocker(blocker)
+      claimed = await inflight
+    } finally {
+      await blocker.query("ROLLBACK").catch(() => {})
+      blocker.release()
+    }
+
+    expect(claimed.kind).toBe("replay")
+    expect((await slotRow())!.grantedAt).toEqual(before)
+  })
+
+  it("opens a fresh slot when the stamped row has aged out of the quota window", async () => {
+    // A short window so the row can be both stamped and out-of-window; loadConfig forbids this
+    // combination on a deployed tier, the store simply takes the window it is given.
+    const short = { windowSeconds: 120, max: 1 }
+    await store.claimSlot(params(short))
+    await backdate(params(), SETTLE_WINDOW_MS + 5_000)
+    await store.settleAbandoned()
+    await backdate(params(), 121 * 1000)
+
+    // Out-of-window means the count no longer sees it, so this is new spend under the cap.
+    const again = await store.claimSlot(params(short))
+    expect(again.kind).toBe("new")
+    expect(await slotRow()).toMatchObject({ settled: false })
+  })
+
+  it("opens a fresh slot when a straggling release deletes the row mid-claim", async () => {
+    const first = await store.claimSlot(params())
+    if (first.kind !== "new") throw new Error("expected new")
+    await backdate(params(), SETTLE_WINDOW_MS + 5_000)
+
+    const blocker = await pool.connect()
+    let claimed: Awaited<ReturnType<typeof store.claimSlot>>
+    try {
+      await blocker.query("BEGIN")
+      await blocker.query(
+        `SELECT 1 FROM sponsorship_quota WHERE subject = $1 AND account = $2 AND nonce = $3 FOR UPDATE`,
+        [SUBJECT, accountDigest(ACCOUNT_A), "0"],
+      )
+      const inflight = store.claimSlot(params())
+      await waitForBlockedClaim(blocker)
+      await deleteFromBlocker(blocker)
+      claimed = await inflight
+    } finally {
+      await blocker.query("ROLLBACK").catch(() => {})
+      blocker.release()
+    }
+
+    // Replaying here would sponsor against no row at all — spend the cap never counts.
+    expect(claimed.kind).toBe("new")
+    expect(await countRows()).toBe(1)
+  })
+
+  it("bounds one pass, so a backlog cannot become unbounded work", async () => {
+    for (let nonce = 0; nonce < 3; nonce++) {
+      await store.claimSlot(params({ nonce: BigInt(nonce) }))
+      await backdate(params({ nonce: BigInt(nonce) }), SETTLE_WINDOW_MS + 5_000)
+    }
+
+    expect(await store.settleAbandoned(2)).toBe(2)
+    expect(await store.settleAbandoned(10)).toBe(1)
+    expect(await store.settleAbandoned(10)).toBe(0)
   })
 })

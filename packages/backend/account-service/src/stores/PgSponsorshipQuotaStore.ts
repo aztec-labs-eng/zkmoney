@@ -9,8 +9,10 @@
  * not settled. Without it, a failing request could release a slot a concurrent attempt was
  * still spending against, and a third distinct slot could be admitted in the gap.
  *
- * `SETTLE_WINDOW_MS` must stay above the router's sponsor deadline: only then does "older than
- * the settle window" prove the previous attempt is finished rather than merely slow.
+ * `SETTLE_WINDOW_MS` must stay above everything an attempt can still spend on that slot — the
+ * sponsor wait, the inline settle, and the settle retries. Only then does "older than the settle
+ * window" prove the previous attempt is finished rather than merely slow. `loadConfig` asserts the
+ * quota window clears the same bound, since an out-of-window row is admitted as fresh spend.
  *
  * `account` is stored as a keyed digest, never raw — it is a PK component compared only for
  * equality, and the in-window count is scoped by subject alone. Rows are transient:
@@ -22,6 +24,7 @@ import { randomUUID } from "crypto"
 import type { Pool } from "pg"
 import type { Address } from "viem"
 
+import { rollbackQuietly } from "../db/rollbackQuietly.js"
 import type { IdentityHasher } from "./identityHash.js"
 
 /** How long an unsettled slot blocks a same-slot retry. Must exceed the sponsor deadline. */
@@ -35,7 +38,11 @@ const RETENTION_GRACE_SECONDS = 3_600
 export type ClaimSlotResult =
   /** Slot is ours: proceed, and release it if the sponsor fails. */
   | { kind: "new"; leaseId: string }
-  /** An abandoned slot re-owned after its settle window: same rights as `new`. */
+  /**
+   * An abandoned slot re-owned after its settle window: admitted like `new`, but the router keeps
+   * no release right on it. The lease is still minted and still rotates the row's owner, which is
+   * what makes a straggling `releaseSlot` from the previous owner a no-op.
+   */
   | { kind: "redrive"; leaseId: string }
   /** Already sponsored in-window: proceed, but never release — the spend is recorded. */
   | { kind: "replay" }
@@ -72,6 +79,13 @@ export class PgSponsorshipQuotaStore {
    */
   async claimSlot(p: ClaimSlotParams): Promise<ClaimSlotResult> {
     const client = await this.pool.connect()
+    // A dead checked-out connection emits `error`; unheard, that crashes the process.
+    let connErrored = false
+    const onConnError = () => {
+      connErrored = true
+    }
+    client.on("error", onConnError)
+    let rollbackFailed = false
     try {
       await client.query("BEGIN")
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [p.subject])
@@ -104,15 +118,33 @@ export class PgSponsorshipQuotaStore {
             retryAfterSec: Math.max(1, Math.ceil((SETTLE_WINDOW_MS - ageMs) / 1000)),
           }
         }
-        // Settled but never released — the owner crashed. Re-own it.
+        // Unsettled past the settle window: nothing is still writing to it, so re-own it. The
+        // guard catches `settleAbandoned` committing between the read above and this write —
+        // it holds no advisory lock, so it can land inside this transaction's window.
         const leaseId = randomUUID()
-        await client.query(
+        const reowned = await client.query(
           `UPDATE sponsorship_quota SET lease_id = $4, granted_at = clock_timestamp()
-            WHERE subject = $1 AND account = $2 AND nonce = $3`,
+            WHERE subject = $1 AND account = $2 AND nonce = $3 AND sponsored_at IS NULL`,
           [p.subject, account, nonce, leaseId],
         )
-        await client.query("COMMIT")
-        return { kind: "redrive", leaseId }
+        if (reowned.rowCount === 1) {
+          await client.query("COMMIT")
+          return { kind: "redrive", leaseId }
+        }
+        // No row updated: it was stamped, or a straggling release deleted it. Read it again, and
+        // recompute in_window — the wait may have carried it out of the window meanwhile.
+        const after = await client.query(
+          `SELECT granted_at > clock_timestamp() - make_interval(secs => $4) AS in_window
+             FROM sponsorship_quota
+            WHERE subject = $1 AND account = $2 AND nonce = $3`,
+          [p.subject, account, nonce, p.windowSeconds],
+        )
+        if ((after.rows[0] as { in_window: boolean } | undefined)?.in_window) {
+          await client.query("COMMIT")
+          return { kind: "replay" }
+        }
+        // Deleted, or aged out while we waited. Either way this is fresh spend and has to fit
+        // under the cap, so fall through rather than replay a slot that no longer counts.
       }
 
       // A fresh slot (or one whose window lapsed) — it has to fit under the cap.
@@ -136,20 +168,32 @@ export class PgSponsorshipQuotaStore {
       }
 
       const leaseId = randomUUID()
-      await client.query(
+      // `markSponsored` writes without this lock, so a success can land between the count above and
+      // this upsert. Resetting `sponsored_at` unconditionally would erase it; the predicate resets
+      // only a row that records no spend, or one whose window has lapsed and so counts for nothing.
+      const opened = await client.query(
         `INSERT INTO sponsorship_quota (subject, account, nonce, lease_id, granted_at, sponsored_at)
          VALUES ($1, $2, $3, $4, clock_timestamp(), NULL)
          ON CONFLICT (subject, account, nonce)
-         DO UPDATE SET lease_id = $4, granted_at = clock_timestamp(), sponsored_at = NULL`,
-        [p.subject, account, nonce, leaseId],
+         DO UPDATE SET lease_id = $4, granted_at = clock_timestamp(), sponsored_at = NULL
+          WHERE sponsorship_quota.sponsored_at IS NULL
+             OR sponsorship_quota.granted_at <= clock_timestamp() - make_interval(secs => $5)`,
+        [p.subject, account, nonce, leaseId, p.windowSeconds],
       )
+      if (opened.rowCount === 0) {
+        // An in-window spend appeared under us: it is recorded, so this op is already paid for.
+        await client.query("COMMIT")
+        return { kind: "replay" }
+      }
       await client.query("COMMIT")
       return { kind: "new", leaseId }
     } catch (err) {
-      await client.query("ROLLBACK")
+      rollbackFailed = !(await rollbackQuietly(client))
       throw err
     } finally {
-      client.release()
+      client.removeListener("error", onConnError)
+      // Destroy on teardown failure only — never on the thrown value, which may be falsy.
+      client.release(rollbackFailed || connErrored ? true : undefined)
     }
   }
 
@@ -179,6 +223,31 @@ export class PgSponsorshipQuotaStore {
           AND lease_id = $4 AND sponsored_at IS NULL`,
       [p.subject, this.accountDigest(p.account), p.nonce.toString(), p.leaseId],
     )
+  }
+
+  /**
+   * Stamp rows nothing is still settling. Past the settle window an unsettled row is either a
+   * crashed owner or a settle write that never landed, and neither is distinguishable from here.
+   * Stamping costs that caller one slot; leaving it unstamped lets the slot be re-owned against
+   * spend that may already have happened, and lets each re-own push its window out again.
+   * Bounded per pass like `cleanupExpired`.
+   */
+  async settleAbandoned(limit = CLEANUP_BATCH): Promise<number> {
+    const result = await this.pool.query(
+      `UPDATE sponsorship_quota q
+          SET sponsored_at = clock_timestamp()
+         FROM (
+           SELECT subject, account, nonce FROM sponsorship_quota
+            WHERE sponsored_at IS NULL
+              AND granted_at < clock_timestamp() - make_interval(secs => $2)
+            ORDER BY granted_at
+            LIMIT $1
+            FOR UPDATE SKIP LOCKED
+         ) victim
+        WHERE q.subject = victim.subject AND q.account = victim.account AND q.nonce = victim.nonce`,
+      [limit, SETTLE_WINDOW_MS / 1000],
+    )
+    return result.rowCount ?? 0
   }
 
   /**

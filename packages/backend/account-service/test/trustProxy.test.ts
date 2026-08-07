@@ -1,13 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
-import type { AddressInfo } from "node:net"
-import type { Express } from "express"
 import type { Address, Hex } from "viem"
 
 import { createApp } from "../app.js"
-import type { AccountServiceConfig } from "../src/config.js"
 import { createPool } from "../src/db/pool.js"
 import { ONBOARDING_GATED_MAX } from "../src/gating/rateLimiting.js"
+import { domainOnlyConfig } from "./harness/config.js"
 import { resetLimiterCounters } from "./harness/limiters.js"
+import { withServer } from "./harness/withServer.js"
 
 const NAME = ("0x" + "11".repeat(32)) as Hex
 const ADDR = ("0x" + "22".repeat(20)) as Address
@@ -32,38 +31,9 @@ afterAll(async () => {
   await pool.end()
 })
 
-function domainOnlyConfig(): AccountServiceConfig {
-  return {
-    port: 0,
-    enabledServices: ["domain"],
-    IS_TEST_MODE: false,
-    freeze: false,
-    chainId: 31337n,
-    registry: ("0x" + "11".repeat(20)) as Address,
-    domainOwnerPrivateKey: KEY,
-    domainValidityWindowSeconds: 3600,
-    reservationLeaseSeconds: 120,
-    maxClaimAttempts: 5,
-    sponsorshipQuotaMax: 5,
-    rateLimitPepper: "test-pepper",
-    sponsorshipQuotaWindowSeconds: 86_400,
-    paymasterValidityWindowSeconds: 3600,
-    paymasterVerificationGasLimit: 100000n,
-    paymasterPostOpGasLimit: 50000n,
-    acceptedCredentials: ["app-attest"],
-  }
-}
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-}
+// Live limiters (IS_TEST_MODE false) with the anvil signing key — the two ways this suite
+// deliberately departs from the shared literal.
+const config = () => domainOnlyConfig({ IS_TEST_MODE: false, domainOwnerPrivateKey: KEY as Hex })
 
 /** Credential-less /domain/sign — passes schema validation, so the limiter runs before the gate 401s. */
 function sign(base: string, forwardedFor?: string): Promise<Response> {
@@ -79,7 +49,7 @@ function sign(base: string, forwardedFor?: string): Promise<Response> {
 
 describe("client IP resolution behind CloudFront → ALB", () => {
   it("budgets each viewer separately when they arrive through one edge", async () => {
-    const { app, shutdown } = await createApp(domainOnlyConfig())
+    const { app, shutdown } = await createApp(config())
     try {
       await withServer(app, async (base) => {
         for (let i = 0; i < BUDGET; i++) {
@@ -95,7 +65,7 @@ describe("client IP resolution behind CloudFront → ALB", () => {
   })
 
   it("falls back to the socket address when no proxy header is present", async () => {
-    const { app, shutdown } = await createApp(domainOnlyConfig())
+    const { app, shutdown } = await createApp(config())
     try {
       await withServer(app, async (base) => {
         expect((await sign(base)).status).toBe(401)

@@ -1,6 +1,17 @@
 import { describe, it, expect, vi } from "vitest"
+import { normalizeTag } from "@obsidion/front-core"
+import { generate } from "random-words"
+
+// Wraps the real generator so deterministic cases stub per-call while the raw-form case keeps
+// genuine output.
+vi.mock("random-words", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("random-words")>()
+  return { ...actual, generate: vi.fn(actual.generate) }
+})
+
 import {
   claimRandomTag,
+  generateRandomTag,
   resolveAvailableTag,
   toOnboardingTagResult,
 } from "../../src/onboarding/claimRandomTag"
@@ -92,7 +103,7 @@ describe("toOnboardingTagResult", () => {
 
 describe("claimRandomTag — already_registered", () => {
   it("stops immediately instead of burning attempts on tags that cannot help", async () => {
-    const register = vi.fn(async () => ({ status: "already_registered" }) as const)
+    const register = vi.fn(async () => ({ status: "already_registered" } as const))
     const result = await claimRandomTag({
       preferredTag: "alice",
       register,
@@ -145,5 +156,30 @@ describe("resolveAvailableTag", () => {
     })
     expect(tag).toBe("c-d")
     expect(isTaken).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe("generateRandomTag", () => {
+  it("joins the mocked words with a hyphen", () => {
+    vi.mocked(generate).mockReturnValueOnce(["honk", "goose"])
+    expect(generateRandomTag()).toBe("honk-goose")
+    expect(generate).toHaveBeenLastCalledWith({ exactly: 2, minLength: 3, maxLength: 6 })
+  })
+
+  it("emits an already-canonical bare tag — raw form, not merely post-normalization", () => {
+    for (let i = 0; i < 20; i++) {
+      const tag = generateRandomTag()
+      // isValidTag alone is too weak: it normalizes before testing, so an uppercase
+      // generator would still pass it.
+      expect(tag).toBe(normalizeTag(tag))
+      expect(/^[a-z]+-[a-z]+$/.test(tag)).toBe(true)
+      expect(tag.length).toBeLessThanOrEqual(32)
+    }
+  })
+
+  it("honours the legacy-reset override shape", () => {
+    vi.mocked(generate).mockReturnValueOnce(["quiet", "harbor"])
+    expect(generateRandomTag({ minLength: 4, maxLength: undefined })).toBe("quiet-harbor")
+    expect(generate).toHaveBeenLastCalledWith({ exactly: 2, minLength: 4, maxLength: undefined })
   })
 })

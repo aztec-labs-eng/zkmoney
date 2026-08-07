@@ -10,22 +10,27 @@ import {
   OnboardingV3WelcomeVariant,
 } from "../modules/native-ui"
 import { WAITLIST_URL } from "../src/config"
+import { asyncStorageAdapter } from "../src/platform/adapters/AsyncStorageAdapter"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
 import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
-import { generate } from "random-words"
 import { useOxideAccountRegistration } from "../src/hooks/useOxideAccountRegistration"
 import { isTagRegisteredOnRegistry } from "../src/platform/oxide/registryTagResolution"
 import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import {
   claimRandomTag,
+  generateRandomTag,
   resolveAvailableTag,
   toOnboardingTagResult,
 } from "../src/onboarding/claimRandomTag"
+import { providePendingRegistrationAdapter } from "../src/onboarding/pendingRegistrationStore"
 import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
 import { resolveOxideRegistrationError } from "../src/onboarding/resolveOxideRegistrationError"
 import { logger } from "@/utils/logger"
+
+// Both entry roots feed the seam; same-class registration keeps the first adapter.
+providePendingRegistrationAdapter(asyncStorageAdapter)
 
 type Step = "welcome" | "tutorial"
 
@@ -33,11 +38,6 @@ interface SavedAccount {
   credentialId: string
   usertag: string
   l2Address: string
-}
-
-function generateRandomTag(): string {
-  const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
-  return words.join("-")
 }
 
 export default function OnboardingScreen() {
@@ -162,10 +162,17 @@ export default function OnboardingScreen() {
         // 26.4+ so the user can pick either in one popup; platform-only below.
         // useAccount detects the chosen authenticator from the resulting
         // credential and gates a security key behind onSecurityKeyDetected.
-        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, `@${tagToClaim}`, undefined, {
-          mode: isSecurityKeyPrfSupported() ? "combined" : "platform",
-          onSecurityKeyDetected,
-        })
+        account = await createAccount(
+          false,
+          AUTH_TYPE.WEB_AUTHN,
+          () => {},
+          `@${tagToClaim}`,
+          undefined,
+          {
+            mode: isSecurityKeyPrfSupported() ? "combined" : "platform",
+            onSecurityKeyDetected,
+          },
+        )
         if (!account) {
           setPhase("idle")
           return
@@ -192,7 +199,8 @@ export default function OnboardingScreen() {
       try {
         const result = await claimRandomTag({
           preferredTag: tagToClaim,
-          register: async (tag) => toOnboardingTagResult(await registerOxideAccount(tag, freshAccount), tag),
+          register: async (tag) =>
+            toOnboardingTagResult(await registerOxideAccount(tag, freshAccount), tag),
           generateTag: generateRandomTag,
         })
         if (result.status === "already_registered") {

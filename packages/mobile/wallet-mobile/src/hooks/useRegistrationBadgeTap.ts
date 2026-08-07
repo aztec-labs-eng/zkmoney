@@ -10,20 +10,21 @@
 
 import { useCallback } from "react"
 import { Alert } from "react-native"
-import { generate } from "random-words"
 import { normalizeTag, type PendingRegistrationRecord } from "@obsidion/front-core"
 
-import { claimRandomTag, toOnboardingTagResult } from "../onboarding/claimRandomTag"
+import {
+  claimRandomTag,
+  generateRandomTag,
+  toOnboardingTagResult,
+} from "../onboarding/claimRandomTag"
 import { recordPasskeyIdentityMapping } from "../platform/passkey/passkeyIdentityMapping"
 import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
 import type { RegistrationSnapshot } from "./useRegistrationState"
-import { useOxideAccountRegistration, useOxideRegistrationResume } from "./useOxideAccountRegistration"
+import {
+  useOxideAccountRegistration,
+  useOxideRegistrationResume,
+} from "./useOxideAccountRegistration"
 import { logger } from "@/utils/logger"
-
-function randomTag(): string {
-  const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
-  return words.join("-")
-}
 
 export function useRegistrationBadgeTap(snapshot: RegistrationSnapshot) {
   const resume = useOxideRegistrationResume()
@@ -33,9 +34,9 @@ export function useRegistrationBadgeTap(snapshot: RegistrationSnapshot) {
     async (record: PendingRegistrationRecord) => {
       try {
         const result = await claimRandomTag({
-          preferredTag: randomTag(),
+          preferredTag: generateRandomTag(),
           register: async (tag) => toOnboardingTagResult(await register(tag), tag),
-          generateTag: randomTag,
+          generateTag: generateRandomTag,
         })
         if (result.status === "already_registered") {
           Alert.alert(

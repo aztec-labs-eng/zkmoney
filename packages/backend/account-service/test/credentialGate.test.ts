@@ -4,14 +4,16 @@
  * weakening the other.
  */
 import { describe, expect, it, vi } from "vitest"
-import type { AddressInfo } from "node:net"
 import { createHash, generateKeyPairSync } from "node:crypto"
 import express, { type Express } from "express"
 
 import { requireCredential, type CredentialVerifier } from "../src/gating/credential.js"
 import { AppAttestCredential } from "../src/gating/appAttestCredential.js"
 import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCredential.js"
+import { CredentialStoreUnavailable } from "../src/stores/storeUnavailable.js"
+import { captureErrors } from "./harness/captureErrors.js"
 import { fakeSessionStore, xSessionHeaders as signSessionHeaders } from "./harness/xSession.js"
+import { withServer } from "./harness/withServer.js"
 
 const PREIMAGE = (req: express.Request) => `TEST_PREIMAGE:${req.body.nameHash}`
 
@@ -27,17 +29,6 @@ function buildApp(verifiers: CredentialVerifier[], testMode = false): Express {
     },
   )
   return app
-}
-
-async function withServer(app: Express, fn: (base: string) => Promise<void>): Promise<void> {
-  const server = app.listen(0)
-  await new Promise((r) => server.once("listening", r))
-  const port = (server.address() as AddressInfo).port
-  try {
-    await fn(`http://127.0.0.1:${port}`)
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
 }
 
 const NAME_HASH = "0x" + "11".repeat(32)
@@ -185,6 +176,135 @@ describe("requireCredential", () => {
         body: JSON.stringify({ keyId: "k", nameHash: NAME_HASH }),
       })
       expect(res.status).toBe(200)
+    })
+  })
+})
+
+describe("requireCredential — an unreachable store is not a bad credential", () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+  const jwk = publicKey.export({ format: "jwk" }) as JsonWebKey
+  const X_SUBJECT = subjectForXUser("42")
+  const DOWN = new CredentialStoreUnavailable("app-attest counter CAS", new Error("pool timeout"))
+
+  /** App Attest whose assertion verifies but whose counter store is unreachable. */
+  const attestWithDeadStore = () =>
+    new AppAttestCredential(
+      { verifyAssertion: vi.fn(async () => ({ signCount: 7 })) },
+      {
+        advanceCounter: vi.fn(async () => {
+          throw DOWN
+        }),
+      },
+      () => "device-key-1",
+    )
+
+  it("answers 503 with a backoff when the App-Attest store is down", async () => {
+    await withServer(buildApp([attestWithDeadStore()]), async (base) => {
+      const res = await fetch(`${base}/sign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-app-attest-assertion": "assertion" },
+        body: JSON.stringify({ keyId: "device-key-1", nameHash: NAME_HASH }),
+      })
+      expect(res.status).toBe(503)
+      expect((await res.json()).error).toBe("credential store unavailable")
+      expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0)
+    })
+  })
+
+  it("answers 503 with a backoff when the X-session store is down", async () => {
+    const sessions = fakeSessionStore(X_SUBJECT, jwk)
+    sessions.store.getSession = async () => {
+      throw new CredentialStoreUnavailable("x-session lookup", new Error("pool timeout"))
+    }
+    await withServer(buildApp([new XSessionCredential(sessions.store as never)]), async (base) => {
+      const res = await fetch(`${base}/sign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...xSessionHeaders(privateKey, 1) },
+        body: JSON.stringify({ keyId: X_SUBJECT, nameHash: NAME_HASH }),
+      })
+      expect(res.status).toBe(503)
+      expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0)
+    })
+  })
+
+  it("keeps the 503 body distinguishable from the no-verifier-configured 503", async () => {
+    await withServer(buildApp([]), async (base) => {
+      const res = await fetch(`${base}/sign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyId: "k", nameHash: NAME_HASH }),
+      })
+      expect(res.status).toBe(503)
+      expect((await res.json()).error).toBe("no credential verifier configured")
+    })
+  })
+
+  it("logs an outage and a forgery under prefixes an operator can count separately", async () => {
+    // The whole point of the split: today both land on one 401 and one prefix, so a rising rate
+    // means neither "the database is sick" nor "someone is forging".
+    const outage = captureErrors()
+    try {
+      await withServer(buildApp([attestWithDeadStore()]), async (base) => {
+        await fetch(`${base}/sign`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-app-attest-assertion": "assertion" },
+          body: JSON.stringify({ keyId: "device-key-1", nameHash: NAME_HASH }),
+        })
+      })
+    } finally {
+      outage.restore()
+    }
+
+    const forgery = captureErrors()
+    try {
+      const sessions = fakeSessionStore(X_SUBJECT, jwk)
+      await withServer(buildApp([new XSessionCredential(sessions.store as never)]), async (base) => {
+        await fetch(`${base}/sign`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...xSessionHeaders(privateKey, 1, clientDataHash("0x" + "99".repeat(32))),
+          },
+          body: JSON.stringify({ keyId: X_SUBJECT, nameHash: NAME_HASH }),
+        })
+      })
+    } finally {
+      forgery.restore()
+    }
+
+    expect(outage.lines.some((l) => l.includes("store unavailable"))).toBe(true)
+    expect(outage.lines.some((l) => l.includes("verification failed"))).toBe(false)
+    expect(forgery.lines.some((l) => l.includes("verification failed"))).toBe(true)
+    expect(forgery.lines.some((l) => l.includes("store unavailable"))).toBe(false)
+  })
+
+  it("still answers 401 for a credential that genuinely failed, store or no store", async () => {
+    const sessions = fakeSessionStore(X_SUBJECT, jwk)
+    await withServer(buildApp([new XSessionCredential(sessions.store as never)]), async (base) => {
+      // A signature bound to a different operation — a verification failure, not an outage.
+      const res = await fetch(`${base}/sign`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...xSessionHeaders(privateKey, 1, clientDataHash("0x" + "99".repeat(32))),
+        },
+        body: JSON.stringify({ keyId: X_SUBJECT, nameHash: NAME_HASH }),
+      })
+      expect(res.status).toBe(401)
+      expect(res.headers.get("Retry-After")).toBeNull()
+    })
+  })
+
+  it("still answers 401 for a subject the credential does not own", async () => {
+    const sessions = fakeSessionStore(X_SUBJECT, jwk)
+    await withServer(buildApp([new XSessionCredential(sessions.store as never)]), async (base) => {
+      const res = await fetch(`${base}/sign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...xSessionHeaders(privateKey, 1) },
+        body: JSON.stringify({ keyId: "someone-else", nameHash: NAME_HASH }),
+      })
+      expect(res.status).toBe(401)
+      expect((await res.json()).error).toBe("credential subject mismatch")
     })
   })
 })

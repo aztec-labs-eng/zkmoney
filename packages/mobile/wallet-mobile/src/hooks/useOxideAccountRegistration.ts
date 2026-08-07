@@ -18,7 +18,6 @@ import { useCallback } from "react"
 import { type Hex, type PublicClient, createPublicClient, http } from "viem"
 import {
   AccountServiceClient,
-  PendingRegistrationStore,
   createOxideL1Reader,
   fetchSignupResolver,
   oxideEnvFromTuple,
@@ -32,7 +31,6 @@ import {
   type OxideResumeOutcome,
   type OxideSessionResult,
   type OxideSignDeps,
-  type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
@@ -50,6 +48,7 @@ import {
   appAttestAssertionProvider,
 } from "../platform/accountService/AccountServiceAttestClient"
 import { AppAttestStorage } from "../platform/appAttest/AppAttestStorage"
+import { pendingRegistrationStore } from "../onboarding/pendingRegistrationStore"
 import {
   deviceLocalTagSources,
   resolveLocalRegistrationTag,
@@ -162,7 +161,7 @@ export function useOxideAccountRegistration() {
       }
       return startOxideRegistrationSession({
         ...deps,
-        pendingStore: PendingRegistrationStore.get(),
+        pendingStore: pendingRegistrationStore(),
         resolveLocalTag: (nameHash) =>
           resolveLocalRegistrationTag(
             nameHash,
@@ -200,15 +199,8 @@ export function useOxideRegistrationResume() {
   return useCallback(
     async (opts: { force?: boolean } = {}): Promise<OxideResumeOutcome> => {
       if (!ACCOUNT_SERVICE_URL) return "idle"
-      let current: PendingRegistrationRecord | null
-      try {
-        current = PendingRegistrationStore.get().current()
-      } catch {
-        // Store not registered yet (boot ordering) — the next tick picks it up.
-        return "idle"
-      }
-      if (!current) return "idle"
-      const record = current
+      const record = pendingRegistrationStore().current()
+      if (!record) return "idle"
       // Honor a pending backoff before paying for the deps build (manifest fetch + L1 reads) — a
       // background tick during the backoff window must not hit those every 5s. A forced retry skips it.
       if (!opts.force && record.nextAttemptAt !== undefined && Date.now() < record.nextAttemptAt) {
@@ -221,7 +213,7 @@ export function useOxideRegistrationResume() {
           env,
           l1,
           readClient: new AccountServiceClient(ACCOUNT_SERVICE_URL, { readOnly: true }),
-          pendingStore: PendingRegistrationStore.get(),
+          pendingStore: pendingRegistrationStore(),
           getSignDeps,
           resolveLocalTag: (nameHash) =>
             resolveLocalRegistrationTag(

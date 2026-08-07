@@ -129,7 +129,9 @@ const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerC
 
 // Bundling is async: /bundler/bundle returns a userOpHash and the client polls /bundler/receipt
 // until the op lands (Pimlico bundles within a block or two; the timeout covers L1 congestion).
-const RECEIPT_POLL_MS = 2000
+// Under the service's receipt-cache TTL, so repeat polls are absorbed there and the upstream
+// cadence is the server's to set rather than this constant's.
+const RECEIPT_POLL_MS = 1000
 const RECEIPT_TIMEOUT_MS = 180_000
 
 // The onboarding batch always carries a setData publishing the 86-byte XMTP binding (cold
@@ -211,7 +213,7 @@ export interface PendingRegistrationStoreLike {
 }
 
 /** Detection half of the client: open routes only; a read-only AccountServiceClient satisfies it. */
-export type OxideAccountServiceReadRoutes = Pick<AccountServiceClient, "status" | "receipt">
+export type OxideAccountServiceReadRoutes = Pick<AccountServiceClient, "receipt">
 
 /** What a re-sign cycle needs — loaded lazily, only when a tick actually enters that branch. */
 export interface OxideSignDeps {
@@ -282,8 +284,8 @@ export const CONFIRMING_WINDOW_MS = 10 * 60_000
 // deposit-address gate, so they sit at seconds, not tens. The receipt route's server-side budget
 // (receiptLimiter) was sized for a 2s foreground poll; 5s is comfortably inside it.
 export const RESUME_TRANSIENT_RETRY_MS = 30_000
-export const RESUME_RECEIPT_POLL_MS = 5_000
-export const RESUME_CONFIRM_POLL_MS = 5_000
+const RESUME_RECEIPT_POLL_MS = 5_000
+const RESUME_CONFIRM_POLL_MS = 5_000
 
 const ZERO_HASH_RE = /^0x0+$/
 
@@ -703,10 +705,6 @@ async function resumeTickBody(
   }
 
   // ── Detection half: read-only client + public RPC, no secrets, no credential. ──
-
-  // Advisory only — the direct chain reads below decide everything; a status failure or
-  // rate-limit never blocks them.
-  await readClient.status({ account, nameHash }).catch(() => undefined)
 
   const owner = await l1.readUserAddress(env.registry, nameHash)
   if (eqAddr(owner, account)) {

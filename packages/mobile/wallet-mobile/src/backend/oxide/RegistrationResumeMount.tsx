@@ -16,11 +16,12 @@
 import { useEffect, useRef } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 
-import { PendingRegistrationStore, isRegistrationEscalated } from "@obsidion/front-core"
+import { isRegistrationEscalated } from "@obsidion/front-core"
 
 import { logger } from "@/utils/logger"
 import { TARGET_CHAIN } from "../../wallet/config"
 import { useOxideRegistrationResume } from "../../hooks/useOxideAccountRegistration"
+import { pendingRegistrationStore } from "../../onboarding/pendingRegistrationStore"
 
 const FAST_POLL_MS = 5_000
 const SLOW_POLL_MS = 45_000
@@ -41,15 +42,7 @@ export function RegistrationResumeMount(): null {
     let active = AppState.currentState !== "background" && AppState.currentState !== "inactive"
     let timer: ReturnType<typeof setTimeout> | null = null
 
-    const currentRecord = () => {
-      try {
-        return PendingRegistrationStore.get().current()
-      } catch {
-        // Store not registered yet (boot ordering) — onListChanged can't fire either, so the
-        // mount stays idle until a re-mount.
-        return null
-      }
-    }
+    const currentRecord = () => pendingRegistrationStore().current()
 
     const tick = async () => {
       // If a tick is already running, still (re)arm the timer so the newest effect instance owns a
@@ -97,14 +90,9 @@ export function RegistrationResumeMount(): null {
     }
 
     void tick()
-    let unsubscribe = () => {}
-    try {
-      // Ticking (not merely scheduling) on a list change is what makes custody → confirmed
-      // prompt; the tick's own grace/single-flight guards absorb the too-fresh case.
-      unsubscribe = PendingRegistrationStore.get().onListChanged(() => void tick())
-    } catch {
-      // No store: nothing to follow.
-    }
+    // Ticking (not merely scheduling) on a list change is what makes custody → confirmed
+    // prompt; the tick's own grace/single-flight guards absorb the too-fresh case.
+    const unsubscribe = pendingRegistrationStore().onListChanged(() => void tick())
     const appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
       active = status === "active"
       if (active) void tick()

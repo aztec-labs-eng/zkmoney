@@ -32,16 +32,11 @@ Design: DESIGN.md §3.5 (backend services).
   narrow string match on the Pimlico path (nonce errors, replacement-underpriced, and policy
   refusals keep the generic mapping: a false duplicate would report custody the bundler never
   took). `/bundler/receipt` has its own per-IP limiter (`receiptLimiter`) budgeted above the
-  sync client's 2s/180s poll cadence times several users behind one NAT, so the default flow can
+  sync client's 1s/180s poll cadence times several users behind one NAT, so the default flow can
   never rate-limit itself.
 
-- ✅ **chain-derived status (optimistic-client half)** — open `GET /bundler/status?account=&nameHash=`
-  serves `{deployed, registered}` from `getCode` + a Registry read behind a per-IP `statusLimiter`
-  and a short-TTL size-capped cache. Advisory by design: a negative can be stale within the TTL,
-  so clients make terminal decisions on direct registry reads. Mounted as a standalone handler in
-  `app.ts` (`src/services/bundler/status.ts`); `createBundlerRouter`'s signature is untouched.
-  CORS exposes `Retry-After` so browsers can read the backoff the limiters and the domain signer's
-  clock refusal emit.
+  CORS exposes `Retry-After` so browsers can read the backoff the limiters, the credential gate's
+  store-unavailable refusal, and the domain signer's clock refusal emit.
 
 - ✅ **production App-Attest verifier** — cert-chain/OID/assertion verification
   (`src/gating/AppAttestVerifier.ts`). Under `IS_TEST_MODE` the gate is a pass-through, which is the
@@ -105,7 +100,7 @@ sequenceDiagram
   PIM-->>AS: userOpHash
   AS-->>App: userOpHash
 
-  loop every ~2s until receipt or 180s timeout
+  loop every ~1s until receipt or 180s timeout
     App->>AS: POST bundler receipt with userOpHash
     AS->>PIM: getUserOperationReceipt
     AS-->>App: receipt null while pending
@@ -187,7 +182,6 @@ Seven namespaces, and they are not interchangeable:
 | `open:attest`, `open:xauth-start`, `open:xauth-session` | the credential-*issuing* routes, one namespace each | 10 / 15min | IP |
 | `onboarding-gated` | `/domain/sign`, `/paymaster/sponsor`, `/bundler/bundle` | 40 / 15min | IP |
 | `subject` | `/paymaster/sponsor`, `/bundler/bundle` | 12 / 15min | verified credential subject |
-| `status` | `/bundler/status` | 60 / min | IP |
 | `receipt` | `/bundler/receipt` | 300 / min | IP |
 
 The credential-issuing routes keep a namespace each because they run no gate, sit ahead of
@@ -239,12 +233,21 @@ advances the nonce — a later sponsored `updateUserL2Address` — is new spend 
 slot. A second attempt on a slot whose first attempt has not settled is refused with `503`
 + `reason: sponsorship_inflight`; that is what keeps admitted spend at the cap when requests
 race. A slot whose sponsor fails is handed back, so an outage does not silently eat someone's
-budget.
+budget — but only by the request that opened it. A slot re-owned after its settle window is
+admitted on the same terms and never released, because its predecessor may have been sponsored
+without the ledger recording it.
+
+Recording a spend is durable rather than best-effort. The write attempt on the response path is
+short, so a stalled ledger never holds a reply the caller earned; anything it cannot land is
+retried in the background, and a settle abandoned for good says so under
+`[paymaster/sponsor] settle unrecorded`. What survives neither — a restart mid-stall — is caught
+by the retention pass, which stamps any slot left unsettled past the settle window so it stops
+being re-ownable.
 
 | Variable | Default | Notes |
 | -- | -- | -- |
 | `ACCOUNT_SPONSORSHIP_QUOTA_MAX` | `5` | `0` disables the ledger — refused on a deployed tier unless `ALLOW_QUOTA_DISABLED=true` |
-| `ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS` | `86400` | Must be positive |
+| `ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS` | `86400` | Must exceed the window a sponsorship can still be settling in (sponsor deadline + settle retries); boot refuses anything lower |
 
 **Staging runs many onboardings from one operator account**, so raise the max there (or rotate
 test subjects) before a long smoke — the default refuses the sixth registration in a day.

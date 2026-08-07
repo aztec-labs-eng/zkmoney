@@ -12,7 +12,7 @@ import {
   AccountServiceClient,
   NameClaimStore,
   PendingRegistrationStore,
-  composeWireNameHash,
+  matchWireNameHash,
   createOxideL1Reader,
   fetchSignupResolver,
   isRegistrationEscalated,
@@ -72,14 +72,15 @@ export function resetDetectionSettledForTests(): void {
 // ── Detection deps + tick ──────────────────────────────────────────────────────
 
 /** Maps an on-chain nameHash back to a locally-known plaintext tag (adoption gate). */
-async function resolveLocalTag(nameHash: Hex, config: WebWalletConfig): Promise<string | null> {
+export async function resolveLocalTag(
+  nameHash: Hex,
+  config: WebWalletConfig,
+): Promise<string | null> {
   const identity = loadWalletIdentity()
   if (!identity) return null
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
-  return composeWireNameHash(identity.handle, ensDomain).toLowerCase() === nameHash.toLowerCase()
-    ? identity.handle
-    : null
+  return matchWireNameHash(identity.handle, ensDomain, nameHash)
 }
 
 /** The resume machine's deps plus the L1 client a confirmed tick reuses for the NameClaim cache. */
@@ -88,7 +89,10 @@ export interface WebDetectionDeps extends OxideResumeDeps {
   publicClient?: PublicClient
 }
 
-export async function buildWebDetectionDeps(config: WebWalletConfig): Promise<WebDetectionDeps> {
+export async function buildWebDetectionDeps(
+  config: WebWalletConfig,
+  extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
+): Promise<WebDetectionDeps> {
   const tuple = await getOxideTuple(config)
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
@@ -104,8 +108,9 @@ export async function buildWebDetectionDeps(config: WebWalletConfig): Promise<We
     readClient: new AccountServiceClient(config.accountServiceUrl, { readOnly: true }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
-    // Deliberately no getSignDeps: boot detection is credential-free. Re-signing on web runs
-    // through the foreground claim flow, behind the sign-in action.
+    // Boot and loop ticks pass no getSignDeps and stay credential-free; the pending step's forced
+    // retry supplies one so the tick can reach the machine's re-sign branch.
+    ...extras,
   }
 }
 
@@ -374,8 +379,8 @@ export function hasCustody(record: PendingRegistrationRecord): boolean {
 
 /**
  * A live record whose op never reached the bundler — the session died before or during the POST,
- * or the credential expired. It is resumable, but only by re-running the claim, so the UI offers
- * status-check / start-over rather than the finish-setup step.
+ * or the credential expired. Resumable via the pending step's forced retry tick; start-over is
+ * also available while no custody bookmark exists.
  */
 export function pendingNoCustodyRecord(): PendingRegistrationRecord | null {
   const current = getPendingStore().current()
@@ -411,8 +416,9 @@ export function useTagPresentationPending(): boolean {
 }
 
 /**
- * True once the open record is past the silent-retry bounds. Web has no re-sign driver behind it,
- * so the claiming copy must stop reading as "any moment now" and offer the manual path instead.
+ * True once the open record is past the silent-retry bounds. Background ticks are detection-only
+ * from here, so the claiming copy must stop reading as "any moment now" and steer to the pending
+ * step's manual retry.
  */
 export function useRegistrationEscalated(): boolean {
   return useSyncExternalStore(
@@ -423,9 +429,10 @@ export function useRegistrationEscalated(): boolean {
 
 // ── Lost-race notice ───────────────────────────────────────────────────────────
 
-/** A lost name the user has not been told about: which tag went, and which steer to offer. */
+/** A lost name the user has not been told about: which tag went, and which steer to offer.
+ *  `recovery` means the account holds a different name — steer to enter, never to a new claim. */
 export interface LostRegistrationNotice {
-  kind: "taken" | "failed"
+  kind: "taken" | "failed" | "recovery"
   tag: string
 }
 
@@ -457,7 +464,7 @@ function noticeEventId(record: PendingRegistrationRecord): string {
  */
 export function lostRegistrationNotice(): LostRegistrationNotice | null {
   const recoveryTag = localStorage.getItem(RECOVERY_NOTICE_KEY)
-  if (recoveryTag) return { kind: "failed", tag: recoveryTag }
+  if (recoveryTag) return { kind: "recovery", tag: recoveryTag }
   const failed = getPendingStore().latestFailed()
   if (!failed || noticeEventId(failed) === localStorage.getItem(NOTICE_ACK_KEY)) return null
   return { kind: failed.phase === "failed_taken" ? "taken" : "failed", tag: failed.tag }
@@ -478,10 +485,9 @@ export function acknowledgeLostRegistration(): void {
 }
 
 /**
- * The user gave up on the open claim. Closing the record is what reopens the tag surfaces: an
- * escalated record has no driver left on web, and while it stays open the deposit gate stays shut.
- * The pending identity goes with it — the name may yet land on chain, and a name the wallet no
- * longer tracks must never be presented as owned.
+ * The user gave up on the open claim. Closing the record is what reopens the tag surfaces: while
+ * it stays open the deposit gate stays shut. The pending identity goes with it — the name may yet
+ * land on chain, and a name the wallet no longer tracks must never be presented as owned.
  *
  * Refused (`false`) while the op may still land: a stamped attempt or a promoted hash means the
  * bundler could hold it, and closing the record would discard the only watcher for a name about to
