@@ -12,15 +12,17 @@ pnpm typecheck  # tsc --noEmit
 ## Deploy
 
 `.github/workflows/deploy-launch-campaign.yml` deploys prebuilt to Vercel: `vercel build` runs in CI
-and `vercel deploy --prebuilt` uploads the result, so Vercel's build container never runs. It fires
-after "CI — Sandbox Tests" succeeds; a push to `next` hits the project's production slot, and PRs
-that touch this package (or carry the `deploy-preview` label) get a preview. Build/output settings
-are pinned in `vercel.json`.
+and `vercel deploy --prebuilt` uploads the result, so Vercel's build container never runs. The
+Vercel project has no connected Git repository, making this workflow the only deploy path: anyone
+who can push or PR to this repo (including bots) triggers deploys without being a Vercel team
+member. A push to `next` hits the project's production slot; PRs touching this package get a
+preview from ready-for-review (drafts and fork PRs deploy nothing). Build/output settings are
+pinned in `vercel.json`.
 
 One-time setup:
 
 - Vercel dashboard: Root Directory empty (the CLI runs with `--cwd packages/launch-campaign-web`),
-  Git builds disabled (deploys come only from the workflow).
+  no connected Git repository (deploys come only from the workflow).
 - GitHub secrets: `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
   `VERCEL_ORG_ID`.
 
