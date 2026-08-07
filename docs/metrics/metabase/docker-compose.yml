@@ -1,0 +1,18 @@
+# Local Metabase for the zk.money usage-metrics dashboards.
+#   docker compose up            → http://localhost:3001 (first-run setup wizard)
+# App data lives in the named volume (H2 — fine locally; use a Postgres app-db in
+# production via MB_DB_* env vars). The zkmoney-api Postgres is connected either in
+# the setup wizard or by provision.mjs.
+services:
+  metabase:
+    image: metabase/metabase:v0.52.4
+    ports:
+      - "3001:3000"
+    environment:
+      MB_ANON_TRACKING_ENABLED: "false"
+      MB_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - mb-data:/metabase.db
+
+volumes:
+  mb-data:
