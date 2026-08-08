@@ -59,6 +59,13 @@ dump() {
     grep -v '^[[:space:]]*$'
 }
 
+# Optional per-service fixture for objects a migration reacts to but does not create — roles
+# rds-bootstrap.sh owns master-side. Applied as superuser, before anything migrates.
+if [ -f "$SERVICE_DIR/src/db/test-setup.sql" ]; then
+  docker exec -i "$CONTAINER" psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q \
+    < "$SERVICE_DIR/src/db/test-setup.sql"
+fi
+
 echo "── $PKG: first apply"
 pnpm --filter "$PKG" db:migrate
 first=$(dump)
@@ -114,6 +121,13 @@ if [ -n "$new" ]; then
   # generate also appends its entry to the journal; leaving that behind fails every later run.
   printf '%s' "$journal_before" >"$JOURNAL"
   exit 1
+fi
+
+# Optional per-service assertions that a schema diff cannot express — privileges, for one.
+if [ -f "$SERVICE_DIR/src/db/checks.sql" ]; then
+  echo "── $PKG: schema assertions"
+  docker exec -i "$CONTAINER" psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q \
+    < "$SERVICE_DIR/src/db/checks.sql"
 fi
 
 echo "$PKG: applies cleanly, schema matches, idempotent, journal/ledger in sync, no drift"
