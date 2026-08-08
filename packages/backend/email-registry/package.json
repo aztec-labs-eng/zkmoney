@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "db:up": "docker-compose up -d",
     "db:down": "docker-compose down",
-    "db:migrate": "tsx src/db/migrate.ts",
+    "db:migrate": "drizzle-kit migrate",
     "script:update-aud": "tsx src/scripts/update_aud.ts",
     "script:remove-aud": "tsx src/scripts/remove_aud.ts",
     "script:update-jwk": "tsx src/scripts/update_jwk.ts",

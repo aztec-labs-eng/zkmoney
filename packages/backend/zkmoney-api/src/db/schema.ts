@@ -99,11 +99,11 @@ export const paylinkEvents = pgTable(
  * min(amount_bucket) on TEXT sorts lexicographically ('<10' < '<5'), not by value.
  */
 export const paylinkEventsDeduped = pgView("paylink_events_deduped", {
-    paylinkPid: text("paylink_pid"),
-    stage: text("stage"),
-    amountBucket: text("amount_bucket"),
-    tsHour: timestamp("ts_hour", { withTimezone: true }),
-  }).as(
+  paylinkPid: text("paylink_pid"),
+  stage: text("stage"),
+  amountBucket: text("amount_bucket"),
+  tsHour: timestamp("ts_hour", { withTimezone: true }),
+}).as(
   sql`
   SELECT DISTINCT ON (paylink_pid, stage)
     paylink_pid,
@@ -115,11 +115,11 @@ export const paylinkEventsDeduped = pgView("paylink_events_deduped", {
 )
 
 export const paylinkFunnelWeekly = pgView("paylink_funnel_weekly", {
-    week: timestamp("week", { withTimezone: true }),
-    stage: text("stage"),
-    amountBucket: text("amount_bucket"),
-    paylinks: bigint("paylinks", { mode: "bigint" }),
-  }).as(
+  week: timestamp("week", { withTimezone: true }),
+  stage: text("stage"),
+  amountBucket: text("amount_bucket"),
+  paylinks: bigint("paylinks", { mode: "bigint" }),
+}).as(
   sql`
   SELECT
     date_trunc('week', ts_hour) AS week,
@@ -136,10 +136,10 @@ export const paylinkFunnelWeekly = pgView("paylink_funnel_weekly", {
  * boundary lands in 1-24h by design. Negative deltas surface as 'out_of_order'.
  */
 export const paylinkTimeToClaimWeekly = pgView("paylink_time_to_claim_weekly", {
-    week: timestamp("week", { withTimezone: true }),
-    bucket: text("bucket"),
-    paylinks: bigint("paylinks", { mode: "bigint" }),
-  }).as(
+  week: timestamp("week", { withTimezone: true }),
+  bucket: text("bucket"),
+  paylinks: bigint("paylinks", { mode: "bigint" }),
+}).as(
   sql`
   WITH pairs AS (
     SELECT
@@ -169,10 +169,10 @@ export const paylinkTimeToClaimWeekly = pgView("paylink_time_to_claim_weekly", {
 
 /** 30 days mirrors CLAIM_WINDOW_SECONDS in packages/web-wallet/src/features/paylink/sponsoredPaylink.ts. */
 export const paylinkExpiredWeekly = pgView("paylink_expired_weekly", {
-    week: timestamp("week", { withTimezone: true }),
-    amountBucket: text("amount_bucket"),
-    paylinks: bigint("paylinks", { mode: "bigint" }),
-  }).as(
+  week: timestamp("week", { withTimezone: true }),
+  amountBucket: text("amount_bucket"),
+  paylinks: bigint("paylinks", { mode: "bigint" }),
+}).as(
   sql`
   SELECT
     date_trunc('week', c.ts_hour) AS week,
@@ -195,9 +195,9 @@ export const paylinkExpiredWeekly = pgView("paylink_expired_weekly", {
  * the signal it exists for.
  */
 export const paylinkConflictsWeekly = pgView("paylink_conflicts_weekly", {
-    week: timestamp("week", { withTimezone: true }),
-    conflictingPidStages: bigint("conflicting_pid_stages", { mode: "bigint" }),
-  }).as(
+  week: timestamp("week", { withTimezone: true }),
+  conflictingPidStages: bigint("conflicting_pid_stages", { mode: "bigint" }),
+}).as(
   sql`
   SELECT
     date_trunc('week', min_ts) AS week,
@@ -213,9 +213,9 @@ export const paylinkConflictsWeekly = pgView("paylink_conflicts_weekly", {
 
 /** Claims with no created sibling: the creator declined consent. Makes one-sided consent measurable. */
 export const paylinkOrphanClaimsWeekly = pgView("paylink_orphan_claims_weekly", {
-    week: timestamp("week", { withTimezone: true }),
-    paylinks: bigint("paylinks", { mode: "bigint" }),
-  }).as(
+  week: timestamp("week", { withTimezone: true }),
+  paylinks: bigint("paylinks", { mode: "bigint" }),
+}).as(
   sql`
   SELECT
     date_trunc('week', cl.ts_hour) AS week,

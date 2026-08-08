@@ -8,7 +8,6 @@
 
 import { execSync } from "node:child_process"
 import pg from "pg"
-import { applySchema } from "../src/db/applySchema.js"
 
 const CONTAINER_NAME = "email-registry-test-db"
 const HOST_PORT = 5435
@@ -36,7 +35,7 @@ export async function setup() {
     )
 
     await waitForPostgres()
-    await bootstrapSchema()
+    migrate()
 
     process.env.DATABASE_URL = DATABASE_URL
   } catch (err) {
@@ -57,13 +56,8 @@ export async function teardown() {
   }
 }
 
-async function bootstrapSchema(): Promise<void> {
-  const pool = new pg.Pool({ connectionString: DATABASE_URL })
-  try {
-    await applySchema(pool)
-  } finally {
-    await pool.end()
-  }
+function migrate(): void {
+  execSync("pnpm db:migrate", { stdio: "pipe", env: { ...process.env, DATABASE_URL } })
 }
 
 async function waitForPostgres(maxWaitMs = 30_000): Promise<void> {

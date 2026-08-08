@@ -7,7 +7,7 @@
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
     "test": "vitest run",
-    "db:migrate": "tsx src/db/migrate.ts",
+    "db:migrate": "drizzle-kit migrate",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
   },

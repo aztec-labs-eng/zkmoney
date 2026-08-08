@@ -11,7 +11,6 @@
 
 import { execSync } from "node:child_process"
 import pg from "pg"
-import { applyMigrations } from "../src/db/applyMigrations.js"
 
 const CONTAINER_NAME = "account-service-test-db"
 const HOST_PORT = 5434
@@ -37,7 +36,7 @@ export async function setup() {
       { stdio: "pipe" },
     )
     await waitForPostgres()
-    await migrate()
+    migrate()
     process.env.DATABASE_URL = DATABASE_URL
   } catch (err) {
     throw new Error(
@@ -56,13 +55,8 @@ export async function teardown() {
   }
 }
 
-async function migrate(): Promise<void> {
-  const pool = new pg.Pool({ connectionString: DATABASE_URL })
-  try {
-    await applyMigrations(pool)
-  } finally {
-    await pool.end()
-  }
+function migrate(): void {
+  execSync("pnpm db:migrate", { stdio: "pipe", env: { ...process.env, DATABASE_URL } })
 }
 
 async function waitForPostgres(maxWaitMs = 30_000): Promise<void> {

@@ -279,7 +279,7 @@ describe("migration 008 predicate", () => {
   const sql = readFileSync(
     resolve(
       dirname(fileURLToPath(import.meta.url)),
-      "../src/db/migrations/008_purge_plaintext_identity.sql",
+      "../src/db/migrations/0001_purge_plaintext_identity.sql",
     ),
     "utf-8",
   )

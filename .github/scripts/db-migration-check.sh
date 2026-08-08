@@ -81,4 +81,39 @@ if ! diff -u <(printf '%s\n' "$first") <(dump); then
   exit 1
 fi
 
-echo "$PKG: migrations apply cleanly, schema matches, second apply is a no-op"
+# Files == journal == ledger. Catches a migration missing from _journal.json (so it never runs),
+# a journal entry with no file, and a second apply that recorded anything.
+echo "── $PKG: three-way sync"
+SQL_COUNT=$(find "$SERVICE_DIR/src/db/migrations" -maxdepth 1 -name '[0-9]*.sql' | wc -l | tr -d ' ')
+JOURNAL_COUNT=$(grep -c '"tag"' "$SERVICE_DIR/src/db/migrations/meta/_journal.json")
+LEDGER_COUNT=$(docker exec "$CONTAINER" psql -U postgres -d "$DB_NAME" -tAc \
+  'SELECT count(*) FROM drizzle.__drizzle_migrations')
+echo "SQL files: $SQL_COUNT | journal entries: $JOURNAL_COUNT | ledger rows: $LEDGER_COUNT"
+if [ "$SQL_COUNT" != "$JOURNAL_COUNT" ]; then
+  echo "::error::$PKG has $SQL_COUNT migration files but $JOURNAL_COUNT journal entries — a file is missing from _journal.json and would never run"
+  exit 1
+fi
+if [ "$JOURNAL_COUNT" != "$LEDGER_COUNT" ]; then
+  echo "::error::$PKG applied $LEDGER_COUNT of $JOURNAL_COUNT journal entries"
+  exit 1
+fi
+
+# generate must produce nothing: a schema.ts change with no migration file would otherwise reach
+# a database only as drift. Compared by file listing rather than `git status`, so the result does
+# not depend on what happens to be committed — and nothing here may delete a file it did not create.
+echo "── $PKG: schema.ts drift"
+JOURNAL="$SERVICE_DIR/src/db/migrations/meta/_journal.json"
+list_migrations() { find "$SERVICE_DIR/src/db/migrations" -type f | sort; }
+before=$(list_migrations)
+journal_before=$(cat "$JOURNAL")
+pnpm --filter "$PKG" exec drizzle-kit generate --name=drift-check
+new=$(comm -13 <(printf '%s\n' "$before") <(list_migrations))
+if [ -n "$new" ]; then
+  echo "::error::$PKG has schema.ts changes with no migration file. Run: pnpm --filter $PKG exec drizzle-kit generate"
+  printf '%s\n' "$new" | while read -r f; do echo "  would add: $f"; rm -f "$f"; done
+  # generate also appends its entry to the journal; leaving that behind fails every later run.
+  printf '%s' "$journal_before" >"$JOURNAL"
+  exit 1
+fi
+
+echo "$PKG: applies cleanly, schema matches, idempotent, journal/ledger in sync, no drift"
