@@ -184,7 +184,7 @@ locals {
   ]
 }
 
-# Read-write policy for `terraform apply` (upgrade-staging-{core,app}-infra.yml's
+# Read-write policy for `terraform apply` (deploy-infra.yml's staging roots'
 # `apply` jobs). One statement per AWS service family either staging root's
 # modules actually touch — check the `module` blocks in both core/ and app/
 # before adding/removing a family.
@@ -514,8 +514,8 @@ data "aws_iam_policy_document" "staging_infra" {
   }
 }
 
-# Read-only counterpart for `terraform plan` (upgrade-staging-{core,app}-infra.yml's
-# `plan` jobs). Same resource scoping as staging_infra above; action sets
+# Read-only counterpart for `terraform plan` (ci-infra.yml's plan-staging-*
+# jobs). Same resource scoping as staging_infra above; action sets
 # stripped to Get/List/Describe (plus the two state-lock Put/Delete Terraform
 # itself needs even to plan — see core's identical note on its plan role).
 data "aws_iam_policy_document" "staging_infra_read" {
