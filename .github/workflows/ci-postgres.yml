@@ -13,10 +13,33 @@ concurrency:
   group: ci-postgres-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  AZTEC_VERSION: 5.1.0
-
 jobs:
+  migrations:
+    name: Migrations (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [account-service, email-registry, zkmoney-api]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: ./.github/actions/setup-pnpm
+
+      # Each service's own `pnpm db:migrate` against a throwaway Postgres — the runner the
+      # deploy uses, not a reimplementation of it.
+      - name: Apply migrations and check the committed schema
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: .github/scripts/db-migration-check.sh "packages/backend/$SERVICE"
+
   email-registry:
     name: Email Registry
     runs-on: ubuntu-latest
@@ -30,21 +53,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-pnpm
 
       - name: Build @obsidion/core
         run: pnpm --filter @obsidion/core build
@@ -70,9 +79,6 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
@@ -83,18 +89,7 @@ jobs:
           version: v1.3.0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-pnpm
 
       - name: Build vendor @oxide/* (materializes @oxide/l1-contracts/dest)
         run: node scripts/build-oxide-tee.mjs

@@ -1,25 +1,14 @@
 /**
- * Apply scripts/init-schema.sql against DATABASE_URL. The SQL file uses
- * `CREATE TABLE IF NOT EXISTS` / `CREATE UNIQUE INDEX IF NOT EXISTS` throughout
- * so it is idempotent — re-running after a successful apply is a no-op.
+ * `pnpm db:migrate` — apply scripts/init-schema.sql against DATABASE_URL.
  *
- * Builds a pool inline rather than importing from ./index.js so the migration
- * runner doesn't transitively load the drizzle schema (and its Aztec deps)
- * during a deploy-time migration step.
- *
- * Invoked by `pnpm db:migrate` and by the deploy workflow's
- * `docker compose run --rm email-registry pnpm db:migrate` step before
- * bringing the HTTP service up. Drizzle's own migration tooling
- * (`drizzle-kit migrate`) is unused — there's no drizzle.config in the
- * package, and init-schema.sql is the authoritative bootstrap.
+ * Builds a pool inline rather than importing from ./index.js so the migration runner doesn't
+ * transitively load the drizzle schema (and its Aztec deps) during a deploy-time migration step.
+ * Drizzle's own migration tooling is unused — there is no drizzle.config in the package.
  */
-import { readFileSync } from "fs"
-import { resolve, dirname } from "path"
-import { fileURLToPath } from "url"
 import pg from "pg"
+import { applySchema } from "./applySchema.js"
 
 const { Pool } = pg
-const __dirname = dirname(fileURLToPath(import.meta.url))
 
 async function migrate() {
   const connectionString = process.env.DATABASE_URL
@@ -39,12 +28,8 @@ async function migrate() {
       : { rejectUnauthorized: false },
   })
 
-  // src/db/ → ../../scripts/init-schema.sql
-  const sqlPath = resolve(__dirname, "../../scripts/init-schema.sql")
-  const sql = readFileSync(sqlPath, "utf-8")
-
   try {
-    await pool.query(sql)
+    await applySchema(pool)
     console.log("Schema applied successfully")
   } catch (error) {
     console.error("Migration failed:", error)

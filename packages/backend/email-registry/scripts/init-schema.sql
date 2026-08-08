@@ -1,6 +1,6 @@
--- Idempotent schema bootstrap for the email-registry Postgres.
--- Mirrors the DDL in test/setup/db.ts:ensureTablesExist so CI and tests stay
--- in sync. Apply with: psql "$DATABASE_URL" -f scripts/init-schema.sql
+-- Idempotent schema bootstrap for the email-registry Postgres, and the only DDL
+-- for it: the deploy, the sandbox CI job and the test bring-up all apply this file.
+-- Apply with `pnpm db:migrate`, or psql "$DATABASE_URL" -f scripts/init-schema.sql
 
 CREATE TABLE IF NOT EXISTS jwk_ids (
   id SERIAL PRIMARY KEY,

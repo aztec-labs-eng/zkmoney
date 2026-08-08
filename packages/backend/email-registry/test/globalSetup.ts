@@ -8,6 +8,7 @@
 
 import { execSync } from "node:child_process"
 import pg from "pg"
+import { applySchema } from "../src/db/applySchema.js"
 
 const CONTAINER_NAME = "email-registry-test-db"
 const HOST_PORT = 5435
@@ -35,13 +36,15 @@ export async function setup() {
     )
 
     await waitForPostgres()
-    await createTables()
+    await bootstrapSchema()
 
     process.env.DATABASE_URL = DATABASE_URL
   } catch (err) {
     // Missing DB is a hard failure, not a silent skip.
     throw new Error(
-      `[globalSetup] failed to bring up Postgres on port ${HOST_PORT}: ${err instanceof Error ? err.message : String(err)}`,
+      `[globalSetup] failed to bring up Postgres on port ${HOST_PORT}: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
     )
   }
 }
@@ -54,19 +57,10 @@ export async function teardown() {
   }
 }
 
-async function createTables(): Promise<void> {
+async function bootstrapSchema(): Promise<void> {
   const pool = new pg.Pool({ connectionString: DATABASE_URL })
   try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS jwk_ids (
-        id SERIAL PRIMARY KEY,
-        network_id VARCHAR(255) NOT NULL,
-        jwk_id VARCHAR(66) NOT NULL,
-        last_updated TIMESTAMP DEFAULT NOW() NOT NULL
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS jwk_network_id_idx
-        ON jwk_ids(network_id, jwk_id);
-    `)
+    await applySchema(pool)
   } finally {
     await pool.end()
   }
