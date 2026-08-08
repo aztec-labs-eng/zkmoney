@@ -51,9 +51,12 @@ export DATABASE_URL="postgres://postgres:postgres@localhost:$PORT/$DB_NAME"
 
 # Dropped from the dump: comments, which carry the pg_dump and server version and would rot the
 # snapshot on an image bump, and the \restrict/\unrestrict guards, whose nonce is random per run.
+# public only: the `drizzle` ledger schema is migration infrastructure, and its shape changes
+# between drizzle versions — the three-way count check below is what covers it.
 dump() {
-  docker exec "$CONTAINER" pg_dump -U postgres --schema-only --no-owner --no-privileges "$DB_NAME" |
-    grep -vE '^(--|\\(un)?restrict )' | grep -v '^[[:space:]]*$'
+  docker exec "$CONTAINER" pg_dump -U postgres --schema-only --schema=public --no-owner --no-privileges "$DB_NAME" |
+    grep -vE '^(--|\\(un)?restrict |CREATE SCHEMA public;|COMMENT ON SCHEMA public )' |
+    grep -v '^[[:space:]]*$'
 }
 
 echo "── $PKG: first apply"

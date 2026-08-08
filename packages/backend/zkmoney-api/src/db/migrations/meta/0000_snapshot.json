@@ -1,0 +1,502 @@
+{
+  "id": "85766b03-ba64-4d95-a050-e6983c05c7bb",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.error_reports": {
+      "name": "error_reports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "error_reports_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context": {
+          "name": "context",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "app_version": {
+          "name": "app_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "error_reports_created_at_idx": {
+          "name": "error_reports_created_at_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.events": {
+      "name": "events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "events_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "app_version": {
+          "name": "app_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "events_event_created_at_idx": {
+          "name": "events_event_created_at_idx",
+          "columns": [
+            {
+              "expression": "event",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_session_id_idx": {
+          "name": "events_session_id_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.paylink_events": {
+      "name": "paylink_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "paylink_events_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "paylink_pid": {
+          "name": "paylink_pid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stage": {
+          "name": "stage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "flavor": {
+          "name": "flavor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_bucket": {
+          "name": "amount_bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "app_version": {
+          "name": "app_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pepper_version": {
+          "name": "pepper_version",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "ts_hour": {
+          "name": "ts_hour",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "paylink_events_stage_ts_hour_idx": {
+          "name": "paylink_events_stage_ts_hour_idx",
+          "columns": [
+            {
+              "expression": "stage",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ts_hour",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "paylink_events_stage_check": {
+          "name": "paylink_events_stage_check",
+          "value": "\"paylink_events\".\"stage\" IN ('created', 'claimed', 'refunded')"
+        },
+        "paylink_events_flavor_check": {
+          "name": "paylink_events_flavor_check",
+          "value": "\"paylink_events\".\"flavor\" IN ('direct', 'email', 'zk')"
+        },
+        "paylink_events_amount_bucket_check": {
+          "name": "paylink_events_amount_bucket_check",
+          "value": "\"paylink_events\".\"amount_bucket\" IN ('<5', '<10', '<50', '<100', '<500', '<1k', '>=1k')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {
+    "public.paylink_conflicts_weekly": {
+      "columns": {
+        "week": {
+          "name": "week",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conflicting_pid_stages": {
+          "name": "conflicting_pid_stages",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "definition": "\n  SELECT\n    date_trunc('week', min_ts) AS week,\n    count(*) AS conflicting_pid_stages\n  FROM (\n    SELECT paylink_pid, stage, min(ts_hour) AS min_ts\n    FROM paylink_events\n    GROUP BY paylink_pid, stage\n    HAVING count(DISTINCT amount_bucket) > 1\n  ) conflicts\n  GROUP BY 1",
+      "name": "paylink_conflicts_weekly",
+      "schema": "public",
+      "isExisting": false,
+      "materialized": false
+    },
+    "public.paylink_events_deduped": {
+      "columns": {
+        "paylink_pid": {
+          "name": "paylink_pid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stage": {
+          "name": "stage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_bucket": {
+          "name": "amount_bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ts_hour": {
+          "name": "ts_hour",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "definition": "\n  SELECT DISTINCT ON (paylink_pid, stage)\n    paylink_pid,\n    stage,\n    amount_bucket,\n    ts_hour\n  FROM paylink_events\n  ORDER BY paylink_pid, stage, ts_hour, amount_bucket",
+      "name": "paylink_events_deduped",
+      "schema": "public",
+      "isExisting": false,
+      "materialized": false
+    },
+    "public.paylink_expired_weekly": {
+      "columns": {
+        "week": {
+          "name": "week",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_bucket": {
+          "name": "amount_bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paylinks": {
+          "name": "paylinks",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "definition": "\n  SELECT\n    date_trunc('week', c.ts_hour) AS week,\n    c.amount_bucket,\n    count(DISTINCT c.paylink_pid) AS paylinks\n  FROM paylink_events_deduped c\n  WHERE c.stage = 'created'\n    AND c.ts_hour < now() - interval '30 days'\n    AND NOT EXISTS (\n      SELECT 1 FROM paylink_events_deduped s\n      WHERE s.paylink_pid = c.paylink_pid AND s.stage IN ('claimed', 'refunded')\n    )\n  GROUP BY 1, 2\n  HAVING count(DISTINCT c.paylink_pid) >= 5",
+      "name": "paylink_expired_weekly",
+      "schema": "public",
+      "isExisting": false,
+      "materialized": false
+    },
+    "public.paylink_funnel_weekly": {
+      "columns": {
+        "week": {
+          "name": "week",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stage": {
+          "name": "stage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_bucket": {
+          "name": "amount_bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paylinks": {
+          "name": "paylinks",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "definition": "\n  SELECT\n    date_trunc('week', ts_hour) AS week,\n    stage,\n    amount_bucket,\n    count(DISTINCT paylink_pid) AS paylinks\n  FROM paylink_events_deduped\n  GROUP BY 1, 2, 3\n  HAVING count(DISTINCT paylink_pid) >= 5",
+      "name": "paylink_funnel_weekly",
+      "schema": "public",
+      "isExisting": false,
+      "materialized": false
+    },
+    "public.paylink_orphan_claims_weekly": {
+      "columns": {
+        "week": {
+          "name": "week",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paylinks": {
+          "name": "paylinks",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "definition": "\n  SELECT\n    date_trunc('week', cl.ts_hour) AS week,\n    count(DISTINCT cl.paylink_pid) AS paylinks\n  FROM paylink_events_deduped cl\n  WHERE cl.stage = 'claimed'\n    AND NOT EXISTS (\n      SELECT 1 FROM paylink_events_deduped c\n      WHERE c.paylink_pid = cl.paylink_pid AND c.stage = 'created'\n    )\n  GROUP BY 1\n  HAVING count(DISTINCT cl.paylink_pid) >= 5",
+      "name": "paylink_orphan_claims_weekly",
+      "schema": "public",
+      "isExisting": false,
+      "materialized": false
+    },
+    "public.paylink_time_to_claim_weekly": {
+      "columns": {
+        "week": {
+          "name": "week",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bucket": {
+          "name": "bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paylinks": {
+          "name": "paylinks",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "definition": "\n  WITH pairs AS (\n    SELECT\n      cl.paylink_pid,\n      date_trunc('week', cl.ts_hour) AS week,\n      extract(epoch FROM (cl.ts_hour - c.ts_hour)) / 3600 AS delta_hours\n    FROM paylink_events_deduped c\n    JOIN paylink_events_deduped cl\n      ON cl.paylink_pid = c.paylink_pid AND cl.stage = 'claimed'\n    WHERE c.stage = 'created'\n  )\n  SELECT\n    week,\n    CASE\n      WHEN delta_hours < 0 THEN 'out_of_order'\n      WHEN delta_hours = 0 THEN 'same_hour'\n      WHEN delta_hours <= 24 THEN '1-24h'\n      WHEN delta_hours <= 72 THEN '1-3d'\n      WHEN delta_hours <= 168 THEN '3-7d'\n      ELSE '>7d'\n    END AS bucket,\n    count(DISTINCT paylink_pid) AS paylinks\n  FROM pairs\n  GROUP BY 1, 2\n  HAVING count(DISTINCT paylink_pid) >= 5",
+      "name": "paylink_time_to_claim_weekly",
+      "schema": "public",
+      "isExisting": false,
+      "materialized": false
+    }
+  },
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
