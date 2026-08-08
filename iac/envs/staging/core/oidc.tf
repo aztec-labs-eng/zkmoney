@@ -21,6 +21,40 @@ data "aws_iam_policy_document" "staging_deploy" {
     }
   }
 
+  # bootstrap-rds.yml runs rds-bootstrap.sh on the bastion: RDS is private, so the script has to
+  # execute inside the VPC and CI can only reach it through SSM. Instance targeting is
+  # tag-scoped, and the document ARN needs its own statement because that tag condition would
+  # otherwise deny the document too.
+  statement {
+    sid       = "SsmSendCommandBastion"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:aws:ec2:${var.aws_region}:*:instance/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Name"
+      values   = ["${local.name_prefix}-bastion"]
+    }
+  }
+
+  statement {
+    sid       = "SsmRunShellScript"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:aws:ssm:${var.aws_region}::document/AWS-RunShellScript"]
+  }
+
+  # Neither call supports resource-level permissions. GetCommandInvocation is how the job reads
+  # the script's exit status and output; the two Describes are how it finds the bastion and the
+  # RDS endpoint without needing terraform state.
+  statement {
+    sid = "SsmBootstrapDiscovery"
+    actions = [
+      "ssm:GetCommandInvocation",
+      "ec2:DescribeInstances",
+      "rds:DescribeDBInstances",
+    ]
+    resources = ["*"]
+  }
+
   # ECR push for service images. BatchGetImage + GetDownloadUrlForLayer
   # are required for buildx's post-push HEAD verification of pushed
   # manifests (including the attestation manifest emitted by default

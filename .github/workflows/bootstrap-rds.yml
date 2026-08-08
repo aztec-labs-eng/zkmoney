@@ -1,0 +1,47 @@
+name: Bootstrap RDS
+
+# Per-service databases, login roles and DATABASE_URL parameters. Idempotent, so re-running is
+# how a new service gets its database — but dispatch-only: it holds the RDS master credentials
+# for the length of one SSM command, which no push should do on its own.
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Tier to bootstrap
+        type: choice
+        options: [staging, prod]
+        required: true
+
+concurrency:
+  group: bootstrap-rds-${{ inputs.tier }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  bootstrap:
+    name: Bootstrap ${{ inputs.tier }}
+    runs-on: ubuntu-latest
+    # `prod` is the resource/parameter prefix; `production` is the GitHub environment that gates
+    # it, and the role's trust policy requires that subject.
+    environment: ${{ inputs.tier == 'prod' && 'production' || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/scripts
+            iac/scripts
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume:
+            ${{ inputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD ||
+            secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: eu-west-2
+
+      - name: Bootstrap
+        env:
+          TIER: ${{ inputs.tier }}
+        run: .github/scripts/rds-bootstrap-remote.sh "$TIER"
