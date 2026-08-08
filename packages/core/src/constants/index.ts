@@ -358,6 +358,7 @@ export const SERVICE_PORTS = {
   accountService: 5060,
   zkmoneyApi: 5070,
   addressRegistry: 8082,
+  configService: 8083,
 } as const
 
 // ── BEGIN AUTO-GEN: contract class ids ──

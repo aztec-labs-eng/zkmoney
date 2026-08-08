@@ -52,4 +52,7 @@ data "aws_caller_identity" "current" {}
 locals {
   env         = "staging"
   name_prefix = "obsidion-${local.env}"
+
+  # Must match ../app's derivation — oidc.tf builds the publish policy's ARN from it.
+  config_service_bucket_name = coalesce(var.config_service_bucket_name, "${local.name_prefix}-config-service")
 }
