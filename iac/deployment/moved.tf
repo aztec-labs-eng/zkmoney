@@ -1,5 +1,7 @@
-# State moves for the backend-tier extraction — the plan against live state must show no resource
-# changes. Delete this file once both tiers have applied cleanly post-merge.
+# Prod's backend-tier extraction moves (#899), carried into the joint root because prod's live
+# state predates the extraction (staging consumed its own copy pre-consolidation). Against live
+# prod state the plan must show no resource changes; on staging every block is a no-op (no `from`
+# address in state). Consumed on prod app's first post-promotion apply — delete this file then.
 
 # ─── Foundation ──────────────────────────────────────────────────────────────
 

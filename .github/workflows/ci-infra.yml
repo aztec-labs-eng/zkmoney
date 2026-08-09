@@ -1,8 +1,10 @@
 name: CI — Infra
 
-# fmt/validate the whole iac tree, and plan staging's roots. Prod roots deliberately never plan
-# on a PR — their plan role trusts `environment:infra-core` only, so a prod plan job would put a
-# reviewer in the merge path of any required check. Applying is deploy-infra.yml.
+# fmt/validate the whole iac tree, and plan staging's side: accounts/nonprod plus the joint
+# iac/deployment root as environment=staging — which also PR-proves the code prod applies.
+# Prod deliberately never plans on a PR — its plan role trusts `environment:infra-core` only,
+# so a prod plan job would put a reviewer in the merge path of any required check. Applying is
+# deploy-infra.yml.
 #
 # Reached only through ci.yml, which owns the triggers and the flags. `check` takes no flag:
 # it is one whole-tree sweep, so a change to any root pays for all of them.

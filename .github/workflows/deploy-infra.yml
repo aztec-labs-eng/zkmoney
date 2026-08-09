@@ -9,16 +9,16 @@ on:
     branches: [next]
     paths:
       - "iac/accounts/**"
-      - "iac/envs/**"
+      - "iac/deployment/**"
       - "iac/modules/**"
       # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
       - "!**.md"
   workflow_dispatch:
     inputs:
       accounts_nonprod: { description: "Apply iac/accounts/nonprod", type: boolean, default: false }
-      staging_app: { description: "Apply iac/envs/staging/app", type: boolean, default: false }
+      staging_app: { description: "Apply iac/deployment as staging", type: boolean, default: false }
       accounts_prod: { description: "Apply iac/accounts/prod", type: boolean, default: false }
-      prod_app: { description: "Apply iac/envs/prod/app", type: boolean, default: false }
+      prod_app: { description: "Apply iac/deployment as prod", type: boolean, default: false }
       plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
 
 permissions:

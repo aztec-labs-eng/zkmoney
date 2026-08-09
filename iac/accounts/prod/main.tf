@@ -1,6 +1,7 @@
 # The zk.money DNS zone and the infra-core OIDC roles share one root deliberately: oidc_roles.tf
 # references the DNSSEC key ARN directly, which a split would turn into a cross-root
-# terraform_remote_state read. Shares prod's AWS account but nothing of iac/envs/prod/app's state.
+# terraform_remote_state read. Shares prod's AWS account but nothing of the prod tier's state
+# (iac/deployment as prod).
 
 terraform {
   required_version = ">= 1.10"

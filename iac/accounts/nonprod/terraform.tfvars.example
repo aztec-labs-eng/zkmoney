@@ -1,9 +1,9 @@
 aws_region  = "eu-west-2"
 github_repo = "aztec-labs-eng/obsidion-wallet"
 
-# Must match iac/envs/staging/app/terraform.tfvars.example's address_registry_bucket_name —
+# Must match address_registry_bucket_name's staging branch (iac/deployment/environment.tf) —
 # this root only needs the name to build a deterministic ARN for the OIDC
-# roles' policies (the bucket itself is created in iac/envs/staging/app).
+# roles' policies (the bucket itself is created by the staging tier).
 address_registry_bucket_name = "obsidion-address-registry-staging"
 
 service_domain_zone = "staging.zk.money"
