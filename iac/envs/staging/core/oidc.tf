@@ -130,6 +130,32 @@ resource "aws_iam_role_policy" "oidc_address_registry" {
   policy = data.aws_iam_policy_document.oidc_address_registry.json
 }
 
+# Config-service profile publishing (packages/backend/config-service publish
+# CLI). Same shape as address-registry above: deterministic name-derived
+# bucket ARN because module.config_service lives in ../app.
+data "aws_iam_policy_document" "oidc_config_service" {
+  statement {
+    actions = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
+    resources = [
+      "arn:aws:s3:::${local.config_service_bucket_name}",
+      "arn:aws:s3:::${local.config_service_bucket_name}/*",
+    ]
+  }
+
+  # Same "AWS-assigned opaque ID" exception as address-registry above.
+  statement {
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "oidc_config_service" {
+  count  = var.config_service_enabled ? 1 : 0
+  name   = "config-service"
+  role   = module.oidc.role_name
+  policy = data.aws_iam_policy_document.oidc_config_service.json
+}
+
 # ─── OIDC roles for infra-apply CI (Terraform plan/apply) ──────────────────
 # github-actions-staging (module.oidc above) is deploy-only — it cannot touch
 # the VPC/RDS/ALB/ECS/etc the app root manages. These two roles are separate

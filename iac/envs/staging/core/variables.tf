@@ -60,3 +60,16 @@ variable "address_registry_bucket_name" {
   type        = string
   default     = "obsidion-address-registry-staging"
 }
+
+variable "config_service_enabled" {
+  description = "Attach the deploy role's config-service publish policy. Off until ../app's config_service_enabled flips — keep the two in lockstep."
+  type        = bool
+  default     = false
+}
+
+variable "config_service_bucket_name" {
+  description = "Globally-unique S3 bucket name for the config service (module.config_service lives in ../app; this root only needs the name for the deploy role's publish policy). null derives <name_prefix>-config-service."
+  type        = string
+  default     = null
+  nullable    = true
+}

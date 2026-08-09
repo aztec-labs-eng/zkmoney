@@ -32,6 +32,10 @@ jobs:
           - name: address-registry
             run: cd packages/backend/address-registry && pnpm test
 
+          - name: config-service
+            build_core: true
+            run: cd packages/backend/config-service && pnpm test
+
           - name: zkmoney-api
             run: cd packages/backend/zkmoney-api && pnpm test
 
