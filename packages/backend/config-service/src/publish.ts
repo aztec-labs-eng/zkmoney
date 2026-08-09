@@ -7,10 +7,8 @@ import { loadProfileFile } from "./profiles.ts"
 import { type ConfigProfile, parseConfigProfile } from "./schema.ts"
 
 /**
- * Publishes one profile document to the config-service bucket and invalidates its edge cache.
- * Bucket/distribution arrive as flags or env (CONFIG_SERVICE_BUCKET / CONFIG_SERVICE_DISTRIBUTION_ID)
- * — deliberately no environment-name switch anywhere, so the same invocation shape serves every
- * tier once prod and staging converge on one parameterized root.
+ * Bucket/distribution arrive as flags or env — deliberately no environment-name switch anywhere,
+ * so the same invocation shape serves every tier once prod and staging converge on one root.
  *
  *   pnpm publish:profile -- --profile profiles/testnet.json --bucket <b> --distribution <id> [--dry-run]
  */
@@ -19,7 +17,6 @@ export interface PublishOptions {
   profilePath: string
   bucket: string
   distributionId?: string
-  /** Refresh publishedAt (now) and gitSha (GITHUB_SHA, else `git rev-parse HEAD`) before upload. Default true. */
   stamp?: boolean
   gitSha?: string
   now?: () => Date

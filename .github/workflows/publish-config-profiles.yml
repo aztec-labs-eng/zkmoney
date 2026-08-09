@@ -1,8 +1,6 @@
-# Publishes one config-service profile document (packages/backend/config-service/profiles/)
-# to the tier's bucket and invalidates its edge cache. Dispatch-only: profile edits —
-# notably a canonical-band cutover — are deliberate operator actions, not a side effect
-# of any deploy. All logic lives in the package's publish CLI; this file only wires
-# credentials and arguments.
+# Dispatch-only: profile edits — notably a canonical-band cutover — are deliberate operator
+# actions, never a side effect of a deploy. All logic lives in the package's publish CLI;
+# this file only wires credentials and arguments.
 
 name: Publish config profiles
 

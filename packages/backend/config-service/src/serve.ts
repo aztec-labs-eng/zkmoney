@@ -7,10 +7,9 @@ import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profiles.ts"
 
 /**
- * Dev/sandbox profile server. In staging/prod the same documents are static objects behind
- * S3 + CloudFront (iac/modules/config-service) — clients cannot tell the difference, which is
- * what deletes the sandbox resolution branches. Every profile is re-validated on read: an
- * invalid document is a 500 with the violations, never a silently-served half-truth.
+ * Dev/sandbox server; staging/prod serve the same documents from S3 + CloudFront and clients cannot
+ * tell the difference. Every profile is re-validated on read: an invalid document is a 500, never a
+ * silently-served half-truth.
  */
 
 export interface ConfigServiceOptions {
@@ -24,7 +23,7 @@ const PROFILE_FILE_RE = /^[a-z0-9][a-z0-9-]{0,63}\.json$/
 export function createConfigServiceApp(options: ConfigServiceOptions = {}): express.Express {
   const profilesDir = resolve(options.profilesDir ?? DEFAULT_PROFILES_DIR)
 
-  // Boot-time gate: throws (and the process refuses to start) if any document is invalid.
+  // Boot-time gate: any invalid document refuses startup.
   const bootProfiles = loadProfilesDir(profilesDir)
 
   const app = express()

@@ -1,10 +1,7 @@
-# Config service — S3 + CloudFront static store for public wallet config profiles
-# (profiles/<profileId>.json, one document per profile; filename = opaque profile id).
-# Populated by the config-service publish CLI (packages/backend/config-service),
-# NOT by Terraform. Standalone: no container, no DB, no ALB.
-#
-# Profiles are MUTABLE pointers (the `canonical` field flips at cutover), so the
-# cache policy holds TTLs short; the publisher also invalidates the exact path.
+# S3 + CloudFront static store for public wallet config profiles, populated by the
+# config-service publish CLI, NOT by Terraform. Profiles are mutable pointers (`canonical`
+# flips at cutover), so the cache policy holds TTLs short and the publisher invalidates
+# the exact path.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
@@ -37,8 +34,7 @@ resource "aws_s3_bucket_cors_configuration" "this" {
   }
 }
 
-# CloudFront in front of the bucket, OAC-only access. Public traffic hits the
-# distribution, never the bucket directly.
+# OAC-only access: public traffic hits the distribution, never the bucket directly.
 resource "aws_cloudfront_origin_access_control" "this" {
   name                              = "${var.bucket_name}-oac"
   origin_access_control_origin_type = "s3"
@@ -63,11 +59,10 @@ resource "aws_cloudfront_response_headers_policy" "cors" {
   }
 }
 
-# Cache key omits headers so forwarding Origin to S3 (for preflight) doesn't
-# fragment the cache — the allow-origin response is `*` regardless of caller.
-# max_ttl stays low: every object is a mutable pointer, and a canonical flip
-# or profile teardown must propagate within minutes even if an origin
-# Cache-Control header is ever set long by mistake.
+# Cache key omits headers so forwarding Origin for preflight doesn't fragment the cache —
+# the allow-origin response is `*` regardless of caller. max_ttl stays low so a canonical
+# flip or teardown propagates within minutes even if an origin Cache-Control is ever set
+# long by mistake.
 resource "aws_cloudfront_cache_policy" "this" {
   name    = "${var.bucket_name}-cache"
   comment = "Cache key + TTLs for ${var.bucket_name}"

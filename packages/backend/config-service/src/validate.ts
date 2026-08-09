@@ -4,9 +4,8 @@ import { resolve } from "path"
 import { DEFAULT_PROFILES_DIR, ProfileLoadError, loadProfileFile, loadProfilesDir } from "./profiles.ts"
 
 /**
- * CLI validation gate: `pnpm validate [paths…]`. No args validates the package profiles/
- * directory. CI and the publish path both run through this — one implementation, no re-derived
- * copies of the rules.
+ * `pnpm validate [paths…]`; no args validates the package profiles/ directory. CI and the publish
+ * path both run through this — one implementation of the rules.
  */
 
 export function validatePaths(paths: string[]): { ok: string[]; errors: ProfileLoadError[] } {

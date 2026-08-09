@@ -23,7 +23,6 @@ export interface LoadedProfile {
   raw: string
 }
 
-/** Loads + strictly validates one profile document; the filename must equal the profileId. */
 export function loadProfileFile(path: string): LoadedProfile {
   const abs = resolve(path)
   let raw: string
@@ -52,7 +51,7 @@ export function loadProfileFile(path: string): LoadedProfile {
   return { profile, path: abs, raw }
 }
 
-/** Loads every *.json in a directory. Throws on the first invalid document — fail loudly, never serve a partial set. */
+/** Throws on the first invalid document — fail loudly, never serve a partial set. */
 export function loadProfilesDir(dir: string): Map<string, LoadedProfile> {
   const absDir = resolve(dir)
   let entries: string[]

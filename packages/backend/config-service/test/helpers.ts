@@ -13,7 +13,6 @@ export function testnetDoc(): any {
   return JSON.parse(JSON.stringify(loadProfileFile(TESTNET_PROFILE_PATH).profile))
 }
 
-/** Writes documents into a temp profiles dir; filenames derive from each doc's profileId unless overridden. */
 export function writeProfilesDir(docs: any[], names?: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), "config-service-test-"))
   docs.forEach((doc, i) => {

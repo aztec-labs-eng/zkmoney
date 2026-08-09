@@ -1,13 +1,9 @@
 import { z } from "zod"
 
 /**
- * Config-profile document schema (schemaVersion 1).
- *
- * One document per profile; the object key in the bucket is `profiles/<profileId>.json` and the
- * filename MUST equal the profileId — stable profiles get readable ids ("testnet"), ephemeral
- * stacks get opaque ones, and both resolve identically. `network` is a closed enum inside the
- * body: an ephemeral env is a new profile on an existing network, never a new network value, so
- * preview envs can never side-step mainnet fail-closed logic.
+ * One document per profile, stored at `profiles/<profileId>.json` with filename == profileId.
+ * `network` is a closed enum: an ephemeral env is a new profile on an existing network, never a new
+ * network value, so preview envs cannot side-step mainnet fail-closed logic.
  */
 
 export const PROFILE_SCHEMA_VERSION = "1"
@@ -200,7 +196,6 @@ export function parseConfigProfile(data: unknown, mode: ParseMode = "strict"): C
   return configProfileSchema.parse(data)
 }
 
-/** Formats a ZodError into one line per issue, for CLI + server error surfaces. */
 export function formatProfileIssues(error: z.ZodError): string {
   return error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("\n")
 }

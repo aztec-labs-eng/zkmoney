@@ -1,12 +1,7 @@
-# Config service — S3 + CloudFront static store for public wallet config
-# profiles (profiles/<profileId>.json; one document per profile, filename =
-# opaque profile id). Populated by the config-service publish CLI
-# (packages/backend/config-service), NOT by Terraform. Standalone: no
-# container, no DB, no dependency on the ECS foundation (module.core).
-#
-# Everything below derives from local.name_prefix / the domain vars — nothing
-# is staging-literal, so this file lands unchanged in the merged
-# prod-is-staging root and a prod tier becomes a tfvars difference.
+# S3 + CloudFront store for public wallet config profiles, populated by the config-service
+# publish CLI, NOT by Terraform. Nothing here is staging-literal — everything derives from
+# local.name_prefix / the domain vars, so this file lands unchanged in the merged
+# prod-is-staging root.
 
 variable "config_service_bucket_name" {
   description = "Globally-unique S3 bucket name for the config service. null derives <name_prefix>-config-service."

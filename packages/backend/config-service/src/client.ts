@@ -9,9 +9,9 @@ import {
 } from "./schema.ts"
 
 /**
- * Typed profile consumer. The baked build config a consumer carries is {profileUrl, band?} —
- * everything else comes from the fetched document. Every failure is fatal and typed: a client
- * that cannot resolve its profile must say so at boot, not degrade to silently-stale config.
+ * The baked build config a consumer carries is {profileUrl, band?} — everything else comes from the
+ * fetched document. Every failure is fatal: a client that cannot resolve its profile must say so at
+ * boot, not degrade to silently-stale config.
  */
 
 export type ConfigProfileErrorCode =
@@ -34,10 +34,9 @@ export class ConfigProfileError extends Error {
 
 export interface FetchProfileOptions {
   /**
-   * Which classes this build accepts. Release builds pass ["production"] (or
-   * ["production","staging"] for TestFlight tiers); the default accepts everything and is for
-   * dev tooling only. A missing/unknown class parses as "ephemeral", so an unclassified
-   * document can never pass a release allow-list.
+   * Release builds pass ["production"] (plus "staging" for TestFlight tiers); the permissive
+   * default is for dev tooling only. A missing/unknown class parses as "ephemeral", so an
+   * unclassified document can never pass a release allow-list.
    */
   allowedClasses?: readonly ProfileClass[]
   fetchImpl?: typeof fetch
@@ -103,7 +102,6 @@ export interface ResolvedBand {
   band: ConfigBand
 }
 
-/** Resolves a band by id, defaulting to the profile's canonical pointer. */
 export function resolveBand(profile: ConfigProfile, bandIdOverride?: string): ResolvedBand {
   const bandId = bandIdOverride ?? profile.canonical
   const band = profile.bands[bandId]
