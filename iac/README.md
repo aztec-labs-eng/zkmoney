@@ -21,15 +21,15 @@ network.
 | `prod`    | Same shape as staging, separate account, gated reviewers, tag-only | mainnet         | Real money.                                                                |
 
 Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier, and
-it's enforced structurally: both `app` roots are thin instantiations of **`modules/backend-tier`**,
-one module holding every resource definition, so a staging plan exercises the exact code prod
-applies and the tiers cannot drift silently. Every deliberate difference (sizing, origin lockdown,
-key mode, which services are enabled, secret-shell creation) is a named input on that module.
-Local development doesn't need a tier: the sandbox scripts and each backend package's own compose
-file cover it.
+it's enforced structurally: **one root, `deployment/`, instantiates `modules/backend-tier` for
+both tiers**, selected by a single runtime flag (`-var environment=staging|prod`), so a staging
+plan exercises the exact code prod applies and the tiers cannot drift silently. Every deliberate
+difference (account, sizing, origin lockdown, key mode, which services are enabled, secret-shell
+creation) is an inline `environment` ternary on the module call (`environment.tf`). State
+stays split — one backend per tier, injected at init. Local development doesn't need a tier: the
+sandbox scripts and each backend package's own compose file cover it.
 
-The `prod` tier's own root lives at `envs/prod/app/` (`prod` isn't itself a root — see Layout below).
-`accounts/` is not a fourth tier — it's account setup: the per-account foundational layer (DNS
+`accounts/` is not a third tier — it's account setup: the per-account foundational layer (DNS
 zones, DNSSEC, the CI OIDC roles, future pieces like log storage) that every tier depends on but
 none of them owns. One root per AWS account (`accounts/nonprod`, `accounts/prod`), each with its own
 state, its own flag, and its own apply job, entirely separate from the `app` roots'. See "Account
@@ -61,39 +61,41 @@ iac/
                               # Non-Production), applied on its own cadence (see "Account infra")
     nonprod/                  # DNSSEC signing (dnssec.tf) + the staging tier's 3 CI OIDC roles (oidc.tf)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
-                              # oidc_roles.tf (github-actions-infra-core{,-plan} roles)
-  envs/
-    staging/
-      app/                    # thin backend-tier instantiation: staging shape (testnet, raw-key
-                              # domainOwner, all services on) + the tfvars interface
-    prod/
-      app/                    # thin backend-tier instantiation: prod shape (mainnet, KMS domainOwner,
-                              # origin lockdown, account-service only) + admin-role.tf
+                              # oidc_roles.tf (github-actions-infra-core{,-plan} roles) +
+                              # deploy-role.tf (github-actions-admin-prod, the prod deploy role)
+  deployment/                 # THE tier root, both tiers: thin backend-tier instantiation,
+                              # `-var environment=staging|prod` picks each input via inline
+                              # ternaries (environment.tf: testnet/raw-key/all-services-on vs
+                              # mainnet/KMS/origin-lockdown/account-service-only). One state per
+                              # tier, backend injected at init.
 ```
 
 ### Module layering
 
-Three kinds of directory, with one-way dependency arrows: **`envs/` = where state lives** (roots:
-backend, providers, inputs, nothing else), **`modules/backend-tier/` = what a tier is**, **`lib/` =
-what things are made of**. envs → backend-tier → its private submodules → lib; nothing reaches
-sideways into `backend-tier/modules/` except backend-tier itself (bootstrap `-target` addresses are
-the tolerated exception).
+Three kinds of directory, with one-way dependency arrows: **`deployment/` (and the `accounts/`
+roots) = where state lives** (roots: backend, providers, inputs, nothing else),
+**`modules/backend-tier/` = what a tier is**, **`lib/` = what things are made of**. deployment →
+backend-tier → its private submodules → lib; nothing reaches sideways into
+`backend-tier/modules/` except backend-tier itself (bootstrap `-target` addresses are the
+tolerated exception).
 
 Placement rules: a **lib** module owns one AWS concern, is generic (no obsidion service semantics),
 and never imports another lib module — composition is what earns a spot under
 `backend-tier/modules/`. A composition nests under the tier because of its *semantics*, not its
 consumer count: `bastion` and `kms-signing-key` stay in lib even though only backend-tier uses them
 today, because they're vocabulary future roots should reach without importing tier internals, while
-`github-oidc-role` is genuinely shared (both account roots + prod's `admin-role.tf`).
+`github-oidc-role` is genuinely shared (both account roots, `oidc_roles.tf` + `deploy-role.tf`).
 
 ## Account infra
 
-`accounts/prod` (one flat root today, `dns.tf` + `oidc_roles.tf`) holds account-level infrastructure
-that isn't shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record
-change has nothing to do with cutting an `rc*`/`v*` tag. It is one flag in
-`detect-domains.mjs` with an apply job named for it (see "Infra CI" below); what is specific to
-this root is its two roles, both defined in
-`accounts/prod/oidc_roles.tf` and split by risk:
+`accounts/prod` (one flat root, `dns.tf` + `oidc_roles.tf` + `deploy-role.tf`) holds account-level
+infrastructure that isn't shaped like a deployment tier and doesn't ship on the release-tag
+cadence — a DNS record change has nothing to do with cutting an `rc*`/`v*` tag. It is one flag in
+`detect-domains.mjs` with an apply job named for it (see "Infra CI" below). `deploy-role.tf` is
+the prod app-deploy role (`github-actions-admin-prod`, trust `environment:production` —
+relocated here from the old prod app root so all of the account's IAM is in one place, mirroring
+staging); specific to this root's own CI are its two roles in
+`accounts/prod/oidc_roles.tf`, split by risk:
 
 - **`github-actions-infra-core`** (apply) — `AdministratorAccess` plus a no-op permissions
   boundary, same pattern as prod's admin role: an enumerated policy can't grant itself the IAM
@@ -110,34 +112,37 @@ this root is its two roles, both defined in
 Adding a new account root takes a flag in `detect-domains.mjs` and an `apply-` job
 named after it, plus its required permissions in both policies in
 `accounts/prod/oidc_roles.tf`. `check` picks it up for free — it validates every directory under
-`accounts/` and `envs/`. Roots used to be auto-discovered by scanning for `*.tf`; that went when the root table
+`accounts/` and `deployment/`. Roots used to be auto-discovered by scanning for `*.tf`; that went when the root table
 did, and `tf-root.sh` now fails on a job id whose directory doesn't exist. The capability was
 never exercised — `accounts/prod` has no subdirectories.
 
 ## Infra CI
 
-Every root under `accounts/` and `envs/` runs through two workflows split
+Every root under `accounts/` and `deployment/` runs through two workflows split
 on the credential boundary — `ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and
 `deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). `ci-infra.yml` is one ungated `check` plus a plan
-job per staging root; `deploy-infra.yml` is one apply job per root, each gated on a per-root flag.
+job per staging-credentialed target; `deploy-infra.yml` is one apply job per root+environment, each gated on its own flag.
 The plan and apply jobs pass their own id (`${{ github.job }}`) to their script, and `tf-root.sh`
-derives the root from it (`apply-accounts-prod` -> `iac/accounts/prod`), so a job cannot act on
-another's root and there is no table anywhere. `check` needs no flag: `fmt` runs `-recursive`
-over the whole tree (a root's own `fmt .` does not descend into `../../modules`, so without it
-the shared modules are format-checked by nothing) and validate covers all four roots at once.
-`detect-domains.mjs` computes the flags for both events.
+derives the root — and, for the joint `deployment` root, the `-var environment` flag — from it
+(`apply-accounts-prod` -> `iac/accounts/prod`; `apply-prod-app` -> `iac/deployment` as prod), so a
+job cannot act on another's root and there is no table anywhere. `check` needs no flag: `fmt` runs
+`-recursive` over the whole tree (a root's own `fmt .` does not descend into `../modules`, so
+without it the shared modules are format-checked by nothing) and validate covers the three roots
+at once. `detect-domains.mjs` computes the flags for both events.
 
 - **`check`** — `fmt -check -recursive` over all of `iac/`, then `init -backend=false` +
-  `validate` across the four roots in parallel (18s). No AWS credentials, no OIDC, no
+  `validate` across the three roots in parallel. No AWS credentials, no OIDC, no
   environment, and no flag — the only job that runs with nothing in the loop, and the only
-  PR-time coverage prod roots get.
-- **`plan`** — the two staging roots only. Assumes `github-actions-infra-staging-plan` (read-only)
+  PR-time coverage prod gets besides the shared-code staging plan.
+- **`plan`** — `accounts/nonprod` plus the joint root as staging. Assumes
+  `github-actions-infra-staging-plan` (read-only)
   via plain `pull_request` with no environment gate, because its trust accepts subject
   `repo:<repo>:pull_request` — an `environment:` would replace that subject and break the assume.
   Posts an upserted plan comment per root.
-- **`apply`** — each job names its `environment:` literally: `staging` for the staging pair,
-  `infra-core` for `accounts/prod`, `production` for `prod/app`. The staging pair and `accounts/prod` apply on a merge to
-  `next`; `prod/app` is `workflow_dispatch`-only and additionally verifies the dispatched ref is
+- **`apply`** — each job names its `environment:` literally: `staging` for `accounts/nonprod` +
+  the staging app, `infra-core` for `accounts/prod`, `production` for the prod app. The staging
+  pair and `accounts/prod` apply on a merge to
+  `next`; the prod app is `workflow_dispatch`-only and additionally verifies the dispatched ref is
   `main`'s current HEAD via the GitHub API — never trusting the dispatch ref picker alone — since
   prod only ever applies from a staging-proven `next` commit fast-forwarded onto `main`. A
   `plan_only` input previews without applying; the environment gate applies either way. Concurrency
@@ -148,9 +153,9 @@ the shared modules are format-checked by nothing) and validate covers all four r
 the token — which would put a human in the merge path of any required status check. Prod reaches AWS
 solely via push/dispatch behind its environments, and `apply` re-plans before applying regardless.
 The cost is that a broken prod plan surfaces at dispatch rather than at review; `check` still catches
-anything `validate` can see, and — since both `app` roots instantiate the same
-`modules/backend-tier` — the staging PR plan exercises the exact resource code prod will apply, so
-what dispatch can newly break is confined to prod's input values, not the shared definitions.
+anything `validate` can see, and — since prod is the same `deployment` root planned with the other
+flag — the staging PR plan exercises the exact root and resource code prod will apply, so what
+dispatch can newly break is confined to prod's ternary branches, not the shared definitions.
 
 The staging pair's two roles are defined once, in `accounts/nonprod/oidc.tf`, and shared by both
 staging roots — a resource's ARN doesn't depend on which root's `*.tf` file declared it, so one
@@ -163,19 +168,23 @@ address-registry CloudFront invalidation, the WAF ACL — that would otherwise n
 into `app` from the account root; see `accounts/nonprod/oidc.tf`'s comments) — because CODEOWNERS approval on
 `/iac/`, the `staging` environment's deployment-branch policy (scoped to `next` + `rc-*`), and the
 role's own OIDC trust (`environment:staging` only) already gate the merge before it ever runs.
-`prod/app` reuses the existing `github-actions-admin-prod` role and `production` environment; no new
-prod role.
+The prod app apply reuses the existing `github-actions-admin-prod` role (now defined in
+`accounts/prod/deploy-role.tf`) and `production` environment; no new prod role.
 
 CODEOWNERS (`/iac/`, repo root `.github/CODEOWNERS`) requires one of a fixed set of reviewers to
 approve any `iac/**` PR before it can merge to `next` — the human gate that lets staging's apply
 role be broader without chasing `accounts/prod`'s level of enumerated least-privilege.
 
-## Why per-tier roots, not Terraform workspaces
+## Why one flagged root, and still not Terraform workspaces
 
-Each tier is a separate working directory with its own state file and its own OIDC role. A
-wrong-tier apply requires `cd iac/envs/prod/app`, not a workspace toggle — the foot-gun that has bitten
-teams using workspaces for prod separation. Resource code is not duplicated; it lives once in
-`modules/` and is instantiated per tier with different inputs.
+Each tier keeps its own state file, its own AWS account, and its own OIDC role — the flag selects
+a shape, never a credential. What makes the shared root safe where workspaces bite is that
+nothing is ambient: the backend is injected per env at `init` (with a separate `TF_DATA_DIR` per
+tier locally), the environment is a mandatory `-var` with no default, and a mismatch between the
+flag and the credentials/backend fails the caller-identity postcondition before anything plans.
+A workspace toggle is durable, invisible state in your working directory; this is two explicit
+arguments on every invocation that must agree with each other and with your credentials. Resource
+code lives once in `modules/`, the per-tier identity in the module call's inline ternaries.
 
 ## Tool versions
 
@@ -184,13 +193,14 @@ teams using workspaces for prod separation. Resource code is not duplicated; it 
 
 ## Bootstrap order (per tier)
 
-1. **Remote state** — manually create the `terraform.tfstate` S3 bucket referenced in
-   the roots' backend blocks (`accounts/<env>` + `envs/<env>/app` share one bucket per account).
+1. **Remote state** — manually create the `terraform.tfstate` S3 bucket (the account root and
+   the deployment root's tier state share one bucket per account; the deployment root's bucket
+   and key are injected at `init` — see `iac/deployment/README.md`).
    Chicken-and-egg: the state bucket can't be in TF state. Locking uses S3 conditional writes
    (`use_lockfile = true`); no DynamoDB table required.
-2. **OIDC + IAM** — bootstrap `accounts/<env>` first: it holds the CI OIDC roles whose ARNs
-   GitHub Actions assumes (all three staging roles — see its README; `envs/staging/app` has none
-   of its own, and prod's `admin-role.tf` in `envs/prod/app` is the one exception).
+2. **OIDC + IAM** — bootstrap `accounts/<env>` first: it holds every CI OIDC role whose ARN
+   GitHub Actions assumes (staging's three in `nonprod`, prod's deploy + infra-core roles in
+   `prod`; the deployment root defines no IAM of its own).
 3. **Secret shells** — `terraform apply -target=module.secrets`. Creates the named entries; values
    are pasted in via the AWS console (one-time) or rotated by an operator.
 4. **Buckets / everything else** — `terraform apply`.

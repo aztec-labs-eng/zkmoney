@@ -17,8 +17,9 @@ is triggered from a branch — the final prod roll runs from a `v*` tag via `dep
 
 - **done** — Prod AWS account + `obsidion-tfstate-prod` state bucket
   (`iac/scripts/bootstrap-tfstate.sh`; the Phase 1 apply already used it).
-- **done** — Prod OIDC admin role applied (`iac/envs/prod/app`, `module.oidc`): `terraform output
-  oidc_role_arn` → GitHub secret `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
+- **done** — Prod OIDC admin role applied (now `iac/accounts/prod/deploy-role.tf`,
+  `module.deploy_oidc`): `terraform output deploy_oidc_role_arn` → GitHub secret
+  `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
 - **todo** — `production` GitHub Environment created with **required reviewers** (repo Settings →
   Environments) — the deploy approval gate; the workflow assumes it exists.
 - **todo** — `zk.money` hosted zone exists in the prod account (the backend-tier module's `aws_route53_zone`
@@ -33,11 +34,11 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
   `module.backend_tier.module.account_service_domain_owner` (BYOK).
 - **done** — domainOwner BYOK material imported (`iac/scripts/kms-import-hex.sh` /
   `kms-import-material.sh`; see
-  [prod env README, step 2](../envs/prod/app/README.md#2-import-the-domainowner-material-byok)). The key
+  [the deployment root README, "Bring-up"](../deployment/README.md#bring-up)). The key
   is active — no longer `PendingImport`.
 - **done** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
-  `node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/envs/prod/app output -raw
-  domain_owner_alias)"`.
+  `node iac/scripts/kms-eoa-address.mjs "$(TF_DATA_DIR=.terraform-prod terraform
+  -chdir=iac/deployment output -raw domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
   sponsorship + bundling are Pimlico-hosted, so neither is used): the next `terraform apply`
   schedules the `account_service_paymaster_signer` KMS deletion (7-day window), and the seeded
@@ -63,7 +64,8 @@ By default (`publish_dns = false`) the apply creates **no** public `<service>.zk
 services stand up on their `*.cloudfront.net` domains only, undiscoverable under zk.money until you
 publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible in CT logs).
 
-- **todo** — 2a. Apply the tier. `terraform apply` from `iac/envs/prod/app`. Stands up the foundation
+- **todo** — 2a. Apply the tier. `terraform apply -var environment=prod` from `iac/deployment`
+  (prod backend-config at init — see that root's README). Stands up the foundation
   (incl. the `obsidion-prod` ECR + the SSM `REPLACE` shells), the address registry, and the ECS
   services. **Services will crashloop here** — no image tag exists yet (2b), DBs aren't bootstrapped
   (Phase 4), secrets are unseeded (Phase 3). Each service's `deployment_circuit_breaker`
@@ -117,8 +119,9 @@ the bastion (SSM Session Manager) with `TIER=prod`; it creates a DB + LOGIN role
 writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `account-service` and
 `zkmoney-api`.
 
-- **todo** — `aws ssm start-session --target "$(terraform -chdir=iac/envs/prod/app output -raw
-  bastion_instance_id)"`, then run the script with `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
+- **todo** — `aws ssm start-session --target "$(TF_DATA_DIR=.terraform-prod terraform
+  -chdir=iac/deployment output -raw bastion_instance_id)"`, then run the script with
+  `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
   `RDS_ENDPOINT` / `RDS_PORT` from the terraform outputs.
 - **todo** — Apply account-service DB migrations through an RDS tunnel (the runtime image has no AWS
   CLI) — see [the staging runbook, AS-7](./staging-deploy-runbook.md#as-7--apply-schema-migrations)
@@ -178,7 +181,8 @@ HTTP surface, no DNS record, and no database — it is a scheduled ECS task only
 
 Reverse the deferral in this order:
 
-1. **Terraform** — in `iac/envs/prod/app/backend-tier.tf`, set `enable_oidc_jwk_cron = true`.
+1. **Terraform** — in `iac/deployment/environment.tf`, flip `enable_oidc_jwk_cron`'s
+   prod branch to `true`.
    The backend-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
    secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
    `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
@@ -190,5 +194,5 @@ Reverse the deferral in this order:
    `build_only` dispatch to push the image, then the normal `v*`-tag roll (register-only for
    scheduled tasks).
 
-Sanity check before applying: `terraform -chdir=iac/envs/prod/app state list | grep -i jwk`
-shows what will be created.
+Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment
+state list | grep -i jwk` shows what will be created.
