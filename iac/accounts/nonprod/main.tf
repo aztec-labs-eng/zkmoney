@@ -1,4 +1,4 @@
-# main.tf — root config for the staging core tier: Terraform settings, S3 backend, and the AWS
+# main.tf — root config for the staging account root: Terraform settings, S3 backend, and the AWS
 # providers. Resources live in dnssec.tf (DNSSEC signing) and oidc.tf (the three CI OIDC roles).
 
 terraform {
@@ -9,7 +9,7 @@ terraform {
 
   backend "s3" {
     bucket       = "obsidion-tfstate-staging"
-    key          = "iac/envs/staging/core/terraform.tfstate"
+    key          = "iac/envs/staging/core/terraform.tfstate" # deliberately ≠ this root's path — changing it orphans the existing state
     region       = "eu-west-2"
     use_lockfile = true
     encrypt      = true
@@ -53,6 +53,6 @@ locals {
   env         = "staging"
   name_prefix = "obsidion-${local.env}"
 
-  # Must match ../app's derivation — oidc.tf builds the publish policy's ARN from it.
+  # Must match iac/envs/staging/app's derivation — oidc.tf builds the publish policy's ARN from it.
   config_service_bucket_name = coalesce(var.config_service_bucket_name, "${local.name_prefix}-config-service")
 }

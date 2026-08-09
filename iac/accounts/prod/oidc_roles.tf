@@ -1,20 +1,4 @@
-# GitHub Actions roles for core account-level infrastructure. Two roles, split by
-# risk, same pattern as iac/envs/prod/app/admin-role.tf:
-#   - github-actions-infra-core: AdministratorAccess (+ a no-op AllowAll permissions
-#     boundary, same as prod's admin role), trust scoped to the infra-core GitHub
-#     Environment (its own reviewer gate, independent of production's) — used for
-#     apply. Deliberately broad rather than hand-enumerated: an enumerated policy can't
-#     manage its own IAM role/policy (no self-granted iam:PutRolePolicy), so any change
-#     to this file's IAM statements would need an out-of-band manual apply before CI
-#     could catch up — that already happened once (the KmsManageDnssecKey read-action
-#     fix). The human reviewer gate on the infra-core environment is the real control
-#     here, not the policy shape.
-#   - github-actions-infra-core-plan: ReadOnlyAccess, plus an inline Deny layer
-#     narrowing kms/secretsmanager/ssm reads to core's own resources (there are none
-#     for secretsmanager/ssm, so those two are denied outright). An explicit Deny in
-#     any attached policy always overrides an Allow from another, so this composes
-#     safely with the managed policy rather than needing to hand-enumerate
-#     ReadOnlyAccess's equivalent. Gated by the same infra-core environment as apply.
+
 
 data "aws_iam_openid_connect_provider" "github" {
   count = var.oidc_provider_arn == null ? 1 : 0
@@ -38,16 +22,6 @@ resource "aws_iam_policy" "admin_boundary" {
   })
 }
 
-# Plan's policy: ReadOnlyAccess (module.oidc_plan below) plus this inline layer. Two
-# unrelated jobs live in the same document because IAM has no separate "deny document"
-# concept — it's just statements in a policy, Allow and Deny mixed:
-#   - StateObjects/StateBucketList: an Allow ReadOnlyAccess doesn't cover — `terraform
-#     plan` still takes the S3-native state lock (a conditional Put/Delete on the lock
-#     object, not the real state content), which is a write call even on a read-only
-#     run.
-#   - The three Deny* statements: explicit Deny overrides any Allow from ReadOnlyAccess
-#     (or any other attached policy), narrowing those three services to core's own
-#     resources without hand-enumerating ReadOnlyAccess's equivalent grants.
 data "aws_iam_policy_document" "core_infra_read" {
   statement {
     sid     = "StateObjects"
@@ -66,7 +40,7 @@ data "aws_iam_policy_document" "core_infra_read" {
 
   # DescribeKey/GetKeyPolicy/GetKeyRotationStatus/GetPublicKey reveal key spec,
   # resource policy, rotation state, and public key material — real signal about a
-  # key this role doesn't own. Scoped by NotResource to the core DNSSEC key (+ its
+  # key this role doesn't own. Scoped by NotResource to this root's DNSSEC key (+ its
   # alias) rather than enumerating an allow-list, so this is the one carve-out. A
   # direct resource reference (aws_kms_key.dnssec.arn, dns.tf) now that the DNS zone
   # and these roles share one root/state — no more cross-root terraform_remote_state
@@ -103,7 +77,7 @@ data "aws_iam_policy_document" "core_infra_read" {
     resources = ["*"]
   }
 
-  # Same reasoning as DenySecretsManagerRead — core touches no SSM parameter.
+  # Same reasoning as DenySecretsManagerRead — this root touches no SSM parameter.
   statement {
     sid    = "DenySsmRead"
     effect = "Deny"
@@ -120,7 +94,7 @@ data "aws_iam_policy_document" "core_infra_read" {
 }
 
 module "oidc" {
-  source = "../../../modules/lib/github-oidc-role"
+  source = "../../modules/lib/github-oidc-role"
 
   env       = "core"
   role_name = "github-actions-infra-core"
@@ -138,16 +112,15 @@ module "oidc" {
 }
 
 module "oidc_plan" {
-  source = "../../../modules/lib/github-oidc-role"
+  source = "../../modules/lib/github-oidc-role"
 
   env       = "core"
   role_name = "github-actions-infra-core-plan"
   repo      = var.github_repo
 
-  # Same subject as module.oidc's apply role — upgrade-core.yml's plan job runs in the
-  # infra-core environment too, so GitHub only ever stamps this token's sub as
-  # environment:infra-core, regardless of the triggering event (pull_request,
-  # pull_request_target, whatever).
+  # Same subject as module.oidc's apply role — any job assuming this role runs in the
+  # infra-core environment, so GitHub only ever stamps this token's sub as
+  # environment:infra-core, regardless of the triggering event.
   allowed_refs = ["environment:infra-core"]
 
   create_oidc_provider       = false

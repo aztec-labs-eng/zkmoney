@@ -12,7 +12,7 @@ module "backend_tier" {
   env        = "prod"
   aws_region = var.aws_region
   azs        = ["${var.aws_region}a", "${var.aws_region}b"]
-  # The zk.money zone lives in the prod account (managed by iac/envs/prod/core;
+  # The zk.money zone lives in the prod account (managed by iac/accounts/prod;
   # prod is the apex, not a delegated subzone). Services live at <name>.zk.money,
   # so suffix == zone.
   service_domain_zone   = var.service_domain_zone

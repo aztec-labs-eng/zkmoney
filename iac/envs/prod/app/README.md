@@ -6,7 +6,7 @@ multi-AZ RDS, on-demand FARGATE only, `x-origin-verify` origin lockdown, `create
 secrets (no value ever enters TF state), a KMS-backed domainOwner instead of staging's raw key, and
 only account-service enabled — email-registry, paylink, zkmoney-api, and config-service are gated
 off until they launch here. The zk.money zone lives in the prod account (managed by
-`iac/envs/prod/core`), so DNS is in-account — no cross-account plays like the dev/staging delegated
+`iac/accounts/prod`), so DNS is in-account — no cross-account plays like the dev/staging delegated
 subzones.
 
 What stays in this root besides the module call: `admin-role.tf` (the `github-actions-admin-prod`

@@ -4,7 +4,7 @@ variable "aws_region" {
 
   validation {
     condition     = var.aws_region == "eu-west-2"
-    error_message = "Staging is locked to eu-west-2 (London). The aliased aws.us_east_1 provider stays for the DNSSEC KMS key only. Update providers.tf/backend.tf here and in ../app if changing primary region."
+    error_message = "Staging is locked to eu-west-2 (London). The aliased aws.us_east_1 provider stays for the DNSSEC KMS key only. Update providers.tf/backend.tf here and in iac/envs/staging/app if changing primary region."
   }
 }
 
@@ -56,13 +56,13 @@ variable "ens_anchor_owner_address" {
 }
 
 variable "address_registry_bucket_name" {
-  description = "Globally-unique S3 bucket name for the contract address registry (module.address_registry lives in ../app; this root only needs the name to build a deterministic ARN for the deploy + infra-apply OIDC roles' policies)."
+  description = "Globally-unique S3 bucket name for the contract address registry (module.address_registry lives in iac/envs/staging/app; this root only needs the name to build a deterministic ARN for the deploy + infra-apply OIDC roles' policies)."
   type        = string
   default     = "obsidion-address-registry-staging"
 }
 
 variable "config_service_bucket_name" {
-  description = "Globally-unique S3 bucket name for the config service (module.config_service lives in ../app; this root only needs the name for the deploy role's publish policy). null derives <name_prefix>-config-service."
+  description = "Globally-unique S3 bucket name for the config service (module.config_service lives in iac/envs/staging/app; this root only needs the name for the deploy role's publish policy). null derives <name_prefix>-config-service."
   type        = string
   default     = null
   nullable    = true

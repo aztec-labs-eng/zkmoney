@@ -8,7 +8,7 @@
 
 resource "aws_route53_zone" "zk_money" {
   name    = var.domain_name
-  comment = "zk.money apex — managed by terraform (iac/envs/prod/core/dns)"
+  comment = "zk.money apex — managed by terraform (iac/accounts/prod/dns)"
 }
 
 # ─── DNSSEC ──────────────────────────────────────────────────────────────────

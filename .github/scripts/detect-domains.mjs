@@ -154,9 +154,9 @@ export function computeFlags(rawFiles) {
 
     // One per terraform root. ci-infra.yml and deploy-infra.yml carry a job per flag, named
     // for the root so tf-root.sh can derive the path from the job id.
-    iac_staging_core: allIac || any("iac/envs/staging/core/"),
+    iac_accounts_nonprod: allIac || any("iac/accounts/nonprod/"),
     iac_staging_app: allIac || any("iac/envs/staging/app/"),
-    iac_prod_core: allIac || any("iac/envs/prod/core/"),
+    iac_accounts_prod: allIac || any("iac/accounts/prod/"),
     iac_prod_app: allIac || any("iac/envs/prod/app/"),
 
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and

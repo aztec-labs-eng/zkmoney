@@ -83,7 +83,7 @@ data "aws_iam_openid_connect_provider" "github" {
 }
 
 module "oidc" {
-  source = "../../../modules/lib/github-oidc-role"
+  source = "../../modules/lib/github-oidc-role"
 
   env  = local.env
   repo = var.github_repo
@@ -132,7 +132,7 @@ resource "aws_iam_role_policy" "oidc_address_registry" {
 
 # Config-service profile publishing (packages/backend/config-service publish
 # CLI). Same shape as address-registry above: deterministic name-derived
-# bucket ARN because module.config_service lives in ../app.
+# bucket ARN because module.config_service lives in iac/envs/staging/app.
 data "aws_iam_policy_document" "oidc_config_service" {
   statement {
     actions = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
@@ -160,7 +160,7 @@ resource "aws_iam_role_policy" "oidc_config_service" {
 # the VPC/RDS/ALB/ECS/etc the app root manages. These two roles are separate
 # and additive: github-actions-infra-staging (read-write, apply) and
 # github-actions-infra-staging-plan (read-only, plan). Same split as
-# iac/envs/prod/core, applied across BOTH staging roots (core + app) from this
+# iac/accounts/prod, applied across BOTH staging roots (account + app) from this
 # one shared pair of roles/policies — a resource's ARN doesn't care which
 # root's *.tf file declared it, so one policy scoped by AWS service family +
 # name_prefix covers both roots' resources without needing per-root roles.
@@ -211,7 +211,7 @@ locals {
 
 # Read-write policy for `terraform apply` (deploy-infra.yml's staging roots'
 # `apply` jobs). One statement per AWS service family either staging root's
-# modules actually touch — check the `module` blocks in both core/ and app/
+# modules actually touch — check the `module` blocks in both this root and iac/envs/staging/app
 # before adding/removing a family.
 data "aws_iam_policy_document" "staging_infra" {
   # VPC/subnets/SGs/NAT/IGW/route-tables/ENIs/VPC-endpoints. Most of these
@@ -319,7 +319,7 @@ data "aws_iam_policy_document" "staging_infra" {
     resources = ["*"]
   }
 
-  # tfstate: both staging roots' own state objects (this root's tiny core
+  # tfstate: both staging roots' own state objects (this root's tiny account
   # state plus app's much larger one) — a shared policy covers both since
   # neither root's ARN pattern depends on which .tf file declared a resource.
   statement {
@@ -353,8 +353,8 @@ data "aws_iam_policy_document" "staging_infra" {
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
   }
 
-  # Records only — staging doesn't own the zone (iac/envs/prod/core does). No
-  # resource-level ARN support on these actions, same as core's Route53Zone.
+  # Records only — staging doesn't own the zone (iac/accounts/prod does). No
+  # resource-level ARN support on these actions, same as iac/accounts/prod's Route53Zone.
   statement {
     sid = "Route53Records"
     actions = [
@@ -365,8 +365,8 @@ data "aws_iam_policy_document" "staging_infra" {
       "route53:GetChange",
       "route53:ListTagsForResource",
       # dnssec.tf's aws_route53_key_signing_key/aws_route53_hosted_zone_dnssec —
-      # missed on the first pass despite mirroring core's Route53Zone statement
-      # (iac/envs/prod/core/oidc_roles.tf) exactly for this reason.
+      # missed on the first pass despite mirroring iac/accounts/prod's Route53Zone statement
+      # (iac/accounts/prod/oidc_roles.tf) exactly for this reason.
       "route53:CreateKeySigningKey",
       "route53:DeleteKeySigningKey",
       "route53:ActivateKeySigningKey",
@@ -401,7 +401,7 @@ data "aws_iam_policy_document" "staging_infra" {
   }
 
   # DNSSEC KSK (dnssec.tf). CreateKey can't be resource-scoped — no ARN exists
-  # for a key that doesn't exist yet — same exception core's KmsManageDnssecKey
+  # for a key that doesn't exist yet — same exception iac/accounts/prod's KmsManageDnssecKey
   # documents.
   statement {
     sid       = "KmsCreate"
@@ -409,7 +409,7 @@ data "aws_iam_policy_document" "staging_infra" {
     resources = ["*"]
   }
 
-  # Wildcarded, not enumerated (same fix as KmsRead below and core/oidc's
+  # Wildcarded, not enumerated (same fix as KmsRead below and iac/accounts/prod/oidc_roles.tf's
   # identical statement): apply refreshes state before applying, same as
   # plan, so this needs every read verb refresh calls for, not just the
   # create/update/delete actions this statement is actually for. Resource is
@@ -542,7 +542,7 @@ data "aws_iam_policy_document" "staging_infra" {
 # Read-only counterpart for `terraform plan` (ci-infra.yml's plan-staging-*
 # jobs). Same resource scoping as staging_infra above; action sets
 # stripped to Get/List/Describe (plus the two state-lock Put/Delete Terraform
-# itself needs even to plan — see core's identical note on its plan role).
+# itself needs even to plan — see iac/accounts/prod's identical note on its plan role).
 data "aws_iam_policy_document" "staging_infra_read" {
   statement {
     sid       = "Ec2Read"
@@ -734,7 +734,7 @@ data "aws_iam_policy_document" "staging_infra_read" {
 }
 
 module "oidc_infra" {
-  source = "../../../modules/lib/github-oidc-role"
+  source = "../../modules/lib/github-oidc-role"
 
   env       = local.env
   role_name = "github-actions-infra-staging"
@@ -751,14 +751,14 @@ module "oidc_infra" {
 }
 
 module "oidc_infra_plan" {
-  source = "../../../modules/lib/github-oidc-role"
+  source = "../../modules/lib/github-oidc-role"
 
   env       = local.env
   role_name = "github-actions-infra-staging-plan"
   repo      = var.github_repo
 
-  # No fork-contributor scenario to design around yet (unlike core's labeled
-  # pull_request_target path) — plain "pull_request" is the only subject.
+  # No fork-contributor scenario to design around — plain "pull_request" is the
+  # only subject (forking is off repo- and org-wide).
   allowed_refs = ["pull_request"]
 
   create_oidc_provider       = false

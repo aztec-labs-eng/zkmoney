@@ -1,6 +1,6 @@
 # DNS + certs. The hosted zone is provisioned out-of-band (NS-delegated subzone
 # for staging; the zk.money apex lives in the prod account, managed by
-# iac/envs/prod/core); Terraform discovers its zone ID via data source.
+# iac/accounts/prod); Terraform discovers its zone ID via data source.
 #
 # The wildcard cert exists twice, because:
 #   - ALB consumes certs in its own region.

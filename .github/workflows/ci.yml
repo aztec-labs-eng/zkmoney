@@ -40,9 +40,9 @@ jobs:
       drift_vk:  ${{ steps.filter.outputs.drift_vk }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
       backend:   ${{ steps.filter.outputs.backend }}
-      iac_staging_core: ${{ steps.filter.outputs.iac_staging_core }}
+      iac_accounts_nonprod: ${{ steps.filter.outputs.iac_accounts_nonprod }}
       iac_staging_app:  ${{ steps.filter.outputs.iac_staging_app }}
-      iac_prod_core:    ${{ steps.filter.outputs.iac_prod_core }}
+      iac_accounts_prod:    ${{ steps.filter.outputs.iac_accounts_prod }}
       iac_prod_app:     ${{ steps.filter.outputs.iac_prod_app }}
       sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
       sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
@@ -137,9 +137,9 @@ jobs:
     needs: detect
     if: |
       github.event_name == 'pull_request' && (
-        needs.detect.outputs.iac_staging_core == 'true' ||
+        needs.detect.outputs.iac_accounts_nonprod == 'true' ||
         needs.detect.outputs.iac_staging_app == 'true' ||
-        needs.detect.outputs.iac_prod_core == 'true' ||
+        needs.detect.outputs.iac_accounts_prod == 'true' ||
         needs.detect.outputs.iac_prod_app == 'true'
       )
     permissions:
@@ -148,7 +148,7 @@ jobs:
       pull-requests: write # upserts the plan comment
     uses: ./.github/workflows/ci-infra.yml
     with:
-      staging_core: ${{ needs.detect.outputs.iac_staging_core == 'true' }}
+      accounts_nonprod: ${{ needs.detect.outputs.iac_accounts_nonprod == 'true' }}
       staging_app:  ${{ needs.detect.outputs.iac_staging_app == 'true' }}
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}

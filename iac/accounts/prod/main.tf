@@ -1,12 +1,9 @@
-# Shared provider/backend setup for core account-level infrastructure — the zk.money
-# DNS zone (dns.tf) and the core-infra GitHub OIDC roles (oidc_roles.tf) in one root.
-# Previously two separate roots (iac/envs/prod/core/dns, iac/envs/prod/core/oidc) with their own
-# state; merged here because the split forced oidc_roles.tf into an awkward cross-root
-# terraform_remote_state read just to learn the DNSSEC key's own ARN — a plain resource
-# reference now that both live in the same state. Lives under iac/envs/prod/app/ (not its
-# own iac/envs/prod/core/ tier directory) because it shares prod's AWS account — it is still
-# not part of prod's own root/state; own backend key, own CI (upgrade-core.yml), own
-# OIDC roles, entirely separate from github-actions-admin-prod.
+# Prod account-level infrastructure — the zk.money DNS zone (dns.tf) and the infra-core
+# GitHub OIDC roles (oidc_roles.tf) in one root. One root/state deliberately: oidc_roles.tf
+# references the DNSSEC key's ARN as a plain resource reference, which a split would turn
+# into a cross-root terraform_remote_state read. Shares prod's AWS account but nothing of
+# iac/envs/prod/app's root/state — own backend key, own CI jobs, own OIDC roles, entirely
+# separate from github-actions-admin-prod.
 
 terraform {
   required_version = ">= 1.10"
@@ -16,7 +13,7 @@ terraform {
 
   backend "s3" {
     bucket       = "obsidion-tfstate"
-    key          = "iac/envs/prod/core/terraform.tfstate"
+    key          = "iac/envs/prod/core/terraform.tfstate" # deliberately ≠ this root's path — changing it orphans the existing state
     region       = "eu-west-2"
     use_lockfile = true
     encrypt      = true
