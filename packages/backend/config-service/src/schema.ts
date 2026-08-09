@@ -64,7 +64,6 @@ const sharedSchema = z.strictObject({
   l1ChainId: z.int().positive(),
   l1RpcUrl: httpUrl,
   accountServiceUrl: httpUrl,
-  emailRegistryUrl: httpUrl,
   zkmoneyApiUrl: httpUrl,
   googleClientId: nonEmpty,
   ensDomain: nonEmpty,
@@ -160,7 +159,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
     const urls: [string, string][] = [
       ["shared.l1RpcUrl", p.shared.l1RpcUrl],
       ["shared.accountServiceUrl", p.shared.accountServiceUrl],
-      ["shared.emailRegistryUrl", p.shared.emailRegistryUrl],
       ["shared.zkmoneyApiUrl", p.shared.zkmoneyApiUrl],
     ]
     for (const [id, band] of Object.entries(p.bands)) {

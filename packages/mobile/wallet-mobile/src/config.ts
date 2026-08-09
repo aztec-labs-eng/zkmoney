@@ -126,15 +126,11 @@ export const toDeviceUrl = (url: string) =>
 // still win.
 const GEN_CANONICAL =
   NETWORK === Network.SANDBOX ? GENERATIONS.find((g) => g.status === "canonical") : undefined
-const GEN_SERVICES: { addressRegistry?: string; emailRegistry?: string; accountService?: string } =
+const GEN_SERVICES: { addressRegistry?: string; accountService?: string } =
   GEN_CANONICAL?.services ?? {}
 
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
 export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
-export const EMAIL_REGISTRY_URL = toDeviceUrl(
-  process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ||
-    (GEN_SERVICES.emailRegistry ? `${GEN_SERVICES.emailRegistry}/email` : ""),
-)
 // Sandbox default is filled in HERE (not left to ContractService's
 // undefined→localhost fallback) so it goes through toDeviceUrl(): on a
 // physical device with EXPO_PUBLIC_DEV_MACHINE_IP set, "localhost" must be
@@ -210,7 +206,6 @@ export const NODE_URL = toDeviceUrl(NODE_URL_BY_NETWORK[NETWORK])
 export const L1_RPC_URL = toDeviceUrl(L1_RPC_URL_BY_NETWORK[NETWORK])
 
 // Set on process.env so SDK constants pick them up
-if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL
 if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_URL
 
 // ─── Release guards (mirrors the IS_TEST_ACCOUNT pattern above) ─────────────
@@ -413,7 +408,6 @@ const isPrivateHostUrl = (url: string): boolean => {
 // these values are env-injected at bundle time and rewritten by toDeviceUrl.
 if (!__DEV__) {
   const nonEnclaveOutbound: Record<string, string> = {
-    EMAIL_REGISTRY_URL,
     ADDRESS_REGISTRY_URL,
     ACCOUNT_SERVICE_URL,
     FAUCET_URL,

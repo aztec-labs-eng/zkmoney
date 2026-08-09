@@ -72,7 +72,6 @@ output "service_cloudfront_distribution_ids" {
       "addresses"       = module.address_registry.distribution_id
       "account-service" = module.account_service_cloudfront.distribution_id
     },
-    var.enable_email_registry ? { "email-registry" = module.email_registry_cloudfront[0].distribution_id } : {},
     var.enable_paylink ? { "paylink" = module.paylink[0].distribution_id } : {},
   )
 }
@@ -91,14 +90,9 @@ output "domain_owner_alias" {
   value = one(module.account_service_domain_owner[*].alias)
 }
 
-output "email_registry_cloudfront_domain" {
-  description = "Public CDN domain for email-registry. The email-registry.<service_domain_suffix> Route53 ALIAS points here automatically."
-  value       = one(module.email_registry_cloudfront[*].distribution_domain)
-}
-
-output "email_registry_jwk_cron_log_group" {
+output "oidc_jwk_cron_log_group" {
   description = "CloudWatch log group for the JWK cron worker."
-  value       = one(module.email_registry_jwk_cron[*].log_group_name)
+  value       = one(module.oidc_jwk_cron[*].log_group_name)
 }
 
 output "paylink_table_name" {

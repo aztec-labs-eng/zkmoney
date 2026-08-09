@@ -49,7 +49,7 @@ locals {
       common = merge(
         {
           L1_RPC_URL       = "L1 RPC URL — same endpoint for every service in this tier"
-          ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and email-registry-jwk-cron"
+          ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts and oidc-jwk-cron"
           FPC_PASSWORD     = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
         },
         var.declare_deploy_secrets ? {
@@ -92,7 +92,7 @@ locals {
       deploy = {
         L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
         DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key"
-        GOOGLE_CLIENT_ID     = "Google OAuth client ID — wired into the deployed email-registry contract"
+        GOOGLE_CLIENT_ID     = "Google OAuth client ID — registered as an aud in the deployed OidcKeyRegistry contract"
         # ClaimFPC bakes the domain-owner pubkey immutably at deploy time. The live
         # account-services expose only `domainOwner` (an L1 address) via /domain/info,
         # so deploy.ts's resolveDomainOwnerPubKey fallback cannot supply it — a deploy
@@ -102,25 +102,10 @@ locals {
         # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       }
     } : {},
-    var.enable_email_registry ? {
-      email-registry = {
-        # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
-        # No admin key on email-registry HTTP — that lives in email-registry-jwk.
-        DATABASE_URL            = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
-        ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the staging tier (e.g. staging.zk.money,zk.money)"
-        # Self-reference URL embedded in paylink claim emails + wired into EmailRegistry contract.
-        EMAIL_REGISTRY_URL = "Public email-registry URL for the staging tier (e.g. https://email-registry.staging.zk.money/email)"
-      }
-      email-registry-jwk = {
-        # ADMIN_SECRET_KEY comes from /common/. Service-specific keys would
-        # land here if any are added later.
-      }
-    } : {},
-    var.declare_mailgun_secrets ? {
-      mailgun-deliver = {
-        MAILGUN_API_KEY = "Mailgun API key"
-        MAILGUN_DOMAIN  = "Mailgun sending domain"
-        MAILGUN_FROM    = "Mailgun From: header"
+    var.enable_oidc_jwk_cron ? {
+      oidc-jwk-cron = {
+        # ADMIN_SECRET_KEY + FPC_PASSWORD come from /common/. Service-specific
+        # keys would land here if any are added later.
       }
     } : {},
     var.enable_zkmoney_api ? {
@@ -199,7 +184,7 @@ module "core" {
 }
 
 # ─── Shared ECR repo (one per tier) ──────────────────────────────────────────
-# Per-service tags (`email-registry-<sha>`, `account-service-<sha>`, …) keep history
+# Per-service tags (`oidc-jwk-cron-<sha>`, `account-service-<sha>`, …) keep history
 # separate without paying the ceremony of one repo per service.
 
 module "ecr" {

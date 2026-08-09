@@ -485,11 +485,11 @@ data "aws_iam_policy_document" "staging_infra" {
     resources = ["*"]
   }
 
-  # email-registry-jwk-cron (eventbridge-cron-task module uses
+  # oidc-jwk-cron (eventbridge-cron-task module uses
   # aws_scheduler_schedule — EventBridge Scheduler, NOT classic EventBridge
   # rules, so this is `scheduler:*`, not `events:*`). ARN built from the
   # schedule name (module sets no group_name, so it lands in the "default"
-  # group) rather than module.email_registry_jwk_cron.schedule_arn — that
+  # group) rather than module.oidc_jwk_cron.schedule_arn — that
   # module transitively needs module.core (VPC/ECS/ACM cert chain), which a
   # -target-scoped apply of just the two new IAM roles shouldn't have to
   # resolve.
@@ -497,7 +497,7 @@ data "aws_iam_policy_document" "staging_infra" {
     sid     = "Scheduler"
     actions = ["scheduler:*"]
     resources = [
-      "arn:aws:scheduler:${var.aws_region}:${data.aws_caller_identity.current.account_id}:schedule/default/${local.name_prefix}-email-registry-jwk-cron",
+      "arn:aws:scheduler:${var.aws_region}:${data.aws_caller_identity.current.account_id}:schedule/default/${local.name_prefix}-oidc-jwk-cron",
     ]
   }
 
@@ -702,7 +702,7 @@ data "aws_iam_policy_document" "staging_infra_read" {
   statement {
     sid       = "SchedulerRead"
     actions   = ["scheduler:GetSchedule", "scheduler:ListTagsForResource"]
-    resources = ["arn:aws:scheduler:${var.aws_region}:${data.aws_caller_identity.current.account_id}:schedule/default/${local.name_prefix}-email-registry-jwk-cron"]
+    resources = ["arn:aws:scheduler:${var.aws_region}:${data.aws_caller_identity.current.account_id}:schedule/default/${local.name_prefix}-oidc-jwk-cron"]
   }
 
   # Read counterpart of IamManageOwnRoles/IamPassRole above (staging_infra) —

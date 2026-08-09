@@ -25,20 +25,19 @@ module "backend_tier" {
   # Staging trusts the CloudFront prefix list alone; prod additionally locks the
   # ALB to its own distributions. Flipping this true is the whole change.
   origin_verify_enabled = false
-  waf_description       = "CloudFront WAF - covers every public service: email-registry, paylink, account-service, zkmoney-api"
+  waf_description       = "CloudFront WAF - covers every public service: paylink, account-service, zkmoney-api"
 
   # Terraform creates REPLACE shells; validate-staging-secrets.sh gates deploys
   # on them being seeded. Contracts deploy from CI here, so the deploy.ts
   # bundle is declared too.
   create_secret_parameters = true
   declare_deploy_secrets   = true
-  declare_mailgun_secrets  = true
 
   l2_network                   = "testnet"
   address_registry_bucket_name = var.address_registry_bucket_name
 
-  enable_email_registry    = true
-  email_registry_image_tag = var.email_registry_image_tag
+  enable_oidc_jwk_cron    = true
+  oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image

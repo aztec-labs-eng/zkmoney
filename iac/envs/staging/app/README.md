@@ -24,7 +24,7 @@ Via `module.backend_tier`:
   (`value = "REPLACE"` shells; the operator seeds real values), walked via `GetParametersByPath` by
   each ECS task at startup.
 - `address-registry` + `config-service` — S3 + CloudFront static stores, populated out-of-band.
-- VPC, RDS Postgres, ECS cluster + services (email-registry + JWK cron, account-service,
+- VPC, RDS Postgres, ECS cluster + services (oidc-jwk-cron, account-service,
   zkmoney-api), ALB, the serverless paylink stack (the tier's `paylink-api` submodule), the CloudFront WAF, and
   the public DNS/ACM-cert wiring for every service hostname.
 
@@ -51,11 +51,11 @@ from this root.)
 ## First-time apply: chicken-and-egg with ECR
 
 The ECR repo is created with `image_tag_mutability = "IMMUTABLE"` and the service modules consume
-per-service image tags (`email_registry_image_tag`, `account_service_image_tag`, …), defaulting to
+per-service image tags (`oidc_jwk_cron_image_tag`, `account_service_image_tag`, …), defaulting to
 `"latest"`.
 
 A naive single `terraform apply` therefore creates ECS services that try to pull
-`obsidion-staging:email-registry-latest` etc. from a repo that has no images yet — pulls fail,
+`obsidion-staging:account-service-latest` etc. from a repo that has no images yet — pulls fail,
 services never reach steady state.
 
 Bring-up sequence on first apply:

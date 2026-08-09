@@ -246,13 +246,6 @@ export type SentTransaction = {
   Record<string, unknown>
 
 /**
- * Email Registry transaction result
- */
-export type EmailRegistryResult = BaseTransactionResult & {
-  email: string
-}
-
-/**
  * Pay-to-Email transaction results
  */
 export type PayToEmailSendResult = BaseTransactionResult & {
@@ -271,18 +264,6 @@ export type PayToEmailClaimResult = BaseTransactionResult & {
 }
 export type PayToEmailRefundResult = BaseTransactionResult
 
-/**
- * Service transaction promise types
- */
-export type EmailTransactionResult = {
-  txPromise: Promise<EmailRegistryResult>
-  txHash: Promise<string>
-}
-
-export type EmailRemoveTransactionResult = {
-  txPromise: Promise<BaseTransactionResult>
-  txHash: Promise<string>
-}
 
 export type PayToEmailSendTransactionResult = {
   txPromise: Promise<PayToEmailSendResult>

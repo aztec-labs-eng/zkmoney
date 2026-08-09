@@ -1,4 +1,4 @@
-// Remove an audience (AUD) from the OidcKeyRegistry contract
+// Add an audience (AUD) to the OidcKeyRegistry contract
 
 import dotenv from "dotenv"
 dotenv.config()
@@ -12,27 +12,24 @@ async function main(): Promise<void> {
 
   if (!aud || !networkId) {
     console.error("Aud and networkId are required")
-    console.error("Usage: tsx remove_aud.ts <AUD>")
-    console.error("Or set AUD and NETWORK_ID environment variables")
     process.exit(1)
   }
 
   const { wallet, adminAccount } = await placeholder()
 
-  const emailRegistry = new OidcKeyRegistryServer(
+  const registry = new OidcKeyRegistryServer(
     wallet,
     adminAccount,
     networkId,
   )
 
   try {
-    console.log(`Removing AUD ${aud} from contract...`)
-    await emailRegistry.removeAudFromContract(aud)
-    console.log("AUD removed from contract")
+    await registry.addAudToContract(aud)
   } catch (error) {
-    console.error("Error removing AUD from contract:", error)
+    console.error("Error adding aud to contract:", error)
     process.exit(1)
   }
+  console.log("Aud added to contract")
   process.exit(0)
 }
 

@@ -8,7 +8,7 @@ variable "env" {
 }
 
 variable "service" {
-  description = "Service slug, dashed (e.g. bridge-relayer, email-registry-jwk). Matches packages/backend/src/secrets/README.md."
+  description = "Service slug, dashed (e.g. account-service, oidc-jwk-cron). Matches packages/backend/src/secrets/README.md."
   type        = string
 }
 

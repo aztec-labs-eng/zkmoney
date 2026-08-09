@@ -1,4 +1,4 @@
-// JWK Sync Cron — separate process so this entry holds ADMIN_SECRET_KEY and the HTTP service doesn't.
+// JWK sync cron — keeps the on-chain OidcKeyRegistry stocked with the providers' current JWKS.
 // Singleton; initial sync at boot then hourly. Network-bound (Aztec) — no win to multi-replica.
 
 import cron from "node-cron"
@@ -12,13 +12,10 @@ import dotenv from "dotenv"
 dotenv.config()
 dotenv.config({ path: "../.env" })
 
-async function runOnce(syncFn: () => Promise<{ added: unknown[]; removed: unknown[] }>) {
+async function runOnce(syncFn: () => Promise<{ google: number; apple: number }>) {
   try {
     const result = await syncFn()
-    logger.log("JWK sync complete:", {
-      added: result.added.length,
-      removed: result.removed.length,
-    })
+    logger.log("JWK sync complete:", result)
     return true
   } catch (err) {
     logger.error("JWK sync failed:", err)
@@ -28,7 +25,7 @@ async function runOnce(syncFn: () => Promise<{ added: unknown[]; removed: unknow
 
 async function main() {
   logger.log("=".repeat(60))
-  logger.log("Email Registry — JWK sync cron")
+  logger.log("OidcKeyRegistry — JWK sync cron")
   logger.log("=".repeat(60))
   logger.log(`Network: ${NETWORK}`)
   logger.log(`AZTEC_NODE_URL: ${AZTEC_NODE_URL}`)
@@ -38,16 +35,12 @@ async function main() {
     process.exit(0)
   }
 
-  // Pull ADMIN_SECRET_KEY from AWS Secrets Manager when running as a deployed
-  // worker. No-op when OBSIDION_SECRETS_SOURCE is unset / "env" (local dev).
+  // Pull ADMIN_SECRET_KEY from AWS SSM when running as a deployed worker.
+  // No-op when OBSIDION_SECRETS_SOURCE is unset / "env" (local dev).
   if (process.env.OBSIDION_TIER) {
-    // Load the email-registry bundle (not a separate jwk one): the cron
-    // shares the EmailRegistry Postgres DB with the HTTP service, so it
-    // needs the same DATABASE_URL. Without it, db/index.ts falls back to
-    // localhost:5433 and the JWK read fails with ECONNREFUSED.
     await loadSecretsIntoEnv({
       environment: process.env.OBSIDION_TIER as SecretsEnvironment,
-      service: "email-registry",
+      service: "oidc-jwk-cron",
     })
   }
 
@@ -111,7 +104,7 @@ async function main() {
     },
     // Tier registry URL. Without it ContractService falls back to the
     // @obsidion/core constants default and silently syncs JWKs into the
-    // WRONG tier's EmailRegistry contract.
+    // WRONG tier's OidcKeyRegistry contract.
     process.env.ADDRESS_REGISTRY_URL,
   )
 
@@ -129,14 +122,9 @@ async function main() {
   )
   logger.log(`  PasswordFPC: ${passwordFpcAddress.toString()}`)
 
-  const emailRegistryServer = new OidcKeyRegistryServer(
-    wallet,
-    adminAccount,
-    networkId,
-    contractService,
-  )
+  const registryServer = new OidcKeyRegistryServer(wallet, adminAccount, networkId, contractService)
 
-  const jwkSyncService = new JWKSyncService(emailRegistryServer)
+  const jwkSyncService = new JWKSyncService(registryServer)
   // Build the fee override per run so the PasswordFPC's embedded max_fee tracks current fees.
   // The override carries `from` explicitly — getSendOptions returns it verbatim (no default merge).
   const sync = async () => {

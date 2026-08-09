@@ -55,7 +55,7 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
 
 The big apply — the backend-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
 + edge/ALB certs), the address registry, `account-service` (the only service enabled so far —
-`email-registry` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
+`oidc-jwk-cron` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
 images can't push before the ECR exists.
 
@@ -72,7 +72,7 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   reuses the CI-rolled image), but the track data source errors on a not-yet-existing task-def
   family, so override it for the cold apply only.
 - **todo** — 2b. Build + push images. Dispatch `deploy-backend-prod.yml` with
-  **`build_only: true`** (empty `services` = account-service only while email-registry is
+  **`build_only: true`** (empty `services` = account-service only while oidc-jwk-cron is
   deferred) — builds + pushes to ECR as `obsidion-prod:<service>-<sha>` and **skips the roll** (the
   roll is the Phase-7 `v*`-tag run).
   Needs one reviewer approval (a prod-ECR write). Note the 8-char SHA.
@@ -102,8 +102,6 @@ existing). It:
   `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` — leave the contract addresses blank until Phase 5, then
   re-run to fill them — and the Pimlico credentials
   (`OXIDE_ACCOUNT_PIMLICO_API_KEY`, `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
-- **hardcodes** `email-registry/{ALLOWED_PAYLINK_DOMAINS,EMAIL_REGISTRY_URL}` from `--domain`
-  (default `zk.money`) — **currently commented out**, email-registry is deferred;
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the
@@ -114,11 +112,10 @@ info, never block the gate).
 
 ## Phase 4 — Bootstrap the databases
 
-RDS exists after Phase 2 (account-service needs it — RDS is NOT email-registry infra, so it
-stays even with email-registry deferred). Run `iac/scripts/rds-bootstrap.sh` from the bastion (SSM
-Session Manager) with `TIER=prod`; it creates a DB + LOGIN role per service and writes
-`/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `account-service` for the initial
-launch (`email-registry` is commented out — deferred).
+RDS exists after Phase 2 (account-service needs it). Run `iac/scripts/rds-bootstrap.sh` from
+the bastion (SSM Session Manager) with `TIER=prod`; it creates a DB + LOGIN role per service and
+writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `account-service` and
+`zkmoney-api`.
 
 - **todo** — `aws ssm start-session --target "$(terraform -chdir=iac/envs/prod/app output -raw
   bastion_instance_id)"`, then run the script with `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
@@ -160,7 +157,7 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
   `*.zk.money` A-alias records (just `account` for the initial launch; the addresses record is
   separate). Only once the services are healthy, so the hostnames resolve straight to working
   services.
-- **todo** — Smoke: `curl -fsS https://account.zk.money/health` (email-registry deferred).
+- **todo** — Smoke: `curl -fsS https://account.zk.money/health`.
 
 ## Incident controls
 
@@ -171,36 +168,27 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 - **Rollback** — each ECS service has a `deployment_circuit_breaker` (auto-rollback on a failed
   deploy); to roll back manually, re-point the service at an earlier task-def revision.
 
-## Re-enabling deferred services (email-registry)
+## Re-enabling deferred services (oidc-jwk-cron)
 
-`email-registry` (+ its `email-registry-jwk-cron`) is **deferred from the initial prod
+`oidc-jwk-cron` (the OidcKeyRegistry JWK sync worker) is **deferred from the initial prod
 launch (2026-07-14)** — only `account-service` ships first. It is gated off behind a tier flag, so
 re-enabling is one flag flip and re-running the relevant phases. `account-service`
-and all shared infra (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected — **RDS stays regardless**
-because account-service needs it.
+and all shared infra (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected. The cron has no
+HTTP surface, no DNS record, and no database — it is a scheduled ECS task only.
 
 Reverse the deferral in this order:
 
-1. **Terraform** — in `iac/envs/prod/app/backend-tier.tf`, set `enable_email_registry = true`.
-   The backend-tier module then declares the service, its JWK cron, its CloudFront edge + DNS
-   record, and the `email-registry` secret bundle (the same definitions staging runs).
-2. **DB** — add `"email-registry:email_registry"` back to `SERVICES` in
-   `iac/scripts/rds-bootstrap.sh`, and re-run it from the bastion (Phase 4) to create the
-   email-registry DB + `DATABASE_URL`.
-3. **Secrets** — uncomment the two `email-registry/*` `hardcode` lines in
-   `iac/scripts/seed-prod-secrets.sh`, then re-run the seeder (Phase 3) to seed
-   `ALLOWED_PAYLINK_DOMAINS` + `EMAIL_REGISTRY_URL`.
-4. **CI workflow** — in `.github/workflows/deploy-backend-prod.yml`, uncomment: the
-   `email-registry` / `email-registry-jwk-cron` entries in `SERVICE_TO_IMAGE`; restore
-   `NEED=([email-registry]=1 [account-service]=1)` as the default and the `email_registry`
-   `$GITHUB_OUTPUT` echo; the `Build + push (email-registry)` step; and the two `plan-roll` matrix
-   entries. Restore the error-message "Valid:" list. Update DESIGN.md §4.3's
-   `deploy-backend-prod.yml` row so it no longer describes email-registry as deferred.
-5. **Apply + roll** — `terraform apply` (creates the service, its CloudFront distribution,
-   and the `x-origin-verify`-gated ALB listener rule), then a `build_only` dispatch to push the
-   image, then the normal `v*`-tag roll. Flip `publish_dns` records + smoke `email-registry`
-   as in Phase 7.
+1. **Terraform** — in `iac/envs/prod/app/backend-tier.tf`, set `enable_oidc_jwk_cron = true`.
+   The backend-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
+   secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
+   `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
+2. **CI workflow** — in `.github/workflows/deploy-backend-prod.yml`, uncomment the
+   `oidc-jwk-cron` entries in `IMAGES`, `SERVICE_MAP`, and the `plan-roll` `SERVICES` matrix,
+   and drop it from `VALID_HINT`. Update DESIGN.md §4.3's `deploy-backend-prod.yml` row so it
+   no longer describes oidc-jwk-cron as deferred.
+3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then a
+   `build_only` dispatch to push the image, then the normal `v*`-tag roll (register-only for
+   scheduled tasks).
 
-Sanity check before applying: `terraform -chdir=iac/envs/prod/app state list | grep -i email`
-shows what will be created (or, if any shells linger from an earlier apply, were destroyed by the
-deferral and are now re-created).
+Sanity check before applying: `terraform -chdir=iac/envs/prod/app state list | grep -i jwk`
+shows what will be created.

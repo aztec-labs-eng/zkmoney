@@ -4,7 +4,7 @@
 the same module `envs/staging/app` runs, with prod-shaped inputs (`backend-tier.tf`): HA NAT +
 multi-AZ RDS, on-demand FARGATE only, `x-origin-verify` origin lockdown, `create_parameters=false`
 secrets (no value ever enters TF state), a KMS-backed domainOwner instead of staging's raw key, and
-only account-service enabled — email-registry, paylink, zkmoney-api, and config-service are gated
+only account-service enabled — oidc-jwk-cron, paylink, zkmoney-api, and config-service are gated
 off until they launch here. The zk.money zone lives in the prod account (managed by
 `iac/accounts/prod`), so DNS is in-account — no cross-account plays like the dev/staging delegated
 subzones.

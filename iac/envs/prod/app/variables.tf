@@ -34,7 +34,7 @@ variable "service_domain_zone" {
 }
 
 variable "publish_dns" {
-  description = "Create the public <service>.zk.money A-alias records (addresses + account for the initial launch; email-registry deferred). Default true (launched). Set false only for a pre-launch bring-up that must not have publicly-discoverable endpoints (services still stand up on their *.cloudfront.net domains). Note: the *.zk.money ACM cert is issued regardless (visible in CT logs)."
+  description = "Create the public <service>.zk.money A-alias records (addresses + account for the initial launch). Default true (launched). Set false only for a pre-launch bring-up that must not have publicly-discoverable endpoints (services still stand up on their *.cloudfront.net domains). Note: the *.zk.money ACM cert is issued regardless (visible in CT logs)."
   type        = bool
   default     = true
 }

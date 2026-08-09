@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Task slug, used in resource names. e.g. email-registry-jwk-cron."
+  description = "Task slug, used in resource names. e.g. oidc-jwk-cron."
   type        = string
 }
 
@@ -11,7 +11,7 @@ variable "name_prefix" {
 # ─── Image / runtime ─────────────────────────────────────────────────────────
 
 variable "image" {
-  description = "Full image URI with tag. Typically shares the image with a long-lived companion (e.g. email-registry's HTTP service), with `command` selecting the cron entry point."
+  description = "Full image URI with tag. `command` selects the cron entry point."
   type        = string
 }
 

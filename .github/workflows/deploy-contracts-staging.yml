@@ -126,9 +126,8 @@ jobs:
             # deploy.ts step D4 fails closed via assertFpcPassword() without this.
             /obsidion/staging/common/ FPC_PASSWORD
             /obsidion/staging/deploy/ L1_PRIVATE_KEY
-            # deploy.ts throws unless both are non-empty when emailRegistry is in scope.
+            # deploy.ts throws unless this is non-empty when oidcKeyRegistry is in scope.
             /obsidion/staging/deploy/ GOOGLE_CLIENT_ID
-            /obsidion/staging/email-registry/ EMAIL_REGISTRY_URL
           OPTIONAL_PARAMS: |
             # ClaimFPC bakes the domain-owner pubkey immutably and the deployed
             # account-services don't expose it via /domain/info, so SSM is the only source.

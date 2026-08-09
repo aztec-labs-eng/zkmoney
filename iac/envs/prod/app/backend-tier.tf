@@ -40,15 +40,14 @@ module "backend_tier" {
   # declared bundles only compute the ARN patterns for task-role IAM.
   create_secret_parameters = false
   declare_deploy_secrets   = false
-  declare_mailgun_secrets  = false
 
   l2_network                   = "mainnet"
   address_registry_bucket_name = var.address_registry_bucket_name
 
-  # DEFERRED (2026-07-14): email-registry is not part of the initial prod launch;
-  # account-service ships first. Re-enable per the runbook's "Re-enabling
-  # deferred services" section (iac/docs/prod-deploy-runbook.md).
-  enable_email_registry = false
+  # DEFERRED (2026-07-14): the OidcKeyRegistry JWK cron is not part of the
+  # initial prod launch; account-service ships first. Re-enable per the
+  # runbook's "Re-enabling deferred services" section (iac/docs/prod-deploy-runbook.md).
+  enable_oidc_jwk_cron = false
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image

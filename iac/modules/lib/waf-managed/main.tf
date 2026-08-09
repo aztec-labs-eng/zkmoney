@@ -5,7 +5,7 @@
 #   - CLOUDFRONT: attach to CloudFront distributions only. Must be created
 #     in us-east-1 regardless of the resource's region.
 #
-# Pass `scope = "REGIONAL"` for ALB-fronted services (fees, email-registry),
+# Pass `scope = "REGIONAL"` for ALB-fronted services,
 # `scope = "CLOUDFRONT"` for CloudFront-fronted services (ens-gateway).
 
 # Declared here (not in iac/envs/staging/app/providers.tf) because callers pass

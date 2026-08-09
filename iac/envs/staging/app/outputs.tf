@@ -36,19 +36,14 @@ output "rds_endpoint" {
   value       = module.backend_tier.rds_endpoint
 }
 
-output "email_registry_jwk_cron_log_group" {
+output "oidc_jwk_cron_log_group" {
   description = "CloudWatch log group for the JWK cron worker."
-  value       = module.backend_tier.email_registry_jwk_cron_log_group
+  value       = module.backend_tier.oidc_jwk_cron_log_group
 }
 
 output "waf_cloudfront_acl_arn" {
   description = "Single CloudFront-scoped WAF covers every public service. The regional waf_alb was retired when the public services moved behind CloudFront."
   value       = module.backend_tier.waf_cloudfront_acl_arn
-}
-
-output "email_registry_cloudfront_domain" {
-  description = "Public CDN domain for email-registry. The email-registry.<service_domain_suffix> Route53 ALIAS points here automatically."
-  value       = module.backend_tier.email_registry_cloudfront_domain
 }
 
 output "service_cloudfront_distribution_ids" {

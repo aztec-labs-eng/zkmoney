@@ -22,7 +22,7 @@ modules consume this module's outputs.
 ## What it deliberately does NOT create
 
 - **Per-service Postgres databases and roles.** RDS gives us one master DB.
-  The per-service DBs (`email_registry`, `ens_gateway`, `bridge_relayer`)
+  The per-service DBs (`account_service`, `zkmoney_api`)
   and their LOGIN roles are created by a separate
   bootstrap step using the `postgresql` provider, run from inside the VPC
   (bastion or runner). Not in this module because doing it here would

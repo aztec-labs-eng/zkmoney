@@ -68,13 +68,12 @@ jobs:
           REQUESTED: ${{ inputs.services }}
           IMAGES: |
             [
-              {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
+              {"image":"oidc-jwk-cron",   "dir":"packages/backend/oidc-jwk-cron",   "entry":"jwk-cron.ts"},
               {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"},
               {"image":"zkmoney-api",     "dir":"packages/backend/zkmoney-api",     "entry":"app.ts"}
             ]
           SERVICE_MAP: |
-            email-registry=email-registry
-            email-registry-jwk-cron=email-registry
+            oidc-jwk-cron=oidc-jwk-cron
             account-service=account-service
             zkmoney-api=zkmoney-api
         run: .github/scripts/resolve-image-matrix.sh
@@ -258,8 +257,7 @@ jobs:
           REQUESTED: ${{ inputs.services }}
           SERVICES: |
             [
-              {"name":"email-registry", "image":"email-registry", "kind":"service"},
-              {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+              {"name":"oidc-jwk-cron", "image":"oidc-jwk-cron", "kind":"scheduled"},
               {"name":"account-service", "image":"account-service", "kind":"service"},
               {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
             ]

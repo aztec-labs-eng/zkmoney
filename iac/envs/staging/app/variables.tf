@@ -33,7 +33,7 @@ variable "azs" {
 # service_domain_zone.
 
 variable "service_domain_suffix" {
-  description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. email-registry.staging.zk.money."
+  description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. account.staging.zk.money."
   type        = string
   default     = "staging.zk.money"
 }
@@ -50,8 +50,8 @@ variable "service_domain_zone" {
 
 # ─── Service image tags ──────────────────────────────────────────────────────
 
-variable "email_registry_image_tag" {
-  description = "Container tag for the email-registry image. Shared by the HTTP service and the JWK cron worker; both are different CMDs on the same image."
+variable "oidc_jwk_cron_image_tag" {
+  description = "Container tag for the oidc-jwk-cron image. Bootstrap-only once track_deployed_image is on."
   type        = string
   default     = "latest"
 }

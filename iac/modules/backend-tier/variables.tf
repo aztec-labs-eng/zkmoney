@@ -91,11 +91,6 @@ variable "declare_deploy_secrets" {
   type        = bool
 }
 
-variable "declare_mailgun_secrets" {
-  description = "Declare the mailgun-deliver bundle. Declared-but-unwired on staging (the SQS async-delivery path was never built); prod omits it."
-  type        = bool
-}
-
 # ─── L2 network ──────────────────────────────────────────────────────────────
 
 variable "l2_network" {
@@ -110,15 +105,15 @@ variable "address_registry_bucket_name" {
   type        = string
 }
 
-# ─── email-registry ──────────────────────────────────────────────────────────
+# ─── oidc-jwk-cron ───────────────────────────────────────────────────────────
 
-variable "enable_email_registry" {
-  description = "Stand up the email-registry HTTP service + JWK cron (+ their secret bundles)."
+variable "enable_oidc_jwk_cron" {
+  description = "Stand up the OidcKeyRegistry JWK sync cron (+ its secret bundle)."
   type        = bool
 }
 
-variable "email_registry_image_tag" {
-  description = "Container tag for the email-registry image. Shared by the HTTP service and the JWK cron; both are different CMDs on the same image."
+variable "oidc_jwk_cron_image_tag" {
+  description = "Container tag for the oidc-jwk-cron image. Bootstrap-only once track_deployed_image is on."
   type        = string
   default     = "latest"
 }

@@ -4,7 +4,7 @@ output "task_definition_arn" {
 }
 
 output "task_definition_family" {
-  description = "Family name (e.g. obsidion-staging-email-registry-jwk-cron). Use this in the deploy workflow when registering new revisions."
+  description = "Family name (e.g. obsidion-staging-oidc-jwk-cron). Use this in the deploy workflow when registering new revisions."
   value       = aws_ecs_task_definition.this.family
 }
 

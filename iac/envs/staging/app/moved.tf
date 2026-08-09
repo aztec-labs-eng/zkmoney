@@ -85,26 +85,13 @@ moved {
   to   = module.backend_tier.aws_route53_record.address_registry[0]
 }
 
-# ─── email-registry ──────────────────────────────────────────────────────────
-
-moved {
-  from = module.email_registry
-  to   = module.backend_tier.module.email_registry[0]
-}
+# ─── oidc-jwk-cron ───────────────────────────────────────────────────────────
+# The email-registry HTTP service, its CloudFront distribution, and its DNS
+# record are deleted from config (destroyed on apply), so only the cron moves.
 
 moved {
   from = module.email_registry_jwk_cron
-  to   = module.backend_tier.module.email_registry_jwk_cron[0]
-}
-
-moved {
-  from = module.email_registry_cloudfront
-  to   = module.backend_tier.module.email_registry_cloudfront[0]
-}
-
-moved {
-  from = aws_route53_record.email_registry
-  to   = module.backend_tier.aws_route53_record.email_registry[0]
+  to   = module.backend_tier.module.oidc_jwk_cron[0]
 }
 
 # ─── account-service ─────────────────────────────────────────────────────────
