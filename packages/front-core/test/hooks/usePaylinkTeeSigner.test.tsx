@@ -199,7 +199,7 @@ describe("usePaylinkEmail — TEE signer fan-in (regression: own PaylinkService 
     assetCtx.tokenService = mockTokenService
     assetCtx.teeSigner = undefined
     // usePaylinkEmail gates service creation on a present registry address.
-    paylinkRegistryCtx.oidcKeyRegistryAddress = "0xemailregistry" as any
+    paylinkRegistryCtx.oidcKeyRegistryAddress = "0xoidckeyregistry" as any
   })
 
   afterEach(() => {

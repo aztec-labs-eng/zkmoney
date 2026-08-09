@@ -355,7 +355,7 @@ print_status "=== PHASE 3: Running All Other Tests with Local Network ==="
 
 # Run email tests
 print_status "Running OIDC key registry tests..."
-run_test "OidcKeyRegistry Tests" "email/oidcKeyRegistry.test.ts"
+run_test "OidcKeyRegistry Tests" "oidcKeyRegistry/oidcKeyRegistry.test.ts"
 
 # Run account tests
 print_status "Running account tests..."

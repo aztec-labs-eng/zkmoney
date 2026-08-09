@@ -194,7 +194,7 @@ export class ZkJwtService {
 
   /**
    * Walk every cached proof and evict any that are durably invalid (missing
-   * audHash, iat/TTL expired, or rejected by the EmailRegistry pre-check).
+   * audHash, iat/TTL expired, or rejected by the OidcKeyRegistry pre-check).
    * Does not consider caller — other callers' bundles remain valid for them.
    * Transient registry failures leave the bundle in place so a flaky RPC
    * does not wipe the cache.
