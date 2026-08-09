@@ -22,16 +22,12 @@
 #
 #   3. HARDCODE per-tier strings that mechanically derive from the
 #      staging domain + tier role:
-#      - email-registry/ALLOWED_PAYLINK_DOMAINS
-#      - email-registry/EMAIL_REGISTRY_URL
+#      - common/ADDRESS_REGISTRY_URL
 #
 # Not handled by this script (intentionally):
 #   - DATABASE_URLs: written by iac/scripts/rds-bootstrap.sh after RDS comes up.
 #   - account-service OXIDE_ACCOUNT_*: operator-supplied (contract addresses +
 #                       KMS ARNs) — see the "Adding account-service" runbook.
-#   - MAILGUN_* (operator decision): pass --copy-mailgun-from-dev to mirror
-#                                    dev's values, or set them manually with
-#                                    the put_helper hinted at the end.
 #
 # Key-format gotchas this script gets right:
 #
@@ -304,9 +300,7 @@ copy_from_dev "deploy/GOOGLE_CLIENT_ID"              "Google OAuth client ID (ad
 echo
 echo "==> Per-tier hardcoded values"
 
-seed_param "common/ADDRESS_REGISTRY_URL"            "https://addresses.$DOMAIN/addresses/latest.json" "address-registry URL"
-seed_param "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN"                              "paylink domain allowlist"
-seed_param "email-registry/EMAIL_REGISTRY_URL"      "https://email-registry.$DOMAIN/email" "self-reference URL"
+seed_param "common/ADDRESS_REGISTRY_URL" "https://addresses.$DOMAIN/addresses/latest.json" "address-registry URL"
 
 # ── 5. Final report ───────────────────────────────────────────────────────────
 

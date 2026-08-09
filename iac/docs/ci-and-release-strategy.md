@@ -258,27 +258,27 @@ stay deployable.
     `repo:<repo>:pull_request`, which an `environment:` would replace and break. CODEOWNERS
     approval on `/iac/` is the human gate for merging; plan itself mutates nothing.
   - `apply` — each job names its `environment:` literally (`staging` for the staging pair,
-    `infra-core` for prod/core, `production` for prod/app) and its tier's read-write role. The staging pair
-    and prod/core fire on a merge to `next` or a dispatch; prod/app is dispatch-only and verifies
+    `infra-core` for accounts/prod, `production` for prod/app) and its tier's read-write role. The staging pair
+    and accounts/prod fire on a merge to `next` or a dispatch; prod/app is dispatch-only and verifies
     the dispatched ref is `main`'s current HEAD via the GitHub API first, so it can't become a side
     door around the fast-forward-only promotion invariant above. A `plan_only` input previews
     without applying, under the same environment gate either way. Concurrency is per-root, so a
     staging apply never queues behind a prod one.
 
   **Prod roots never plan on a PR.** `github-actions-infra-core-plan`'s trust accepts
-  `environment:infra-core` only, so a prod/core plan job could not run without a reviewer releasing
+  `environment:infra-core` only, so an accounts/prod plan job could not run without a reviewer releasing
   the token — which would put a human in the merge path of any required status check. Prod reaches
   AWS solely via push/dispatch behind its environments, and `apply` re-plans before applying
   regardless. The `core-infra` label went with it (no PR-triggered prod plan is left for it to
-  gate), as did prod/core's `pull_request_target` fork path, which is unreachable while forking is
+  gate), as did accounts/prod's `pull_request_target` fork path, which is unreachable while forking is
   off on the repo and org-wide — restore it from git history before re-enabling forks. The accepted
   cost is that a broken prod plan surfaces at dispatch rather than at review; the real fix is prod
   and staging sharing parameterised roots so a staging plan proves the prod shape.
 
-  Staging's two roles are defined once, in `envs/staging/core/oidc.tf`, and shared by both staging
+  Staging's two roles are defined once, in `accounts/nonprod/oidc.tf`, and shared by both staging
   roots — a resource's ARN doesn't depend on which root's `*.tf` declared it, so one policy scoped
   by AWS service family + `local.name_prefix` covers both without per-root roles. The apply role is
-  deliberately broader than prod core's — wildcarded per service family, ARN/prefix-scoped wherever
+  deliberately broader than accounts/prod's — wildcarded per service family, ARN/prefix-scoped wherever
   `local.name_prefix` makes that mechanical, plus two statements (address-registry CloudFront
   invalidation, the WAF ACL) widened to `Resource "*"` rather than referencing `app`'s live module
   outputs from `core` — since CODEOWNERS + the branch policy + the OIDC trust (`environment:staging`

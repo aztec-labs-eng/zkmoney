@@ -290,7 +290,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
  * On the deployed tier, pull DATABASE_URL + OXIDE_ACCOUNT_* from SSM into
  * process.env before loadConfig() reads them. No-op locally and in tests
  * (OBSIDION_TIER unset, or OBSIDION_SECRETS_SOURCE=env), so createApp(config)
- * stays SSM-free. Mirrors packages/backend/email-registry/app.ts.
+ * stays SSM-free. Same boot pattern as oidc-jwk-cron.
  */
 export async function loadTierSecrets(): Promise<void> {
   if (process.env.OBSIDION_TIER) {

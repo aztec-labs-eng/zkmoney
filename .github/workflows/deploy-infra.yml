@@ -8,15 +8,16 @@ on:
   push:
     branches: [next]
     paths:
+      - "iac/accounts/**"
       - "iac/envs/**"
       - "iac/modules/**"
       # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
       - "!**.md"
   workflow_dispatch:
     inputs:
-      staging_core: { description: "Apply iac/envs/staging/core", type: boolean, default: false }
+      accounts_nonprod: { description: "Apply iac/accounts/nonprod", type: boolean, default: false }
       staging_app: { description: "Apply iac/envs/staging/app", type: boolean, default: false }
-      prod_core: { description: "Apply iac/envs/prod/core", type: boolean, default: false }
+      accounts_prod: { description: "Apply iac/accounts/prod", type: boolean, default: false }
       prod_app: { description: "Apply iac/envs/prod/app", type: boolean, default: false }
       plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
 
@@ -35,9 +36,9 @@ jobs:
     name: Detect roots
     runs-on: ubuntu-latest
     outputs:
-      staging_core: ${{ steps.roots.outputs.iac_staging_core }}
+      accounts_nonprod: ${{ steps.roots.outputs.iac_accounts_nonprod }}
       staging_app: ${{ steps.roots.outputs.iac_staging_app }}
-      prod_core: ${{ steps.roots.outputs.iac_prod_core }}
+      accounts_prod: ${{ steps.roots.outputs.iac_accounts_prod }}
     steps:
       - uses: actions/checkout@v4
       - id: roots
@@ -49,18 +50,18 @@ jobs:
             const { default: detect } = await import(pathToFileURL(mod).href);
             await detect({ github, context, core });
 
-  apply-staging-core:
-    name: Apply — Staging Core
+  apply-accounts-nonprod:
+    name: Apply — Non-Production Account
     needs: detect
     # `staging` restricts deployments to next / rc-* / release/*. No required reviewers —
     # branch-gated, not human-gated.
     environment: staging
     if: >-
-      (github.event_name == 'push' && needs.detect.outputs.staging_core == 'true')
-      || (github.event_name == 'workflow_dispatch' && inputs.staging_core)
+      (github.event_name == 'push' && needs.detect.outputs.accounts_nonprod == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.accounts_nonprod)
     runs-on: ubuntu-latest
     concurrency:
-      group: iac-apply-staging-core
+      group: iac-apply-accounts-nonprod
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -101,16 +102,16 @@ jobs:
           PLAN_ONLY: ${{ inputs.plan_only }}
         run: .github/scripts/tf-apply.sh ${{ github.job }}
 
-  apply-prod-core:
-    name: Apply — Prod Core
+  apply-accounts-prod:
+    name: Apply — Production Account
     needs: detect
     environment: infra-core # reviewer-gated: approve to apply
     if: >-
-      (github.event_name == 'push' && needs.detect.outputs.prod_core == 'true')
-      || (github.event_name == 'workflow_dispatch' && inputs.prod_core)
+      (github.event_name == 'push' && needs.detect.outputs.accounts_prod == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.accounts_prod)
     runs-on: ubuntu-latest
     concurrency:
-      group: iac-apply-prod-core
+      group: iac-apply-accounts-prod
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4

@@ -11,7 +11,7 @@ bastion instead.
 
 ### Prereqs
 
-- `core-backend` applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
+- the backend-tier foundation (`modules/backend-tier/modules/core`) applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
   untouchable; bastion in the private subnet).
 - The bastion's SG is permitted ingress to RDS on 5432 (set up at the env root via
   `aws_security_group_rule`).
