@@ -150,6 +150,7 @@ data "aws_iam_policy_document" "oidc_config_service" {
 }
 
 resource "aws_iam_role_policy" "oidc_config_service" {
+  count  = var.config_service_enabled ? 1 : 0
   name   = "config-service"
   role   = module.oidc.role_name
   policy = data.aws_iam_policy_document.oidc_config_service.json
