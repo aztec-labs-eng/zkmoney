@@ -18,7 +18,7 @@ network.
 | Tier      | Shape                                                              | Typical network | Purpose                                                                    |
 | --------- | ------------------------------------------------------------------ | --------------- | -------------------------------------------------------------------------- |
 | `dev`     | Single-VM compose (`iac/backend-compose/` stack)           | testnet         | Cheap internal box.                                                        |
-| `staging` | Cloud-native: ECS/Fargate, ALB, RDS, EventBridge, SQS, Secrets Mgr | testnet         | Production-shape rehearsal. If staging works, prod works.                  |
+| `staging` | Cloud-native: ECS/Fargate, ALB, RDS, EventBridge, SSM          | testnet         | Production-shape rehearsal. If staging works, prod works.                  |
 | `prod`    | Same shape as staging, separate account, gated reviewers, tag-only | mainnet         | Real money.                                                                |
 
 Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier, and

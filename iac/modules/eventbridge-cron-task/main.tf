@@ -1,9 +1,9 @@
-# EventBridge-fired one-shot ECS task. Replaces the long-lived ecs-worker
-# pattern when the workload is naturally scheduled (cron, periodic sync) and
-# does not need a process resident between fires.
+# EventBridge-fired one-shot ECS task — for workloads that are naturally
+# scheduled (cron, periodic sync) and don't need a process resident between
+# fires.
 #
 # Shape:
-#   - aws_ecs_task_definition         : same family naming as ecs-worker
+#   - aws_ecs_task_definition         : same family naming as the ECS services
 #     so the deploy-backend-staging workflow can register new revisions the
 #     same way. NO aws_ecs_service — that's the whole point.
 #   - aws_iam_role (task)             : SSM read on the task's secret bundle.

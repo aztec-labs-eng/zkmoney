@@ -213,7 +213,7 @@ resource "aws_lb_listener_rule" "this" {
 
 # ─── ECS service ─────────────────────────────────────────────────────────────
 
-# Optional Cloud Map registration (mirrors ecs-internal-service) so a
+# Optional Cloud Map registration so a
 # public ALB-fronted service can ALSO be reachable at <name>.<namespace>
 # by VPC-internal consumers, without hopping through CloudFront + the edge.
 resource "aws_service_discovery_service" "this" {

@@ -3,8 +3,7 @@
 # a separate process. Same image, different CMD.
 #
 # NOTE: the Mailgun async-delivery path (SQS queue + consumer) is intentionally
-# NOT built — the sqs-fifo-queue / lambda-sqs-consumer modules are unused
-# repo-wide. The tier runs the HTTP service + JWK cron only.
+# NOT built. The tier runs the HTTP service + JWK cron only.
 
 module "email_registry" {
   count  = var.enable_email_registry ? 1 : 0

@@ -1,8 +1,6 @@
 # Generic Lambda function (no event source — wire triggers externally).
-#
-# For SQS-triggered Lambdas use `lambda-sqs-consumer` (it's this + an event
-# source mapping). For HTTP-triggered Lambdas behind API Gateway, the route
-# integration lives in the API module / env wiring.
+# For HTTP-triggered Lambdas behind API Gateway, the route integration lives
+# in the API module / env wiring.
 
 resource "aws_cloudwatch_log_group" "this" {
   name              = "/aws/lambda/${var.name}"
