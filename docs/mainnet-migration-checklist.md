@@ -110,13 +110,13 @@ same-sha cut (enforced fatally by the manifest gitSha gate), and decimals are fl
 
 ### 2b. Backend runtime env — set + restart, no rebuild
 
-Per-service templates: `packages/backend/{address-registry,account-service,email-registry}/`
+Per-service templates: `packages/backend/{address-registry,account-service}/`
 `.env.mainnet.example`.
 
 - Common: `NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`
 - account-service: `OXIDE_ACCOUNT_{CHAIN_ID,L1_RPC_URL,FACTORY,REGISTRY}`, the domainOwner KMS ARN,
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
-- email-registry: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
+- oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
   localhost
 - **Withdrawal-finalization relayer is oxide-hosted** (not wallet-operated). There is no in-tree
   mainnet relayer; the only wallet-side item is the cutover check below. See

@@ -122,7 +122,7 @@ Three claims from the calls do not match the code. The cards record the code:
   two different protections. See [web-wallet Security](web-wallet-scorecard.md#security).
 - [DNSSEC](glossary.md#dnssec-and-ksk-key-signing-key) **is** enabled on the apex `zk.money` zone (a
   key-signing key in AWS [KMS](glossary.md#kms-key-management-service) plus
-  `aws_route53_hosted_zone_dnssec` in `iac/envs/prod/core/dns.tf`), not only on the staging subzone.
+  `aws_route53_hosted_zone_dnssec` in `iac/accounts/prod/dns.tf`), not only on the staging subzone.
 - The calls describe Sentry as "in place but extremely bare-bones". No Sentry, and no other crash or
   error reporting, exists anywhere in the repo or on the web-wallet branch stack. We receive no
   failure data from users, and the calls' claim needs a source.

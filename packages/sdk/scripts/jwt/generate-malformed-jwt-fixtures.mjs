@@ -7,7 +7,7 @@
  * - Empty claims (email, sub)
  * - Edge case values (iat = 0, iat = max safe integer)
  *
- * The fixtures are written to test/email/debug-malformed-jwt-*.json
+ * The fixtures are written to test/oidcKeyRegistry/debug-malformed-jwt-*.json
  *
  * Usage (from packages/sdk): npm run generate:malformed-jwt
  * Or: npx tsx scripts/generate-malformed-jwt-fixtures.mjs

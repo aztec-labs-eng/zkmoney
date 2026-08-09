@@ -7,7 +7,7 @@
  * client-facing `OidcKeyRegistryService` (isValidJwk/isAudAllowed) — i.e. the same two
  * components the JWK-sync cron and the wallet use in production.
  *
- * Modelled on the old `emailRegistry.test.ts`: the JWKS endpoints are mocked with the shared
+ * The JWKS endpoints are mocked with the shared
  * fetch interceptor (`setupJwtMocking` + the Apple fixture) and the trusted key ids come from
  * `PublicKeyRegistry` — the exact derivation (`deriveJwkId`) the JWK-sync cron feeds into
  * `setGoogleJwks`/`setAppleJwks`. Auds use the real `GOOGLE_CLIENT_ID` / `APPLE_AUD` constants.
@@ -36,9 +36,9 @@ import {
   OidcKeyRegistryServer,
   GOOGLE_OIDC_ISSUER,
   APPLE_OIDC_ISSUER,
-} from "../../../backend/email-registry/src/services/OidcKeyRegistryServer"
+} from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
 
-// pnpm test test/email/oidcKeyRegistry.test.ts
+// pnpm test test/oidcKeyRegistry/oidcKeyRegistry.test.ts
 
 describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
   let wallet: ObsidionWalletTest
