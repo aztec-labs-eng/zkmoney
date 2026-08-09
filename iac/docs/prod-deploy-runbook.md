@@ -21,16 +21,16 @@ is triggered from a branch — the final prod roll runs from a `v*` tag via `dep
   oidc_role_arn` → GitHub secret `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
 - **todo** — `production` GitHub Environment created with **required reviewers** (repo Settings →
   Environments) — the deploy approval gate; the workflow assumes it exists.
-- **todo** — `zk.money` hosted zone exists in the prod account (`core.tf`'s `aws_route53_zone` data
-  source resolves it at plan time).
+- **todo** — `zk.money` hosted zone exists in the prod account (the backend-tier module's `aws_route53_zone`
+  data source resolves it at plan time).
 - **todo** — GitHub secret `OXIDE_SUBMODULE_PAT` present (vendored oxide submodule during build).
 
 ## Phase 1 — Operator signing keys (the seed)
 
 The prod root's first slice — account-service's KMS signing keys plus the SSM secret shells.
 
-- **done** — domainOwner KMS signing key created (`terraform apply` of `secrets.tf`):
-  `module.account_service_domain_owner` (BYOK).
+- **done** — domainOwner KMS signing key created (`terraform apply`):
+  `module.backend_tier.module.account_service_domain_owner` (BYOK).
 - **done** — domainOwner BYOK material imported (`iac/scripts/kms-import-hex.sh` /
   `kms-import-material.sh`; see
   [prod env README, step 2](../envs/prod/app/README.md#2-import-the-domainowner-material-byok)). The key
@@ -53,8 +53,8 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
 
 ## Phase 2 — Foundation, address registry, images
 
-The big apply — `core.tf` (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup + edge/ALB certs),
-`address-registry.tf`, `account-service` (the only service wired up so far —
+The big apply — the backend-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
++ edge/ALB certs), the address registry, `account-service` (the only service enabled so far —
 `email-registry` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
 images can't push before the ECR exists.
@@ -143,7 +143,7 @@ launch (`email-registry` is commented out — deferred).
 Once the mainnet contracts and the Phase-1 key addresses are known:
 
 - **todo** — domainOwner: authorize its address to sign `NameClaim` on the `Registry`.
-- The task-role `kms:Sign` grant is Terraform-managed (`account-service.tf` →
+- The task-role `kms:Sign` grant is Terraform-managed (backend-tier's
   `aws_iam_role_policy.account_service_kms_sign`), so it lands with the Phase-2 apply — confirm it.
 
 ## Phase 7 — Cut the release
@@ -174,17 +174,16 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 ## Re-enabling deferred services (email-registry)
 
 `email-registry` (+ its `email-registry-jwk-cron`) is **deferred from the initial prod
-launch (2026-07-14)** — only `account-service` ships first. It is commented out (not deleted), so
-re-enabling is uncommenting the blocks below and re-running the relevant phases. `account-service`
+launch (2026-07-14)** — only `account-service` ships first. It is gated off behind a tier flag, so
+re-enabling is one flag flip and re-running the relevant phases. `account-service`
 and all shared infra (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected — **RDS stays regardless**
 because account-service needs it.
 
 Reverse the deferral in this order:
 
-1. **Terraform** — uncomment the whole of `iac/envs/prod/app/email-registry.tf` (wrapped in a
-   `/* … */` block under a `DEFERRED` header — delete the header + the `/*`/`*/` fences). In
-   `iac/envs/prod/app/secrets.tf`, uncomment the `email-registry = { … }` entry in `local.secrets`.
-   (Optionally re-tidy the `core.tf` "ECS foundation" / "Bastion" comments.)
+1. **Terraform** — in `iac/envs/prod/app/backend-tier.tf`, set `enable_email_registry = true`.
+   The backend-tier module then declares the service, its JWK cron, its CloudFront edge + DNS
+   record, and the `email-registry` secret bundle (the same definitions staging runs).
 2. **DB** — add `"email-registry:email_registry"` back to `SERVICES` in
    `iac/scripts/rds-bootstrap.sh`, and re-run it from the bastion (Phase 4) to create the
    email-registry DB + `DATABASE_URL`.

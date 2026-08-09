@@ -1,0 +1,31 @@
+# paylink-storage — serverless KV replacing the file-backed Express service.
+# The full stack (DynamoDB + Lambdas + API Gateway + CloudFront) lives in
+# modules/paylink-api.
+
+module "paylink" {
+  count  = var.enable_paylink ? 1 : 0
+  source = "../paylink-api"
+
+  name_prefix = local.name_prefix
+
+  alias               = "paylink.${var.service_domain_suffix}"
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
+  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+
+  get_lambda_zip_path   = var.paylink_get_lambda_zip_path
+  store_lambda_zip_path = var.paylink_store_lambda_zip_path
+}
+
+resource "aws_route53_record" "paylink" {
+  count = var.publish_dns && var.enable_paylink ? 1 : 0
+
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = "paylink.${var.service_domain_suffix}"
+  type    = "A"
+
+  alias {
+    name                   = module.paylink[0].distribution_domain
+    zone_id                = module.paylink[0].hosted_zone_id
+    evaluate_target_health = false
+  }
+}

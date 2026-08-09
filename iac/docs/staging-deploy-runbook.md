@@ -49,7 +49,7 @@ RDS is bootstrapped.
 
 ### 5a — Pin image tags, then apply
 
-`main.tf` composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
+The backend-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
 so the tfvars value is the **bare SHA**, not `<service>-<sha>`. The
 `terraform.tfvars.example` default of `"latest"` resolves to `:email-registry-latest`
 etc. — a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.

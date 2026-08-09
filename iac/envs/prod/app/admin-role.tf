@@ -3,6 +3,10 @@
 # which GitHub stamps only after required-reviewer approval — a bare `refs/tags/v*`
 # subject would let any tag-push job that omits `environment:` assume this role.
 
+locals {
+  env = "prod"
+}
+
 data "aws_iam_openid_connect_provider" "github" {
   count = var.oidc_provider_arn == null ? 1 : 0
   url   = "https://token.actions.githubusercontent.com"

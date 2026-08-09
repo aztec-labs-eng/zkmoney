@@ -1,0 +1,225 @@
+# backend-tier inputs. Values the two tiers set differently are required (no
+# default) so each root states its shape explicitly; values they agree on are
+# fixed here and never reach the roots.
+
+variable "env" {
+  description = "Tier name (staging | prod). Drives name_prefix, SSM paths, and OBSIDION_TIER."
+  type        = string
+}
+
+variable "aws_region" {
+  description = "Primary region — exposed to services as AWS_REGION."
+  type        = string
+}
+
+variable "azs" {
+  description = "Two AZs to spread VPC subnets across."
+  type        = list(string)
+}
+
+variable "service_domain_zone" {
+  description = "Hosted-zone apex where service DNS records live. The zone is provisioned out-of-band; its ID is discovered via data source. Also the wildcard-cert SAN."
+  type        = string
+}
+
+variable "service_domain_suffix" {
+  description = "Hostname suffix for ALB-routed services (<name>.<suffix>). Equal to service_domain_zone unless records sit in a parent zone."
+  type        = string
+}
+
+variable "publish_dns" {
+  description = "Create the public <service>.<zone> A-alias records. Set false only for a pre-launch bring-up that must not have publicly-discoverable endpoints (services still stand up on their *.cloudfront.net domains). The wildcard ACM cert is issued regardless (visible in CT logs)."
+  type        = bool
+  default     = true
+}
+
+# ─── Foundation shape ────────────────────────────────────────────────────────
+
+variable "single_nat_gateway" {
+  description = "True = one NAT gateway (cheaper, single point of failure — staging). False = one per AZ (prod)."
+  type        = bool
+}
+
+variable "db_multi_az" {
+  description = "RDS synchronous standby in the second AZ (prod)."
+  type        = bool
+}
+
+variable "db_instance_class" {
+  description = "RDS instance class."
+  type        = string
+}
+
+variable "ecs_enable_fargate_spot" {
+  description = "Allow FARGATE_SPOT capacity in the cluster. null = core-backend module default (true). Prod pins on-demand with false."
+  type        = bool
+  default     = null
+}
+
+variable "alb_idle_timeout_seconds" {
+  description = "ALB idle timeout. null = core-backend module default (60). Prod raises it for long account-service onboarding/proving requests; keep >= CloudFront origin_read_timeout."
+  type        = number
+  default     = null
+}
+
+variable "create_buildcache_repo" {
+  description = "Create the MUTABLE <prefix>-buildcache ECR repo for buildx registry cache (staging CI builds)."
+  type        = bool
+}
+
+# ─── Edge / origin lockdown ──────────────────────────────────────────────────
+
+variable "origin_verify_enabled" {
+  description = "Inject a shared x-origin-verify secret on every CloudFront origin request and require it in each service's ALB listener rule. The CloudFront-origin prefix list only proves traffic came from *some* CloudFront distribution — this proves it came through *ours*."
+  type        = bool
+}
+
+variable "waf_description" {
+  description = "CloudFront WAF ACL description. Per-root only because the live tiers already carry different strings and WAFv2 updates on description change; unify at will. No parentheses — WAFv2 validates description against a charset that excludes them."
+  type        = string
+}
+
+# ─── Secrets ─────────────────────────────────────────────────────────────────
+
+variable "create_secret_parameters" {
+  description = "When true, Terraform creates SSM SecureString shells (value=REPLACE) for each declared key. Set false for tiers holding funded/high-value keys: the seeder creates every parameter out-of-band and no secret value ever enters Terraform state."
+  type        = bool
+}
+
+variable "declare_deploy_secrets" {
+  description = "Declare the contract-deploy secret bundle (deploy.ts keys) plus common/ADDRESS_REGISTRY_URL. Staging deploys contracts from CI; prod's contract deploy is a runbook phase that seeds its own material."
+  type        = bool
+}
+
+variable "declare_mailgun_secrets" {
+  description = "Declare the mailgun-deliver bundle. Declared-but-unwired on staging (the SQS async-delivery path was never built); prod omits it."
+  type        = bool
+}
+
+# ─── L2 network ──────────────────────────────────────────────────────────────
+
+variable "l2_network" {
+  description = "Aztec network the tier's services point at (testnet | mainnet) — exposed as NETWORK."
+  type        = string
+}
+
+# ─── Address registry ────────────────────────────────────────────────────────
+
+variable "address_registry_bucket_name" {
+  description = "Globally-unique S3 bucket name for the contract address registry."
+  type        = string
+}
+
+# ─── email-registry ──────────────────────────────────────────────────────────
+
+variable "enable_email_registry" {
+  description = "Stand up the email-registry HTTP service + JWK cron (+ their secret bundles)."
+  type        = bool
+}
+
+variable "email_registry_image_tag" {
+  description = "Container tag for the email-registry image. Shared by the HTTP service and the JWK cron; both are different CMDs on the same image."
+  type        = string
+  default     = "latest"
+}
+
+# ─── account-service ─────────────────────────────────────────────────────────
+
+variable "account_service_image_tag" {
+  description = "Container tag for account-service. CI sets this to the commit SHA; used on bring-up while track_deployed_image is false."
+  type        = string
+}
+
+variable "account_service_track_deployed_image" {
+  description = "Reuse the live task-def image (true, steady state — CI roll jobs own the image) vs pin account_service_image_tag (false). A cold bring-up MUST use false for the first apply — the track data source errors when the task-def family doesn't exist yet."
+  type        = bool
+}
+
+variable "account_service_enabled_services" {
+  description = "account-service ENABLED_SERVICES. Full a1 gasless path is \"domain,paymaster,bundler\"; \"domain\" for a phased first deploy; adding \"xauth\" enables browser onboarding and declares the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secret shells — seed them in the same window or the pre-roll validate gate blocks every deploy."
+  type        = string
+}
+
+variable "account_service_chain_id" {
+  description = "OXIDE_ACCOUNT_CHAIN_ID (11155111 = Sepolia, 1 = mainnet). Unset in the service, config.ts defaults to 31337 — which would also bypass auth."
+  type        = string
+}
+
+variable "account_service_ens_domain" {
+  description = "Wire ENS domain for the x-session name binding (/domain/sign only signs claims for namehash(<handle>.<this domain>)). Fixed per network, like the chain id. null = the tier serves no browser onboarding: the OXIDE_ACCOUNT_{ACCEPTED_CREDENTIALS,X_REDIRECT_URI,ENS_DOMAIN} env trio is omitted and the CloudFront edge doesn't forward the x-obsidion-session header trio."
+  type        = string
+  default     = null
+}
+
+variable "account_service_x_redirect_uri" {
+  description = "Where X returns the user after consent — must match the X app registration byte-for-byte. Public by nature (rides in the authorize URL; served unauthenticated by GET /xauth/info), so a tfvar rather than an SSM secret. Only read when account_service_ens_domain is set."
+  type        = string
+  default     = null
+}
+
+variable "account_service_origin_read_timeout" {
+  description = "CloudFront origin read timeout for the account-service edge. null = cloudfront-origin module default (30). Prod raises it for long onboarding/proving requests (120 = the current per-origin quota; AWS max 180 by request)."
+  type        = number
+  default     = null
+}
+
+variable "domain_owner_key_mode" {
+  description = "How account-service holds its one operator signing key (the domainOwner). \"kms\": a BYOK secp256k1 KMS key is created here, its ARN wired as OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN with a kms:Sign task-role grant. \"raw\": the key is a raw SSM SecureString (OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY) and ALLOW_RAW_KEYS=true lets config.ts accept it outside IS_TEST_MODE. Raw is non-rotatable if leaked — treat it as a root key; prefer kms."
+  type        = string
+
+  validation {
+    condition     = contains(["kms", "raw"], var.domain_owner_key_mode)
+    error_message = "domain_owner_key_mode must be \"kms\" or \"raw\"."
+  }
+}
+
+# ─── zkmoney-api ─────────────────────────────────────────────────────────────
+
+variable "enable_zkmoney_api" {
+  description = "Stand up the zkmoney-api analytics ingest service (+ its secret bundle)."
+  type        = bool
+}
+
+variable "zkmoney_api_image_tag" {
+  description = "Container tag for zkmoney-api. CI sets this to the commit SHA; used on bring-up while track_deployed_image is false."
+  type        = string
+  default     = "latest"
+}
+
+variable "zkmoney_api_track_deployed_image" {
+  description = "Reuse the live task-def image (true) or pin zkmoney_api_image_tag (false). Bring up a brand-new family with false, then flip to true so CI roll jobs own the image."
+  type        = bool
+  default     = false
+}
+
+# ─── paylink ─────────────────────────────────────────────────────────────────
+
+variable "enable_paylink" {
+  description = "Stand up the serverless paylink storage stack (DynamoDB + Lambdas + API Gateway + CloudFront)."
+  type        = bool
+}
+
+variable "paylink_get_lambda_zip_path" {
+  description = "Path to the pre-built paylink-get Lambda zip (stub-zip-friendly — CI's update-function-code owns the real code post-bring-up)."
+  type        = string
+  default     = null
+}
+
+variable "paylink_store_lambda_zip_path" {
+  description = "Path to the pre-built paylink-store Lambda zip (same stub semantics)."
+  type        = string
+  default     = null
+}
+
+# ─── config service ──────────────────────────────────────────────────────────
+
+variable "enable_config_service" {
+  description = "Stand up the config-service static profile store (S3 + CloudFront)."
+  type        = bool
+}
+
+variable "config_service_bucket_name" {
+  description = "Globally-unique S3 bucket name for the config service. null derives <name_prefix>-config-service."
+  type        = string
+  default     = null
+}

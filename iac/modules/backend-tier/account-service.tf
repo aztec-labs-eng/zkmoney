@@ -1,0 +1,181 @@
+# account-service — L1 ERC-4337 onboarding operator (DESIGN.md §3.5).
+# ERC-4337 onboarding: domain NameClaim signer + Pimlico-hosted paymaster and
+# bundler (OXIDE_ACCOUNT_PIMLICO_API_KEY in SSM is both the credential and the
+# boot-time mode switch; spend is capped by the Pimlico sponsorship policy). The
+# one signing key (domainOwner) is held per domain_owner_key_mode: a KMS key
+# wired as an ARN + kms:Sign grant, or a raw SSM SecureString + ALLOW_RAW_KEYS.
+
+# domainOwner — signs the EIP-712 NameClaim (signing-only). Non-rotatable root
+# key: a leak mints arbitrary names and can't be rotated without redeploying the
+# Registry. BYOK so we hold an offline backup and can pre-register the address on
+# the Registry before the service runs. Back the imported PEM up offline; import
+# with kms-import-material.sh; derive the address with kms-eoa-address.mjs
+# (KMS has no address, Terraform can't keccak).
+module "account_service_domain_owner" {
+  count  = var.domain_owner_key_mode == "kms" ? 1 : 0
+  source = "../kms-signing-key"
+
+  name        = "${local.name_prefix}-account-service-domain-owner"
+  description = "account-service domainOwner — signs EIP-712 NameClaim. BYOK secp256k1; import via kms-import-material.sh, then Registry-authorize the derived address."
+  byok        = true
+
+  tags = { component = "account-service", role = "domain-owner" }
+}
+
+module "account_service" {
+  source = "../ecs-service"
+
+  name        = "account-service"
+  name_prefix = local.name_prefix
+
+  # a1 loads @oxide/l1-contracts + @obsidion/core + viem under tsx; size like the
+  # other SDK-adjacent services (256/512 OOM-kills esbuild at boot).
+  cpu    = 512
+  memory = 2048
+
+  image = "${module.ecr.url}:account-service-${var.account_service_image_tag}"
+
+  # A brand-new task-def family must use false on its first apply (the track data
+  # source errors when the family doesn't exist yet); flip to true after bring-up
+  # so CI roll jobs own the image.
+  track_deployed_image = var.account_service_track_deployed_image
+  container_port       = 5060
+
+  # min == max == 1 disables autoscaling. The service is per-request stateless
+  # (bundling is Pimlico-hosted); raise when load warrants it.
+  desired_count = 1
+  autoscale = {
+    min        = 1
+    max        = 1
+    target_cpu = 60
+  }
+  # Pin to on-demand FARGATE (no Spot) — a funded operator with in-flight L1 txs.
+  is_critical = true
+
+  env = merge(
+    {
+      PORT                    = "5060"
+      OBSIDION_SECRETS_SOURCE = "aws"
+      OBSIDION_TIER           = var.env
+      AWS_REGION              = var.aws_region
+      # Which sub-services mount. A phased first deploy can set "domain" to prove
+      # App-Attest with zero funds at risk, then flip the tfvar to add paymaster,bundler.
+      ENABLED_SERVICES       = var.account_service_enabled_services
+      OXIDE_ACCOUNT_CHAIN_ID = var.account_service_chain_id
+    },
+    # Browser-onboarding wiring — only on tiers with an ENS domain. The three
+    # values travel together: config.ts refuses xauth without the domain, the
+    # accepted-credentials list is derived (never set independently — the two
+    # must agree or boot fails), and the redirect URI decides which origin can
+    # complete sign-in. It must match the X app registration byte-for-byte;
+    # pointing it at a preview or localhost takes the deployed wallet out of
+    # service, since there is only one. `GET /xauth/info` reports whichever
+    # origin currently holds it.
+    local.account_service_browser_capable ? {
+      OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = local.account_service_accepted_credentials
+      OXIDE_ACCOUNT_X_REDIRECT_URI       = var.account_service_x_redirect_uri
+      OXIDE_ACCOUNT_ENS_DOMAIN           = var.account_service_ens_domain
+    } : {},
+    # The domainOwner signing key: raw tiers supply it as a secp256k1 private key
+    # via SSM (OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY in the secret bundle) —
+    # ALLOW_RAW_KEYS lets config.ts accept it outside IS_TEST_MODE. kms tiers
+    # wire the key ARN; no raw keys.
+    var.domain_owner_key_mode == "raw" ? {
+      ALLOW_RAW_KEYS = "true"
+      } : {
+      OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = module.account_service_domain_owner[0].key_arn
+    }
+  )
+
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["account-service"].arn_pattern, module.secrets["account-service"].path_arn]
+
+  listener_rule = {
+    host_headers = ["account.${var.service_domain_suffix}"]
+    priority     = 140
+  }
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  alb_https_listener_arn      = module.core.alb_https_listener_arn
+  origin_verify_secret        = local.origin_verify_secret
+}
+
+# The kms-signing-key policy is account-root only, so the task role needs an
+# identity-policy grant to actually sign — without it every operation fails with
+# AccessDenied.
+data "aws_iam_policy_document" "account_service_kms_sign" {
+  count = var.domain_owner_key_mode == "kms" ? 1 : 0
+
+  statement {
+    actions = ["kms:Sign", "kms:GetPublicKey"]
+    resources = [
+      module.account_service_domain_owner[0].key_arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "account_service_kms_sign" {
+  count = var.domain_owner_key_mode == "kms" ? 1 : 0
+
+  name   = "kms-sign"
+  role   = module.account_service.task_role_name
+  policy = data.aws_iam_policy_document.account_service_kms_sign[0].json
+}
+
+# account-service edge. ALB SG only accepts CloudFront-origin ingress, so the
+# service needs its own distribution. TTL=0 (mutating). The origin-request policy
+# is a WHITELIST, so every header a credential gate reads MUST be listed in
+# forward_headers: x-app-attest-assertion for devices, the x-obsidion-session
+# trio for browser X-sessions (id, signature and counter are all inputs to the
+# same verification). Omit one and the edge strips it, so the origin sees no
+# credential at all and answers 401 "missing credentials" on every real request,
+# permanently. The open /xauth/* routes carry no credential, so sign-in still
+# succeeds and only the first gated call fails — which is what makes this look
+# like a client bug.
+module "account_service_cloudfront" {
+  source = "../cloudfront-origin"
+
+  name               = "${local.name_prefix}-account-service"
+  comment            = "account-service edge (TTL=0, mutating)"
+  origin_domain_name = module.core.alb_dns_name
+
+  aliases             = ["account.${var.service_domain_suffix}"]
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
+  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+
+  forward_headers = concat(
+    ["Host", "Authorization", "Origin", "x-app-attest-assertion"],
+    local.account_service_browser_capable ? [
+      "x-obsidion-session",
+      "x-obsidion-session-signature",
+      "x-obsidion-session-counter",
+    ] : []
+  )
+
+  origin_custom_headers = local.origin_verify_headers
+
+  cache_ttl       = { min = 0, default = 0, max = 0 }
+  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
+  cached_methods  = ["GET", "HEAD"]
+
+  # Long onboarding/proving requests exceed the 30s default; keep <= the ALB
+  # idle timeout. null = module default.
+  origin_read_timeout = var.account_service_origin_read_timeout
+}
+
+resource "aws_route53_record" "account_service" {
+  count = var.publish_dns ? 1 : 0
+
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = "account.${var.service_domain_suffix}"
+  type    = "A"
+
+  alias {
+    name                   = module.account_service_cloudfront.distribution_domain
+    zone_id                = module.account_service_cloudfront.hosted_zone_id
+    evaluate_target_health = false
+  }
+}

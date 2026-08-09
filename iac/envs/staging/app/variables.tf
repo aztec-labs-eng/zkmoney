@@ -105,3 +105,12 @@ variable "paylink_store_lambda_zip_path" {
   type        = string
   default     = "../../../scripts/lambda-stub.zip"
 }
+
+# ─── Config service ──────────────────────────────────────────────────────────
+
+variable "config_service_bucket_name" {
+  description = "Globally-unique S3 bucket name for the config service. null derives <name_prefix>-config-service."
+  type        = string
+  default     = null
+  nullable    = true
+}

@@ -21,8 +21,12 @@ network.
 | `staging` | Cloud-native: ECS/Fargate, ALB, RDS, EventBridge, SQS, Secrets Mgr | testnet         | Production-shape rehearsal. If staging works, prod works.                  |
 | `prod`    | Same shape as staging, separate account, gated reviewers, tag-only | mainnet         | Real money.                                                                |
 
-Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier. The dev
-tier is its own thing because compose-on-a-VM is cheap and we want it for internal demos and
+Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier, and
+it's enforced structurally: both `app` roots are thin instantiations of **`modules/backend-tier`**,
+one module holding every resource definition, so a staging plan exercises the exact code prod
+applies and the tiers cannot drift silently. Every deliberate difference (sizing, origin lockdown,
+key mode, which services are enabled, secret-shell creation) is a named input on that module. The
+dev tier is its own thing because compose-on-a-VM is cheap and we want it for internal demos and
 hotfix-validation without spinning up the full cloud-native stack.
 
 The `prod` tier's own root lives at `envs/prod/app/` (`prod` isn't itself a root — see Layout below).
@@ -45,6 +49,9 @@ top-level sibling.
 iac/
   backend-compose/            # Dockerfile + docker-compose.yml (dev tier only)
   modules/                    # reusable Terraform modules
+    backend-tier/             # THE tier: the whole non-frontend backend stack for one env,
+                              # composed from the modules below; staging/prod differences are inputs
+    paylink-api/              # serverless paylink storage (DynamoDB + Lambdas + APIGW + CloudFront)
     address-registry/         # S3 + CloudFront for addresses/<version>.json
     service-secret/           # convention-named SecureString parameters in SSM Parameter Store
     github-oidc-role/         # OIDC trust + IAM role per tier
@@ -52,10 +59,11 @@ iac/
     dev/                      # single-VM compose; SSM-driven deploys
     staging/                  # not a root itself -- two sibling roots, same AWS account
       core/                   # DNSSEC signing (dnssec.tf) + the tier's 3 CI OIDC roles (oidc.tf)
-      app/                    # production-shape service stack: ECS/RDS/ALB/EventBridge/SQS/
-                              # address-registry/paylink/secrets
+      app/                    # thin backend-tier instantiation: staging shape (testnet, raw-key
+                              # domainOwner, all services on) + the tfvars interface
     prod/                     # not a root itself -- two flat sibling roots, same AWS account
-      app/                    # the prod tier's own root: same shape as staging, gated, mainnet
+      app/                    # thin backend-tier instantiation: prod shape (mainnet, KMS domainOwner,
+                              # origin lockdown, account-service only) + admin-role.tf
       core/                   # account-level, not a tier — applied on its own cadence (see below).
                               # One flat root: dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # oidc_roles.tf (github-actions-infra-core{,-plan} roles)
@@ -123,8 +131,9 @@ the shared modules are format-checked by nothing) and validate covers all four r
 the token — which would put a human in the merge path of any required status check. Prod reaches AWS
 solely via push/dispatch behind its environments, and `apply` re-plans before applying regardless.
 The cost is that a broken prod plan surfaces at dispatch rather than at review; `check` still catches
-anything `validate` can see. The right long-term fix is prod and staging sharing parameterised roots
-so a staging plan proves the prod shape.
+anything `validate` can see, and — since both `app` roots instantiate the same
+`modules/backend-tier` — the staging PR plan exercises the exact resource code prod will apply, so
+what dispatch can newly break is confined to prod's input values, not the shared definitions.
 
 The staging pair's two roles are defined once, in `envs/staging/core/oidc.tf`, and shared by both
 staging roots — a resource's ARN doesn't depend on which root's `*.tf` file declared it, so one

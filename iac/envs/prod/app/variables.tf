@@ -38,3 +38,31 @@ variable "publish_dns" {
   type        = bool
   default     = true
 }
+
+# ─── Address registry ────────────────────────────────────────────────────────
+
+variable "address_registry_bucket_name" {
+  description = "Globally-unique S3 bucket name for the prod address registry."
+  type        = string
+  default     = "obsidion-prod-address-registry"
+}
+
+# ─── account-service ─────────────────────────────────────────────────────────
+
+variable "account_service_image_tag" {
+  description = "Container tag for account-service. CI sets it to the commit SHA."
+  type        = string
+  default     = "latest"
+}
+
+variable "account_service_track_deployed_image" {
+  description = "Reuse the live task-def image (true, the default; CI deploy rolls own it) vs pin account_service_image_tag (false). A cold bring-up MUST pass -var 'account_service_track_deployed_image=false' for the first apply (the track data source errors when the task-def family does not exist yet), then let it fall back to the default."
+  type        = bool
+  default     = true
+}
+
+variable "account_service_enabled_services" {
+  description = "account-service ENABLED_SERVICES. Default is the full gasless stack (\"domain,paymaster,bundler\"). A cold bring-up MUST pass -var 'account_service_enabled_services=domain' for the initial apply — paymaster/bundler fail closed until OXIDE_ACCOUNT_PIMLICO_API_KEY (+ the sponsorship policy id) is seeded — then fall back to the default once that's green."
+  type        = string
+  default     = "domain,paymaster,bundler"
+}
