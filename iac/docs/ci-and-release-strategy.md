@@ -15,8 +15,7 @@ policy) and the **L2 network** the services point at.
 
 | Tier    | Shape                                         | L2 network | Deploy trigger                         | AWS account            |
 | ------- | --------------------------------------------- | ---------- | -------------------------------------- | ---------------------- |
-| dev     | single-VM Docker Compose (SSM SendCommand)    | testnet    | branch / dispatch                      | shared                 |
-| staging | ECS/Fargate + ALB + RDS + CloudFront + WAF    | testnet    | `workflow_dispatch` + `rc*` tag        | shared with dev        |
+| staging | ECS/Fargate + ALB + RDS + CloudFront + WAF    | testnet    | `workflow_dispatch` + `rc*` tag        | shared (non-prod)      |
 | prod    | same cloud shape, mainnet                     | mainnet    | `v*` tag (+ dispatch), reviewer-gated  | **separate** (isolated) |
 
 "If staging works, prod works" — prod mirrors staging's shape, so staging is the
@@ -235,7 +234,7 @@ stay deployable.
   pipeline against the `obsidion-prod` tier. `environment: production`
   (reviewer-gated); no build cache (from-scratch, deterministic prod images).
   The dispatch trigger doubles as the hotfix deploy path (above).
-- **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
+- **`deploy-contracts-staging.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
 - **`ci-infra.yml`** ("CI — Infra") and **`deploy-infra.yml`** ("Deploy Infra") — Terraform
   `check`/`plan`/`apply` for all four roots under `iac/envs/`, replacing the four
