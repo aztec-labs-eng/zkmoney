@@ -12,9 +12,9 @@ packages/
   contracts/         — Noir contracts + TS service layer (@obsidion/contracts)
   sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
   front-core/        — Shared React hooks & services (@obsidion/front-core)
-  backend/           — Express API services
+  backend/           — Express API services + workers
                        (address-registry, account-service,
-                        email-registry)
+                        oidc-jwk-cron)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
 ```
@@ -130,7 +130,7 @@ Recovery proves master secret key knowledge via `ovsk`/`tsk` derivation — no s
 
 ```shell
 cd packages/backend/address-registry && pnpm start   # Address registry (localhost:8082)
-cd packages/backend/email-registry && pnpm start     # Email registry (localhost:5010)
+cd packages/backend/oidc-jwk-cron && pnpm start      # OidcKeyRegistry JWK sync cron (no port)
 ```
 
 For local testnet wiring of all services together, see

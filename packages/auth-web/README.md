@@ -22,7 +22,7 @@ a subdomain here to let a future web surface create/assert passkeys against this
 ## Hosting
 
 Its own Vercel project (kept separate from `@obsidion/paylink-web` so the RP host and its
-related-origins file are not co-served on paylink domains). DNS CNAME lives in `iac/envs/prod/core/dns.tf`.
+related-origins file are not co-served on paylink domains). DNS CNAME lives in `iac/accounts/prod/dns.tf`.
 
 > Apple's CDN caches AASA files — after the first deploy it can take up to ~24h before passkey
 > ceremonies against a new RP domain succeed. The app's RP flip must not ship until this host serves
