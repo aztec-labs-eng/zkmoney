@@ -1,0 +1,11 @@
+{
+  "target": "staging",
+  "awsAccountId": "482881544723",
+  "awsRegion": "eu-west-2",
+  "ssmPrefix": "/obsidion/staging",
+  "roles": {
+    "deploy": "arn:aws:iam::482881544723:role/github-actions-staging",
+    "infra": "arn:aws:iam::482881544723:role/github-actions-infra-staging",
+    "infraPlan": "arn:aws:iam::482881544723:role/github-actions-infra-staging-plan"
+  }
+}
