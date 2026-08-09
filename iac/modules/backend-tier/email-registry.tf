@@ -7,7 +7,7 @@
 
 module "email_registry" {
   count  = var.enable_email_registry ? 1 : 0
-  source = "../ecs-service"
+  source = "../lib/ecs-service"
 
   name        = "email-registry"
   name_prefix = local.name_prefix
@@ -49,7 +49,7 @@ module "email_registry" {
 # its task role is granted only its own secret ARN.
 module "email_registry_jwk_cron" {
   count  = var.enable_email_registry ? 1 : 0
-  source = "../eventbridge-cron-task"
+  source = "../lib/eventbridge-cron-task"
 
   name        = "email-registry-jwk-cron"
   name_prefix = local.name_prefix
@@ -90,7 +90,7 @@ module "email_registry_jwk_cron" {
 
 module "email_registry_cloudfront" {
   count  = var.enable_email_registry ? 1 : 0
-  source = "../cloudfront-origin"
+  source = "../lib/cloudfront-origin"
 
   name               = "${local.name_prefix}-email-registry"
   comment            = "email-registry edge (TTL=0, mutating)"

@@ -1,10 +1,10 @@
 # paylink-storage — serverless KV replacing the file-backed Express service.
-# The full stack (DynamoDB + Lambdas + API Gateway + CloudFront) lives in
-# modules/paylink-api.
+# The full stack (DynamoDB + Lambdas + API Gateway + CloudFront) lives in the
+# paylink-api submodule.
 
 module "paylink" {
   count  = var.enable_paylink ? 1 : 0
-  source = "../paylink-api"
+  source = "./modules/paylink-api"
 
   name_prefix = local.name_prefix
 

@@ -13,7 +13,7 @@
 # (KMS has no address, Terraform can't keccak).
 module "account_service_domain_owner" {
   count  = var.domain_owner_key_mode == "kms" ? 1 : 0
-  source = "../kms-signing-key"
+  source = "../lib/kms-signing-key"
 
   name        = "${local.name_prefix}-account-service-domain-owner"
   description = "account-service domainOwner — signs EIP-712 NameClaim. BYOK secp256k1; import via kms-import-material.sh, then Registry-authorize the derived address."
@@ -23,7 +23,7 @@ module "account_service_domain_owner" {
 }
 
 module "account_service" {
-  source = "../ecs-service"
+  source = "../lib/ecs-service"
 
   name        = "account-service"
   name_prefix = local.name_prefix
@@ -136,7 +136,7 @@ resource "aws_iam_role_policy" "account_service_kms_sign" {
 # succeeds and only the first gated call fails — which is what makes this look
 # like a client bug.
 module "account_service_cloudfront" {
-  source = "../cloudfront-origin"
+  source = "../lib/cloudfront-origin"
 
   name               = "${local.name_prefix}-account-service"
   comment            = "account-service edge (TTL=0, mutating)"

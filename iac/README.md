@@ -48,13 +48,20 @@ top-level sibling.
 ```
 iac/
   backend-compose/            # Dockerfile + docker-compose.yml (dev tier only)
-  modules/                    # reusable Terraform modules
-    backend-tier/             # THE tier: the whole non-frontend backend stack for one env,
-                              # composed from the modules below; staging/prod differences are inputs
-    paylink-api/              # serverless paylink storage (DynamoDB + Lambdas + APIGW + CloudFront)
-    address-registry/         # S3 + CloudFront for addresses/<version>.json
-    service-secret/           # convention-named SecureString parameters in SSM Parameter Store
-    github-oidc-role/         # OIDC trust + IAM role per tier
+  modules/
+    backend-tier/             # THE tier: the whole non-frontend backend stack for one env;
+                              # staging/prod differences are inputs
+      modules/                # tier-PRIVATE submodules — obsidion-specific compositions,
+                              # referenced only by backend-tier:
+        core/                 #   shared foundation: VPC, ALB, RDS, ECS cluster, bastion-adjacent SGs
+        paylink-api/          #   serverless paylink storage (DynamoDB + Lambdas + APIGW + CloudFront)
+        address-registry/     #   S3 + CloudFront for addresses/<version>.json
+        config-service/       #   S3 + CloudFront for profiles/<profileId>.json
+    lib/                      # generic single-concern primitives — the reusable vocabulary;
+                              # any root or module may consume them, composition happens above:
+                              #   ecs-service, eventbridge-cron-task, lambda-function,
+                              #   cloudfront-origin, dynamodb-kv-table, ecr-repo, service-secret,
+                              #   waf-managed, kms-signing-key, bastion, github-oidc-role
   envs/
     dev/                      # single-VM compose; SSM-driven deploys
     staging/                  # not a root itself -- two sibling roots, same AWS account
@@ -68,6 +75,21 @@ iac/
                               # One flat root: dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # oidc_roles.tf (github-actions-infra-core{,-plan} roles)
 ```
+
+### Module layering
+
+Three kinds of directory, with one-way dependency arrows: **`envs/` = where state lives** (roots:
+backend, providers, inputs, nothing else), **`modules/backend-tier/` = what a tier is**, **`lib/` =
+what things are made of**. envs → backend-tier → its private submodules → lib; nothing reaches
+sideways into `backend-tier/modules/` except backend-tier itself (bootstrap `-target` addresses are
+the tolerated exception).
+
+Placement rules: a **lib** module owns one AWS concern, is generic (no obsidion service semantics),
+and never imports another lib module — composition is what earns a spot under
+`backend-tier/modules/`. A composition nests under the tier because of its *semantics*, not its
+consumer count: `bastion` and `kms-signing-key` stay in lib even though only backend-tier uses them
+today, because they're vocabulary future roots should reach without importing tier internals, while
+`github-oidc-role` is genuinely shared (both `core` roots + prod's `admin-role.tf`).
 
 ## Core infra
 

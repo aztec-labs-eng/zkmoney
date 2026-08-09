@@ -1,7 +1,7 @@
 # Compile the Noir contracts once, build one image per runner, push to ECR, then register a
 # task-def revision per service and roll it.
 #
-# ECR is immutable (iac/modules/ecr-repo/main.tf), so every push carries a unique
+# ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
 # <service>-<sha> tag and "latest" can never be re-tagged.
 #
 # Contract compile and image builds run on gantry spot runners; the install steps keep

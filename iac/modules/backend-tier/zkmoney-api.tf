@@ -4,7 +4,7 @@
 
 module "zkmoney_api" {
   count  = var.enable_zkmoney_api ? 1 : 0
-  source = "../ecs-service"
+  source = "../lib/ecs-service"
 
   name        = "zkmoney-api"
   name_prefix = local.name_prefix
@@ -45,7 +45,7 @@ module "zkmoney_api" {
 # these routes, so forwarding it has no cache-key impact.
 module "zkmoney_api_cloudfront" {
   count  = var.enable_zkmoney_api ? 1 : 0
-  source = "../cloudfront-origin"
+  source = "../lib/cloudfront-origin"
 
   name               = "${local.name_prefix}-zkmoney-api"
   comment            = "zkmoney-api edge (TTL=0, mutating)"

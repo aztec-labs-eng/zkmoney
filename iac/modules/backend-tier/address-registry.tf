@@ -7,7 +7,7 @@
 # ADDRESS_REGISTRY_URL (no DNS-propagation wait).
 
 module "address_registry" {
-  source = "../address-registry"
+  source = "./modules/address-registry"
 
   bucket_name         = var.address_registry_bucket_name
   aliases             = ["addresses.${var.service_domain_zone}"]

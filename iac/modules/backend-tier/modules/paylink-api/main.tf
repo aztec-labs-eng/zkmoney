@@ -4,7 +4,7 @@
 # dynamodb:GetItem; PUT holds only dynamodb:PutItem).
 
 module "table" {
-  source = "../dynamodb-kv-table"
+  source = "../../../lib/dynamodb-kv-table"
 
   name          = "${var.name_prefix}-paylinks"
   partition_key = "hash"
@@ -15,7 +15,7 @@ module "table" {
 }
 
 module "get" {
-  source = "../lambda-function"
+  source = "../../../lib/lambda-function"
 
   name = "${var.name_prefix}-paylink-get"
 
@@ -35,7 +35,7 @@ module "get" {
 }
 
 module "store" {
-  source = "../lambda-function"
+  source = "../../../lib/lambda-function"
 
   name = "${var.name_prefix}-paylink-store"
 
@@ -170,7 +170,7 @@ resource "aws_lambda_permission" "store" {
 # CloudFront in front. The API Gateway endpoint hostname strips the stage prefix
 # because we use $default.
 module "cloudfront" {
-  source = "../cloudfront-origin"
+  source = "../../../lib/cloudfront-origin"
 
   name = "${var.name_prefix}-paylink"
   # API Gateway invoke URL host portion. Strip https:// + path.

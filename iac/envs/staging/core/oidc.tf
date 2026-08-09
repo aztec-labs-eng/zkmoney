@@ -83,7 +83,7 @@ data "aws_iam_openid_connect_provider" "github" {
 }
 
 module "oidc" {
-  source = "../../../modules/github-oidc-role"
+  source = "../../../modules/lib/github-oidc-role"
 
   env  = local.env
   repo = var.github_repo
@@ -734,7 +734,7 @@ data "aws_iam_policy_document" "staging_infra_read" {
 }
 
 module "oidc_infra" {
-  source = "../../../modules/github-oidc-role"
+  source = "../../../modules/lib/github-oidc-role"
 
   env       = local.env
   role_name = "github-actions-infra-staging"
@@ -751,7 +751,7 @@ module "oidc_infra" {
 }
 
 module "oidc_infra_plan" {
-  source = "../../../modules/github-oidc-role"
+  source = "../../../modules/lib/github-oidc-role"
 
   env       = local.env
   role_name = "github-actions-infra-staging-plan"

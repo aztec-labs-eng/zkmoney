@@ -120,7 +120,7 @@ data "aws_iam_policy_document" "core_infra_read" {
 }
 
 module "oidc" {
-  source = "../../../modules/github-oidc-role"
+  source = "../../../modules/lib/github-oidc-role"
 
   env       = "core"
   role_name = "github-actions-infra-core"
@@ -138,7 +138,7 @@ module "oidc" {
 }
 
 module "oidc_plan" {
-  source = "../../../modules/github-oidc-role"
+  source = "../../../modules/lib/github-oidc-role"
 
   env       = "core"
   role_name = "github-actions-infra-core-plan"

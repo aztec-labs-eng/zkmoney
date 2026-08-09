@@ -22,7 +22,7 @@ cert is still issued and visible in CT logs).
 
 account-service (DESIGN.md §3.5) holds one operator signing key, and prod holds it in KMS
 (`domain_owner_key_mode = "kms"`) — one `ECC_SECG_P256K1` / `SIGN_VERIFY` BYOK key via
-`modules/kms-signing-key`, created inside the tier module. KMS never gives you an address; it's
+`modules/lib/kms-signing-key`, created inside the tier module. KMS never gives you an address; it's
 *derived* from the public key after apply (`iac/scripts/kms-eoa-address.mjs`).
 
 | key | role | `byok` | why |

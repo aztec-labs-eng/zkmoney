@@ -28,7 +28,7 @@ Via `module.backend_tier`:
   each ECS task at startup.
 - `address-registry` + `config-service` — S3 + CloudFront static stores, populated out-of-band.
 - VPC, RDS Postgres, ECS cluster + services (email-registry + JWK cron, account-service,
-  zkmoney-api), ALB, the serverless paylink stack (`modules/paylink-api`), the CloudFront WAF, and
+  zkmoney-api), ALB, the serverless paylink stack (the tier's `paylink-api` submodule), the CloudFront WAF, and
   the public DNS/ACM-cert wiring for every service hostname.
 
 ## Apply

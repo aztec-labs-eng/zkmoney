@@ -141,7 +141,7 @@ locals {
 
 module "secrets" {
   for_each = local.secrets
-  source   = "../service-secret"
+  source   = "../lib/service-secret"
 
   env               = var.env
   service           = each.key
@@ -181,7 +181,7 @@ data "aws_ec2_managed_prefix_list" "cloudfront_origins" {
 }
 
 module "core" {
-  source = "../core-backend"
+  source = "./modules/core"
 
   name_prefix         = local.name_prefix
   azs                 = var.azs
@@ -203,13 +203,13 @@ module "core" {
 # separate without paying the ceremony of one repo per service.
 
 module "ecr" {
-  source = "../ecr-repo"
+  source = "../lib/ecr-repo"
   name   = local.name_prefix
 }
 
 module "ecr_buildcache" {
   count  = var.create_buildcache_repo ? 1 : 0
-  source = "../ecr-repo"
+  source = "../lib/ecr-repo"
 
   name = "${local.name_prefix}-buildcache"
 
@@ -221,7 +221,7 @@ module "ecr_buildcache" {
 # ─── Bastion (RDS bootstrap + ad-hoc psql) ──────────────────────────────────
 
 module "bastion" {
-  source = "../bastion"
+  source = "../lib/bastion"
 
   name_prefix = local.name_prefix
   vpc_id      = module.core.vpc_id

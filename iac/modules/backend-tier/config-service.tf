@@ -6,7 +6,7 @@
 
 module "config_service" {
   count  = var.enable_config_service ? 1 : 0
-  source = "../config-service"
+  source = "./modules/config-service"
 
   bucket_name         = coalesce(var.config_service_bucket_name, "${local.name_prefix}-config-service")
   aliases             = ["config.${var.service_domain_zone}"]

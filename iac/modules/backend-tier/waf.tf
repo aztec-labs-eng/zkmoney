@@ -3,7 +3,7 @@
 # module was dropped when the public services moved behind CloudFront.)
 
 module "waf_cloudfront" {
-  source = "../waf-managed"
+  source = "../lib/waf-managed"
   providers = {
     aws = aws.us_east_1
   }
