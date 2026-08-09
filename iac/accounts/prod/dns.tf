@@ -85,28 +85,40 @@ resource "aws_route53_hosted_zone_dnssec" "zk_money" {
 }
 
 # ─── DS record at the .money registry ────────────────────────────────────────
-# Publishes the delegation-signer record that chains DNSSEC validation from
-# the parent zone down to ours. UNCOMMENT ONLY AFTER both of:
-#   1. the registration has transferred from GoDaddy to Route 53 Domains in
-#      this account (this resource drives the registrar API — it 404s while
-#      GoDaddy holds the domain), and
-#   2. NS delegation to this zone has fully propagated (publishing a DS that
-#      points at keys the live nameservers don't serve takes the domain
-#      offline for validating resolvers).
+# The delegation-signer record that chains DNSSEC validation from the parent
+# zone down to ours. Replacing or deleting it takes the domain offline for
+# validating resolvers — any plan that touches this resource is a stop-and-look.
 # Signing attributes are read off the KSK directly — nothing to copy by hand.
 # Route 53 Domains is a us-east-1-only API, hence the aliased provider.
-#
-# resource "aws_route53domains_delegation_signer_record" "zk_money" {
-#   provider = aws.us_east_1
-#
-#   domain_name = var.domain_name
-#
-#   signing_attributes {
-#     algorithm  = aws_route53_key_signing_key.zk_money.signing_algorithm_type
-#     flags      = aws_route53_key_signing_key.zk_money.flag
-#     public_key = aws_route53_key_signing_key.zk_money.public_key
-#   }
-# }
+
+# One-shot adoption of the DS record published by hand at cutover (id from
+# `route53domains get-domain-detail`). Delete this block once the importing
+# apply has landed.
+import {
+  to = aws_route53domains_delegation_signer_record.zk_money
+  id = "zk.money,257-3-13-04rH8RKKs0fntnunaPE8P2baeD8zbZpxweVIYsJc831rrShMiBXlAbJEVHXlI/1FAhVwkBiwgpuKgtYzOl/1kg=="
+}
+
+resource "aws_route53domains_delegation_signer_record" "zk_money" {
+  provider = aws.us_east_1
+
+  domain_name = var.domain_name
+
+  signing_attributes {
+    algorithm  = aws_route53_key_signing_key.zk_money.signing_algorithm_type
+    flags      = aws_route53_key_signing_key.zk_money.flag
+    public_key = aws_route53_key_signing_key.zk_money.public_key
+  }
+
+  # The provider's read leaves flags/public_key unset in state
+  # (hashicorp/terraform-provider-aws#47928), so without this every plan wants to
+  # destroy-and-recreate the live DS. All three attributes are force-new, so
+  # nothing is lost: a KSK rotation is a deliberate replacement either way.
+  # Remove once the provider read is fixed.
+  lifecycle {
+    ignore_changes = [signing_attributes]
+  }
+}
 
 # ─── Records ─────────────────────────────────────────────────────────────────
 # Records in the zk.money zone, replicated from the old account's hosted zone.
