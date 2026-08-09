@@ -13,10 +13,24 @@ on:
         type: string
         default: "profiles/testnet.json"
       dry_run:
-        description: "Print the publish plan without touching AWS"
+        description: "Print the publish plan without publishing (still reads the target's SSM facts)"
         required: false
         type: boolean
         default: false
+      reconcile_from_registry:
+        description: "Project a contract deployment-ledger slot into the selected profile before publishing"
+        required: false
+        type: boolean
+        default: false
+      contract_version:
+        description: "Deployment-ledger version used with reconcile_from_registry (empty = checkout's CONTRACT_SERVICE_VERSION)"
+        required: false
+        type: string
+      band:
+        description: "Profile band to update with deployment-ledger contract facts"
+        required: false
+        type: string
+        default: "v5"
 
 permissions:
   id-token: write
@@ -51,15 +65,34 @@ jobs:
       - name: Validate all profile documents
         run: pnpm validate
 
+      - name: Resolve deployment-ledger slot
+        if: ${{ inputs.reconcile_from_registry }}
+        working-directory: .
+        run: .github/scripts/resolve-contract-slot.sh '${{ inputs.contract_version }}'
+
+      - name: Reconcile contract facts into profile
+        if: ${{ inputs.reconcile_from_registry }}
+        run: |
+          output="/tmp/$(basename "${{ inputs.profile }}")"
+          pnpm reconcile:profile -- \
+            --profile "${{ inputs.profile }}" \
+            --ledger ../address-registry/deployed-contracts.json \
+            --version "${SLOT_VERSION}" \
+            --network testnet \
+            --band "${{ inputs.band }}" \
+            --out "$output"
+          pnpm validate "$output"
+          echo "CONFIG_PROFILE_PATH=$output" >> "$GITHUB_ENV"
+
+      # Needed for dry runs too: the publish CLI resolves bucket/distribution from the target's
+      # published SSM facts (/obsidion/staging/facts/config-service/*), never from workflow vars.
       - name: Configure AWS credentials
-        if: ${{ !inputs.dry_run }}
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Publish
-        env:
-          CONFIG_SERVICE_BUCKET: ${{ vars.CONFIG_SERVICE_BUCKET }}
-          CONFIG_SERVICE_DISTRIBUTION_ID: ${{ vars.CONFIG_SERVICE_DISTRIBUTION_ID }}
-        run: pnpm publish:profile -- --profile "${{ inputs.profile }}" ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          profile="${CONFIG_PROFILE_PATH:-${{ inputs.profile }}}"
+          pnpm publish:profile -- --profile "$profile" --target staging ${{ inputs.dry_run && '--dry-run' || '' }}

@@ -23,10 +23,29 @@ The committed documents omit `publishedAt` freshness and `gitSha`; the publish C
 pnpm start                     # dev server (localhost:8083): /health, /profiles/<id>.json, /oxide/sandbox.json
 pnpm validate [paths…]         # strict-validate profile documents (defaults to profiles/)
 pnpm test                      # vitest suite (schema rules, real server boot, client, publish plan)
-pnpm publish:profile -- --profile profiles/testnet.json --bucket <b> [--distribution <id>] [--dry-run] [--no-stamp]
+pnpm publish:profile -- --profile profiles/testnet.json --target staging [--dry-run] [--no-stamp]
+pnpm publish:profile -- --profile profiles/testnet.json --bucket <b> [--distribution <id>]
 ```
 
-`CONFIG_SERVICE_PROFILES_DIR` points the dev server at generated documents (sandbox launchers); `CONFIG_SERVICE_BUCKET` / `CONFIG_SERVICE_DISTRIBUTION_ID` are the publish defaults. Bucket and distribution are always explicit inputs — there is deliberately no environment-name switch in this package.
+`CONFIG_SERVICE_PROFILES_DIR` points the dev server at generated documents (sandbox launchers). `--target` resolves bucket/distribution from the target's published SSM facts (`targets/<target>.json` + `src/facts.ts`) — the same invocation works from a workflow, a workstation, or a runner, and is never fed env vars. Explicit `--bucket`/`--distribution` override for ad-hoc use.
+
+## Address-registry migration
+
+`deployed-contracts.json` is temporarily an internal **deployment ledger**, not the desired public
+client API. `pnpm reconcile:profile` projects a selected ledger version + network into one existing
+profile band, rejecting empty or malformed legacy slots, before the normal validate/publish steps:
+
+```sh
+pnpm reconcile:profile -- --profile profiles/testnet.json --ledger ../address-registry/deployed-contracts.json --version 0.0.3 --network testnet --band v5 --out /tmp/testnet.json
+pnpm validate /tmp/testnet.json
+```
+
+The reconciler copies L2 addresses and artifact hashes. It updates L1 values only when that
+specific ledger version records complete L1 values for the selected network; older root-level L1
+entries are deliberately ignored because they are not band-specific. It preserves the profile's
+Oxide manifest pointer and service settings, and never publishes. Once all readers
+use profile URLs, the public address-registry endpoint can retire while an internal deployment
+ledger remains available for deploy recovery.
 
 ## Consuming
 

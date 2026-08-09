@@ -3,14 +3,17 @@ import { fileURLToPath } from "url"
 import { resolve } from "path"
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
+import { loadTarget, resolveConfigServiceFacts } from "./facts.ts"
 import { loadProfileFile } from "./profiles.ts"
 import { type ConfigProfile, parseConfigProfile } from "./schema.ts"
 
 /**
- * Bucket/distribution arrive as flags or env — deliberately no environment-name switch anywhere,
- * so the same invocation shape serves every tier once prod and staging converge on one root.
+ * Bucket/distribution arrive as explicit flags, or are resolved from the target's published SSM
+ * facts (`--target`, see facts.ts) — never from workflow-fed env vars. `--dry-run` with `--target`
+ * still reads SSM, so it needs credentials for the target account.
  *
- *   pnpm publish:profile -- --profile profiles/testnet.json --bucket <b> --distribution <id> [--dry-run]
+ *   pnpm publish:profile -- --profile profiles/testnet.json --target staging [--dry-run]
+ *   pnpm publish:profile -- --profile profiles/testnet.json --bucket <b> --distribution <id>
  */
 
 export interface PublishOptions {
@@ -98,16 +101,25 @@ export async function executePublish(plan: PublishPlan, clients: PublishClients)
   }
 }
 
-function parseArgs(argv: string[]): { profilePath: string; bucket: string; distributionId?: string; dryRun: boolean; stamp: boolean } {
+function parseArgs(argv: string[]): {
+  profilePath: string
+  target?: string
+  bucket?: string
+  distributionId?: string
+  dryRun: boolean
+  stamp: boolean
+} {
   let profilePath: string | undefined
-  let bucket = process.env.CONFIG_SERVICE_BUCKET
-  let distributionId = process.env.CONFIG_SERVICE_DISTRIBUTION_ID
+  let target: string | undefined
+  let bucket: string | undefined
+  let distributionId: string | undefined
   let dryRun = false
   let stamp = true
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
     if (arg === "--profile") profilePath = argv[++i]
+    else if (arg === "--target") target = argv[++i]
     else if (arg === "--bucket") bucket = argv[++i]
     else if (arg === "--distribution") distributionId = argv[++i]
     else if (arg === "--dry-run") dryRun = true
@@ -115,24 +127,47 @@ function parseArgs(argv: string[]): { profilePath: string; bucket: string; distr
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!profilePath) throw new Error("--profile <path> is required")
-  if (!bucket) throw new Error("--bucket (or CONFIG_SERVICE_BUCKET) is required")
-  return { profilePath, bucket, distributionId, dryRun, stamp }
+  if (!bucket && !target) throw new Error("--target <name> or --bucket <b> is required")
+  return { profilePath, target, bucket, distributionId, dryRun, stamp }
 }
 
 async function main() {
-  const { profilePath, bucket, distributionId, dryRun, stamp } = parseArgs(process.argv.slice(2))
+  const {
+    profilePath,
+    target,
+    bucket: explicitBucket,
+    distributionId: explicitDistribution,
+    dryRun,
+    stamp,
+  } = parseArgs(process.argv.slice(2))
+  const targetMeta = target ? loadTarget(target) : undefined
+  const facts =
+    targetMeta && (!explicitBucket || !explicitDistribution)
+      ? await resolveConfigServiceFacts(targetMeta)
+      : undefined
+  const bucket = explicitBucket ?? facts?.bucket
+  const distributionId = explicitDistribution ?? facts?.distributionId
+  if (!bucket) throw new Error("--target <name> or --bucket <b> is required")
   const plan = planPublish({ profilePath, bucket, distributionId, stamp })
   if (dryRun) {
     const { body: _body, profile: _profile, ...rest } = plan
-    console.log(JSON.stringify({ ...rest, profileId: plan.profile.profileId, publishedAt: plan.profile.publishedAt }, null, 2))
+    console.log(
+      JSON.stringify(
+        { ...rest, profileId: plan.profile.profileId, publishedAt: plan.profile.publishedAt },
+        null,
+        2,
+      ),
+    )
     return
   }
+  const region = targetMeta ? { region: targetMeta.awsRegion } : {}
   await executePublish(plan, {
-    s3: new S3Client({}),
-    cloudfront: distributionId ? new CloudFrontClient({}) : undefined,
+    s3: new S3Client(region),
+    cloudfront: distributionId ? new CloudFrontClient(region) : undefined,
   })
   console.log(`published ${plan.profile.profileId} → s3://${plan.bucket}/${plan.key}`)
-  if (distributionId) console.log(`invalidated ${plan.invalidationPaths.join(", ")} on ${distributionId}`)
+  if (distributionId)
+    console.log(`invalidated ${plan.invalidationPaths.join(", ")} on ${distributionId}`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
