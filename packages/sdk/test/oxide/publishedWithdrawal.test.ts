@@ -5,6 +5,7 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BlockHash } from "@aztec/stdlib/block"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
+import { SiloedTag, Tag } from "@aztec/stdlib/logs"
 import { TxHash } from "@aztec/stdlib/tx"
 import { computeWithdrawMessageHash } from "@oxide/oxide-lib/hash.js"
 import {
@@ -101,29 +102,37 @@ describe("computeWithdrawalId", () => {
 describe("fetchWithdrawalsWithIds", () => {
   const ANCHOR = new Fr(0xabcn)
 
-  function metadataLog() {
-    // fields: [tagging, DA_TAG, xHi, xLo, yHi, yLo, anchorBlockHash]
+  // Both extractors match on fields[0] being the tag SILOED with the emitting contract, and read
+  // the payload from fields[1]. A raw (unsiloed) tag matches nothing.
+  async function siloed(rawTag: bigint): Promise<Fr> {
+    const tag = await SiloedTag.computeFromTagAndApp(
+      new Tag(new Fr(rawTag)),
+      AztecAddress.fromStringUnsafe(L2_PORTAL),
+    )
+    return tag.value
+  }
+
+  async function metadataLog() {
+    // fields: [siloed DA tag, xHi, xLo, yHi, yLo, anchorBlockHash]
     return {
       fields: [
-        Fr.ZERO,
-        new Fr(TEE_METADATA_DA_TAG),
+        await siloed(TEE_METADATA_DA_TAG),
         new Fr(1),
         new Fr(2),
         new Fr(3),
         new Fr(4),
         ANCHOR,
       ],
-      emittedLength: 7,
+      emittedLength: 6,
     }
   }
 
-  function withdrawalLog(w: OutboxWithdrawal) {
-    // FieldReader layout consumed by extractWithdrawalMessages: skip(2), EthAddress(1),
-    // amount, processorTip, proverTip, randomness, then signature (sLo,sHi,rLo,rHi).
+  async function withdrawalLog(w: OutboxWithdrawal) {
+    // FieldReader layout consumed by extractWithdrawalMessages: skip the siloed tag, then
+    // EthAddress(1), amount, processorTip, proverTip, randomness, signature (sLo,sHi,rLo,rHi).
     return {
       fields: [
-        Fr.ZERO,
-        new Fr(WITHDRAWAL_PUBLISHING_TAG),
+        await siloed(WITHDRAWAL_PUBLISHING_TAG),
         new Fr(BigInt(w.l1Recipient.toString())),
         new Fr(w.amount),
         new Fr(w.processorTip),
@@ -134,7 +143,7 @@ describe("fetchWithdrawalsWithIds", () => {
         new Fr(9),
         new Fr(10),
       ],
-      emittedLength: 11,
+      emittedLength: 10,
     }
   }
 
@@ -150,15 +159,25 @@ describe("fetchWithdrawalsWithIds", () => {
   })
 
   it("returns an empty list (not a throw) when the effect carries no withdrawal log", async () => {
-    const node = nodeReturning([metadataLog()])
+    const node = nodeReturning([await metadataLog()])
     const res = await fetchWithdrawalsWithIds(node, TX_HASH, CTX)
     expect(res.withdrawals).toEqual([])
     expect(res.anchorBlockHash.toString()).toBe(new BlockHash(ANCHOR).toString())
   })
 
+  it("ignores a raw (unsiloed) DA tag — only the contract-siloed tag counts", async () => {
+    // Guards the fixtures above: a raw-tagged log matches nothing, so building fixtures with the
+    // unsiloed constant would make every assertion here vacuous rather than fail loudly.
+    const raw = { ...(await metadataLog()), fields: [new Fr(TEE_METADATA_DA_TAG)] }
+    const node = nodeReturning([raw])
+    await expect(fetchWithdrawalsWithIds(node, TX_HASH, CTX)).rejects.toThrow(
+      /Expected exactly one DA component/,
+    )
+  })
+
   it("decodes a published withdrawal and derives a withdrawalId consistent with the pure helper", async () => {
     const w = makeWithdrawal({ amount: 2_500_000n, randomness: new Fr(0x1234n) })
-    const node = nodeReturning([metadataLog(), withdrawalLog(w)])
+    const node = nodeReturning([await metadataLog(), await withdrawalLog(w)])
 
     const res = await fetchWithdrawalsWithIds(node, TX_HASH, CTX)
     expect(res.withdrawals).toHaveLength(1)

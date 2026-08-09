@@ -72,7 +72,8 @@ org) as a **prebuilt** deploy: GitHub Actions builds everything, then `vercel bu
 runs — it can't clone the private `vendor/oxide` submodule or run the Aztec/Foundry toolchains the
 statically-imported contract artifacts need.
 
-The workflow chains off `CI — Sandbox Tests` (`workflow_run`), so only green commits deploy:
+The workflow chains off `CI` — the top-level gate in `ci.yml`, which runs the sandbox suite among
+others (`workflow_run`), so only green commits deploy:
 
 - push to `next` → the project's **production slot** (acts as staging; `main`/`alpha` don't deploy)
 - PRs → **preview slot**, only when the PR touches wallet-relevant paths (this package or its build

@@ -3,6 +3,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
+  deployAccountRegistryAndSIPAFactory,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
@@ -83,6 +84,12 @@ export interface DeploymentResultWithNitro {
   tokenPortal: Address
   testToken: Address
   registryAddress: Address
+  /**
+   * The oxide AccountRegistry the Pool binds as the sole issuer of SIPAs it admits deposits from —
+   * NOT `registryAddress`, which is the Aztec rollup registry. Any test that deploys a SIPA must
+   * use this one, or the Pool rejects its deposit with `Pool__CallerNotSIPA`.
+   */
+  accountRegistry: Address
   pool: Address
   portal: OxidePortalContract
   nitroValidatorAddress: Address
@@ -142,7 +149,22 @@ export async function deploySandboxOxidePortalStack(
 
   const certManagerEth = await deployTestCertManager(extendedClient, fixture.rootArgs)
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
-  const poolEth = await deployPool(extendedClient, aztec.rollup, owner)
+  // The Pool binds an AccountRegistry immutably — sole issuer of the SIPAs it admits deposits
+  // from — and reads `sipaImplementation()` off it in its constructor, so a real registry has to
+  // exist first. Nothing here resolves a name, so the verifier slot takes the owner address; the
+  // registry mints its own SIPA implementation.
+  const { accountRegistry } = await deployAccountRegistryAndSIPAFactory(
+    walletClient,
+    publicClient,
+    account.address,
+    account.address,
+  )
+  const poolEth = await deployPool(
+    extendedClient,
+    aztec.rollup,
+    owner,
+    EthAddress.fromString(accountRegistry),
+  )
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
@@ -172,6 +194,7 @@ export async function deploySandboxOxidePortalStack(
     tokenPortal: portal.address.toString() as Address,
     testToken,
     registryAddress: aztec.registry.toString() as Address,
+    accountRegistry,
     pool: poolEth.toString() as Address,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,

@@ -488,7 +488,7 @@ async function ensureSandboxResolver(params: {
   console.log(`Registering sandbox resolver record for ${account.address}...`)
   const resolverPrivateKey = env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY) as Hex
   await resolverSignup(walletClient as any, publicClient as any, params.registry, {
-    stealthPublicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
+    publicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
     l2Address,
     url: params.resolverGatewayUrl,
     depositPool: params.pool,
@@ -721,10 +721,13 @@ async function deployLocalOxideSandbox(params: {
   const token = shared.token
 
   console.log("Deploying L1 token/portal/pool stack (per-generation)...")
+  // The Pool binds the AccountRegistry immutably as the sole issuer of SIPAs it will admit
+  // deposits from, so the shared set must already exist here (it does — adopted or deployed above).
   const pool = await deployPool(
     extendedClient,
     EthAddress.fromString(l1.rollupAddress.toString()),
     owner,
+    EthAddress.fromString(shared.registry),
   )
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)

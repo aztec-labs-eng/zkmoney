@@ -1,0 +1,162 @@
+name: Deploy Infra
+
+# Terraform apply for every iac root. No PR event reaches this — review-time fmt/validate and
+# the staging plan are ci-infra.yml. `detect` runs the same detect-domains.mjs loader ci.yml
+# does, so a push and a PR resolve roots identically.
+
+on:
+  push:
+    branches: [next]
+    paths:
+      - "iac/envs/**"
+      - "iac/modules/**"
+      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
+      - "!**.md"
+  workflow_dispatch:
+    inputs:
+      staging_core: { description: "Apply iac/envs/staging/core", type: boolean, default: false }
+      staging_app: { description: "Apply iac/envs/staging/app", type: boolean, default: false }
+      prod_core: { description: "Apply iac/envs/prod/core", type: boolean, default: false }
+      prod_app: { description: "Apply iac/envs/prod/app", type: boolean, default: false }
+      plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
+
+permissions:
+  id-token: write # OIDC -> AWS
+  contents: read
+
+env:
+  AWS_REGION: eu-west-2
+  TF_VERSION: "1.10.5" # >= 1.10 for S3-native locking (use_lockfile)
+  TF_INPUT: "false"
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  detect:
+    name: Detect roots
+    runs-on: ubuntu-latest
+    outputs:
+      staging_core: ${{ steps.roots.outputs.iac_staging_core }}
+      staging_app: ${{ steps.roots.outputs.iac_staging_app }}
+      prod_core: ${{ steps.roots.outputs.iac_prod_core }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: roots
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/detect-domains.mjs`;
+            const { default: detect } = await import(pathToFileURL(mod).href);
+            await detect({ github, context, core });
+
+  apply-staging-core:
+    name: Apply — Staging Core
+    needs: detect
+    # `staging` restricts deployments to next / rc-* / release/*. No required reviewers —
+    # branch-gated, not human-gated.
+    environment: staging
+    if: >-
+      (github.event_name == 'push' && needs.detect.outputs.staging_core == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.staging_core)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-staging-core
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: .github/scripts/tf-apply.sh ${{ github.job }}
+
+  apply-staging-app:
+    name: Apply — Staging App
+    needs: detect
+    environment: staging
+    if: >-
+      (github.event_name == 'push' && needs.detect.outputs.staging_app == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.staging_app)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-staging-app
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: .github/scripts/tf-apply.sh ${{ github.job }}
+
+  apply-prod-core:
+    name: Apply — Prod Core
+    needs: detect
+    environment: infra-core # reviewer-gated: approve to apply
+    if: >-
+      (github.event_name == 'push' && needs.detect.outputs.prod_core == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.prod_core)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-prod-core
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_CORE }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: .github/scripts/tf-apply.sh ${{ github.job }}
+
+  # Dispatch only, and only from main's tip: `production` refuses any other branch, and the
+  # check below refuses any ref but its current HEAD, so this cannot become a side door around
+  # the fast-forward-only promotion invariant.
+  apply-prod-app:
+    name: Apply — Prod App
+    environment: production
+    if: github.event_name == 'workflow_dispatch' && inputs.prod_app
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-prod-app
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: main } = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
+            })
+            if (context.sha !== main.commit.sha) {
+              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
+                `(${main.commit.sha}). Prod only ever applies from main's tip.`)
+            }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: .github/scripts/tf-apply.sh ${{ github.job }}
