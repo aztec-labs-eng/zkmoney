@@ -28,7 +28,7 @@ One Vercel project serves this package with both domains attached (the same AASA
 same appID). DNS CNAMEs live in `iac/accounts/prod/dns.tf`. Split into per-env deployments later when
 this package needs env-specific config.
 
-> **Prod host co-habitation:** the staging IaC (`iac/envs/staging/app/main.tf`) reserves
+> **Prod host co-habitation:** the staging IaC (`iac/deployment`, environment=staging) reserves
 > `paylink.<service_domain_suffix>` for a separate paylink-storage **API** (DynamoDB + Lambda +
 > CloudFront serving encrypted blobs by hash). No collision today (this landing page's test host is
 > `paylink.test.zk.money`; the API is `paylink.staging.zk.money`; prod IaC doesn't exist yet). When

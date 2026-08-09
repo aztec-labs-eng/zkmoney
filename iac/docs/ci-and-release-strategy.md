@@ -237,21 +237,24 @@ stay deployable.
 - **`deploy-contracts-staging.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
 - **`ci-infra.yml`** ("CI — Infra") and **`deploy-infra.yml`** ("Deploy Infra") — Terraform
-  `check`/`plan`/`apply` for all four roots under `iac/envs/`, replacing the four
+  `check`/`plan`/`apply` for the `iac/accounts/*` roots and the joint `iac/deployment`
+  root (one flagged root, both tiers), replacing the four
   `upgrade-{staging,prod}-{core,app}-infra.yml` workflows, which shared one job body and differed
   only in root, role, environment, and which triggers reached which job. Those differences are now
   explicit. The split is on the credential boundary, not plan-vs-apply: `ci-infra.yml` is a
   `workflow_call` callee of `ci.yml` holding `check` + `plan`, `deploy-infra.yml` is
   push/dispatch-only and holds `apply` — so a PR never lists an apply job it could not run.
   `ci-infra.yml` is one ungated `check` — `fmt -check -recursive` over the whole tree, then
-  validate each env root — plus a plan job per staging root. `deploy-infra.yml` is one apply job
-  per root. There is no root table: the plan and apply jobs pass `${{ github.job }}` to their
-  script and `tf-root.sh` derives the root from the job id, so a job cannot act on another's.
+  validate each root — plus a plan job per staging-credentialed target (accounts/nonprod, and
+  the joint root as staging). `deploy-infra.yml` is one apply job per root+environment. There
+  is no root table: the plan and apply jobs pass `${{ github.job }}` to their script and
+  `tf-root.sh` derives the root — and, for the joint root, the `-var environment` flag — from
+  the job id, so a job cannot act on another's.
   Apply jobs carry their environment and role literally. `detect-domains.mjs` computes the flags for
   both events — `ci.yml` for the PR, `deploy-infra.yml`'s own `detect` for the push. Deliberately outside the whole tag/promotion model — none of this infra ships with
   an app release, so nothing here waits on an `rc*`/`v*` cut.
   - `check` — `fmt -check -recursive` over all of `iac/`, then `init -backend=false` + validate
-    across the four env roots in parallel. No AWS credentials, no OIDC, no environment, and no
+    across the three roots in parallel. No AWS credentials, no OIDC, no environment, and no
     flag; the only job that runs with nothing in the loop.
   - `plan` — the two staging roots only, assuming `github-actions-infra-staging-plan` (read-only)
     via plain `pull_request`. No environment gate: that role's trust accepts subject
