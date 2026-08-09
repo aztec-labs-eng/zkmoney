@@ -1,28 +1,11 @@
-# EventBridge-fired one-shot ECS task — for workloads that are naturally
-# scheduled (cron, periodic sync) and don't need a process resident between
-# fires.
-#
-# Shape:
-#   - aws_ecs_task_definition         : same family naming as the ECS services
-#     so the deploy-backend-staging workflow can register new revisions the
-#     same way. NO aws_ecs_service — that's the whole point.
-#   - aws_iam_role (task)             : SSM read on the task's secret bundle.
-#   - aws_iam_role (scheduler)        : ecs:RunTask + iam:PassRole on the
-#     task execution + task roles. Trusts scheduler.amazonaws.com only.
-#   - aws_scheduler_schedule          : fires ecs:RunTask on the cron
-#     expression, targeting the cluster with the task def family. The
-#     family resolves to LATEST revision on each fire so deploys take
-#     effect on the next tick without touching this module.
-#
-# The application code must detect ONE_SHOT mode and exit after one
-# iteration; otherwise the task runs forever and the next schedule fire
-# fails the max_concurrent_runs gate.
+# EventBridge-fired one-shot ECS task for scheduled workloads — a task definition with NO
+# aws_ecs_service; the family resolves to LATEST revision on each fire, so deploys take effect on
+# the next tick. The application must detect ONE_SHOT mode and exit after one iteration, or the
+# task runs forever and the next fire fails the max_concurrent_runs gate.
 
 locals {
   full_name = "${var.name_prefix}-${var.name}"
-  # Strip the trailing :<revision> from the registered task def ARN so the
-  # scheduler resolves LATEST on each fire. Workflow registers new
-  # revisions; this stays static.
+  # Strip the trailing :<revision> so the scheduler resolves LATEST on each fire.
   task_definition_family_arn = replace(aws_ecs_task_definition.this.arn, "/:\\d+$/", "")
 }
 
@@ -193,10 +176,8 @@ resource "aws_iam_role_policy" "scheduler" {
 }
 
 # ─── EventBridge Scheduler ───────────────────────────────────────────────────
-# For ECS RunTask, the `target.arn` is the *cluster* ARN; the task def goes
-# into `ecs_parameters.task_definition_arn`. Resolving to LATEST means
-# deploy-backend-staging's roll step just registers a new revision and the
-# next fire picks it up — no scheduler edit needed.
+# For ECS RunTask the `target.arn` is the *cluster* ARN; the task def goes into
+# ecs_parameters.task_definition_arn.
 
 resource "aws_scheduler_schedule" "this" {
   name                         = local.full_name

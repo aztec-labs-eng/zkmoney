@@ -75,9 +75,8 @@ variable "alb_ingress_prefix_list_ids" {
 
 variable "db_engine_version" {
   type = string
-  # Bare major (not e.g. 16.3): AWS retires minors, the provider suppresses
-  # the diff for prefix matches, and auto_minor_version_upgrade keeps it
-  # patched. Pin an exact minor only for an app-level incompat.
+  # Bare major: AWS retires minors, the provider suppresses prefix-match diffs, and
+  # auto_minor_version_upgrade keeps it patched. Pin an exact minor only for an app-level incompat.
   default = "16"
 }
 

@@ -1,31 +1,17 @@
-# CloudFront distribution fronting any HTTPS origin (ALB, API Gateway HTTP API,
-# or anything else that speaks HTTPS).
-#
-# Use case: services with cacheable responses (ens-gateway CCIP-Read,
-# paylink-storage GET) or global-client latency concerns. Adds edge caching,
-# optional WAF, and absorbs L7 volume that would otherwise hit the origin
-# directly.
+# CloudFront distribution fronting any HTTPS origin (ALB, API Gateway, …) — edge caching, optional
+# WAF, and L7 volume absorption.
 
 locals {
-  # All-zero TTLs mean "don't cache anything." CloudFront forbids any
-  # query/header/cookie behavior other than "none" on a policy with all
-  # TTLs at 0 — so we can't honor `forward_query_string=true` AND zero
-  # TTLs through a custom policy. Use the AWS-managed CachingDisabled
-  # policy in that case; the separate origin-request policy still
-  # forwards what we want to origin.
+  # CloudFront forbids any query/header/cookie behavior other than "none" on a policy with all
+  # TTLs at 0, so zero-TTL configs use the AWS-managed CachingDisabled policy instead — the
+  # origin-request policy still forwards what we want.
   caching_disabled            = var.cache_ttl.min == 0 && var.cache_ttl.default == 0 && var.cache_ttl.max == 0
   managed_caching_disabled_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
 }
 
-# Cache policy — defines the *cache key* shape (what makes two requests count
-# as "the same" for cache lookup) and TTL bounds. Headers listed in
-# `forward_headers` are NOT included here on purpose: putting Host in the cache
-# key would fragment the cache per-origin-DNS even though the same logical
-# response is served, and Authorization/Origin in the cache key would defeat
-# caching for any client that varies them. Those headers reach the origin via
-# the origin request policy below.
-#
-# Skipped when caching is fully disabled (see local.caching_disabled).
+# Defines the cache key and TTL bounds. forward_headers are NOT in the cache key on purpose — Host
+# would fragment it per-origin-DNS and Authorization/Origin would defeat caching; they reach the
+# origin via the origin request policy below.
 resource "aws_cloudfront_cache_policy" "this" {
   count = local.caching_disabled ? 0 : 1
 
@@ -53,11 +39,8 @@ resource "aws_cloudfront_cache_policy" "this" {
   }
 }
 
-# Origin request policy — defines what CloudFront forwards to the origin in
-# addition to the cache key inputs. `forward_headers` lands here so e.g. the
-# ALB listener rule's host_headers match on the public hostname (Host
-# forwarding) and the origin can still see Authorization/Origin without those
-# headers fragmenting the cache.
+# What CloudFront forwards to the origin beyond the cache key — forward_headers lands here so the
+# origin sees Host/Authorization/Origin without fragmenting the cache.
 resource "aws_cloudfront_origin_request_policy" "this" {
   name    = "${var.name}-origin-request"
   comment = "Headers/cookies/query forwarded to origin for ${var.name}"

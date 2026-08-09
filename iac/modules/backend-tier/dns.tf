@@ -1,12 +1,6 @@
-# DNS + certs. The hosted zone is provisioned out-of-band (NS-delegated subzone
-# for staging; the zk.money apex lives in the prod account, managed by
-# iac/accounts/prod); Terraform discovers its zone ID via data source.
-#
-# The wildcard cert exists twice, because:
-#   - ALB consumes certs in its own region.
-#   - CloudFront only consumes us-east-1 certs.
-# Both validate *.<zone> in the same zone; the shared validation CNAME is
-# idempotent via allow_overwrite.
+# The hosted zone is provisioned out-of-band; Terraform discovers its zone ID via data source. The
+# wildcard cert exists twice — ALB consumes certs in its own region, CloudFront only us-east-1 —
+# and the shared validation CNAME is idempotent via allow_overwrite.
 
 data "aws_route53_zone" "service" {
   name = var.service_domain_zone

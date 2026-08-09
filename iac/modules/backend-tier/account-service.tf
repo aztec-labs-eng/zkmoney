@@ -1,16 +1,10 @@
-# account-service — L1 ERC-4337 onboarding operator (DESIGN.md §3.5).
-# ERC-4337 onboarding: domain NameClaim signer + Pimlico-hosted paymaster and
-# bundler (OXIDE_ACCOUNT_PIMLICO_API_KEY in SSM is both the credential and the
-# boot-time mode switch; spend is capped by the Pimlico sponsorship policy). The
-# one signing key (domainOwner) is held per domain_owner_key_mode: a KMS key
-# wired as an ARN + kms:Sign grant, or a raw SSM SecureString + ALLOW_RAW_KEYS.
+# account-service — L1 ERC-4337 onboarding operator (DESIGN.md §3.5). The one signing key
+# (domainOwner) is held per domain_owner_key_mode: a KMS key wired as an ARN + kms:Sign grant, or a
+# raw SSM SecureString + ALLOW_RAW_KEYS.
 
-# domainOwner — signs the EIP-712 NameClaim (signing-only). Non-rotatable root
-# key: a leak mints arbitrary names and can't be rotated without redeploying the
-# Registry. BYOK so we hold an offline backup and can pre-register the address on
-# the Registry before the service runs. Back the imported PEM up offline; import
-# with kms-import-material.sh; derive the address with kms-eoa-address.mjs
-# (KMS has no address, Terraform can't keccak).
+# Non-rotatable root key: a leak mints arbitrary names and can't be rotated without redeploying the
+# Registry. BYOK so we hold an offline backup and can Registry-authorize the derived address
+# (kms-eoa-address.mjs) before the service runs.
 module "account_service_domain_owner" {
   count  = var.domain_owner_key_mode == "kms" ? 1 : 0
   source = "../lib/kms-signing-key"
@@ -28,8 +22,7 @@ module "account_service" {
   name        = "account-service"
   name_prefix = local.name_prefix
 
-  # a1 loads @oxide/l1-contracts + @obsidion/core + viem under tsx; size like the
-  # other SDK-adjacent services (256/512 OOM-kills esbuild at boot).
+  # Sized like the other SDK-adjacent services — 256/512 OOM-kills esbuild at boot.
   cpu    = 512
   memory = 2048
 
@@ -63,23 +56,16 @@ module "account_service" {
       ENABLED_SERVICES       = var.account_service_enabled_services
       OXIDE_ACCOUNT_CHAIN_ID = var.account_service_chain_id
     },
-    # Browser-onboarding wiring — only on tiers with an ENS domain. The three
-    # values travel together: config.ts refuses xauth without the domain, the
-    # accepted-credentials list is derived (never set independently — the two
-    # must agree or boot fails), and the redirect URI decides which origin can
-    # complete sign-in. It must match the X app registration byte-for-byte;
-    # pointing it at a preview or localhost takes the deployed wallet out of
-    # service, since there is only one. `GET /xauth/info` reports whichever
-    # origin currently holds it.
+    # Only on tiers with an ENS domain. The redirect URI must match the X app registration
+    # byte-for-byte — pointing it at a preview or localhost takes the deployed wallet out of
+    # service, since there is only one.
     local.account_service_browser_capable ? {
       OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = local.account_service_accepted_credentials
       OXIDE_ACCOUNT_X_REDIRECT_URI       = var.account_service_x_redirect_uri
       OXIDE_ACCOUNT_ENS_DOMAIN           = var.account_service_ens_domain
     } : {},
-    # The domainOwner signing key: raw tiers supply it as a secp256k1 private key
-    # via SSM (OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY in the secret bundle) —
-    # ALLOW_RAW_KEYS lets config.ts accept it outside IS_TEST_MODE. kms tiers
-    # wire the key ARN; no raw keys.
+    # ALLOW_RAW_KEYS lets config.ts accept a raw key outside IS_TEST_MODE; kms tiers wire the ARN
+    # instead.
     var.domain_owner_key_mode == "raw" ? {
       ALLOW_RAW_KEYS = "true"
       } : {
@@ -103,9 +89,8 @@ module "account_service" {
   origin_verify_secret        = local.origin_verify_secret
 }
 
-# The kms-signing-key policy is account-root only, so the task role needs an
-# identity-policy grant to actually sign — without it every operation fails with
-# AccessDenied.
+# The kms-signing-key policy is account-root only, so the task role needs an identity-policy grant
+# to actually sign.
 data "aws_iam_policy_document" "account_service_kms_sign" {
   count = var.domain_owner_key_mode == "kms" ? 1 : 0
 
@@ -125,16 +110,9 @@ resource "aws_iam_role_policy" "account_service_kms_sign" {
   policy = data.aws_iam_policy_document.account_service_kms_sign[0].json
 }
 
-# account-service edge. ALB SG only accepts CloudFront-origin ingress, so the
-# service needs its own distribution. TTL=0 (mutating). The origin-request policy
-# is a WHITELIST, so every header a credential gate reads MUST be listed in
-# forward_headers: x-app-attest-assertion for devices, the x-obsidion-session
-# trio for browser X-sessions (id, signature and counter are all inputs to the
-# same verification). Omit one and the edge strips it, so the origin sees no
-# credential at all and answers 401 "missing credentials" on every real request,
-# permanently. The open /xauth/* routes carry no credential, so sign-in still
-# succeeds and only the first gated call fails — which is what makes this look
-# like a client bug.
+# The origin-request policy is a WHITELIST — every header a credential gate reads MUST be listed in
+# forward_headers, or the edge strips it and every gated request 401s while the credential-free
+# /xauth/* routes keep working, which makes it look like a client bug.
 module "account_service_cloudfront" {
   source = "../lib/cloudfront-origin"
 

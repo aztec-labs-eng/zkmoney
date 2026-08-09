@@ -1,49 +1,32 @@
-# backend-tier — the whole non-frontend backend stack for one tier (staging or
-# prod), composed from the service modules. One codebase, two instantiations:
-# every staging/prod difference is an input on this module, so a staging plan
-# exercises the exact code prod applies.
+# The whole backend stack for one tier (staging or prod). Every tier difference is an input, so a
+# staging plan exercises the exact code prod applies.
 
 locals {
   name_prefix = "obsidion-${var.env}"
 
-  # X sign-in (browser onboarding). Everything below derives from the single
-  # `account_service_enabled_services` input so the three coupled settings cannot
-  # drift: config.ts throws when ENABLED_SERVICES "xauth" and
-  # OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS "x-session" disagree, and requireEnv throws
-  # when the OXIDE_ACCOUNT_X_* trio is missing once xauth is on.
+  # Everything X sign-in derives from the single account_service_enabled_services input so the
+  # three coupled settings cannot drift — config.ts throws when they disagree.
   account_service_sub_services = [for s in split(",", var.account_service_enabled_services) : trimspace(s)]
   account_service_xauth        = contains(local.account_service_sub_services, "xauth")
 
-  # Browsers cannot do App Attest; x-session is their credential. Paired with
-  # app-attest so iOS keeps working on the same instance. Only exposed on tiers
-  # that serve browser onboarding at all (ens_domain set).
+  # Browsers cannot do App Attest, so x-session is their credential — paired with app-attest so
+  # iOS keeps working on the same instance.
   account_service_accepted_credentials = local.account_service_xauth ? "app-attest,x-session" : "app-attest"
   account_service_browser_capable      = var.account_service_ens_domain != null
 
-  # X OAuth client credentials — declared ONLY while xauth is on. On tiers with
-  # create_secret_parameters, each declared key becomes a shell holding "REPLACE",
-  # and the pre-roll validate gate fails any deploy still seeing one. Declaring
-  # these before the X app exists would therefore block every deploy. Flip the
-  # tfvar and seed both in the same window.
-  #
-  # The redirect URI is NOT here: it is a public value (it rides in the authorize
-  # URL and `GET /xauth/info` serves it unauthenticated), so it lives in the plain
-  # environment where a review can see it. Holding it as a secret only made
-  # the one setting that must match the X app registration byte-for-byte the one
-  # setting nobody could read.
+  # Declared ONLY while xauth is on: each declared key becomes a "REPLACE" shell that fails the
+  # validate gate, so declaring these before the X app exists would block every deploy — flip the
+  # tfvar and seed both in the same window. The redirect URI is deliberately NOT here: it is a
+  # public value that must match the X app registration byte-for-byte, so it lives where a review
+  # can see it.
   account_service_xauth_secrets = local.account_service_xauth ? {
     OXIDE_ACCOUNT_X_CLIENT_ID     = "X OAuth 2.0 client id (confidential client)"
     OXIDE_ACCOUNT_X_CLIENT_SECRET = "X OAuth 2.0 client secret — the PKCE verifier is held server-side, so this never reaches the browser"
   } : {}
 
-  # Naming, per packages/backend/src/secrets/README.md:
-  #   /obsidion/<env>/common/<KEY>     (shared across services, write once)
-  #   /obsidion/<env>/<service>/<KEY>  (service-specific)
-  # The loader fetches both paths and merges (service overrides common).
-  # Each KEY is its own SecureString parameter — granular IAM, native
-  # per-key version history, walked via GetParametersByPath at startup.
-  # Bundles for disabled services are not declared, so the tier's IAM grants and
-  # the validate gate's expected-key manifest track what actually runs.
+  # Naming per packages/backend/src/secrets/README.md: /obsidion/<env>/common/<KEY> and
+  # /obsidion/<env>/<service>/<KEY>, merged by the loader (service overrides common). Bundles for
+  # disabled services are not declared, so IAM grants and the validate gate track what actually runs.
   secrets = merge(
     {
       common = merge(
@@ -59,29 +42,22 @@ locals {
 
       account-service = merge(
         {
-          # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap
-          # (not declared here — the task role reads it via the path wildcard).
-          #
-          # Deployment-specific L1 wiring — operator-seeded, rotatable without a TF
-          # apply. On create_parameters tiers all "REPLACE" until seeded; the
-          # validate gate blocks every deploy until they're set, so seed in the
-          # same window.
+          # DATABASE_URL is not declared — rds-bootstrap.sh patches it in and the task role reads
+          # it via the path wildcard. The rest are operator-seeded; the validate gate blocks
+          # deploys while any is still "REPLACE".
           OXIDE_ACCOUNT_REGISTRY   = "Deployed Registry address (EIP-712 verifyingContract for NameClaim), 0x-prefixed"
           OXIDE_ACCOUNT_FACTORY    = "Deployed OxideAccountFactory address (every deploying op's initCode target), 0x-prefixed"
           OXIDE_ACCOUNT_L1_RPC_URL = "Paid Sepolia RPC endpoint — config.ts reads this OXIDE_ACCOUNT_-prefixed key, not /common/L1_RPC_URL"
-          # Pimlico serves the paymaster + bundler. The API key's presence is ALSO the
-          # boot-time mode switch — unset, the service demands the self-mode dev keys
-          # and refuses to boot on a deployed tier, so seed it before rolling.
+          # The Pimlico key's presence is also the boot-time mode switch — unset, the service
+          # demands the self-mode dev keys and refuses to boot on a deployed tier.
           OXIDE_ACCOUNT_PIMLICO_API_KEY               = "Pimlico API key (pim_…) — sponsors + bundles every onboarding op; spend capped by the sponsorship policy"
           OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = "Pimlico sponsorship policy id (sp_…) — the dashboard-configured spend cap"
-          # Keys the rate-limiter counters so client IPs are never stored in the clear. The service
-          # refuses to boot without it, and every task must share the SAME value — a per-task secret
-          # would make each one count the same client separately. Rotating it resets all counters.
+          # Every task must share the SAME value — per-task secrets would count the same client
+          # separately. Rotating it resets all counters.
           ACCOUNT_RATE_LIMIT_PEPPER = "Random 32-byte hex (openssl rand -hex 32) — keys rate-limiter counters; identical across tasks"
         },
-        # Raw-key tiers hold the domainOwner as an SSM SecureString. Non-rotatable
-        # if leaked — treat it as a root key. kms tiers hold it in KMS instead
-        # (account-service.tf) and declare no key material here.
+        # Raw-key tiers hold the domainOwner as an SSM SecureString — non-rotatable if leaked,
+        # treat it as a root key. kms tiers hold it in KMS (account-service.tf) instead.
         var.domain_owner_key_mode == "raw" ? {
           OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = "domainOwner secp256k1 private key — must be Registry-authorized to sign NameClaim"
         } : {},
@@ -93,31 +69,25 @@ locals {
         L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
         DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key"
         GOOGLE_CLIENT_ID     = "Google OAuth client ID — registered as an aud in the deployed OidcKeyRegistry contract"
-        # ClaimFPC bakes the domain-owner pubkey immutably at deploy time. The live
-        # account-services expose only `domainOwner` (an L1 address) via /domain/info,
-        # so deploy.ts's resolveDomainOwnerPubKey fallback cannot supply it — a deploy
-        # scope including claimFpc fails without this. Uncompressed secp256k1
-        # (0x04 || x || y) for the oxide manifest's own domainOwner.
+        # ClaimFPC bakes the pubkey immutably at deploy time and the live services expose only the
+        # domainOwner address — a deploy scope including claimFpc fails without this.
         CLAIM_FPC_DOMAIN_OWNER_PUBKEY = "Uncompressed secp256k1 domain-owner pubkey (0x04||x||y) ClaimFPC binds — must match the oxide manifest's domainOwner"
         # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       }
     } : {},
     var.enable_oidc_jwk_cron ? {
       oidc-jwk-cron = {
-        # ADMIN_SECRET_KEY + FPC_PASSWORD come from /common/. Service-specific
-        # keys would land here if any are added later.
+        # ADMIN_SECRET_KEY + FPC_PASSWORD come from /common/.
       }
     } : {},
     var.enable_zkmoney_api ? {
       zkmoney-api = {
-        # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
         DATABASE_URL = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
-        # HMAC pepper for the paylink-analytics join key. The service refuses to
-        # boot while this is unset or still "REPLACE" — seed before rolling an
+        # The service refuses to boot while this is unset or "REPLACE" — seed before rolling an
         # image that carries the /paylink-events route.
         ANALYTICS_PEPPER = "Random 32+ byte secret peppering paylink_pid derivation; rotation orphans in-flight funnel joins (see DESIGN.md)"
-        # Stamped on every row so a rotation partitions history instead of corrupting it.
-        # Bump together with ANALYTICS_PEPPER and the filter in 004_paylink_views.sql.
+        # Stamped on every row so a rotation partitions history instead of corrupting it. Bump with
+        # ANALYTICS_PEPPER and the filter in 004_paylink_views.sql.
         ANALYTICS_PEPPER_VERSION = "Integer pepper generation, starting at 1"
       }
     } : {}
@@ -135,11 +105,9 @@ module "secrets" {
 }
 
 # ─── Origin lockdown secret ──────────────────────────────────────────────────
-# Shared origin-verify secret. Each CloudFront distribution injects it as the
-# `x-origin-verify` header on every origin request; each service's ALB listener
-# rule requires it. Rotate by tainting this resource (re-applies the header and
-# the rule in one plan). Alphanumeric only: an ALB http-header match treats
-# `*`/`?` as wildcards.
+# Each distribution injects x-origin-verify on origin requests and each service's ALB listener rule
+# requires it; rotate by tainting. Alphanumeric only — an ALB http-header match treats `*`/`?` as
+# wildcards.
 
 resource "random_password" "origin_verify" {
   count = var.origin_verify_enabled ? 1 : 0

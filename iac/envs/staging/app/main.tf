@@ -1,6 +1,5 @@
-# Staging app root — a thin instantiation of modules/backend-tier. Everything
-# staging-shaped is an argument here; the resources live in the tier module,
-# shared with prod, so a staging plan exercises the exact code prod applies.
+# A thin instantiation of modules/backend-tier, shared with prod — a staging plan exercises the
+# exact code prod applies.
 
 module "backend_tier" {
   source = "../../../modules/backend-tier"
@@ -15,8 +14,7 @@ module "backend_tier" {
   service_domain_zone   = var.service_domain_zone
   service_domain_suffix = var.service_domain_suffix
 
-  # Staging shape: cost-optimized — single NAT, single-AZ RDS, Spot allowed
-  # (core-backend defaults), buildx cache repo for CI.
+  # Cost-optimized staging shape.
   single_nat_gateway     = true
   db_multi_az            = false
   db_instance_class      = "db.t4g.micro"
@@ -27,9 +25,8 @@ module "backend_tier" {
   origin_verify_enabled = false
   waf_description       = "CloudFront WAF - covers every public service: paylink, account-service, zkmoney-api"
 
-  # Terraform creates REPLACE shells; validate-staging-secrets.sh gates deploys
-  # on them being seeded. Contracts deploy from CI here, so the deploy.ts
-  # bundle is declared too.
+  # Terraform creates REPLACE shells; validate-staging-secrets.sh gates deploys on them being
+  # seeded. Contracts deploy from CI here, so the deploy.ts bundle is declared too.
   create_secret_parameters = true
   declare_deploy_secrets   = true
 

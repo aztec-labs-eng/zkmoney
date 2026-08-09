@@ -1,11 +1,5 @@
-# Single-partition-key DynamoDB table with optional TTL.
-#
-# Use case: opaque KV (paylink-storage hash to encrypted blob). No range key,
-# no secondary indexes, no streams. If you need any of those, this isn't
-# the right module — write a service-specific one.
-#
-# On-demand billing avoids capacity planning. For tables with predictable
-# steady traffic, switching to provisioned later is a one-line change.
+# Single-partition-key DynamoDB table with optional TTL — opaque KV, no range key, indexes, or
+# streams (need those? write a service-specific module). On-demand billing avoids capacity planning.
 
 resource "aws_dynamodb_table" "this" {
   name         = var.name

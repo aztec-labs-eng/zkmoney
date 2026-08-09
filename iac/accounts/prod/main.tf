@@ -1,9 +1,6 @@
-# Prod account-level infrastructure — the zk.money DNS zone (dns.tf) and the infra-core
-# GitHub OIDC roles (oidc_roles.tf) in one root. One root/state deliberately: oidc_roles.tf
-# references the DNSSEC key's ARN as a plain resource reference, which a split would turn
-# into a cross-root terraform_remote_state read. Shares prod's AWS account but nothing of
-# iac/envs/prod/app's root/state — own backend key, own CI jobs, own OIDC roles, entirely
-# separate from github-actions-admin-prod.
+# The zk.money DNS zone and the infra-core OIDC roles share one root deliberately: oidc_roles.tf
+# references the DNSSEC key ARN directly, which a split would turn into a cross-root
+# terraform_remote_state read. Shares prod's AWS account but nothing of iac/envs/prod/app's state.
 
 terraform {
   required_version = ">= 1.10"
@@ -31,8 +28,7 @@ provider "aws" {
   }
 }
 
-# Route 53 DNSSEC key-signing keys can ONLY use KMS keys in us-east-1, regardless of
-# the primary region (hard AWS constraint, same flavor as CloudFront ACM certs).
+# Route 53 DNSSEC key-signing keys can only use KMS keys in us-east-1.
 provider "aws" {
   alias  = "us_east_1"
   region = "us-east-1"

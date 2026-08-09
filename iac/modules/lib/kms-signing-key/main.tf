@@ -1,25 +1,7 @@
-# secp256k1 signing key in KMS — for ens-gateway CCIP-Read and bridge-relayer L1 EOA.
-# Aztec-curve keys (FPC, admin) can't live here; KMS only supports RSA/ECDSA-NIST/secp256k1/HMAC.
-#
-# Two shapes selected by var.byok:
-#
-#   byok = false (default, staging): aws_kms_key. KMS generates the key
-#     material inside the HSM at create time. Non-extractable forever.
-#     Simple operationally; no offline backup.
-#
-#   byok = true (prod): aws_kms_external_key. Terraform creates the key
-#     shell only (key_material_base64 deliberately omitted from TF so
-#     state never sees the material). The operator imports out-of-band
-#     via iac/scripts/kms-import-material.sh, having generated and
-#     backed up the secp256k1 key locally first. Runtime behaviour is
-#     identical to a non-BYOK key once import completes.
-#
-# These are two distinct resources because AWS provider v6 split BYOK out
-# of aws_kms_key into the dedicated aws_kms_external_key. Switching the
-# byok flag on an existing module is a destroy+recreate — KMS does not
-# support converting key origin in place. Because the Ethereum address is
-# derived from the public key, toggling byok ALSO rotates the EOA address
-# (callers must re-fund + re-register on-chain).
+# secp256k1 signing key in KMS — Aztec-curve keys can't live here (KMS only supports
+# RSA/ECDSA-NIST/secp256k1/HMAC). byok=true creates an external-key shell the operator imports
+# out-of-band so material never enters TF state; toggling byok on an existing module is a
+# destroy+recreate that also rotates the derived EOA address (re-fund + re-register on-chain).
 
 resource "aws_kms_key" "managed" {
   count = var.byok ? 0 : 1
@@ -39,8 +21,8 @@ resource "aws_kms_external_key" "byok" {
   key_usage               = "SIGN_VERIFY"
   key_spec                = "ECC_SECG_P256K1"
   deletion_window_in_days = var.deletion_window_in_days
-  # No key_material_base64: the operator imports out-of-band via
-  # kms-import-material.sh so the unwrapped key never enters TF state.
+  # No key_material_base64 — the unwrapped key never enters TF state; import via
+  # kms-import-material.sh.
   # The key sits in PendingImport until that script runs.
   tags = var.tags
 }

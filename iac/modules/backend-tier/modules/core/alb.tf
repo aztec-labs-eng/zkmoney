@@ -32,9 +32,8 @@ resource "aws_security_group" "alb" {
     }
   }
 
-  # 443 only: prefix-list rules count against the SG quota by entry count
-  # (~55 for CloudFront), and CloudFront only dials 443 (https-only
-  # origins). HTTP redirect only serves world-open mode.
+  # 443 only: prefix-list rules count against the SG quota per entry (~55 for CloudFront), and
+  # CloudFront only dials 443. The HTTP redirect only serves world-open mode.
   dynamic "ingress" {
     for_each = local.alb_ingress_restricted ? [1] : []
     content {

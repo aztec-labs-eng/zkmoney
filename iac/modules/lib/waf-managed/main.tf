@@ -1,17 +1,7 @@
-# WAFv2 web ACL with AWS-managed rule groups + IP-based rate limiting.
-#
-# Two scopes are possible per AWS:
-#   - REGIONAL: attach to ALBs, API Gateway, App Runner.
-#   - CLOUDFRONT: attach to CloudFront distributions only. Must be created
-#     in us-east-1 regardless of the resource's region.
-#
-# Pass `scope = "REGIONAL"` for ALB-fronted services,
-# `scope = "CLOUDFRONT"` for CloudFront-fronted services (ens-gateway).
+# WAFv2 web ACL with AWS-managed rule groups + IP rate limiting. CLOUDFRONT-scoped ACLs must be
+# created in us-east-1, so callers pass `providers = { aws = aws.us_east_1 }` for that scope.
 
-# Declared here (not in iac/envs/staging/app/providers.tf) because callers pass
-# `providers = { aws = aws.us_east_1 }` to point this module at us-east-1
-# for the CloudFront-scoped instance. Without a required_providers entry,
-# TF can't validate that swap and emits a warning.
+# Without a required_providers entry TF can't validate the caller's provider swap and warns.
 terraform {
   required_providers {
     aws = {

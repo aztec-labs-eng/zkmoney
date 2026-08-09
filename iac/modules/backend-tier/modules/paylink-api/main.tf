@@ -1,7 +1,6 @@
-# paylink-api — serverless paylink storage (DynamoDB + 2 Lambdas + API Gateway
-# HTTP API + CloudFront). DynamoDB TTL drops claimed paylinks; hash-as-bearer-token
-# is by design. GET/PUT split into two Lambdas to scope IAM (GET handler holds only
-# dynamodb:GetItem; PUT holds only dynamodb:PutItem).
+# Serverless paylink storage: DynamoDB (TTL drops claimed paylinks) + two Lambdas + API Gateway +
+# CloudFront; hash-as-bearer-token is by design. GET/PUT are separate Lambdas to scope IAM — the
+# GET handler holds only dynamodb:GetItem, PUT only PutItem.
 
 module "table" {
   source = "../../../lib/dynamodb-kv-table"
@@ -181,9 +180,8 @@ module "cloudfront" {
 
   web_acl_arn = var.web_acl_arn
 
-  # GET responses are deterministic per hash (encrypted blob doesn't change).
-  # 60s default catches the typical "click to claim" round-trip; 5min max
-  # caps how stale a cached view can be after a TTL eviction.
+  # GET responses are deterministic per hash. 60s default catches the typical claim round-trip;
+  # 5min max caps staleness after a TTL eviction.
   cache_ttl = {
     min     = 0
     default = 60

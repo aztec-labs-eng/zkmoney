@@ -33,8 +33,7 @@ module "oidc_jwk_cron" {
     ONE_SHOT                = "true"
   }
 
-  # ADMIN_SECRET_KEY + FPC_PASSWORD come from the common bundle; the service
-  # bundle exists for the path grant should service-specific keys be added.
+  # ADMIN_SECRET_KEY + FPC_PASSWORD come from the common bundle.
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["oidc-jwk-cron"].arn_pattern, module.secrets["oidc-jwk-cron"].path_arn]
 
   vpc_id                      = module.core.vpc_id

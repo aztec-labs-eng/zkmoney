@@ -1,9 +1,5 @@
-# State moves for the backend-tier extraction: every resource formerly defined
-# in this root (core.tf / secrets.tf / account-service.tf / address-registry.tf)
-# now lives inside module.backend_tier. Pure refactor — the plan against live
-# state must show no resource changes. Delete this file once both tiers have
-# applied cleanly post-merge. (admin-role.tf stays in this root: account-level
-# IAM, not tier shape.)
+# State moves for the backend-tier extraction — the plan against live state must show no resource
+# changes. Delete this file once both tiers have applied cleanly post-merge.
 
 # ─── Foundation ──────────────────────────────────────────────────────────────
 

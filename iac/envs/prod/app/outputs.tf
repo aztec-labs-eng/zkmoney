@@ -1,9 +1,7 @@
 # Re-exports from module.backend_tier — names kept stable for the runbook's
 # `terraform output` steps. (oidc_role_arn lives in admin-role.tf.)
 
-# account-service domainOwner (BYOK). In PendingImport until kms-import-material.sh
-# runs; kms:Sign fails before then. Derive its address (kms-eoa-address.mjs) and
-# Registry-authorize it; set OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN.
+# In PendingImport until kms-import-material.sh runs — kms:Sign fails before then.
 output "domain_owner_key_arn" {
   description = "KMS ARN of the account-service domainOwner (BYOK)."
   value       = module.backend_tier.domain_owner_key_arn

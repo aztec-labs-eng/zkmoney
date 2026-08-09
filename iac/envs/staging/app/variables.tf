@@ -16,10 +16,6 @@ variable "address_registry_bucket_name" {
   default     = "obsidion-address-registry-staging"
 }
 
-# Address-registry alias and cert are no longer inputs: the alias is
-# hardcoded to `addresses.<service_domain_zone>` (mirrors dev) and the
-# cert is the us-east-1 wildcard provisioned in main.tf.
-
 # ─── core-backend ────────────────────────────────────────────────────────────
 
 variable "azs" {
@@ -27,10 +23,6 @@ variable "azs" {
   type        = list(string)
   default     = ["eu-west-2a", "eu-west-2b"]
 }
-
-# alb_certificate_arn is no longer an input — main.tf provisions the cert
-# in eu-west-2 via aws_acm_certificate.alb + DNS validation against
-# service_domain_zone.
 
 variable "service_domain_suffix" {
   description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. account.staging.zk.money."
@@ -43,10 +35,6 @@ variable "service_domain_zone" {
   type        = string
   default     = "staging.zk.money"
 }
-
-# cloudfront_certificate_arn_us_east_1 is no longer an input — main.tf
-# provisions the cert in us-east-1 via aws_acm_certificate.edge + DNS
-# validation against service_domain_zone.
 
 # ─── Service image tags ──────────────────────────────────────────────────────
 

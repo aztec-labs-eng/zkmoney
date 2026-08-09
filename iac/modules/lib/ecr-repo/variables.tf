@@ -9,9 +9,6 @@ variable "keep_image_count" {
   default     = 500
 }
 
-# TODO: callers should pass per-prefix patterns (e.g. ["fees-*", "ens-gateway-*"])
-# so each service has its own retention bucket. Default ["*"] is a temporary
-# catch-all; bump keep_image_count instead until the caller-side split lands.
 variable "tag_pattern_list" {
   description = "ECR lifecycle tagPatternList for the keep-N rule. Default catches all tags; pass per-service prefixes once you have N services to prevent cross-service eviction."
   type        = list(string)

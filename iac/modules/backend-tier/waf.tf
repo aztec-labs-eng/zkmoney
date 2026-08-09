@@ -1,6 +1,5 @@
-# Single CloudFront WAF covers all public services. ALB SG restricts ingress
-# to the CloudFront prefix list; direct ALB hits get RST. (A regional waf_alb
-# module was dropped when the public services moved behind CloudFront.)
+# Single CloudFront WAF covers all public services; the ALB SG restricts ingress to the CloudFront
+# prefix list, so direct ALB hits get RST.
 
 module "waf_cloudfront" {
   source = "../lib/waf-managed"
@@ -13,8 +12,7 @@ module "waf_cloudfront" {
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
-  # Off deliberately: this is a privacy wallet — the AnonymousIpList blocks Tor /
-  # VPN / hosting ranges, i.e. exactly the users the product serves. Revisit only
-  # with a concrete abuse signal.
+  # Off deliberately: this is a privacy wallet, and the AnonymousIpList blocks Tor/VPN — exactly
+  # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
 }

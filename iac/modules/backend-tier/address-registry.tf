@@ -1,10 +1,6 @@
-# Address registry — S3 + CloudFront static store for contract-address JSON
-# (addresses/latest.json, addresses/<version>.json). Populated out-of-band by
-# the contract-deploy workflow, NOT by Terraform. Standalone: no container, no
-# DB, no ALB, no dependency on the ECS foundation (module.core).
-#
-# Services consume the raw CloudFront distribution_domain via
-# ADDRESS_REGISTRY_URL (no DNS-propagation wait).
+# S3 + CloudFront static store for contract-address JSON, populated by the contract-deploy
+# workflow, NOT by Terraform. Standalone — no container, DB, ALB, or module.core dependency;
+# services consume the raw distribution_domain via ADDRESS_REGISTRY_URL (no DNS-propagation wait).
 
 module "address_registry" {
   source = "./modules/address-registry"

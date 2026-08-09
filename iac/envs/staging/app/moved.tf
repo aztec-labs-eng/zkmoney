@@ -1,8 +1,5 @@
-# State moves for the backend-tier extraction: every resource formerly defined
-# in this root now lives inside module.backend_tier (paylink additionally moved
-# into modules/paylink-api). Pure refactor — the plan against live state must
-# show no resource changes. Delete this file once both tiers have applied cleanly
-# post-merge.
+# State moves for the backend-tier extraction — the plan against live state must show no resource
+# changes. Delete this file once both tiers have applied cleanly post-merge.
 
 # ─── Foundation ──────────────────────────────────────────────────────────────
 

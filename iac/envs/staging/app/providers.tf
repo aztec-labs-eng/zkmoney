@@ -16,8 +16,7 @@ provider "aws" {
   }
 }
 
-# CloudFront ACM certs AND CloudFront-scoped WAF ACLs must live in us-east-1
-# regardless of the primary region.
+# CloudFront ACM certs and CloudFront-scoped WAF ACLs must live in us-east-1.
 provider "aws" {
   alias  = "us_east_1"
   region = "us-east-1"

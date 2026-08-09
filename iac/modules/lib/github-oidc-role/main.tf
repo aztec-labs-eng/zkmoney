@@ -1,9 +1,5 @@
-# GitHub Actions OIDC role.
-#
-# One role per env. Trust policy restricts to a specific repo + a branch/tag
-# pattern (e.g. refs/heads/next for staging; refs/tags/v* for mainnet).
-# Permissions are passed in as policy_arns + inline_policy_json so callers
-# tailor scope per env.
+# GitHub Actions OIDC role, one per env. The trust policy restricts to a repo + ref patterns;
+# permissions are passed in so callers tailor scope per env.
 
 data "aws_caller_identity" "current" {}
 
@@ -33,10 +29,8 @@ data "aws_iam_policy_document" "trust" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Subject rendering depends on the entry shape. Branch/tag refs (`refs/...`)
-    # get the `:ref:` infix; everything else (`environment:NAME`, `pull_request`,
-    # `job_workflow_ref:...`) is already a fully-qualified GitHub sub suffix and
-    # is appended verbatim. Mixing both forms in one list is supported.
+    # Branch/tag refs (`refs/...`) get the `:ref:` infix; everything else (`environment:NAME`,
+    # `pull_request`) is already a fully-qualified sub suffix and is appended verbatim.
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
@@ -61,10 +55,8 @@ resource "aws_iam_role_policy_attachment" "managed" {
   policy_arn = each.value
 }
 
-# Gating this on inline_policy_json == null is safe only because callers decide
-# null-or-not statically (a fixed per-env choice), not from a value that's itself
-# unknown until apply (e.g. computed from a resource this same root hasn't created
-# yet) — that would make the count expression unknown at plan time.
+# Safe only because callers decide null-or-not statically — a value unknown until apply would make
+# the count expression unknown at plan time.
 resource "aws_iam_role_policy" "inline" {
   count  = var.inline_policy_json == null ? 0 : 1
   name   = "github-actions-${var.env}-inline"

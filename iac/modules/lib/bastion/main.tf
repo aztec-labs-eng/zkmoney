@@ -1,8 +1,6 @@
-# SSM-only bastion for hitting RDS (and any other private-subnet ops).
-#
-# No inbound rules. Access is via SSM Session Manager — no SSH keys, no port 22.
-# Lives in a private subnet; reaches SSM via NAT. Smallest instance class so this
-# is ~$3/mo when running. Stop it between bootstrap windows if cost matters.
+# SSM-only bastion for hitting RDS — no inbound rules, no SSH keys, no port 22; access is Session
+# Manager, reached via NAT from a private subnet. Smallest instance class (~$3/mo); stop it between
+# bootstrap windows.
 
 data "aws_ssm_parameter" "al2023_arm" {
   name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
@@ -29,10 +27,7 @@ resource "aws_iam_role_policy_attachment" "ssm_core" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-# The bootstrap script reads the RDS master secret (Secrets Manager — RDS
-# only writes there) and patches per-service runtime parameters in SSM
-# Parameter Store. Two statements: read-only access to the RDS master in
-# Secrets Manager, full read/write on /obsidion/* in Parameter Store.
+# The bootstrap script reads the RDS master secret and patches per-service runtime parameters.
 data "aws_iam_policy_document" "secrets" {
   # RDS-managed master credentials. RDS auto-rotates and only stores the
   # current creds in Secrets Manager — we can't move this to Parameter Store.

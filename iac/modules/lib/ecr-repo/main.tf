@@ -23,11 +23,8 @@ resource "aws_ecr_repository" "this" {
 resource "aws_ecr_lifecycle_policy" "this" {
   repository = aws_ecr_repository.this.name
 
-  # Single catch-all rule: "*" matches every tag, so a low-deploy-cadence
-  # service's only live image can be evicted by a noisy sibling. Floor:
-  # ~6 services × ~5 deploys/week × ~4 weeks = ~120 images; default 500
-  # gives ~4× headroom. Future shape: caller passes per-prefix patterns
-  # (e.g. ["fees-*", "ens-gateway-*", ...]) to scope retention per service.
+  # "*" matches every tag, so a low-cadence service's only live image can be evicted by a noisy
+  # sibling — the default 500 gives ~4× headroom over ~120 images/month across services.
   policy = jsonencode({
     rules = [
       {

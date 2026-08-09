@@ -1,10 +1,5 @@
-# Public hosted zone for zk.money with DNSSEC signing.
-#
-# Registrar is currently GoDaddy (registrar ONLY — the live zone is a Route 53
-# hosted zone in a different AWS account). The registration transfers to
-# Route 53 Domains in this account first; the hosted zone is registrar-
-# agnostic, so the transfer changes nothing here. Cutover order: transfer →
-# record replication + NS switch → DS publication.
+# Public hosted zone for zk.money with DNSSEC signing. The hosted zone is registrar-agnostic, so
+# the GoDaddy → Route 53 Domains registration transfer changes nothing here.
 
 resource "aws_route53_zone" "zk_money" {
   name    = var.domain_name
@@ -23,10 +18,8 @@ resource "aws_kms_key" "dnssec" {
   key_usage                = "SIGN_VERIFY"
   deletion_window_in_days  = 30
 
-  # While a DS record for this key is published at the parent (.money)
-  # registry, deleting the key breaks all resolution for the domain.
-  # 30-day window above is the maximum; treat any pending-deletion alert
-  # on this key as a sev-1.
+  # While a DS for this key is published at the parent registry, deleting it breaks all resolution
+  # for the domain — treat any pending-deletion alert as a sev-1.
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -85,14 +78,10 @@ resource "aws_route53_hosted_zone_dnssec" "zk_money" {
 }
 
 # ─── DS record at the .money registry ────────────────────────────────────────
-# The delegation-signer record that chains DNSSEC validation from the parent
-# zone down to ours. Replacing or deleting it takes the domain offline for
-# validating resolvers — any plan that touches this resource is a stop-and-look.
-# Signing attributes are read off the KSK directly — nothing to copy by hand.
-# Route 53 Domains is a us-east-1-only API, hence the aliased provider.
+# Replacing or deleting this takes the domain offline for validating resolvers — any plan touching
+# it is a stop-and-look. Route 53 Domains is a us-east-1-only API, hence the aliased provider.
 
-# One-shot adoption of the DS record published by hand at cutover (id from
-# `route53domains get-domain-detail`). Delete this block once the importing
+# One-shot adoption of the DS published by hand at cutover. Delete this block once the importing
 # apply has landed.
 import {
   to = aws_route53domains_delegation_signer_record.zk_money
@@ -110,37 +99,27 @@ resource "aws_route53domains_delegation_signer_record" "zk_money" {
     public_key = aws_route53_key_signing_key.zk_money.public_key
   }
 
-  # The provider's read leaves flags/public_key unset in state
-  # (hashicorp/terraform-provider-aws#47928), so without this every plan wants to
-  # destroy-and-recreate the live DS. All three attributes are force-new, so
-  # nothing is lost: a KSK rotation is a deliberate replacement either way.
-  # Remove once the provider read is fixed.
+  # The provider read leaves flags/public_key unset in state (terraform-provider-aws#47928), so
+  # without this every plan wants to destroy-and-recreate the live DS. Remove once the read is fixed.
   lifecycle {
     ignore_changes = [signing_attributes]
   }
 }
 
 # ─── Records ─────────────────────────────────────────────────────────────────
-# Records in the zk.money zone, replicated from the old account's hosted zone.
-#
-# Organised as one locals map per record type + one for_each resource per
-# type — adding a record is a one-line PR to the right map. Keys are
-# zone-relative names ("" = apex, "www" = www.zk.money, etc.).
-#
-# SOA and the apex NS set are NOT here — Route 53 manages those with the
-# zone itself.
+# One locals map per record type, one for_each resource per type; keys are zone-relative names
+# ("" = apex). SOA and the apex NS set are not here — Route 53 manages those with the zone itself.
 
 ######### TXT records ###############
 
 locals {
   txt_records = {
     "" = ["v=spf1 mx include:_spf.google.com include:servers.mcsv.net -all"]
-    # Replicated verbatim from the old zone — note the doubled "mailto:mailto:"
-    # in rua/ruf is a pre-existing typo there (aggregate/forensic reports
-    # won't deliver). Fix in a follow-up PR once the cutover is verified.
+    # The doubled "mailto:mailto:" is replicated verbatim from the old zone — reports won't
+    # deliver; fix once the cutover is verified.
     "_dmarc" = ["v=DMARC1;p=reject;sp=reject;pct=100;adkim=s;aspf=s;rua=mailto:mailto:hello@aztecprotocol.com;ruf=mailto:mailto:hello@aztecprotocol.com;fo=0:1:d:s"]
-    # ENS DNSSEC import anchor. Current value is the old-account deployer address.
-    # Update to the mainnet Safe address before running the mainnet ENS claim.
+    # ENS DNSSEC import anchor, holding the old-account deployer address. Update to the mainnet
+    # Safe address before the mainnet ENS claim.
     "_ens" = ["a=0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601"]
   }
 }
@@ -149,30 +128,25 @@ locals {
 
 locals {
   cname_records = {
-    # ACM validation (cert in the old account — keeps that cert renewing
-    # until CloudFront moves over; replace when this account issues its own)
+    # ACM validation for the old-account cert — keeps it renewing until CloudFront moves over.
     "_a6b33809c62f57ca34adcc309f7a7c80" = {
       ttl     = 60
       records = ["_59089ad4a6799b1aa24fccb80ea6b844.vhzmpjdqfx.acm-validations.aws."]
     }
-    # Paylink landing page (@obsidion/paylink-web) on Vercel. "test" is not
-    # a delegated subzone (only dev/staging are), so both are apex-zone CNAMEs.
-    # Values are Vercel project-specific targets — not the generic cname.vercel-dns.com.
+    # "test" is not a delegated subzone (only dev/staging are), so both paylink records are
+    # apex-zone CNAMEs. Targets are Vercel project-specific, not the generic cname.vercel-dns.com.
     "paylink"      = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
     "paylink.test" = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
-    # WebAuthn RP origin (@obsidion/auth-web) on Vercel — serves the passkey
-    # AASA (webcredentials) + .well-known/webauthn related origins.
+    # WebAuthn RP origin — serves the passkey AASA and .well-known/webauthn related origins.
     "auth" = { ttl = 300, records = ["28cc64c9d0e55255.vercel-dns-016.com."] }
   }
 }
 
 ######### A/AAAA alias records (CloudFront) ###############
-# Alias records, not CNAMEs — apex can't CNAME, and alias queries are free.
-# Distributions currently live in the old account; cross-account aliases
-# work fine (alias targets resolve by DNS name, not ownership).
+# Alias records, not CNAMEs — the apex can't CNAME, and alias queries are free. Cross-account
+# aliases work: targets resolve by DNS name, not ownership.
 
 locals {
-  # name => CloudFront distribution domain
   a_alias_records = {
     ""    = "dbxgvn2ahohf9.cloudfront.net"
     "www" = "df5s6hcxbm1xr.cloudfront.net"
