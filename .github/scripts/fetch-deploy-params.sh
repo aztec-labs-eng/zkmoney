@@ -26,7 +26,9 @@ read_param() {
 }
 
 publish() {
-  echo "::add-mask::$2"
+  # add-mask ECHOES the value — inside Actions that registers the mask, anywhere else it
+  # would print a secret to the terminal.
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$2"
   echo "$1=$2" >> "${GITHUB_ENV}"
 }
 

@@ -8,6 +8,9 @@
     "infra": "arn:aws:iam::482881544723:role/github-actions-infra-staging",
     "infraPlan": "arn:aws:iam::482881544723:role/github-actions-infra-staging-plan"
   },
+  "contracts": {
+    "network": "testnet"
+  },
   "backend": {
     "buildCache": true,
     "services": {
