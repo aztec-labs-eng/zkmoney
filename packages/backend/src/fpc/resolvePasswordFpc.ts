@@ -1,7 +1,7 @@
 /**
  * Shared, fail-closed resolution of the PasswordFPC for backend fee payment.
  *
- * The email-registry JWK cron needs to, on testnet+: validate `FPC_PASSWORD`, look up the deployed
+ * The oidc-jwk-cron needs to, on testnet+: validate `FPC_PASSWORD`, look up the deployed
  * PasswordFPC address from the registry, register it on its PXE so `fee_entrypoint_private`
  * resolves during simulation, and obtain the `{ address, password }` source used to build a
  * `PasswordFPCPaymentMethod` per transaction.

@@ -14,7 +14,7 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import type { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer"
+import type { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
 
 const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
 
