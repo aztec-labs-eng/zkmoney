@@ -22,6 +22,13 @@ data "aws_caller_identity" "current" {
 # A thin instantiation of modules/backend-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
+locals {
+  # A local (not inline) because ssm-facts.tf gates the config-service facts on the same
+  # value. Flipping a tier on happens here, in lockstep with that tier's accounts/<tier>
+  # publish policy.
+  enable_config_service = false
+}
+
 module "backend_tier" {
   source = "../modules/backend-tier"
   providers = {
@@ -74,7 +81,7 @@ module "backend_tier" {
   enable_oidc_jwk_cron  = var.environment == "prod" ? false : true
   enable_zkmoney_api    = var.environment == "prod" ? false : true
   enable_paylink        = var.environment == "prod" ? false : true
-  enable_config_service = false
+  enable_config_service = local.enable_config_service
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # Prod tracks; staging pins until the first CI roll registers the renamed (ex-email-registry)
