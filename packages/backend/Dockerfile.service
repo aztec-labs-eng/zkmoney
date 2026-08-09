@@ -177,8 +177,8 @@ RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
 
 WORKDIR /repo
 
-# wget for the ECS container healthcheck (lib/ecs-service's CMD-SHELL probe);
-# not in node:*-slim by default.
+# wget for the ECS container healthcheck (iac/modules/ecs-service's CMD-SHELL
+# probe); not in node:*-slim by default.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends wget \
  && rm -rf /var/lib/apt/lists/*

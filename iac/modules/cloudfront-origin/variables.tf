@@ -38,7 +38,7 @@ variable "origin_http_port" {
 }
 
 variable "viewer_request_function_arn" {
-  description = "Optional CloudFront Function ARN to associate at the viewer-request event. Used by the dev tier's relayer distribution for a shared-secret header gate. Null = no function attached."
+  description = "Optional CloudFront Function ARN to associate at the viewer-request event (e.g. a shared-secret header gate). Null = no function attached."
   type        = string
   default     = null
 }

@@ -6,7 +6,7 @@ Infrastructure-as-code for the Obsidion backend.
 
 The repo distinguishes between:
 
-- **Deployment tier** (the _shape_ of the running infrastructure): `dev` / `staging` / `prod`.
+- **Deployment tier** (the _shape_ of the running infrastructure): `staging` / `prod`.
 - **L2 network** (which Aztec network the services point at): `sandbox` / `testnet` / `mainnet`.
 
 The two are independent. Staging tier typically deploys against testnet; prod against mainnet. The
@@ -17,13 +17,10 @@ network.
 
 | Tier      | Shape                                                              | Typical network | Purpose                                                                    |
 | --------- | ------------------------------------------------------------------ | --------------- | -------------------------------------------------------------------------- |
-| `dev`     | Single-VM compose (`iac/backend-compose/` stack)           | testnet         | Cheap internal box.                                                        |
 | `staging` | Cloud-native: ECS/Fargate, ALB, RDS, EventBridge, SQS, Secrets Mgr | testnet         | Production-shape rehearsal. If staging works, prod works.                  |
 | `prod`    | Same shape as staging, separate account, gated reviewers, tag-only | mainnet         | Real money.                                                                |
 
-Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier. The dev
-tier is its own thing because compose-on-a-VM is cheap and we want it for internal demos and
-hotfix-validation without spinning up the full cloud-native stack.
+Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier.
 
 The `prod` tier's own root lives at `envs/prod/app/` (`prod` isn't itself a root — see Layout below).
 `envs/prod/core/` is not a fourth tier — it's account-level foundational infra (the zk.money DNS
@@ -31,7 +28,7 @@ zone, its own narrowly-scoped OIDC role, and future pieces like log storage) tha
 on but none of them owns. It's nested under `envs/prod/` on disk only because it happens to share
 prod's AWS account, not because prod owns it — own state, own OIDC roles, and its own flag and
 apply job, entirely separate from `envs/prod/app`'s. See "Core infra"
-below for why it's applied differently from dev/staging/prod.
+below for why it's applied differently from staging/prod.
 
 `envs/staging/` gets the same `core`/`app` split, for the same reason but in reverse: `staging/core`
 (DNSSEC signing + the tier's three CI OIDC roles) is small and rarely changes, `staging/app` (every
@@ -43,13 +40,11 @@ top-level sibling.
 
 ```
 iac/
-  backend-compose/            # Dockerfile + docker-compose.yml (dev tier only)
   modules/                    # reusable Terraform modules
     address-registry/         # S3 + CloudFront for addresses/<version>.json
     service-secret/           # convention-named SecureString parameters in SSM Parameter Store
     github-oidc-role/         # OIDC trust + IAM role per tier
   envs/
-    dev/                      # single-VM compose; SSM-driven deploys
     staging/                  # not a root itself -- two sibling roots, same AWS account
       core/                   # DNSSEC signing (dnssec.tf) + the tier's 3 CI OIDC roles (oidc.tf)
       app/                    # production-shape service stack: ECS/RDS/ALB/EventBridge/SQS/
@@ -91,7 +86,7 @@ never exercised — `envs/prod/core` has no subdirectories.
 
 ## Infra CI
 
-Unlike `dev` (SSM-driven, applied by hand), every root under `envs/` runs through two workflows split
+Every root under `envs/` runs through two workflows split
 on the credential boundary — `ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and
 `deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). `ci-infra.yml` is one ungated `check` plus a plan
 job per staging root; `deploy-infra.yml` is one apply job per root, each gated on a per-root flag.

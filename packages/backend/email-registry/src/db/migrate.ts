@@ -7,9 +7,9 @@
  * runner doesn't transitively load the drizzle schema (and its Aztec deps)
  * during a deploy-time migration step.
  *
- * Invoked by `pnpm db:migrate` and by the deploy workflow's
- * `docker compose run --rm email-registry pnpm db:migrate` step before
- * bringing the HTTP service up. Drizzle's own migration tooling
+ * Invoked by `pnpm db:migrate`, run from a checkout against the target
+ * database (staging/prod: through the bastion SSM tunnel — see
+ * iac/docs/staging-deploy-runbook.md). Drizzle's own migration tooling
  * (`drizzle-kit migrate`) is unused — there's no drizzle.config in the
  * package, and init-schema.sql is the authoritative bootstrap.
  */
