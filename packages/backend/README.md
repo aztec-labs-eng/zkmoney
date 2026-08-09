@@ -2,47 +2,30 @@
 
 ## Local Development
 
-Start all services needed for wallet-mobile testing:
+Start each service in a separate terminal:
+
+### OIDC JWK cron
+
+Hourly sync of Google/Apple JWKS into the on-chain `OidcKeyRegistry`. No-op on sandbox
+(deploy.ts seeds the registry there).
 
 ```bash
-# 1. Start PostgreSQL (required for email-registry)
-cd packages/backend/email-registry && docker compose up -d
-
-# 2. Create tables (first time only)
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx src/scripts/create_tables.ts
-```
-
-Then start each service in a separate terminal:
-
-### Email Registry (port 5010)
-
-Stores email-to-address mappings, sub-hash lookups, and JWK IDs. On testnet, runs hourly JWK sync with Google.
-
-```bash
-cd packages/backend/email-registry
-
-# Sandbox
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" pnpm start
-
-# Testnet
-NETWORK=testnet DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" pnpm start
+cd packages/backend/oidc-jwk-cron
+NETWORK=testnet pnpm start
 ```
 
 | Env Var | Default | Description |
 |---------|---------|-------------|
 | `NETWORK` | `sandbox` | `sandbox` or `testnet` |
-| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5433/email_registry` | PostgreSQL connection |
-| `PORT` | `5010` | Server port |
-| `ADMIN_SECRET_KEY` | *(from `../.env`)* | Required for JWK sync cron (testnet only) |
+| `ADMIN_SECRET_KEY` | *(from `../.env`)* | Registry operator key — the cron refuses to start without it |
 | `AZTEC_NODE_URL` | Auto per network | Aztec node RPC |
 
-## Admin Scripts (Email Registry)
+## Admin Scripts (OidcKeyRegistry)
 
 ```bash
-cd packages/backend/email-registry
+cd packages/backend/oidc-jwk-cron
 
-pnpm script:deploy          # Deploy email registry contract
-pnpm script:update-jwk      # Sync JWK keys from Google
+pnpm script:update-jwk      # Sync issuer JWKS now
 pnpm script:update-aud      # Add audience (Google client ID)
 pnpm script:remove-aud      # Remove audience
 pnpm script:remove-jwk      # Remove specific JWK key
@@ -75,19 +58,6 @@ USE_HARDCODED_ARTIFACT=true
 > for non-sandbox networks. In CI / staging, secrets are fetched from AWS Secrets Manager via the
 > GitHub Actions OIDC role; never commit a real key to `.env` or `deployed-contracts.json`.
 
-## Database
-
-```bash
-cd packages/backend/email-registry
-docker compose up -d      # Start postgres
-docker compose down       # Stop postgres
-```
-
-Clean all data:
-```bash
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx -e "import pg from 'pg'; const p = new pg.Pool({connectionString: process.env.DATABASE_URL}); p.query('DELETE FROM jwk_ids')).then(() => p.query('DELETE FROM escrow_records')).then(() => { console.log('cleaned'); return p.end() })"
-```
-
 ## Server Operations
 
 ### SSH
@@ -99,9 +69,6 @@ ssh -i ~/.ssh/id_ed25519 ubuntu@pxe.obsidion.xyz
 ### Deploy to server
 
 ```bash
-# Email registry
-rsync -av --exclude='.git' --exclude='node_modules' --exclude='data' --exclude='.env' --exclude='*.log' -e "ssh -i ~/.ssh/id_ed25519" ./email-registry/ ubuntu@35.223.207.154:/home/ubuntu/email-registry/
-
 # Address registry
 rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./address-registry/ ubuntu@35.223.207.154:/home/ubuntu/address-registry
 
@@ -112,7 +79,6 @@ rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./artifact-registry/ ubuntu@35.223.207.1
 ### Server tmux sessions
 
 ```bash
-tmux a -t email     # Email registry logs
 tmux a -t address   # Address registry logs
 tmux a -t artifact  # Artifact registry logs
 ```

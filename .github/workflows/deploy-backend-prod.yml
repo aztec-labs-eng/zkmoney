@@ -39,8 +39,8 @@ jobs:
   # Split out of the image build because a matrix job cannot own job outputs
   # (last writer wins). Holds no AWS credentials, so it adds no `environment`
   # approval gate — the reviewer prompts stay on build-images and roll-services.
-  # DEFERRED (2026-07-14): email-registry (and its jwk-cron) is not yet wired into the
-  # prod pipeline — only account-service ships. Its entries are commented out
+  # DEFERRED (2026-07-14): oidc-jwk-cron is not yet wired into the prod
+  # pipeline — only account-service ships. Its entries are commented out
   # below; see the runbook's "Re-enabling deferred services" section.
   preflight:
     name: Preflight
@@ -60,15 +60,14 @@ jobs:
       - id: images
         env:
           REQUESTED: ${{ inputs.services }}
-          # DEFERRED (2026-07-14): uncomment both lines to re-enable email-registry — see runbook.
+          # DEFERRED (2026-07-14): uncomment both lines to re-enable oidc-jwk-cron — see runbook.
           IMAGES: |
             [
-              # {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
+              # {"image":"oidc-jwk-cron",   "dir":"packages/backend/oidc-jwk-cron",   "entry":"jwk-cron.ts"},
               {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
             ]
           SERVICE_MAP: |
-            # email-registry=email-registry
-            # email-registry-jwk-cron=email-registry
+            # oidc-jwk-cron=oidc-jwk-cron
             account-service=account-service
         run: .github/scripts/resolve-image-matrix.sh
 
@@ -257,11 +256,10 @@ jobs:
           REQUESTED: ${{ inputs.services }}
           SERVICES: |
             [
-              # {"name":"email-registry", "image":"email-registry", "kind":"service"},
-              # {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+              # {"name":"oidc-jwk-cron", "image":"oidc-jwk-cron", "kind":"scheduled"},
               {"name":"account-service", "image":"account-service", "kind":"service"}
             ]
-          VALID_HINT: email-registry deferred — see runbook
+          VALID_HINT: oidc-jwk-cron deferred — see runbook
         run: .github/scripts/resolve-roll-matrix.sh
 
   # Per service: describe current task def → patch image → register revision →
