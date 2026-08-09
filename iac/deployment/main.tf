@@ -1,4 +1,6 @@
-# Run with prod-account credentials (AWS_PROFILE or var.aws_profile).
+# One root, two tiers: `-var environment=staging|prod` selects every per-tier value (environment.tf).
+# Run with the matching account's credentials — the caller-identity interlock in
+# environment.tf refuses a mismatch before anything is planned.
 
 terraform {
   required_version = ">= 1.10"
@@ -14,9 +16,13 @@ terraform {
     }
   }
 
+  # Partial configuration — only the invariants live here. init injects the per-environment
+  # rest (both tiers keep their pre-consolidation state paths; migrating the keys is a
+  # separate, optional change):
+  #   terraform init \
+  #     -backend-config=bucket=obsidion-tfstate-<env> \
+  #     -backend-config=key=iac/envs/<env>/app/terraform.tfstate
   backend "s3" {
-    bucket       = "obsidion-tfstate-prod"
-    key          = "iac/envs/prod/app/terraform.tfstate"
     region       = "eu-west-2"
     use_lockfile = true
     encrypt      = true
@@ -29,7 +35,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      env       = "prod"
+      env       = var.environment
       project   = "obsidion-wallet"
       managedBy = "terraform"
     }
@@ -44,7 +50,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      env       = "prod"
+      env       = var.environment
       project   = "obsidion-wallet"
       managedBy = "terraform"
     }

@@ -10,7 +10,7 @@ locals {
 }
 
 # Not an actual ceiling — a no-op AllowAll boundary that satisfies whatever guardrail requires
-# broad roles to carry one (same shape as iac/envs/prod/app/admin-role.tf).
+# broad roles to carry one (same shape as deploy-role.tf's aws_iam_policy.deploy_admin_boundary).
 resource "aws_iam_policy" "admin_boundary" {
   name        = "github-actions-infra-core-boundary"
   description = "Permissions boundary for the core-infra GitHub OIDC apply role."

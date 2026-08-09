@@ -22,7 +22,7 @@ bastion instead.
 
 ```sh
 # Get the bastion ID and connect via SSM Session Manager
-aws ssm start-session --target $(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)
+aws ssm start-session --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
 
 # Inside the session
 export TIER=staging
@@ -100,12 +100,12 @@ broadcast a real transaction.
 # AWS-generated key (usable right after apply)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(terraform -chdir=iac/envs/prod/app output -raw eoa_key_arn)" 0xRecipient 0.001
+  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw eoa_key_arn)" 0xRecipient 0.001
 
 # BYOK key — import material FIRST (else KMSInvalidStateException)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(terraform -chdir=iac/envs/prod/app output -raw byok_eoa_key_arn)" 0xRecipient 0.001
+  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw byok_eoa_key_arn)" 0xRecipient 0.001
 ```
 
 `SEPOLIA_RPC_URL` defaults to a public node; override for a paid endpoint. The script refuses to

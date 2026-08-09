@@ -210,7 +210,7 @@ jobs:
 
       # ECR rejects buildkit's default cache manifest, hence image-manifest +
       # oci-mediatypes. One tag per image, so parallel jobs never race on it;
-      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging/app).
+      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/deployment, staging).
       # zstd on the cache export: buildkit is the only consumer of the cache
       # ref, and gzip of the cache blobs dominated the old build time.
       - name: Build + push

@@ -152,12 +152,13 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
-    // One per terraform root. ci-infra.yml and deploy-infra.yml carry a job per flag, named
-    // for the root so tf-root.sh can derive the path from the job id.
+    // One per terraform root+env. ci-infra.yml and deploy-infra.yml carry a job per flag, named
+    // so tf-root.sh can derive the path (and environment flag) from the job id. The two app
+    // flags both key on the joint iac/deployment root — one flagged root, two tiers.
     iac_accounts_nonprod: allIac || any("iac/accounts/nonprod/"),
-    iac_staging_app: allIac || any("iac/envs/staging/app/"),
+    iac_staging_app: allIac || any("iac/deployment/"),
     iac_accounts_prod: allIac || any("iac/accounts/prod/"),
-    iac_prod_app: allIac || any("iac/envs/prod/app/"),
+    iac_prod_app: allIac || any("iac/deployment/"),
 
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
     // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact

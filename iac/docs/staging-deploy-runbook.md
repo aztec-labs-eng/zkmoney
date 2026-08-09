@@ -48,16 +48,24 @@ RDS is bootstrapped.
 ### 5a — Pin image tags, then apply
 
 The backend-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
-so the tfvars value is the **bare SHA**, not `<service>-<sha>`. The
-`terraform.tfvars.example` default of `"latest"` resolves to `:oidc-jwk-cron-latest`
-etc. — a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
+so the value is the **bare SHA**, not `<service>-<sha>`. The variable default of
+`"latest"` resolves to `:oidc-jwk-cron-latest` etc. — a tag that doesn't exist in
+IMMUTABLE ECR — so it must be overridden.
+
+Staging is the joint `iac/deployment` root run with `-var environment=staging`
+(see its README for the invocation pattern; init once per shell/checkout):
 
 ```sh
-cd iac/envs/staging/app
-# in terraform.tfvars, set to the Step-4 short SHA (no service prefix):
-#   oidc_jwk_cron_image_tag    = "<sha>"
-#   account_service_image_tag  = "<sha>"   # first bring-up also needs track=false — see "Adding account-service"
-terraform apply
+cd iac/deployment
+TF_DATA_DIR=.terraform-staging terraform init \
+  -backend-config=bucket=obsidion-tfstate-staging \
+  -backend-config=key=iac/envs/staging/app/terraform.tfstate
+
+# <sha> = the Step-4 short SHA (no service prefix); a first bring-up of
+# account-service also needs track=false — see "Adding account-service"
+TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
+  -var 'oidc_jwk_cron_image_tag=<sha>' \
+  -var 'account_service_image_tag=<sha>'
 ```
 
 This brings up VPC, RDS, ECS cluster + services, ALB, SQS, the bastion, and the
@@ -78,13 +86,13 @@ It creates a database + LOGIN role per service and writes
 
 ```sh
 aws ssm start-session \
-  --target $(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)
+  --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
 
 # inside the session:
 export TIER=staging
 export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(terraform -chdir=iac/envs/staging/app output -raw rds_master_secret_arn)
-export RDS_ENDPOINT=$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)
+export RDS_MASTER_SECRET_ARN=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_master_secret_arn)
+export RDS_ENDPOINT=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)
 export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
@@ -201,7 +209,7 @@ for sub in account-service; do
 done
 
 # Paylink API (HTTP-API v2 — must NOT return the stub shape after Step 7)
-curl -fsS "$(terraform -chdir=iac/envs/staging/app output -raw paylink_api_endpoint)/paylink/health" || true
+curl -fsS "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw paylink_api_endpoint)/paylink/health" || true
 ```
 
 ### Seed initial state
@@ -248,12 +256,13 @@ with a warning (no ECS service yet) — still a green run.
 ### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
-cd iac/envs/staging/app
-# in terraform.tfvars:
-#   account_service_image_tag            = "<sha>"
-#   account_service_track_deployed_image = false   # brand-new family; flip true in AS-8
-#   account_service_enabled_services     = "domain,paymaster,bundler"  # or "domain" for a phased first deploy
-terraform apply
+cd iac/deployment
+TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
+  -var 'account_service_image_tag=<sha>' \
+  -var 'account_service_track_deployed_image=false' \
+  -var 'account_service_enabled_services=domain,paymaster,bundler'
+# track=false: brand-new family, flip true in AS-8. Or enabled_services=domain
+# for a phased first deploy.
 ```
 
 The task starts crash-looping immediately (no config yet). Expected. No KMS keys
@@ -324,9 +333,9 @@ Instead tunnel RDS to a local checkout and run the real `migrate.ts`:
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
 aws ssm start-session --region eu-west-2 \
-  --target "$(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)" \
+  --target "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "{\"host\":[\"$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
+  --parameters "{\"host\":[\"$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
 
 # 2) in another shell, from a local oxide-bump checkout — take the SSM DATABASE_URL,
 #    rewrite the host to localhost:5432, and KEEP the ?sslmode=no-verify query:
@@ -351,8 +360,8 @@ rows), so a missed run degrades retention timing, not behavior.
 ### AS-8 — Flip `track_deployed_image`, re-roll, smoke
 
 ```sh
-# in terraform.tfvars: account_service_track_deployed_image = true
-cd iac/envs/staging/app && terraform apply
+# track is back to its default (true) — no override needed
+cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
 aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
@@ -382,9 +391,8 @@ three `OXIDE_ACCOUNT_X_*` shells. Never set that env var by hand: `config.ts`
 refuses to boot when the two disagree, which is exactly why it is derived.
 
 ```sh
-# in terraform.tfvars:
-#   account_service_enabled_services = "domain,paymaster,bundler,xauth"
-cd iac/envs/staging/app && terraform apply
+# xauth is staging's default enabled_services branch — no override needed
+cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
 ```
 
 Apply creates the three shells holding `REPLACE`, and
@@ -472,9 +480,9 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
 1. **Build the image** — dispatch `deploy-backend-staging` with
    `services: zkmoney-api`; the roll step skips green (no service yet). Note the
    8-char `<sha>`.
-2. **Apply** — in `terraform.tfvars`: `zkmoney_api_image_tag = "<sha>"`,
-   `zkmoney_api_track_deployed_image = false`; `terraform apply`. The task
-   crash-loops until the DB exists — expected.
+2. **Apply** — `-var 'zkmoney_api_image_tag=<sha>'`
+   `-var 'zkmoney_api_track_deployed_image=false'` on the staging apply (5a
+   pattern). The task crash-loops until the DB exists — expected.
 3. **Bootstrap the DB** — re-run `rds-bootstrap.sh` from the bastion (Step 5b);
    idempotent, adds the `zkmoney_api` DB + role and writes
    `/obsidion/staging/zkmoney-api/DATABASE_URL`. It also creates the
@@ -609,7 +617,7 @@ account-service's runtime L1 signers are the **raw operator keys** seeded at
   is the bastion, reached via SSM Session Manager solely for `rds-bootstrap.sh`
   and ad-hoc `psql`.
 - **No re-tagging `latest` in ECR** — the repo is IMMUTABLE; every deploy pushes
-  a new `<service>-<sha>` tag and pins it in `terraform.tfvars`.
+  a new `<service>-<sha>` tag and pins it via `-var '<service>_image_tag=<sha>'`.
 - **No KMS keys for account-service.** Its one operator signer (domainOwner) is
   a raw private key in SSM (AS-3), reusing the existing staging key — no
   `kms-import-material.sh`, no `byok = true`. Moving it into KMS (recommended
