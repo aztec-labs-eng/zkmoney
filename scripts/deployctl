@@ -16,9 +16,8 @@ usage() {
   cat <<'EOF'
 Usage: scripts/deployctl <layer> <action> --target <target>
 
-  infra plan        --target staging|prod    terraform plan of iac/deployment
-  infra apply       --target staging|prod    terraform apply of iac/deployment
-  contracts apply       (not wired yet)
+  infra deploy      --target staging|prod [--dry-run]   terraform apply of iac/deployment (--dry-run plans only)
+  contracts deploy      (not wired yet)
   backend build|roll    (not wired yet)
   config reconcile      (not wired yet)
 
@@ -32,10 +31,11 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target=""
+target="" dry_run=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
+    --dry-run) dry_run=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -56,17 +56,16 @@ check_aws_account() {
 }
 
 case "${layer} ${action}" in
-  "infra plan")
+  "infra deploy")
     need terraform
     check_aws_account
-    PLAN_ONLY=true exec .github/scripts/tf-apply.sh "plan-${target}-app"
-    ;;
-  "infra apply")
-    need terraform
-    check_aws_account
+    if [ "${dry_run}" = true ]; then
+      PLAN_ONLY=true exec .github/scripts/tf-apply.sh "plan-${target}-app"
+    fi
     exec .github/scripts/tf-apply.sh "apply-${target}-app"
     ;;
-  "contracts apply"|"backend build"|"backend roll"|"config reconcile")
+  "contracts deploy"|"backend build"|"backend roll"|"config reconcile")
+    [ "${dry_run}" = false ] || die "'${layer} ${action}' does not take --dry-run"
     die "'${layer} ${action}' is not wired yet"
     ;;
   *)
