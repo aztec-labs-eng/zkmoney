@@ -50,26 +50,22 @@ echo ""
 
 # 1. Start PostgreSQL
 echo "Starting PostgreSQL..."
-(cd "$BACKEND_DIR/email-registry" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 (cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
-# 2. Create tables if needed
+# 2. Create account-service DB if needed
 echo "Ensuring DB tables exist..."
-(cd "$BACKEND_DIR/email-registry" && \
-  DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
-  npx tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) || echo "  account_service DB already exists"
 
 echo ""
 echo "Starting services..."
 echo "  Address Registry    → localhost:8082"
-echo "  Email Registry     → localhost:5010 (with JWK sync)"
+echo "  OIDC JWK cron      → hourly OidcKeyRegistry sync (no port)"
 echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5060 8082; do
+for port in 5060 8082; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -103,22 +99,21 @@ else
   echo "  (account-service skipped — set OXIDE_ACCOUNT_REGISTRY to enable)"
 fi
 
-# 4. Start all other services in background
-(cd "$BACKEND_DIR/email-registry" && \
-  DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
+# 4. Start the OIDC JWK sync cron in background
+(cd "$BACKEND_DIR/oidc-jwk-cron" && \
   NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
   ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
-  npx tsx app.ts) &
-PID_EMAIL=$!
+  npx tsx jwk-cron.ts) &
+PID_JWK_CRON=$!
 
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Address Registry PID: $PID_ADDR"
-echo "  Email Registry   PID: $PID_EMAIL"
+echo "  OIDC JWK cron    PID: $PID_JWK_CRON"
 [ -n "$PID_ACCOUNT" ] && echo "  Account Service  PID: $PID_ACCOUNT"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_JWK_CRON $PID_ADDR $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
 wait
