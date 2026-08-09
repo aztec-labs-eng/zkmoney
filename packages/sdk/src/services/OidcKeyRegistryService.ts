@@ -8,9 +8,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 
 /**
  * OidcKeyRegistry: on-chain attestation of the currently-trusted Apple/Google JWKS used to claim
- * email payment links. This keeps only the JWKS + aud allowlist checks needed to
- * pre-validate cached zkJWT proofs before reuse; the old EmailRegistry's email<->address
- * association feature was removed.
+ * email payment links. Exposes the JWKS + aud allowlist checks needed to
+ * pre-validate cached zkJWT proofs before reuse.
  */
 export class OidcKeyRegistryService extends ServiceContractBase {
   constructor(wallet: ObsidionWallet, oidcKeyRegistryAddress?: AztecAddress) {

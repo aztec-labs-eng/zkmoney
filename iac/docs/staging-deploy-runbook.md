@@ -1,9 +1,7 @@
 # Staging tier deploy runbook
 
 Staging is **production-shape, on testnet** — ECS/Fargate, ALB, RDS, EventBridge,
-SQS, KMS, Lambdas, all on `eu-west-2`. If staging works, prod works. The
-cloud-native shape is why staging does not reuse the dev tier's single-VM
-compose path.
+SQS, KMS, Lambdas, all on `eu-west-2`. If staging works, prod works.
 
 This runbook covers the steps **after** `deploy-backend-staging` has run
 successfully — i.e. the per-service images are built and pushed to ECR, but the
@@ -136,8 +134,8 @@ the registry S3 bucket. The deployer pays L1 gas from
 > you hit this, it's a workflow-region mismatch, not a missing secret.)
 
 > **Pin watching.** `AZTEC_VERSION` in the workflow YAML (`5.1.0`) must match the
-> `@aztec/*` deps in `pnpm-lock.yaml` and `iac/scripts/deploy-host.sh`. Bumping
-> requires a coordinated change across all three.
+> `@aztec/*` deps in `pnpm-lock.yaml`. Bumping requires a coordinated change
+> across both.
 
 Smoke-verify the registry published:
 

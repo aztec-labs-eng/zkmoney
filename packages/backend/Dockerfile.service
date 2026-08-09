@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Generic backend-service Dockerfile. Build with repo root as context:
-#   docker build -f iac/backend-compose/Dockerfile.service \
+#   docker build -f packages/backend/Dockerfile.service \
 #     --build-arg SERVICE_DIR=packages/backend/<svc> --build-arg ENTRY=app.ts -t obsidion/<svc> .
 #
 # Four stages, each cached on a different cache key:
@@ -26,7 +26,7 @@
 # nodejs_module.node); Node 22 ships Set.prototype.intersection (required by
 # @aztec/pxe). Alpine is out — musl can't load the glibc-linked .node binary.
 #
-# Requires BuildKit (default in Docker 20.10+, compose v2).
+# Requires BuildKit (default in Docker 20.10+).
 
 ARG NODE_IMAGE=node:22-trixie-slim
 
@@ -36,9 +36,9 @@ ARG NODE_IMAGE=node:22-trixie-slim
 # yarn-project packages use `dest/` (not `dist/`) for build output — exclude
 # both so we don't capture stale build artifacts as manifests.
 #
-# Pairs with iac/backend-compose/.dockerignore which keeps node_modules,
-# dist/, packages/mobile, and other noise out of the context tarball that
-# arrives at the daemon.
+# Pairs with the repo-root .dockerignore (the context root's is the one that
+# applies) which keeps node_modules, packages/mobile, and other noise out of
+# the context tarball that arrives at the daemon.
 FROM ${NODE_IMAGE} AS manifests
 
 WORKDIR /src
@@ -177,13 +177,10 @@ RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
 
 WORKDIR /repo
 
-# wget for compose healthchecks; not in node:*-slim by default.
-# postgresql-client for email-registry `pnpm db:migrate` step, which calls
-# `psql` against the per-service Postgres role to apply numbered SQL migrations
-# under src/db/migrations/. deploy-host.sh's migrate_for() invokes this on
-# deploys that include that service.
+# wget for the ECS container healthcheck (iac/modules/ecs-service's CMD-SHELL
+# probe); not in node:*-slim by default.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends wget postgresql-client \
+ && apt-get install -y --no-install-recommends wget \
  && rm -rf /var/lib/apt/lists/*
 
 # Create app user + chown /repo before COPY to avoid pathological recursive

@@ -5,8 +5,7 @@ ALB, RDS, EventBridge, SQS, SSM Parameter Store. The point of staging in this re
 faithful replica of `prod`; the only meaningful differences are network (testnet vs mainnet), AWS
 account, and required-reviewer policy.
 
-If staging works, prod works. That promise is why the dev tier (`envs/dev/`) — single-VM compose —
-does not live in this directory.
+If staging works, prod works.
 
 Split out of the former `iac/envs/staging` monolithic root into this `app` root (services) and the
 sibling `../core` root (DNSSEC signing + the three CI OIDC roles) — same core/app rationale as

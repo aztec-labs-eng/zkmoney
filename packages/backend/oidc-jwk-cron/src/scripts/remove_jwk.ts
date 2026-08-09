@@ -16,7 +16,7 @@ async function main(): Promise<void> {
 
   const { wallet, adminAccount } = await placeholder()
 
-  const emailRegistry = new OidcKeyRegistryServer(
+  const registry = new OidcKeyRegistryServer(
     wallet,
     adminAccount,
     networkId,
@@ -26,7 +26,7 @@ async function main(): Promise<void> {
     console.log(`Checking if JWK ID ${jwkId} is valid in contract...`)
 
     const jwkIdFr = BigInt(jwkId)
-    const isValid = await emailRegistry.simulatePublicIsValidJwk(jwkIdFr)
+    const isValid = await registry.simulatePublicIsValidJwk(jwkIdFr)
 
     if (!isValid) {
       console.log("JWK ID is not currently valid in the contract")
@@ -34,7 +34,7 @@ async function main(): Promise<void> {
     }
 
     console.log("Removing JWK ID from contract...")
-    await emailRegistry.removeJWK(jwkIdFr)
+    await registry.removeJWK(jwkIdFr)
 
     console.log("JWK ID removed successfully from contract")
   } catch (error) {

@@ -24,9 +24,5 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "exclude": [
-    "node_modules",
-    "src/routes/__tests__",
-    "src/lambda"
-  ]
+  "exclude": ["node_modules", "dist"]
 }

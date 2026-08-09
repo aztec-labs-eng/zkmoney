@@ -52,9 +52,9 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     jwkId: bigint,
     issuerOrHash: string | bigint = GOOGLE_OIDC_ISSUER,
   ): Promise<boolean> {
-    const emailRegistry = await this.getOidcKeyRegistry()
+    const registry = await this.getOidcKeyRegistry()
     const hIss = this.issuerToHash(issuerOrHash)
-    const { result } = await emailRegistry.methods
+    const { result } = await registry.methods
       .is_valid_jwk(hIss, jwkId)
       .simulate({ from: this.getDeployer() })
     return result
@@ -66,12 +66,12 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     options?: SendInteractionOptions,
   ) {
     try {
-      const emailRegistry = await this.getOidcKeyRegistry()
+      const registry = await this.getOidcKeyRegistry()
       const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
       const hIss = this.issuerToHash(issuerOrHash)
       const paddedJwkIds = this.padJwkIds(jwkIds)
 
-      await emailRegistry.methods
+      await registry.methods
         .set_issuer_jwks(hIss, paddedJwkIds, jwkIds.length)
         .send(sendOptions)
 
@@ -125,10 +125,10 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
   public async addAudToContract(aud: string, options?: SendInteractionOptions) {
     console.log("addAudToContract...")
     const audHash = processAud(aud)
-    const emailRegistry = await this.getOidcKeyRegistry()
+    const registry = await this.getOidcKeyRegistry()
 
     try {
-      const { result: isAudInContract } = await emailRegistry.methods
+      const { result: isAudInContract } = await registry.methods
         .is_aud_allowed(BigInt(audHash))
         .simulate({ from: this.getDeployer() })
       if (isAudInContract) {
@@ -137,7 +137,7 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
       }
 
       const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
-      await emailRegistry.methods.add_aud(BigInt(audHash)).send(sendOptions)
+      await registry.methods.add_aud(BigInt(audHash)).send(sendOptions)
       console.log("Aud added to contract")
     } catch (error) {
       console.error("Error adding aud to contract:", error)
@@ -145,12 +145,12 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
   }
 
   public async removeAudFromContract(aud: string, options?: SendInteractionOptions) {
-    const emailRegistry = await this.getOidcKeyRegistry()
+    const registry = await this.getOidcKeyRegistry()
     const audHash = processAud(aud)
 
     try {
       const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
-      await emailRegistry.methods.remove_aud(BigInt(audHash)).send(sendOptions)
+      await registry.methods.remove_aud(BigInt(audHash)).send(sendOptions)
       console.log("Aud removed from contract")
     } catch (error) {
       console.error("Error removing aud from contract:", error)
@@ -168,12 +168,12 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
 
   async deployOidcKeyRegistryAndInitialize(aud: string, options?: SendInteractionOptions) {
     console.log("Deploying and initializing OidcKeyRegistry contract...")
-    const emailRegistry = await this.deployOidcKeyRegistry(options)
+    const registry = await this.deployOidcKeyRegistry(options)
 
     console.log("Adding audience to contract...")
     await this.addAudToContract(aud, options)
 
-    return emailRegistry
+    return registry
   }
 
   public async batchAddAudsAndJWKs(
@@ -190,7 +190,7 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     appleJwkIds: bigint[],
     options?: SendInteractionOptions,
   ) {
-    const emailRegistry = await this.getOidcKeyRegistry()
+    const registry = await this.getOidcKeyRegistry()
     const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
     const paddedGoogleJwkIds = this.padJwkIds(googleJwkIds)
     const paddedAppleJwkIds = this.padJwkIds(appleJwkIds)
@@ -198,13 +198,13 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     const appleIssuerHash = this.issuerToHash(APPLE_OIDC_ISSUER)
 
     const calls = [
-      ...auds.map((aud) => emailRegistry.methods.add_aud(BigInt(processAud(aud)))),
-      emailRegistry.methods.set_issuer_jwks(
+      ...auds.map((aud) => registry.methods.add_aud(BigInt(processAud(aud)))),
+      registry.methods.set_issuer_jwks(
         googleIssuerHash,
         paddedGoogleJwkIds,
         googleJwkIds.length,
       ),
-      emailRegistry.methods.set_issuer_jwks(
+      registry.methods.set_issuer_jwks(
         appleIssuerHash,
         paddedAppleJwkIds,
         appleJwkIds.length,

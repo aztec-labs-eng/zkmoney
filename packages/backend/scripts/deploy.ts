@@ -23,8 +23,7 @@
  *
  * Environment Variables:
  *   ADMIN_SECRET_KEY        Secret key for admin account (will generate new if not set)
- *   GOOGLE_CLIENT_ID        Google OAuth client ID for email registry
- *   EMAIL_REGISTRY_URL      Email-registry URL (self-reference embedded in deployed contracts)
+ *   GOOGLE_CLIENT_ID        Google OAuth client ID (OidcKeyRegistry aud)
  *   L1_MNEMONIC             L1 wallet mnemonic for fee bridging
  *   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
  *
@@ -32,7 +31,7 @@
  *   # Full sandbox deployment
  *   pnpm run:deploy -n sandbox --version 0.0.2
  *
- *   # Deploy only email registry on testnet
+ *   # Deploy only the OIDC key registry on testnet
  *   pnpm run:deploy -n testnet --version 0.0.2 --includes oidcKeyRegistry
  *
  *   # Force redeploy specific contracts
@@ -107,7 +106,6 @@ Available Contracts:
 Environment Variables:
   ADMIN_SECRET_KEY        Secret key for admin account
   GOOGLE_CLIENT_ID        Google OAuth client ID
-  EMAIL_REGISTRY_URL      Email-registry URL (self-reference embedded in deployed contracts)
   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
 
 Examples:

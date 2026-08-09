@@ -17,13 +17,13 @@ async function main(): Promise<void> {
 
   const { wallet, adminAccount } = await placeholder()
 
-  const emailRegistry = new OidcKeyRegistryServer(
+  const registry = new OidcKeyRegistryServer(
     wallet,
     adminAccount,
     networkId,
   )
 
-  const jwkSyncService = new JWKSyncService(emailRegistry)
+  const jwkSyncService = new JWKSyncService(registry)
 
   try {
     console.log("Updating JWK IDs from Google public keys...")
