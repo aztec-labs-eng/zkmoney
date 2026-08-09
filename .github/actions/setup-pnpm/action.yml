@@ -20,7 +20,10 @@ runs:
     - uses: actions/cache@v4
       with:
         path: ${{ env.STORE_PATH }}
-        key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+        # Explicit paths, not '**/pnpm-lock.yaml': the post-job save re-evaluates this
+        # key, and by then the workspace holds a full install — the glob walk blows
+        # hashFiles' 120s limit and fails the job.
+        key: pnpm-store-${{ hashFiles('pnpm-lock.yaml', 'packages/mobile/pnpm-lock.yaml') }}
         restore-keys: pnpm-store-
 
     - if: inputs.install == 'true'
