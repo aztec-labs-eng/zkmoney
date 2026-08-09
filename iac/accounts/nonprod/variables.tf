@@ -62,9 +62,9 @@ variable "address_registry_bucket_name" {
 }
 
 variable "config_service_enabled" {
-  description = "Attach the deploy role's config-service publish policy. Off until ../app's config_service_enabled flips — keep the two in lockstep."
+  description = "Attach the deploy role's config-service publish policy. Keep in lockstep with iac/deployment's enable_config_service local."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "config_service_bucket_name" {

@@ -24,9 +24,10 @@ data "aws_caller_identity" "current" {
 
 locals {
   # A local (not inline) because ssm-facts.tf gates the config-service facts on the same
-  # value. Flipping a tier on happens here, in lockstep with that tier's accounts/<tier>
-  # publish policy.
-  enable_config_service = false
+  # value. Flip a tier here, in lockstep with that tier's accounts/<tier> publish policy
+  # (accounts/nonprod var.config_service_enabled). Prod stays off until the
+  # registry-reader → profile-URL migration is proven on staging.
+  enable_config_service = var.environment == "prod" ? false : true
 }
 
 module "backend_tier" {
@@ -76,8 +77,7 @@ module "backend_tier" {
   address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
 
   # jwk-cron deferred from the initial prod launch — re-enable per iac/docs/prod-deploy-runbook.md.
-  # zkmoney-api / paylink not mirrored to prod yet; config-service off on both (staging flipped
-  # to false on next).
+  # zkmoney-api / paylink not mirrored to prod yet.
   enable_oidc_jwk_cron  = var.environment == "prod" ? false : true
   enable_zkmoney_api    = var.environment == "prod" ? false : true
   enable_paylink        = var.environment == "prod" ? false : true
