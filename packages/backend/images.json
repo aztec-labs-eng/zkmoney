@@ -1,0 +1,5 @@
+{
+  "oidc-jwk-cron": { "dir": "packages/backend/oidc-jwk-cron", "entry": "jwk-cron.ts" },
+  "account-service": { "dir": "packages/backend/account-service", "entry": "app.ts" },
+  "zkmoney-api": { "dir": "packages/backend/zkmoney-api", "entry": "app.ts" }
+}

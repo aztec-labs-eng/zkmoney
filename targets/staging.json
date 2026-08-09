@@ -7,5 +7,13 @@
     "deploy": "arn:aws:iam::482881544723:role/github-actions-staging",
     "infra": "arn:aws:iam::482881544723:role/github-actions-infra-staging",
     "infraPlan": "arn:aws:iam::482881544723:role/github-actions-infra-staging-plan"
+  },
+  "backend": {
+    "buildCache": true,
+    "services": {
+      "oidc-jwk-cron": { "image": "oidc-jwk-cron", "kind": "scheduled" },
+      "account-service": { "image": "account-service", "kind": "service" },
+      "zkmoney-api": { "image": "zkmoney-api", "kind": "service" }
+    }
   }
 }

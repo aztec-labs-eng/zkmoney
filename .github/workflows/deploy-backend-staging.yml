@@ -41,6 +41,7 @@ env:
   AZTEC_VERSION: 5.1.0
   AWS_REGION: eu-west-2
   NAME_PREFIX: obsidion-staging
+  TARGET: staging
 
 jobs:
   # ── Stage 1: resolve the build set and the image tag ────────────────────────
@@ -61,21 +62,11 @@ jobs:
         run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
       # Map inputs.services → the images to build (empty = all), as the matrix
-      # build-images fans out over. Mirrors the service→image sharing in
-      # plan-roll; fails fast on unknown names.
+      # build-images fans out over. The service table lives in targets/<target>.json
+      # (shared with deployctl); build recipes in packages/backend/images.json.
       - id: images
         env:
           REQUESTED: ${{ inputs.services }}
-          IMAGES: |
-            [
-              {"image":"oidc-jwk-cron",   "dir":"packages/backend/oidc-jwk-cron",   "entry":"jwk-cron.ts"},
-              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"},
-              {"image":"zkmoney-api",     "dir":"packages/backend/zkmoney-api",     "entry":"app.ts"}
-            ]
-          SERVICE_MAP: |
-            oidc-jwk-cron=oidc-jwk-cron
-            account-service=account-service
-            zkmoney-api=zkmoney-api
         run: .github/scripts/resolve-image-matrix.sh
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
@@ -252,15 +243,11 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
+      - uses: actions/checkout@v4
+
       - id: plan
         env:
           REQUESTED: ${{ inputs.services }}
-          SERVICES: |
-            [
-              {"name":"oidc-jwk-cron", "image":"oidc-jwk-cron", "kind":"scheduled"},
-              {"name":"account-service", "image":"account-service", "kind":"service"},
-              {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
-            ]
         run: .github/scripts/resolve-roll-matrix.sh
 
   # ── Stage 5: roll each ECS service ──────────────────────────────────────────

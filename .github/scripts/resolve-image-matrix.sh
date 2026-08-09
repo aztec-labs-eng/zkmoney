@@ -1,54 +1,29 @@
 #!/usr/bin/env bash
-# Resolve the `services` dispatch input into the image-build matrix. Empty input builds
-# everything; an unknown name or a filter matching nothing fails, because an empty matrix
-# is a silently successful no-op fan-out rather than an error.
+# Resolve the target's service selection into the image-build matrix [{image,dir,entry}].
+# Service→image comes from targets/<target>.json (the per-target service table shared with
+# deployctl); build recipes from packages/backend/images.json. Empty REQUESTED builds every
+# image the target's services use; an unknown name or a filter matching nothing fails,
+# because an empty matrix is a silently successful no-op fan-out rather than an error.
 #
-# IMAGES and SERVICE_MAP are jq program text and `service=image` lines respectively, so
-# both can carry #-commented entries for services deferred out of a tier.
-#
-# Usage: IMAGES=… SERVICE_MAP=… REQUESTED=<csv> resolve-image-matrix.sh
+# Usage: TARGET=<target> [REQUESTED=<csv>] resolve-image-matrix.sh
 
 set -euo pipefail
 
-: "${IMAGES:?IMAGES must be set}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+: "${TARGET:?TARGET must be set}"
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT not set — run inside GitHub Actions}"
-REQUESTED="${REQUESTED:-}"
 
-ALL=$(jq -nc "${IMAGES}")
+TARGET_FILE="targets/${TARGET}.json"
+[ -f "${TARGET_FILE}" ] || { echo "::error::unknown target '${TARGET}'"; exit 1; }
 
-if [ -z "${REQUESTED// /}" ]; then
-  echo "matrix=${ALL}" >> "${GITHUB_OUTPUT}"
-  echo "::notice::Building all images"
-  exit 0
-fi
+NAMES="$("${HERE}/backend-services.sh" "${TARGET_FILE}" "${REQUESTED:-}")"
 
-declare -A SERVICE_TO_IMAGE=()
-while IFS= read -r line; do
-  line="$(echo "${line%%#*}" | xargs)"
-  [ -z "${line}" ] && continue
-  SERVICE_TO_IMAGE["${line%%=*}"]="${line#*=}"
-done <<< "${SERVICE_MAP:-}"
+MATRIX="$(printf '%s\n' ${NAMES} | jq -Rn --slurpfile svcs <(jq .backend.services "${TARGET_FILE}") \
+  --slurpfile recipes packages/backend/images.json '
+  [inputs | $svcs[0][.].image] | unique
+  | map({image: ., dir: $recipes[0][.].dir, entry: $recipes[0][.].entry})
+  | if any(.dir == null or .entry == null) then error("image missing from packages/backend/images.json") else . end
+')"
 
-WANT=()
-IFS=',' read -ra SVCS <<< "${REQUESTED}"
-for raw in "${SVCS[@]}"; do
-  s=$(echo "${raw}" | xargs)
-  [ -z "${s}" ] && continue
-  img="${SERVICE_TO_IMAGE[${s}]:-}"
-  if [ -z "${img}" ]; then
-    echo "::error::Unknown service '${s}'. Valid: ${!SERVICE_TO_IMAGE[*]}"
-    exit 1
-  fi
-  WANT+=("${img}")
-done
-
-ASKED=$(printf '%s\n' "${WANT[@]}" | sort -u | jq -Rnc '[inputs]')
-FILTERED=$(jq -c --argjson asked "${ASKED}" '[.[] | select(.image as $i | $asked | index($i))]' <<< "${ALL}")
-
-if [ "$(jq 'length' <<< "${FILTERED}")" = "0" ]; then
-  echo "::error::No image matches '${REQUESTED}'"
-  exit 1
-fi
-
-echo "matrix=${FILTERED}" >> "${GITHUB_OUTPUT}"
-echo "::notice::Building images: $(jq -r '[.[].image] | join(", ")' <<< "${FILTERED}")"
+echo "matrix=$(jq -c . <<< "${MATRIX}")" >> "${GITHUB_OUTPUT}"
+echo "::notice::Building images: $(jq -r '[.[].image] | join(", ")' <<< "${MATRIX}")"

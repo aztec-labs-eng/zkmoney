@@ -11,6 +11,14 @@ data "aws_iam_policy_document" "staging_deploy" {
     resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/obsidion/staging/*"]
   }
 
+  # backend-roll.sh publishes the deployment record (live tag + digest per service) after
+  # each service stabilizes. Write access is the record subtree only, never the wider
+  # facts bus or the secret paths.
+  statement {
+    actions   = ["ssm:PutParameter"]
+    resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/obsidion/staging/facts/backend/*"]
+  }
+
   statement {
     actions   = ["kms:Decrypt"]
     resources = ["*"]

@@ -26,6 +26,11 @@ output "ecr_url" {
   value       = module.ecr.url
 }
 
+output "ecs_cluster_name" {
+  description = "The tier's ECS cluster — roll tooling resolves it from the facts bus."
+  value       = module.core.ecs_cluster_name
+}
+
 output "bastion_instance_id" {
   description = "Connect via `aws ssm start-session --target <id>` to run rds-bootstrap.sh or ad-hoc psql."
   value       = module.bastion.instance_id

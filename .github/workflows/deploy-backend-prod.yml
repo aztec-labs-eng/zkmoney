@@ -33,6 +33,7 @@ env:
   AZTEC_VERSION: 4.3.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
   NAME_PREFIX: obsidion-prod
+  TARGET: prod
 
 jobs:
   # ── Stage 1: resolve the build set and the image tag ────────────────────────
@@ -40,8 +41,8 @@ jobs:
   # (last writer wins). Holds no AWS credentials, so it adds no `environment`
   # approval gate — the reviewer prompts stay on build-images and roll-services.
   # DEFERRED (2026-07-14): oidc-jwk-cron is not yet wired into the prod
-  # pipeline — only account-service ships. Its entries are commented out
-  # below; see the runbook's "Re-enabling deferred services" section.
+  # pipeline — only account-service ships. The prod service table is
+  # targets/prod.json; see the runbook's "Re-enabling deferred services" section.
   preflight:
     name: Preflight
     runs-on: ubuntu-latest
@@ -56,19 +57,11 @@ jobs:
         run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
       # inputs.services → the images to build (empty/tag-push = all), as the
-      # matrix build-images fans out over. jq ignores the #-commented lines.
+      # matrix build-images fans out over. The prod service table is
+      # targets/prod.json; build recipes in packages/backend/images.json.
       - id: images
         env:
           REQUESTED: ${{ inputs.services }}
-          # DEFERRED (2026-07-14): uncomment both lines to re-enable oidc-jwk-cron — see runbook.
-          IMAGES: |
-            [
-              # {"image":"oidc-jwk-cron",   "dir":"packages/backend/oidc-jwk-cron",   "entry":"jwk-cron.ts"},
-              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
-            ]
-          SERVICE_MAP: |
-            # oidc-jwk-cron=oidc-jwk-cron
-            account-service=account-service
         run: .github/scripts/resolve-image-matrix.sh
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
@@ -251,15 +244,11 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
       - id: plan
         env:
           REQUESTED: ${{ inputs.services }}
-          SERVICES: |
-            [
-              # {"name":"oidc-jwk-cron", "image":"oidc-jwk-cron", "kind":"scheduled"},
-              {"name":"account-service", "image":"account-service", "kind":"service"}
-            ]
-          VALID_HINT: oidc-jwk-cron deferred — see runbook
         run: .github/scripts/resolve-roll-matrix.sh
 
   # Per service: describe current task def → patch image → register revision →
