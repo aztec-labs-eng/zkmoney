@@ -6,7 +6,7 @@ Infrastructure-as-code for the Obsidion backend.
 
 The repo distinguishes between:
 
-- **Deployment tier** (the _shape_ of the running infrastructure): `dev` / `staging` / `prod`.
+- **Deployment tier** (the _shape_ of the running infrastructure): `staging` / `prod`.
 - **L2 network** (which Aztec network the services point at): `sandbox` / `testnet` / `mainnet`.
 
 The two are independent. Staging tier typically deploys against testnet; prod against mainnet. The
@@ -17,7 +17,6 @@ network.
 
 | Tier      | Shape                                                              | Typical network | Purpose                                                                    |
 | --------- | ------------------------------------------------------------------ | --------------- | -------------------------------------------------------------------------- |
-| `dev`     | Single-VM compose (`iac/backend-compose/` stack)           | testnet         | Cheap internal box.                                                        |
 | `staging` | Cloud-native: ECS/Fargate, ALB, RDS, EventBridge, SSM          | testnet         | Production-shape rehearsal. If staging works, prod works.                  |
 | `prod`    | Same shape as staging, separate account, gated reviewers, tag-only | mainnet         | Real money.                                                                |
 
@@ -25,9 +24,9 @@ Staging and prod share a shape on purpose — that's the whole pitch of having a
 it's enforced structurally: both `app` roots are thin instantiations of **`modules/backend-tier`**,
 one module holding every resource definition, so a staging plan exercises the exact code prod
 applies and the tiers cannot drift silently. Every deliberate difference (sizing, origin lockdown,
-key mode, which services are enabled, secret-shell creation) is a named input on that module. The
-dev tier is its own thing because compose-on-a-VM is cheap and we want it for internal demos and
-hotfix-validation without spinning up the full cloud-native stack.
+key mode, which services are enabled, secret-shell creation) is a named input on that module.
+Local development doesn't need a tier: the sandbox scripts and each backend package's own compose
+file cover it.
 
 The `prod` tier's own root lives at `envs/prod/app/` (`prod` isn't itself a root — see Layout below).
 `accounts/` is not a fourth tier — it's account setup: the per-account foundational layer (DNS
@@ -44,7 +43,6 @@ large and changes constantly.
 
 ```
 iac/
-  backend-compose/            # Dockerfile + docker-compose.yml (dev tier only)
   modules/
     backend-tier/             # THE tier: the whole non-frontend backend stack for one env;
                               # staging/prod differences are inputs
@@ -65,7 +63,6 @@ iac/
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # oidc_roles.tf (github-actions-infra-core{,-plan} roles)
   envs/
-    dev/                      # single-VM compose; SSM-driven deploys
     staging/
       app/                    # thin backend-tier instantiation: staging shape (testnet, raw-key
                               # domainOwner, all services on) + the tfvars interface
@@ -119,7 +116,7 @@ never exercised — `accounts/prod` has no subdirectories.
 
 ## Infra CI
 
-Unlike `dev` (SSM-driven, applied by hand), every root under `accounts/` and `envs/` runs through two workflows split
+Every root under `accounts/` and `envs/` runs through two workflows split
 on the credential boundary — `ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and
 `deploy-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). `ci-infra.yml` is one ungated `check` plus a plan
 job per staging root; `deploy-infra.yml` is one apply job per root, each gated on a per-root flag.

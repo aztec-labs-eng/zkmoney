@@ -11,12 +11,9 @@ applies. `main.tf` here is the module call carrying staging's shape (cost-optimi
 domainOwner, all services enabled, secret shells created by Terraform); `variables.tf` is the tfvars
 interface CI and the runbooks use, unchanged by the extraction.
 
-If staging works, prod works. That promise is why the dev tier (`envs/dev/`) — single-VM compose —
-does not live in this directory.
-
 The GitHub Actions OIDC roles (`github-actions-staging` deploy role, plus the
-`github-actions-infra-staging{,-plan}` pair this root's own CI assumes) are defined in `../core`, not
-here — see `../core/README.md`. `../core` must exist and be applied before this root can be applied
+`github-actions-infra-staging{,-plan}` pair this root's own CI assumes) are defined in `iac/accounts/nonprod`, not
+here — see `iac/accounts/nonprod/README.md`. `iac/accounts/nonprod` must exist and be applied before this root can be applied
 by CI; a first-time human bootstrap can apply directly with local credentials.
 
 ## What this manages
@@ -48,7 +45,7 @@ After apply:
 - Point the wallet's address-registry URL at
   `terraform output address_registry_distribution_domain`.
 
-(The deploy-role ARN for `AWS_DEPLOY_ROLE_STAGING` comes from `../core`'s `oidc_role_arn` output, not
+(The deploy-role ARN for `AWS_DEPLOY_ROLE_STAGING` comes from `iac/accounts/nonprod`'s `oidc_role_arn` output, not
 from this root.)
 
 ## First-time apply: chicken-and-egg with ECR
