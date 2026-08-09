@@ -17,6 +17,8 @@ variable "origin_read_timeout" {
   description = "Seconds CloudFront waits for the origin response (origin response timeout). Default 30; values >60 require an AWS service-quota increase, max 180."
   type        = number
   default     = 30
+  # nullable=false: callers pass null to mean "use this default".
+  nullable = false
 }
 
 variable "origin_path" {
@@ -111,6 +113,8 @@ variable "origin_custom_headers" {
     value = string
   }))
   default = []
+  # nullable=false: callers pass null to mean "use this default".
+  nullable = false
 }
 
 variable "web_acl_arn" {

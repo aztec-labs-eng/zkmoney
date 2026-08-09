@@ -47,6 +47,8 @@ variable "alb_certificate_arn" {
 variable "alb_idle_timeout_seconds" {
   type    = number
   default = 60
+  # nullable=false: callers pass null to mean "use this default".
+  nullable = false
 }
 
 variable "alb_logs_bucket" {
@@ -133,6 +135,8 @@ variable "ecs_enable_fargate_spot" {
   description = "Add FARGATE_SPOT as a capacity provider. OK for staging HTTP services; the bridge-relayer service should still pin to FARGATE in its own service config."
   type        = bool
   default     = true
+  # nullable=false: callers pass null to mean "use this default".
+  nullable = false
 }
 
 # ─── Tagging ─────────────────────────────────────────────────────────────────
