@@ -9,7 +9,6 @@
     "l1ChainId": 11155111,
     "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
     "accountServiceUrl": "https://account.staging.zk.money",
-    "emailRegistryUrl": "https://email-registry.staging.zk.money",
     "zkmoneyApiUrl": "https://zkmoney.staging.zk.money",
     "googleClientId": "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com",
     "ensDomain": "oxidestaging.eth",

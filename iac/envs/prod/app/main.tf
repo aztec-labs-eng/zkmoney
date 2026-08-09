@@ -1,6 +1,4 @@
-# main.tf — root config for the prod tier: Terraform settings, S3 backend, and
-# the AWS providers. Run with prod-account credentials (AWS_PROFILE or
-# var.aws_profile). Resources live in the other *.tf files.
+# Run with prod-account credentials (AWS_PROFILE or var.aws_profile).
 
 terraform {
   required_version = ">= 1.10"
@@ -38,8 +36,7 @@ provider "aws" {
   }
 }
 
-# CloudFront ACM certs (and CloudFront-scoped WAF ACLs) must live in us-east-1
-# regardless of the primary region. Same prod account/profile.
+# CloudFront ACM certs and CloudFront-scoped WAF ACLs must live in us-east-1.
 provider "aws" {
   alias   = "us_east_1"
   region  = "us-east-1"

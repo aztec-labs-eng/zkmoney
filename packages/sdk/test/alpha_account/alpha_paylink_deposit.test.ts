@@ -95,22 +95,22 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     setupJwtMocking(jwtPayload)
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new OidcKeyRegistryServer(
+    const registryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
+    const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    oidcKeyRegistryAddress = emailRegistryContract.address
+    oidcKeyRegistryAddress = registryContract.address
 
     const pkr = new PublicKeyRegistry()
     const publicKeys = await pkr.getPublicKeys()
     for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
+      await registryServer.addJWK(BigInt(key.jwk_id!))
     }
 
     // 5. Reload the committed PaylinkEmail artifact into the contract service.
@@ -154,7 +154,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
       console.log("[Test] Creating paylink contract with alpha account...")
       console.log("[Test] Token:", token.toString())
-      console.log("[Test] EmailRegistry:", oidcKeyRegistryAddress.toString())
+      console.log("[Test] OidcKeyRegistry:", oidcKeyRegistryAddress.toString())
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
       // Alpha-account-owned notes are nullified by the deposit's inner

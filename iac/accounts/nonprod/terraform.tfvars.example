@@ -1,0 +1,17 @@
+aws_region  = "eu-west-2"
+github_repo = "aztec-labs-eng/obsidion-wallet"
+
+# Must match iac/envs/staging/app/terraform.tfvars.example's address_registry_bucket_name —
+# this root only needs the name to build a deterministic ARN for the OIDC
+# roles' policies (the bucket itself is created in iac/envs/staging/app).
+address_registry_bucket_name = "obsidion-address-registry-staging"
+
+service_domain_zone = "staging.zk.money"
+
+# ENS DNS-import anchor — staging deployer address for _ens.staging.zk.money TXT.
+# Derive (never expose the key itself):
+#   cast wallet address "$(aws ssm get-parameter --name /obsidion/staging/deploy/DEPLOYER_PRIVATE_KEY --with-decryption --query Parameter.Value --output text)"
+# After apply, read ens_anchor_zone_ds_record output and set staging_subzone_ds_record in iac/dns tfvars.
+# ens_anchor_owner_address = "0x..."
+
+# oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"

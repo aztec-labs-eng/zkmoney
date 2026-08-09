@@ -1,71 +1,37 @@
 # envs/prod
 
-**The seed of the mainnet tier.** This root now defines the shared foundation
-(`core.tf` — zk.money zone + edge/ALB certs, VPC, ALB, RDS, ECS cluster, ECR,
-CloudFront WAF), the operator key material + SSM shells (`secrets.tf`), the
-bastion for DB bootstrap (in `core.tf`), the address registry (`address-registry.tf`),
-and the two ECS services: **email-registry** + its JWK
-cron (`email-registry.tf`) and **account-service** (`account-service.tf`). The
-zk.money zone lives in the prod account (managed by `iac/envs/prod/core`), so DNS is
-in-account — no cross-account plays like the dev/staging delegated subzones.
-(Staging's serverless paylink stack is not mirrored here.) **Nothing is applied
-yet**; bring-up needs image builds, DB bootstrap, secret seeding, and on-chain
-key registration — see the per-section notes and "When this gets built out".
+**The mainnet tier.** This root is a **thin instantiation of `iac/modules/backend-tier`** —
+the same module `envs/staging/app` runs, with prod-shaped inputs (`backend-tier.tf`): HA NAT +
+multi-AZ RDS, on-demand FARGATE only, `x-origin-verify` origin lockdown, `create_parameters=false`
+secrets (no value ever enters TF state), a KMS-backed domainOwner instead of staging's raw key, and
+only account-service enabled — oidc-jwk-cron, paylink, zkmoney-api, and config-service are gated
+off until they launch here. The zk.money zone lives in the prod account (managed by
+`iac/accounts/prod`), so DNS is in-account — no cross-account plays like the dev/staging delegated
+subzones.
 
-## Address registry (`address-registry.tf`)
+What stays in this root besides the module call: `admin-role.tf` (the `github-actions-admin-prod`
+OIDC role + its permissions boundary — account-level IAM, not tier shape) and the tfvars interface
+(`variables.tf`).
 
-S3 + CloudFront static store for contract-address JSON, served at
-`addresses.zk.money` (shared wildcard edge cert from `core.tf`). It has no
-container/DB/ALB and doesn't touch the ECS foundation. Populated out-of-band by
-the contract-deploy workflow uploading `addresses/*.json` (a prod deploy-contracts
-workflow is a separate future piece). Prod services read the raw CloudFront
-domain via the `address_registry_url` output, same as staging. Requires the
-zk.money zone to exist in the prod account (the `core.tf` data source resolves it).
-
-## email-registry (`email-registry.tf`)
-
-Email-verification service (port 5010, DB-backed) plus an hourly **JWK cron**
-(EventBridge → Fargate, same image / different entrypoint) that publishes
-Google's JWK set into the EmailRegistry contract. `DATABASE_URL` is bootstrapped
-out-of-band (see Database bootstrap below). Served at `email-registry.zk.money`.
-
-**Not built:** the Mailgun async-delivery path (SQS queue + consumer). Staging
-declares a `mailgun-deliver` secret bundle but never wires the SQS modules to any
-service (they're unused repo-wide), so prod mirrors that — HTTP + cron only. If
-prod needs outbound email via the async path, that's a net-new build.
-
-## account-service (`account-service.tf`)
-
-L1 ERC-4337 onboarding operator (port 5060), served at `account.zk.money`.
-`desired_count = 1` (autoscaling disabled, on-demand FARGATE); the service is
-per-request stateless — bundling is Pimlico-hosted. Its CloudFront edge forwards
-`x-app-attest-assertion` (load-bearing for the App-Attest gate).
-
-Sponsorship + bundling run through Pimlico: the API key + sponsorship-policy id
-are SSM SecureStrings under `/obsidion/prod/account-service/` (seeded by
-`iac/scripts/seed-prod-secrets.sh`; the policy, configured in the Pimlico
-dashboard, is the spend cap). The one signer — the **domainOwner** — is the KMS
-key below, wired as the `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN` env var, with
-the `kms:Sign` grant on the task role. `ENABLED_SERVICES` defaults to
-`"domain,paymaster,bundler"`; a cold bring-up passes `"domain"` until the
-Pimlico credentials are seeded. `OXIDE_ACCOUNT_CHAIN_ID=1` (mainnet).
+Bring-up needs image builds, DB bootstrap, secret seeding, and on-chain key registration — the
+full sequence is `iac/docs/prod-deploy-runbook.md`. `publish_dns = false` keeps a pre-launch
+bring-up publicly undiscoverable (services stand up on `*.cloudfront.net` only; the wildcard ACM
+cert is still issued and visible in CT logs).
 
 ## The key: the domainOwner KMS secp256k1 signer
 
-account-service (DESIGN.md §3.5) holds one operator signing key, and it lives
-in KMS here — one `ECC_SECG_P256K1` / `SIGN_VERIFY` key via
-`../../modules/kms-signing-key`. KMS never gives you an address; it's *derived*
-from the public key after apply (`iac/scripts/kms-eoa-address.mjs`).
+account-service (DESIGN.md §3.5) holds one operator signing key, and prod holds it in KMS
+(`domain_owner_key_mode = "kms"`) — one `ECC_SECG_P256K1` / `SIGN_VERIFY` BYOK key via
+`modules/lib/kms-signing-key`, created inside the tier module. KMS never gives you an address; it's
+*derived* from the public key after apply (`iac/scripts/kms-eoa-address.mjs`).
 
-| module | role | `byok` | why |
+| key | role | `byok` | why |
 |---|---|---|---|
-| `module.account_service_domain_owner` | signs EIP-712 `NameClaim` | `true` | non-rotatable root key → hold an offline backup + pre-register its address on the Registry before the service runs |
+| `domain_owner` | signs EIP-712 `NameClaim` | `true` | non-rotatable root key → hold an offline backup + pre-register its address on the Registry before the service runs |
 
-The module key policy is **account-root only**, so the account-service task role
-needs an identity-policy grant to sign — `account-service.tf` attaches a
-`kms:Sign` + `kms:GetPublicKey` policy to it
-(`aws_iam_role_policy.account_service_kms_sign`). Without it every operation
-fails `AccessDenied`.
+The module key policy is **account-root only**, so the account-service task role needs an
+identity-policy grant to sign — the tier module attaches `kms:Sign` + `kms:GetPublicKey` to it.
+Without it every operation fails `AccessDenied`.
 
 ### 1. Apply
 
@@ -132,59 +98,19 @@ address to sign `NameClaim` on the `Registry`.
 
 ### 4. Wire the key + Pimlico credentials into account-service
 
-The KMS ARN is **not secret** — it is set as a plain task env var from the
-Terraform output (`account-service.tf`):
-
-```
-OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = <domain_owner_key_arn>
-```
+The KMS ARN is **not secret** — the tier module sets it as a plain task env var
+(`OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN`).
 
 Sponsorship + bundling need the Pimlico credentials in SSM (no shells exist —
-prod runs `create_parameters=false`), seeded by `iac/scripts/seed-prod-secrets.sh`:
+prod runs `create_secret_parameters=false`), seeded by `iac/scripts/seed-prod-secrets.sh`:
 `OXIDE_ACCOUNT_PIMLICO_API_KEY` and `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`.
 Create the sponsorship policy in the Pimlico dashboard first — it is the spend
 cap for every sponsored onboarding op.
 
-The remaining account-service SSM keys (`OXIDE_ACCOUNT_REGISTRY` / `FACTORY` /
-`L1_RPC_URL`, and `DATABASE_URL`) are added to `local.secrets` when
-the ECS service is built out.
+## Database bootstrap
 
-## Database bootstrap (`core.tf`)
-
-`core.tf` creates RDS, the **bastion**, and the bastion→RDS ingress rule.
-Per-service databases, LOGIN roles, and the `DATABASE_URL` SSM
-values are created **out-of-band** by `iac/scripts/rds-bootstrap.sh` (run on the
-bastion via SSM Session Manager with `TIER=prod`) — its SERVICES list already
-covers email-registry + account-service. Terraform never creates the per-service
-DB or the `DATABASE_URL` parameter (that's why `DATABASE_URL` is only a
-placeholder shell in `secrets.tf`, and account-service doesn't declare it at all).
-
-## Tearing down the KMS PoC
-
-The KMS-signing PoC (`module.eoa` / `module.eoa_byok`) is **removed from the
-config**. Apply #1 first dropped their deletion window 30 → 7 (a state-only
-update; the AWS minimum — there is no immediate delete), so the apply that drops
-the blocks schedules the two keys for **7-day** deletion.
-
-The BYOK PoC key's funded EOA (~1.9 SepETH) is preserved offline — its private
-key is backed up outside KMS — so deleting the KMS key doesn't lose the funds.
-(Optional: `aws kms disable-key` / `delete-imported-key-material` to neutralize
-them immediately rather than waiting out the window.)
-
-The account-service keys keep the module default **30-day** window.
-
-## When this gets built out into the real mainnet env
-
-After `envs/staging/` reaches its target shape and runs cleanly for at least one
-full release cycle, copy the staging root in here as a starting point and
-tighten:
-
-- `allowed_refs` to `["refs/tags/v*"]` only — no branch deploys.
-- A `required_reviewers` GitHub environment configured out-of-band.
-- `recovery_window_in_days = 30` on every secret (vs. 7 elsewhere).
-- A separate AWS account if the org has one — the per-env-folder pattern
-  composes cleanly with separate accounts via different `provider "aws"`
-  profiles.
-
-Keep the `account_service_*` key blocks above when you do; don't let a
-staging-root copy silently clobber them.
+The tier module creates RDS, the **bastion**, and the bastion→RDS ingress rule.
+Per-service databases, LOGIN roles, and the `DATABASE_URL` SSM values are created
+**out-of-band** by `iac/scripts/rds-bootstrap.sh` (run on the bastion via SSM
+Session Manager with `TIER=prod`). Terraform never creates the per-service DB or
+the `DATABASE_URL` parameter.

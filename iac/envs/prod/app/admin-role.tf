@@ -1,7 +1,9 @@
-# admin-role.tf — GitHub Actions OIDC admin role for prod (formerly the standalone
-# iac/iam/prod root). Trust is scoped to the production-environment OIDC subject,
-# which GitHub stamps only after required-reviewer approval — a bare `refs/tags/v*`
-# subject would let any tag-push job that omits `environment:` assume this role.
+# GitHub stamps the production-environment OIDC subject only after required-reviewer approval — a
+# bare `refs/tags/v*` subject would let any tag-push job that omits `environment:` assume this role.
+
+locals {
+  env = "prod"
+}
 
 data "aws_iam_openid_connect_provider" "github" {
   count = var.oidc_provider_arn == null ? 1 : 0
@@ -19,7 +21,7 @@ resource "aws_iam_policy" "admin_boundary" {
 }
 
 module "oidc" {
-  source = "../../../modules/github-oidc-role"
+  source = "../../../modules/lib/github-oidc-role"
 
   env       = local.env
   role_name = "github-actions-admin-${local.env}"

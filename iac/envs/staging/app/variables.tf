@@ -16,10 +16,6 @@ variable "address_registry_bucket_name" {
   default     = "obsidion-address-registry-staging"
 }
 
-# Address-registry alias and cert are no longer inputs: the alias is
-# hardcoded to `addresses.<service_domain_zone>` (mirrors dev) and the
-# cert is the us-east-1 wildcard provisioned in main.tf.
-
 # ─── core-backend ────────────────────────────────────────────────────────────
 
 variable "azs" {
@@ -28,12 +24,8 @@ variable "azs" {
   default     = ["eu-west-2a", "eu-west-2b"]
 }
 
-# alb_certificate_arn is no longer an input — main.tf provisions the cert
-# in eu-west-2 via aws_acm_certificate.alb + DNS validation against
-# service_domain_zone.
-
 variable "service_domain_suffix" {
-  description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. email-registry.staging.zk.money."
+  description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. account.staging.zk.money."
   type        = string
   default     = "staging.zk.money"
 }
@@ -44,14 +36,16 @@ variable "service_domain_zone" {
   default     = "staging.zk.money"
 }
 
-# cloudfront_certificate_arn_us_east_1 is no longer an input — main.tf
-# provisions the cert in us-east-1 via aws_acm_certificate.edge + DNS
-# validation against service_domain_zone.
-
 # ─── Service image tags ──────────────────────────────────────────────────────
 
-variable "email_registry_image_tag" {
-  description = "Container tag for the email-registry image. Shared by the HTTP service and the JWK cron worker; both are different CMDs on the same image."
+variable "oidc_jwk_cron_track_deployed_image" {
+  description = "Reuse the live task-def image (true) vs pin oidc_jwk_cron_image_tag (false). Defaults false: the family is brand-new (renamed from email-registry-jwk-cron) and the track data source errors until the first CI roll registers it — flip the default to true after that roll."
+  type        = bool
+  default     = false
+}
+
+variable "oidc_jwk_cron_image_tag" {
+  description = "Container tag for the oidc-jwk-cron image. Bootstrap-only once track_deployed_image is on."
   type        = string
   default     = "latest"
 }
@@ -104,4 +98,13 @@ variable "paylink_store_lambda_zip_path" {
   description = "Path to the pre-built paylink-store Lambda zip. Stub-zip-friendly for first bring-up — the module ignore_changes on filename/source_code_hash, so CI's update-function-code owns the real code post-bring-up and this value is never revisited."
   type        = string
   default     = "../../../scripts/lambda-stub.zip"
+}
+
+# ─── Config service ──────────────────────────────────────────────────────────
+
+variable "config_service_bucket_name" {
+  description = "Globally-unique S3 bucket name for the config service. null derives <name_prefix>-config-service."
+  type        = string
+  default     = null
+  nullable    = true
 }
