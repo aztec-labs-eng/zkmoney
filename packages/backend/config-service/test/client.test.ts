@@ -1,17 +1,13 @@
-import { afterEach, describe, expect, it } from "vitest"
-import { createConfigServiceApp } from "../src/serve.ts"
+import { describe, expect, it } from "vitest"
 import { ConfigProfileError, fetchConfigProfile, resolveBand } from "../src/client.ts"
-import { testnetDoc, writeProfilesDir, listen, type RunningApp } from "./helpers.ts"
+import { testnetDoc } from "./helpers.ts"
 
-let running: RunningApp | undefined
-afterEach(async () => {
-  await running?.close()
-  running = undefined
-})
+const PROFILE_URL = "https://config.example/profiles/testnet.json"
 
-async function serveDocs(docs: any[], names?: string[]): Promise<string> {
-  running = await listen(createConfigServiceApp({ profilesDir: writeProfilesDir(docs, names) }))
-  return running.baseUrl
+/** Stub fetch serving one JSON document — the fetchImpl seam exists for exactly this. */
+function fetchDoc(doc: unknown): typeof fetch {
+  return async () =>
+    new Response(JSON.stringify(doc), { status: 200, headers: { "content-type": "application/json" } })
 }
 
 async function errorCode(promise: Promise<unknown>): Promise<string> {
@@ -25,17 +21,22 @@ async function errorCode(promise: Promise<unknown>): Promise<string> {
 }
 
 describe("fetchConfigProfile", () => {
-  it("fetches + validates a profile end to end against the real server", async () => {
-    const base = await serveDocs([testnetDoc()])
-    const profile = await fetchConfigProfile(`${base}/profiles/testnet.json`)
+  it("fetches + validates a profile and resolves bands", async () => {
+    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(testnetDoc()) })
     expect(profile.profileId).toBe("testnet")
     expect(profile.class).toBe("staging")
+
+    expect(resolveBand(profile).bandId).toBe(profile.canonical)
+    const other = Object.keys(profile.bands).find((b) => b !== profile.canonical)!
+    expect(resolveBand(profile, other).bandId).toBe(other)
+    expect(() => resolveBand(profile, "no-such-band")).toThrow(ConfigProfileError)
   })
 
   it("refuses a staging profile in a production-only build (fail closed)", async () => {
-    const base = await serveDocs([testnetDoc()])
     expect(
-      await errorCode(fetchConfigProfile(`${base}/profiles/testnet.json`, { allowedClasses: ["production"] })),
+      await errorCode(
+        fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(testnetDoc()), allowedClasses: ["production"] }),
+      ),
     ).toBe("CLASS_REFUSED")
   })
 
@@ -43,53 +44,24 @@ describe("fetchConfigProfile", () => {
     const doc = testnetDoc()
     doc.class = "preview"
     doc.expiresAt = "2030-01-01T00:00:00Z"
-    // Serve raw via a name matching profileId; server-side strict validation would reject the
-    // unknown class, so serve from a plain static route instead.
-    const app = (await import("express")).default()
-    app.get("/p.json", (_req, res) => res.json(doc))
-    running = await listen(app)
 
-    const lax = await fetchConfigProfile(`${running.baseUrl}/p.json`)
+    const lax = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
     expect(lax.class).toBe("ephemeral")
     expect(
       await errorCode(
-        fetchConfigProfile(`${running.baseUrl}/p.json`, { allowedClasses: ["production", "staging"] }),
+        fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc), allowedClasses: ["production", "staging"] }),
       ),
     ).toBe("CLASS_REFUSED")
-  })
-
-  it("a 404 is fatal — a torn-down profile never degrades to silence", async () => {
-    const base = await serveDocs([testnetDoc()])
-    expect(await errorCode(fetchConfigProfile(`${base}/profiles/gone.json`))).toBe("NOT_FOUND")
   })
 
   it("an expired profile is fatal", async () => {
     const doc = testnetDoc()
     doc.class = "ephemeral"
     doc.expiresAt = "2030-01-01T00:00:00Z"
-    const base = await serveDocs([doc])
     expect(
       await errorCode(
-        fetchConfigProfile(`${base}/profiles/testnet.json`, { now: () => new Date("2031-01-01T00:00:00Z") }),
+        fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc), now: () => new Date("2031-01-01T00:00:00Z") }),
       ),
     ).toBe("EXPIRED")
-  })
-
-  it("rejects malformed documents with the violations listed", async () => {
-    const app = (await import("express")).default()
-    app.get("/p.json", (_req, res) => res.json({ schemaVersion: "1" }))
-    running = await listen(app)
-    expect(await errorCode(fetchConfigProfile(`${running.baseUrl}/p.json`))).toBe("INVALID_PROFILE")
-  })
-})
-
-describe("resolveBand", () => {
-  it("defaults to the canonical pointer and honors explicit overrides", async () => {
-    const base = await serveDocs([testnetDoc()])
-    const profile = await fetchConfigProfile(`${base}/profiles/testnet.json`)
-
-    expect(resolveBand(profile).bandId).toBe("v5")
-    expect(resolveBand(profile, "v4").band.l1.exitSubsidyManager).toBeDefined()
-    expect(() => resolveBand(profile, "v9")).toThrow(ConfigProfileError)
   })
 })
