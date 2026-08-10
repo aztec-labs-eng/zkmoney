@@ -310,18 +310,41 @@ the empty set is a constant (collides with the setup-only onboarding batch as "E
 `claim` is whitelisted `ByClass` (the deploy pipeline's config builder + sdk fixture; the whitelist
 is deploy-time immutable — `--force` redeploys), the paylinkDirect class-id pin in `@obsidion/core`
 is refreshed for the new artifact, and `PaylinkDirectClaimService` passes the recipient.
-`PaylinkEmail.claim` still pays `msg_sender` — it needs the same treatment before its sponsored
-claim can be whitelisted.
+`PaylinkEmail.deposit` takes the SAME explicit `sender` (same authwit-gated pull, same one-flow
+shape), so email-locked CREATION is sponsorable too: its `deposit` gets a `ByClass` policy entry at
+the direct deposit's budget (identical note + pull shape) and the paylinkEmail class-id pin is
+refreshed for the new artifact. `PaylinkEmail.refund_pre_claim` / `refund_post_claim` take the same
+`sender` + `#[authorize_once]` treatment — `execute_refund` still binds the payout to the note's
+sender_hash, so the authwit adds consent without widening who can be paid — and `refund_post_claim`
+gets a `ByClass` policy entry at the claim budget (same escrow-note spend, one timestamp check
+instead of two + the registry view; `claimFpcCallGas` mirrors the mapping client-side). The grace
+refund keeps the treatment but NOT a policy entry: web deposits open immediately (no grace window
+exists to refund in) and mobile grace refunds are fee-paying, so an entry would be unused sponsored
+surface. Email refunds matter more than direct's: a direct creator can always sponsored-claim their
+own link back, but an email escrow with a mistyped address is claimable by nobody, and the web
+account has no fee rail — the sponsored refund is its only exit.
+`PaylinkEmail.claim` still pays `msg_sender` — it needs the same treatment (plus a browser zkJWT
+prover) before its sponsored claim can enter the policy; email links are claimed through the app's
+fee-paying path.
 
-The web wallet runs the DIRECT rail for real over the SAME `PaylinkService` as mobile: the
+The web wallet runs the sponsored rail for real over the SAME `PaylinkService` as mobile: the
 ClaimFPC-sponsored, TEE-attested create/claim orchestration lives in
 `PaylinkService.createSponsoredPaylink` / `claimSponsoredPaylink` (each wrapping
 `buildSponsoredTeeOperation` — create resolves the funding-pull note via
 `account.makeSpendMetadataResolver()`, claim via the escrow-keyed
 `makePaylinkSpendMetadataResolver`), an additive convergence that leaves mobile's self-paid
-`createPaylinkContract` / `claimPaylink` byte-for-byte untouched. The browser-side wiring — config
-resolution, the X-session popup, the paylink/SIPA glue, the PXE boot chain, the vite plugins, the
-Playwright e2e — is §3.8.
+`createPaylinkContract` / `claimPaylink` byte-for-byte untouched. `createSponsoredPaylink` covers
+both flavors: an optional `email` arg (address + OidcKeyRegistry address + zkJWT vkey hash) flips
+the escrow to `paylinkEmail`, routing the deposit args through the flavor processor; the web
+NewLink screen exposes it as "Require email to claim" and the fragment carries the flavor + email
+hint, and an optional `from_claimable` opens a grace window (default 0 = claimable immediately).
+Sponsored CLAIM stays direct-only; the web /link view shows the email lock and hands claiming off
+to the app. `refundSponsoredPaylink` (email-only, mirroring the claim leg with the refund intent)
+backs the /link view's creator-side "Reclaim funds" CTA, offered once an email link this device
+created sits unclaimed past `untilClaimable` (web deposits open immediately, so post-expiry is the
+only refund window; the stored create row supplies creator identity and expiry). The browser-side
+wiring — config resolution, the X-session popup, the paylink/SIPA glue, the PXE boot chain, the
+vite plugins, the Playwright e2e — is §3.8.
 
 ClaimFPC deploys through the SAME network-generic pipeline as every other contract: `claimFpc` is a
 `DEFAULT_CONTRACTS` entry, so `pnpm run:deploy -n <sandbox|testnet|mainnet> --includes claimFpc`
