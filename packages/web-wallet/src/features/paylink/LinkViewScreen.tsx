@@ -16,12 +16,14 @@ import {
   Spinner,
   StatusBadge,
 } from "@obsidion/web-ds"
+import { decodePaylinkInline } from "@obsidion/sdk"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
+import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
 import {
   claimSponsoredLink,
   creatorRowFor,
@@ -32,11 +34,20 @@ import {
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
 
-const CLAIM_STAGES: { key: CreateStage; label: string }[] = [
+type ClaimStage = CreateStage | EmailClaimStage
+
+const CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
   { key: "building", label: "Reconstructing the link's escrow" },
   { key: "signing", label: "Authorizing with your passkey" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
+]
+
+/** Email flavor: Google sign-in + the zkJWT prove come before the claim itself. */
+const EMAIL_CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
+  { key: "signing-in", label: "Signing in with Google" },
+  { key: "proving-jwt", label: "Proving your email — this can take a minute" },
+  ...CLAIM_STAGES,
 ]
 
 /** Payment link detail (/link#fragment): amount, status, sponsored claim. */
@@ -81,7 +92,7 @@ export function LinkViewScreen() {
   const [phase, setPhase] = useState<"view" | "claiming" | "claimed" | "reclaiming" | "reclaimed">(
     "view",
   )
-  const [stage, setStage] = useState<CreateStage>()
+  const [stage, setStage] = useState<ClaimStage>()
   const [checking, setChecking] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
@@ -179,9 +190,19 @@ export function LinkViewScreen() {
       )
       return
     }
+    const isEmail = link?.flavor === "email"
     setPhase("claiming")
     try {
-      await claimSponsoredLink(claimDeps, fragment, setStage)
+      // Email flavor: Google sign-in (nonce-bound to this account) + the in-browser zkJWT
+      // prove come first; the resulting proof rides the same sponsored claim batch.
+      const zkProof = isEmail
+        ? await obtainEmailClaimProof(
+            claimDeps.account.getAddress(),
+            decodePaylinkInline(fragment),
+            setStage,
+          )
+        : undefined
+      await claimSponsoredLink(claimDeps, fragment, setStage, zkProof)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
@@ -227,7 +248,12 @@ export function LinkViewScreen() {
       )}
       {link && (phase === "claiming" || phase === "reclaiming") && (
         <div style={{ marginTop: 32 }}>
-          <StageProgress stages={CLAIM_STAGES} activeKey={stage} />
+          <StageProgress
+            stages={
+              phase === "claiming" && link.flavor === "email" ? EMAIL_CLAIM_STAGES : CLAIM_STAGES
+            }
+            activeKey={stage}
+          />
         </div>
       )}
       {link && phase !== "claiming" && phase !== "reclaiming" && (
@@ -317,10 +343,11 @@ export function LinkViewScreen() {
                 buttonStyle="dark"
                 onClick={() => navigate("/")}
               />
-            ) : link.flavor === "email" ? (
+            ) : link.flavor === "email" && (expiredCreatorLink || !emailClaimAvailable()) ? (
               <>
-                {/* No web claim for email links: the zkJWT claim proof is app-only. The
-                    creator can reclaim once the claim window has expired. */}
+                {/* Expired: the claim window is over, only the creator's reclaim can spend the
+                    escrow. Unexpired but no Google client configured: the zkJWT claim can't run
+                    here — hand off to the app. */}
                 <div
                   style={{
                     textAlign: "center",
@@ -359,7 +386,9 @@ export function LinkViewScreen() {
               <>
                 {obsidionAccount ? (
                   <PrimaryGradientButton
-                    title="Claim privately"
+                    title={
+                      link.flavor === "email" ? "Sign in with Google & claim" : "Claim privately"
+                    }
                     isDisabled={checking}
                     onClick={claim}
                   />
