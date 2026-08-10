@@ -33,6 +33,7 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   entrypoint_setup_intents_only: "mSetup",
   authorize_intents: "mAuth",
   broadcast_sipa_with_proof: "mSipa",
+  claim_fee_juice: "mClaimFeeJuice",
   transfer: "mTransfer",
   withdraw: "mWithdraw",
   deposit: "mPaylinkDeposit",

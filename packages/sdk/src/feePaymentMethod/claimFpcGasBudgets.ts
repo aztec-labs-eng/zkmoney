@@ -27,6 +27,7 @@ import {
   privateSideEffectGas,
   publishDaEffects,
   sipaBroadcastEffects,
+  worstClaimFeeJuiceMarginal,
   worstPaylinkClaimMarginal,
   worstPaylinkDepositMarginal,
   worstTransferMarginal,
@@ -214,5 +215,30 @@ export function deriveClaimFpcGasBudgets(
     teeOpMeasured("sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]"),
   )
 
-  return { base, mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim }
+  // claim_fee_juice enqueues `FeeJuice._increase_public_balance`, repricing its tx into the AVM
+  // regime like paylink claim, so its entry likewise absorbs the regime delta over the budgeted
+  // base. Its budget is model + a PROVISIONAL AVM allowance (claimFpcGasModel.ts) because no
+  // measured shape exists yet; the dominance check arms itself the moment a measurement lands in
+  // the table (CLAIMFPC_GAS_REPORT=1, key "sponsor[fpc.claim_fee_juice]").
+  const mClaimFeeJuice = worstClaimFeeJuiceMarginal(base)
+  const measuredClaimFeeJuice = CLAIM_FPC_GAS_TABLE["sponsor[fpc.claim_fee_juice]"]
+  if (measuredClaimFeeJuice) {
+    assertModelDominates(
+      "fpc.claim_fee_juice",
+      mClaimFeeJuice,
+      gasSub(measuredClaimFeeJuice, base, "fpc.claim_fee_juice"),
+    )
+  }
+
+  return {
+    base,
+    mAuth,
+    mSipa,
+    mSetup,
+    mTransfer,
+    mWithdraw,
+    mPaylinkDeposit,
+    mPaylinkClaim,
+    mClaimFeeJuice,
+  }
 }

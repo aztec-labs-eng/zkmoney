@@ -111,6 +111,7 @@ describe("ClaimFPC declared gas limits", () => {
     expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "deposit" })).toEqual(budgets.mPaylinkDeposit)
     expect(claimFpcCallGas({ name: "claim" })).toEqual(budgets.mPaylinkClaim)
+    expect(claimFpcCallGas({ name: "claim_fee_juice" })).toEqual(budgets.mClaimFeeJuice)
     // The DA leg rides its operation's budget, so it adds nothing of its own.
     expect(claimFpcCallGas({ name: "publish_da" })).toEqual({ daGas: 0, l2Gas: 0 })
     expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/cannot sponsor/)

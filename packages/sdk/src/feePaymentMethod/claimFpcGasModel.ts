@@ -170,6 +170,48 @@ export const sipaBroadcastEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
+/** claim_fee_juice: the protocol FeeJuice contract consumes the L1->L2 deposit message (one
+ * nullifier); no notes, no logs. The enqueued `_increase_public_balance` call reprices the whole
+ * tx into the AVM regime (see `worstClaimFeeJuiceMarginal`). Fixed shape. */
+export const claimFeeJuiceEffects = (): SideEffects => ({
+  nullifiers: 1,
+  noteHashes: 0,
+  privateLogEmittedLengths: [],
+  l2ToL1Msgs: 0,
+})
+
+/** The one enqueued public call: `FeeJuice._increase_public_balance`. */
+const CLAIM_FEE_JUICE_PUBLIC_CALLS = 1
+
+/**
+ * PROVISIONAL AVM allowance for the claim_fee_juice tx: the AVM opcode gas of
+ * `_increase_public_balance` (calldata hash, one storage read + write) plus the DA terms the
+ * side-effect model does not count (TX_DA_GAS_OVERHEAD, the public-call request, the fee-payer and
+ * balance public-data writes). No measured shape exists yet, so this is sized to dominate
+ * comfortably — over-declaring a rare maintenance tx only costs it fee headroom, while
+ * under-declaring makes it unprovable. Once a sandbox measurement lands in the gas table
+ * (CLAIMFPC_GAS_REPORT=1, key `sponsor[fpc.claim_fee_juice]`), the dominance check in
+ * `deriveClaimFpcGasBudgets` pins it and this constant can be tightened.
+ */
+export const CLAIM_FEE_JUICE_AVM_ALLOWANCE: ClaimFpcMeasuredTx = { daGas: 20_000, l2Gas: 400_000 }
+
+/**
+ * Worst-case claim_fee_juice ENTRY budget. Like paylink claim, the enqueued public call reprices
+ * the whole tx into the AVM regime while the circuit still charges the base at
+ * `CLAIM_FPC_OVERHEAD_GAS`, so this entry absorbs the regime delta: the worst whole tx (countables
+ * at AVM rates + the provisional AVM allowance) minus what the base already budgets.
+ */
+export function worstClaimFeeJuiceMarginal(budgetedBase: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
+  const worstTx = publicRegimeTxGas(
+    mergeEffects(entrypointEffects(), claimFeeJuiceEffects()),
+    CLAIM_FEE_JUICE_PUBLIC_CALLS,
+  )
+  return {
+    daGas: worstTx.daGas + CLAIM_FEE_JUICE_AVM_ALLOWANCE.daGas - budgetedBase.daGas,
+    l2Gas: worstTx.l2Gas + CLAIM_FEE_JUICE_AVM_ALLOWANCE.l2Gas - budgetedBase.l2Gas,
+  }
+}
+
 /** publish_da's private logs for given capsule item counts (da.nr chunking, 15 items per log). */
 export function publishDaEffects(counts: {
   teeNotes: number
