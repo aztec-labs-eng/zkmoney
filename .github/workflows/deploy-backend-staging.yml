@@ -1,7 +1,7 @@
 # Compile the Noir contracts once, build one image per runner, push to ECR, then register a
 # task-def revision per service and roll it.
 #
-# ECR is immutable (iac/modules/ecr-repo/main.tf), so every push carries a unique
+# ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
 # <service>-<sha> tag and "latest" can never be re-tagged.
 #
 # Contract compile and image builds run on gantry spot runners; the install steps keep
@@ -35,8 +35,8 @@ concurrency:
   group: deploy-backend-staging
   cancel-in-progress: false
 
-# Pin must match pnpm-lock.yaml and iac/scripts/deploy-host.sh. Bumping
-# requires a coordinated change across all three.
+# Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a
+# coordinated change across both.
 env:
   AZTEC_VERSION: 5.1.0
   AWS_REGION: eu-west-2
@@ -68,13 +68,12 @@ jobs:
           REQUESTED: ${{ inputs.services }}
           IMAGES: |
             [
-              {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
+              {"image":"oidc-jwk-cron",   "dir":"packages/backend/oidc-jwk-cron",   "entry":"jwk-cron.ts"},
               {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"},
               {"image":"zkmoney-api",     "dir":"packages/backend/zkmoney-api",     "entry":"app.ts"}
             ]
           SERVICE_MAP: |
-            email-registry=email-registry
-            email-registry-jwk-cron=email-registry
+            oidc-jwk-cron=oidc-jwk-cron
             account-service=account-service
             zkmoney-api=zkmoney-api
         run: .github/scripts/resolve-image-matrix.sh
@@ -211,14 +210,14 @@ jobs:
 
       # ECR rejects buildkit's default cache manifest, hence image-manifest +
       # oci-mediatypes. One tag per image, so parallel jobs never race on it;
-      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging/app).
+      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/deployment, staging).
       # zstd on the cache export: buildkit is the only consumer of the cache
       # ref, and gzip of the cache blobs dominated the old build time.
       - name: Build + push
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: iac/backend-compose/Dockerfile.service
+          file: packages/backend/Dockerfile.service
           build-args: |
             SERVICE_DIR=${{ matrix.image.dir }}
             ENTRY=${{ matrix.image.entry }}
@@ -258,8 +257,7 @@ jobs:
           REQUESTED: ${{ inputs.services }}
           SERVICES: |
             [
-              {"name":"email-registry", "image":"email-registry", "kind":"service"},
-              {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
+              {"name":"oidc-jwk-cron", "image":"oidc-jwk-cron", "kind":"scheduled"},
               {"name":"account-service", "image":"account-service", "kind":"service"},
               {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
             ]

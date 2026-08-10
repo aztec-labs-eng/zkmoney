@@ -17,7 +17,7 @@ export interface CreateZkJwtServiceOptions {
    */
   adapter?: IStorageAdapter
   /**
-   * Optional EmailRegistry gate. When supplied, cached proofs are validated
+   * Optional OidcKeyRegistry gate. When supplied, cached proofs are validated
    * against the on-chain jwks_allowlist and aud_allowlist before reuse;
    * stale-key bundles are evicted so the UI falls back to OAuth + fresh
    * proof instead of attempting an on-chain revert.

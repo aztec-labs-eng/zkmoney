@@ -152,12 +152,13 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
-    // One per terraform root. ci-infra.yml and deploy-infra.yml carry a job per flag, named
-    // for the root so tf-root.sh can derive the path from the job id.
-    iac_staging_core: allIac || any("iac/envs/staging/core/"),
-    iac_staging_app: allIac || any("iac/envs/staging/app/"),
-    iac_prod_core: allIac || any("iac/envs/prod/core/"),
-    iac_prod_app: allIac || any("iac/envs/prod/app/"),
+    // One per terraform root+env. ci-infra.yml and deploy-infra.yml carry a job per flag, named
+    // so tf-root.sh can derive the path (and environment flag) from the job id. The two app
+    // flags both key on the joint iac/deployment root — one flagged root, two tiers.
+    iac_accounts_nonprod: allIac || any("iac/accounts/nonprod/"),
+    iac_staging_app: allIac || any("iac/deployment/"),
+    iac_accounts_prod: allIac || any("iac/accounts/prod/"),
+    iac_prod_app: allIac || any("iac/deployment/"),
 
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
     // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact
@@ -185,9 +186,9 @@ function sandboxFlags(all, any, exact) {
     // suites pin ids of contracts compiled out of vendor/oxide, so a submodule bump reddens them.
     sbx_contracts_unit: all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
 
-    // email-registry is a live dependency: the job loads its schema and starts the service before
-    // any shard runs. No shard imports front-core — the vitest `src` alias serves test/testnet only.
-    sbx_sdk: all || chain || any("packages/backend/email-registry/"),
+    // oidc-jwk-cron is imported by the sdk email-paylink suites (OidcKeyRegistryServer source).
+    // No shard imports front-core — the vitest `src` alias serves test/testnet only.
+    sbx_sdk: all || chain || any("packages/backend/oidc-jwk-cron/"),
 
     // Reads packages/backend's src/, scripts/ and test/ — not the nine service sub-packages.
     sbx_fpc:

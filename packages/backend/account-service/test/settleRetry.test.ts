@@ -179,7 +179,7 @@ describe("backoffTotalMs", () => {
       // Helper against real behaviour — a pin of the helper against its own constants would be
       // tautological the moment they share a source.
       expect(emitted.reduce((a, b) => a + b, 0)).toBe(backoffTotalMs())
-      // Retune tripwire, not an enforced bound: email-registry's jwk-cron budgets its EventBridge
+      // Retune tripwire, not an enforced bound: the oidc-jwk-cron budgets its EventBridge
       // window around the no-options schedule, so a changed default means re-checking that cron.
       expect(backoffTotalMs()).toBe(302_000)
     } finally {

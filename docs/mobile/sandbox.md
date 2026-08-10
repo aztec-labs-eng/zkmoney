@@ -71,7 +71,6 @@ Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`
 
 ```sh
 GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
-EMAIL_REGISTRY_URL_SANDBOX=http://localhost:5010/email \
 pnpm --prefix packages/backend run:deploy -n sandbox --version 0.0.2
 ```
 
@@ -98,7 +97,6 @@ scripts/dev-env/start-servers-sandbox.sh
 The launcher starts:
 
 - `address-registry` on `8082`
-- `email-registry` on `5010`
 - `account-service` on `5060`
 - `resolver-service` on `5070` (the CCIP deposit-address gateway + SIPA watcher)
 - `oxide-relayer` (sweeps funded SIPAs into the portal; deposits-only by default)
@@ -161,7 +159,6 @@ EXPO_PUBLIC_NETWORK=sandbox
 EXPO_PUBLIC_NODE_URL_SANDBOX=http://localhost:8080
 EXPO_PUBLIC_L1_RPC_URL_SANDBOX=http://localhost:8545
 
-EXPO_PUBLIC_EMAIL_REGISTRY_URL=http://localhost:5010/email
 EXPO_PUBLIC_ADDRESS_REGISTRY_URL=http://localhost:8082/addresses/latest.json
 EXPO_PUBLIC_ACCOUNT_SERVICE_URL=http://localhost:5060
 EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true

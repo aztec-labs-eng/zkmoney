@@ -7,16 +7,29 @@
 
 set -euo pipefail
 
-ROOT="$("$(dirname "$0")/tf-root.sh" "${1:?job id required}")"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$("${HERE}/tf-root.sh" "${1:?job id required}")"
+ENV="$("${HERE}/tf-root.sh" -e "$1")"
 cd "${ROOT}"
 
-terraform init -input=false
-terraform plan -input=false -lock-timeout=120s -out=tfplan
+init_args=(-input=false)
+plan_args=(-input=false -lock-timeout=120s)
+if [ -n "${ENV}" ]; then
+  # The joint root's backend is partial; each tier keeps its pre-consolidation state path.
+  init_args+=(
+    -backend-config="bucket=obsidion-tfstate-${ENV}"
+    -backend-config="key=iac/envs/${ENV}/app/terraform.tfstate"
+  )
+  plan_args+=(-var "environment=${ENV}")
+fi
+
+terraform init "${init_args[@]}"
+terraform plan "${plan_args[@]}" -out=tfplan
 
 if [ "${PLAN_ONLY:-}" = true ]; then
-  echo "### 📋 \`${ROOT}\` planned only (plan_only=true)" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+  echo "### 📋 \`${ROOT}\`${ENV:+ (${ENV})} planned only (plan_only=true)" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
   exit 0
 fi
 
 terraform apply -input=false -lock-timeout=120s tfplan
-echo "### ✅ \`${ROOT}\` applied" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+echo "### ✅ \`${ROOT}\`${ENV:+ (${ENV})} applied" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"

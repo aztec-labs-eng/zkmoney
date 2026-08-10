@@ -105,8 +105,8 @@ WHERE cl.stage = 'claimed'
 GROUP BY 1
 HAVING count(DISTINCT cl.paylink_pid) >= 5; -- k-anonymity, k=5
 
--- The reporting group role is created master-side (rds-bootstrap.sh ensure_roles,
--- postgres-init.sh locally): the per-service LOGIN role running this migration has no
+-- The reporting group role is created master-side (rds-bootstrap.sh ensure_roles):
+-- the per-service LOGIN role running this migration has no
 -- CREATEROLE, so creating it here would abort the whole file with 42501. Grant only when it
 -- exists, so a database provisioned without it still gets the views.
 -- Views execute with their owner's privileges, so the role needs no table access.

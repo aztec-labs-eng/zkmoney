@@ -5,8 +5,7 @@
 # provision it out-of-band, idempotently, via the AWS CLI. This script
 # is the one-time-per-tier setup that runs before `terraform init`.
 #
-# Tier bucket name lives in iac/envs/<tier>/backend.tf:
-#   dev      → obsidion-tfstate-dev
+# Tier bucket names (injected into iac/deployment at init — see its README):
 #   staging  → obsidion-tfstate-staging
 #   prod     → obsidion-tfstate-prod
 #
@@ -133,4 +132,4 @@ aws s3api put-bucket-tagging \
 echo
 echo "Bucket ready: s3://$BUCKET (region $REGION)"
 echo
-echo "Next: cd iac/envs/<tier> && terraform init"
+echo "Next: cd iac/deployment && terraform init with this tier's -backend-config args (see its README)"
