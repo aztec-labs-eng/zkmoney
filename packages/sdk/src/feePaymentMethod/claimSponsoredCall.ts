@@ -225,7 +225,11 @@ export function serializeClaimFpcPolicy(policy: ClaimFpcPolicy): ClaimFpcPolicyM
 
 /** Parse untrusted registry JSON and fail closed if any entry does not reproduce its declared root. */
 export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFpcPolicy> {
-  if (!raw || typeof raw !== "object") throw new Error("ClaimFPC policy manifest is missing")
+  if (!raw || typeof raw !== "object")
+    throw new Error(
+      "ClaimFPC policy manifest is missing — deploy it with " +
+        "`pnpm run:deploy -n <network> --includes claimFpc`",
+    )
   const manifest = raw as Partial<ClaimFpcPolicyManifest>
   if (manifest.version !== CLAIM_FPC_POLICY_VERSION) {
     throw new Error(`unsupported ClaimFPC policy version ${String(manifest.version)}`)

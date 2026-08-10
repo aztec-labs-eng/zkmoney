@@ -573,7 +573,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           sendMessagesAs: user.getAddress(),
           additionalScopes: [fpc.fpcAddress, user.getAddress()],
         }),
-      ).rejects.toThrow(/invalid policy witness/i)
+      ).rejects.toThrow(/invalid policy merkle proof/i)
     },
     TIMEOUT,
   )
