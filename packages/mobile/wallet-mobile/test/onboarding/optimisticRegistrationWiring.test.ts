@@ -52,7 +52,11 @@ function makeL1(owner: Address = zeroAddress) {
     predictAccountAddress: vi.fn(async () => OXIDE_ACCOUNT),
     getAccountNonce: vi.fn(async () => 0n),
     readUserAddress: vi.fn(async () => owner),
-    getUser: vi.fn(async () => ({ nameHash: `0x${"00".repeat(32)}` as Hex, l2Address: REG_L2_ADDRESS })),
+    getUser: vi.fn(async () => ({
+      nameHash: `0x${"00".repeat(32)}` as Hex,
+      l2Address: REG_L2_ADDRESS,
+      rollupVersion: 3n,
+    })),
     getUserOpHash: vi.fn(async () => USER_OP_HASH),
     getAuthKeys: vi.fn(async () => []),
     getCode: vi.fn(async () => undefined),

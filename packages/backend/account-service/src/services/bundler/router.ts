@@ -84,7 +84,18 @@ export function createBundlerRouter(
         // Re-validate the op shape at submit (defense in depth with /sponsor).
         const allow = opAllowlist(userOp, allowlist)
         if (!allow.ok) throw new HttpError(400, `op not allowlisted: ${allow.reason}`)
-        res.json(await service.bundle(userOp))
+        // The credential authorized only computedUserOpHash; a bundler that answers with a hash
+        // for a different op would let the client poll and trust the wrong operation's receipt.
+        const { userOpHash: bundledHash } = await service.bundle(userOp)
+        const computedUserOpHash = (req as { computedUserOpHash?: Hex }).computedUserOpHash as Hex
+        if (bundledHash.toLowerCase() !== computedUserOpHash.toLowerCase()) {
+          console.error("[bundler/bundle] returned userOpHash mismatch", {
+            computedUserOpHash,
+            bundledHash,
+          })
+          throw new HttpError(502, "bundler returned userOpHash for a different operation")
+        }
+        res.json({ userOpHash: computedUserOpHash })
       } catch (err) {
         // A bundler refusal (Pimlico validation error, self-mode handleOps revert) is an
         // upstream failure, not an internal one.

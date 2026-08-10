@@ -7,8 +7,9 @@
  * The account is already onboarded (this fires on the registered-but-stale
  * branch), so it is the sponsored-op tail only — NO deploy, name claim, or r1
  * ceremony: build the single-call batch → sponsor → adopt the sponsored fields →
- * sign with the account's active key → bundle → poll the receipt. The op is the
- * single shape `opAllowlist` sanctions for updates.
+ * sign with the account's active key → bundle → poll the receipt for the
+ * locally-signed hash → re-read the Registry record. The op is the single shape
+ * `opAllowlist` sanctions for updates.
  */
 import type { Address, Hex } from "viem"
 import {
@@ -48,10 +49,15 @@ export interface OxideL2AddressUpdateDeps {
   accountService: Pick<OxideAccountServiceRoutes, "sponsor" | "bundle" | "receipt">
   /** Registers/returns this device's account-service App-Attest keyId (gates the routes). */
   attest: { ensureRegisteredKey(): Promise<string> }
-  l1: Pick<OxideL1Reader, "getAccountNonce" | "getUserOpHash">
+  l1: Pick<OxideL1Reader, "getAccountNonce" | "getUser" | "getUserOpHash">
   /** Delay between receipt polls; defaults to real setTimeout, injectable for tests. */
   sleep?: (ms: number) => Promise<void>
 }
+
+const eqHex = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+// ~10s budget (5 x 2s) for the Registry read to reflect the just-landed op.
+const POST_VERIFY_MAX_RETRIES = 5
+const POST_VERIFY_RETRY_DELAY_MS = 2000
 
 export async function runOxideL2AddressUpdate(
   deps: OxideL2AddressUpdateDeps,
@@ -87,14 +93,31 @@ export async function runOxideL2AddressUpdate(
     ...packedToJson(finalOp),
     signature: await deps.signUserOpHash(localHash),
   }
-  const { userOpHash } = await accountService.bundle({
+  await accountService.bundle({
     keyId,
     userOp: signedOp,
     userOpHash: localHash,
   })
-  const receipt = await waitForUserOpReceipt(accountService, userOpHash, sleep)
+  const receipt = await waitForUserOpReceipt(accountService, localHash, sleep)
   if (!receipt.success) {
-    throw new Error(`updateUserL2Address op ${userOpHash} reverted on-chain (tx ${receipt.txHash})`)
+    throw new Error(`updateUserL2Address op ${localHash} reverted on-chain (tx ${receipt.txHash})`)
   }
-  return { oxideAccount }
+
+  // A successful receipt for the signed op is advisory: clear retry state only once the Registry
+  // actually records the intended l2Address+rollupVersion, or stale routing can strand deposits.
+  // Retry to absorb read lag, then fail closed so the next launch self-heals rather than believing
+  // a repair that never landed.
+  for (let attempt = 0; ; attempt++) {
+    const user = await l1.getUser(registry, oxideAccount)
+    if (eqHex(user.l2Address, l2Address) && user.rollupVersion === rollupVersion) {
+      return { oxideAccount }
+    }
+    if (attempt >= POST_VERIFY_MAX_RETRIES) {
+      throw new Error(
+        `updateUserL2Address landed but Registry records l2Address ${user.l2Address} ` +
+          `and rollupVersion ${user.rollupVersion}, not ${l2Address} and ${rollupVersion}`,
+      )
+    }
+    await sleep(POST_VERIFY_RETRY_DELAY_MS)
+  }
 }
