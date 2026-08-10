@@ -224,18 +224,33 @@ export function failPaylinkRow(queueId: string, error: unknown): void {
   )
 }
 
+/**
+ * Predicate for THIS link's create row. The secret alone is NOT unique: the deterministic
+ * `(masterSecret, day, n)` key derivation is flavor-blind and the slot-taken check is
+ * per-flavor address, so a direct and an email link created the same day share slot 0 —
+ * and therefore the secret. The flavor disambiguates.
+ */
+function createRowMatcher(secret: string, flavor: LinkFlavor, account?: string) {
+  return (tx: unknown): boolean => {
+    const ptx = tx as Partial<PaylinkTransaction> & { flavor?: LinkFlavor }
+    return (
+      ptx.emailPaymentAction === PaylinkActionEnum.PAY &&
+      ptx.payToEmailSecret === secret &&
+      ptx.flavor === flavor &&
+      (account === undefined || ptx.obsidionAccountAddress === account)
+    )
+  }
+}
+
 /** When this account created the link, flip its PAY row to claimed (mobile's markTransactionAsClaimed). */
-export async function markCreateRowClaimed(secret: string, account: string): Promise<void> {
+export async function markCreateRowClaimed(
+  secret: string,
+  flavor: LinkFlavor,
+  account: string,
+): Promise<void> {
   try {
     await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
-      (tx) => {
-        const ptx = tx as Partial<PaylinkTransaction>
-        return (
-          ptx.emailPaymentAction === PaylinkActionEnum.PAY &&
-          ptx.payToEmailSecret === secret &&
-          ptx.obsidionAccountAddress === account
-        )
-      },
+      createRowMatcher(secret, flavor, account),
       (tx) => {
         const ptx = tx as PaylinkTransaction
         ptx.isClaimed = true
@@ -248,17 +263,14 @@ export async function markCreateRowClaimed(secret: string, account: string): Pro
 }
 
 /** Flip the creator's PAY row to refunded (mobile's markTransactionAsRefunded). */
-export async function markCreateRowRefunded(secret: string, account: string): Promise<void> {
+export async function markCreateRowRefunded(
+  secret: string,
+  flavor: LinkFlavor,
+  account: string,
+): Promise<void> {
   try {
     await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
-      (tx) => {
-        const ptx = tx as Partial<PaylinkTransaction>
-        return (
-          ptx.emailPaymentAction === PaylinkActionEnum.PAY &&
-          ptx.payToEmailSecret === secret &&
-          ptx.obsidionAccountAddress === account
-        )
-      },
+      createRowMatcher(secret, flavor, account),
       (tx) => {
         const ptx = tx as PaylinkTransaction
         ptx.isRefunded = true
@@ -271,8 +283,8 @@ export async function markCreateRowRefunded(secret: string, account: string): Pr
 }
 
 /**
- * This device's create row for a link, keyed by the fragment's secret — presence marks the
- * viewer as the creator; `untilClaimable`/`isRefunded` gate the Reclaim CTA.
+ * This device's create row for a link, keyed by the fragment's secret + flavor — presence marks
+ * the viewer as the creator; `untilClaimable`/`isRefunded` gate the Reclaim CTA.
  */
 export async function creatorRowFor(
   fragment: string,
@@ -281,12 +293,13 @@ export async function creatorRowFor(
   "untilClaimable" | "isClaimed" | "isRefunded" | "obsidionAccountAddress"
 > | null> {
   try {
-    const secret = decodePaylinkInline(fragment).secret.toString()
+    const params = decodePaylinkInline(fragment)
+    const flavor: LinkFlavor =
+      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
     const rows = await TransactionStorage.get(new WebStorageAdapter()).getTransactions()
-    const row = rows.find((tx) => {
-      const ptx = tx as Partial<PaylinkTransaction>
-      return ptx.emailPaymentAction === PaylinkActionEnum.PAY && ptx.payToEmailSecret === secret
-    }) as PaylinkTransaction | undefined
+    const row = rows.find(createRowMatcher(params.secret.toString(), flavor)) as
+      | PaylinkTransaction
+      | undefined
     return row ?? null
   } catch {
     return null
@@ -438,7 +451,11 @@ export async function claimSponsoredLink(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
-    await markCreateRowClaimed(params.secret.toString(), deps.account.getAddress().toString())
+    await markCreateRowClaimed(
+      params.secret.toString(),
+      "direct",
+      deps.account.getAddress().toString(),
+    )
   } catch (e) {
     failPaylinkRow(queueId, e)
     throw e
@@ -480,7 +497,11 @@ export async function refundSponsoredLink(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
-    await markCreateRowRefunded(params.secret.toString(), deps.account.getAddress().toString())
+    await markCreateRowRefunded(
+      params.secret.toString(),
+      "email",
+      deps.account.getAddress().toString(),
+    )
   } catch (e) {
     failPaylinkRow(queueId, e)
     throw e

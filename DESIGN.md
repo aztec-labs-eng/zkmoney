@@ -342,7 +342,10 @@ Sponsored CLAIM stays direct-only; the web /link view shows the email lock and h
 to the app. `refundSponsoredPaylink` (email-only, mirroring the claim leg with the refund intent)
 backs the /link view's creator-side "Reclaim funds" CTA, offered once an email link this device
 created sits unclaimed past `untilClaimable` (web deposits open immediately, so post-expiry is the
-only refund window; the stored create row supplies creator identity and expiry). The browser-side
+only refund window; the stored create row supplies creator identity and expiry, looked up by link
+secret PLUS flavor — the deterministic `(masterSecret, day, n)` key derivation is flavor-blind and
+its free-slot check is per-flavor address, so a direct and an email link created the same day share
+a secret). The browser-side
 wiring — config resolution, the X-session popup, the paylink/SIPA glue, the PXE boot chain, the
 vite plugins, the Playwright e2e — is §3.8.
 
