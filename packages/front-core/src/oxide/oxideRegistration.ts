@@ -10,9 +10,11 @@
  * slot in the same op. When no r1 key is available yet, the batch is
  * `[userSignup, setData]` and control stays with the bootstrap key.
  *
- * One registration machine: `startOxideRegistrationSession` claims, signs and hands the op
- * to the server, returning as soon as custody is proven; `resumeOxideRegistration` ticks the
- * pending record from there to on-chain confirmation.
+ * One registration machine: `startOxideRegistrationSession` stamps a durable `claiming` record,
+ * then claims, signs and hands the op to the server, returning as soon as custody is proven;
+ * `resumeOxideRegistration` ticks the pending record from ANY point in that pipeline to on-chain
+ * confirmation — the record exists before the first backend call, so no crash between the stamp
+ * and confirmation strands the registration.
  *
  * Pure over injected collaborators (account-service client, L1 reader) so the full
  * request sequence is testable without HTTP/RPC/native passkeys. Deterministic key
@@ -40,7 +42,11 @@ import { buildXmtpBinding, deriveXmtpSigner } from "@obsidion/sdk"
 import { XMTP_KV_KEY } from "@obsidion/core/oxide"
 
 import { composeWireNameHash } from "../core/services/wireDomain"
-import { ESCALATION_MAX_RETRIES, isRegistrationEscalated } from "../core/services/registration"
+import {
+  ESCALATION_MAX_RETRIES,
+  isRegistrationEscalated,
+  isTerminalRegistrationPhase,
+} from "../core/services/registration"
 import type {
   PendingRegistrationPhase,
   PendingRegistrationRecord,
@@ -203,6 +209,7 @@ export async function waitForUserOpReceipt(
 /** The store surface the session + tick drive; PendingRegistrationStore satisfies it. */
 export interface PendingRegistrationStoreLike {
   current(): PendingRegistrationRecord | null
+  get(account: string): PendingRegistrationRecord | null
   upsert(
     account: string,
     patch: Partial<PendingRegistrationRecord>,
@@ -475,9 +482,10 @@ function serialize<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * The one-shot optimistic session: precheck → claim → build → sponsor → sign → persist the
- * record with the attempt bookmark (a strict write — a failed persist aborts before the POST) →
- * POST the bundle in the foreground → the five-way outcome, surfaced as the typed result.
+ * The one-shot optimistic session: precheck → persist the `claiming` record (a strict write — a
+ * failed persist aborts with nothing spent) → attest → claim → build → sponsor → sign → stamp the
+ * attempt bookmark (strict, pre-POST) → POST the bundle in the foreground → the five-way outcome,
+ * surfaced as the typed result.
  */
 export function startOxideRegistrationSession(
   deps: OxideOptimisticSessionDeps,
@@ -491,7 +499,6 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
   const name = `${deps.tag}.${env.ensDomain}`
   const t0 = Date.now()
 
-  const keyId = await deps.attest.ensureRegisteredKey()
   const bootstrap = deriveBootstrapKey(deps.masterSecret)
   const stealth = deriveStealthKey(deps.masterSecret)
   const nameHash = composeWireNameHash(deps.tag, env.ensDomain)
@@ -526,6 +533,47 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
     }
   }
 
+  // Durable checkpoint BEFORE the first backend call: a crash anywhere in attest / claim /
+  // sponsor / sign leaves a `claiming` record the resume tick re-drives through its re-sign
+  // branch — nothing between here and confirmation depends on the foreground surviving. A failed
+  // strict write propagates (retriable) with nothing spent. A live record for the SAME name is
+  // left untouched so its custody bookmarks survive a re-entry (the rebuild reproduces the same
+  // op in-window and the bundle's typed duplicate re-proves custody); any other prior record —
+  // terminal, or a different name after a lost race — is overwritten wholesale, since the
+  // account keys the record.
+  const prior = pendingStore.get(oxideAccount)
+  const reentry =
+    prior !== null &&
+    !isTerminalRegistrationPhase(prior.phase) &&
+    prior.nameHash.toLowerCase() === nameHash.toLowerCase()
+  if (!reentry) {
+    const base: Omit<PendingRegistrationRecord, "account"> = {
+      tag: deps.tag,
+      nameHash,
+      l2Address: deps.l2Address,
+      r1Key: deps.r1Key ? { qx: deps.r1Key.qx, qy: deps.r1Key.qy } : undefined,
+      l1ChainId: env.l1ChainId,
+      phase: "claiming",
+      retries: 0,
+      startTime: now(),
+    }
+    await pendingStore.upsert(
+      oxideAccount,
+      {
+        ...base,
+        attempt: undefined,
+        userOpHash: undefined,
+        receiptConfirmedAt: undefined,
+        receiptFailedHash: undefined,
+        submittedAt: undefined,
+        nextAttemptAt: undefined,
+        endTime: undefined,
+      },
+      base,
+    )
+  }
+
+  const keyId = await deps.attest.ensureRegisteredKey()
   const result = await claimSponsorSign({
     env,
     l1,
@@ -545,38 +593,18 @@ async function sessionBody(deps: OxideOptimisticSessionDeps): Promise<OxideSessi
     await pendingStore.close(oxideAccount, "confirmed").catch(() => {})
     return { status: "registered", name, oxideAccount }
   }
-  if (result.kind === "taken") return { status: "taken" }
-
-  // A full record, not a partial patch: the account keys the record, so a fresh claim after a
-  // lost name race must overwrite the terminal record wholesale. The attempt is stamped in the
-  // same strict write — no POST ever happens without a durable bookmark; a failed persist
-  // propagates (retriable) before the POST.
-  const attempt = { userOpHash: result.userOpHash, attemptedAt: now() }
-  const base: Omit<PendingRegistrationRecord, "account"> = {
-    tag: deps.tag,
-    nameHash,
-    l2Address: deps.l2Address,
-    r1Key: deps.r1Key ? { qx: deps.r1Key.qx, qy: deps.r1Key.qy } : undefined,
-    l1ChainId: env.l1ChainId,
-    attempt,
-    phase: "submitted",
-    retries: 0,
-    startTime: now(),
+  if (result.kind === "taken") {
+    // Foreground-visible loss: the caller renders it (and may retry another tag in the same
+    // loop), so drop the claiming record rather than leaving a failed close to double-report.
+    await pendingStore.remove(oxideAccount).catch(() => {})
+    return { status: "taken" }
   }
-  await pendingStore.upsert(
-    oxideAccount,
-    {
-      ...base,
-      userOpHash: undefined,
-      receiptConfirmedAt: undefined,
-      receiptFailedHash: undefined,
-      submittedAt: undefined,
-      nextAttemptAt: undefined,
-      endTime: undefined,
-    },
-    base,
-  )
-  logger.info("[oxideRegistration] pending record persisted; posting bundle")
+
+  // Strict pre-POST stamp: no POST ever happens without a durable pollable bookmark; a failed
+  // persist propagates (retriable) before the POST.
+  const attempt = { userOpHash: result.userOpHash, attemptedAt: now() }
+  await pendingStore.upsert(oxideAccount, { attempt, phase: "submitted" })
+  logger.info("[oxideRegistration] attempt stamped; posting bundle")
 
   deps.onStage?.("bundle")
   const tBundle = Date.now()
@@ -911,6 +939,7 @@ async function resumeTickBody(
           submittedAt: now(),
           attempt: undefined,
           receiptFailedHash: undefined,
+          phase: "submitted",
         })
         .catch(() => {})
       return backoff(RESUME_RECEIPT_POLL_MS)

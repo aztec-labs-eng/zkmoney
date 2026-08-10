@@ -1032,6 +1032,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        policy: sponsor.policy,
         user,
         tokenContract: token,
         signer: this.getTeeSigner(),
@@ -1138,6 +1139,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        policy: sponsor.policy,
         user,
         tokenContract: token,
         signer: this.getTeeSigner(),

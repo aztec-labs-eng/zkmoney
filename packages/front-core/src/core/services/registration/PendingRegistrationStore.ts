@@ -1,7 +1,7 @@
 /**
  * PendingRegistrationStore — the persisted state machine behind optimistic tag onboarding.
  *
- * One record per predicted L1 account, created when the foreground signing session signs and
+ * One record per predicted L1 account, created before the session's first backend call and
  * closed when the Registry confirms (or the name is lost). The record holds NO bearer material:
  * nothing in it lets a third party act, spend, or redirect. Re-signing replaces re-submitting a
  * stored op, so the record is plain bookkeeping plus the account's own public r1 key — valid in
@@ -20,7 +20,8 @@ import type { IStorageAdapter } from "../../storages/adapter"
 import { RecordStorage } from "../bridge/RecordStorage"
 
 export type PendingRegistrationPhase =
-  | "submitted" // signing session persisted the record; the attempt/hash fields say how far it got
+  | "claiming" // record stamped before the first backend call; no op signed yet — the resume tick re-drives a crash here through its re-sign branch
+  | "submitted" // an op was signed and its POST attempted; the attempt/hash fields say how far it got
   | "confirmed" // Registry resolves the name to our account. Terminal.
   | "failed_taken" // name race lost to another claimant. Terminal.
   | "failed_terminal" // claim budget exhausted with the name unclaimed. Terminal.
@@ -111,6 +112,10 @@ export function registrationUiState(
   return "pending"
 }
 
+function matchesWallet(record: PendingRegistrationRecord, l2Address?: string): boolean {
+  return l2Address === undefined || record.l2Address.toLowerCase() === l2Address.toLowerCase()
+}
+
 type UpdatedListener = (record: PendingRegistrationRecord) => void
 type ListChangedListener = (records: PendingRegistrationRecord[]) => void
 
@@ -166,18 +171,30 @@ export class PendingRegistrationStore {
     return this.store.list()
   }
 
-  /** The most recent non-terminal record — the one the resume driver and badges act on. */
-  current(): PendingRegistrationRecord | null {
+  /**
+   * The most recent non-terminal record — the one the resume driver and badges act on.
+   * `l2Address` scopes to one wallet: badge surfaces pass the active wallet so a record another
+   * wallet on this device left in flight never pins their status.
+   */
+  current(l2Address?: string): PendingRegistrationRecord | null {
     // list() is newest-first (RecordStorage sorts by startTime descending), so [0] is the latest.
-    return this.store.list().find((r) => !isTerminalRegistrationPhase(r.phase)) ?? null
-  }
-
-  /** The most recent record in a failed phase — surfaces the re-claim notice until acknowledged. */
-  latestFailed(): PendingRegistrationRecord | null {
     return (
       this.store
         .list()
-        .find((r) => r.phase === "failed_taken" || r.phase === "failed_terminal") ?? null
+        .find((r) => !isTerminalRegistrationPhase(r.phase) && matchesWallet(r, l2Address)) ?? null
+    )
+  }
+
+  /** The most recent record in a failed phase — surfaces the re-claim notice until acknowledged. */
+  latestFailed(l2Address?: string): PendingRegistrationRecord | null {
+    return (
+      this.store
+        .list()
+        .find(
+          (r) =>
+            (r.phase === "failed_taken" || r.phase === "failed_terminal") &&
+            matchesWallet(r, l2Address),
+        ) ?? null
     )
   }
 

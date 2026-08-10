@@ -23,11 +23,12 @@ import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
   KIND_BY_SELF,
+  buildClaimFpcPolicy,
   bytes32ToFieldPair,
   computeSipaResolutionVkeyHash,
   fetchSipaResolverRecords,
   k1PointLimbs,
-  makeClaimFpcConfig,
+  serializeClaimFpcPolicy,
   sipaBroadcastSelector,
   type ClaimFpcConfig,
   resolverSelectionPolicy,
@@ -200,7 +201,67 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim } =
     deriveClaimFpcGasBudgets(claimFpcOverheadGas())
 
-  return makeClaimFpcConfig({
+  const entries = [
+    {
+      kind: KIND_BY_ADDRESS,
+      target: tokenField,
+      selector: await selectorField(artifacts.token, "transfer"),
+      max_fee: pricedFee(mTransfer),
+    },
+    {
+      kind: KIND_BY_ADDRESS,
+      target: tokenField,
+      selector: await selectorField(artifacts.token, "withdraw"),
+      max_fee: pricedFee(mWithdraw),
+    },
+    {
+      kind: KIND_BY_ADDRESS,
+      target: tokenField,
+      selector: await selectorField(artifacts.token, "publish_da"),
+      // Zero: publish_da only ever rides a batch beside the op whose DA it publishes (it cannot
+      // even simulate alone — the TEE metadata capsule is mandatory), and every op entry above
+      // already budgets its own publish_da leg. Padding a batch with publish_da adds nothing.
+      max_fee: 0n,
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkClassId,
+      selector: await selectorField(artifacts.paylinkDirect, "deposit"),
+      max_fee: pricedFee(mPaylinkDeposit),
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkClassId,
+      selector: await selectorField(artifacts.paylinkDirect, "claim"),
+      max_fee: pricedFee(mPaylinkClaim),
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: accountClassId,
+      selector: await selectorField(artifacts.account, "entrypoint_setup_intents_only"),
+      max_fee: pricedFee(mSetup),
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: accountClassId,
+      selector: await selectorField(artifacts.account, "authorize_intents"),
+      max_fee: pricedFee(mAuth),
+    },
+    // The SIPA broadcast rides a batch like any other call, so it needs an entry to be
+    // dispatchable at all. Omitted when SIPA is unpinned, matching the zeroed config block.
+    ...(sipa
+      ? [
+          {
+            kind: KIND_BY_SELF,
+            target: Fr.ZERO,
+            selector: await sipaBroadcastSelector(artifacts.claimFpc),
+            max_fee: pricedFee(mSipa),
+          },
+        ]
+      : []),
+  ]
+  const policy = await buildClaimFpcPolicy(entries)
+  const config: ClaimFpcConfig = {
     domain_owner_pub_key_x_hi: xHi,
     domain_owner_pub_key_x_lo: xLo,
     domain_owner_pub_key_y_hi: yHi,
@@ -219,66 +280,9 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     refill_period: REFILL_PERIOD_SECONDS,
     max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
     max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
-    entries: [
-      {
-        kind: KIND_BY_ADDRESS,
-        target: tokenField,
-        selector: await selectorField(artifacts.token, "transfer"),
-        max_fee: pricedFee(mTransfer),
-      },
-      {
-        kind: KIND_BY_ADDRESS,
-        target: tokenField,
-        selector: await selectorField(artifacts.token, "withdraw"),
-        max_fee: pricedFee(mWithdraw),
-      },
-      {
-        kind: KIND_BY_ADDRESS,
-        target: tokenField,
-        selector: await selectorField(artifacts.token, "publish_da"),
-        // Zero: publish_da only ever rides a batch beside the op whose DA it publishes (it cannot
-        // even simulate alone — the TEE metadata capsule is mandatory), and every op entry above
-        // already budgets its own publish_da leg. Padding a batch with publish_da adds nothing.
-        max_fee: 0n,
-      },
-      {
-        kind: KIND_BY_CLASS,
-        target: paylinkClassId,
-        selector: await selectorField(artifacts.paylinkDirect, "deposit"),
-        max_fee: pricedFee(mPaylinkDeposit),
-      },
-      {
-        kind: KIND_BY_CLASS,
-        target: paylinkClassId,
-        selector: await selectorField(artifacts.paylinkDirect, "claim"),
-        max_fee: pricedFee(mPaylinkClaim),
-      },
-      {
-        kind: KIND_BY_CLASS,
-        target: accountClassId,
-        selector: await selectorField(artifacts.account, "entrypoint_setup_intents_only"),
-        max_fee: pricedFee(mSetup),
-      },
-      {
-        kind: KIND_BY_CLASS,
-        target: accountClassId,
-        selector: await selectorField(artifacts.account, "authorize_intents"),
-        max_fee: pricedFee(mAuth),
-      },
-      // The SIPA broadcast rides a batch like any other call, so it needs an entry to be
-      // dispatchable at all. Omitted when SIPA is unpinned, matching the zeroed config block.
-      ...(sipa
-        ? [
-            {
-              kind: KIND_BY_SELF,
-              target: Fr.ZERO,
-              selector: await sipaBroadcastSelector(artifacts.claimFpc),
-              max_fee: pricedFee(mSipa),
-            },
-          ]
-        : []),
-    ],
-  })
+    policy_root: policy.root,
+  }
+  return { config, policyManifest: serializeClaimFpcPolicy(policy) }
 }
 
 /**

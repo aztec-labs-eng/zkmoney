@@ -34,10 +34,12 @@ import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import {
   type ClaimFpcConfig,
+  type ClaimFpcPolicy,
+  type ClaimFpcWhitelistEntry,
   type ClassWitnessInput,
   type NameClaimWitness,
   bytes32ToFieldPair,
-  makeClaimFpcConfig,
+  buildClaimFpcPolicy,
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
@@ -194,9 +196,15 @@ export type ClaimFpcSipaConfig = Pick<
   | "sipa_vkey_hash"
 >
 
+export interface TestClaimFpcConfig {
+  config: ClaimFpcConfig
+  policy: ClaimFpcPolicy
+}
+
 /** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
-export function makeTestClaimFpcConfig(
-  entries: ClaimFpcConfig["entries"],
+
+export async function makeTestClaimFpcConfig(
+  entries: ClaimFpcWhitelistEntry[],
   opts?: {
     maxDailyTx?: number
     sipa?: Partial<ClaimFpcSipaConfig>
@@ -204,13 +212,14 @@ export function makeTestClaimFpcConfig(
     /** Sponsored fee-per-gas (both dimensions); the circuit prices the entrypoint overhead at it. */
     maxFeePerGas?: bigint
   },
-): ClaimFpcConfig {
+): Promise<TestClaimFpcConfig> {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
   const [xHi, xLo] = bytes32ToFieldPair(ownerX)
   const [yHi, yLo] = bytes32ToFieldPair(ownerY)
   const [hi, lo] = bytes32ToFieldPair(registryDomainSeparator())
-  return makeClaimFpcConfig({
+  const policy = await buildClaimFpcPolicy(entries)
+  const config: ClaimFpcConfig = {
     domain_owner_pub_key_x_hi: xHi,
     domain_owner_pub_key_x_lo: xLo,
     domain_owner_pub_key_y_hi: yHi,
@@ -230,8 +239,9 @@ export function makeTestClaimFpcConfig(
     refill_period: opts?.refillPeriodSeconds ?? 86400n,
     max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
-    entries,
-  })
+    policy_root: policy.root,
+  }
+  return { config, policy }
 }
 
 /**
@@ -250,6 +260,7 @@ export interface ClaimFPCFixture {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   config: ClaimFpcConfig
+  policy: ClaimFpcPolicy
 }
 
 /** Deploy a ClaimFPC with `config` and bridge it fee juice. */
@@ -257,8 +268,9 @@ export async function setupClaimFPC(
   wallet: ObsidionWalletTest,
   deployerAccount: BaseAccount,
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod,
-  config: ClaimFpcConfig,
+  deploymentConfig: TestClaimFpcConfig,
 ): Promise<ClaimFPCFixture> {
+  const { config, policy } = deploymentConfig
   const node = wallet.node
   const fpcArtifact = await getClaimFPCArtifact()
 
@@ -267,7 +279,6 @@ export async function setupClaimFPC(
     ...config,
     max_daily_tx: config.max_daily_tx,
     refill_period: config.refill_period,
-    entries: config.entries.map((e) => ({ ...e })),
   })
   const deployed = await deployment.send({
     from: deployerAccount.getAddress(),
@@ -309,5 +320,5 @@ export async function setupClaimFPC(
     )
     .send({ from: deployerAccount.getAddress() })
 
-  return { fpcAddress, fpcArtifact, config }
+  return { fpcAddress, fpcArtifact, config, policy }
 }

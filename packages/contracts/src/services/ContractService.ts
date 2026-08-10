@@ -18,6 +18,7 @@ import {
   ARTIFACT_REGISTRY_URL,
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
+  isNetworkScoped,
   Network,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
@@ -407,7 +408,9 @@ export class ContractService {
             }
           }
 
-          const artifactHash = contractData.artifactHash
+          // Prefer this network's stamp; the flat field carries whichever network deployed last.
+          const artifactHash =
+            contractData.artifactHashByNetwork?.[this.network] ?? contractData.artifactHash
           if (artifactHash) {
             await this.storage.setArtifactHashCache(contract, artifactHash)
           }
@@ -492,6 +495,29 @@ export class ContractService {
       factory: l1.factory,
       resolver: l1.resolver,
     }
+  }
+
+  /**
+   * Public, versioned metadata attached to a registry contract record. Address/artifact loading
+   * remains typed above; this narrow escape hatch lets higher layers parse contract-specific
+   * immutable data (for example ClaimFPC's public policy manifest) without making contracts depend
+   * on sdk types.
+   */
+  public async getRegistryContractMetadata(
+    contract: ContractName,
+  ): Promise<Record<string, unknown> | undefined> {
+    if (!this.registryData) await this.fetchAddressesForRegistry()
+    const version = await this.storage.getLocalVersion()
+    const metadata = this.registryData?.[version]?.[contract]
+    if (!metadata || typeof metadata !== "object") return undefined
+
+    const record = metadata as Record<string, unknown>
+    const manifests = record.policyManifest
+    if (!manifests || typeof manifests !== "object") return record
+
+    const manifestRecord = manifests as Record<string, unknown>
+    if (!isNetworkScoped(manifestRecord)) return record
+    return { ...record, policyManifest: manifestRecord[this.network] }
   }
 
   /**

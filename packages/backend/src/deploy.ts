@@ -15,7 +15,6 @@
 
 import { readFileSync, writeFileSync, existsSync } from "fs"
 import { dirname, resolve as resolvePath } from "path"
-import { execFileSync } from "child_process"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
@@ -73,6 +72,13 @@ import {
   DeploymentResult,
   DeploymentSummary,
 } from "./deploy.types.js"
+import {
+  DEFAULT_REGISTRY_PATH,
+  saveDeploymentProgress,
+  getSavedConfigHash,
+  getSavedArtifactHash,
+  savedMetadataMatches,
+} from "./registryRecord.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 import type { Address, PublicClient, WalletClient } from "viem"
@@ -82,7 +88,6 @@ dotenv.config()
 // Constants
 // ─────────────────────────────────────────────────────────────
 
-const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as const
 const OXIDE_TEST_TOKEN_DECIMALS = 18
 const CAPS_RATE = 10n ** 18n
@@ -289,124 +294,6 @@ async function loadRegistryIntoContractService(
     console.log(`Loaded ${loadedCount} contract addresses from registry for ${network}/${version}`)
   } catch (error) {
     console.warn(`Error loading registry from ${registryPath}:`, error)
-  }
-}
-
-/**
- * Checkpoint the registry to S3 after each save; gated on REGISTRY_S3_BUCKET
- * (CI only). Writes the versioned key only (latest.json flips on success) with
- * Cache-Control:no-store so CloudFront can't cache a partial. Best-effort: the
- * workflow's end-of-job persist step is the backstop.
- */
-function checkpointRegistryToS3(registryPath: string, version: string): void {
-  const bucket = process.env.REGISTRY_S3_BUCKET
-  if (!bucket) return
-  try {
-    // Shell out to the AWS CLI (present on runners, same credential chain)
-    // rather than adding an SDK dependency for one call.
-    execFileSync(
-      "aws",
-      [
-        "s3",
-        "cp",
-        registryPath,
-        `s3://${bucket}/addresses/${version}.json`,
-        "--content-type",
-        "application/json",
-        "--cache-control",
-        "no-store",
-      ],
-      { stdio: ["ignore", "ignore", "pipe"] },
-    )
-    console.log(`   ☁️  Checkpointed registry to s3://${bucket}/addresses/${version}.json`)
-  } catch (err) {
-    console.warn(
-      `   ⚠️  S3 registry checkpoint failed (continuing; end-of-job persist is the backstop): ${
-        err instanceof Error ? err.message : err
-      }`,
-    )
-  }
-}
-
-/**
- * Save deployment progress to registry immediately after each deployment
- * This ensures crash recovery - if the script fails, we don't lose deployed contracts
- */
-function saveDeploymentProgress(
-  contractName: string,
-  address: string,
-  artifactHash: string,
-  options: DeployOptions,
-  configHash?: string,
-): void {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
-
-  // Read current registry
-  let registry: ContractInfoByVersion = {}
-  try {
-    if (existsSync(registryPath)) {
-      registry = JSON.parse(readFileSync(registryPath, "utf8"))
-    }
-  } catch {
-    console.warn(`Could not read existing registry, creating new one`)
-  }
-
-  // Ensure version exists
-  if (!registry[options.version]) {
-    registry[options.version] = {}
-  }
-
-  // Get existing entry or create new one
-  const existingEntry = registry[options.version][contractName] || {
-    address: { testnet: "", mainnet: "", sandbox: "" },
-    artifactHash: "",
-  }
-
-  // Update the entry
-  registry[options.version][contractName] = {
-    ...existingEntry,
-    address: {
-      ...(existingEntry as any).address,
-      [options.network]: address,
-    },
-    artifactHash,
-    // Only contracts with a deploy-time-immutable config carry one; omitting the key entirely
-    // keeps the record shape unchanged for the rest.
-    ...(configHash ? { configHash } : {}),
-  }
-
-  // Write locally, then checkpoint to S3 on CI so each contract is durable on save.
-  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
-  console.log(`   📝 Saved ${contractName} to registry`)
-  checkpointRegistryToS3(registryPath, options.version)
-}
-
-/** The config fingerprint recorded at the last deploy, or undefined if the record predates it. */
-function getSavedConfigHash(contractName: string, options: DeployOptions): string | undefined {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
-  try {
-    if (!existsSync(registryPath)) return undefined
-    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
-    const entry = registry[options.version]?.[contractName] as { configHash?: string } | undefined
-    return entry?.configHash || undefined
-  } catch {
-    return undefined
-  }
-}
-
-function getSavedArtifactHash(contractName: string, options: DeployOptions): string | undefined {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
-
-  try {
-    if (!existsSync(registryPath)) {
-      return undefined
-    }
-
-    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
-    const entry = registry[options.version]?.[contractName]
-    return entry?.artifactHash || undefined
-  } catch {
-    return undefined
   }
 }
 
@@ -2092,7 +1979,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
      * redeployed rather than skipped. Artifact drift redeploys regardless (same rule as
      * Steps D1/D3/D4); the fingerprint additionally catches config-only changes.
      */
-    opts: { step: string; configHash?: () => Promise<string> },
+    opts: {
+      step: string
+      configHash?: () => Promise<string>
+      metadata?: () => Promise<Record<string, unknown>>
+    },
   ): Promise<void> => {
     if (!shouldDeploy(contractName, options)) {
       logSkip(opts.step, `${contractName} — skipping (not in scope)`)
@@ -2101,62 +1992,83 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
     let configHash: string | undefined
 
-    // Idempotency check. The registry file survives sandbox chain resets, so on
-    // sandbox trust it only when the instance is actually live on-chain — a
-    // file-only skip strands every consumer on a dead address ("Contract
-    // instance not found").
-    if (!options.forceRedeploy) {
-      const existing = await contractService.getContractAddress(contractName as ContractName)
-      if (existing) {
-        const live =
-          options.network !== Network.SANDBOX || (await wallet.node.getContract(existing)) != null
-        if (!live) {
-          logStep(
-            opts.step,
-            `${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
-          )
-        } else {
-          // Same rule as Steps D1/D3/D4: a recompiled artifact means PXE holds no artifact
-          // for the on-chain class, so the instance is unusable — redeploy, don't skip.
-          // Requires a recorded hash: a registry predating hash-stamping still skips.
-          const savedArtifactHash = getSavedArtifactHash(contractName, options)
-          let artifactStale = false
-          if (savedArtifactHash) {
+    try {
+      // Idempotency check. The registry file survives sandbox chain resets, so on
+      // sandbox trust it only when the instance is actually live on-chain — a
+      // file-only skip strands every consumer on a dead address ("Contract
+      // instance not found").
+      if (!options.forceRedeploy) {
+        const existing = await contractService.getContractAddress(contractName as ContractName)
+        if (existing) {
+          const live =
+            options.network !== Network.SANDBOX || (await wallet.node.getContract(existing)) != null
+          if (!live) {
+            logStep(
+              opts.step,
+              `${contractName} registry address ${existing} has no instance on-chain (fresh sandbox); redeploying...`,
+            )
+          } else {
+            // Same rule as Steps D1/D3/D4: a recompiled artifact means PXE holds no artifact
+            // for the on-chain class, so the instance is unusable — redeploy, don't skip.
+            // Requires a recorded hash: a registry predating hash-stamping still skips.
+            const savedArtifactHash = getSavedArtifactHash(contractName, options)
             const currentArtifactHash = (await computeArtifactHash(await getArtifact())).toString()
-            artifactStale = savedArtifactHash !== currentArtifactHash
+            const artifactStale = Boolean(
+              savedArtifactHash && savedArtifactHash !== currentArtifactHash,
+            )
+            configHash = opts?.configHash ? await opts.configHash() : undefined
+            const savedConfigHash = configHash
+              ? getSavedConfigHash(contractName, options)
+              : undefined
+            if (!artifactStale && (!configHash || savedConfigHash === configHash)) {
+              if (opts.metadata) {
+                const metadata = await opts.metadata()
+                if (!savedMetadataMatches(contractName, options, metadata)) {
+                  saveDeploymentProgress(
+                    contractName,
+                    existing.toString(),
+                    undefined,
+                    options,
+                    configHash,
+                    metadata,
+                  )
+                }
+              }
+              logSkip(opts.step, `${contractName} already deployed at ${existing}, skipping...`)
+              results.push({
+                contractName,
+                address: existing.toString(),
+                artifactHash: "",
+                skipped: true,
+                reason: "Already deployed",
+              })
+              return
+            }
+            logStep(
+              opts.step,
+              artifactStale
+                ? `${contractName} artifact changed for ${existing}; redeploying...`
+                : `${contractName} config drifted (recorded ${savedConfigHash ?? "none"}, ` +
+                    `computed ${configHash}); redeploying...`,
+            )
           }
-          configHash = opts?.configHash ? await opts.configHash() : undefined
-          const savedConfigHash = configHash ? getSavedConfigHash(contractName, options) : undefined
-          if (!artifactStale && (!configHash || savedConfigHash === configHash)) {
-            logSkip(opts.step, `${contractName} already deployed at ${existing}, skipping...`)
-            results.push({
-              contractName,
-              address: existing.toString(),
-              artifactHash: "",
-              skipped: true,
-              reason: "Already deployed",
-            })
-            return
-          }
-          logStep(
-            opts.step,
-            artifactStale
-              ? `${contractName} artifact changed for ${existing}; redeploying...`
-              : `${contractName} config drifted (recorded ${savedConfigHash ?? "none"}, ` +
-                  `computed ${configHash}); redeploying...`,
-          )
         }
       }
-    }
 
-    try {
       logStep(opts.step, `Deploying ${contractName}...`)
       const { address } = await deployFn()
       const artifact = await getArtifact()
       const artifactHash = (await computeArtifactHash(artifact)).toString()
       configHash ??= opts?.configHash ? await opts.configHash() : undefined
 
-      saveDeploymentProgress(contractName, address.toString(), artifactHash, options, configHash)
+      saveDeploymentProgress(
+        contractName,
+        address.toString(),
+        artifactHash,
+        options,
+        configHash,
+        opts.metadata ? await opts.metadata() : undefined,
+      )
 
       results.push({
         contractName,
@@ -2233,9 +2145,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // what decides whether an already-deployed instance is still the right one (see the
   // `configHash` note on `deployIfNeeded`). Built once and shared: the check needs the same
   // config the deploy would use, and it costs L1 reads plus a resolver-record fetch.
-  let claimFpcConfig: Promise<Awaited<ReturnType<typeof buildClaimFpcConfig>>> | null = null
-  const getClaimFpcConfig = () => {
-    claimFpcConfig ??= (async () => {
+  let claimFpcDeployment: Promise<Awaited<ReturnType<typeof buildClaimFpcConfig>>> | null = null
+  const getClaimFpcDeployment = () => {
+    claimFpcDeployment ??= (async () => {
       const registryDir = dirname(registryPath)
       const tuple = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
       if (!tuple.registry || !tuple.accountFactory || !tuple.l2Token) {
@@ -2273,13 +2185,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         },
       })
     })()
-    return claimFpcConfig
+    return claimFpcDeployment
   }
 
   await deployIfNeeded(
     DEFAULT_CONTRACTS.claimFpc,
     async () => {
-      const config = await getClaimFpcConfig()
+      const { config } = await getClaimFpcDeployment()
 
       if (!fpcManager) {
         fpcManager = new FPCManager(
@@ -2303,7 +2215,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       return { address: fpc.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-    { step: "D6", configHash: async () => hashClaimFpcConfig(await getClaimFpcConfig()) },
+    {
+      step: "D6",
+      configHash: async () => hashClaimFpcConfig((await getClaimFpcDeployment()).config),
+      metadata: async () => ({
+        policyManifest: (await getClaimFpcDeployment()).policyManifest,
+      }),
+    },
   )
 
   // Get email registry address if not deployed but needed for paylink

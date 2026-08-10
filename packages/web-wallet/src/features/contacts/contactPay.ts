@@ -8,6 +8,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   ContractService,
+  loadClaimFpcPolicy,
   nextOperationId,
   type ClaimSponsorContext,
   type ObsidionAccount,
@@ -40,12 +41,15 @@ export interface ContactPayDeps {
 
 /** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
 async function sponsorContext(deps: ContactPayDeps): Promise<ClaimSponsorContext> {
-  const fpcAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
+  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
+    loadClaimFpcPolicy(deps.contractService),
+    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+  ])
   if (!fpcAddress) throw new Error("No ClaimFPC on this network — sends unavailable")
-  const fpcArtifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
   return {
     fpcAddress,
     fpcArtifact,
+    policy,
     subscribe: await subscribeContext({
       wallet: deps.wallet,
       account: deps.account,

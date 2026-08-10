@@ -25,6 +25,8 @@ export interface XSignInStart {
 interface SessionResponse {
   sessionId: string
   subject: string
+  /** Server-verified X handle (lowercased) — the only tag /domain/sign will bind this session to. */
+  handle: string
   expiresInSeconds: number
 }
 
@@ -91,6 +93,11 @@ export class XSessionCredential implements SessionCredentialProvider {
 
   get subject(): string {
     return this.session.subject
+  }
+
+  /** The server-verified X handle this session may claim. */
+  get handle(): string {
+    return this.session.handle
   }
 
   /** Whether the session is still live. Checked before a burst so failure is a prompt, not a 401. */

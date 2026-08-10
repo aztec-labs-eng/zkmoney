@@ -52,6 +52,7 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
+  type ClaimFpcPolicy,
   type ClassWitnessInput,
   type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
@@ -76,6 +77,7 @@ async function toCallAndCapsules(
 export interface SponsoredTeeOperationArgs {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  policy: ClaimFpcPolicy
   user: AztecAddress
   tokenContract: Contract
   signer: TeeSigner
@@ -187,6 +189,7 @@ export async function buildSponsoredTeeOperation(
     const common = {
       fpcAddress,
       fpcArtifact,
+      policy: args.policy,
       user,
       innerCalls,
       classWitnesses,

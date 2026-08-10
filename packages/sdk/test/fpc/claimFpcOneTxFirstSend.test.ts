@@ -106,7 +106,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
       return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
     }
 
-    const config = makeTestClaimFpcConfig(
+    const config = await makeTestClaimFpcConfig(
       [
         {
           kind: KIND_BY_ADDRESS,
@@ -147,7 +147,10 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
       const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
 
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+      const paylinkKeys = await derivePaylinkKeys({
+        secretKey: Fr.random(),
+        taggingSecret: Fr.random(),
+      })
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -188,6 +191,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
