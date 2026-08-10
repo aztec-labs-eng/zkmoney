@@ -396,6 +396,29 @@ jobs:
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test -- fpc/
 
+      # claimFpcBench.test.ts (part of the fpc/ run above) writes gates + metered gas +
+      # mined fee per batch shape; render its table in the job summary and keep the raw
+      # results for diffing against the committed baseline.
+      - name: Report ClaimFPC benchmark
+        if: ${{ !cancelled() }}
+        run: |
+          dir=packages/sdk/benchmark/claim-fpc-baseline
+          if [ -f "$dir/claim-fpc-baseline.md" ]; then
+            cat "$dir/claim-fpc-baseline.md" >> "$GITHUB_STEP_SUMMARY"
+            { echo '```json'; cat "$dir/run-meta.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No ClaimFPC benchmark output produced" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload ClaimFPC benchmark results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: claim-fpc-benchmark
+          path: packages/sdk/benchmark/claim-fpc-baseline/
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Stop background processes
         if: always()
         run: |
