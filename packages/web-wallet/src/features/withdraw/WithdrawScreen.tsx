@@ -53,7 +53,7 @@ export function WithdrawScreen() {
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
-  const { boldBalance } = useBalance()
+  const { boldAsset, boldBalance, assetsLoaded } = useBalance()
   // Connected-wallet quick pick — withdrawing back to the wallet you funded
   // from is the common case, and the injected provider already knows it.
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -65,6 +65,8 @@ export function WithdrawScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
+  const overspent = assetsLoaded && parsed > (boldAsset?.balance ?? 0)
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const validRecipient = isAddress(recipient)
   const shortRecipient = validRecipient
@@ -173,7 +175,8 @@ export function WithdrawScreen() {
               inputMode="decimal"
               value={amount}
               onChange={setAmount}
-              onSubmit={() => validAmount && validRecipient && setPhase("confirm")}
+              onSubmit={() => validAmount && validRecipient && !overspent && setPhase("confirm")}
+              error={overspent ? `Not enough funds — your balance is $${boldBalance}` : undefined}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -184,7 +187,7 @@ export function WithdrawScreen() {
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title="Continue"
-              isDisabled={!validAmount || !validRecipient}
+              isDisabled={!validAmount || !validRecipient || overspent}
               onClick={() => setPhase("confirm")}
             />
           </div>
@@ -205,10 +208,16 @@ export function WithdrawScreen() {
             <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
             <ConfirmationSheetDetailRow label="Arrival" value="~1 hour after proving" />
           </Card>
+          {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
+          {overspent && (
+            <div style={{ color: "var(--accent-pink)", fontSize: 13, marginTop: 12 }}>
+              Not enough funds — your balance is ${boldBalance}
+            </div>
+          )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title={ready ? "Withdraw" : "Connecting…"}
-              isDisabled={!ready}
+              isDisabled={!ready || overspent}
               onClick={submit}
             />
           </div>

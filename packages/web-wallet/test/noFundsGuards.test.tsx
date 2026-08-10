@@ -1,11 +1,12 @@
 /**
- * The two "no funds" guards: an unpaid deposit address never surfaces as a pending activity row,
- * and a paylink for more than the balance can't be started (both fail-open while the balance is
- * still unknown — the balance loads after mount, and a false block is worse than a late one).
+ * The "no funds" guards: an unpaid deposit address never surfaces as a pending activity row, and
+ * paylink / withdraw / contact-send for more than the balance can't be started (all fail-open while
+ * the balance is still unknown — the balance loads after mount, and a false block is worse than a
+ * late one).
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import { isUnfundedSipaDeposit } from "../src/ui/screens/activityView"
@@ -56,8 +57,36 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   useBalance: () => ({ ...balance, assetsLoaded }),
+  ContactStorage: {
+    get: () => ({
+      getEntries: async () => [{ tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` }],
+    }),
+  },
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ createSponsoredLink: vi.fn() }))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: vi.fn() }))
+vi.mock("../src/features/contacts/contactPay", () => ({
+  sendToContact: vi.fn(),
+  requestFromContact: vi.fn(),
+}))
+vi.mock("../src/features/contacts/requestActions", () => ({ fulfillRequestById: vi.fn() }))
+vi.mock("../src/features/contacts/registryResolution", () => ({ resolveTagForCommit: vi.fn() }))
+vi.mock("../src/features/contacts/useInlineContactSearch", () => ({ addContact: vi.fn() }))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadOnboardedIdentity: () => ({ handle: "me" }),
+}))
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => ({ account: null, connecting: false, connect: vi.fn() }),
+}))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545" }),
+}))
+vi.mock("../src/lib/analytics", () => ({
+  fireEvent: vi.fn(),
+  failureCode: () => "x",
+  lapTimer: () => () => 0,
+  amountBucket: () => "under_50",
+}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.
 vi.mock("@obsidion/web-ds", () => ({
@@ -71,33 +100,103 @@ vi.mock("@obsidion/web-ds", () => ({
     <button disabled={isDisabled}>{title}</button>
   ),
   ScreenNavBar: () => null,
-  TextField: ({ error, onChange }: { error?: string; onChange: (v: string) => void }) => (
+  TextField: ({
+    error,
+    onChange,
+    value,
+  }: {
+    error?: string
+    onChange: (v: string) => void
+    value?: string
+  }) => (
     <>
-      <input onChange={(e) => onChange(e.target.value)} />
+      <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
       {error && <span>{error}</span>}
     </>
   ),
 }))
 
 const { NewLinkScreen } = await import("../src/features/paylink/NewLinkScreen")
+const { WithdrawScreen } = await import("../src/features/withdraw/WithdrawScreen")
+const { ContactPayScreen } = await import("../src/features/contacts/ContactPayScreen")
 
 declare global {
   // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-describe("NewLinkScreen — overspend gate", () => {
+/** React's value tracker swallows a plain `input.value = x`; go through the native setter. */
+function typeInto(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+}
+
+function mountHarness(ui: React.ReactElement) {
+  const container = document.createElement("div")
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  return { container, root, ui }
+}
+
+describe.each([
+  {
+    name: "NewLinkScreen",
+    render: () => (
+      <MemoryRouter>
+        <NewLinkScreen />
+      </MemoryRouter>
+    ),
+    // Paylink has a single amount field.
+    amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
+    cta: (c: HTMLDivElement) => c.querySelector("button") as HTMLButtonElement,
+    prep: async (_c: HTMLDivElement) => {},
+  },
+  {
+    name: "WithdrawScreen",
+    render: () => (
+      <MemoryRouter>
+        <WithdrawScreen />
+      </MemoryRouter>
+    ),
+    // Recipient first, amount second.
+    amountInput: (c: HTMLDivElement) => c.querySelectorAll("input")[1] as HTMLInputElement,
+    cta: (c: HTMLDivElement) =>
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Continue")!,
+    prep: async (c: HTMLDivElement) => {
+      await act(async () => {
+        typeInto(
+          c.querySelectorAll("input")[0] as HTMLInputElement,
+          "0x1111111111111111111111111111111111111111",
+        )
+      })
+    },
+  },
+  {
+    name: "ContactPayScreen (send)",
+    render: () => (
+      <MemoryRouter initialEntries={["/contacts/alice/send"]}>
+        <Routes>
+          <Route path="/contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
+        </Routes>
+      </MemoryRouter>
+    ),
+    amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
+    cta: (c: HTMLDivElement) => c.querySelector("button") as HTMLButtonElement,
+    // ContactStorage.getEntries resolves on the next microtask before the amount field mounts.
+    prep: async (c: HTMLDivElement) => {
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(c.querySelector("input")).toBeTruthy()
+    },
+  },
+])("$name — overspend gate", ({ render, amountInput, cta, prep }) => {
   let container: HTMLDivElement
   let root: Root
 
-  const cta = () => container.querySelector("button") as HTMLButtonElement
-  // React's value tracker swallows a plain `input.value = x`; go through the native setter so the
-  // synthetic onChange actually fires.
   const type = (value: string) =>
     act(async () => {
-      const input = container.querySelector("input") as HTMLInputElement
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
-      input.dispatchEvent(new Event("input", { bubbles: true }))
+      typeInto(amountInput(container), value)
     })
 
   beforeEach(async () => {
@@ -105,16 +204,11 @@ describe("NewLinkScreen — overspend gate", () => {
     assetsLoaded = true
     balance.boldAsset = null
     balance.boldBalance = "0.00"
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
+    ;({ container, root } = mountHarness(render()))
     await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <NewLinkScreen />
-        </MemoryRouter>,
-      )
+      root.render(render())
     })
+    await prep(container)
   })
 
   afterEach(async () => {
@@ -124,7 +218,7 @@ describe("NewLinkScreen — overspend gate", () => {
 
   it("blocks an empty account — the balance is known to be $0", async () => {
     await type("5")
-    expect(cta().disabled).toBe(true)
+    expect(cta(container).disabled).toBe(true)
     expect(container.textContent).toContain("Not enough funds")
   })
 
@@ -132,15 +226,15 @@ describe("NewLinkScreen — overspend gate", () => {
     balance.boldAsset = { balance: 10 }
     balance.boldBalance = "10.00"
     await type("25")
-    expect(cta().disabled).toBe(true)
+    expect(cta(container).disabled).toBe(true)
     await type("10")
-    expect(cta().disabled).toBe(false)
+    expect(cta(container).disabled).toBe(false)
     expect(container.textContent).not.toContain("Not enough funds")
   })
 
   it("stays open while the balance is still loading", async () => {
     assetsLoaded = false
     await type("25")
-    expect(cta().disabled).toBe(false)
+    expect(cta(container).disabled).toBe(false)
   })
 })
