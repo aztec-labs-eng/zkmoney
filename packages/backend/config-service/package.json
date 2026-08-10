@@ -16,6 +16,7 @@
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.658.0",
     "@aws-sdk/client-s3": "^3.658.0",
+    "@aws-sdk/client-ssm": "^3.658.0",
     "@obsidion/core": "workspace:*",
     "cors": "^2.8.5",
     "express": "^4.21.2",

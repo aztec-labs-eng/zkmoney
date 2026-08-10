@@ -3605,6 +3605,8 @@ removed). Full bring-up + operational steps live in `iac/docs/staging-deploy-run
 release, by contrast, has no automation — no `eas.json`, no Fastlane, no documented TestFlight
 pipeline; the iOS build/upload stays manual (§5.4).
 
+**Deployment target and facts bus.** `scripts/deployctl` is the workflow-independent deployment entry point. It resolves a non-secret target document from `targets/<target>.json`, confirms that ambient AWS credentials belong to that target account, and dispatches the supported layer command; workflows remain thin callers of the same script. `iac/deployment/ssm-facts.tf` publishes non-secret deployment outputs beneath `/obsidion/<env>/facts/`, deliberately separate from the secret parameter trees, so later deployment tooling can resolve infrastructure facts by target rather than from workflow variables.
+
 ### 5.2 Contract deployment
 
 `packages/backend/scripts/deploy.ts` is the unified deployer. Driven by `pnpm run:deploy:testnet`
