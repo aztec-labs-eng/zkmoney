@@ -303,10 +303,20 @@ describe("PgClaimStore.cleanupExpired", () => {
   it("absorbs a sweep deleting the row between the conflicting insert and the lock", async () => {
     const t0 = 2_000_000
     await store.reserve(params({ freshNonce: 1n, nowSeconds: t0 }))
-    // Delete mid-reserve, the window ON CONFLICT leaves open; the retry's insert wins.
-    const raced = store.reserve(params({ freshNonce: 2n, nowSeconds: t0 }))
-    await pool.query("DELETE FROM domain_claims")
-    expect((await raced).kind).toBe("reserved")
+    const blocker = await pool.connect()
+    try {
+      // Hold the row lock so the reserve parks on its FOR UPDATE, then delete underneath it:
+      // pins the delete inside the window ON CONFLICT leaves open. The retry's insert wins.
+      await blocker.query("BEGIN")
+      await blocker.query("SELECT 1 FROM domain_claims WHERE key_id = $1 FOR UPDATE", [KEY])
+      const raced = store.reserve(params({ freshNonce: 2n, nowSeconds: t0 }))
+      await new Promise((r) => setTimeout(r, 100))
+      await blocker.query("DELETE FROM domain_claims")
+      await blocker.query("COMMIT")
+      expect((await raced).kind).toBe("reserved")
+    } finally {
+      blocker.release()
+    }
   })
 })
 
