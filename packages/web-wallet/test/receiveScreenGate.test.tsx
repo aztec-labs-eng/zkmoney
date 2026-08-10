@@ -9,13 +9,10 @@ const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 const depositAddress = vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.oxide.eth" }))
-const accountNeedsInit = vi.fn(async () => false)
 
-// Stable identities: the resolve effect keys on these, and a fresh object per render would
-// re-fire it forever.
+// Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
-const accountCtx = { obsidionAccount: {} }
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -23,7 +20,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => accountCtx,
   useAztecContext: () => aztec,
   useContractServiceContext: () => contracts,
 }))
@@ -51,7 +47,6 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
     selectAccount: vi.fn(),
   }),
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({ accountNeedsInit }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about which surface shows.
 vi.mock("@obsidion/web-ds", () => ({
@@ -60,7 +55,9 @@ vi.mock("@obsidion/web-ds", () => ({
   DoubleCheckIcon: () => null,
   GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
-  PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
+  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
+    <button onClick={onClick}>{title}</button>
+  ),
   ScreenNavBar: () => null,
   Spinner: () => null,
   TextField: () => null,
@@ -77,9 +74,9 @@ declare global {
 }
 
 /**
- * The deposit gate is effectful, not cosmetic: no address may be derived or published while the
- * tag is unconfirmed. The transition is what this covers — settling must open the gate in place,
- * without the remount that would otherwise be the only thing to reset the once-per-mount ref.
+ * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
+ * tag is unconfirmed, and even a settled one derives nothing until the user explicitly asks —
+ * every derivation costs a proof and a sponsored-broadcast slot.
  */
 describe("ReceiveScreen — claiming gate", () => {
   let container: HTMLDivElement
@@ -119,7 +116,6 @@ describe("ReceiveScreen — claiming gate", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
     resetDetectionSettledForTests()
-    accountNeedsInit.mockResolvedValue(false)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -130,7 +126,7 @@ describe("ReceiveScreen — claiming gate", () => {
     container.remove()
   })
 
-  it("derives nothing while the tag is unconfirmed, then resolves once it settles in place", async () => {
+  it("derives nothing while the tag is unconfirmed, then only on the explicit generate click", async () => {
     const store = await seedPendingClaim()
     await render()
 
@@ -144,7 +140,15 @@ describe("ReceiveScreen — claiming gate", () => {
       await store.close(ACCOUNT, "confirmed")
     })
 
+    // Settling opens the gate but derives nothing — generation waits for the click.
     expect(container.textContent).not.toContain("still being claimed")
+    expect(depositAddress).not.toHaveBeenCalled()
+
+    const generate = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Generate deposit address",
+    )
+    expect(generate).toBeDefined()
+    await act(async () => generate!.click())
     expect(depositAddress).toHaveBeenCalledTimes(1)
   })
 

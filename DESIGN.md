@@ -466,11 +466,7 @@ SELECTION has to agree
 between that deploy and every client or the config check fails on a key nobody chose wrong, so
 `resolverSelectionPolicy` + `PREFERRED_RESOLVER_OWNER` moved from front-core down to sdk beside
 `selectManifestSipaResolver`, where signup, discovery, and the deploy all read one definition.
-Client-side bookkeeping: each address is single-use, so a view derives its own and no two senders
-share one; the cost is a proof and one subscription slot per view, bounded by the same
-`max_daily_tx` as every other sponsored use. The only entry carried across views is a derivation
-whose broadcast never landed — abandoning it would strand anything already sent to it, so the next
-view finishes publishing it instead. Sandbox e2e
+Client-side bookkeeping: each address is single-use, so no two senders share one, and derivation is behind an explicit "Generate deposit address" button rather than firing on screen open — each generation costs a proof and one subscription slot (bounded by the same `max_daily_tx` as every other sponsored use), and the click doubles as the user-activation window a first-ever publish needs to collect its account-setup passkey assertion. The only entry carried across generations is a derivation whose broadcast never landed — abandoning it would strand anything already sent to it, so the next generation finishes publishing it instead. Sandbox e2e
 (`packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts`): ONE tx that subscribes, initializes the
 account and broadcasts (asserting the note is discoverable, the account initialized, and the
 allowance at `max_daily_tx - 1` — one tx, one use, not two), a second broadcast on `sponsor` taking
