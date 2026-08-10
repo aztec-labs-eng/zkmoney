@@ -247,22 +247,11 @@ subscribe: the nullifier is siloed by the FPC's address, so the same artifacts s
 the next instance. Reading L1 rather than replaying account-service's `domain_claims` ledger keeps
 fee eligibility off the trusted-server path.
 
-**Config is fixed at deployment; there is no admin surface.** The constructor stores the whole
-`Config` in one `PublicImmutable` (WithHash-backed: a private read is ONE historical storage proof
-regardless of the struct's packed size), and each entrypoint reads it — callers pass nothing. The
-config carries the L1 constants (domain owner, Registry domain separator halves, factory +
-implementation addresses), `max_daily_tx` + `refill_period` (the per-window allowance and its
-length; 86400s in production, short in test deployments), and a typed whitelist of up to 8 entries —
-`ByAddress(target, selector)`, `ByClass(class_id, selector)` (per-call
-`ClassWitness{class_id, salted_initialization_hash, public_keys}` proves
-`target == AztecAddress::compute_from_class_id(...)`, covering per-link paylink escrows and fresh
-account instances; the derivation is hoisted out of the match loop, since it does not depend on the
-entry and a Noir conditional still constrains its body), or `BySelf(selector)` — a call back into
-the FPC's own `#[only_self]` code, where the target is the FPC by definition and `entry.target` must
-therefore be zero (a non-zero one never matches, so a mis-built config fails closed). Each entry
-carries its own `max_fee` (the batch cap is the contract's own `CLAIM_FPC_OVERHEAD_GAS` — the
+**Config is fixed at deployment; there is no admin surface.** The constructor stores one `PublicImmutable<Config>` (WithHash-backed: a private read is ONE historical storage proof), and each entrypoint reads it. The config carries the L1 constants (domain owner, Registry domain separator halves, factory + implementation addresses), SIPA pins, `max_daily_tx` + `refill_period` (the per-window allowance and its length; 86400s in production, short in test deployments), fee-per-gas ceilings, and one `policy_root`. The sponsorable-call policy itself is a public canonical manifest stored in the address-registry record, not secret or trusted mutable state. It is a fixed-depth binary Poseidon2 tree with 64 leaves (`depth = 6`): each real leaf commits `[kind, target, selector, max_fee]` under leaf separator `1239`, unused leaves are the canonical zero/empty entry, and internal nodes hash `[left, right]` under separator `1240`. Moving the entries out of `Config` removes their constructor public-data writes—the original eight-entry struct exceeded Aztec's transaction storage-write ceiling—while preserving atomic immutability because changing any entry changes the root and therefore requires deploying and funding a new FPC.
+
+Every non-empty call carries a `PolicyMerkleProof{entry, leaf_index, sibling_path[6]}` plus the existing `ClassWitness`. The contract constrains `leaf_index < 64`, recomputes the root bottom-up according to the index bits, and requires equality with `config.policy_root` before interpreting the committed entry as `ByAddress(target, selector)`, `ByClass(class_id, selector)` (the `ClassWitness{class_id, salted_initialization_hash, public_keys}` proves `target == AztecAddress::compute_from_class_id(...)`, covering per-link paylink escrows and fresh account instances), or `BySelf(selector)`—a call back into the FPC's own `#[only_self]` code, where the target is the FPC by definition and `entry.target` must be zero. Each committed entry carries its own `max_fee` (the batch cap is the contract's own `CLAIM_FPC_OVERHEAD_GAS` — the
 entrypoint's overhead, an `#[abi(fpc_gas)]` global in `claim_fpc/src/main.nr` pinned to the protocol's metering constants by the contract's `overhead_gas_matches_metering` nargo test — priced at the config's `max_fee_per_{da,l2}_gas` and charged once per batch, plus the SUM of the matched entries' MARGINAL max_fees, so each call brings its own budget, batches compose, and no batch pays the overhead twice; asserted in private so an over-limit tx cannot even be proven. The overhead is a property of the FPC's code, not a deploy input: a config carries only the price, never the gas). **The cap bounds what a tx DECLARES** — `(gas_limits + teardown_gas_limits) × max_fees_per_gas` — not what it spends, so a sponsored send has to declare the same inventory the ceilings were derived from: `claimFpcSponsoredFee(innerCalls)` (sdk) sums `CLAIM_FPC_OVERHEAD_GAS` plus each batched call's marginal into the tx's `gasLimits` and lets the wallet price them, and `ObsidionWallet.sendTx` forwards those limits into its gas-estimation pre-simulation, where the assert also runs. Left to upstream defaults a send declares the network's per-tx admission ceiling and an estimation pass three times `MAX_PROCESSABLE_L2_GAS` — 5–12× the tightest ceiling at testnet fees, i.e. every sponsored flow rejected at any base fee, which is exactly what happened when the derived ceilings replaced a uniform 1e21. With the inventory declared, the assert reduces to the comparison it is meant to be: the tx's fee-per-gas against the config's, so the headroom is `max_fee_per_l2_gas / (padded min fee)` (~3× on testnet today) and sponsorship pauses — by design — only when a sustained base-fee spike closes it. Every non-empty call in the
-`MAX_SPONSORED_CALLS = 4` batch must match an entry; dispatch is a pure ordered loop (public via
+`MAX_SPONSORED_CALLS = 4` batch must match its supplied committed entry; dispatch is a pure ordered loop (public via
 calldata hash, private via args hash; `hide_msg_sender` rejected — consumers must see the FPC as
 `msg_sender` for `verify_private_authwit`). Nothing is special-cased: the account's
 `authorize_intents` / `entrypoint_setup_intents_only` ride the batch as `ByClass`-whitelisted calls
@@ -272,7 +261,7 @@ be sponsored. **The FPC has exactly TWO entrypoints** — `subscribe_with_name_c
 and everything else it can pay for is a whitelisted batch member, including its own SIPA broadcast.
 Capability therefore composes through the whitelist rather than through new entrypoints (no
 `subscribe+X` / `sponsor+X` combinatorics), and each batched call is its own circuit, so a batch pays
-only for what it carries. Changing anything — whitelist, limits, keys — means deploying and funding a new FPC:
+only for what it carries. Changing anything — policy, limits, keys — means deploying and funding a new FPC:
 an unfunded FPC is inert, so funding is the kill switch and deployment is the update mechanism. The
 FPC owns no private notes of its own (users own the `SubscriptionNote`s), so it needs no PXE key
 registration.
