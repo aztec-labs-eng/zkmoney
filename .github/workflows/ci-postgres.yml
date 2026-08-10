@@ -28,7 +28,7 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/bootstrap/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -49,7 +49,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
+        run: .github/scripts/bootstrap/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -81,7 +81,7 @@ jobs:
       - name: Start Anvil (Odyssey — P256 precompile at 0x100)
         run: |
           anvil --odyssey --host 0.0.0.0 -p 8545 &
-          .github/scripts/wait-for-anvil.sh 30 http://127.0.0.1:8545
+          .github/scripts/wait/wait-for-anvil.sh 30 http://127.0.0.1:8545
 
       # Run the e2e AND assert it actually executed — a silent skip must fail CI,
       # not pass green.

@@ -38,7 +38,7 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/bootstrap/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -65,7 +65,7 @@ jobs:
           env.AZTEC_VERSION }})
 
       - name: Add Aztec binaries to PATH
-        run: .github/scripts/add-aztec-to-path.sh
+        run: .github/scripts/bootstrap/add-aztec-to-path.sh
 
       # Same key expression as ci-sandbox's build-contracts job so warm caches are shared
       # across the two workflows.
@@ -89,7 +89,7 @@ jobs:
         uses: pnpm/action-setup@v4
 
       - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
+        run: .github/scripts/bootstrap/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -147,7 +147,7 @@ jobs:
           PROVER_TEST_DELAY_MS: "120000"
         run: |
           nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
-          AZTEC_LOG_FILE=/tmp/aztec-sandbox.log .github/scripts/wait-for-sandbox.sh 120
+          AZTEC_LOG_FILE=/tmp/aztec-sandbox.log .github/scripts/wait/wait-for-sandbox.sh 120
 
       - name: Build sdk chain (cache miss only)
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'

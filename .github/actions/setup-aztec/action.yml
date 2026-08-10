@@ -34,7 +34,7 @@ runs:
       shell: bash
       env:
         AZTEC_VERSION: ${{ inputs.version }}
-      run: .github/scripts/install-aztec.sh
+      run: .github/scripts/bootstrap/install-aztec.sh
 
     - shell: bash
-      run: .github/scripts/add-aztec-to-path.sh
+      run: .github/scripts/bootstrap/add-aztec-to-path.sh

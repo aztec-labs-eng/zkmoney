@@ -39,7 +39,7 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/bootstrap/init-oxide-submodule.sh
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -106,7 +106,7 @@ jobs:
             /obsidion/staging/common/ FPC_PASSWORD
             # Without this the script resolves the WRONG tier's OidcKeyRegistry.
             /obsidion/staging/common/ ADDRESS_REGISTRY_URL
-        run: .github/scripts/fetch-deploy-params.sh
+        run: .github/scripts/deploy/contracts/fetch-deploy-params.sh
 
       - name: Add aud
         working-directory: packages/backend/oidc-jwk-cron

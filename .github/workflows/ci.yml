@@ -61,7 +61,7 @@ jobs:
         with:
           script: |
             const { pathToFileURL } = require('node:url');
-            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/detect-domains.mjs`;
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci/detect-domains.mjs`;
             const { default: detect } = await import(pathToFileURL(mod).href);
             await detect({ github, context, core });
 
@@ -195,4 +195,4 @@ jobs:
             drift-guards   ${{ needs.drift-guards.result }}
             mobile-tests   ${{ needs.mobile-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
-        run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"
+        run: .github/scripts/ci/ci-gate-check.sh <<<"$RESULTS"

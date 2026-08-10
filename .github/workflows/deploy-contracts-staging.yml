@@ -55,11 +55,11 @@ jobs:
       # checkout so a typo can't land the deploy in a slot no client reads. The input
       # stays as an override for out-of-band slots.
       - name: Resolve registry slot
-        run: .github/scripts/resolve-contract-slot.sh '${{ inputs.version }}'
+        run: .github/scripts/deploy/contracts/resolve-contract-slot.sh '${{ inputs.version }}'
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/bootstrap/init-oxide-submodule.sh
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -132,7 +132,7 @@ jobs:
             # ClaimFPC bakes the domain-owner pubkey immutably and the deployed
             # account-services don't expose it via /domain/info, so SSM is the only source.
             /obsidion/staging/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY | a deploy scope that includes claimFpc will fail
-        run: .github/scripts/fetch-deploy-params.sh
+        run: .github/scripts/deploy/contracts/fetch-deploy-params.sh
 
       # Restore the prior attempt's S3 checkpoint for this version (if any) so
       # deploy.ts idempotency resumes where it left off. Pairs with the persist
@@ -200,7 +200,7 @@ jobs:
 
       - name: Upload registry to S3
         if: ${{ inputs.dry_run != true }}
-        run: .github/scripts/publish-contract-addresses.sh
+        run: .github/scripts/deploy/contracts/publish-contract-addresses.sh
         env:
           S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
 

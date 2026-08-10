@@ -39,7 +39,7 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh
+      - run: .github/scripts/infra/terraform/tf-check.sh
 
   # No `environment:` — the staging plan role's trust accepts subject
   # `repo:<repo>:pull_request`, which an environment would replace and break.
@@ -61,7 +61,7 @@ jobs:
           terraform_wrapper: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}
+        run: .github/scripts/infra/terraform/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}
 
   plan-staging-app:
     name: Plan — Staging App
@@ -81,4 +81,4 @@ jobs:
           terraform_wrapper: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}
+        run: .github/scripts/infra/terraform/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}

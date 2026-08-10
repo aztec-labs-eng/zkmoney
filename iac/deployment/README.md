@@ -37,7 +37,7 @@ TF_DATA_DIR=.terraform-prod terraform init \
 TF_DATA_DIR=.terraform-prod terraform plan -var environment=prod
 ```
 
-CI does the same via `.github/scripts/tf-apply.sh` / `tf-plan.sh` (the job id → root + env
+CI does the same via `.github/scripts/infra/terraform/tf-apply.sh` / `tf-plan.sh` (the job id → root + env
 mapping is `tf-root.sh`). Reading outputs for the runbooks:
 
 ```sh

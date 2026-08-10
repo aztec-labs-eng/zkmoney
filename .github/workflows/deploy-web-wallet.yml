@@ -86,7 +86,7 @@ jobs:
               'scripts/build-oxide-tee.mjs',
               '.github/workflows/deploy-web-wallet.yml',
             ];
-            // Same doc exclusion as .github/scripts/detect-domains.mjs — a README under
+            // Same doc exclusion as .github/scripts/ci/detect-domains.mjs — a README under
             // packages/web-wallet/ is on a RELEVANT prefix but cannot change the bundle.
             const isDoc = (f) => /\.mdx?$/.test(f) || f.startsWith('docs/');
             const touchesWallet = (files) =>
@@ -209,7 +209,7 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/bootstrap/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -365,7 +365,7 @@ jobs:
           BASIC_AUTH_PASS: ${{ secrets.WEB_WALLET_BASIC_AUTH_PASS }}
           SLOT: ${{ needs.gate.outputs.slot }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: .github/scripts/vercel-build-deploy.sh
+        run: .github/scripts/deploy/web/vercel-build-deploy.sh
 
       - name: Comment deployment URL on PR
         if: needs.gate.outputs.pr_number != ''

@@ -64,7 +64,7 @@ jobs:
         if: matrix.suite.needs_oxide == true
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/bootstrap/init-oxide-submodule.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -82,7 +82,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
+        run: .github/scripts/bootstrap/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4

@@ -15,7 +15,7 @@ runs:
     - uses: pnpm/action-setup@v4
 
     - shell: bash
-      run: .github/scripts/setup-pnpm.sh
+      run: .github/scripts/bootstrap/setup-pnpm.sh
 
     - uses: actions/cache@v4
       with:

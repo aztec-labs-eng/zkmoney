@@ -4,7 +4,7 @@
  *
  * Two entry points: the default export for actions/github-script, and a CLI for checking
  * what a diff would trigger before pushing —
- *   git diff --name-only origin/next... | node .github/scripts/detect-domains.mjs
+ *   git diff --name-only origin/next... | node .github/scripts/ci/detect-domains.mjs
  */
 
 import { pathToFileURL } from "node:url"
@@ -54,9 +54,8 @@ export function computeFlags(rawFiles) {
     blind ||
     any(
       ".github/workflows/ci-bb-rn.yml",
-      ".github/scripts/bbrn-",
-      ".github/scripts/pick-ios-simulator.sh",
-      ".github/scripts/select-xcode.sh",
+      ".github/scripts/mobile/bb-rn/",
+      ".github/scripts/mobile/ios/",
     ) ||
     exact("pnpm-lock.yaml")
 
@@ -68,7 +67,7 @@ export function computeFlags(rawFiles) {
       "iac/modules/",
       ".github/workflows/ci-infra.yml",
       ".github/workflows/deploy-infra.yml",
-      ".github/scripts/tf-",
+      ".github/scripts/infra/terraform/",
     )
 
   return {

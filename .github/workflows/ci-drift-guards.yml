@@ -67,13 +67,13 @@ jobs:
 
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run: .github/scripts/install-aztec.sh
+        run: .github/scripts/bootstrap/install-aztec.sh
 
       - name: Add Aztec binaries to PATH
-        run: .github/scripts/add-aztec-to-path.sh
+        run: .github/scripts/bootstrap/add-aztec-to-path.sh
 
       - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
+        run: .github/scripts/bootstrap/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -99,7 +99,7 @@ jobs:
 
       - name: Verify no drift in AUTO-GEN block or circuit JSON
         run: |
-          .github/scripts/assert-no-drift.sh "pnpm build-contracts -c app_attest_chain" \
+          .github/scripts/ci/assert-no-drift.sh "pnpm build-contracts -c app_attest_chain" \
             packages/core/src/constants/index.ts \
             packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json
 
@@ -125,7 +125,7 @@ jobs:
         uses: pnpm/action-setup@v4
 
       - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
+        run: .github/scripts/bootstrap/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -170,7 +170,7 @@ jobs:
         uses: pnpm/action-setup@v4
 
       - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
+        run: .github/scripts/bootstrap/setup-pnpm.sh
 
       - name: Cache pnpm store
         uses: actions/cache@v4

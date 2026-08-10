@@ -27,9 +27,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Sequencing guard — committed fixtures
-        run: .github/scripts/bbrn-assert-fixtures-committed.sh
+        run: .github/scripts/mobile/bb-rn/bbrn-assert-fixtures-committed.sh
       - name: Verify fixture version coherence
-        run: .github/scripts/bbrn-assert-fixture-versions.sh
+        run: .github/scripts/mobile/bb-rn/bbrn-assert-fixture-versions.sh
       - name: Diagnostic — runner image versions
         # Surfaces Xcode, simctl runtimes, pod, jq, cmake, ninja, sccache so
         # a future runner-image regression is debuggable from the job log.
@@ -47,10 +47,10 @@ jobs:
       - name: Select Xcode 26 (fmt patch targets Xcode 26.4+ clang)
         id: xcode
         # macos-15's default Xcode is 16.x; Xcode 26 is preinstalled but not selected.
-        run: .github/scripts/select-xcode.sh
+        run: .github/scripts/mobile/ios/select-xcode.sh
       - name: Pick simulator UDID dynamically
         id: pick-sim
-        run: .github/scripts/pick-ios-simulator.sh
+        run: .github/scripts/mobile/ios/pick-ios-simulator.sh
       - name: Boot simulator (background)
         # Kick the ~90s cold boot off now so it overlaps the pnpm installs,
         # native build, and xcodebuild. The "Wait for simulator boot" step
@@ -96,7 +96,7 @@ jobs:
         # Nargo.toml carries several `tag =` entries, so anchor on the aztec dep rather
         # than the first match, and fail loudly instead of letting a bad parse collapse the
         # cache key into a wide bucket. The GITHUB_ENV export stops build.sh re-parsing it.
-        run: .github/scripts/bbrn-resolve-bb-version.sh
+        run: .github/scripts/mobile/bb-rn/bbrn-resolve-bb-version.sh
       - name: Cache built frameworks (exact-input hash)
         id: cache-xcfw
         # The three frameworks are built together, so they cache as one unit, keyed on an
@@ -171,7 +171,7 @@ jobs:
         # Fails in 1s (whether freshly built or cache-restored) instead of as
         # a linker error 5 minutes into xcodebuild. Checks the per-generation
         # frameworks too — the pod vendors BBRN_v4/BBRN_v5.
-        run: .github/scripts/bbrn-assert-frameworks.sh
+        run: .github/scripts/mobile/bb-rn/bbrn-assert-frameworks.sh
       - name: Cache CocoaPods
         uses: actions/cache@v4
         with:
@@ -189,7 +189,7 @@ jobs:
         # The Podfile post_install patch is silent on no-match (upstream fmt
         # rename, version bump). Without this assertion, the failure surfaces
         # 30 minutes later inside xcodebuild as a cryptic consteval error.
-        run: .github/scripts/bbrn-assert-fmt-patch.sh
+        run: .github/scripts/mobile/bb-rn/bbrn-assert-fmt-patch.sh
       - name: Build bbrntester.app (Release, iphonesimulator)
         working-directory: packages/mobile/bb-rn-tester/ios
         # ARCHS=arm64 is load-bearing: against a generic simulator destination there is no
@@ -198,7 +198,7 @@ jobs:
         #
         # Absolute path because working-directory moves the cwd off the repo root.
         run: |
-          "$GITHUB_WORKSPACE/.github/scripts/bbrn-build-tester.sh"
+          "$GITHUB_WORKSPACE/.github/scripts/mobile/bb-rn/bbrn-build-tester.sh"
       - name: Verify CRS resources are bundled in the .app
         run: |
           set -euo pipefail
@@ -232,7 +232,7 @@ jobs:
         id: scrape
         env:
           UDID: ${{ steps.pick-sim.outputs.udid }}
-        run: .github/scripts/bbrn-run-parity.sh
+        run: .github/scripts/mobile/bb-rn/bbrn-run-parity.sh
 
       - name: Upload diagnostics
         # Always upload — having a passing run's launch trace on hand makes

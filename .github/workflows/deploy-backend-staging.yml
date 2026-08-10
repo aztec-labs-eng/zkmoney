@@ -76,7 +76,7 @@ jobs:
             oidc-jwk-cron=oidc-jwk-cron
             account-service=account-service
             zkmoney-api=zkmoney-api
-        run: .github/scripts/resolve-image-matrix.sh
+        run: .github/scripts/deploy/backend/resolve-image-matrix.sh
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
   # Every image needs src/artifacts/target because the contracts package statically imports
@@ -97,7 +97,7 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/bootstrap/init-oxide-submodule.sh
 
       - uses: pnpm/action-setup@v4
 
@@ -113,16 +113,16 @@ jobs:
 
       # The Aztec toolchain shells out to forge/anvil, so this precedes it.
       - name: Install Foundry (pinned nightly)
-        run: .github/scripts/install-foundry.sh
+        run: .github/scripts/bootstrap/install-foundry.sh
 
       # ~/.aztec/current is a symlink to versions/<version>, so the basename is
       # the installed version. Mismatch (an AZTEC_VERSION bump before the AMI
       # is rebaked) warns and installs rather than failing the deploy.
       - name: Ensure Aztec toolchain
-        run: .github/scripts/install-aztec.sh
+        run: .github/scripts/bootstrap/install-aztec.sh
 
       - name: Add Aztec binaries to PATH
-        run: .github/scripts/add-aztec-to-path.sh
+        run: .github/scripts/bootstrap/add-aztec-to-path.sh
 
       # Keyed on .nr inputs + Aztec version. Cache hit skips ~9 min of nargo.
       # build_contracts.sh also compiles packages/contracts/circuits/**, which
@@ -182,7 +182,7 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/bootstrap/init-oxide-submodule.sh
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -264,7 +264,7 @@ jobs:
               {"name":"account-service", "image":"account-service", "kind":"service"},
               {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
             ]
-        run: .github/scripts/resolve-roll-matrix.sh
+        run: .github/scripts/deploy/backend/resolve-roll-matrix.sh
 
   # ── Stage 5: roll each ECS service ──────────────────────────────────────────
   # Per service: describe current task def → patch image → register new
@@ -300,7 +300,7 @@ jobs:
           KIND: ${{ matrix.service.kind }}
           NEW_IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}
         run: |
-          .github/scripts/ecs-roll.sh \
+          .github/scripts/deploy/backend/ecs-roll.sh \
             "${CLUSTER}" \
             "${SERVICE}" \
             "${NEW_IMAGE}" \

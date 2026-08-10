@@ -50,7 +50,7 @@ jobs:
         id: resolve
         env:
           VERSION: ${{ inputs.version }}
-        run: .github/scripts/release-resolve-tags.sh
+        run: .github/scripts/release/release-resolve-tags.sh
       - name: Require green staging deploy for the rc tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,7 +68,7 @@ jobs:
       - name: Promote main (FF only)
         env:
           RC_COMMIT: ${{ steps.resolve.outputs.rc_commit }}
-        run: .github/scripts/release-ff-main.sh
+        run: .github/scripts/release/release-ff-main.sh
       - name: Tag release
         env:
           V_TAG: ${{ steps.resolve.outputs.v_tag }}

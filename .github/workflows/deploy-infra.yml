@@ -45,7 +45,7 @@ jobs:
         with:
           script: |
             const { pathToFileURL } = require('node:url');
-            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/detect-domains.mjs`;
+            const mod = `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci/detect-domains.mjs`;
             const { default: detect } = await import(pathToFileURL(mod).href);
             await detect({ github, context, core });
 
@@ -74,7 +74,7 @@ jobs:
           terraform_wrapper: false
       - env:
           PLAN_ONLY: ${{ inputs.plan_only }}
-        run: .github/scripts/tf-apply.sh ${{ github.job }}
+        run: .github/scripts/infra/terraform/tf-apply.sh ${{ github.job }}
 
   apply-staging-app:
     name: Apply — Staging App
@@ -99,7 +99,7 @@ jobs:
           terraform_wrapper: false
       - env:
           PLAN_ONLY: ${{ inputs.plan_only }}
-        run: .github/scripts/tf-apply.sh ${{ github.job }}
+        run: .github/scripts/infra/terraform/tf-apply.sh ${{ github.job }}
 
   apply-accounts-prod:
     name: Apply — Production Account
@@ -121,7 +121,7 @@ jobs:
           terraform_wrapper: false
       - env:
           PLAN_ONLY: ${{ inputs.plan_only }}
-        run: .github/scripts/tf-apply.sh ${{ github.job }}
+        run: .github/scripts/infra/terraform/tf-apply.sh ${{ github.job }}
 
   # Dispatch only, and only from main's tip: `production` refuses any other branch, and the
   # check below refuses any ref but its current HEAD, so this cannot become a side door around
@@ -156,4 +156,4 @@ jobs:
           terraform_wrapper: false
       - env:
           PLAN_ONLY: ${{ inputs.plan_only }}
-        run: .github/scripts/tf-apply.sh ${{ github.job }}
+        run: .github/scripts/infra/terraform/tf-apply.sh ${{ github.job }}

@@ -47,4 +47,4 @@ jobs:
       - name: Create and push tag
         env:
           VERSION: ${{ inputs.version }}
-        run: .github/scripts/release-tag-rc.sh
+        run: .github/scripts/release/release-tag-rc.sh
