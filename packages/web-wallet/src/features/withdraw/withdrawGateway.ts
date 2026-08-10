@@ -96,8 +96,10 @@ async function sponsorContext(deps: WithdrawDeps): Promise<ClaimSponsorContext> 
     loadClaimFpcPolicy(deps.contractService),
     deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   ])
+  if (!fpcAddress)
+    throw new Error("No ClaimFPC on this network — sponsored withdrawals unavailable")
   return {
-    fpcAddress: fpcAddress!,
+    fpcAddress,
     fpcArtifact,
     policy,
     subscribe: await subscribeContext({
