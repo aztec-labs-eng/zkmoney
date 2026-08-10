@@ -75,7 +75,7 @@ declare global {
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
- * tag is unconfirmed, and even a settled one derives nothing until the user explicitly asks —
+ * tag is unconfirmed, and even a settled one derives nothing until the user hits the primary CTA —
  * every derivation costs a proof and a sponsored-broadcast slot.
  */
 describe("ReceiveScreen — claiming gate", () => {
@@ -140,7 +140,8 @@ describe("ReceiveScreen — claiming gate", () => {
       await store.close(ACCOUNT, "confirmed")
     })
 
-    // Settling opens the gate but derives nothing — generation waits for the click.
+    // Settling opens the form but derives nothing — generation waits for the primary CTA click.
+    expect(container.textContent).toContain("Deposit from Ethereum")
     expect(container.textContent).not.toContain("still being claimed")
     expect(depositAddress).not.toHaveBeenCalled()
 
@@ -148,6 +149,9 @@ describe("ReceiveScreen — claiming gate", () => {
       (b) => b.textContent === "Generate deposit address",
     )
     expect(generate).toBeDefined()
+    expect(
+      [...container.querySelectorAll("button")].some((b) => b.textContent === "Deposit"),
+    ).toBe(false)
     await act(async () => generate!.click())
     expect(depositAddress).toHaveBeenCalledTimes(1)
   })

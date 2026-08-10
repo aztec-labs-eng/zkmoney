@@ -222,28 +222,7 @@ export function ReceiveScreen() {
         onLeading={() => navigate("/")}
       />
 
-      {/* The click IS the address request — generation runs an in-browser proof and buys a
-          sponsored-broadcast slot, and a first-ever publish folds account setup and the sponsored
-          fee subscription (with its passkey confirmation) into the same tx. */}
-      {phase === "form" && !deposit && !generating && (
-        <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 16 }}>
-          <GlassRowCard>
-            <span className="zkm-type-card-title" style={{ color: "var(--text-primary)" }}>
-              Get your deposit address
-            </span>
-            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-              Single-use and derived just for your wallet. Your first one comes with a passkey
-              confirmation — it activates your account and your free sponsored fees in the same
-              transaction.
-            </span>
-          </GlassRowCard>
-          <PrimaryGradientButton title="Generate deposit address" onClick={() => resolveAddress()} />
-        </div>
-      )}
-
-      {/* Also shown while the address itself is being generated: that runs an
-          in-browser proof and a broadcast, so the screen would otherwise sit blank for seconds. */}
-      {(phase === "depositing" || (generating && !deposit)) && (
+      {phase === "depositing" && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "40px 0" }}>
           <Spinner size={20} />
           <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Working…"}</span>
@@ -267,7 +246,7 @@ export function ReceiveScreen() {
         </>
       )}
 
-      {phase === "form" && deposit && (
+      {phase === "form" && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>
@@ -374,69 +353,97 @@ export function ReceiveScreen() {
             )}
           </div>
 
+          {/* The click IS the address request — generation runs an in-browser proof and buys a
+              sponsored-broadcast slot, and a first-ever publish folds account setup and the
+              sponsored fee subscription (with its passkey confirmation) into the same tx. */}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton
-              title="Deposit"
-              isDisabled={!l1.account || l1.wrongChain || !validAmount}
-              onClick={runDeposit}
-            />
-          </div>
-
-          <div
-            style={{ borderTop: "1px solid var(--border, rgba(255,255,255,0.08))", paddingTop: 16 }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                color: "var(--text-secondary)",
-                fontSize: 12,
-                marginBottom: 8,
-              }}
-            >
-              <span style={{ flex: 1 }}>Or send manually to this address</span>
-              <span
-                role="button"
-                onClick={() => !generating && !publishing && resolveAddress(true)}
+            {deposit ? (
+              <PrimaryGradientButton
+                title="Deposit"
+                isDisabled={!l1.account || l1.wrongChain || !validAmount}
+                onClick={runDeposit}
+              />
+            ) : (
+              <PrimaryGradientButton
+                title="Generate deposit address"
+                isLoading={generating}
+                onClick={() => resolveAddress()}
+              />
+            )}
+            {generating && !deposit && (
+              <div
                 style={{
-                  fontSize: 12,
-                  color: "var(--accent-green, #6c9)",
-                  cursor: generating || publishing ? "default" : "pointer",
-                  opacity: generating || publishing ? 0.5 : 1,
+                  textAlign: "center",
+                  marginTop: 12,
+                  color: "var(--text-secondary)",
+                  fontSize: 13,
                 }}
               >
-                {generating || publishing ? "Generating…" : "Refresh address"}
-              </span>
-            </div>
-            <GlassRowCard>
+                {stage ? STAGE_LABEL[stage] : "Working…"}
+              </div>
+            )}
+          </div>
+
+          {deposit && (
+            <div
+              style={{
+                borderTop: "1px solid var(--border, rgba(255,255,255,0.08))",
+                paddingTop: 16,
+              }}
+            >
               <div
-                style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}
-                onClick={() => copy(deposit.address)}
-                role="button"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  color: "var(--text-secondary)",
+                  fontSize: 12,
+                  marginBottom: 8,
+                }}
               >
+                <span style={{ flex: 1 }}>Or send manually to this address</span>
                 <span
+                  role="button"
+                  onClick={() => !generating && !publishing && resolveAddress(true)}
                   style={{
-                    flex: 1,
-                    minWidth: 0,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    fontSize: 13,
-                    fontFamily: "monospace",
+                    fontSize: 12,
+                    color: "var(--accent-green, #6c9)",
+                    cursor: generating || publishing ? "default" : "pointer",
+                    opacity: generating || publishing ? 0.5 : 1,
                   }}
                 >
-                  {deposit.address}
+                  {generating || publishing ? "Generating…" : "Refresh address"}
                 </span>
-                <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
               </div>
-            </GlassRowCard>
-            <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 8 }}>
-              {publishing
-                ? "Publishing to the network — safe to copy and share now; deposits are swept once it lands."
-                : `For ${deposit.name}. Single-use — regenerate for a fresh one, so senders never share an address.`}
+              <GlassRowCard>
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}
+                  onClick={() => copy(deposit.address)}
+                  role="button"
+                >
+                  <span
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      fontSize: 13,
+                      fontFamily: "monospace",
+                    }}
+                  >
+                    {deposit.address}
+                  </span>
+                  <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
+                </div>
+              </GlassRowCard>
+              <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 8 }}>
+                {publishing
+                  ? "Publishing to the network — safe to copy and share now; deposits are swept once it lands."
+                  : `For ${deposit.name}. Single-use — regenerate for a fresh one, so senders never share an address.`}
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
     </div>
