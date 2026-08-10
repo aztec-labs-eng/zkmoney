@@ -1,6 +1,7 @@
 import { Network } from "@obsidion/sdk"
 import { l1ChainIdForNetwork, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
+import type { PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
@@ -51,6 +52,12 @@ export type WebWalletConfig = {
    * the /link view offers no in-browser email claim and hands off to the app.
    */
   googleClientId?: string
+  /**
+   * Predicate L1 address screening. Undefined means screening is off (every address passes) —
+   * allowed everywhere except mainnet, which refuses to build unscreened. Must be the same
+   * policy oxide's relayer enforces, or the client verdict and the relayer's disagree.
+   */
+  predicate?: PredicateScreeningConfig
 }
 
 const XMTP_ENVS = ["local", "dev", "production"] as const
@@ -134,6 +141,37 @@ function resolveAccountServiceTestMode(
   return testMode
 }
 
+/**
+ * Screening arms on the key+hash pair; the chain then becomes mandatory too. Committed env files
+ * may carry `VITE_PREDICATE_CHAIN`/`_BASE_URL` alone (the credentials come from CI or
+ * `.env.local`) — those are inert, not a misconfiguration. Predicate's staging tier is
+ * `VITE_PREDICATE_BASE_URL=https://staging.api.predicate.io`; default is production.
+ */
+function resolvePredicateConfig(
+  env: Record<string, string | undefined>,
+  network: Network,
+): PredicateScreeningConfig | undefined {
+  const apiKey = env.VITE_PREDICATE_API_KEY
+  const verificationHash = env.VITE_PREDICATE_VERIFICATION_HASH
+  const chain = env.VITE_PREDICATE_CHAIN
+  if (!apiKey && !verificationHash) {
+    if (network === Network.MAINNET) {
+      throw new Error(
+        "Mainnet requires L1 address screening — set VITE_PREDICATE_API_KEY, " +
+          "VITE_PREDICATE_VERIFICATION_HASH and VITE_PREDICATE_CHAIN",
+      )
+    }
+    return undefined
+  }
+  if (!apiKey || !verificationHash || !chain) {
+    throw new Error(
+      "Partial Predicate config — VITE_PREDICATE_API_KEY, VITE_PREDICATE_VERIFICATION_HASH " +
+        "and VITE_PREDICATE_CHAIN must all be set",
+    )
+  }
+  return { apiKey, verificationHash, chain, baseUrl: env.VITE_PREDICATE_BASE_URL || undefined }
+}
+
 /** Fail fast on unknown values — a typo'd network must never fall through to a default. */
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
@@ -166,6 +204,7 @@ export function loadConfig(
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     xmtpEnv: resolveXmtpEnv(env),
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
+    predicate: resolvePredicateConfig(env, network),
   }
 }
 

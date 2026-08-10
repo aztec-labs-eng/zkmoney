@@ -41,6 +41,8 @@ and the oxide profile; everything else overrides a default.
 | `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet |
 | `VITE_ENCLAVE_URL`                                           | `/svc/enclave`                       | empty dials the manifest's `enclaveUrl` directly                                                                              |
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                         |
+| `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces    |
+| `VITE_PREDICATE_BASE_URL`                                    | `https://api.predicate.io`           | Predicate's staging tier is `https://staging.api.predicate.io`                                                               |
 
 ### X sign-in
 
@@ -146,9 +148,9 @@ project holds.
 
 ### Pointing the deployed slot at the staging tier
 
-The target is repo configuration, not code: `deploy-web-wallet.yml`'s build step maps six GitHub
-settings onto the `VITE_*` block it writes to `.env.production`, so retargeting the deployment is a
-settings change plus a redeploy.
+The target is repo configuration, not code: `deploy-web-wallet.yml`'s build step maps the GitHub
+settings below onto the `VITE_*` block it writes to `.env.production`, so retargeting the deployment
+is a settings change plus a redeploy.
 
 | GitHub setting                   | Kind   | Baked as                   | Staging-tier value                   |
 | -------------------------------- | ------ | -------------------------- | ------------------------------------ |
@@ -158,6 +160,10 @@ settings change plus a redeploy.
 | `WEB_WALLET_REGISTRY_URL`        | var    | `VITE_REGISTRY_URL`        | `https://addresses.staging.zk.money` |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL` | var    | `VITE_ACCOUNT_SERVICE_URL` | `https://account.staging.zk.money`   |
 | `WEB_WALLET_PASSKEY_RP_ID`       | var    | `VITE_PASSKEY_RP_ID`       | `zkmoney-web-wallet.vercel.app`      |
+| `WEB_WALLET_PREDICATE_API_KEY`   | secret | `VITE_PREDICATE_API_KEY`   | a rate-limited Predicate key         |
+| `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id     |
+| `WEB_WALLET_PREDICATE_CHAIN`     | var    | `VITE_PREDICATE_CHAIN`     | the Sepolia chain name               |
+| `WEB_WALLET_PREDICATE_BASE_URL`  | var    | `VITE_PREDICATE_BASE_URL`  | `https://staging.api.predicate.io`   |
 
 `testnet`'s baked oxide profile is already oxide's `staging.json` on the v5 testnet rollup, so that
 needs no override.
