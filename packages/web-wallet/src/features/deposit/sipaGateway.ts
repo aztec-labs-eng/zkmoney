@@ -49,6 +49,7 @@ import {
   epochDay,
   fetchSipaResolverRecords,
   getSipaBroadcasterArtifact,
+  loadClaimFpcPolicy,
   predictSIPA,
   readDepositFee,
   registerSponsorFpc,
@@ -487,9 +488,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
     // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
     // registered it.
+    const [policy, sponsorArtifact] = await Promise.all([
+      loadClaimFpcPolicy(contractService),
+      contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+    ])
     const fpcArtifact = await registerSponsorFpc(wallet, {
       fpcAddress,
-      fpcArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+      fpcArtifact: sponsorArtifact,
+      policy,
     })
 
     // Collected BEFORE the proof, though it is only used after it: the setup call's WebAuthn
@@ -540,6 +546,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const common = {
       fpcAddress,
       fpcArtifact,
+      policy,
       user,
       innerCalls: [...(batch ? [batch.call] : []), broadcastCall],
       // The broadcast matches BY_SELF, which takes no witness; only the account call needs one, and

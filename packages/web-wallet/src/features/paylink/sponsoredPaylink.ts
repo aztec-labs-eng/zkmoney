@@ -15,6 +15,7 @@ import {
   ContractService,
   encodePaylinkInline,
   decodePaylinkInline,
+  loadClaimFpcPolicy,
   nextOperationId,
   PaylinkActionEnum,
   QueueStatus,
@@ -88,10 +89,14 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
  */
 async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponsorContext> {
   const fpcAddress = (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
-  const fpcArtifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+  const [fpcArtifact, policy] = await Promise.all([
+    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+    loadClaimFpcPolicy(deps.contractService),
+  ])
   return {
     fpcAddress,
     fpcArtifact,
+    policy,
     subscribe: await subscribeContext({
       wallet: deps.wallet,
       account: deps.account,
