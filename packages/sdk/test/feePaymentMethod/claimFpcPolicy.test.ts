@@ -53,6 +53,25 @@ describe("ClaimFPC Merkle policy", () => {
     }
   })
 
+  it("hashes leaf 1 to the literals the Noir policy test pins", async () => {
+    // The other half of the pair is `policy_root_matches_typescript_builder` in
+    // claim_fpc/src/config.nr, which hardcodes this same leaf-1 vector.
+    const witness = (await buildClaimFpcPolicy(entries)).witnesses[1]!
+
+    expect(witness.leaf_index).toBe(1)
+    expect(witness.sibling_path.map((sibling) => sibling.toString())).toEqual([
+      "0x257857454af9dde5f54aa0307948d0d1d6f41c92cee16c7a8599979d5b0abe8c",
+      "0x2de03ff10a62c8347db7e10667b34a35aebd608f98ebf46ba191bb15c4b0aaea",
+      "0x01a8d53d1fa97e760f19ea8385a777d2660b3615412ce4c381cfd562a89b7889",
+      "0x04f2429580a6148ef625520387e38373d6e7e09380f5ca9ce73288ab98e05b45",
+      "0x17645d95165a7995e5ad1c0771d685fa8f2575e20c6fcfc7729628b44e0e2682",
+      "0x1e6930d6c22422844f4a3988a2f8744e5179efdc4e13e5acb82cf4c5a16d2c41",
+    ])
+    expect((await claimFpcPolicyMerkleRoot(witness)).toString()).toBe(
+      "0x137155a814cbe1b4698468c4f8df80a01e5788e2f7ffa6f0fec1d7b8978f1fdd",
+    )
+  })
+
   it("round-trips a public manifest only when its declared root is correct", async () => {
     const policy = await buildClaimFpcPolicy(entries)
     const manifest = serializeClaimFpcPolicy(policy)
@@ -80,17 +99,39 @@ describe("ClaimFPC Merkle policy", () => {
   })
 
   it("evicts rejected cached manifests so a corrected registry object can be retried", async () => {
+    const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
     const validManifest = serializeClaimFpcPolicy(await buildClaimFpcPolicy(entries))
     const mutableManifest = { ...validManifest, root: new Fr(0xbadn).toString() }
     const contractService = {
       getRegistryContractMetadata: async () => ({ policyManifest: mutableManifest }),
+      getContractAddress: async () => fpcAddress,
     } as unknown as ContractService
 
     await expect(loadClaimFpcPolicy(contractService)).rejects.toThrow("root")
     mutableManifest.root = validManifest.root
-    await expect(loadClaimFpcPolicy(contractService)).resolves.toEqual(
-      await buildClaimFpcPolicy(entries),
-    )
+    await expect(loadClaimFpcPolicy(contractService)).resolves.toEqual({
+      policy: await buildClaimFpcPolicy(entries),
+      fpcAddress,
+    })
+  })
+
+  it("pairs the FPC address with the policy from the same registry read", async () => {
+    const redeployedAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0c2n))
+    const manifest = serializeClaimFpcPolicy(await buildClaimFpcPolicy(entries))
+    let address = AztecAddress.fromFieldUnsafe(new Fr(0xf0c1n))
+    const contractService = {
+      // The metadata read is what refetches the registry, so it publishes the redeployed record.
+      getRegistryContractMetadata: async () => {
+        address = redeployedAddress
+        return { policyManifest: manifest }
+      },
+      getContractAddress: async () => address,
+    } as unknown as ContractService
+
+    await expect(loadClaimFpcPolicy(contractService)).resolves.toEqual({
+      policy: await buildClaimFpcPolicy(entries),
+      fpcAddress: redeployedAddress,
+    })
   })
 
   it("changes the root when any policy field changes", async () => {

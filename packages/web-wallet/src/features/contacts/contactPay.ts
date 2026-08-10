@@ -41,12 +41,11 @@ export interface ContactPayDeps {
 
 /** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
 async function sponsorContext(deps: ContactPayDeps): Promise<ClaimSponsorContext> {
-  const fpcAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
-  if (!fpcAddress) throw new Error("No ClaimFPC on this network — sends unavailable")
-  const [fpcArtifact, policy] = await Promise.all([
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
     loadClaimFpcPolicy(deps.contractService),
+    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   ])
+  if (!fpcAddress) throw new Error("No ClaimFPC on this network — sends unavailable")
   return {
     fpcAddress,
     fpcArtifact,
