@@ -338,6 +338,7 @@ function saveDeploymentProgress(
   artifactHash: string,
   options: DeployOptions,
   configHash?: string,
+  metadata?: Record<string, unknown>,
 ): void {
   const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
 
@@ -361,6 +362,32 @@ function saveDeploymentProgress(
     address: { testnet: "", mainnet: "", sandbox: "" },
     artifactHash: "",
   }
+  const existingRecord = existingEntry as Record<string, unknown>
+  const existingConfigHashes =
+    existingRecord.configHash && typeof existingRecord.configHash === "object"
+      ? (existingRecord.configHash as Record<string, string>)
+      : {}
+  const existingPolicyManifest =
+    existingRecord.policyManifest && typeof existingRecord.policyManifest === "object"
+      ? (existingRecord.policyManifest as Record<string, unknown>)
+      : undefined
+  const existingPolicyManifests =
+    existingPolicyManifest &&
+    Object.values(Network).some((network) => network in existingPolicyManifest)
+      ? existingPolicyManifest
+      : {}
+  const hasPolicyManifest = Boolean(metadata && Object.hasOwn(metadata, "policyManifest"))
+  const storedMetadata = {
+    ...metadata,
+    ...(hasPolicyManifest
+      ? {
+          policyManifest: {
+            ...existingPolicyManifests,
+            [options.network]: metadata?.policyManifest,
+          },
+        }
+      : {}),
+  }
 
   // Update the entry
   registry[options.version][contractName] = {
@@ -372,7 +399,10 @@ function saveDeploymentProgress(
     artifactHash,
     // Only contracts with a deploy-time-immutable config carry one; omitting the key entirely
     // keeps the record shape unchanged for the rest.
-    ...(configHash ? { configHash } : {}),
+    ...(configHash
+      ? { configHash: { ...existingConfigHashes, [options.network]: configHash } }
+      : {}),
+    ...storedMetadata,
   }
 
   // Write locally, then checkpoint to S3 on CI so each contract is durable on save.
@@ -387,8 +417,12 @@ function getSavedConfigHash(contractName: string, options: DeployOptions): strin
   try {
     if (!existsSync(registryPath)) return undefined
     const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
-    const entry = registry[options.version]?.[contractName] as { configHash?: string } | undefined
-    return entry?.configHash || undefined
+    const entry = registry[options.version]?.[contractName] as
+      | { configHash?: string | Partial<Record<NetworkType, string>> }
+      | undefined
+    return typeof entry?.configHash === "string"
+      ? entry.configHash
+      : entry?.configHash?.[options.network]
   } catch {
     return undefined
   }
@@ -407,6 +441,31 @@ function getSavedArtifactHash(contractName: string, options: DeployOptions): str
     return entry?.artifactHash || undefined
   } catch {
     return undefined
+  }
+}
+
+function savedMetadataMatches(
+  contractName: string,
+  options: DeployOptions,
+  metadata: Record<string, unknown>,
+): boolean {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+  try {
+    if (!existsSync(registryPath)) return false
+    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
+    const entry = registry[options.version]?.[contractName] as Record<string, unknown> | undefined
+    return Boolean(
+      entry &&
+        Object.entries(metadata).every(([key, value]) => {
+          const savedValue =
+            key === "policyManifest" && entry[key] && typeof entry[key] === "object"
+              ? (entry[key] as Record<string, unknown>)[options.network]
+              : entry[key]
+          return JSON.stringify(savedValue) === JSON.stringify(value)
+        }),
+    )
+  } catch {
+    return false
   }
 }
 
@@ -2102,7 +2161,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
      * redeployed rather than skipped. Artifact drift redeploys regardless (same rule as
      * Steps D1/D3/D4); the fingerprint additionally catches config-only changes.
      */
-    opts: { step: string; configHash?: () => Promise<string> },
+    opts: {
+      step: string
+      configHash?: () => Promise<string>
+      metadata?: () => Promise<Record<string, unknown>>
+    },
   ): Promise<void> => {
     if (!shouldDeploy(contractName, options)) {
       logSkip(opts.step, `${contractName} — skipping (not in scope)`)
@@ -2130,14 +2193,26 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           // for the on-chain class, so the instance is unusable — redeploy, don't skip.
           // Requires a recorded hash: a registry predating hash-stamping still skips.
           const savedArtifactHash = getSavedArtifactHash(contractName, options)
-          let artifactStale = false
-          if (savedArtifactHash) {
-            const currentArtifactHash = (await computeArtifactHash(await getArtifact())).toString()
-            artifactStale = savedArtifactHash !== currentArtifactHash
-          }
+          const currentArtifactHash = (await computeArtifactHash(await getArtifact())).toString()
+          const artifactStale = Boolean(
+            savedArtifactHash && savedArtifactHash !== currentArtifactHash,
+          )
           configHash = opts?.configHash ? await opts.configHash() : undefined
           const savedConfigHash = configHash ? getSavedConfigHash(contractName, options) : undefined
           if (!artifactStale && (!configHash || savedConfigHash === configHash)) {
+            if (opts.metadata) {
+              const metadata = await opts.metadata()
+              if (!savedMetadataMatches(contractName, options, metadata)) {
+                saveDeploymentProgress(
+                  contractName,
+                  existing.toString(),
+                  currentArtifactHash,
+                  options,
+                  configHash,
+                  metadata,
+                )
+              }
+            }
             logSkip(opts.step, `${contractName} already deployed at ${existing}, skipping...`)
             results.push({
               contractName,
@@ -2166,7 +2241,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const artifactHash = (await computeArtifactHash(artifact)).toString()
       configHash ??= opts?.configHash ? await opts.configHash() : undefined
 
-      saveDeploymentProgress(contractName, address.toString(), artifactHash, options, configHash)
+      saveDeploymentProgress(
+        contractName,
+        address.toString(),
+        artifactHash,
+        options,
+        configHash,
+        opts.metadata ? await opts.metadata() : undefined,
+      )
 
       results.push({
         contractName,
@@ -2239,9 +2321,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // what decides whether an already-deployed instance is still the right one (see the
   // `configHash` note on `deployIfNeeded`). Built once and shared: the check needs the same
   // config the deploy would use, and it costs L1 reads plus a resolver-record fetch.
-  let claimFpcConfig: Promise<Awaited<ReturnType<typeof buildClaimFpcConfig>>> | null = null
-  const getClaimFpcConfig = () => {
-    claimFpcConfig ??= (async () => {
+  let claimFpcDeployment: Promise<Awaited<ReturnType<typeof buildClaimFpcConfig>>> | null = null
+  const getClaimFpcDeployment = () => {
+    claimFpcDeployment ??= (async () => {
       const registryDir = dirname(registryPath)
       const tuple = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
       if (!tuple.registry || !tuple.accountFactory || !tuple.l2Token) {
@@ -2279,13 +2361,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         },
       })
     })()
-    return claimFpcConfig
+    return claimFpcDeployment
   }
 
   await deployIfNeeded(
     DEFAULT_CONTRACTS.claimFpc,
     async () => {
-      const config = await getClaimFpcConfig()
+      const { config } = await getClaimFpcDeployment()
 
       if (!fpcManager) {
         fpcManager = new FPCManager(
@@ -2309,7 +2391,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       return { address: fpc.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-    { step: "D6", configHash: async () => hashClaimFpcConfig(await getClaimFpcConfig()) },
+    {
+      step: "D6",
+      configHash: async () => hashClaimFpcConfig((await getClaimFpcDeployment()).config),
+      metadata: async () => ({
+        policyManifest: (await getClaimFpcDeployment()).policyManifest,
+      }),
+    },
   )
 
   // Get email registry address if not deployed but needed for paylink

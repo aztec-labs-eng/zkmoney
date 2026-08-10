@@ -170,6 +170,8 @@ export interface ContractAddressByNetwork {
 export interface ContractAddressAndArtifactHash {
   address: ContractAddressByNetwork
   artifactHash: string
+  configHash?: Partial<Record<NetworkType, string>> | string
+  policyManifest?: Record<string, unknown>
 }
 
 export interface ContractInfoByVersion {
