@@ -21,7 +21,11 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import type { CreateStage, PaymentLink } from "./types"
-import { createSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import {
+  createSponsoredLink,
+  hasPendingDeposits,
+  type SponsoredPaylinkDeps,
+} from "./sponsoredPaylink"
 import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 
@@ -51,10 +55,11 @@ export function NewLinkScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
-  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  // Once loaded, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
+  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount, and
+  // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
+  // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
   // after the passkey prompt, and the link never exists.
-  const overspent = assetsLoaded && parsed > (boldAsset?.balance ?? 0)
+  const overspent = assetsLoaded && !hasPendingDeposits() && parsed > (boldAsset?.balance ?? 0)
   // The asset layer (tokenService, teeSigner) connects async after mount; the CTA waits for it.
   const ready = !!(
     obsidionWallet &&

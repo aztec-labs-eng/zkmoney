@@ -102,19 +102,34 @@ async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponso
   }
 }
 
+/** Parked funding deposits, or [] when the key is absent or unparseable. */
+function readPendingDeposits(): PendingDeposit[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Whether spendable funds exist that the displayed balance cannot see. `createSponsoredLink`
+ * redeems parked deposits itself and the escrow claims them in the same tx, so an account funded
+ * this way creates links fine while `assets` still reads zero — the overspend gate has to stand
+ * down rather than block a create that would have worked.
+ */
+export function hasPendingDeposits(): boolean {
+  return readPendingDeposits().length > 0
+}
+
 /**
  * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-asserted`
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
 async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> {
-  let pending: PendingDeposit[]
-  try {
-    pending = JSON.parse(localStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
-  } catch {
-    return
-  }
-  if (!Array.isArray(pending) || pending.length === 0) return
+  const pending = readPendingDeposits()
+  if (pending.length === 0) return
   const token = await deps.tokenService.getTokenContract()
   const user = deps.account.getAddress()
   const remaining: PendingDeposit[] = []

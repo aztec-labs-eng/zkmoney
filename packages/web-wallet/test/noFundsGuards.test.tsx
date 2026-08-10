@@ -45,6 +45,7 @@ describe("isUnfundedSipaDeposit", () => {
 
 const balance = { boldAsset: null as { balance: number } | null, boldBalance: "0.00" }
 let assetsLoaded = true
+let pendingDeposits = false
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -63,7 +64,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     }),
   },
 }))
-vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ createSponsoredLink: vi.fn() }))
+vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
+  createSponsoredLink: vi.fn(),
+  hasPendingDeposits: () => pendingDeposits,
+}))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: vi.fn() }))
 vi.mock("../src/features/contacts/contactPay", () => ({
   sendToContact: vi.fn(),
@@ -202,6 +206,7 @@ describe.each([
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     assetsLoaded = true
+    pendingDeposits = false
     balance.boldAsset = null
     balance.boldBalance = "0.00"
     ;({ container, root } = mountHarness(render()))
@@ -236,5 +241,44 @@ describe.each([
     assetsLoaded = false
     await type("25")
     expect(cta(container).disabled).toBe(false)
+  })
+})
+
+/**
+ * Parked funding deposits are spendable without ever reaching `assets` — create redeems them and
+ * the escrow claims them in the same tx. This is how the sandbox e2e funds, so a gate that reads
+ * only the displayed balance blocks a create that would have succeeded.
+ */
+describe("NewLinkScreen — parked deposits", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    assetsLoaded = true
+    pendingDeposits = true
+    balance.boldAsset = null
+    balance.boldBalance = "0.00"
+    ;({ container, root } = mountHarness(<div />))
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <NewLinkScreen />
+        </MemoryRouter>,
+      )
+    })
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("stays open at a zero displayed balance", async () => {
+    await act(async () => {
+      typeInto(container.querySelector("input") as HTMLInputElement, "5")
+    })
+    expect((container.querySelector("button") as HTMLButtonElement).disabled).toBe(false)
+    expect(container.textContent).not.toContain("Not enough funds")
   })
 })
