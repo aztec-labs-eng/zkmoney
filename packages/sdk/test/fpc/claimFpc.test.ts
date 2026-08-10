@@ -769,11 +769,11 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         persist: false,
       })
       await registerFixtureRegistryEntries({
-        emailRegistryServer: registryServer,
+        registryServer,
         contractService,
         wallet,
         oidcKeyRegistryAddress: registryContract.address,
-        emailRegistryArtifact: await contractService.getArtifactForContract(
+        registryArtifact: await contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.oidcKeyRegistry,
         ),
         deployerAccount: admin,
@@ -782,7 +782,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
 
       // ── Sponsored email deposit (same shape as direct + the registry/vkey binding) ──
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
-      const paylinkKeys = await derivePaylinkKeys()
+      const paylinkKeys = await derivePaylinkKeys({
+        secretKey: Fr.random(),
+        taggingSecret: Fr.random(),
+      })
       const depositArgs = [
         PAYLINK_AMOUNT,
         registryContract.address,
@@ -794,8 +797,6 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         user.getAddress(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
-        constructorArgs: depositArgs,
-        constructorArtifact: "deposit",
         salt: new Fr(0n),
         publicKeys: paylinkKeys.publicKeys,
       })
@@ -822,6 +823,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const depositPayload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [
           await buildAuthorizeIntentsCall(pullIntent),
@@ -872,6 +874,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const claimPayload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [
           await buildAuthorizeIntentsCall(claimIntentHash),

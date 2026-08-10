@@ -51,6 +51,7 @@ import {
   restoreFetch,
   waitForPaylinkDepositMined,
 } from "../utils/index.js"
+import { sendEmptyTxs } from "../../src/utils/helper.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -417,11 +418,11 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         await registryServer.deployOidcKeyRegistryAndInitialize(GOOGLE_CLIENT_ID)
       const fixture = await generateZkJwtFixtureForCaller(userAddr.toString(), { persist: false })
       await registerFixtureRegistryEntries({
-        emailRegistryServer: registryServer,
+        registryServer,
         contractService,
         wallet,
         oidcKeyRegistryAddress: registryContract.address,
-        emailRegistryArtifact: await contractService.getArtifactForContract(
+        registryArtifact: await contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.oidcKeyRegistry,
         ),
         deployerAccount: sandbox.accounts[0]!,
@@ -629,9 +630,13 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       await waitForPaylinkDepositMined(node, shortParams)
       expect(await creatorBalance()).toBe(balBeforeShort - PAYLINK_AMOUNT)
 
-      while (BigInt(await getChainTimestamp(node)) <= shortUntil) {
-        await new Promise((r) => setTimeout(r, 5_000))
+      // Advance chain time past the window by mining blocks (the sandbox clock warps per
+      // block, and CI runs --no-ticker so nothing else mines). Bounded so a stuck clock
+      // fails loudly instead of spinning.
+      for (let i = 0; i < 12 && BigInt(await getChainTimestamp(node)) <= shortUntil; i++) {
+        await sendEmptyTxs(wallet, sandbox.accounts[0]!, 1, sandbox.sponsoredFeePaymentMethod)
       }
+      expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
       const refundTx = await paylinkService.refundSponsoredPaylink(shortParams, false, {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
