@@ -36,6 +36,7 @@ import {
   DEFAULT_CONTRACTS,
   TESTNET_TIMEOUT,
   PublicKeyRegistry,
+  SUPPORTED_OIDC_ISSUERS,
   TokenService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
@@ -2116,17 +2117,21 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const appleAud = process.env.APPLE_AUD || "xyz.obsidion.mobile"
       console.log("   Adding AUDs and JWKs to the OidcKeyRegistry...")
       const pkr = new PublicKeyRegistry()
-      const [googleKeys, appleKeys] = await Promise.all([
-        pkr.getGooglePublicKeys(),
-        pkr.getApplePublicKeys(),
-      ])
-      const googleJwkIds = googleKeys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))
-      const appleJwkIds = appleKeys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))
+      const issuerJwks = Object.fromEntries(
+        await Promise.all(
+          SUPPORTED_OIDC_ISSUERS.map(async (issuer) => {
+            const keys = await pkr.getPublicKeysByIssuer(issuer)
+            return [
+              issuer,
+              keys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!)),
+            ] as const
+          }),
+        ),
+      )
 
       await registryServer.batchAddAudsAndIssuerJwks(
         [googleClientId, appleAud],
-        googleJwkIds,
-        appleJwkIds,
+        issuerJwks,
       )
 
       return { address: contract.address }
