@@ -66,10 +66,11 @@ import {
 import { deriveBootstrapKey, deriveStealthKey, type FieldLike } from "./oxideAccountKeys"
 import { logger } from "src/utils/logger"
 
-/** The Registry `User` fields recovery consumes; nameHash zero means unregistered. */
+/** The Registry `User` fields recovery and the post-migration self-heal consume; nameHash zero means unregistered. */
 export interface RegistryUser {
   nameHash: Hex
   l2Address: Hex
+  rollupVersion: bigint
 }
 
 /** L1 reads the flow needs; the real impl wraps @oxide/l1-contracts + a viem PublicClient. */
