@@ -405,6 +405,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
     async () => {
       const { wallet, node, contractService, tokenContract, teeSigner } = sandbox
       const deployerAccount = sandbox.accounts[0]!
+      const userAddr = user.getAddress()
 
       // The zkJWT fixture proves ownership of this exact email; the create must lock to it.
       const FIXTURE_EMAIL = "johnny@obsidion.xyz"

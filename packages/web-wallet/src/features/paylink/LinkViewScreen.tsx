@@ -338,7 +338,9 @@ export function LinkViewScreen() {
                 {reclaimable ? (
                   <PrimaryGradientButton
                     title="Reclaim funds"
-                    isDisabled={checking}
+                    // claimDeps materializes after unlock (tokenService/teeSigner); an early
+                    // click would only hit the wallet-still-loading guard.
+                    isDisabled={checking || !claimDeps}
                     onClick={reclaim}
                   />
                 ) : expiredCreatorLink && !obsidionAccount ? (
@@ -360,7 +362,7 @@ export function LinkViewScreen() {
                 {obsidionAccount ? (
                   <PrimaryGradientButton
                     title="Claim privately"
-                    isDisabled={checking}
+                    isDisabled={checking || !claimDeps}
                     onClick={claim}
                   />
                 ) : (
