@@ -10,24 +10,7 @@ title: FPC subscription eligibility from the NameClaim
 > `packages/sdk/test/fpc/claimFpc.test.ts` (synthetic domain-owner/bootstrap identity — the fixture
 > `test/utils/claimFpcFixture.ts` reproduces the L1 bytes: OZ clone-with-immutable-args CREATE2,
 > EIP-712 `NameClaim` digest, raw-keccak binding signature). One deliberate divergence from the text
-> below: **config is deploy-time immutable, not delayed-mutable** — the whole `Config` lives in one
-> `PublicImmutable` (WithHash-backed, so a private read is one historical storage proof), and there
-> are no admin setters at all; whitelist/limit/key changes mean deploying (and funding) a new FPC.
-> The FPC knows nothing about accounts: onboarding rides the batch as a client-built,
-> `ByClass`-whitelisted call to the account class's no-payload setup constructor
-> `entrypoint_setup_intents_only` (initializes + enables the key + authorizes the batch, executes
-> NOTHING); `authorize_intents` rides the same way for follow-up txs. Only the no-exec setup variant
-> is whitelisted — the payload-executing `entrypoint_setup_with_intent` never is, closing the
-> smuggled-payload griefing vector — and the whitelist thereby selects which account classes may
-> onboard. Per-day/per-user limits mirror ObsidionFPC's `sponsor_zk`; ClaimFPC's own rate limit is
-> the SubscriptionNote itself (`{uses, refilled_at}`, refilling to `max_daily_tx` after
-> `refill_period`). The spike's `sign_up`/`subscribe`/`sponsor` + `SlotNote` surface has been
-> REMOVED from ObsidionFPC. `ByClass` is proven e2e with SPONSORED DIRECT-PAYLINK CREATION:
-> `PaylinkDirect.deposit` takes an explicit `sender` (single flow — the token's standard
-> from-vs-msg_sender gate authorizes the pull: nothing for self-created, the sender's collapsed
-> authwit for sponsored; `PaylinkService` injects the creator). KNOWN GAP: paylink `claim` pays
-> `msg_sender`, so sponsored CLAIMING needs an explicit recipient before it can be whitelisted.
-> Remaining: real oxide constants at deploy, the WASM proving benchmark (U3), testnet deployment.
+> below: **config is deploy-time immutable, not delayed-mutable** — one `PublicImmutable<Config>` holds the L1/SIPA/limit values plus a 64-leaf Poseidon2 policy root, while the public canonical policy manifest is published beside the registry address and callers supply six-sibling inclusion witnesses. There are no admin setters at all; policy/limit/key changes mean deploying (and funding) a new FPC. Storing one root instead of eight four-field entries removes the constructor public-data writes that exceeded Aztec's transaction write ceiling. The FPC knows nothing about accounts: onboarding rides the batch as a client-built, `ByClass`-whitelisted call to the account class's no-payload setup constructor `entrypoint_setup_intents_only` (initializes + enables the key + authorizes the batch, executes NOTHING); `authorize_intents` rides the same way for follow-up txs. Only the no-exec setup variant is whitelisted — the payload-executing `entrypoint_setup_with_intent` never is, closing the smuggled-payload griefing vector — and the policy thereby selects which account classes may onboard. Per-day/per-user limits mirror ObsidionFPC's `sponsor_zk`; ClaimFPC's own rate limit is the SubscriptionNote itself (`{uses, refilled_at}`, refilling to `max_daily_tx` after `refill_period`). The spike's `sign_up`/`subscribe`/`sponsor` + `SlotNote` surface has been REMOVED from ObsidionFPC. `ByClass` is proven e2e with sponsored direct-paylink creation and claiming; both explicitly bind the funding sender or payout recipient. Remaining: the WASM proving benchmark (U3) and testnet deployment.
 
 **Design (Grego, 2026-07-15).** Fee sponsorship eligibility derives from the **unchanged**
 domain-owner `NameClaim` plus a signature by the user's own **bootstrap key**, which provably
@@ -67,18 +50,12 @@ The subscription/sponsorship surface lives in its own contract (working name **`
 keeping the FPC-as-tx-entrypoint model (callstack control is the griefing defense — not
 negotiable). Why separate: `ObsidionFPC`'s deployed App-Attest surface stays untouched (mobile's
 artifact pristine; the spike's `subscribe`/`sponsor` code moves out); the new contract's
-fee-juice balance **is** the campaign budget — capped by funding, pausable/drainable via its own
-admin; it rides the class-migration event alone; one-flow audit surface. The deploy pipeline's
+fee-juice balance **is** the campaign budget — capped by funding, with no admin surface; it rides the class-migration event alone; one-flow audit surface. The deploy pipeline's
 `FPCManager` already operates a fleet of FPCs.
 
 ### Whitelist: typed entries, because the sponsored flows demand both kinds
 
-`Config` (deploy-time immutable: the whole struct in one `PublicImmutable` — WithHash-backed, one
-historical proof per private read; no admin setters) holds entries `ByAddress(address, selector)` |
-`ByClass(class_id, selector)`, each with its own `max_fee` (a paylink-create costs a multiple of a
-transfer). `ByClass` is what makes per-link escrow contracts and fresh account instances
-whitelistable: the sponsor call carries per-call witnesses
-`{class_id, salt, init_hash, deployer, public_keys}` and proves
+`Config` is deploy-time immutable in one `PublicImmutable` (WithHash-backed, one historical proof per private read; no admin setters) and holds a single policy root rather than the entries themselves. The policy is a fixed 64-leaf, depth-6 Poseidon2 tree. A leaf commits `[kind, target, selector, max_fee]` under domain separator `1239`; zero padding leaves use the canonical empty entry; internal `[left, right]` nodes use separator `1240`. The canonical manifest is public address-registry metadata. Each non-empty call supplies its committed entry, a `leaf_index < 64`, and six bottom-up siblings; ClaimFPC reconstructs the root before applying `ByAddress(address, selector)` / `ByClass(class_id, selector)` / `BySelf(selector)` semantics and using the committed `max_fee`. `ByClass` is what makes per-link escrow contracts and fresh account instances whitelistable: the sponsor call also carries the existing class witness `{class_id, salted_initialization_hash, public_keys}` and proves
 `target == AztecAddress::compute_from_class_id(...)` — poseidon-based, cheap, in protocol types
 (`aztec_address.nr:157`; in-repo precedent: `recover_account` computes addresses in-circuit).
 Load-bearing either way: the claim binds no call surface, so without the whitelist an eligible user
@@ -86,16 +63,16 @@ could have arbitrary calls sponsored.
 
 ### Multi-call dispatch, because no sponsored flow is a single call
 
-`subscribe_with_name_claim` / `sponsor` take `calls: [FunctionCall; MAX_SPONSORED_CALLS]`
-(zero-address-padded, dispatched like `AppPayload::execute_calls`); **every** non-empty call must
-match a whitelist entry. Single-call dispatch (aztec-kit's shape) cannot express any of our flows —
+`subscribe_with_name_claim` / `sponsor` take `calls: [FunctionCall; MAX_SPONSORED_CALLS]`, matching class witnesses, and matching policy witnesses (zero-address-padded, dispatched like `AppPayload::execute_calls`); **every** non-empty call must prove membership of a semantically matching policy entry. Single-call dispatch (aztec-kit's shape) cannot express any of our flows —
 see §3.
 
 ### `subscribe_with_name_claim`
 
 ```noir
 fn subscribe_with_name_claim(
-    calls: [FunctionCall; MAX_SPONSORED_CALLS], call_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
+    calls: [FunctionCall; MAX_SPONSORED_CALLS],
+    class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
+    policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
     intent_hashes: [Field; INTENT_HASHES_LEN],
     user: AztecAddress,                                  // the L2 account to subscribe
     name_hash: Field, nonce: Field, deadline: u64,       // claim fields (public on L1)
@@ -104,8 +81,7 @@ fn subscribe_with_name_claim(
 )
 ```
 
-1. Top-of-stack assert; every non-empty call checked against the whitelist (class entries via
-   `compute_from_class_id` over its witness).
+1. Top-of-stack assert; every non-empty call checked against its policy proof and entry semantics (class entries additionally use `compute_from_class_id` over their class witness).
 2. `bootstrap_addr = keccak(bootstrap_pubkey)[12..]` → CREATE2-derive `oxide_account` (§1.3).
    `factory` / `implementation` / clone prefix are `Config` constants.
 3. Reconstruct the EIP-712 digest over `NameClaim{name_hash, oxide_account, nonce, deadline}`
@@ -131,7 +107,7 @@ fn subscribe_with_name_claim(
    ([04 §4](./04-account-authwit.md#2-authorize_intents--batch-authorization-without-the-account-entrypoint));
    then dispatch the calls.
 
-`sponsor(calls, call_witnesses, intent_hashes, user)` pops the user's note (uses−1, self-race only —
+`sponsor(calls, class_witnesses, policy_witnesses, intent_hashes, user)` pops the user's note (uses−1, self-race only —
 a user's own parallel sponsored txs contend; client-serialized, with N-one-use-notes as the upgrade
 if needed), same whitelist loop, same `authorize_intents` composition. In-circuit claim cost: 2 k256
 verifies + ~5-6 keccaks, once per user — benchmark on the Spike C hardware matrix.

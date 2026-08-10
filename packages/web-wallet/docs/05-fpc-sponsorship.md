@@ -57,6 +57,6 @@ nullifier: N concurrent subscribers all prove against the same note, the first i
 it, and the other N−1 transactions are dropped as duplicate-nullifier and must fully re-prove —
 under campaign load, a global onboarding serializer. `ClaimFPC` therefore derives eligibility
 from a per-user witness (the NameClaim + bootstrap binding) with a per-account nullifier and
-keeps the whitelist in delayed-mutable config — no shared notes anywhere. Per-user
+commits the public sponsorship policy under an immutable 64-leaf Merkle root — no shared notes anywhere. Per-user
 `SubscriptionNote` decrements only self-race (one user's parallel sponsored txs), which the
 client serializes.

@@ -67,19 +67,16 @@ paylink escrows) needs `publicKeys` from a known secret registered via `register
 
 **P2 — `ClaimFPC`** per [10](./10-fpc-eligibility.md): **largely DONE (2026-07-20).** The contract
 lives at `packages/contracts/contracts/fee_paying/claim_fpc/` with multi-call dispatch, the typed
-`ByAddress`/`ByClass` whitelist, the NameClaim + bootstrap-binding eligibility circuit, single
+`ByAddress`/`ByClass` policy committed by a fixed 64-leaf Poseidon2 root (public registry manifest, six-sibling per-call proofs), the NameClaim + bootstrap-binding eligibility circuit, single
 `SubscriptionNote` accounting, per-day/per-user limits mirrored from `sponsor_zk`, and sponsored
 account setup as a client-built, `ByClass`-whitelisted batch call to the account's no-payload setup
 constructor `entrypoint_setup_intents_only` — the FPC has zero account knowledge (no typed imports,
 no key or intent forwarding), and only the no-exec setup variant is whitelistable, closing the
-smuggled-payload griefing vector. Config is deploy-time immutable (whole struct in one
-PublicImmutable, zero admin surface — redeploy to change anything). The spike surface was removed
+smuggled-payload griefing vector. Config is deploy-time immutable (one PublicImmutable holds the policy root plus non-policy configuration, zero admin surface — redeploy to change anything). The spike surface was removed
 from ObsidionFPC. Sandbox e2e green (`test/fpc/claimFpc.test.ts`, synthetic identity): `ByAddress`
 transfers, negatives, and `ByClass` via sponsored DIRECT-paylink creation (`deposit` takes an
 explicit `sender` — single flow, authorization delegated to the token's from-vs-msg_sender gate; the
-escrow pulls funding through the user's collapsed authwit when sponsored). KNOWN GAP: paylink
-`claim` pays `msg_sender` — sponsored claiming needs an explicit recipient first. _Remaining for
-acceptance:_ real oxide Registry/factory constants at deploy, the WASM proving benchmark (U3).
+escrow pulls funding through the user's collapsed authwit when sponsored). Direct paylink claiming now takes and authorizes an explicit recipient, so its `ByClass` policy leg is sponsored too. _Remaining for acceptance:_ the WASM proving benchmark (U3) and testnet deployment.
 Withdraw is live: oxide's `#[authorize_once]` exit-path authwit landed (U5), `withdraw` is
 whitelisted, and `src/features/withdraw/` rides `TokenService.exitToL1PrivateSponsored` + the shared
 `WithdrawalTrackingService`.
