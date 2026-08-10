@@ -146,7 +146,7 @@ describe("paylink activity rows", () => {
     )
     await finishPaylinkRow(claimId, `0x${"cd".repeat(32)}`)
     await settle()
-    await markCreateRowClaimed(SECRET, ACCOUNT)
+    await markCreateRowClaimed(SECRET, "direct", ACCOUNT)
 
     const rows = (await store.getTransactions()) as PaylinkTransaction[]
     const claim = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM)!
