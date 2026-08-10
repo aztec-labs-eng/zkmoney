@@ -187,6 +187,7 @@ button {
 /* Joined-user avatar. Cropped via the CSS background per the Figma export (Maria, review); the
    image URL is injected per-user through --lcw-avatar-image so it stays dynamic. */
 .lcw-avatar {
+  flex: none;
   width: 2.75rem;
   height: 2.75rem;
   aspect-ratio: 1 / 1;
@@ -1745,6 +1746,23 @@ button {
     width: 100%;
     padding: 20px 24px;
     transform: none;
+    gap: 12px;
+  }
+
+  /* Long handles ellipsize instead of running under the status badge. */
+  .lcw-logo-group,
+  .lcw-logo-text {
+    min-width: 0;
+  }
+
+  .lcw-logo-text__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lcw-status {
+    flex: none;
   }
 
   /* The oversized side hero coins are placed for the 1280px frame; drop them
