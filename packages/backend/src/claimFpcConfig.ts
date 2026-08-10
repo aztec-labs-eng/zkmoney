@@ -24,6 +24,7 @@ import {
   KIND_BY_CLASS,
   KIND_BY_SELF,
   bytes32ToFieldPair,
+  claimFeeJuiceSelector,
   computeSipaResolutionVkeyHash,
   fetchSipaResolverRecords,
   k1PointLimbs,
@@ -161,8 +162,9 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 /**
  * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct
- * paylink create/claim pair, the alpha account's setup + intent-authorization entrypoints, and —
- * when SIPA is pinned — the FPC's own `broadcast_sipa_with_proof`.
+ * paylink create/claim pair, the alpha account's setup + intent-authorization entrypoints, the
+ * FPC's own `claim_fee_juice` self-refuel, and — when SIPA is pinned — the FPC's own
+ * `broadcast_sipa_with_proof`.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
@@ -197,8 +199,16 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   // The compiled circuit's own `CLAIM_FPC_OVERHEAD_GAS` goes in, so a deploy prices the overhead
   // the artifact it is about to deploy actually charges. Clients pass nothing and get the
   // metering-constant derivation, which this asserts equal to the artifact's number.
-  const { mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim } =
-    deriveClaimFpcGasBudgets(claimFpcOverheadGas())
+  const {
+    mAuth,
+    mSipa,
+    mSetup,
+    mTransfer,
+    mWithdraw,
+    mPaylinkDeposit,
+    mPaylinkClaim,
+    mClaimFeeJuice,
+  } = deriveClaimFpcGasBudgets(claimFpcOverheadGas())
 
   return makeClaimFpcConfig({
     domain_owner_pub_key_x_hi: xHi,
@@ -264,6 +274,17 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
         target: accountClassId,
         selector: await selectorField(artifacts.account, "authorize_intents"),
         max_fee: pricedFee(mAuth),
+      },
+      // The FPC funding self-claim (oxide's fpc_funding.md): claim a pending Fee Juice Portal
+      // deposit — the L1 FPCFunder's swapped skim proceeds — into this contract's own Fee Juice
+      // balance. BY_SELF like the SIPA broadcast, and always present: the wallet auto-triggers it
+      // as a sponsored leg when the FPC runs low, so the FPC refuels itself with no funded
+      // operator account anywhere.
+      {
+        kind: KIND_BY_SELF,
+        target: Fr.ZERO,
+        selector: await claimFeeJuiceSelector(artifacts.claimFpc),
+        max_fee: pricedFee(mClaimFeeJuice),
       },
       // The SIPA broadcast rides a batch like any other call, so it needs an entry to be
       // dispatchable at all. Omitted when SIPA is unpinned, matching the zeroed config block.
