@@ -54,7 +54,7 @@ That redirect URI must be this app's `/auth/x/callback`, registered byte-identic
 or the code exchange is refused. The service sends its own configured value, so it is single-valued
 in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
 app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
-`account_service_x_redirect_uri` tfvar (`iac/envs/staging/app/`) rather than an SSM secret — it is
+`account_service_x_redirect_uri` tfvar (`iac/deployment/`) rather than an SSM secret — it is
 public by nature, and holding the setting that must match byte-for-byte where nobody could read it
 was its own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override),
 so the tfvar is authoritative.
@@ -73,7 +73,8 @@ org) as a **prebuilt** deploy: GitHub Actions builds everything, then `vercel bu
 runs — it can't clone the private `vendor/oxide` submodule or run the Aztec/Foundry toolchains the
 statically-imported contract artifacts need.
 
-The workflow chains off `CI — Sandbox Tests` (`workflow_run`), so only green commits deploy:
+The workflow chains off `CI` — the top-level gate in `ci.yml`, which runs the sandbox suite among
+others (`workflow_run`), so only green commits deploy:
 
 - push to `next` → the project's **production slot** (acts as staging; `main`/`alpha` don't deploy)
 - PRs → **preview slot**, only when the PR touches wallet-relevant paths (this package or its build
@@ -140,7 +141,7 @@ One-time Vercel dashboard setup:
   deploy if it is absent. A value that must stay out of the bundle belongs in the dashboard instead
   — it arrives in the pulled `.env.production.local`, which outranks `.env.production`.
 
-Custom domains (`wallet.zk.money` DNS in `iac/envs/prod/core/dns.tf` + the auth-web related-origins/AASA
+Custom domains (`wallet.zk.money` DNS in `iac/accounts/prod/dns.tf` + the auth-web related-origins/AASA
 ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the
 project holds.
 

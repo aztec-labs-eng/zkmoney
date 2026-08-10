@@ -3,7 +3,7 @@
 # holds REPLACE/empty. Needed because prod's service-secret module runs with
 # create_parameters=false (no REPLACE shells to scan), so a missing key would
 # otherwise slip past the gate. Seeded by iac/scripts/seed-prod-secrets.sh.
-# Keep in sync with iac/envs/prod/secrets.tf `local.secrets`.
+# Keep in sync with the secret bundles iac/modules/backend-tier declares for prod.
 #
 # Deferred keys are NOT listed (validated by their own bring-up phase):
 #   */DATABASE_URL                              → rds-bootstrap.sh (Phase 4)

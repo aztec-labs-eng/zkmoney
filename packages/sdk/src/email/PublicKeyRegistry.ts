@@ -45,7 +45,6 @@ export class PublicKeyRegistry {
     return limbs.map((limb) => "0x" + limb.toString(16))
   }
 
-  // used in emailRegistry.ts
   public async getPublicKeyByJwt(jwt: string) {
     const decoded = decodeJwt(jwt)
     const publicKeys = await this.getPublicKeysByIssuer(decoded.payload.iss)

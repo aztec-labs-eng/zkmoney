@@ -103,7 +103,7 @@ export class ServiceBase extends EventEmitter {
    * Optional TEE signer for services that drive oxide's submit-style flows
    * (TokenService for transfer/withdraw, PaylinkService for claim/refund).
    * Services that don't dispatch TEE-signed batches (ClientFee,
-   * EmailRegistry, ...) leave it undefined; calling
+   * OidcKeyRegistry, ...) leave it undefined; calling
    * {@link getTeeSigner} on a service without a wired signer throws.
    *
    * Lives on ServiceBase (not ServiceContractBase) so PaylinkService — which

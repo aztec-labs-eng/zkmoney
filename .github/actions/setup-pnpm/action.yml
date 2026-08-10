@@ -1,0 +1,28 @@
+name: Setup pnpm
+description: pnpm on PATH, a warm store cache, and the workspace installed.
+
+inputs:
+  install:
+    description: Install the workspace. Set false when only the pnpm binary is wanted.
+    default: "true"
+  install-args:
+    description: Extra flags appended to `pnpm install --frozen-lockfile`.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+
+    - shell: bash
+      run: .github/scripts/setup-pnpm.sh
+
+    - uses: actions/cache@v4
+      with:
+        path: ${{ env.STORE_PATH }}
+        key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-
+
+    - if: inputs.install == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile ${{ inputs.install-args }}

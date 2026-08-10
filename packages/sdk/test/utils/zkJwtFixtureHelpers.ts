@@ -14,7 +14,7 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import type { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer"
+import type { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
 
 const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
 
@@ -76,34 +76,34 @@ export function toZkProofClaimInput(fixture: ZkJwtFixture): {
  * through `processAud` would re-hash a string that doesn't exist.
  */
 export async function registerFixtureRegistryEntries(params: {
-  emailRegistryServer: OidcKeyRegistryServer
+  registryServer: OidcKeyRegistryServer
   contractService: ContractService
   wallet: ObsidionWalletTest
   oidcKeyRegistryAddress: AztecAddress
-  emailRegistryArtifact: ContractArtifact
+  registryArtifact: ContractArtifact
   deployerAccount: BaseAccount
   fixture: ZkJwtFixture
 }): Promise<void> {
   const {
-    emailRegistryServer,
+    registryServer,
     contractService,
     wallet,
     oidcKeyRegistryAddress,
-    emailRegistryArtifact,
+    registryArtifact,
     deployerAccount,
     fixture,
   } = params
 
-  await emailRegistryServer.setIssuerJwks(fixture.public_inputs[6]!, [
+  await registryServer.setIssuerJwks(fixture.public_inputs[6]!, [
     BigInt(fixture.public_inputs[5]!),
   ])
 
-  const emailRegistry = await contractService.getContractWithArtifactAndAddress(
+  const registry = await contractService.getContractWithArtifactAndAddress(
     oidcKeyRegistryAddress,
     wallet,
-    emailRegistryArtifact,
+    registryArtifact,
   )
-  await emailRegistry.methods
+  await registry.methods
     .add_aud(BigInt(fixture.public_inputs[3]!))
     .send({ from: deployerAccount.getAddress() })
 }

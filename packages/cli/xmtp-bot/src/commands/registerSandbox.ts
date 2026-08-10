@@ -194,7 +194,7 @@ export async function runRegisterSandbox(opts: RegisterSandboxOptions): Promise<
           nameHash,
           l2Address: l2Address as Hex,
           rollupVersion: BigInt(tuple.rollupVersion),
-          stealthPublicKey,
+          publicKey: stealthPublicKey,
           resolver: ZERO_ADDRESS,
         },
         { nonce, deadline, signature },

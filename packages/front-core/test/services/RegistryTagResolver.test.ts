@@ -31,7 +31,8 @@ function userRecord(overrides: { rollupVersion?: bigint } = {}) {
     nameHash: ALICE_NAME_HASH,
     l2Address: L2_ADDRESS,
     rollupVersion: overrides.rollupVersion ?? 4n,
-    stealthPublicKey: STEALTH,
+    // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
+    publicKey: STEALTH,
     resolver: "0x00000000000000000000000000000000000000cc",
   }
 }

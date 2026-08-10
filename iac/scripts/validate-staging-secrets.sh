@@ -2,7 +2,7 @@
 # Fail the build if any /obsidion/staging/* SSM parameter still holds the
 # `REPLACE` sentinel that the service-secret module writes at create-time.
 #
-# Why this exists: `iac/modules/service-secret/main.tf` sets
+# Why this exists: `iac/modules/lib/service-secret/main.tf` sets
 # `lifecycle.ignore_changes = [value]` so terraform apply doesn't clobber
 # operator-populated secrets — but it ALSO means a partially-seeded tier
 # silently leaves `REPLACE` literals in SSM. Those flow through

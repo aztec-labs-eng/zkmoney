@@ -7,7 +7,6 @@ import { useAztecContext } from "./useAztecContext"
 import { logger } from "src/utils/logger"
 
 interface OidcKeyRegistryContextProps {
-  registryUrl: string
   oidcKeyRegistryService: OidcKeyRegistryService | null
   oidcKeyRegistryAddress: AztecAddress | null
 }
@@ -16,17 +15,9 @@ const OidcKeyRegistryContext = createContext<OidcKeyRegistryContextProps | undef
 
 /**
  * Thin provider exposing the on-chain `OidcKeyRegistry` surface that
- * paylink-by-email claim depends on (issuer-scoped JWK / aud validation). The
- * email↔address association feature was removed; this context is the
- * residual paylink-registry slice that survived.
+ * paylink-by-email claim depends on (issuer-scoped JWK / aud validation).
  */
-export const OidcKeyRegistryProvider = ({
-  children,
-  registryUrl,
-}: {
-  children: ReactNode
-  registryUrl: string
-}) => {
+export const OidcKeyRegistryProvider = ({ children }: { children: ReactNode }) => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const [oidcKeyRegistryService, setOidcKeyRegistryService] =
@@ -49,7 +40,7 @@ export const OidcKeyRegistryProvider = ({
       }
     }
     init()
-  }, [obsidionWallet, obsidionAccount, registryUrl])
+  }, [obsidionWallet, obsidionAccount])
 
   useEffect(() => {
     const fetchAddress = async () => {
@@ -67,7 +58,6 @@ export const OidcKeyRegistryProvider = ({
   }, [oidcKeyRegistryService])
 
   const value: OidcKeyRegistryContextProps = {
-    registryUrl,
     oidcKeyRegistryService,
     oidcKeyRegistryAddress,
   }

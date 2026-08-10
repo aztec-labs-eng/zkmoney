@@ -46,7 +46,7 @@ import {
   getChainTimestamp,
 } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
-import { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer.js"
 import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
 
 describe("Alpha Account + PaylinkEmail deposit", () => {
@@ -94,19 +94,19 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     setupJwtMocking(jwtPayload)
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new OidcKeyRegistryServer(
+    const registryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
+    const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    oidcKeyRegistryAddress = emailRegistryContract.address
+    oidcKeyRegistryAddress = registryContract.address
 
-    await emailRegistryServer.syncProviderJwksToContract()
+    await registryServer.syncProviderJwksToContract()
 
     // 5. Reload the committed PaylinkEmail artifact into the contract service.
     const artifactJsonPath = resolve(
@@ -149,7 +149,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
       console.log("[Test] Creating paylink contract with alpha account...")
       console.log("[Test] Token:", token.toString())
-      console.log("[Test] EmailRegistry:", oidcKeyRegistryAddress.toString())
+      console.log("[Test] OidcKeyRegistry:", oidcKeyRegistryAddress.toString())
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
       // Alpha-account-owned notes are nullified by the deposit's inner

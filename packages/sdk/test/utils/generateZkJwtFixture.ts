@@ -11,7 +11,7 @@
  *
  * The helper installs a global fetch interceptor (setupJwtMocking) so that
  * PublicKeyRegistry resolves to the test JWKS — the same JWKS callers can then
- * register against the on-chain EmailRegistry. Callers are responsible for
+ * register against the on-chain OidcKeyRegistry. Callers are responsible for
  * calling restoreFetch() in afterAll.
  */
 

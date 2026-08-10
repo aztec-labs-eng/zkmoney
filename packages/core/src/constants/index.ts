@@ -267,12 +267,6 @@ const _env = (name: string): string | undefined =>
 
 export const WALLET_URL = "https://app.obsidion.xyz"
 
-// export const EMAIL_REGISTRY_URL =
-//   _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
-
-export const EMAIL_REGISTRY_URL =
-  _env("EMAIL_REGISTRY_URL") || "https://email-registry.zk.money/email"
-
 export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
   "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
@@ -353,11 +347,11 @@ export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
 // types (e.g. `5060` not `number`).
 
 export const SERVICE_PORTS = {
-  oidcKeyRegistry: 5010,
   senderDiscovery: 5050,
   accountService: 5060,
   zkmoneyApi: 5070,
   addressRegistry: 8082,
+  configService: 8083,
 } as const
 
 // ── BEGIN AUTO-GEN: contract class ids ──
@@ -374,7 +368,7 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x2538757aae83058d73a54e9906efbccd8d59057f4bb41ee2eeb1b5560692c778"
+  "0x2dab35fe062ac12451b668acdab9e9d5d6399ba2242167b99620b3f3581132e8"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -456,7 +450,6 @@ export const GENERATIONS = [
     // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
     services: {
       addressRegistry: "https://addresses.staging.zk.money",
-      emailRegistry: "https://email-registry.staging.zk.money",
       accountService: "https://account.staging.zk.money",
       resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json",
     },
@@ -472,15 +465,16 @@ export const GENERATIONS = [
     nativeHandles: { bb: "BBRNV5", acvm: "__acvmnativeV5", noirc: "__noircabinativeV5" },
     contractServiceVersion: "0.0.3", // v5 deployed contracts live in the registry's 0.0.3 slot
     nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
-    portalAddress: "0xF76A30DF63522b5a7617c848d45b572729925481",
+    // Staging v5 band's portal. Verified against the manifest before pinning, per the v4 entry's
+    // note: POOL() == current.pool and UNDERLYING() == shared.token.
+    portalAddress: "0x63106a40897B33Ae00F7b315B1c8D6469AF505f6",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "78028604b710d66c460ceaac9eef19b30c5fea48",
+    expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {
       addressRegistry: "https://addresses.staging.zk.money",
-      emailRegistry: "http://localhost:5110",
       accountService: "https://account.staging.zk.money",
       resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json", // we need to manually point this to the new rollup
     },

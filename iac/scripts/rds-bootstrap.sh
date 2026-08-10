@@ -43,10 +43,6 @@ set -euo pipefail
 
 # dashed slug = Secrets Manager path / runtime service name; underscored = Postgres role/db.
 SERVICES=(
-  # DEFERRED (2026-07-14): email-registry not in the initial prod launch — see the
-  # runbook's "Re-enabling deferred services" section. account-service still needs
-  # its DB, so RDS stays. Re-add the line below to re-enable.
-  # "email-registry:email_registry"
   "account-service:account_service"
   "zkmoney-api:zkmoney_api"
 )
@@ -107,9 +103,9 @@ ensure_extensions() {
   local db="$1"
   local exts=""
   case "$db" in
-    # No current service needs a pre-created extension (account-service +
-    # email-registry migrations are plain DDL). Add a case here if a future
-    # migration does CREATE EXTENSION — the per-service LOGIN role can't.
+    # No current service needs a pre-created extension (all migrations are
+    # plain DDL). Add a case here if a future migration does CREATE
+    # EXTENSION — the per-service LOGIN role can't.
     *) exts="" ;;
   esac
   for ext in $exts; do
