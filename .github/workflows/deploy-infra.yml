@@ -8,7 +8,7 @@ on:
   push:
     branches: [next]
     paths:
-      - "iac/accounts/**"
+      - "iac/accounts/nonprod/**"
       - "iac/deployment/**"
       - "iac/modules/**"
       # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
@@ -38,7 +38,6 @@ jobs:
     outputs:
       accounts_nonprod: ${{ steps.roots.outputs.iac_accounts_nonprod }}
       staging_app: ${{ steps.roots.outputs.iac_staging_app }}
-      accounts_prod: ${{ steps.roots.outputs.iac_accounts_prod }}
     steps:
       - uses: actions/checkout@v4
       - id: roots
@@ -104,11 +103,8 @@ jobs:
 
   apply-accounts-prod:
     name: Apply — Production Account
-    needs: detect
     environment: infra-core # reviewer-gated: approve to apply
-    if: >-
-      (github.event_name == 'push' && needs.detect.outputs.accounts_prod == 'true')
-      || (github.event_name == 'workflow_dispatch' && inputs.accounts_prod)
+    if: github.event_name == 'workflow_dispatch' && inputs.accounts_prod
     runs-on: ubuntu-latest
     concurrency:
       group: iac-apply-accounts-prod
