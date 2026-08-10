@@ -97,6 +97,9 @@ module "oidc" {
     : data.aws_iam_openid_connect_provider.github[0].arn
   )
   inline_policy_json = data.aws_iam_policy_document.staging_deploy.json
+  # Contracts deploy holds one credential set across deploy → persist → publish; 2h outlives
+  # the 60-minute job however late in it the credentials are fetched.
+  max_session_duration = 7200
 }
 
 # S3 bucket ARNs are deterministic from the name, so no cross-root reference to app (where the

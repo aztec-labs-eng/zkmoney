@@ -3,9 +3,9 @@
 # the slot, load the deploy secrets from SSM straight into the environment (never printed),
 # restore the slot's S3 checkpoint, run the backend deploy CLI (idempotent, per-contract),
 # then persist the ledger, flip latest.json and invalidate the edge. Registry bucket +
-# distribution resolve from the facts bus, never from workflow vars. The staging deploy
-# workflow still carries its own copy of this sequence because it must refresh its 1h OIDC
-# token between deploy and persist — keep the two aligned.
+# distribution resolve from the facts bus, never from workflow vars. Callers must hold
+# credentials that outlive the whole sequence — the staging deploy role's session is 2h
+# for exactly this.
 #
 # Usage: contracts-deploy.sh <target> [--slot <v>] [--contracts <csv>] [--dry-run] [--force]
 

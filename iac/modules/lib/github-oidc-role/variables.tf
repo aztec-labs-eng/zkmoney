@@ -54,3 +54,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "max_session_duration" {
+  description = "Role max session duration in seconds. Null keeps the AWS default (3600). Raise only for jobs that must hold one credential set longer than an hour."
+  type        = number
+  default     = null
+}
