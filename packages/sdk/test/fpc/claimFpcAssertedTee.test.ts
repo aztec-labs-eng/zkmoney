@@ -58,6 +58,7 @@ import {
   restoreFetch,
   waitForPaylinkDepositMined,
 } from "../utils/index.js"
+import { sendEmptyTxs } from "../../src/utils/helper.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -432,11 +433,11 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       )
       await emailRegistryServer.addAudToContract(APPLE_AUD)
       await registerFixtureRegistryEntries({
-        emailRegistryServer,
+        registryServer: emailRegistryServer,
         contractService,
         wallet,
         oidcKeyRegistryAddress,
-        emailRegistryArtifact,
+        registryArtifact: emailRegistryArtifact,
         deployerAccount,
         fixture,
       })
@@ -546,9 +547,13 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       await waitForPaylinkDepositMined(node, shortParams)
       expect(await creatorBalance()).toBe(balBeforeShort - PAYLINK_AMOUNT)
 
-      while (BigInt(await getChainTimestamp(node)) <= shortUntil) {
-        await new Promise((r) => setTimeout(r, 5_000))
+      // Advance chain time past the window by mining blocks (the sandbox clock warps per
+      // block, and CI runs --no-ticker so nothing else mines). Bounded so a stuck clock
+      // fails loudly instead of spinning.
+      for (let i = 0; i < 12 && BigInt(await getChainTimestamp(node)) <= shortUntil; i++) {
+        await sendEmptyTxs(wallet, deployerAccount, 1, sandbox.sponsoredFeePaymentMethod)
       }
+      expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
       const refundTx = await paylinkService.refundSponsoredPaylink(shortParams, false, {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,

@@ -107,10 +107,17 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible()
 
   // ── Reclaim: the e2e build shortens EMAIL claim windows to 90s
-  // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS). Wait out expiry, reload (the MSK is
-  // memory-lost, so the creator re-unlocks with the passkey), and reclaim the
-  // escrow — a ClaimFPC-sponsored, sender-authorized refund_post_claim.
-  await page.waitForTimeout(100_000)
+  // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS). The window is defined in CHAIN time and the
+  // CI sandbox runs --no-ticker, so drive the expiry ourselves: each mined block warps
+  // the sandbox clock ~72s, so three empty blocks land well past the window. Then
+  // reload (the MSK is memory-lost, so the creator re-unlocks with the passkey) and
+  // reclaim the escrow — a ClaimFPC-sponsored, sender-authorized refund_post_claim.
+  execSync("pnpm sandbox:drive-blocks", {
+    cwd: BACKEND_DIR,
+    stdio: "pipe",
+    timeout: 300_000,
+    env: { ...process.env, DRIVE_BLOCKS_COUNT: "3" },
+  })
   await page.reload()
   await expect(page.getByText("expired unclaimed")).toBeVisible({ timeout: 60_000 })
   await page.getByRole("button", { name: "Sign in with passkey" }).click()
