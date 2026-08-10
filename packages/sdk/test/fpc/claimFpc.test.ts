@@ -190,7 +190,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         max_fee: MAX_FEE,
       },
     ]
-    const config = makeTestClaimFpcConfig(whitelistEntries, { maxDailyTx: 8 })
+    const config = await makeTestClaimFpcConfig(whitelistEntries, { maxDailyTx: 8 })
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
   }, TIMEOUT)
@@ -221,6 +221,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [setupCall, call],
         classWitnesses: [accountWitness, undefined],
@@ -259,6 +260,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
         classWitnesses: [accountWitness, undefined],
@@ -295,7 +297,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         wallet,
         admin,
         sponsoredFeePaymentMethod,
-        makeTestClaimFpcConfig(whitelistEntries, {
+        await makeTestClaimFpcConfig(whitelistEntries, {
           maxDailyTx: 2,
           refillPeriodSeconds: BigInt(REFILL_SECONDS),
         }),
@@ -320,6 +322,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         return buildClaimSponsorPayload({
           fpcAddress: fpc2.fpcAddress,
           fpcArtifact: fpc2.fpcArtifact,
+          policy: fpc2.policy,
           user: user.getAddress(),
           innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
           classWitnesses: [accountWitness, undefined],
@@ -341,6 +344,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         const payload = await buildClaimSubscribePayload({
           fpcAddress: fpc2.fpcAddress,
           fpcArtifact: fpc2.fpcArtifact,
+          policy: fpc2.policy,
           user: user.getAddress(),
           innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
           classWitnesses: [accountWitness, undefined],
@@ -393,6 +397,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash)],
         classWitnesses: [accountWitness],
@@ -438,6 +443,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [(await token.methods.noop().request()).calls[0]!],
       })
@@ -491,19 +497,50 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     async () => {
       const interaction = token.methods.mint_to_private(user.getAddress(), 1n)
       const call = (await interaction.request()).calls[0]!
+      await expect(
+        buildClaimSponsorPayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
+          user: user.getAddress(),
+          innerCalls: [call],
+        }),
+      ).rejects.toThrow(/policy has no entry/i)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "rejects a forged policy witness on-chain",
+    async () => {
+      const interaction = token.methods.mint_to_private(user.getAddress(), 1n)
+      const call = (await interaction.request()).calls[0]!
+      const forgedEntry = {
+        kind: KIND_BY_ADDRESS,
+        target: token.address.toField(),
+        selector: call.selector.toField(),
+        max_fee: MAX_FEE,
+      }
+      const forgedPolicy = {
+        ...fpc.policy,
+        entries: [...fpc.policy.witnesses.map(({ entry }) => entry), forgedEntry],
+        witnesses: [...fpc.policy.witnesses, { ...fpc.policy.witnesses[0]!, entry: forgedEntry }],
+      }
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: forgedPolicy,
         user: user.getAddress(),
         innerCalls: [call],
       })
+
       await expect(
         wallet.sendTx(payload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
           additionalScopes: [fpc.fpcAddress, user.getAddress()],
         }),
-      ).rejects.toThrow(/call not whitelisted/i)
+      ).rejects.toThrow(/invalid policy witness/i)
     },
     TIMEOUT,
   )
@@ -532,6 +569,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user2.getAddress(),
         innerCalls: [call],
         intentHashes: [intentHash],
@@ -558,7 +596,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       // Counterfactual escrow: per-link instances are unknowable at deploy time -- exactly what
       // BY_CLASS whitelisting exists for. Deployed with keys from a known secret so the escrow's
       // self-owned note (and its token notes) are discoverable in this shared test PXE.
-      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+      const paylinkKeys = await derivePaylinkKeys({
+        secretKey: Fr.random(),
+        taggingSecret: Fr.random(),
+      })
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, token.address, user.getAddress()]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -599,6 +640,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash), depositCall],
         classWitnesses: [accountWitness, paylinkWitness],
@@ -645,6 +687,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const claimPayload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [claimAuthCall, claimCall],
         classWitnesses: [accountWitness, paylinkWitness],

@@ -495,6 +495,37 @@ export class ContractService {
   }
 
   /**
+   * Public, versioned metadata attached to a registry contract record. Address/artifact loading
+   * remains typed above; this narrow escape hatch lets higher layers parse contract-specific
+   * immutable data (for example ClaimFPC's public policy manifest) without making contracts depend
+   * on sdk types.
+   */
+  public async getRegistryContractMetadata(
+    contract: ContractName,
+  ): Promise<Record<string, unknown> | undefined> {
+    if (!this.registryData) await this.fetchAddressesForRegistry()
+    const version = await this.storage.getLocalVersion()
+    const metadata = this.registryData?.[version]?.[contract]
+    if (!metadata || typeof metadata !== "object") return undefined
+
+    const record = metadata as Record<string, unknown>
+    const manifests = record.policyManifest
+    if (!manifests || typeof manifests !== "object") return record
+
+    const manifestRecord = manifests as Record<string, unknown>
+    const isNetworkScoped = Object.values(Network).some((network) => network in manifestRecord)
+    if (!isNetworkScoped) return record
+
+    const policyManifest = manifestRecord[this.network]
+    return policyManifest === undefined
+      ? { ...record, policyManifest: undefined }
+      : {
+          ...record,
+          policyManifest,
+        }
+  }
+
+  /**
    * Register a local contract address directly in the contract map
    * This is useful during tests when contracts are deployed on-the-fly
    * and need to be immediately available to other services

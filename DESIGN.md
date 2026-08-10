@@ -270,7 +270,7 @@ Note tagging is TS-side (`sendMessagesAs`), never `set_sender_for_tags` (removed
 SDK-side, `packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts` builds the `NO_FROM`
 `ExecutionPayload`s (over the shared call-batch/capsule helpers in `sponsoredCall.ts`: Noir
 `FunctionCall` structs with `HashedValues` preimages on `extraHashedArgs`, the intents-only
-signature hash, the `CAPSULE_SLOT` intent capsule). Binding usage requirement: `NO_FROM` sends carry
+signature hash, the `CAPSULE_SLOT` intent capsule). It parses the public manifest, rebuilds all 64 leaves and the root, precomputes the six-sibling witnesses, selects the matching `ByAddress` / `ByClass` / `BySelf` leaf for each call, and rejects an unknown call before simulation; the contract remains the authority and rejects a forged entry, fee, index, or path. Binding usage requirement: `NO_FROM` sends carry
 EMPTY PXE note scopes by default and the note store returns zero notes for an empty scope set —
 callers must pass `additionalScopes: [fpc, user]` or every note read in the tx silently sees
 nothing. `NO_FROM` is a first-class sender in `ObsidionWallet.sendTx`: it rides the SAME single-sim
@@ -288,7 +288,7 @@ create + claim of a real-token paylink, single sim each).
 Status: sandbox e2e green (`packages/sdk/test/fpc/claimFpc.test.ts`, synthetic
 domain-owner/bootstrap identity): claim + account setup + first transfer in ONE sponsored tx,
 sponsor decrementing the note allowance, negative paths (exhausted allowance refusing then refilling
-after the window, non-whitelisted call, tampered claim signature), and SPONSORED DIRECT-PAYLINK
+after the window, non-whitelisted call rejected by the SDK, a forged inclusion witness rejected by ClaimFPC, tampered claim signature), and SPONSORED DIRECT-PAYLINK
 CREATION **and CLAIMING** via the `ByClass` whitelist — the batch dispatches `deposit` / `claim` on
 a counterfactual escrow whose address is proven in-circuit from the class witness; on creation the
 escrow pulls funding from the user through the collapsed authwit, and the sdk e2e then claims the

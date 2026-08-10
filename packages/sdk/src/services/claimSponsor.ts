@@ -18,7 +18,12 @@ import {
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
-import type { ClassWitnessInput, NameClaimWitness } from "../feePaymentMethod/index.js"
+import {
+  parseClaimFpcPolicyManifest,
+  type ClaimFpcPolicy,
+  type ClassWitnessInput,
+  type NameClaimWitness,
+} from "../feePaymentMethod/index.js"
 
 /**
  * First-transaction subscribe context: when present, the sponsored leg rides
@@ -44,7 +49,29 @@ export interface ClaimSubscribeContext {
 export interface ClaimSponsorContext {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  policy: ClaimFpcPolicy
   subscribe?: ClaimSubscribeContext
+}
+
+const policyCache = new WeakMap<object, Promise<ClaimFpcPolicy>>()
+
+/** Load and integrity-check the public policy attached to this version's ClaimFPC registry record. */
+export async function loadClaimFpcPolicy(
+  contractService: ContractService,
+): Promise<ClaimFpcPolicy> {
+  const metadata = await contractService.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
+  const manifest = metadata?.policyManifest
+  if (!manifest || typeof manifest !== "object") return parseClaimFpcPolicyManifest(manifest)
+
+  const cached = policyCache.get(manifest)
+  if (cached) return cached
+
+  const policy = parseClaimFpcPolicyManifest(manifest).catch((error) => {
+    policyCache.delete(manifest)
+    throw error
+  })
+  policyCache.set(manifest, policy)
+  return policy
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */
