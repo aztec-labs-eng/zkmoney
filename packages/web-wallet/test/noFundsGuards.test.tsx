@@ -95,6 +95,7 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.
 vi.mock("@obsidion/web-ds", () => ({
   AmountChipRow: () => null,
+  GradientToggle: () => null,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   ConfirmationSheetDetailRow: () => null,
   DoubleCheckIcon: () => null,
