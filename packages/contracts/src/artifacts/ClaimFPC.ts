@@ -74,7 +74,7 @@ export class ClaimFPCContract extends ContractBase {
       slot: new Fr(1n),
     },
 subscriptions: {
-      slot: new Fr(52n),
+      slot: new Fr(56n),
     }
       } as ContractStorageLayout<'config' | 'subscriptions'>;
     }
@@ -83,6 +83,9 @@ subscriptions: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** claim_fee_juice(amount: integer, message_leaf_index: field) */
+    claim_fee_juice: ((amount: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** constructor(config: struct) */
     constructor: ((config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), sipa_broadcaster: AztecAddressLike, sipa_resolver_pub_key_x_lo: FieldLike, sipa_resolver_pub_key_x_hi: FieldLike, sipa_resolver_pub_key_y_lo: FieldLike, sipa_resolver_pub_key_y_hi: FieldLike, sipa_vkey_hash: FieldLike, refill_period: (bigint | number), max_fee_per_da_gas: (bigint | number), max_fee_per_l2_gas: (bigint | number), entries: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

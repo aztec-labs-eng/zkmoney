@@ -6,6 +6,7 @@ type = "contract"
 
 [dependencies]
 aztec = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = "v5.1.0", directory = 'noir-projects/aztec-nr/aztec' }
+fee_juice = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = "v5.1.0", directory = 'noir-projects/noir-contracts/contracts/protocol_interface/fee_juice_interface' }
 fpc_lib = { path = "../../libs/fpc" }
 keccak256 = { tag = "v0.1.3", git = "https://github.com/noir-lang/keccak256" }
 oxide_lib = { path = "../../../../../vendor/oxide/noir-projects/oxide_lib" }

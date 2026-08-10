@@ -42,13 +42,17 @@ pub contract ClaimFPC {
         note::note_getter_options::NoteGetterOptions,
         protocol::{
             address::{AztecAddress, EthAddress},
+            constants::FEE_JUICE_ADDRESS,
             hash::poseidon2_hash_with_separator,
             traits::ToField,
         },
         state_vars::{Owned, PrivateSet, PublicImmutable},
     };
+    use fee_juice::FeeJuice;
     use fpc_lib::{assert_fresh_epoch_day, MAX_AUTHORIZATION_TTL_SECONDS};
-    use oxide_lib::recipient_commitment::compute_recipient_commitment;
+    use oxide_lib::{
+        constants::PORTAL_CONSTANT_SECRET, recipient_commitment::compute_recipient_commitment,
+    };
     use sipa_broadcaster_contract::SIPABroadcaster;
     use std::verify_proof_with_type;
 
@@ -309,6 +313,25 @@ pub contract ClaimFPC {
                 deposit_fee_store,
                 true,
             )
+            .call(self.context);
+    }
+
+    /// Claim a pending Fee Juice L1->L2 deposit into THIS contract's Fee Juice balance -- the L2
+    /// leg of the FPC funding pipeline (the L1 FPCFunder swaps skimmed portal fees to AZTEC and
+    /// deposits them to this contract through the canonical Fee Juice Portal). Callable by anyone
+    /// and takes no authorization: the message recipient is this contract and the claim secret is
+    /// the oxide public constant (`PORTAL_CONSTANT_SECRET`), so the caller can redirect nothing --
+    /// a griefing caller can only pay gas to top the FPC up. The wallet auto-triggers it as a
+    /// sponsored batch leg (whitelisted BY_SELF) when the FPC's balance runs low, so the FPC
+    /// refuels itself with no funded account anywhere.
+    ///
+    /// The protocol FeeJuice contract consumes the L1->L2 message (nullifying it, so a second
+    /// claim of the same `message_leaf_index` fails) and enqueues the public
+    /// `_increase_public_balance(this, amount)` that credits the balance.
+    #[external("private")]
+    fn claim_fee_juice(amount: u128, message_leaf_index: Field) {
+        FeeJuice::at(FEE_JUICE_ADDRESS)
+            .claim(self.context.this_address(), amount, PORTAL_CONSTANT_SECRET, message_leaf_index)
             .call(self.context);
     }
 
