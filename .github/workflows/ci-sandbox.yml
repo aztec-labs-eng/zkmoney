@@ -48,7 +48,10 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    runs-on: ubuntu-latest
+    # gantry-aztec-8cpu bakes ~/.aztec and /opt/foundry at the repo's pins;
+    # setup-aztec falls through to cache/install on any other runner, so
+    # hosted runners remain a working escape hatch.
+    runs-on: gantry-aztec-8cpu
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft # dependents skip via needs
 
     steps:
@@ -68,7 +71,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache contract artifacts
         id: cache-contracts
@@ -152,7 +154,7 @@ jobs:
   sdk-tests:
     name: SDK Integration Tests (${{ matrix.shard.name }})
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
     if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
 
     strategy:
@@ -184,7 +186,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -290,7 +291,7 @@ jobs:
   fpc-helpers:
     name: FPC Deploy Helpers + Claim FPC
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
     if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
 
     steps:
@@ -310,7 +311,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -425,7 +425,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -481,7 +480,7 @@ jobs:
   web-wallet:
     name: Web Wallet
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
     if: github.event_name == 'workflow_dispatch' || inputs.run_web_wallet
 
     steps:
@@ -501,7 +500,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -527,7 +525,7 @@ jobs:
   web-wallet-e2e:
     name: Web Wallet E2E
     needs: [build-contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-aztec-8cpu
     if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds and real WASM
@@ -551,9 +549,8 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
           # anvil serves the P256 precompile the e2e stack needs, so Foundry has to
-          # land even when the Aztec cache hits.
+          # land even when the Aztec toolchain is already present.
           foundry: always
 
       - name: Download contract artifacts

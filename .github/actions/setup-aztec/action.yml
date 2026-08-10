@@ -1,14 +1,11 @@
 name: Setup Aztec toolchain
-description: The pinned Aztec toolchain restored from cache or installed, with its four bin dirs on PATH.
+description: >-
+  The pinned Aztec toolchain — baked into the gantry AMI, restored from cache on hosted
+  runners, or installed — with its four bin dirs on PATH.
 
 inputs:
   version:
     description: Aztec release to pin (AZTEC_VERSION).
-    required: true
-  github-token:
-    description: >-
-      Token for foundryup's release lookup. Anonymous GitHub API quota is 60 req/h shared
-      per runner IP, and foundryup 403s once a busy runner has spent it.
     required: true
   foundry:
     description: >-
@@ -19,16 +16,20 @@ inputs:
 runs:
   using: composite
   steps:
+    # Hosted runners only: a gantry AMI already carries ~/.aztec, so the cache would
+    # re-download what is on disk and upload it back on the post step. With the step
+    # skipped, cache-hit is empty and the install steps run — install-aztec.sh and
+    # install-foundry.sh both exit fast when the AMI matches the pin.
     - id: cache
+      if: runner.environment == 'github-hosted'
       uses: actions/cache@v4
       with:
         path: ~/.aztec
         key: aztec-installation-${{ inputs.version }}
 
     - if: inputs.foundry == 'always' || (inputs.foundry == 'on-cache-miss' && steps.cache.outputs.cache-hit != 'true')
-      uses: foundry-rs/foundry-toolchain@v1
-      with:
-        token: ${{ inputs.github-token }}
+      shell: bash
+      run: .github/scripts/install-foundry.sh
 
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
