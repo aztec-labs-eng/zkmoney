@@ -50,6 +50,8 @@ packages/backend/ens-gateway/data/
 # makes failed runs lie in the workflow summary)
 packages/backend/ens-gateway/scripts/sepolia-ens-deployment.json
 packages/wallet-web/public/*.wasm
+# web-wallet-desktop: served bundle copied from packages/web-wallet/dist by scripts/build-web.sh
+packages/web-wallet-desktop/web/
 
 coverage/
 
