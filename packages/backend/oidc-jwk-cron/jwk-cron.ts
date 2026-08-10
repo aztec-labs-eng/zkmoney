@@ -12,7 +12,7 @@ import dotenv from "dotenv"
 dotenv.config()
 dotenv.config({ path: "../.env" })
 
-async function runOnce(syncFn: () => Promise<Record<string, number>>) {
+async function runOnce(syncFn: () => Promise<{ synced: Record<string, number>; skipped: string[] }>) {
   try {
     const result = await syncFn()
     logger.log("JWK sync complete:", result)
@@ -56,6 +56,7 @@ async function main() {
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
   const { OidcKeyRegistryServer } = await import("./src/services/OidcKeyRegistryServer.js")
   const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
+  const { SyncStateStore } = await import("./src/services/SyncStateStore.js")
   const {
     ContractService,
     NodeContractServiceStorage,
@@ -124,7 +125,13 @@ async function main() {
 
   const registryServer = new OidcKeyRegistryServer(wallet, adminAccount, networkId, contractService)
 
-  const jwkSyncService = new JWKSyncService(registryServer)
+  const stateStore = SyncStateStore.fromEnv()
+  logger.log(
+    stateStore
+      ? `Change gate on: state in SSM parameter ${process.env.JWKS_STATE_PARAM}`
+      : "Change gate off (JWKS_STATE_PARAM unset) — every run writes on-chain",
+  )
+  const jwkSyncService = new JWKSyncService(registryServer, stateStore)
   // Build the fee override per run so the PasswordFPC's embedded max_fee tracks current fees.
   // The override carries `from` explicitly — getSendOptions returns it verbatim (no default merge).
   const sync = async () => {

@@ -277,6 +277,9 @@ importers:
 
   packages/backend/oidc-jwk-cron:
     dependencies:
+      '@aws-sdk/client-ssm':
+        specifier: ^3.620.0
+        version: 3.1063.0
       '@aztec/aztec.js':
         specifier: v5.1.0
         version: 5.1.0(typescript@5.7.3)
