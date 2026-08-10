@@ -18,6 +18,7 @@ const OXIDE_ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const L2_ADDRESS = `0x${"77".repeat(32)}` as Hex
 const ROLLUP_VERSION = 1_095_927_382n
 const HASH = `0x${"ab".repeat(32)}` as Hex
+const REMOTE_HASH = `0x${"cd".repeat(32)}` as Hex
 const SIG = `0x${"e5".repeat(65)}` as Hex
 
 // The op fields the sponsorship fixes; the flow adopts all four verbatim.
@@ -53,6 +54,11 @@ function makeDeps(over: Partial<OxideL2AddressUpdateDeps> = {}) {
     attest: { ensureRegisteredKey: vi.fn(async () => "key-1") },
     l1: {
       getAccountNonce: vi.fn(async () => 0n),
+      getUser: vi.fn(async () => ({
+        nameHash: `0x${"01".repeat(32)}` as Hex,
+        l2Address: L2_ADDRESS,
+        rollupVersion: ROLLUP_VERSION,
+      })),
       getUserOpHash: vi.fn(async () => HASH),
     },
     sleep: async () => {},
@@ -109,5 +115,26 @@ describe("runOxideL2AddressUpdate", () => {
     const { deps, receipt } = makeDeps()
     receipt.mockResolvedValue({ receipt: { ...RECEIPT, success: false } })
     await expect(runOxideL2AddressUpdate(deps)).rejects.toThrow(/reverted on-chain/)
+  })
+
+  it("polls the locally signed hash even if the bundler response names a different hash", async () => {
+    const { deps, bundle, receipt } = makeDeps()
+    bundle.mockResolvedValue({ userOpHash: REMOTE_HASH })
+    await runOxideL2AddressUpdate(deps)
+    expect(receipt).toHaveBeenCalledWith({ userOpHash: HASH })
+    expect(receipt).not.toHaveBeenCalledWith({ userOpHash: REMOTE_HASH })
+  })
+
+  it("throws when the post-receipt Registry read still names a stale address record", async () => {
+    const { deps } = makeDeps()
+    const getUser = deps.l1.getUser as ReturnType<typeof vi.fn>
+    getUser.mockResolvedValue({
+      nameHash: `0x${"01".repeat(32)}` as Hex,
+      l2Address: `0x${"99".repeat(32)}` as Hex,
+      rollupVersion: ROLLUP_VERSION - 1n,
+    })
+    await expect(runOxideL2AddressUpdate(deps)).rejects.toThrow(/Registry records l2Address/)
+    // The read was retried through its full ~10s budget before failing closed.
+    expect(getUser).toHaveBeenCalledTimes(6)
   })
 })
