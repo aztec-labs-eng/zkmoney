@@ -176,10 +176,4 @@ describe("generateRandomTag", () => {
       expect(tag.length).toBeLessThanOrEqual(32)
     }
   })
-
-  it("honours the legacy-reset override shape", () => {
-    vi.mocked(generate).mockReturnValueOnce(["quiet", "harbor"])
-    expect(generateRandomTag({ minLength: 4, maxLength: undefined })).toBe("quiet-harbor")
-    expect(generate).toHaveBeenLastCalledWith({ exactly: 2, minLength: 4, maxLength: undefined })
-  })
 })

@@ -442,7 +442,9 @@ function ProfileTabContent() {
   // when the wallet identity tag is absent — the same visual we'd show during
   // loading.
   const tag = currentWalletIdentity.tag
-  const { state: registrationState } = useRegistrationState()
+  const { state: registrationState } = useRegistrationState(
+    obsidionAccount?.getAddress().toString(),
+  )
   const referral = profileSettings?.referral
   const notificationsEnabled = profileSettings?.notifications.enabled ?? false
   const appVersion = profileSettings?.appInfo.version ?? ""

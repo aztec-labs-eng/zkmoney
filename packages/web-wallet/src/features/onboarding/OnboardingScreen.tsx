@@ -479,7 +479,8 @@ export function OnboardingScreen() {
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
-  const openPending = record !== null && record.phase === "submitted"
+  const openPending =
+    record !== null && (record.phase === "submitted" || record.phase === "claiming")
   const custodyHeld =
     openPending && (record.userOpHash !== undefined || record.attempt !== undefined)
   const pendingUrgent = openPending && nowMs - record.startTime > PENDING_URGENCY_MS
