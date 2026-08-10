@@ -355,12 +355,7 @@ jobs:
             const summary =
               '\n### 💡 Codex Review\n\n' +
               'Here are some automated review suggestions for this pull request.\n\n' +
-              '**Reviewed commit:** `' + shortSha + '`\n\n' +
-              '<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\n' +
-              'Automated review generated via the OpenAI Codex API in GitHub Actions. ' +
-              'Runs on non-draft pull requests labeled `codex-review`. ' +
-              'Findings already posted by earlier runs are not repeated. ' +
-              'Findings are advisory — verify before making changes.\n\n</details>';
+              '**Reviewed commit:** `' + shortSha + '`';
 
             const baseReview = {
               owner: context.repo.owner,
@@ -488,13 +483,17 @@ jobs:
                 unanchorable.map(renderFinding).join('\n\n')
               : '';
 
-            const noneMsg = prior.length
-              ? '\n\nNo new issues found beyond the ' + prior.length + ' finding(s) already reported by earlier runs.'
-              : '\n\nNo material issues found.';
+            // Clean runs post one compact paragraph instead of the full preamble.
+            const noneBody =
+              '\n### 💡 Codex Review\n\n' +
+              (prior.length
+                ? 'No new issues found beyond the ' + prior.length + ' finding(s) already reported by earlier runs.'
+                : 'No material issues found.') +
+              ' Reviewed commit: `' + shortSha + '`.';
 
             let body;
             if (findings.length === 0) {
-              body = summary + noneMsg;
+              body = noneBody;
             } else {
               body = summary + extra;
             }
@@ -506,8 +505,8 @@ jobs:
               const rendered = findings.map(renderFinding).join('\n\n');
               await github.rest.pulls.createReview({
                 ...baseReview,
-                body: summary + (findings.length
-                  ? '\n\n---\n\nFindings (posted in summary because inline anchoring failed):\n\n' + rendered
-                  : noneMsg) + record,
+                body: (findings.length
+                  ? summary + '\n\n---\n\nFindings (posted in summary because inline anchoring failed):\n\n' + rendered
+                  : noneBody) + record,
               });
             }
