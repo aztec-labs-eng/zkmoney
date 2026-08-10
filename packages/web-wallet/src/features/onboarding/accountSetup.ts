@@ -34,6 +34,7 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { preflightFpcTopUp } from "../fpc/fpcTopUp"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import {
   buildClaimSubscribeWitness,
@@ -148,6 +149,11 @@ async function recoverNameClaim(
 export async function subscribeContext(
   deps: SponsorLegDeps,
 ): Promise<ClaimSubscribeContext | undefined> {
+  // Every sponsored batch passes through here, so this is the sponsored-op preflight seat for the
+  // FPC funding pipeline (oxide's fpc_funding.md): fire-and-forget, never blocks or fails the
+  // user's op, internally debounced.
+  preflightFpcTopUp(deps)
+
   if (!(await needsSubscription(deps))) return undefined
 
   const address = deps.account.getAddress().toString()
