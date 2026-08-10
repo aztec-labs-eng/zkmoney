@@ -30,7 +30,7 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { buildActivityRows, type ActivityRowView } from "./activityView"
+import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -329,6 +329,7 @@ export function useActivityEntries(
         ]
       }
       if (item.kind === "bridge.sipaDeposit") {
+        if (isUnfundedSipaDeposit(item.record)) return []
         return [
           {
             ts: bridgeItemTime(item),
