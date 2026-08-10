@@ -168,6 +168,8 @@ export interface ContractAddressByNetwork {
 export interface ContractAddressAndArtifactHash {
   address: ContractAddressByNetwork
   artifactHash: string
+  /** Deploy-time drift check, per network. The flat hash above is what registry clients read. */
+  artifactHashByNetwork?: Partial<Record<NetworkType, string>>
   configHash?: Partial<Record<NetworkType, string>> | string
   policyManifest?: Record<string, unknown>
 }

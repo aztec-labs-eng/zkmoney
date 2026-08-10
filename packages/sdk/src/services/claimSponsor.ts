@@ -55,23 +55,32 @@ export interface ClaimSponsorContext {
 
 const policyCache = new WeakMap<object, Promise<ClaimFpcPolicy>>()
 
-/** Load and integrity-check the public policy attached to this version's ClaimFPC registry record. */
+/**
+ * The ClaimFPC address plus the integrity-checked policy committed to its registry record, from one
+ * read of that record. On a process's first registry read the metadata fetch is what repopulates
+ * the stored address, so the address is taken after it — the other way round, a persisted
+ * pre-redeploy address pairs with the freshly published root and every sponsored call fails
+ * simulation. A warm service serves a consistent pair either way.
+ */
 export async function loadClaimFpcPolicy(
   contractService: ContractService,
-): Promise<ClaimFpcPolicy> {
+): Promise<{ policy: ClaimFpcPolicy; fpcAddress: AztecAddress | undefined }> {
   const metadata = await contractService.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
+  const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
   const manifest = metadata?.policyManifest
-  if (!manifest || typeof manifest !== "object") return parseClaimFpcPolicyManifest(manifest)
+  if (!manifest || typeof manifest !== "object") {
+    return { policy: await parseClaimFpcPolicyManifest(manifest), fpcAddress }
+  }
 
   const cached = policyCache.get(manifest)
-  if (cached) return cached
+  if (cached) return { policy: await cached, fpcAddress }
 
   const policy = parseClaimFpcPolicyManifest(manifest).catch((error) => {
     policyCache.delete(manifest)
     throw error
   })
   policyCache.set(manifest, policy)
-  return policy
+  return { policy: await policy, fpcAddress }
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */

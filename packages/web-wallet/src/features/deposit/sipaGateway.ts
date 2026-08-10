@@ -478,20 +478,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
-    const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
+    // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
+    // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
+    // registered it.
+    const [{ policy, fpcAddress }, sponsorArtifact] = await Promise.all([
+      loadClaimFpcPolicy(contractService),
+      contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+    ])
     if (!fpcAddress) {
       throw new Error(
         "ClaimFPC has no address for this network — deploy it with " +
           "`pnpm run:deploy -n <network> --includes claimFpc`",
       )
     }
-    // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
-    // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
-    // registered it.
-    const [policy, sponsorArtifact] = await Promise.all([
-      loadClaimFpcPolicy(contractService),
-      contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-    ])
     const fpcArtifact = await registerSponsorFpc(wallet, {
       fpcAddress,
       fpcArtifact: sponsorArtifact,

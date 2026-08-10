@@ -14,6 +14,11 @@ export enum Network {
 
 export const networks = [Network.TESTNET, Network.SANDBOX]
 
+/** True when a registry value is keyed by network rather than holding one flat value. */
+export function isNetworkScoped(value: object): boolean {
+  return Object.values(Network).some((network) => network in value)
+}
+
 // ── Contracts catalog ─────────────────────────────────────────────────
 
 // Keys the address registry (`registry[version][contract].address[network]`). Each generation must

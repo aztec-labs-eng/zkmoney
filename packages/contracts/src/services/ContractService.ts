@@ -18,6 +18,7 @@ import {
   ARTIFACT_REGISTRY_URL,
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
+  isNetworkScoped,
   Network,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
@@ -407,7 +408,9 @@ export class ContractService {
             }
           }
 
-          const artifactHash = contractData.artifactHash
+          // Prefer this network's stamp; the flat field carries whichever network deployed last.
+          const artifactHash =
+            contractData.artifactHashByNetwork?.[this.network] ?? contractData.artifactHash
           if (artifactHash) {
             await this.storage.setArtifactHashCache(contract, artifactHash)
           }
@@ -513,16 +516,8 @@ export class ContractService {
     if (!manifests || typeof manifests !== "object") return record
 
     const manifestRecord = manifests as Record<string, unknown>
-    const isNetworkScoped = Object.values(Network).some((network) => network in manifestRecord)
-    if (!isNetworkScoped) return record
-
-    const policyManifest = manifestRecord[this.network]
-    return policyManifest === undefined
-      ? { ...record, policyManifest: undefined }
-      : {
-          ...record,
-          policyManifest,
-        }
+    if (!isNetworkScoped(manifestRecord)) return record
+    return { ...record, policyManifest: manifestRecord[this.network] }
   }
 
   /**
