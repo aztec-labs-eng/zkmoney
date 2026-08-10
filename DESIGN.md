@@ -323,9 +323,22 @@ exists to refund in) and mobile grace refunds are fee-paying, so an entry would 
 surface. Email refunds matter more than direct's: a direct creator can always sponsored-claim their
 own link back, but an email escrow with a mistyped address is claimable by nobody, and the web
 account has no fee rail — the sponsored refund is its only exit.
-`PaylinkEmail.claim` still pays `msg_sender` — it needs the same treatment (plus a browser zkJWT
-prover) before its sponsored claim can enter the policy; email links are claimed through the app's
-fee-paying path.
+`PaylinkEmail.claim` gets the SAME recipient treatment: it drops
+the separate `caller` arg — the zkJWT proof is verified with `recipient` in the caller slot, so
+the proof binding and the payout target are structurally one value — and is authorized BY the
+recipient via the same `#[authorize_once("recipient", "authwit_nonce")]` (self-claim passes nonce
+0; a sponsored claim consumes the recipient's authwit over the fresh-nonce'd call). It gets a
+`ByClass` policy entry with its OWN budget: the structural spend matches the direct claim, but the
+tx enqueues a THIRD public call (the bound OidcKeyRegistry's `assert_valid` view, carrying the
+JWK/AUD allowlist check + iat freshness) with its own measured AVM residual —
+`worstPaylinkClaimMarginal` takes the public-call count and the email flavor's measured bare tx
+(`sponsor[authorize_intents,paylink_email.claim]` in the gas table; the `+publish_da` shape is the
+dominance canary). Wallet-side, both flavors name their claim `claim`; `claimFpcCallGas`
+disambiguates by the zkJWT vkey+proof riding the email claim's flattened args. The zkJWT vkey the
+claim sends is pinned beside its hash (`ZKJWT_VK_BASE64` in `@obsidion/core/constants`, written by
+the same `refreshZkJwtVkeyHash` bb output as `ZKJWT_VKEY_HASH` and the committed binary vk; Check D
+enforces all three agree; sdk `getZkJwtVkey()` hash-checks on first use) — shipping the key spares
+clients bb.js's `getVerificationKey`, which costs a second prove.
 
 The web wallet runs the sponsored rail for real over the SAME `PaylinkService` as mobile: the
 ClaimFPC-sponsored, TEE-attested create/claim orchestration lives in
@@ -338,13 +351,25 @@ both flavors: an optional `email` arg (address + OidcKeyRegistry address + zkJWT
 the escrow to `paylinkEmail`, routing the deposit args through the flavor processor; the web
 NewLink screen exposes it as "Require email to claim" and the fragment carries the flavor + email
 hint, and an optional `from_claimable` opens a grace window (default 0 = claimable immediately).
-Sponsored CLAIM stays direct-only; the web /link view shows the email lock and hands claiming off
-to the app. `refundSponsoredPaylink` (email-only, mirroring the claim leg with the refund intent)
+`claimSponsoredPaylink` covers both flavors too: an email claim passes `options.zkProof` (a
+claimer-bound zkJWT proof) and the method builds the proof-carrying claim interaction with the
+recipient + fresh authwit nonce appended. The web /link view claims email links in the browser
+when a Google OAuth client is configured: the proof comes from an encrypted cache
+(`ZkJwtStorage` over an MSK-derived WebCrypto AES-GCM `EncryptedStorageAdapter`, key domain
+`zkjwt-store`) or fresh — a Google OIDC id_token popup whose `nonce` is
+`poseidon2(preimage, claimer address)` (same relay-through-localStorage shape as the X popup;
+COOP severs `window.opener`), then witness + UltraHonk proof in the browser
+(`zkJwtProver.ts`, the ACVM/noirc_abi WASM `web/` entrypoints + bb.js `noir-recursive`, mirroring
+the SIPA resolution prover). Apple stays app-only on web: its email-scoped flow requires
+`response_mode=form_post` — a server endpoint this stack doesn't have — so an unconfigured
+deployment (and any non-Google-account email) still hands off to the app.
+`refundSponsoredPaylink` (email-only, mirroring the claim leg with the refund intent)
 backs the /link view's creator-side "Reclaim funds" CTA, offered once an email link this device
 created sits unclaimed past `untilClaimable` (web deposits open immediately, so post-expiry is the
-only refund window; the stored create row supplies creator identity and expiry). The browser-side
-wiring — config resolution, the X-session popup, the paylink/SIPA glue, the PXE boot chain, the
-vite plugins, the Playwright e2e — is §3.8.
+only refund window; the stored create row supplies creator identity and expiry — an expired
+creator link takes the reclaim affordance over the claim CTA, since its claim window is over). The
+browser-side wiring — config resolution, the X-session popup, the paylink/SIPA glue, the PXE boot
+chain, the vite plugins, the Playwright e2e — is §3.8.
 
 ClaimFPC deploys through the SAME network-generic pipeline as every other contract: `claimFpc` is a
 `DEFAULT_CONTRACTS` entry, so `pnpm run:deploy -n <sandbox|testnet|mainnet> --includes claimFpc`

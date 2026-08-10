@@ -969,6 +969,12 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
       "// `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in\n" +
       "// packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.\n" +
       `export const ZKJWT_VKEY_HASH = "${newHash}"\n` +
+      "// The vk itself (base64 of the committed circuits/zkJWT/target/vk/vk bytes): the [Field; 115]\n" +
+      "// PaylinkEmail.claim takes; hashing it must reproduce ZKJWT_VKEY_HASH (sdk getZkJwtVkey asserts).\n" +
+      "// prettier-ignore\n" +
+      `export const ZKJWT_VK_BASE64 = ${JSON.stringify(
+        Buffer.concat(vkFields.map((f) => f.toBuffer())).toString("base64"),
+      )}\n` +
       ZKJWT_VKEY_HASH_END
     const newConstants = before + newSection + after
     if (newConstants === currentConstants) {

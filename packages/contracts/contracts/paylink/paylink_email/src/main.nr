@@ -91,23 +91,29 @@ pub contract PaylinkEmail {
     ///
     /// The vkey hash and registry address are read from the per-paylink binding set at deposit, so
     /// a claimer cannot substitute a different circuit or a malicious registry.
+    ///
+    /// `recipient` is the payout target AND the proof binding: the zkJWT proof's `caller` public
+    /// input is verified as `recipient`, so a proof cannot be replayed for a different address.
+    /// The claim is authorized BY the recipient via `#[authorize_once]` (the paylink_direct
+    /// treatment): a self-claim (account entrypoint, msg_sender == recipient) needs no authwit and
+    /// passes `authwit_nonce = 0`; any other callstack (a sponsoring FPC) consumes the recipient's
+    /// authwit over this exact call, so a foreign callstack cannot redirect the payout.
+    #[authorize_once("recipient", "authwit_nonce")]
     #[external("private")]
     fn claim(
         zkjwt_vkey: [Field; VKEY_SIZE],
         zkjwt_proof: [Field; PROOF_SIZE],
-        caller: Field,
         email_hash: Field,
         pre_email_hash: Field,
         aud_hash: Field,
         iat: Field,
         jwk_id: Field,
         h_iss: Field,
+        recipient: AztecAddress,
+        authwit_nonce: Field,
     ) {
         assert_is_initialized_private(self.context);
-        let sender = self.msg_sender();
-
-        // Bind proof to caller - prevent proof transfer between addresses
-        assert(caller == sender.to_field(), "caller mismatch: proof bound to different address");
+        assert(!recipient.is_zero(), "recipient required");
 
         let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
             self.context,
@@ -119,13 +125,13 @@ pub contract PaylinkEmail {
         verify_proof_with_type(
             zkjwt_vkey,
             zkjwt_proof,
-            [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
+            [recipient.to_field(), email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
             note.vkey_hash,
             HONK_IDENTIFIER,
         );
 
         execute_claim(
-            sender,
+            recipient,
             self.address,
             from_claimable_val,
             until_claimable_val,
