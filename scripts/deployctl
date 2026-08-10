@@ -22,7 +22,10 @@ Usage: scripts/deployctl <layer> <action> --target <target>
   contracts deploy  --target staging|prod [--slot <v>] [--contracts a,b] [--dry-run] [--force]
                     deploy contracts into a registry slot, publish the address ledger
                     (default slot: the checkout's CONTRACT_SERVICE_VERSION)
-  config reconcile      (not wired yet)
+  config reconcile  --target staging|prod [--plan|--publish] [--slot <v>]
+                    project the deployment ledger into the target's committed profile document
+                    (--plan prints, default writes the file, --publish also pushes it live —
+                    the only mode that needs AWS credentials)
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -34,7 +37,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" dry_run=false services="" release="" build_only=false roll_only=false slot="" contracts="" force=false
+target="" dry_run=false services="" release="" build_only=false roll_only=false slot="" contracts="" force=false plan=false publish=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
@@ -46,6 +49,8 @@ while [ $# -gt 0 ]; do
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --contracts) contracts="${2:?--contracts needs a value}"; shift 2 ;;
     --force) force=true; shift ;;
+    --plan) plan=true; shift ;;
+    --publish) publish=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -67,7 +72,7 @@ check_aws_account() {
 
 case "${layer} ${action}" in
   "infra deploy")
-    [ -z "${services}${release}${slot}${contracts}" ] && [ "${build_only}${roll_only}${force}" = "falsefalsefalse" ] ||
+    [ -z "${services}${release}${slot}${contracts}" ] && [ "${build_only}${roll_only}${force}${plan}${publish}" = "falsefalsefalsefalsefalse" ] ||
       die "'infra deploy' takes only --target and --dry-run"
     need terraform
     check_aws_account
@@ -77,7 +82,7 @@ case "${layer} ${action}" in
     exec .github/scripts/tf-apply.sh "apply-${target}-app"
     ;;
   "backend deploy")
-    [ -z "${slot}${contracts}" ] && [ "${dry_run}${force}" = "falsefalse" ] ||
+    [ -z "${slot}${contracts}" ] && [ "${dry_run}${force}${plan}${publish}" = "falsefalsefalsefalse" ] ||
       die "'backend deploy' takes --services / --release / --build-only / --roll-only"
     [ "${build_only}${roll_only}" != "truetrue" ] || die "--build-only and --roll-only are mutually exclusive"
     need git
@@ -92,7 +97,7 @@ case "${layer} ${action}" in
     fi
     ;;
   "contracts deploy")
-    [ -z "${services}${release}" ] && [ "${build_only}${roll_only}" = "falsefalse" ] ||
+    [ -z "${services}${release}" ] && [ "${build_only}${roll_only}${plan}${publish}" = "falsefalsefalsefalse" ] ||
       die "'contracts deploy' takes --slot / --contracts / --dry-run / --force"
     need pnpm
     check_aws_account
@@ -104,9 +109,17 @@ case "${layer} ${action}" in
     exec .github/scripts/contracts-deploy.sh "${args[@]}"
     ;;
   "config reconcile")
-    [ "${dry_run}${build_only}${roll_only}${force}" = "falsefalsefalsefalse" ] && [ -z "${services}${release}${slot}${contracts}" ] ||
-      die "'${layer} ${action}' takes only --target"
-    die "'${layer} ${action}' is not wired yet"
+    [ "${dry_run}${build_only}${roll_only}${force}" = "falsefalsefalsefalse" ] && [ -z "${services}${release}${contracts}" ] ||
+      die "'config reconcile' takes --slot / --plan / --publish"
+    [ "${plan}${publish}" != "truetrue" ] || die "--plan and --publish are mutually exclusive"
+    need pnpm
+    # Plan and file-write modes are pure-local; only a publish touches AWS.
+    [ "${publish}" != true ] || check_aws_account
+    args=(--target "${target}")
+    [ -z "${slot}" ] || args+=(--slot "${slot}")
+    [ "${plan}" != true ] || args+=(--plan)
+    [ "${publish}" != true ] || args+=(--publish)
+    exec pnpm --dir packages/backend/config-service reconcile:target -- "${args[@]}"
     ;;
   *)
     usage >&2

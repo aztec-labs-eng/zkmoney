@@ -11,6 +11,10 @@
   "contracts": {
     "network": "testnet"
   },
+  "config": {
+    "profile": "testnet",
+    "band": "v5"
+  },
   "backend": {
     "buildCache": true,
     "services": {

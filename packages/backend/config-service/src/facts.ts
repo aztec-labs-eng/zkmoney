@@ -20,6 +20,9 @@ export interface DeployTarget {
   awsAccountId: string
   awsRegion: string
   ssmPrefix: string
+  contracts?: { network: string }
+  /** Which profile document + band this target's reconcile composes into. */
+  config?: { profile: string; band: string }
 }
 
 export function loadTarget(name: string): DeployTarget {

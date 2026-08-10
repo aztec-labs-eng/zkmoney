@@ -40,6 +40,16 @@ pnpm reconcile:profile -- --profile profiles/testnet.json --ledger ../address-re
 pnpm validate /tmp/testnet.json
 ```
 
+`pnpm reconcile:target` (what `deployctl config reconcile` calls) is the target-level form: profile
+and band come from the target's `config` section in `targets/<target>.json`, the ledger is the
+committed one, and the slot defaults to the checkout's `CONTRACT_SERVICE_VERSION`. `--plan` prints
+the leaf-level change set, the default writes `profiles/<profileId>.json` as a reviewable git edit,
+and `--publish` additionally pushes the document live (the only mode needing AWS credentials):
+
+```sh
+pnpm reconcile:target -- --target staging [--plan|--publish] [--slot <v>] [--band <b>]
+```
+
 The reconciler copies L2 addresses and artifact hashes. It updates L1 values only when that
 specific ledger version records complete L1 values for the selected network; older root-level L1
 entries are deliberately ignored because they are not band-specific. It preserves the profile's
