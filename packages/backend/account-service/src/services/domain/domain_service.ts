@@ -124,11 +124,17 @@ export class DomainService {
         deadline: reservation.deadline.toString(),
       }
     }
+    // The three 409 classes carry machine-readable reasons: all are wait-and-retry states on the
+    // caller's own device+name, and without the reason a client can only render "may be taken".
     if (reservation.kind === "conflict") {
-      throw new HttpError(409, "name already reserved for a different address")
+      throw new HttpError(409, "a still-live NameClaim binds this device/name to another address", {
+        details: { reason: "claim_conflict" },
+      })
     }
     if (reservation.kind === "inflight") {
-      throw new HttpError(409, "a NameClaim for this device/name is already in flight")
+      throw new HttpError(409, "a NameClaim for this device/name is already in flight", {
+        details: { reason: "claim_inflight" },
+      })
     }
     if (reservation.kind === "exhausted") {
       // The reason distinguishes this from the route limiter's 429: only THIS class may
@@ -162,7 +168,9 @@ export class DomainService {
       throw new HttpError(503, "claim ledger unavailable")
     }
     if (finalizeResult.kind === "superseded") {
-      throw new HttpError(409, "reservation superseded, please retry")
+      throw new HttpError(409, "reservation superseded, please retry", {
+        details: { reason: "claim_superseded" },
+      })
     }
 
     return {

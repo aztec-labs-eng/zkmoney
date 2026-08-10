@@ -108,6 +108,36 @@ describe("PendingRegistrationStore", () => {
     expect(store.latestFailed()?.tag).toBe("newer")
   })
 
+  it("current() and latestFailed() scope to a wallet's l2Address when one is passed", async () => {
+    const store = freshStore()
+    const A = "0x" + "a1".repeat(20)
+    const B = "0x" + "b2".repeat(20)
+    const WALLET_A = ("0x" + "0a".repeat(32)) as `0x${string}`
+    const WALLET_B = ("0x" + "0b".repeat(32)) as `0x${string}`
+    await store.upsert(A, {}, fallback({ tag: "a-tag", l2Address: WALLET_A, startTime: 1000 }))
+    await store.upsert(B, {}, fallback({ tag: "b-tag", l2Address: WALLET_B, startTime: 2000 }))
+
+    expect(store.current()?.tag).toBe("b-tag")
+    expect(store.current(WALLET_A)?.tag).toBe("a-tag")
+    expect(store.current(WALLET_A.toUpperCase())?.tag).toBe("a-tag")
+    expect(store.current(("0x" + "0c".repeat(32)) as string)).toBeNull()
+
+    await store.close(A, "failed_taken")
+    expect(store.latestFailed(WALLET_A)?.tag).toBe("a-tag")
+    expect(store.latestFailed(WALLET_B)).toBeNull()
+  })
+
+  it("claiming is a non-terminal phase visible to current()", async () => {
+    const store = freshStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      fallback({ phase: "claiming", attempt: undefined, userOpHash: undefined }),
+    )
+    expect(store.current()?.phase).toBe("claiming")
+    expect(registrationUiState(store.current())).toBe("pending")
+  })
+
   describe("terminal lifecycle", () => {
     it("a close clears the in-flight bookmarks and keeps hash/submittedAt as diagnostics", async () => {
       const store = freshStore()

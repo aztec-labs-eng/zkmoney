@@ -153,7 +153,7 @@ describe("PgClaimStore", () => {
     expect(third.kind).toBe("exhausted") // attempts(2) >= cap(2)
   })
 
-  it("a repeat reserve with a different userAddress conflicts (reserved, issued, and expired rows)", async () => {
+  it("a repeat reserve with a different userAddress conflicts while the window is live", async () => {
     // reserved row
     await store.reserve(params({ freshNonce: 400n, userAddress: ADDR_A }))
     expect((await store.reserve(params({ freshNonce: 401n, userAddress: ADDR_B }))).kind).toBe("conflict")
@@ -164,16 +164,51 @@ describe("PgClaimStore", () => {
     if (res.kind !== "reserved") throw new Error("expected reserved")
     await store.finalize(KEY, NAME, res.nonce, res.deadline, SIG)
     expect((await store.reserve(params({ freshNonce: 403n, userAddress: ADDR_B }))).kind).toBe("conflict")
+  })
 
-    // expired row
-    await pool.query("TRUNCATE domain_claims")
+  it("a different userAddress takes over an EXPIRED row — the wallet-reset unwedge", async () => {
+    // The stored grant is past its deadline, so it authorizes nothing on-chain; holding the row
+    // against the new address would only wedge the (device, name) pair until the retention sweep.
     const t0 = 6_000_000
-    await store.reserve(
-      params({ freshNonce: 404n, userAddress: ADDR_A, nowSeconds: t0, validityWindowSeconds: 10, leaseSeconds: 5 }),
+    const win = { validityWindowSeconds: 10, leaseSeconds: 5 }
+    const first = await store.reserve(params({ freshNonce: 404n, userAddress: ADDR_A, nowSeconds: t0, ...win }))
+    if (first.kind !== "reserved") throw new Error("expected reserved")
+    await store.finalize(KEY, NAME, first.nonce, first.deadline, SIG)
+
+    const takeover = await store.reserve(
+      params({ freshNonce: 405n, userAddress: ADDR_B, nowSeconds: t0 + 100, ...win }),
     )
+    expect(takeover.kind).toBe("reserved")
+    if (takeover.kind !== "reserved") throw new Error("expected reserved")
+    expect(takeover.nonce).toBe(405n) // a fresh reservation, never the expired grant's
+
+    // The row now belongs to B: B finalizes + replays; A is the conflicting subject while live.
+    const freshSig = ("0x" + "dd".repeat(65)) as Hex
+    expect((await store.finalize(KEY, NAME, takeover.nonce, takeover.deadline, freshSig)).kind).toBe(
+      "finalized",
+    )
+    const replay = await store.reserve(
+      params({ freshNonce: 406n, userAddress: ADDR_B, nowSeconds: t0 + 101, ...win }),
+    )
+    expect(replay.kind).toBe("issued")
+    if (replay.kind === "issued") expect(replay.signature).toBe(freshSig)
     expect(
-      (await store.reserve(params({ freshNonce: 405n, userAddress: ADDR_B, nowSeconds: t0 + 100 }))).kind,
+      (await store.reserve(params({ freshNonce: 407n, userAddress: ADDR_A, nowSeconds: t0 + 101, ...win }))).kind,
     ).toBe("conflict")
+  })
+
+  it("a takeover spends from the same per-(device,name) attempts budget", async () => {
+    const t0 = 7_000_000
+    const common = { validityWindowSeconds: 10, leaseSeconds: 5, maxAttempts: 2 }
+    await store.reserve(params({ freshNonce: 1n, userAddress: ADDR_A, nowSeconds: t0, ...common })) // attempts=1
+    const takeover = await store.reserve(
+      params({ freshNonce: 2n, userAddress: ADDR_B, nowSeconds: t0 + 100, ...common }),
+    )
+    expect(takeover.kind).toBe("reserved") // attempts -> 2, at cap
+    const third = await store.reserve(
+      params({ freshNonce: 3n, userAddress: ADDR_B, nowSeconds: t0 + 200, ...common }),
+    )
+    expect(third.kind).toBe("exhausted")
   })
 
   it("the same address in different hex casing still replays (digest is over parsed bytes)", async () => {

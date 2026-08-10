@@ -60,14 +60,20 @@ interface ExistingRowState {
 }
 
 /**
- * The existing-row decision. A repeat carrying a different subject can never
- * re-bind onto the original (conflict). An issued+in-window grant replays. A live
- * lease means a first attempt is mid-sign (inflight). An abandoned lease with the
- * window still open re-drives the same reservation; anything expired reissues a
- * fresh one; both cap on attempts.
+ * The existing-row decision. A repeat carrying a different subject can never re-bind onto a
+ * LIVE grant (conflict) — but once the window has lapsed the stored signature is unusable
+ * on-chain (the Registry enforces the deadline in block time), so holding the row against the
+ * new address protects nothing: it only wedges a device that re-derived a different account
+ * (wallet reset under a surviving keyId) until the retention sweep. An expired row therefore
+ * reissues to whichever subject asks, adopting its address; the attempts cap still applies, so
+ * a takeover spends from the same per-(device,name) budget. An issued+in-window grant replays.
+ * A live lease means a first attempt is mid-sign (inflight). An abandoned lease with the window
+ * still open re-drives the same reservation; anything expired reissues a fresh one; all cap on
+ * attempts.
  */
 function decideRow(s: ExistingRowState, maxAttempts: number): { kind: RowDecisionKind } {
-  if (!s.subjectMatches) return { kind: "conflict" }
+  if (!s.subjectMatches && s.inWindow) return { kind: "conflict" }
+  if (!s.subjectMatches) return { kind: s.attempts >= maxAttempts ? "exhausted" : "reissue" }
   if (s.status === "issued" && s.inWindow) return { kind: "replay" }
   if (s.status === "reserved" && s.leaseLive) return { kind: "inflight" }
   if (s.status === "reserved" && s.inWindow) {
@@ -228,11 +234,14 @@ export class PgClaimStore {
         )
         return { kind: "reserved", nonce: storedNonce, deadline: storedDeadline }
       case "reissue":
-        // Expired (issued-expired or reserved-expired) -> fresh nonce/window.
+        // Expired (issued-expired or reserved-expired) -> fresh nonce/window. The address is
+        // re-stamped: past the window a different subject may take the row over (decideRow), and
+        // the same-subject case writes back its own digest.
         await client.query(
           `UPDATE domain_claims
              SET nonce = $3, deadline = $4, status = 'reserved', signature = NULL,
-                 attempts = attempts + 1, lease_expires_at = $5, created_at = now()
+                 attempts = attempts + 1, lease_expires_at = $5, created_at = now(),
+                 user_address = $6
            WHERE key_id = $1 AND name_hash = $2`,
           [
             p.keyId,
@@ -240,6 +249,7 @@ export class PgClaimStore {
             p.freshNonce.toString(),
             newDeadline.toString(),
             leaseExpiry,
+            this.addressDigest(p.userAddress),
           ],
         )
         return { kind: "reserved", nonce: p.freshNonce, deadline: newDeadline }
