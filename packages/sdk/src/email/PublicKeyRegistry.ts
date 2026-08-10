@@ -25,6 +25,12 @@ export type OidcKeyRegistryInfo = {
   deploymentHash?: string
 }
 
+export const GOOGLE_OIDC_ISSUER = "https://accounts.google.com"
+export const APPLE_OIDC_ISSUER = "https://appleid.apple.com"
+
+/** Issuers whose JWKS we fetch/sync. Add here to support another OIDC provider. */
+export const SUPPORTED_OIDC_ISSUERS = [GOOGLE_OIDC_ISSUER, APPLE_OIDC_ISSUER] as const
+
 export class PublicKeyRegistry {
   /**
    * Compute correct Barrett reduction parameter for 2048-bit RSA (35 limbs of 120 bits)
@@ -41,15 +47,12 @@ export class PublicKeyRegistry {
 
   public async getPublicKeyByJwt(jwt: string) {
     const decoded = decodeJwt(jwt)
-    const publicKeys = await this.getPublicKeys()
-    // First find the key by kid
+    const publicKeys = await this.getPublicKeysByIssuer(decoded.payload.iss)
     const key = publicKeys.find((key) => key.kid === decoded.header.kid)
     if (!key) {
       throw new Error("Public key not found for jwt")
     }
-    // Then derive the jwk_id from the key's n and e
     const jwk_id = await this.deriveJwkId(Base64.toBytes(key.n), Base64.toBytes(key.e))
-    // Update the key with its jwk_id
     return {
       ...key,
       jwk_id,
@@ -58,7 +61,7 @@ export class PublicKeyRegistry {
 
   public async getPublicKeyByAppleJwt(jwt: string) {
     const decoded = decodeAppleJwt(jwt)
-    const publicKeys = await this.getApplePublicKeys()
+    const publicKeys = await this.getPublicKeysByIssuer(decoded.payload.iss)
     const key = publicKeys.find((key) => key.kid === decoded.header.kid)
     if (!key) {
       throw new Error("Apple public key not found for jwt")
@@ -91,19 +94,17 @@ export class PublicKeyRegistry {
   }
 
   public async getPublicKeys() {
-    const [google, apple] = await Promise.all([
-      this.getGooglePublicKeys(),
-      this.getApplePublicKeys(),
-    ])
-    return [...google, ...apple]
+    const keySets = await Promise.all(
+      SUPPORTED_OIDC_ISSUERS.map((issuer) => this.getPublicKeysByIssuer(issuer)),
+    )
+    return keySets.flat()
   }
 
-  public async getGooglePublicKeys() {
-    return this.getPublicKeysByUrl("https://www.googleapis.com/oauth2/v3/certs")
-  }
-
-  public async getApplePublicKeys() {
-    return this.getPublicKeysByUrl("https://appleid.apple.com/auth/keys")
+  /** OIDC discovery: resolve the issuer's `.well-known/openid-configuration` to its current `jwks_uri`. */
+  public async getPublicKeysByIssuer(issuer: string): Promise<PublicKey[]> {
+    const response = await fetch(`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`)
+    const { jwks_uri } = z.object({ jwks_uri: z.string().url() }).parse(await response.json())
+    return this.getPublicKeysByUrl(jwks_uri)
   }
 
   private async getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
