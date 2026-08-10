@@ -126,6 +126,31 @@ describe("DomainService — attempts exhaustion", () => {
   })
 })
 
+describe("DomainService — typed 409 reasons", () => {
+  it("distinguishes conflict / inflight on the wire — all wait-and-retry, never 'taken'", async () => {
+    const conflicted = makeService(undefined, { kind: "conflict" })
+    await expect(
+      conflicted.service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 409, options: { details: { reason: "claim_conflict" } } })
+
+    const inflight = makeService(undefined, { kind: "inflight" })
+    await expect(
+      inflight.service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 409, options: { details: { reason: "claim_inflight" } } })
+  })
+
+  it("marks a superseded finalize with its own reason", async () => {
+    const { service } = makeService()
+    ;(
+      (service as unknown as { claims: { finalize: ReturnType<typeof vi.fn> } }).claims
+        .finalize as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({ kind: "superseded" })
+    await expect(
+      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 409, options: { details: { reason: "claim_superseded" } } })
+  })
+})
+
 describe("/domain/sign — the two 429 classes are distinguishable on the wire", () => {
   it("the route limiter's 429 carries NO reason, so it can never terminal-fail a registration", async () => {
     // The client closes a record failed_terminal only on reason: claim_attempts_exhausted. If the

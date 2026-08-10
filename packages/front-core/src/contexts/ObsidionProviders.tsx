@@ -71,20 +71,15 @@ const ObsidionCoreProviderInner = ({
  * ObsidionAppProvider wraps all the application-level providers:
  * - AccountProvider: Manages user accounts and wallet state
  * - AssetProvider: Manages token assets and balances
- * - PaylinkRegistryProvider: Exposes the on-chain EmailRegistry surface that
- *   paylink-by-email claim depends on (JWK / aud validation, address
- *   resolution by email hash). The account ↔ email binding feature was
- *   removed; this provider is the residual paylink-registry slice that
- *   survived.
+ * - OidcKeyRegistryProvider: Exposes the on-chain OidcKeyRegistry surface that
+ *   paylink-by-email claim depends on (issuer-scoped JWK / aud validation).
  */
 export const ObsidionAppProvider = ({
   children,
-  registryUrl,
   useAuthenticator,
   assetOptions,
 }: {
   children: ReactNode
-  registryUrl: string
   useAuthenticator: UseAuthenticator
   assetOptions?: UseAssetOptions
 }) => {
@@ -94,7 +89,7 @@ export const ObsidionAppProvider = ({
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <AssetProvider assetOptions={assetOptions}>
-        <OidcKeyRegistryProvider registryUrl={registryUrl}>{children}</OidcKeyRegistryProvider>
+        <OidcKeyRegistryProvider>{children}</OidcKeyRegistryProvider>
       </AssetProvider>
     </AccountProvider>
   )

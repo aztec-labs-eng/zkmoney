@@ -259,7 +259,6 @@ apply_sandbox_env_profile() {
   set_env_var EXPO_PUBLIC_NETWORK sandbox
   set_env_var EXPO_PUBLIC_OXIDE_ENV local
   set_env_var EXPO_PUBLIC_OXIDE_MANIFEST_URL ""            # defaults to localhost:8082/oxide/sandbox.json
-  set_env_var EXPO_PUBLIC_EMAIL_REGISTRY_URL "http://localhost:5010/email"
   set_env_var EXPO_PUBLIC_PAYLINK_STORAGE_URL ""
   set_env_var EXPO_PUBLIC_ADDRESS_REGISTRY_URL "http://localhost:8082/addresses/latest.json"
   set_env_var EXPO_PUBLIC_ACCOUNT_SERVICE_URL "http://localhost:5060"

@@ -297,17 +297,30 @@ describe("startOxideRegistrationSession — outcomes", () => {
     expect(store.get(OXIDE_ACCOUNT)).toBeNull()
   })
 
-  it("aborts before the POST when the pre-POST persist fails — no submission without a bookmark", async () => {
+  it("aborts with nothing spent when the claiming stamp cannot persist — no backend call at all", async () => {
     const adapter = new FlakyAdapter()
     adapter.writesBeforeFailure = 0
     const { deps, accountService } = makeSession({ adapter } as never)
     await expect(startOxideRegistrationSession(deps)).rejects.toThrow("disk full")
+    expect(accountService.signDomain).not.toHaveBeenCalled()
     expect(accountService.bundle).not.toHaveBeenCalled()
+  })
+
+  it("aborts before the POST when the pre-POST attempt stamp fails — the claiming record survives", async () => {
+    const adapter = new FlakyAdapter()
+    adapter.writesBeforeFailure = 1
+    const { deps, accountService } = makeSession({ adapter } as never)
+    await expect(startOxideRegistrationSession(deps)).rejects.toThrow("disk full")
+    expect(accountService.bundle).not.toHaveBeenCalled()
+    // The durable claiming checkpoint remains the resume tick's re-drive target.
+    const reloaded = freshStore(adapter)
+    await reloaded.load()
+    expect(reloaded.get(OXIDE_ACCOUNT)?.phase).toBe("claiming")
   })
 
   it("still reports submitted when only the post-accept promotion write fails", async () => {
     const adapter = new FlakyAdapter()
-    adapter.writesBeforeFailure = 1
+    adapter.writesBeforeFailure = 2
     const { deps, accountService } = makeSession({ adapter } as never)
     const result = await startOxideRegistrationSession(deps)
     expect(result.status).toBe("submitted")
@@ -316,6 +329,71 @@ describe("startOxideRegistrationSession — outcomes", () => {
     const reloaded = freshStore(adapter)
     await reloaded.load()
     expect(reloaded.get(OXIDE_ACCOUNT)?.attempt?.userOpHash).toBe(USER_OP_HASH)
+  })
+
+  it("stamps the claiming record before the first backend call — a crashed claim leaves it behind", async () => {
+    const { deps, store, accountService } = makeSession()
+    accountService.signDomain.mockRejectedValueOnce(new Error("network down"))
+    await expect(startOxideRegistrationSession(deps)).rejects.toThrow("network down")
+    const record = store.get(OXIDE_ACCOUNT)!
+    expect(record.phase).toBe("claiming")
+    expect(record.tag).toBe("alice")
+    expect(record.attempt).toBeUndefined()
+    expect(record.userOpHash).toBeUndefined()
+  })
+
+  it("re-entry into the same live registration preserves custody bookmarks and retry history", async () => {
+    const { deps, store, accountService, nowMs } = makeSession()
+    const startedAt = nowMs() - 60_000
+    await store.upsert(OXIDE_ACCOUNT, {}, {
+      tag: "alice",
+      nameHash: NAME_HASH,
+      l2Address: L2_ADDRESS,
+      r1Key: R1KEY,
+      l1ChainId: ENV.l1ChainId,
+      userOpHash: OTHER_HASH,
+      submittedAt: startedAt,
+      phase: "submitted",
+      retries: 2,
+      startTime: startedAt,
+    })
+    accountService.bundle.mockRejectedValueOnce(new Error("network timeout"))
+    const result = await startOxideRegistrationSession(deps)
+    expect(result.status).toBe("pending_ambiguous")
+    const record = store.get(OXIDE_ACCOUNT)!
+    expect(record.userOpHash).toBe(OTHER_HASH) // earlier custody survives the re-entry
+    expect(record.retries).toBe(2)
+    expect(record.startTime).toBe(startedAt)
+    expect(record.attempt?.userOpHash).toBe(USER_OP_HASH)
+  })
+
+  it("a different tag overwrites the prior record wholesale — a lost race restarts clean", async () => {
+    const { deps, store, nowMs } = makeSession()
+    await store.upsert(OXIDE_ACCOUNT, {}, {
+      tag: "bob",
+      nameHash: OTHER_NAME_HASH,
+      l2Address: L2_ADDRESS,
+      l1ChainId: ENV.l1ChainId,
+      userOpHash: OTHER_HASH,
+      phase: "failed_taken",
+      retries: 3,
+      startTime: nowMs() - 60_000,
+    })
+    await startOxideRegistrationSession(deps)
+    const record = store.get(OXIDE_ACCOUNT)!
+    expect(record.tag).toBe("alice")
+    expect(record.retries).toBe(0)
+    expect(record.userOpHash).toBe(USER_OP_HASH)
+  })
+
+  it("removes the claiming record when the sponsor 409 disambiguates to another claimant", async () => {
+    const { deps, store, accountService, l1 } = makeSession()
+    accountService.sponsor.mockRejectedValueOnce(new AccountServiceError(409, "reserved"))
+    l1.readUserAddress
+      .mockResolvedValueOnce(zeroAddress as Address) // precheck
+      .mockResolvedValue(OTHER_ACCOUNT) // 409 disambiguation
+    expect((await startOxideRegistrationSession(deps)).status).toBe("taken")
+    expect(store.get(OXIDE_ACCOUNT)).toBeNull()
   })
 
   it("short-circuits to registered when the name already resolves to our account", async () => {
@@ -617,6 +695,20 @@ describe("resumeOxideRegistration — receipt polling", () => {
 // ─── Resume tick: re-sign half ─────────────────────────────────────────────────
 
 describe("resumeOxideRegistration — re-sign", () => {
+  it("re-drives a crashed claiming record through the re-sign branch and promotes it to submitted", async () => {
+    // The session died between the claiming stamp and the POST — no bookmarks at all. The tick
+    // must run the full claim → sponsor → sign → POST pipeline off the record's pins.
+    const world = makeTick({ phase: "claiming" })
+    await world.seedRecord()
+    world.signRoutes.bundle.mockResolvedValue({ userOpHash: USER_OP_HASH })
+    expect(await resumeOxideRegistration(world.deps)).toBe("pending")
+    const record = world.store.get(OXIDE_ACCOUNT)!
+    expect(record.phase).toBe("submitted")
+    expect(record.userOpHash).toBe(USER_OP_HASH)
+    expect(record.retries).toBe(1)
+    expect(world.signRoutes.signDomain).toHaveBeenCalledOnce()
+  })
+
   it("re-signs past the submit window: arms retries before signDomain, promotes on accept", async () => {
     const world = makeTick({
       userOpHash: OTHER_HASH,

@@ -95,7 +95,7 @@ function extractJwtInputData(jwt: string, nonce_preimage: bigint, keyPair: KeyPa
  * Write JWT input data to a debug file for syncing to Noir
  */
 function writeDebugFile(testName: string, data: JwtInputData) {
-  const debugDir = path.join(__dirname, "..", "email")
+  const debugDir = path.join(__dirname, "..", "oidcKeyRegistry")
   const debugPath = path.join(debugDir, `debug-malformed-jwt-${testName}.json`)
   fs.writeFileSync(debugPath, JSON.stringify(data, null, 2))
   console.log(`Wrote malformed JWT '${testName}' to ${debugPath}`)

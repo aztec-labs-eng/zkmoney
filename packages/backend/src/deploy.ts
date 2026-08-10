@@ -49,14 +49,13 @@ import {
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
-  EMAIL_REGISTRY_URL,
   L1_CHAIN_ID,
   TESTNET_NODE_URL,
 } from "@obsidion/core/constants"
 import { FPCDeployer } from "./fpc/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./fpc/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { OidcKeyRegistryServer } from "../email-registry/src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../oidc-jwk-cron/src/services/OidcKeyRegistryServer.js"
 import { FPCManager } from "./fpc/FPCManager.js"
 import {
   buildClaimFpcConfig,
@@ -1100,7 +1099,7 @@ interface PaylinkClassIdSnapshot {
  * the marker-bounded auto-gen section in `packages/core/src/constants/index.ts`.
  *
  * This is the sole writer of `EXPECTED_PAYLINK_CLASS_IDS` /
- * `EXPECTED_TOKEN_CLASS_ID`. Consumers (PaylinkService.ts, email-registry,
+ * `EXPECTED_TOKEN_CLASS_ID`. Consumers (PaylinkService.ts, oidc-jwk-cron,
  * mobile) import from `@obsidion/core/constants`.
  *
  * Preservation rule: when a paylink artifact is missing on disk (e.g. the
@@ -1251,7 +1250,7 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   //      its vkey_hash from the constant, so it must stay fresh (Check D).
   //   2. compilePaylinks(allPaylinks) — compile and read back class ids.
   //   3. refreshPaylinkClassIdSnapshot() — write the auto-gen section in core.
-  // Skipping step 3 means consumers (mobile, email-registry) keep asserting
+  // Skipping step 3 means consumers (mobile, oidc-jwk-cron) keep asserting
   // against the prior class-id snapshot.
   await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct"]
@@ -1380,9 +1379,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
-  // Network-specific env vars for email configuration. Three-way so a mainnet
-  // deploy doesn't register against the testnet email registry / Google client;
-  // the generic (unsuffixed) vars remain the final fallback for any network.
+  // Network-specific Google client env vars. Three-way so a mainnet deploy
+  // doesn't register against the testnet Google client; the generic
+  // (unsuffixed) var remains the final fallback for any network.
   const googleClientId =
     options.googleClientId ??
     (network === Network.SANDBOX
@@ -1391,16 +1390,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       ? process.env.GOOGLE_CLIENT_ID_MAINNET
       : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
-
-  const emailRegistryUrl =
-    options.emailRegistryUrl ??
-    (network === Network.SANDBOX
-      ? process.env.EMAIL_REGISTRY_URL_SANDBOX
-      : network === Network.MAINNET
-      ? process.env.EMAIL_REGISTRY_URL_MAINNET
-      : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
-    process.env.EMAIL_REGISTRY_URL ??
-    EMAIL_REGISTRY_URL
 
   // Mainnet defaults both on so a bare `run:deploy:mainnet` resolves the locally
   // compiled artifacts with no artifact env to configure. An explicit env value
@@ -2270,8 +2259,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   await deployIfNeeded(
     DEFAULT_CONTRACTS.oidcKeyRegistry,
     async () => {
-      if (!googleClientId || !emailRegistryUrl) {
-        throw new Error("GOOGLE_CLIENT_ID or EMAIL_REGISTRY_URL is not set")
+      if (!googleClientId) {
+        throw new Error("GOOGLE_CLIENT_ID is not set")
       }
 
       const firstBlock = (await wallet.node.getBlock(BlockNumber(1))) as
@@ -2283,19 +2272,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           : firstBlock?.hash
       const networkId = firstBlockHash?.toString() || ""
 
-      const emailRegistryServer = new OidcKeyRegistryServer(
+      const registryServer = new OidcKeyRegistryServer(
         wallet,
         adminAccount,
         networkId,
         contractService,
       )
 
-      const contract = await emailRegistryServer.deployOidcKeyRegistry()
+      const contract = await registryServer.deployOidcKeyRegistry()
       oidcKeyRegistryAddress = contract.address
 
       // Batch add all AUDs + JWKs in a single tx
       const appleAud = process.env.APPLE_AUD || "xyz.obsidion.mobile"
-      console.log("   Adding AUDs and JWKs to email registry...")
+      console.log("   Adding AUDs and JWKs to the OidcKeyRegistry...")
       const pkr = new PublicKeyRegistry()
       const [googleKeys, appleKeys] = await Promise.all([
         pkr.getGooglePublicKeys(),
@@ -2304,7 +2293,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const googleJwkIds = googleKeys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))
       const appleJwkIds = appleKeys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))
 
-      await emailRegistryServer.batchAddAudsAndIssuerJwks(
+      await registryServer.batchAddAudsAndIssuerJwks(
         [googleClientId, appleAud],
         googleJwkIds,
         appleJwkIds,

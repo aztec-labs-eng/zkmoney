@@ -1,9 +1,7 @@
 # Staging tier deploy runbook
 
 Staging is **production-shape, on testnet** — ECS/Fargate, ALB, RDS, EventBridge,
-SQS, KMS, Lambdas, all on `eu-west-2`. If staging works, prod works. The
-cloud-native shape is why staging does not reuse the dev tier's single-VM
-compose path.
+SQS, KMS, Lambdas, all on `eu-west-2`. If staging works, prod works.
 
 This runbook covers the steps **after** `deploy-backend-staging` has run
 successfully — i.e. the per-service images are built and pushed to ECR, but the
@@ -18,7 +16,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 > been removed from the staging tier (Terraform, images, DNS, KMS keys, and
 > their databases), and their bring-up steps have been pruned from this runbook
 > — Step 8 (ENS resolver) is now a decommission stub. The live tier is
-> `email-registry` (+ its JWK cron), `paylink`, `address-registry`, and
+> `oidc-jwk-cron`, `paylink`, `address-registry`, and
 > `account-service` (see "Adding account-service" below).
 
 ## Where you are (Steps 0–4, already done)
@@ -29,7 +27,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | 1 | OIDC role + SSM secret shells (`/obsidion/staging/*` = `REPLACE`). `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. | `terraform apply -target=module.oidc -target=module.secrets` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, dev-copied shared values, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH) and `DEPLOYER_PRIVATE_KEY` (≥0.05). | `iac/scripts/seed-staging-secrets.sh` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed the `email-registry` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
@@ -49,21 +47,29 @@ RDS is bootstrapped.
 
 ### 5a — Pin image tags, then apply
 
-`main.tf` composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
-so the tfvars value is the **bare SHA**, not `<service>-<sha>`. The
-`terraform.tfvars.example` default of `"latest"` resolves to `:email-registry-latest`
-etc. — a tag that doesn't exist in IMMUTABLE ECR — so it must be overridden.
+The backend-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
+so the value is the **bare SHA**, not `<service>-<sha>`. The variable default of
+`"latest"` resolves to `:oidc-jwk-cron-latest` etc. — a tag that doesn't exist in
+IMMUTABLE ECR — so it must be overridden.
+
+Staging is the joint `iac/deployment` root run with `-var environment=staging`
+(see its README for the invocation pattern; init once per shell/checkout):
 
 ```sh
-cd iac/envs/staging/app
-# in terraform.tfvars, set to the Step-4 short SHA (no service prefix):
-#   email_registry_image_tag   = "<sha>"
-#   account_service_image_tag  = "<sha>"   # first bring-up also needs track=false — see "Adding account-service"
-terraform apply
+cd iac/deployment
+TF_DATA_DIR=.terraform-staging terraform init \
+  -backend-config=bucket=obsidion-tfstate-staging \
+  -backend-config=key=iac/envs/staging/app/terraform.tfstate
+
+# <sha> = the Step-4 short SHA (no service prefix); a first bring-up of
+# account-service also needs track=false — see "Adding account-service"
+TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
+  -var 'oidc_jwk_cron_image_tag=<sha>' \
+  -var 'account_service_image_tag=<sha>'
 ```
 
 This brings up VPC, RDS, ECS cluster + services, ALB, SQS, the bastion, and the
-paylink/mailgun Lambdas (still pointed at `lambda-stub.zip`).
+paylink Lambdas (still pointed at `lambda-stub.zip`).
 
 > **Services will crashloop here, and that's expected.** DB-backed services have
 > no `DATABASE_URL` yet (5b) and the address registry isn't published until
@@ -80,18 +86,18 @@ It creates a database + LOGIN role per service and writes
 
 ```sh
 aws ssm start-session \
-  --target $(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)
+  --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
 
 # inside the session:
 export TIER=staging
 export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(terraform -chdir=iac/envs/staging/app output -raw rds_master_secret_arn)
-export RDS_ENDPOINT=$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)
+export RDS_MASTER_SECRET_ARN=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_master_secret_arn)
+export RDS_ENDPOINT=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)
 export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
 
-Covers `email-registry` and `account-service` (the current `SERVICES` list).
+Covers `account-service` and `zkmoney-api` (the current `SERVICES` list).
 Idempotent; passwords are generated only on first creation and never rotated by
 re-runs.
 
@@ -103,10 +109,10 @@ now that `DATABASE_URL` is written:
 ```sh
 CLUSTER=obsidion-staging-cluster
 aws ecs update-service --region eu-west-2 \
-  --cluster "$CLUSTER" --service obsidion-staging-email-registry \
+  --cluster "$CLUSTER" --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
 aws ecs wait services-stable --region eu-west-2 \
-  --cluster "$CLUSTER" --services obsidion-staging-email-registry
+  --cluster "$CLUSTER" --services obsidion-staging-account-service
 ```
 
 ---
@@ -136,8 +142,8 @@ the registry S3 bucket. The deployer pays L1 gas from
 > you hit this, it's a workflow-region mismatch, not a missing secret.)
 
 > **Pin watching.** `AZTEC_VERSION` in the workflow YAML (`5.1.0`) must match the
-> `@aztec/*` deps in `pnpm-lock.yaml` and `iac/scripts/deploy-host.sh`. Bumping
-> requires a coordinated change across all three.
+> `@aztec/*` deps in `pnpm-lock.yaml`. Bumping requires a coordinated change
+> across both.
 
 Smoke-verify the registry published:
 
@@ -152,7 +158,7 @@ one that is still crashlooping from Step 5a:
 
 ```sh
 aws ecs update-service --region eu-west-2 \
-  --cluster obsidion-staging-cluster --service obsidion-staging-email-registry \
+  --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
 ```
 
@@ -196,23 +202,23 @@ on-chain directly (see DESIGN.md).
 
 ```sh
 ZONE=staging.zk.money
-for sub in email-registry account-service; do
+for sub in account-service; do
   printf '%-26s' "$sub.$ZONE: "
   curl -fsS -o /dev/null -w '%{http_code}\n' "https://$sub.$ZONE/health" \
     || echo "(no /health — check the ECS service + CloudWatch)"
 done
 
 # Paylink API (HTTP-API v2 — must NOT return the stub shape after Step 7)
-curl -fsS "$(terraform -chdir=iac/envs/staging/app output -raw paylink_api_endpoint)/paylink/health" || true
+curl -fsS "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw paylink_api_endpoint)/paylink/health" || true
 ```
 
 ### Seed initial state
 
-- **JWK rotation.** `email-registry-jwk-cron` (in-container `node-cron` on
-  staging) pushes the current Google JWK set into the EmailRegistry contract on
-  a schedule. The first fire publishes the initial set; if paylink claims fail
+- **JWK rotation.** `oidc-jwk-cron` (EventBridge-scheduled one-shot task)
+  pushes the current Google/Apple JWK sets into the OidcKeyRegistry contract
+  hourly. The first fire publishes the initial set; if paylink claims fail
   with "JWK not found," check the cron task's CloudWatch logs
-  (`output email_registry_jwk_cron_log_group`).
+  (`output oidc_jwk_cron_log_group`).
 
 ---
 
@@ -250,12 +256,13 @@ with a warning (no ECS service yet) — still a green run.
 ### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
-cd iac/envs/staging/app
-# in terraform.tfvars:
-#   account_service_image_tag            = "<sha>"
-#   account_service_track_deployed_image = false   # brand-new family; flip true in AS-8
-#   account_service_enabled_services     = "domain,paymaster,bundler"  # or "domain" for a phased first deploy
-terraform apply
+cd iac/deployment
+TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
+  -var 'account_service_image_tag=<sha>' \
+  -var 'account_service_track_deployed_image=false' \
+  -var 'account_service_enabled_services=domain,paymaster,bundler'
+# track=false: brand-new family, flip true in AS-8. Or enabled_services=domain
+# for a phased first deploy.
 ```
 
 The task starts crash-looping immediately (no config yet). Expected. No KMS keys
@@ -326,9 +333,9 @@ Instead tunnel RDS to a local checkout and run the real `migrate.ts`:
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
 aws ssm start-session --region eu-west-2 \
-  --target "$(terraform -chdir=iac/envs/staging/app output -raw bastion_instance_id)" \
+  --target "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "{\"host\":[\"$(terraform -chdir=iac/envs/staging/app output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
+  --parameters "{\"host\":[\"$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
 
 # 2) in another shell, from a local oxide-bump checkout — take the SSM DATABASE_URL,
 #    rewrite the host to localhost:5432, and KEEP the ?sslmode=no-verify query:
@@ -353,8 +360,8 @@ rows), so a missed run degrades retention timing, not behavior.
 ### AS-8 — Flip `track_deployed_image`, re-roll, smoke
 
 ```sh
-# in terraform.tfvars: account_service_track_deployed_image = true
-cd iac/envs/staging/app && terraform apply
+# track is back to its default (true) — no override needed
+cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
 aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
@@ -384,9 +391,8 @@ three `OXIDE_ACCOUNT_X_*` shells. Never set that env var by hand: `config.ts`
 refuses to boot when the two disagree, which is exactly why it is derived.
 
 ```sh
-# in terraform.tfvars:
-#   account_service_enabled_services = "domain,paymaster,bundler,xauth"
-cd iac/envs/staging/app && terraform apply
+# xauth is staging's default enabled_services branch — no override needed
+cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
 ```
 
 Apply creates the three shells holding `REPLACE`, and
@@ -474,9 +480,9 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
 1. **Build the image** — dispatch `deploy-backend-staging` with
    `services: zkmoney-api`; the roll step skips green (no service yet). Note the
    8-char `<sha>`.
-2. **Apply** — in `terraform.tfvars`: `zkmoney_api_image_tag = "<sha>"`,
-   `zkmoney_api_track_deployed_image = false`; `terraform apply`. The task
-   crash-loops until the DB exists — expected.
+2. **Apply** — `-var 'zkmoney_api_image_tag=<sha>'`
+   `-var 'zkmoney_api_track_deployed_image=false'` on the staging apply (5a
+   pattern). The task crash-loops until the DB exists — expected.
 3. **Bootstrap the DB** — re-run `rds-bootstrap.sh` from the bastion (Step 5b);
    idempotent, adds the `zkmoney_api` DB + role and writes
    `/obsidion/staging/zkmoney-api/DATABASE_URL`. It also creates the
@@ -539,14 +545,14 @@ Every ECS service ships stdout/stderr to CloudWatch under `/ecs/obsidion-staging
 aws logs tail /ecs/obsidion-staging-account-service --follow --region eu-west-2
 
 # last 1h of errors across services
-for svc in email-registry account-service; do
+for svc in account-service; do
   aws logs tail "/ecs/obsidion-staging-$svc" --since 1h --region eu-west-2 \
     --format short 2>/dev/null | grep -iE "error|fatal" | sed "s/^/[$svc] /"
 done
 ```
 
 Worker/cron log groups are surfaced as Terraform outputs
-(`email_registry_jwk_cron_log_group`, `mailgun_consumer_log_group`).
+(`oidc_jwk_cron_log_group`).
 
 ---
 
@@ -611,7 +617,7 @@ account-service's runtime L1 signers are the **raw operator keys** seeded at
   is the bastion, reached via SSM Session Manager solely for `rds-bootstrap.sh`
   and ad-hoc `psql`.
 - **No re-tagging `latest` in ECR** — the repo is IMMUTABLE; every deploy pushes
-  a new `<service>-<sha>` tag and pins it in `terraform.tfvars`.
+  a new `<service>-<sha>` tag and pins it via `-var '<service>_image_tag=<sha>'`.
 - **No KMS keys for account-service.** Its one operator signer (domainOwner) is
   a raw private key in SSM (AS-3), reusing the existing staging key — no
   `kms-import-material.sh`, no `byok = true`. Moving it into KMS (recommended

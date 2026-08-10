@@ -167,19 +167,6 @@ jobs:
           - { name: "paylink-email", groups: "paylink-email" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: email_registry
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s
-          --health-retries 10
-
     steps:
       - uses: actions/checkout@v4
 
@@ -253,19 +240,6 @@ jobs:
       - name: Build SDK (cache miss only)
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
-
-      - name: Initialize email-registry schema
-        env:
-          PGPASSWORD: postgres
-        run: |
-          psql -h localhost -p 5433 -U postgres -d email_registry \
-            -f packages/backend/email-registry/scripts/init-schema.sql
-
-      - name: Start email registry backend
-        run: |
-          cd packages/backend/email-registry
-          pnpm start &
-          sleep 5
 
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
@@ -417,10 +391,33 @@ jobs:
           CI: true
         run: cd packages/backend && pnpm test:fpc
 
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build, no Postgres
-      # or email-registry needed, and this runner otherwise holds a single suite.
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build, and this
+      # runner otherwise holds a single suite.
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test -- fpc/
+
+      # claimFpcBench.test.ts (part of the fpc/ run above) writes gates + metered gas +
+      # mined fee per batch shape; render its table in the job summary and keep the raw
+      # results for diffing against the committed baseline.
+      - name: Report ClaimFPC benchmark
+        if: ${{ !cancelled() }}
+        run: |
+          dir=packages/sdk/benchmark/claim-fpc-baseline
+          if [ -f "$dir/claim-fpc-baseline.md" ]; then
+            cat "$dir/claim-fpc-baseline.md" >> "$GITHUB_STEP_SUMMARY"
+            { echo '```json'; cat "$dir/run-meta.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No ClaimFPC benchmark output produced" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload ClaimFPC benchmark results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: claim-fpc-benchmark
+          path: packages/sdk/benchmark/claim-fpc-baseline/
+          retention-days: 30
+          if-no-files-found: ignore
 
       - name: Stop background processes
         if: always()

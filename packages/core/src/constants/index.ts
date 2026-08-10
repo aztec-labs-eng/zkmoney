@@ -267,12 +267,6 @@ const _env = (name: string): string | undefined =>
 
 export const WALLET_URL = "https://app.obsidion.xyz"
 
-// export const EMAIL_REGISTRY_URL =
-//   _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
-
-export const EMAIL_REGISTRY_URL =
-  _env("EMAIL_REGISTRY_URL") || "https://email-registry.zk.money/email"
-
 export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
   "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
@@ -353,11 +347,11 @@ export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
 // types (e.g. `5060` not `number`).
 
 export const SERVICE_PORTS = {
-  oidcKeyRegistry: 5010,
   senderDiscovery: 5050,
   accountService: 5060,
   zkmoneyApi: 5070,
   addressRegistry: 8082,
+  configService: 8083,
 } as const
 
 // ── BEGIN AUTO-GEN: contract class ids ──
@@ -456,7 +450,6 @@ export const GENERATIONS = [
     // overrides still win via EXPO_PUBLIC_* in wallet-mobile config.ts.
     services: {
       addressRegistry: "https://addresses.staging.zk.money",
-      emailRegistry: "https://email-registry.staging.zk.money",
       accountService: "https://account.staging.zk.money",
       resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json",
     },
@@ -482,7 +475,6 @@ export const GENERATIONS = [
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {
       addressRegistry: "https://addresses.staging.zk.money",
-      emailRegistry: "http://localhost:5110",
       accountService: "https://account.staging.zk.money",
       resolver: "https://d27h6gh6pews1y.cloudfront.net/{sender}/{data}.json", // we need to manually point this to the new rollup
     },

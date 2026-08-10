@@ -188,5 +188,5 @@ Checklist:
 - [ ] v5 build boots to Home on inherited state — no crash, no Reset-App screen.
 - [ ] Frozen v4 store present under the frozen prefix after first boot (adoption ran).
 - [ ] Migrate CTA appears (`MigrationMount` detection).
-- [ ] `useLegacyInstallReset` reaches a terminal outcome on the inherited tag without wedging boot.
+- [ ] Inherited tag state resolves without wedging boot (Registry-registered tags render; a tag-less wallet lands on the profile re-enter affordance).
 - [ ] Second boot: adoption no-ops, CTA still appears.

@@ -24,8 +24,17 @@ function buildApp(verifiers: CredentialVerifier[], testMode = false): Express {
     "/sign",
     requireCredential({ testMode, verifiers, preimage: PREIMAGE }),
     (req, res) => {
-      const ctx = req as express.Request & { credentialKind?: string; credentialSubject?: string }
-      res.json({ ok: true, kind: ctx.credentialKind, subject: ctx.credentialSubject })
+      const ctx = req as express.Request & {
+        credentialKind?: string
+        credentialSubject?: string
+        credentialBoundName?: Buffer
+      }
+      res.json({
+        ok: true,
+        kind: ctx.credentialKind,
+        subject: ctx.credentialSubject,
+        boundName: ctx.credentialBoundName?.toString("hex"),
+      })
     },
   )
   return app
@@ -82,8 +91,10 @@ describe("requireCredential", () => {
     })
   })
 
+  const BOUND_NAME = Buffer.alloc(32, 7)
+
   it("dispatches to the X session on its header, with both credentials mounted", async () => {
-    const sessions = fakeSessionStore(X_SUBJECT, jwk)
+    const sessions = fakeSessionStore(X_SUBJECT, jwk, BOUND_NAME)
     const verifiers = [appAttest(), new XSessionCredential(sessions.store as never)]
     await withServer(buildApp(verifiers), async (base) => {
       const res = await fetch(`${base}/sign`, {
@@ -92,7 +103,12 @@ describe("requireCredential", () => {
         body: JSON.stringify({ keyId: X_SUBJECT, nameHash: NAME_HASH }),
       })
       expect(res.status).toBe(200)
-      expect(await res.json()).toMatchObject({ kind: "x-session", subject: X_SUBJECT })
+      // The bound-name digest rides the context so /domain/sign can bind the claimable name to it.
+      expect(await res.json()).toMatchObject({
+        kind: "x-session",
+        subject: X_SUBJECT,
+        boundName: BOUND_NAME.toString("hex"),
+      })
       expect(sessions.counter).toBe(1)
     })
   })

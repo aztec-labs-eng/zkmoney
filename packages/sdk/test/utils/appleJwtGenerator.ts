@@ -36,7 +36,7 @@ export const STATIC_APPLE_JWKS = {
  *
  * `iat` defaults to wall-clock time, but callers running against the Aztec
  * sandbox should pass the chain's current block timestamp instead — sandbox
- * block time can drift hours ahead of `Date.now()` and the email_registry
+ * block time can drift hours ahead of `Date.now()` and the OidcKeyRegistry
  * contract rejects JWTs whose `iat` is outside a 10000s window around the
  * chain clock.
  */

@@ -5,6 +5,7 @@
  * alongside the kernel overhead added by each dispatched call.
  *
  * Results: benchmark/claim-fpc-merkle/{claim-fpc-merkle.json,claim-fpc-merkle.md,run-meta.json}
+ * (named to dodge the `*benchmark*.json` gitignore so results are committable).
  */
 import { execSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
@@ -122,6 +123,8 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
     additionalScopes: [fpc.fpcAddress, user.getAddress()],
   })
 
+  // Padded limits: capture reports actual simulated gas, so headroom never distorts the
+  // measurement, and the whitelist budget (1e21 per matched call) dwarfs the declared fee.
   const paddedFee = () => {
     const overhead = claimFpcOverheadGas()
     return {

@@ -69,8 +69,8 @@ const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boole
  * Claim wizard (/claim/:handle?). Step order follows the key-derivation chain:
  * the X session gates the NameClaim, but the passkey must exist BEFORE the
  * claim — the claimed OxideAccount is CREATE2-derived from the bootstrap key,
- * which derives from the passkey's PRF (docs/01 §1, docs/10 §1). An
- * already-claimed handle short-circuits to /enter.
+ * which derives from the passkey's PRF. An already-claimed handle
+ * short-circuits to /enter.
  *
  * The claim returns as soon as the bundler holds the op, and the wizard ends
  * there: the L2 subscription rides the account's first sponsored batch, so no
@@ -479,7 +479,8 @@ export function OnboardingScreen() {
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
-  const openPending = record !== null && record.phase === "submitted"
+  const openPending =
+    record !== null && (record.phase === "submitted" || record.phase === "claiming")
   const custodyHeld =
     openPending && (record.userOpHash !== undefined || record.attempt !== undefined)
   const pendingUrgent = openPending && nowMs - record.startTime > PENDING_URGENCY_MS

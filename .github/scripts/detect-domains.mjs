@@ -40,17 +40,18 @@ export function computeFlags(rawFiles) {
   // a dependency patch, or a diff too large to read. `.github/**` is deliberately absent — a
   // workflow or CI-script edit lands in nearly every PR of the CI stack, and catching it here
   // books the whole suite each time.
+  // "We could not read the diff", shared by the three catch-alls below.
+  const blind = files.includes(ALL) || files.length >= PAGE_BUDGET
+
   const all =
-    files.includes(ALL) ||
-    files.length >= PAGE_BUDGET ||
+    blind ||
     any("scripts/", "patches/") ||
     exact("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json")
 
   // Mobile keeps its own catch-all: macos-15 minutes are the scarcest resource in the repo, so
   // only the parity suite's own definition earns a run, never a lockfile-adjacent CI edit.
   const allMobile =
-    files.includes(ALL) ||
-    files.length >= PAGE_BUDGET ||
+    blind ||
     any(
       ".github/workflows/ci-bb-rn.yml",
       ".github/scripts/bbrn-",
@@ -58,6 +59,17 @@ export function computeFlags(rawFiles) {
       ".github/scripts/select-xcode.sh",
     ) ||
     exact("pnpm-lock.yaml")
+
+  // Terraform roots get their own catch-all for the opposite reason to mobile's: `all` is true
+  // for a lockfile or `patches/` edit, and these flags assume an AWS role and run a plan.
+  const allIac =
+    blind ||
+    any(
+      "iac/modules/",
+      ".github/workflows/ci-infra.yml",
+      ".github/workflows/deploy-infra.yml",
+      ".github/scripts/tf-",
+    )
 
   return {
     // Unit + isolation suites (ci-unit.yml). The mobile wrappers and packages/mobile/package.json
@@ -140,7 +152,13 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
-    iac: all || any("iac/"),
+    // One per terraform root+env. ci-infra.yml and deploy-infra.yml carry a job per flag, named
+    // so tf-root.sh can derive the path (and environment flag) from the job id. The two app
+    // flags both key on the joint iac/deployment root — one flagged root, two tiers.
+    iac_accounts_nonprod: allIac || any("iac/accounts/nonprod/"),
+    iac_staging_app: allIac || any("iac/deployment/"),
+    iac_accounts_prod: allIac || any("iac/accounts/prod/"),
+    iac_prod_app: allIac || any("iac/deployment/"),
 
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
     // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact
@@ -168,9 +186,9 @@ function sandboxFlags(all, any, exact) {
     // suites pin ids of contracts compiled out of vendor/oxide, so a submodule bump reddens them.
     sbx_contracts_unit: all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
 
-    // email-registry is a live dependency: the job loads its schema and starts the service before
-    // any shard runs. No shard imports front-core — the vitest `src` alias serves test/testnet only.
-    sbx_sdk: all || chain || any("packages/backend/email-registry/"),
+    // oidc-jwk-cron is imported by the sdk email-paylink suites (OidcKeyRegistryServer source).
+    // No shard imports front-core — the vitest `src` alias serves test/testnet only.
+    sbx_sdk: all || chain || any("packages/backend/oidc-jwk-cron/"),
 
     // Reads packages/backend's src/, scripts/ and test/ — not the nine service sub-packages.
     sbx_fpc:

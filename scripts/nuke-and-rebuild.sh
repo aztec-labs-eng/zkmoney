@@ -261,11 +261,10 @@ fi
 if [[ $RESET_DB -eq 1 ]]; then
   step "1d  Tearing down backend DB stacks (docker compose down -v)"
   if command -v docker >/dev/null 2>&1; then
-    for svc in email-registry; do
-      dir="$REPO_ROOT/packages/backend/$svc"
-      [[ -f "$dir/docker-compose.yml" ]] || continue
-      (cd "$dir" && docker compose down -v 2>&1) || warn "  $svc: compose down failed (continuing)"
-    done
+    dir="$REPO_ROOT/packages/backend"
+    if [[ -f "$dir/docker-compose.yml" ]]; then
+      (cd "$dir" && docker compose down -v 2>&1) || warn "  backend: compose down failed (continuing)"
+    fi
   else
     warn "docker not in PATH — skipping docker volume wipe"
   fi

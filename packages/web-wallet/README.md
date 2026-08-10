@@ -20,8 +20,7 @@ pnpm sandbox:down    # stop everything; --wipe also drops per-sandbox state for 
 
 All four run from `packages/web-wallet/` (`sandbox:down` also exists at the repo root). `sandbox:up`
 is idempotent — it completes a partially-up stack, detects a wiped chain under a surviving
-`sandbox.json`, and never restarts a healthy anvil/aztec. Details and the manual sequence it
-encodes: [test plan §1](./docs/08-test-plan.md#1-local-stack-sandbox). Logs land in
+`sandbox.json`, and never restarts a healthy anvil/aztec. Logs land in
 `/tmp/webwallet-sandbox-logs/`.
 
 ## Pointing it at another network
@@ -54,7 +53,7 @@ That redirect URI must be this app's `/auth/x/callback`, registered byte-identic
 or the code exchange is refused. The service sends its own configured value, so it is single-valued
 in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
 app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
-`account_service_x_redirect_uri` tfvar (`iac/envs/staging/app/`) rather than an SSM secret — it is
+`account_service_x_redirect_uri` tfvar (`iac/deployment/`) rather than an SSM secret — it is
 public by nature, and holding the setting that must match byte-for-byte where nobody could read it
 was its own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override),
 so the tfvar is authoritative.
@@ -141,7 +140,7 @@ One-time Vercel dashboard setup:
   deploy if it is absent. A value that must stay out of the bundle belongs in the dashboard instead
   — it arrives in the pulled `.env.production.local`, which outranks `.env.production`.
 
-Custom domains (`wallet.zk.money` DNS in `iac/envs/prod/core/dns.tf` + the auth-web related-origins/AASA
+Custom domains (`wallet.zk.money` DNS in `iac/accounts/prod/dns.tf` + the auth-web related-origins/AASA
 ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the
 project holds.
 
@@ -215,30 +214,14 @@ under the PXE's dynamic imports.
 ## Product shape
 
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
-  session gates the existing domain-owner `NameClaim` signature ([01](./docs/01-x-signup.md)).
+  session gates the existing domain-owner `NameClaim` signature, and the claimed tag is the
+  session's server-verified X handle (DESIGN.md §3.5).
 - **Account** → same `ObsidionAccountAlpha` accounts as mobile; the MSK derives from the passkey's
-  WebAuthn PRF, so browser and iOS produce the same address from the same synced passkey
-  ([03](./docs/03-passkeys-prf.md)).
+  WebAuthn PRF, so browser and iOS produce the same address from the same synced passkey.
 - **Balances / sends / receives** → full PXE in the browser (WASM proving), oxide token + TEE
-  co-signing + SIPA deposits ([02](./docs/02-sipa-oxide.md)).
+  co-signing + SIPA deposits.
 - **Gasless txs** → `ClaimFPC`, a separate top-of-callstack FPC whose eligibility witness is the
-  user's own NameClaim + bootstrap-key binding ([10](./docs/10-fpc-eligibility.md)).
-
-## Documents
-
-| Doc                                                        | Kind                        | Contents                                                                                                                              |
-| ---------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| [07-implementation-plan](./docs/07-implementation-plan.md) | Roadmap (largely delivered) | Build order, acceptance criteria, unknowns (U1–U9), repo structure.                                                                   |
-| [01-x-signup](./docs/01-x-signup.md)                       | Design                      | The X-signup flow: session-gated `NameClaim` on the existing account-service rail.                                                    |
-| [02-sipa-oxide](./docs/02-sipa-oxide.md)                   | Reference                   | SIPA deposits, ENS-CCIP resolution, TEE co-signing, prod-vs-sandbox, browser integration checklist.                                   |
-| [03-passkeys-prf](./docs/03-passkeys-prf.md)               | Reference + checklist       | PRF→MSK derivation, browser replication checklist, cross-surface parity rules, risks.                                                 |
-| [04-account-authwit](./docs/04-account-authwit.md)         | Design                      | Batch authwit model + `authorize_intents` (Noir + SDK shipped).                                                                       |
-| [05-fpc-sponsorship](./docs/05-fpc-sponsorship.md)         | Reference                   | Existing fee systems (ObsidionFPC/App-Attest), why ClaimFPC has no shared state.                                                      |
-| [06-code-reuse](./docs/06-code-reuse.md)                   | Reference                   | Reuse inventory: what's browser-safe, what was ported, what gaps remain.                                                              |
-| [08-test-plan](./docs/08-test-plan.md)                     | Plan                        | Full flow locally on sandbox (Playwright + virtual authenticator), testnet profile flip, device parity matrix.                        |
-| [09-v5-migration](./docs/09-v5-migration.md)               | Historical                  | The completed v4.3.0 → v5 migration plan and its drift inventory.                                                                     |
-| [10-fpc-eligibility](./docs/10-fpc-eligibility.md)         | **Design**                  | `ClaimFPC`: NameClaim + bootstrap-binding eligibility, typed whitelist, multi-call dispatch, flow coverage, migration recoverability. |
-| [11-sandbox-e2e](./docs/11-sandbox-e2e.md)                 | Reference                   | The sandbox e2e: dev-env bring-up, the CI gate, shared-code changes it depends on.                                                    |
+  user's own NameClaim + bootstrap-key binding (DESIGN.md §2.2.3).
 
 ## Decisions (settled)
 
@@ -249,7 +232,7 @@ under the PXE's dynamic imports.
    user bootstrap-key L2 binding; zero backend changes; migration-recoverable from the master
    secret + public L1.
 3. **Aztec version:** v5.0.1 across the repo (the plan to develop on v4.3.0 and flip at release
-   completed — see [09](./docs/09-v5-migration.md)).
+   completed).
 4. **Web origin:** `wallet.zk.money` (related-origins/AASA asks filed; PRF device-parity testing
    deferred — software parity runs in CI).
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from

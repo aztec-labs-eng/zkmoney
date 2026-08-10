@@ -1,0 +1,28 @@
+{
+  "name": "oidc-jwk-cron",
+  "module": "jwk-cron.ts",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "start": "tsx jwk-cron.ts",
+    "script:update-aud": "tsx src/scripts/update_aud.ts",
+    "script:remove-aud": "tsx src/scripts/remove_aud.ts",
+    "script:update-jwk": "tsx src/scripts/update_jwk.ts",
+    "script:remove-jwk": "tsx src/scripts/remove_jwk.ts"
+  },
+  "devDependencies": {
+    "@types/node-cron": "^3.0.11"
+  },
+  "peerDependencies": {
+    "typescript": "5.7.3"
+  },
+  "dependencies": {
+    "@aztec/aztec.js": "v5.1.0",
+    "@aztec/stdlib": "v5.1.0",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "dotenv": "^16.4.7",
+    "node-cron": "^3.0.3",
+    "tsx": "^4.19.3"
+  }
+}

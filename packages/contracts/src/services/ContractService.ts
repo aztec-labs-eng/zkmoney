@@ -219,7 +219,7 @@ export class ContractService {
    * Resolve the currently applicable oxide tuple for read-time overlays.
    * Ensures the client lifecycle has started (idempotent, never throws) so
    * boot-time readers that never call initialize() themselves — ens-gateway,
-   * email-registry's jwk-cron — still inherit manifest values per process
+   * the oidc-jwk-cron — still inherit manifest values per process
    * start. No profile → null without constructing anything (sandbox path
    * stays byte-for-byte identical to pre-overlay behavior).
    */
