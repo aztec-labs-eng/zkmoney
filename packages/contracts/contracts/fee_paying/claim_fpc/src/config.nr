@@ -99,8 +99,9 @@ impl ClassWitness {
 /// BY_CLASS entries additionally require the call's target to derive from the entry's class id via
 /// `witness`. BY_SELF entries match calls back into the FPC itself (`this_address`) and ignore
 /// `entry.target`, which must be zero -- a non-zero one simply never matches, so a mis-built config
-/// fails closed. What a BY_SELF entry authorizes is the FPC's own code, and the function it names
-/// carries `#[only_self]`, so no caller outside a dispatched batch can reach it either.
+/// fails closed. A BY_SELF entry authorizes the FPC's own code: each named function is either
+/// `#[only_self]` (reachable only inside a dispatched batch) or intentionally permissionless
+/// (`claim_fee_juice`, whose recipient and secret are fixed so an outside caller can redirect nothing).
 pub fn assert_call_whitelisted(
     target_address: AztecAddress,
     selector: Field,
