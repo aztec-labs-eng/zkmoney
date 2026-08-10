@@ -33,6 +33,80 @@ function validateHostname(hostname) {
   return hostname.toLowerCase()
 }
 
+// User-overridable endpoints, one entry per key: env var > endpoints.json in the
+// user-data dir > nothing (the bundle/config default applies). Kept deliberately
+// narrow — only endpoints that don't define trust anchors belong here: node and
+// L1 RPC are state views, the enclave target is transport (the TEE must still
+// pass attestation). The registry and oxide-manifest URLs stay non-editable
+// until those documents are signed.
+const ENDPOINT_KEYS = Object.freeze({
+  l1RpcUrl: "OBSIDION_L1_RPC_URL",
+  nodeUrl: "OBSIDION_NODE_URL",
+  enclaveUrl: "OBSIDION_ENCLAVE_TARGET",
+})
+
+// Returns the input verbatim (trimmed by callers) — URL.toString() would append a
+// trailing slash to bare origins, which some RPC clients mis-join.
+function validateEndpointUrl(key, value) {
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error(`${key} is not a valid URL: ${String(value)}`)
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`${key} must be http(s): ${String(value)}`)
+  }
+  return value
+}
+
+// Returns { endpoints, sources } where sources[key] is "env" | "file" | null —
+// the settings page shows provenance so an incident responder can see which
+// config is actually in force.
+function loadEndpoints(endpointsFilePath) {
+  let fileValues = {}
+  if (endpointsFilePath && fs.existsSync(endpointsFilePath)) {
+    try {
+      fileValues = readJson(endpointsFilePath)
+    } catch (error) {
+      throw new Error(`Unreadable endpoints file ${endpointsFilePath}: ${error.message}`)
+    }
+  }
+  const endpoints = {}
+  const sources = {}
+  for (const [key, envName] of Object.entries(ENDPOINT_KEYS)) {
+    if (process.env[envName]) {
+      endpoints[key] = validateEndpointUrl(key, process.env[envName])
+      sources[key] = "env"
+    } else if (typeof fileValues[key] === "string" && fileValues[key].length > 0) {
+      endpoints[key] = validateEndpointUrl(key, fileValues[key])
+      sources[key] = "file"
+    } else {
+      sources[key] = null
+    }
+  }
+  return { endpoints, sources }
+}
+
+// Validates and persists user overrides. Unknown keys are dropped; an empty or
+// missing value clears the override (the baked value applies again).
+function saveEndpoints(endpointsFilePath, values) {
+  const toWrite = {}
+  for (const key of Object.keys(ENDPOINT_KEYS)) {
+    const value = values?.[key]
+    if (typeof value === "string" && value.trim().length > 0) {
+      toWrite[key] = validateEndpointUrl(key, value.trim())
+    }
+  }
+  const tempPath = `${endpointsFilePath}.tmp`
+  fs.writeFileSync(tempPath, JSON.stringify(toWrite, null, 2) + "\n", {
+    encoding: "utf8",
+    mode: 0o600,
+  })
+  fs.renameSync(tempPath, endpointsFilePath)
+  return toWrite
+}
+
 function validateProxies(proxies) {
   if (proxies === undefined || proxies === null) {
     return {}
@@ -70,9 +144,8 @@ function loadConfig(resourceRoot) {
   if (process.env.OBSIDION_LOCAL_TEST_TYPE === "0") {
     config.includeTestTypeFlag = false
   }
-  if (process.env.OBSIDION_ENCLAVE_TARGET) {
-    config.proxies = { ...config.proxies, "/svc/enclave": process.env.OBSIDION_ENCLAVE_TARGET }
-  }
+  // OBSIDION_ENCLAVE_TARGET is handled by the endpoints system (loadEndpoints),
+  // which main.js applies onto the proxy table alongside user overrides.
 
   config.hostname = validateHostname(config.hostname)
   config.startPath = normalizeStartPath(config.startPath)
@@ -106,8 +179,12 @@ function loadConfig(resourceRoot) {
 }
 
 module.exports = {
+  ENDPOINT_KEYS,
   loadConfig,
+  loadEndpoints,
   normalizeStartPath,
+  saveEndpoints,
+  validateEndpointUrl,
   validateHostname,
   validateProxies,
 }

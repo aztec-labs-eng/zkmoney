@@ -88,6 +88,44 @@ for asset in sqlite3.wasm sqlite3-opfs-async-proxy.js; do
     exit 1
   fi
 done
+# The launcher injects runtime endpoint overrides right after <head> — a bundle
+# without that literal tag would silently ship with injection disabled.
+if ! grep -q "<head>" "$WALLET_DIR/dist/index.html"; then
+  echo "ERROR: dist/index.html has no <head> tag — the desktop endpoint injection would not apply" >&2
+  exit 1
+fi
 
 rsync -a --delete "$WALLET_DIR/dist/" "$PKG_DIR/web/"
 echo "Wallet bundle copied to $PKG_DIR/web ($(du -sh "$PKG_DIR/web" | cut -f1))"
+
+# Registry snapshot: the launcher serves this as the registry of last resort when
+# the live registry is unreachable. Best-effort — a sandbox build without the local
+# stack running just ships no snapshot. meta.json records provenance for the
+# settings page, plus the baked L1 RPC URL so the launcher's startup probe knows
+# what to check (the URL is already public inside the JS bundle).
+SNAP_DIR="$PKG_DIR/registry-snapshot"
+# VITE_ADDRESS_REGISTRY_URL is usually unset (the wallet derives it from
+# VITE_REGISTRY_URL) — guard the expansion, set -u is in force.
+REGISTRY_BASE="${VITE_ADDRESS_REGISTRY_URL:-}"
+REGISTRY_BASE="${REGISTRY_BASE%/addresses/latest.json}"
+REGISTRY_BASE="${REGISTRY_BASE:-$VITE_REGISTRY_URL}"
+rm -rf "$SNAP_DIR" && mkdir -p "$SNAP_DIR"
+if curl -fsS --max-time 15 "$REGISTRY_BASE/addresses/latest.json" -o "$SNAP_DIR/latest.json"; then
+  SNAP_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('$SNAP_DIR/latest.json','utf8')).version ?? ''")"
+  if [[ -n "$SNAP_VERSION" ]]; then
+    curl -fsS --max-time 15 "$REGISTRY_BASE/addresses/$SNAP_VERSION.json" -o "$SNAP_DIR/$SNAP_VERSION.json" \
+      || { echo "ERROR: registry pointer resolved to $SNAP_VERSION.json but the document fetch failed" >&2; exit 1; }
+  fi
+  node -e "require('fs').writeFileSync('$SNAP_DIR/meta.json', JSON.stringify({
+    fetchedAt: new Date().toISOString(),
+    source: '$REGISTRY_BASE',
+    bakedL1RpcUrl: process.env.VITE_L1_RPC_URL,
+    bakedNodeUrl: process.env.VITE_NODE_URL,
+  }, null, 2) + '\n')"
+  echo "Registry snapshot bundled from $REGISTRY_BASE (version ${SNAP_VERSION:-pointer-only})"
+else
+  # Keep the (empty) dir — electron-builder's extraResources needs it to exist;
+  # the launcher treats a snapshot without latest.json as "no snapshot".
+  rm -f "$SNAP_DIR"/*
+  echo "WARNING: registry at $REGISTRY_BASE unreachable — no snapshot bundled (offline fallback disabled)" >&2
+fi

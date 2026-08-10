@@ -62,7 +62,7 @@ VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
 
 npm start                                     # dev run (electron .)
 npm test                                      # headless smoke test (server/proxy/tls/chrome args)
-npm run dist:mac|dist:win|dist:linux          # installers (unsigned in v1)
+npm run dist:mac|dist:win|dist:linux          # installers (signing: see Security notes)
 ```
 
 `scripts/build-web.sh` mirrors `.github/workflows/deploy-web-wallet.yml`: same env keys baked into
@@ -93,7 +93,52 @@ disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet
 target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
 
 Runtime env overrides: `OBSIDION_LOCAL_HOSTNAME`, `OBSIDION_LOCAL_START_PATH`,
-`OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET`, `CHROME_PATH`.
+`OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET`, `OBSIDION_L1_RPC_URL`, `OBSIDION_NODE_URL`,
+`CHROME_PATH`.
+
+Branding: `build/icon.png` (the wallet logo, from front-core's `obsidionLogos`) is the
+electron-builder app-icon source — auto-converted to icns/ico/png per platform at package time.
+`assets/favicon.svg` (same logo) is served by the local server at `/favicon.ico` + `/favicon.svg`
+for both the wallet window and the settings page — the wallet bundle ships no favicon of its own; if
+it ever does, the web-root file wins. `assets/Sen-VariableFont.ttf` (copied from
+`design-system/fonts/`) is served at `/desktop-assets/Sen-VariableFont.ttf` so the settings page
+renders in the design system's Sen face; its styles mirror the `@obsidion/web-ds` tokens (kept in
+sync by hand — the page is standalone HTML).
+
+## Outage resilience (endpoint overrides + registry snapshot)
+
+The app is meant to keep working when zk.money's hosting is down, so the endpoints it depends on
+degrade in two ways:
+
+- **L1 RPC, Aztec node, and enclave URLs — user-overridable at runtime.** Precedence per key: env
+  var (`OBSIDION_L1_RPC_URL` / `OBSIDION_NODE_URL` / `OBSIDION_ENCLAVE_TARGET`) > `endpoints.json`
+  in the app's user-data dir > the baked/config default. The L1 and node values are injected into
+  the served `index.html` as `window.__ZKMONEY_ENDPOINTS__`, which web-wallet's `env.ts` reads ahead
+  of the baked env — so a packaged app retargets with no rebuild; the enclave value retargets the
+  `/svc/enclave` proxy live (transport only — the TEE must still pass attestation). Only
+  non-trust-anchor endpoints are exposed: the registry and oxide-manifest URLs stay non-editable
+  until those documents are signed. A "Reset all to defaults" button clears every override. Users
+  edit them on the **settings page** at `/desktop-settings`: served by the local server (part of
+  this package, not the wallet bundle, so it works even when the wallet can't boot). Reachable four
+  ways — the app opens it automatically when the startup probe finds the effective L1 RPC
+  unresponsive, via the platform entry point ("Endpoint Settings…" on the macOS Dock menu; a tray
+  icon in the Windows/Linux notification area — either opens a second Chrome window, safe alongside
+  the wallet since the page never touches the PXE lock), via the `--settings` CLI flag
+  (`open -a "zk.money Desktop" --args --settings`), or by navigating there. Mutations are gated by a
+  per-boot token so wallet-origin scripts can't rewrite endpoints. Endpoints are read at wallet
+  launch, so "Save & relaunch wallet" restarts the Chrome window to apply them; "Reset all to
+  defaults" only clears the form fields — nothing changes until Save & relaunch.
+- **Address registry — bundled snapshot fallback, no user action.** `build-web.sh` snapshots the
+  registry document into `registry-snapshot/` at bundle time, wallet registry reads are routed
+  through the local `/svc/registry` proxy, and when the live registry is unreachable (network error
+  or 5xx) the proxy serves the snapshot instead (marked with an
+  `X-Zkmoney-Registry-Fallback: snapshot` response header). Contract addresses roll rarely, so a
+  build-time snapshot stays valid; `meta.json` records when and where it was fetched, and the
+  settings page displays it.
+
+Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
+claims), which is single-origin by design — when zk.money is down, existing accounts keep working
+and new registrations don't.
 
 Retargeting (testnet today, `wallet.zk.money` later) is a config + rebundle change: `hostname` +
 enclave proxy target here, the `VITE_*` block via shell env over `config/desktop.env`, re-run
@@ -101,8 +146,8 @@ enclave proxy target here, the `VITE_*` block via shell env over `config/desktop
 
 ## Security notes
 
-User-facing caveats (single window, per-profile state, per-platform passkey availability, unsigned
-installer warnings) live in [USER-GUIDE.md](./USER-GUIDE.md). The developer-relevant ones:
+User-facing caveats (single window, per-profile state, per-platform passkey availability) live in
+[USER-GUIDE.md](./USER-GUIDE.md). The developer-relevant ones:
 
 - **The local bundle executes under the production origin.** Treat packaging, signing, and
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
@@ -110,8 +155,13 @@ installer warnings) live in [USER-GUIDE.md](./USER-GUIDE.md). The developer-rele
   Chrome testing mechanisms; this needs a dedicated security review before consumer distribution.
 - **The basic-auth gate does not apply locally** — it's Vercel edge middleware, intentionally absent
   from the static bundle.
-- v1 builds are unsigned: macOS needs right-click → Open (Gatekeeper), Windows shows SmartScreen
-  warnings.
+- **Signing**: unsigned builds need right-click → Open past Gatekeeper (macOS) or a SmartScreen
+  click-through (Windows). Release builds sign + notarize macOS automatically when the signing
+  secrets are configured — see Releasing below. A local `dist:mac` signs only if the keychain holds
+  a Developer ID identity (set `CSC_IDENTITY_AUTO_DISCOVERY=false` to force unsigned). Windows
+  signing is pending a cloud-signing service (post-2023, code-signing certs must live in HSMs;
+  electron-builder supports Azure Trusted Signing natively when we procure it). Linux has no
+  OS-level signing; releases ship a `SHA256SUMS` file.
 
 ## Releasing
 
@@ -119,11 +169,28 @@ installer warnings) live in [USER-GUIDE.md](./USER-GUIDE.md). The developer-rele
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` for the tier — hostname from
 `WEB_WALLET_PASSKEY_RP_ID`, enclave target parsed from web-wallet's `vercel.json`), and attaches
-them to a draft GitHub release. Trigger: push a `desktop-v*` tag (the suffix becomes the installer
-version), or `workflow_dispatch` for artifacts without a release. **Currently disabled**: it no-ops
-until the repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
+them — plus a `SHA256SUMS` file — to a draft GitHub release. Trigger: push a `desktop-v*` tag (the
+suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release.
+**Currently disabled**: it no-ops until the repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is
+set to `true`.
+
+**macOS signing + notarization** activates automatically when these repo secrets exist (absent →
+deterministic unsigned build, so releases never block on credentials):
+
+| Secret                                | Value                                                                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DESKTOP_MAC_CSC_LINK`                | base64 of the Developer ID Application `.p12` (export from the team's Apple Developer account — a different certificate type from the iOS distribution cert) |
+| `DESKTOP_MAC_CSC_KEY_PASSWORD`        | the `.p12` password                                                                                                                                          |
+| `DESKTOP_APPLE_ID`                    | Apple ID on the team (enables notarization)                                                                                                                  |
+| `DESKTOP_APPLE_APP_SPECIFIC_PASSWORD` | app-specific password for that Apple ID                                                                                                                      |
+| `DESKTOP_APPLE_TEAM_ID`               | the team id (`YL5MS3Z639`)                                                                                                                                   |
+
+With only the first two set, builds are signed but not notarized; all five gives sign + notarize +
+staple. Windows signing stays a follow-up (see Security notes); the workflow carries a commented
+Azure Trusted Signing skeleton for when the service is procured.
 
 ## Follow-ups
 
-Code signing + macOS notarization; auto-update (after signing); `wallet.zk.money` migration once the
-web wallet itself moves (U9); Windows registry App-Paths Chrome lookup.
+Windows code signing (Azure Trusted Signing); auto-update via electron-updater (viable for macOS
+once signing secrets are configured); `wallet.zk.money` migration once the web wallet itself moves
+(U9); Windows registry App-Paths Chrome lookup.

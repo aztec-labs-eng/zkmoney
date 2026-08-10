@@ -33,19 +33,23 @@
     "files": [
       "src/**/*",
       "config/**/*",
+      "assets/**/*",
       "package.json"
     ],
     "extraResources": [
       {
         "from": "web",
         "to": "web"
+      },
+      {
+        "from": "registry-snapshot",
+        "to": "registry-snapshot"
       }
     ],
     "mac": {
       "category": "public.app-category.finance",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
-      "identity": null,
       "target": [
         "dmg",
         "zip"

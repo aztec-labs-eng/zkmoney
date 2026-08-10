@@ -6,8 +6,11 @@ name: Release Web Wallet Desktop
 # Builds the wallet bundle ONCE on Linux (same toolchain/cache tiers as
 # deploy-web-wallet.yml, same WEB_WALLET_* vars/secrets for the network
 # target), fans out to a 3-OS matrix that composes the launcher config and
-# packages installers (dmg/zip, nsis, AppImage — unsigned), and attaches them
-# to a DRAFT GitHub release for the pushed tag.
+# packages installers (dmg/zip, nsis, AppImage), and attaches them — plus a
+# SHA256SUMS file — to a DRAFT GitHub release for the pushed tag. macOS builds
+# are signed + notarized when the DESKTOP_MAC_*/DESKTOP_APPLE_* secrets exist
+# (see the Build installers step); Windows signing is pending a cloud-signing
+# service.
 #
 # ── DISABLED BY DEFAULT ──
 # Every job hangs off the `gate` job, which only passes when the repo variable
@@ -182,11 +185,13 @@ jobs:
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
         run: ./packages/web-wallet-desktop/scripts/build-web.sh
 
-      - name: Upload wallet bundle
+      - name: Upload wallet bundle + registry snapshot
         uses: actions/upload-artifact@v4
         with:
           name: desktop-web-bundle
-          path: packages/web-wallet-desktop/web
+          path: |
+            packages/web-wallet-desktop/web
+            packages/web-wallet-desktop/registry-snapshot
           retention-days: 7
           if-no-files-found: error
 
@@ -226,15 +231,16 @@ jobs:
       - name: Check + smoke test
         run: npm run check && npm test
 
-      - name: Download wallet bundle
+      - name: Download wallet bundle + registry snapshot
         uses: actions/download-artifact@v4
         with:
           name: desktop-web-bundle
-          path: packages/web-wallet-desktop/web
+          path: packages/web-wallet-desktop
 
       - name: Compose launcher config for the tier
         env:
           WW_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          WW_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
         run: |
           cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
           const fs = require("fs")
@@ -246,13 +252,38 @@ jobs:
           const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
           config.hostname = process.env.WW_RP_ID
           config.localPort = 0
-          config.proxies = { "/svc/enclave": enclaveOrigin }
+          config.proxies = {
+            "/svc/enclave": enclaveOrigin,
+            // Registry reads route through the local proxy so the bundled
+            // snapshot can take over when the live registry is unreachable.
+            "/svc/registry": new URL(process.env.WW_REGISTRY_URL).origin,
+          }
           fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
           console.log("composed launcher config:", JSON.stringify(config))
           EOF
           node "$RUNNER_TEMP/compose-config.cjs"
 
+      # Code signing activates when the secrets exist and degrades to unsigned
+      # builds when they don't, so releases never block on credential procurement.
+      #   macOS: DESKTOP_MAC_CSC_LINK (base64 Developer ID Application .p12) +
+      #          DESKTOP_MAC_CSC_KEY_PASSWORD sign; APPLE_ID +
+      #          APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID additionally notarize.
+      #   Windows: pending a cloud-signing service (certs must live in HSMs now).
+      #          When procured, electron-builder supports Azure Trusted Signing
+      #          natively — uncomment and fill:
+      #            npx electron-builder --win nsis \
+      #              -c.win.azureSignOptions.publisherName="..." \
+      #              -c.win.azureSignOptions.endpoint="..." \
+      #              -c.win.azureSignOptions.certificateProfileName="..."
+      #            (auth via AZURE_TENANT_ID/AZURE_CLIENT_ID + OIDC federation)
+      #   Linux: no OS-level signing; the release ships SHA256SUMS instead.
       - name: Build installers
+        env:
+          CSC_LINK: ${{ secrets.DESKTOP_MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.DESKTOP_MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.DESKTOP_APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.DESKTOP_APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.DESKTOP_APPLE_TEAM_ID }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             VERSION="${GITHUB_REF_NAME#desktop-v}"
@@ -260,7 +291,20 @@ jobs:
             VERSION="$(node -p "require('./package.json').version")-$(git rev-parse --short HEAD)"
           fi
           echo "installer version: $VERSION"
-          npx electron-builder ${{ matrix.eb_args }} --publish never -c.extraMetadata.version="$VERSION"
+          EB_ARGS=(${{ matrix.eb_args }} --publish never -c.extraMetadata.version="$VERSION")
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            if [[ -z "$CSC_LINK" ]]; then
+              # No cert → deterministic unsigned build (never auto-pick a keychain identity).
+              export CSC_IDENTITY_AUTO_DISCOVERY=false
+              echo "macOS signing secrets absent — building unsigned"
+            elif [[ -n "$APPLE_ID" ]]; then
+              EB_ARGS+=(-c.mac.notarize=true)
+              echo "macOS: signing + notarizing"
+            else
+              echo "macOS: signing (no notarization credentials)"
+            fi
+          fi
+          npx electron-builder "${EB_ARGS[@]}"
 
       - name: Upload installers
         uses: actions/upload-artifact@v4
@@ -289,6 +333,10 @@ jobs:
           merge-multiple: true
           path: release-assets
 
+      # Bare filenames in SHA256SUMS so `sha256sum --check` works from a download dir.
+      - name: Generate checksums
+        run: (cd release-assets && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
       - name: Create draft release + upload assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -296,5 +344,5 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --draft --verify-tag --title "$TAG" \
-              --notes "Unsigned desktop wallet installers (macOS dmg/zip, Windows nsis, Linux AppImage). macOS: right-click → Open on first launch."
+              --notes "Desktop wallet installers (macOS dmg/zip, Windows nsis, Linux AppImage) + SHA256SUMS. If the macOS build was produced without signing credentials, right-click → Open on first launch."
           gh release upload "$TAG" release-assets/* --clobber

@@ -87,6 +87,30 @@ This usually means one of the following:
 
 ---
 
+### A service the wallet depends on is unavailable
+
+The wallet talks to a few services on the internet (an Ethereum connection, an Aztec network node,
+and a signing service). If one of them is down, the app has a **settings page** where you can point
+the wallet at a replacement — for example an Ethereum endpoint from another provider, or an
+alternative address announced on zk.money's official channels.
+
+How to open the settings page:
+
+- **Automatically** — if the app detects at startup that the Ethereum connection is down, it opens
+  the settings page instead of the wallet, with a message explaining what failed.
+- **macOS** — while the app is running, right-click the **zk.money Desktop icon in the Dock** and
+  choose **Endpoint Settings…**.
+- **Windows / Linux** — while the app is running, click the **zk.money icon in the system tray**
+  (the icon area next to the clock; on Windows it may be hidden behind the **^** arrow).
+
+On the page, fill in the replacement address and click **Save & relaunch wallet** — the wallet
+restarts with the new address. Each field shows the app's built-in address as a placeholder; leaving
+a field empty means "use the built-in one".
+
+Only use addresses you got from a source you trust. Never paste anything a stranger sent you.
+
+---
+
 ### The page shows an error or never finishes loading
 
 Close the Chrome window completely, quit the app, and open it again. If it still fails, restart your

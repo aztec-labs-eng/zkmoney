@@ -34,10 +34,27 @@ function filterHeaders(headers) {
   return filtered
 }
 
-function proxyRequest(request, response, { prefix, target }) {
+// `fallback(request, response)`, when provided, takes over on upstream failure
+// (network error, timeout, or a 5xx) — the registry proxy uses it to serve the
+// bundled snapshot. Only invoked while nothing has been written to the client.
+function proxyRequest(request, response, { prefix, target, fallback }) {
   const targetUrl = new URL(target)
   const headers = filterHeaders(request.headers)
   headers.host = targetUrl.host
+
+  const failOver = () => {
+    if (fallback && !response.headersSent) {
+      fallback(request, response)
+      return
+    }
+    if (!response.headersSent) {
+      response.writeHead(502, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+      })
+    }
+    response.end("Bad gateway")
+  }
 
   const transport = targetUrl.protocol === "https:" ? https : http
   const upstream = transport.request(
@@ -49,6 +66,11 @@ function proxyRequest(request, response, { prefix, target }) {
       headers,
     },
     (upstreamResponse) => {
+      if (fallback && (upstreamResponse.statusCode || 0) >= 500) {
+        upstreamResponse.resume()
+        failOver()
+        return
+      }
       const outHeaders = filterHeaders(upstreamResponse.headers)
       outHeaders["cache-control"] = "no-store"
       response.writeHead(upstreamResponse.statusCode || 502, outHeaders)
@@ -57,15 +79,7 @@ function proxyRequest(request, response, { prefix, target }) {
   )
 
   upstream.setTimeout(UPSTREAM_TIMEOUT_MS, () => upstream.destroy(new Error("upstream timeout")))
-  upstream.on("error", () => {
-    if (!response.headersSent) {
-      response.writeHead(502, {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store",
-      })
-    }
-    response.end("Bad gateway")
-  })
+  upstream.on("error", failOver)
   request.pipe(upstream)
 }
 
