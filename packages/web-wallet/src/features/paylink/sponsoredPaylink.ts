@@ -88,13 +88,12 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
  * (and account setup) into this very tx.
  */
 async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponsorContext> {
-  const fpcAddress = (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
-  const [fpcArtifact, policy] = await Promise.all([
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
     loadClaimFpcPolicy(deps.contractService),
+    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   ])
   return {
-    fpcAddress,
+    fpcAddress: fpcAddress!,
     fpcArtifact,
     policy,
     subscribe: await subscribeContext({

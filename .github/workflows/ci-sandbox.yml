@@ -400,22 +400,27 @@ jobs:
       # mined fee per batch shape; render its table in the job summary and keep the raw
       # results for diffing against the committed baseline.
       - name: Report ClaimFPC benchmark
+        id: claim-fpc-bench
         if: ${{ !cancelled() }}
         run: |
-          dir=packages/sdk/benchmark/claim-fpc-baseline
-          if [ -f "$dir/claim-fpc-baseline.md" ]; then
-            cat "$dir/claim-fpc-baseline.md" >> "$GITHUB_STEP_SUMMARY"
-            { echo '```json'; cat "$dir/run-meta.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          else
+          dir=packages/sdk/benchmark/claim-fpc-merkle
+          # The report is committed, so its mere presence proves nothing — publish only what this
+          # run rewrote, or a skipped bench republishes the committed table as a fresh measurement.
+          if git diff --quiet -- "$dir"; then
+            echo "produced=false" >> "$GITHUB_OUTPUT"
             echo "No ClaimFPC benchmark output produced" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "produced=true" >> "$GITHUB_OUTPUT"
+            cat "$dir/claim-fpc-merkle.md" >> "$GITHUB_STEP_SUMMARY"
+            { echo '```json'; cat "$dir/run-meta.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload ClaimFPC benchmark results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.claim-fpc-bench.outputs.produced == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: claim-fpc-benchmark
-          path: packages/sdk/benchmark/claim-fpc-baseline/
+          path: packages/sdk/benchmark/claim-fpc-merkle/
           retention-days: 30
           if-no-files-found: ignore
 

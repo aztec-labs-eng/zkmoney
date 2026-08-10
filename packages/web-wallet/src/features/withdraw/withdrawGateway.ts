@@ -92,13 +92,12 @@ export interface WithdrawDeps {
 
 /** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
 async function sponsorContext(deps: WithdrawDeps): Promise<ClaimSponsorContext> {
-  const fpcAddress = (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
-  const [fpcArtifact, policy] = await Promise.all([
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
     loadClaimFpcPolicy(deps.contractService),
+    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   ])
   return {
-    fpcAddress,
+    fpcAddress: fpcAddress!,
     fpcArtifact,
     policy,
     subscribe: await subscribeContext({
