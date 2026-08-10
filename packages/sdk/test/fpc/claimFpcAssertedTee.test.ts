@@ -70,15 +70,6 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer"
-import { GOOGLE_CLIENT_ID, restoreFetch } from "../utils/index.js"
-import {
-  fixtureVkeyHash,
-  registerFixtureRegistryEntries,
-  toZkProofClaimInput,
-} from "../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 
 const MAX_FEE = 10n ** 21n
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
