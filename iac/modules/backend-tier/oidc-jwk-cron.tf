@@ -2,6 +2,12 @@
 # with the providers' current JWKS. Holds ADMIN_SECRET_KEY (registry operator);
 # no HTTP surface, no database.
 
+# Change-gate state: last-written key-set fingerprints, app-created and app-mutated. Lives outside
+# /obsidion/<env>/<service>/ so the secrets loader and validate-secrets.sh manifest never see it.
+locals {
+  oidc_jwk_cron_state_param = "/obsidion/${var.env}/state/oidc-jwk-cron/jwks"
+}
+
 module "oidc_jwk_cron" {
   count  = var.enable_oidc_jwk_cron ? 1 : 0
   source = "../lib/eventbridge-cron-task"
@@ -29,6 +35,7 @@ module "oidc_jwk_cron" {
     AWS_REGION              = var.aws_region
     ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
     ONE_SHOT                = "true"
+    JWKS_STATE_PARAM        = local.oidc_jwk_cron_state_param
   }
 
   # ADMIN_SECRET_KEY + FPC_PASSWORD come from the common bundle.
@@ -39,4 +46,21 @@ module "oidc_jwk_cron" {
   ecs_cluster_arn             = module.core.ecs_cluster_arn
   ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+}
+
+data "aws_iam_policy_document" "oidc_jwk_cron_state" {
+  count = var.enable_oidc_jwk_cron ? 1 : 0
+
+  statement {
+    actions   = ["ssm:GetParameter", "ssm:PutParameter"]
+    resources = ["arn:aws:ssm:${var.aws_region}:*:parameter${local.oidc_jwk_cron_state_param}"]
+  }
+}
+
+resource "aws_iam_role_policy" "oidc_jwk_cron_state" {
+  count = var.enable_oidc_jwk_cron ? 1 : 0
+
+  name   = "jwks-state-param"
+  role   = module.oidc_jwk_cron[0].task_role_name
+  policy = data.aws_iam_policy_document.oidc_jwk_cron_state[0].json
 }
