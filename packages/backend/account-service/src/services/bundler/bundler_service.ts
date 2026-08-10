@@ -12,6 +12,7 @@ import type { PackedUserOperation } from "@oxide/l1-contracts"
 import type { AccountServiceConfig } from "../../config.js"
 import { PimlicoClient } from "../../pimlico_client.js"
 import { PimlicoBundlerService } from "./pimlico_bundler_service.js"
+import { withReceiptCache } from "./receiptCache.js"
 import { SelfBundlerService } from "./self_bundler_service.js"
 
 /** A UserOp's inclusion receipt. `success` is the op's execution outcome (the EntryPoint swallows op reverts). */
@@ -32,16 +33,22 @@ export function createBundlerService(
   config: AccountServiceConfig,
   publicClient: PublicClient,
 ): BundlerService {
+  // Receipt lookups are memoized around whichever implementation is selected: the route is open
+  // and poll-driven in both modes, so the amplification it exposes is not a Pimlico detail.
   if (config.pimlico) {
-    return new PimlicoBundlerService(new PimlicoClient(config.pimlico), publicClient)
+    return withReceiptCache(
+      new PimlicoBundlerService(new PimlicoClient(config.pimlico), publicClient),
+    )
   }
   if (!config.bundlerPrivateKey || !config.l1RpcUrl) {
     throw new Error(
       "bundler service requires OXIDE_ACCOUNT_PIMLICO_API_KEY or OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY (self mode)",
     )
   }
-  return new SelfBundlerService(
-    { l1RpcUrl: config.l1RpcUrl, chainId: config.chainId, privateKey: config.bundlerPrivateKey },
-    publicClient,
+  return withReceiptCache(
+    new SelfBundlerService(
+      { l1RpcUrl: config.l1RpcUrl, chainId: config.chainId, privateKey: config.bundlerPrivateKey },
+      publicClient,
+    ),
   )
 }

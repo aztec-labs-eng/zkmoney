@@ -66,6 +66,7 @@ import {
   createHarnessClients,
   deployRegistrationSet,
 } from "./harness/deployRegistrationSet.js"
+import { domainOnlyConfig } from "./harness/config.js"
 import { P256_N, hashToScalar, p256R1Key, webAuthnSign } from "./harness/webauthn.js"
 
 const CHAIN_ID = BigInt(foundry.id)
@@ -92,23 +93,16 @@ interface RunningApp {
 
 /** Starts the express app on an ephemeral port and returns its base URL. */
 async function startApp(config: Partial<AccountServiceConfig>): Promise<RunningApp> {
-  const { app, shutdown } = await createApp({
-    port: 0,
-    enabledServices: ["domain"],
-    IS_TEST_MODE: true,
-    freeze: false,
-    chainId: CHAIN_ID,
-    registry: set.registry,
-    domainOwnerPrivateKey: ANVIL_PRIVATE_KEYS.domainOwner,
-    domainValidityWindowSeconds: 3600,
-    reservationLeaseSeconds: 120,
-    maxClaimAttempts: 5,
-    paymasterValidityWindowSeconds: 3600,
-    paymasterVerificationGasLimit: 200_000n,
-    paymasterPostOpGasLimit: 100_000n,
-    acceptedCredentials: ["app-attest"],
-    ...config,
-  } as AccountServiceConfig)
+  const { app, shutdown } = await createApp(
+    domainOnlyConfig({
+      chainId: CHAIN_ID,
+      registry: set.registry,
+      domainOwnerPrivateKey: ANVIL_PRIVATE_KEYS.domainOwner,
+      paymasterVerificationGasLimit: 200_000n,
+      paymasterPostOpGasLimit: 100_000n,
+      ...config,
+    }),
+  )
 
   const server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, () => resolve(s))
@@ -139,13 +133,21 @@ async function postJson(
   return { status: res.status, json }
 }
 
-/** A minimal valid UserArg: userSignup only validates nameHash + the domainAuth. */
+// secp256k1 generator. `userSignup` on-curve-validates the SIPA key
+// (AccountRegistry `_isValidPublicKey`), so a zero point reverts the whole batch and
+// every post-condition below reads as a gas failure. Which valid point is irrelevant here.
+const VALID_K1_POINT = {
+  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
+  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
+}
+
+/** A minimal valid UserArg: beyond the key, userSignup validates nameHash + the domainAuth. */
 function userRecord(nameHash: Hex): UserArg {
   return {
     nameHash,
     l2Address: `0x${"00".repeat(32)}` as Hex,
     rollupVersion: 1n,
-    stealthPublicKey: { x: 0n, y: 0n },
+    publicKey: VALID_K1_POINT,
     resolver: zeroAddress,
   }
 }

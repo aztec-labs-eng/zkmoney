@@ -43,6 +43,8 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaBroadcastCall,
+  chainEpochDay,
+  claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
   epochDay,
   fetchSipaResolverRecords,
@@ -213,10 +215,16 @@ let singleton: RealSipaDepositGateway | undefined
 /**
  * The process-wide gateway. A single instance so discovery, the PXE contract
  * registrations and the token metadata are cached once — per-mount instances
- * re-ran all of it on every Home↔Receive navigation.
+ * re-ran all of it on every Home↔Receive navigation. Creation kicks the
+ * store's hydration so `records()` serves the last-known state (subscribers
+ * get the post-load list-changed emit) instead of waiting for a sync pass.
  */
 export function getSipaDepositGateway(): SipaDepositGateway {
-  return (singleton ??= new RealSipaDepositGateway())
+  if (!singleton) {
+    singleton = new RealSipaDepositGateway()
+    void singleton.hydrate()
+  }
+  return singleton
 }
 
 class RealSipaDepositGateway implements SipaDepositGateway {
@@ -309,13 +317,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     this.discoveryDone = true
   }
 
-  /** The L2 anchor day the FPC checks freshness against — chain time, never the browser clock. */
-  private async chainEpochDay(wallet: ObsidionWallet): Promise<number> {
-    const block = await wallet.node.getBlock("latest" as never)
-    if (!block) throw new Error("no L2 block — is the node running?")
-    return epochDay(block.header.globalVariables.timestamp)
-  }
-
   /**
    * Scoped to the deployment AND the account: pool rolls with every redeploy, and the same @tag can
    * be re-claimed by a different account. A hit from either would hand out an address this wallet
@@ -343,7 +344,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // hand the same address out twice.
     const cacheKey = this.addressCacheKey(tuple, tag)
     const cached = readCachedSipa(cacheKey)
-    const day = await this.chainEpochDay(wallet)
+    const day = await chainEpochDay(wallet)
 
     if (cached && decideSipaCache(cached, day, opts?.fresh ?? false) === "republish") {
       return {
@@ -556,6 +557,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [fpcAddress, user, broadcaster],
+      fee: claimFpcSponsoredFee(common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
   }
@@ -674,7 +676,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // every sync tick spams "Added contract SIPABroadcaster".
     this.broadcaster ??= SIPABroadcasterContract.at(
       AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
-      getSipaBroadcasterArtifact(),
+      await getSipaBroadcasterArtifact(),
       wallet as never,
     )
 
@@ -694,6 +696,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       },
       l1ChainId: this.config.l1ChainId,
     })
+  }
+
+  hydrate(): Promise<void> {
+    return this.store.load()
   }
 
   records(): SIPADepositRecord[] {

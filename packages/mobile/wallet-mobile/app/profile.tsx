@@ -33,8 +33,15 @@ import {
 import { qrPayloadDisplayLabel } from "../src/utils/qrPayload"
 import { useQRHandshakeShare } from "../src/hooks/useQRHandshakeShare"
 import { useQRHandshakeScan } from "../src/hooks/useQRHandshakeScan"
-import type { ProfileOpenExternalUrlKind, SecurityItemKey } from "../modules/native-ui"
-import { useUserProfile, computeSecurityHasIssues } from "../src/profile/useUserProfile"
+import { useRegistrationState } from "../src/hooks/useRegistrationState"
+import type {
+  ProfileOpenExternalUrlKind,
+  SecurityItemKey,
+} from "../modules/native-ui"
+import {
+  useUserProfile,
+  computeSecurityHasIssues,
+} from "../src/profile/useUserProfile"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { INITIAL_PROFILE_STATE, profileReducer } from "../src/profile/profileReducer"
@@ -435,6 +442,9 @@ function ProfileTabContent() {
   // when the wallet identity tag is absent — the same visual we'd show during
   // loading.
   const tag = currentWalletIdentity.tag
+  const { state: registrationState } = useRegistrationState(
+    obsidionAccount?.getAddress().toString(),
+  )
   const referral = profileSettings?.referral
   const notificationsEnabled = profileSettings?.notifications.enabled ?? false
   const appVersion = profileSettings?.appInfo.version ?? ""
@@ -452,6 +462,7 @@ function ProfileTabContent() {
         visible={state.route === "root"}
         pointerEvents={state.route === "root" && state.activeSheet === "none" ? "auto" : "none"}
         tag={tag}
+        registrationState={registrationState}
         referralEnabled={referral?.enabled ?? false}
         referralAmountLabel={referral?.amountLabel ?? ""}
         referralPerInviteLabel={referral?.perInviteLabel ?? ""}

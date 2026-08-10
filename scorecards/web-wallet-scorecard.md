@@ -182,14 +182,16 @@ expected peak.
    1. **Value:** silent permanent loss of local state
    2. **Status:** RED
    3. **Justification:** If the user clears site data, the browser-local store is destroyed.
-      [Paylink](glossary.md#paylink) secrets are `Fr.random()` and persist locally only, so a
-      creator who loses local state cannot reconstruct or refund an unclaimed paylink. The shared
-      link stays claimable, because its payload is inline. The agreed fix derives the secret from
-      the master secret key by index, with the index scoped per product or issued by a server-side
-      counter, so web and mobile never derive the same index (tracked:
-      [ULT-489](https://linear.app/aztec-labs/issue/ULT-489)). The notes also describe sequential,
-      browser-local FPC transaction nonces that would desync across browsers. That code is not found
-      on the branch; verify with the owner.
+      [Paylinks](glossary.md#paylink) survive this at the protocol level: both escrow secrets
+      derive from the master secret key and a `(day, n)` nonce, and the escrow's `initHash` is a
+      per-class constant (the deposit params ride in a capsule, not initializer args), so the
+      escrow address is a pure function of the key material.
+      `PaylinkService.recoverPaylinks` re-derives the key grid from the passkey alone, probes
+      initialization nullifiers in the public tree, and returns full refund inputs — no link, no
+      local state ([ULT-489](https://linear.app/aztec-labs/issue/ULT-489)). No web surface invokes
+      it yet (web has no refund UI at all), so the user-facing path rides the recovery kit.
+      Sequential, browser-local FPC transaction nonces do exist and would desync across browsers:
+      `SponsorZkService.getAndIncrementTxIndex` over device-local `AppAttestStorage`.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED

@@ -28,6 +28,25 @@ export interface NameClaimLogRecord {
   signature: Hex
 }
 
+// Public RPCs cap eth_getLogs ranges (commonly 10k blocks or less), so an unbounded scan of a
+// long-lived chain fails outright. The backward scan sizes chunks under that cap and bounds the
+// total to CHUNK_BUDGET chunks — a recent claim (the overwhelmingly common case) is found in the
+// first chunk.
+const SCAN_CHUNK_BLOCKS = 9_000n
+const SCAN_CHUNK_BUDGET = 200
+
+/** A claim exists on-chain but the scan budget ran out before its log was located. */
+export class NameClaimScanExhaustedError extends Error {
+  constructor(oxideAccount: Address, scannedFrom: bigint) {
+    super(
+      `NameClaimed log for ${oxideAccount} not located within the scan budget ` +
+        `(scanned back to block ${scannedFrom}); the live Registry binding proves it exists — ` +
+        `pass fromBlock (the Registry deployment block) or raise the budget`,
+    )
+    this.name = "NameClaimScanExhaustedError"
+  }
+}
+
 /**
  * The live `NameClaimed` record for `oxideAccount`, or `null` when the account never claimed a name
  * on this Registry.
@@ -37,36 +56,84 @@ export interface NameClaimLogRecord {
  * so a superseded claim can never be handed to `subscribe_with_name_claim` — its signature covers a
  * name the account no longer owns.
  *
- * `fromBlock` bounds the scan: pass the Registry's deployment block where it is known, since public
- * RPCs cap `eth_getLogs` ranges.
+ * `null` means exactly one thing: the live Registry binding is zero, i.e. the account never claimed.
+ * Once the live binding is non-zero a matching log MUST exist, so every other shortfall THROWS —
+ * a scan-budget or RPC failure must never masquerade as "never claimed", because callers treat null
+ * as "no subscription possible, pay your own fees".
+ *
+ * `fromBlock` bounds the scan: pass the Registry's deployment block where it is known. Without it,
+ * the scan walks backward from the head in capped chunks and throws `NameClaimScanExhaustedError`
+ * if the budget runs out first.
  */
 export async function readNameClaimLog(
   publicClient: PublicClient,
   registry: Address,
   oxideAccount: Address,
-  fromBlock: bigint | "earliest" = "earliest",
+  fromBlock?: bigint,
 ): Promise<NameClaimLogRecord | null> {
   const user = await getUser(publicClient, registry, oxideAccount)
   if (!user.nameHash || /^0x0*$/.test(user.nameHash)) return null
 
-  const logs = await publicClient.getLogs({
-    address: registry,
-    event: NAME_CLAIMED_EVENT,
-    args: { userAddress: oxideAccount, nameHash: user.nameHash },
-    fromBlock,
-    toBlock: "latest",
-  })
-  const latest = logs.at(-1)
-  if (!latest?.args) return null
+  const args = { userAddress: oxideAccount, nameHash: user.nameHash }
 
-  const { nameHash, nonce, deadline, signature } = latest.args as {
+  if (fromBlock !== undefined) {
+    const logs = await publicClient.getLogs({
+      address: registry,
+      event: NAME_CLAIMED_EVENT,
+      args,
+      fromBlock,
+      toBlock: "latest",
+    })
+    return toRecord(logs.at(-1), oxideAccount, fromBlock)
+  }
+
+  // Backward chunk scan. The newest matching log is the live one, and we scan newest-first, so the
+  // first non-empty chunk's last entry is the answer.
+  const head = await publicClient.getBlockNumber()
+  let to = head
+  let reachedGenesis = false
+  for (let i = 0; i < SCAN_CHUNK_BUDGET; i++) {
+    const from = to >= SCAN_CHUNK_BLOCKS ? to - SCAN_CHUNK_BLOCKS + 1n : 0n
+    const logs = await publicClient.getLogs({
+      address: registry,
+      event: NAME_CLAIMED_EVENT,
+      args,
+      fromBlock: from,
+      toBlock: to,
+    })
+    const latest = logs.at(-1)
+    if (latest) return toRecord(latest, oxideAccount, from)
+    if (from === 0n) {
+      reachedGenesis = true
+      break
+    }
+    to = from - 1n
+  }
+  if (!reachedGenesis) throw new NameClaimScanExhaustedError(oxideAccount, to)
+  // Scanned to genesis with a non-zero live binding and no log: the RPC's history is incomplete
+  // or the Registry invariant broke. Either way, not "never claimed".
+  throw new Error(
+    `Registry ${registry} maps ${oxideAccount} to a name but no NameClaimed log exists in the ` +
+      `scanned history — incomplete RPC log history?`,
+  )
+}
+
+function toRecord(
+  log: { args?: unknown } | undefined,
+  oxideAccount: Address,
+  scannedFrom: bigint,
+): NameClaimLogRecord {
+  const { nameHash, nonce, deadline, signature } = (log?.args ?? {}) as {
     nameHash?: Hex
     nonce?: bigint
     deadline?: bigint
     signature?: Hex
   }
-  if (!nameHash || nonce === undefined || deadline === undefined || !signature) return null
-
+  // A bounded fromBlock that misses the claim is indistinguishable from a budget shortfall — and
+  // with a non-zero live binding the log provably exists, so absence always throws.
+  if (!nameHash || nonce === undefined || deadline === undefined || !signature) {
+    throw new NameClaimScanExhaustedError(oxideAccount, scannedFrom)
+  }
   return {
     nameHash,
     nonce: nonce.toString(),

@@ -17,10 +17,6 @@
 #      - account-service/OXIDE_ACCOUNT_PIMLICO_API_KEY               (Pimlico dashboard)
 #      - account-service/OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID (Pimlico dashboard)
 #
-#   3. HARDCODE from the prod domain:
-#      - email-registry/ALLOWED_PAYLINK_DOMAINS
-#      - email-registry/EMAIL_REGISTRY_URL
-#
 # NOTHING is categorically skipped. Every parameter is skipped only if it
 # already holds a non-REPLACE value — so keys seeded earlier (the admin key)
 # are left alone as a consequence of already being set, not because
@@ -185,10 +181,7 @@ prompt "account-service/OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID" "OXIDE_ACCO
 
 echo
 echo "==> Hardcode (from --domain $DOMAIN)"
-# DEFERRED (2026-07-14): email-registry is not in the initial prod launch — see
-# the runbook's "Re-enabling deferred services" section. Uncomment to re-enable.
-# hardcode "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN" "paylink domain allowlist"
-# hardcode "email-registry/EMAIL_REGISTRY_URL" "https://email-registry.$DOMAIN/email" "self-reference URL"
+# Nothing to hardcode currently — the section stays for the next domain-derived value.
 
 # ── 4. Report ─────────────────────────────────────────────────────────────────
 

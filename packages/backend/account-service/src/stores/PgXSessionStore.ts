@@ -4,12 +4,20 @@
  * for the same reason the App-Attest store is: it runs in front of an identity-signing op.
  *
  * Expired rows are filtered on read AND swept, so a session cannot be resurrected by a clock skew.
+ *
+ * The two methods the credential gate reads carry `CredentialStoreUnavailable` on a rejected query,
+ * so the gate can answer 503 rather than reporting an outage as a bad credential. The handshake and
+ * session-mint methods do not: `/xauth/*` has no verification failure to be confused with.
  */
 
 import type { Pool } from "pg"
 
+import { credentialStoreRead } from "./storeUnavailable.js"
+
 export interface XSessionRecord {
   subject: string
+  /** Peppered digest of the verified handle's wire nameHash — the only name /domain/sign will bind this session to. The plaintext handle is deliberately not stored. */
+  boundName: Buffer
   publicKey: JsonWebKey
   counter: number
   expiresAt: number
@@ -21,27 +29,31 @@ export class PgXSessionStore {
   async createSession(p: {
     sessionId: string
     subject: string
+    boundName: Buffer
     publicKey: JsonWebKey
     expiresAtSeconds: number
   }): Promise<void> {
     await this.pool.query(
-      `INSERT INTO x_sessions (session_id, subject, public_key, expires_at)
-       VALUES ($1, $2, $3::jsonb, to_timestamp($4))`,
-      [p.sessionId, p.subject, JSON.stringify(p.publicKey), p.expiresAtSeconds],
+      `INSERT INTO x_sessions (session_id, subject, bound_name, public_key, expires_at)
+       VALUES ($1, $2, $3, $4::jsonb, to_timestamp($5))`,
+      [p.sessionId, p.subject, p.boundName, JSON.stringify(p.publicKey), p.expiresAtSeconds],
     )
   }
 
   /** Unexpired session only — an expired one reads as absent. */
   async getSession(sessionId: string): Promise<XSessionRecord | undefined> {
-    const result = await this.pool.query(
-      `SELECT subject, public_key, counter, expires_at
+    const result = await credentialStoreRead("x-session lookup", () =>
+      this.pool.query(
+        `SELECT subject, bound_name, public_key, counter, expires_at
        FROM x_sessions WHERE session_id = $1 AND expires_at > now()`,
-      [sessionId],
+        [sessionId],
+      ),
     )
     if (result.rows.length === 0) return undefined
     const row = result.rows[0]
     return {
       subject: row.subject,
+      boundName: row.bound_name as Buffer,
       publicKey: row.public_key as JsonWebKey,
       counter: Number(row.counter),
       expiresAt: new Date(row.expires_at).getTime(),
@@ -53,10 +65,12 @@ export class PgXSessionStore {
    * Returns true iff advanced; false means replay, expiry, or no such session.
    */
   async advanceCounter(sessionId: string, counter: number): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE x_sessions SET counter = $2
+    const result = await credentialStoreRead("x-session counter CAS", () =>
+      this.pool.query(
+        `UPDATE x_sessions SET counter = $2
        WHERE session_id = $1 AND counter < $2 AND expires_at > now()`,
-      [sessionId, counter],
+        [sessionId, counter],
+      ),
     )
     return (result.rowCount ?? 0) > 0
   }
@@ -80,7 +94,7 @@ export class PgXSessionStore {
   }
 
   /** Drops expired sessions and handshakes. Safe to call on a timer. */
-  async sweepExpired(): Promise<void> {
+  async cleanupExpired(): Promise<void> {
     await this.pool.query(`DELETE FROM x_sessions WHERE expires_at <= now()`)
     await this.pool.query(`DELETE FROM x_oauth_handshakes WHERE expires_at <= now()`)
   }

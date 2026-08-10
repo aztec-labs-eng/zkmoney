@@ -15,8 +15,7 @@ policy) and the **L2 network** the services point at.
 
 | Tier    | Shape                                         | L2 network | Deploy trigger                         | AWS account            |
 | ------- | --------------------------------------------- | ---------- | -------------------------------------- | ---------------------- |
-| dev     | single-VM Docker Compose (SSM SendCommand)    | testnet    | branch / dispatch                      | shared                 |
-| staging | ECS/Fargate + ALB + RDS + CloudFront + WAF    | testnet    | `workflow_dispatch` + `rc*` tag        | shared with dev        |
+| staging | ECS/Fargate + ALB + RDS + CloudFront + WAF    | testnet    | `workflow_dispatch` + `rc*` tag        | shared (non-prod)      |
 | prod    | same cloud shape, mainnet                     | mainnet    | `v*` tag (+ dispatch), reviewer-gated  | **separate** (isolated) |
 
 "If staging works, prod works" — prod mirrors staging's shape, so staging is the
@@ -235,8 +234,61 @@ stay deployable.
   pipeline against the `obsidion-prod` tier. `environment: production`
   (reviewer-gated); no build cache (from-scratch, deterministic prod images).
   The dispatch trigger doubles as the hotfix deploy path (above).
-- **`deploy-contracts-{dev,staging}.yml`** — deploy contracts + publish the
+- **`deploy-contracts-staging.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
+- **`ci-infra.yml`** ("CI — Infra") and **`deploy-infra.yml`** ("Deploy Infra") — Terraform
+  `check`/`plan`/`apply` for the `iac/accounts/*` roots and the joint `iac/deployment`
+  root (one flagged root, both tiers), replacing the four
+  `upgrade-{staging,prod}-{core,app}-infra.yml` workflows, which shared one job body and differed
+  only in root, role, environment, and which triggers reached which job. Those differences are now
+  explicit. The split is on the credential boundary, not plan-vs-apply: `ci-infra.yml` is a
+  `workflow_call` callee of `ci.yml` holding `check` + `plan`, `deploy-infra.yml` is
+  push/dispatch-only and holds `apply` — so a PR never lists an apply job it could not run.
+  `ci-infra.yml` is one ungated `check` — `fmt -check -recursive` over the whole tree, then
+  validate each root — plus a plan job per staging-credentialed target (accounts/nonprod, and
+  the joint root as staging). `deploy-infra.yml` is one apply job per root+environment. There
+  is no root table: the plan and apply jobs pass `${{ github.job }}` to their script and
+  `tf-root.sh` derives the root — and, for the joint root, the `-var environment` flag — from
+  the job id, so a job cannot act on another's.
+  Apply jobs carry their environment and role literally. `detect-domains.mjs` computes the flags for
+  both events — `ci.yml` for the PR, `deploy-infra.yml`'s own `detect` for the push. Deliberately outside the whole tag/promotion model — none of this infra ships with
+  an app release, so nothing here waits on an `rc*`/`v*` cut.
+  - `check` — `fmt -check -recursive` over all of `iac/`, then `init -backend=false` + validate
+    across the three roots in parallel. No AWS credentials, no OIDC, no environment, and no
+    flag; the only job that runs with nothing in the loop.
+  - `plan` — the two staging roots only, assuming `github-actions-infra-staging-plan` (read-only)
+    via plain `pull_request`. No environment gate: that role's trust accepts subject
+    `repo:<repo>:pull_request`, which an `environment:` would replace and break. CODEOWNERS
+    approval on `/iac/` is the human gate for merging; plan itself mutates nothing.
+  - `apply` — each job names its `environment:` literally (`staging` for the staging pair,
+    `infra-core` for accounts/prod, `production` for prod/app) and its tier's read-write role. The staging pair
+    and accounts/prod fire on a merge to `next` or a dispatch; prod/app is dispatch-only and verifies
+    the dispatched ref is `main`'s current HEAD via the GitHub API first, so it can't become a side
+    door around the fast-forward-only promotion invariant above. A `plan_only` input previews
+    without applying, under the same environment gate either way. Concurrency is per-root, so a
+    staging apply never queues behind a prod one.
+
+  **Prod roots never plan on a PR.** `github-actions-infra-core-plan`'s trust accepts
+  `environment:infra-core` only, so an accounts/prod plan job could not run without a reviewer releasing
+  the token — which would put a human in the merge path of any required status check. Prod reaches
+  AWS solely via push/dispatch behind its environments, and `apply` re-plans before applying
+  regardless. The `core-infra` label went with it (no PR-triggered prod plan is left for it to
+  gate), as did accounts/prod's `pull_request_target` fork path, which is unreachable while forking is
+  off on the repo and org-wide — restore it from git history before re-enabling forks. The accepted
+  cost is that a broken prod plan surfaces at dispatch rather than at review; the real fix is prod
+  and staging sharing parameterised roots so a staging plan proves the prod shape.
+
+  Staging's two roles are defined once, in `accounts/nonprod/oidc.tf`, and shared by both staging
+  roots — a resource's ARN doesn't depend on which root's `*.tf` declared it, so one policy scoped
+  by AWS service family + `local.name_prefix` covers both without per-root roles. The apply role is
+  deliberately broader than accounts/prod's — wildcarded per service family, ARN/prefix-scoped wherever
+  `local.name_prefix` makes that mechanical, plus two statements (address-registry CloudFront
+  invalidation, the WAF ACL) widened to `Resource "*"` rather than referencing `app`'s live module
+  outputs from `core` — since CODEOWNERS + the branch policy + the OIDC trust (`environment:staging`
+  only) already gate the merge before it runs.
+- CODEOWNERS (`.github/CODEOWNERS`, `/iac/` scope) requires one of a fixed reviewer set to approve
+  every `iac/**` PR before it can merge to `next` — the human gate that lets staging's apply role
+  stay broader without chasing core's enumerated least-privilege.
 - Both backend workflows share ~90% of their logic. The planned cleanup is to
   extract a reusable `deploy-backend.yml` (`on: workflow_call`) and reduce
   staging + prod to thin callers that differ only in inputs (tier, environment,

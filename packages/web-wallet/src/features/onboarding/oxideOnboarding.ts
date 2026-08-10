@@ -1,6 +1,6 @@
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
- * (`runOxideRegistration`, `resolveTagViaRegistry`). Fresh passkey-account creation
+ * (`startOxideRegistrationSession`, `resolveTagViaRegistry`). Fresh passkey-account creation
  * is NOT here — that runs through front-core's `useAccount().createAccount`, same as
  * mobile. This module is the residue that can't live in a hook: the gasless L1
  * NameClaim (account-service), the ClaimFPC eligibility witness every sponsored rail
@@ -21,16 +21,19 @@ import {
   startXSignIn,
   XSessionCredential,
   composeWireNameHash,
+  matchWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
   fetchSignupResolver,
   oxideEnvFromTuple,
   pubkeyToR1KeyArg,
   resolveTagViaRegistry,
-  runOxideRegistration,
+  startOxideRegistrationSession,
   type NameClaimResponse,
   type OxideRegistrationStage,
+  type OxideSignDeps,
 } from "@obsidion/front-core"
+import { getPendingStore } from "./webRegistration"
 import type {
   ObsidionWallet,
   ObsidionAccount,
@@ -148,8 +151,9 @@ export async function collectOnboardingKeys(account: ObsidionAccount): Promise<O
 /**
  * The onboarding credential. Browsers have no App Attest, so a real deployment proves personhood
  * with an X session instead; a test-mode account-service gates on nothing, so sandbox and the e2e
- * keep the synthetic keyId. X supplies IDENTITY, never the tag — the tag stays the user's own input,
- * checked on-chain.
+ * keep the synthetic keyId. X supplies identity AND the tag: `handle` is the server-verified X
+ * username, and /domain/sign refuses to sign a claim for anything else (DESIGN.md §3.5) — the typed
+ * input is only a prefill hint.
  */
 export interface XSession {
   handle: string
@@ -241,10 +245,9 @@ export async function signInWithX(
 
   const { authorizeUrl, state } = await startXSignIn(config.accountServiceUrl)
   const code = await awaitXAuthorization(authorizeUrl, state, signal)
-  return {
-    handle: prefillHandle.toLowerCase(),
-    credential: await createXSession(config.accountServiceUrl, { code, state }),
-  }
+  const credential = await createXSession(config.accountServiceUrl, { code, state })
+  // The verified handle wins over the typed one — /domain/sign only ever signs the verified one.
+  return { handle: credential.handle, credential }
 }
 
 export async function getClaimStatus(
@@ -262,16 +265,37 @@ export async function getClaimStatus(
   return resolution.status === "notFound" ? "reserved" : "claimed"
 }
 
+/** The asserted passkey derives a different account than the one the claim was started with. */
+export class PasskeyMismatchError extends Error {
+  constructor() {
+    super("that isn't the passkey this claim was started with")
+    this.name = "PasskeyMismatchError"
+  }
+}
+
 /**
  * Reuse an EXISTING passkey to derive a stable account (one assertion recovers
  * the MSK) instead of minting a fresh credential — for returning users whose
  * on-chain claim is gone (e.g. a fresh sandbox). Persists + returns the account
  * so the caller seeds `useAccount`'s context and continues the claim.
+ *
+ * `expectedL2Address` (the pending record's `l2Address`) is verified with the pure
+ * `deriveAccountAddress` BEFORE any commit: a mismatched assertion throws
+ * `PasskeyMismatchError` having mutated nothing.
  */
-export async function reusePasskeyAccount(wallet: ObsidionWallet): Promise<OnboardingKeys> {
+export async function reusePasskeyAccount(
+  wallet: ObsidionWallet,
+  expectedL2Address?: string,
+): Promise<OnboardingKeys> {
   const recovered = await getAuthService().recoverPasskey()
   const secretKey = recovered.candidates.first
   if (!secretKey) throw new Error("the passkey returned no key material — cannot reuse it")
+  if (expectedL2Address !== undefined) {
+    const derived = await wallet.deriveAccountAddress(secretKey)
+    if (derived.toString().toLowerCase() !== expectedL2Address.toLowerCase()) {
+      throw new PasskeyMismatchError()
+    }
+  }
   const account = await adoptRecoveredAccount(wallet, recovered, secretKey)
   const [x, y] = await recovered.authProvider.getPubkeys()
   return {
@@ -282,13 +306,30 @@ export async function reusePasskeyAccount(wallet: ObsidionWallet): Promise<Onboa
   }
 }
 
+/**
+ * `custody` means onboarding may complete: the registration is confirmed on-chain, or the
+ * optimistic session proved the bundler holds the op (`confirmed` distinguishes the two — the
+ * confirmation event and the claim cache both key on it). `claim` is absent when the name was
+ * already registered before this run claimed (nothing was signed); the deferred setup recovers
+ * the witness from the Registry's `NameClaimed` log. `pending` is resumable, never a failure —
+ * the durable record carries the state, and the UI shows in-progress / sign-in copy.
+ */
+export type ClaimTagOutcome =
+  | { kind: "custody"; confirmed: boolean; claim?: NameClaimResponse; oxideAccount: string }
+  | {
+      kind: "pending"
+      reason: "ambiguous" | "needs_signin"
+      claim: NameClaimResponse
+      oxideAccount: string
+    }
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   credential?: XSessionCredential,
   onStage?: (stage: OxideRegistrationStage) => void,
-): Promise<NameClaimResponse> {
+): Promise<ClaimTagOutcome> {
   const tuple = await getOxideTuple(config)
   const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
   const publicClient = l1Client(config)
@@ -298,7 +339,7 @@ export async function claimTag(
     l1ChainId: config.l1ChainId,
     accountFactory,
   })
-  const result = await runOxideRegistration({
+  const deps = {
     tag: handle,
     env,
     masterSecret: keys.secretKey,
@@ -313,11 +354,72 @@ export async function claimTag(
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
     onStage,
-  })
-  if (result.status === "taken") throw new Error(`@${handle} is already taken`)
-  if (!result.claim)
-    throw new Error("registration resumed without claim artifacts — cannot subscribe")
-  return result.claim
+  }
+
+  const result = await startOxideRegistrationSession({ ...deps, pendingStore: getPendingStore() })
+  switch (result.status) {
+    case "taken":
+      throw new Error(`@${handle} is already taken`)
+    case "already_registered":
+      throw new Error(
+        result.name
+          ? `this passkey already claimed ${result.name} — use Enter instead`
+          : "this passkey already claimed another tag — use Enter to recover it",
+      )
+    case "registered":
+      return {
+        kind: "custody",
+        confirmed: true,
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+    case "submitted":
+      return {
+        kind: "custody",
+        confirmed: false,
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+    case "pending_ambiguous":
+      return {
+        kind: "pending",
+        reason: "ambiguous",
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+    case "needs_credentials":
+      return {
+        kind: "pending",
+        reason: "needs_signin",
+        claim: result.claim,
+        oxideAccount: result.oxideAccount,
+      }
+  }
+}
+
+/**
+ * Sign half of the pending step's forced resume tick — the same account-service client and attest
+ * shim `claimTag` builds. The machine invokes it only when a tick reaches the re-sign branch, so
+ * the credential is re-checked HERE: one that expired since the leg's upfront check returns null
+ * (blocked tick, zero budget) instead of arming a cycle that 401s after the retry stamp. A missing
+ * credential is valid only against a test-mode service.
+ */
+export function buildRetrySignDeps(
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  credential?: XSessionCredential,
+): OxideSignDeps | null {
+  if (credential ? !credential.valid : !config.accountServiceTestMode) return null
+  return {
+    masterSecret: keys.secretKey,
+    accountService: new AccountServiceClient(config.accountServiceUrl, {
+      testMode: config.accountServiceTestMode,
+      sessionProvider: credential,
+    }),
+    // The gate re-derives the subject from the credential and rejects a mismatch, so on the X path
+    // this MUST be the session's subject rather than a locally-minted id.
+    attest: { ensureRegisteredKey: async () => credential?.subject ?? ensureKeyId() },
+  }
 }
 
 /**
@@ -426,21 +528,24 @@ export async function enterWithPasskey(
   }
   // Naming the claim: the caller-supplied handle (claim link / X session),
   // verified against the on-chain nameHash — a wrong one confirms manually.
-  if (handle && tagMatches(claim, handle)) {
-    return { entered: true, handle, address: claim.address, account }
+  const matched = handle ? tagMatches(claim, handle) : null
+  if (matched) {
+    return { entered: true, handle: matched, address: claim.address, account }
   }
   return { entered: false, reason: "confirm", claim, account }
 }
 
-export function tagMatches(entered: EnteredClaim, handle: string): boolean {
-  return composeWireNameHash(handle, entered.ensDomain).toLowerCase() === entered.nameHash
+/** The bare form of `handle` that hashes to the entered claim's node; null when none does. */
+export function tagMatches(entered: EnteredClaim, handle: string): string | null {
+  return matchWireNameHash(handle, entered.ensDomain, entered.nameHash as Hex)
 }
 
 export function confirmTag(
   entered: EnteredClaim,
   handle: string,
 ): { handle: string; address: string } {
-  if (!tagMatches(entered, handle))
-    throw new Error(`@${handle} is not the tag this passkey claimed`)
-  return { handle, address: entered.address }
+  const matched = tagMatches(entered, handle)
+  if (!matched) throw new Error(`@${handle} is not the tag this passkey claimed`)
+  // The matched form is what re-hashes to the claim on every later detection tick.
+  return { handle: matched, address: entered.address }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Import an externally-generated secp256k1 private key into a KMS key
 # created with `origin = "EXTERNAL"` (i.e. byok = true on
-# iac/modules/kms-signing-key).
+# iac/modules/lib/kms-signing-key).
 #
 # The whole point of BYOK is that YOU keep the offline backup; this
 # script only handles the import side of the dance. Generate + back up
@@ -39,7 +39,7 @@ Usage: $0 --key-id <kms-key-id-or-alias> --priv-pem <path>
 Required:
   --key-id    KMS key identifier. Alias (alias/<name>) or key ID or ARN.
               The key MUST have been created with origin = EXTERNAL
-              (byok = true on iac/modules/kms-signing-key).
+              (byok = true on iac/modules/lib/kms-signing-key).
   --priv-pem  Path to a PKCS#8-PEM-encoded secp256k1 private key on disk.
               See header comment for how to generate.
 

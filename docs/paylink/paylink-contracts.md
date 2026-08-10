@@ -82,11 +82,12 @@ Two consequences:
 
 ## 4. Deposit (creation)
 
-Each contract is initialized by its `deposit` function — there is **no separate constructor**:
+Each contract is initializerless (`initHash = 0`) and manually emits its one-time private
+initialization nullifier at the end of `deposit` — there is **no separate constructor** and the
+deposit values do not affect the escrow address:
 
 ```noir
 #[external("private")]
-#[initializer]
 fn deposit(amount: u128, /* identity hash + */ from_claimable: u64, until_claimable: u64) {
     let sender = self.msg_sender();
     let sender_hash = Poseidon2::hash([sender.to_field()], 1);
@@ -96,8 +97,13 @@ fn deposit(amount: u128, /* identity hash + */ from_claimable: u64, until_claima
         .deliver(MessageDelivery.OFFCHAIN);
 
     transfer(sender, self.address, amount, self.context);
+    mark_as_initialized_from_private_initializer(self.context, false);
 }
 ```
+
+Because the contract has no `#[initializer]` macro, claim/refund call
+`assert_is_initialized_private` explicitly and `sync_note` calls
+`assert_is_initialized_utility`.
 
 - The identity commitment (`emailhash`, or the fixed `DIRECT_HASH = 0`)
   is computed off-chain by the SDK processor and passed in as `hash`.

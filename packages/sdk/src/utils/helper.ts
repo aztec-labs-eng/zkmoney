@@ -1,7 +1,7 @@
 import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import type { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions, TxSendResultMined } from "@aztec/aztec.js/contracts"
@@ -133,6 +133,8 @@ export const sendEmptyTx = async (
   console.log("sendEmptyTx...")
 
   if (!feeJuiceContract) {
+    // Lazy: keeps the ~1MB FeeJuice artifact out of the entry chunk.
+    const { FeeJuiceContract } = await import("@aztec/noir-contracts.js/FeeJuice")
     const feeJuiceAddr = (await wallet.node.getNodeInfo()).protocolContractAddresses.feeJuice
     feeJuiceContract = FeeJuiceContract.at(feeJuiceAddr, wallet)
   }
@@ -286,4 +288,18 @@ export function hashAndTruncate(encryptedData: Buffer): string {
   // Truncate to 112 bits (14 bytes)
   const truncated = hash.subarray(0, 14)
   return truncated.toString("hex")
+}
+
+/** The L2 anchor day the FPC checks freshness against — chain time, never the browser clock. */
+export async function chainEpochDay(wallet: ObsidionWallet): Promise<number> {
+  const block = await wallet.node.getBlock("latest" as never)
+  if (!block) throw new Error("no L2 block — is the node running?")
+  return epochDay(block.header.globalVariables.timestamp)
+}
+
+/** Days since epoch — the circuit's u32 `day`. Feed it the chain's anchor timestamp, not wall clock.
+ * Shared by the paylink and SIPA services.
+ */
+export function epochDay(timestampSeconds: number | bigint): number {
+  return Number(BigInt(timestampSeconds) / 86400n)
 }

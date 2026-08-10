@@ -69,7 +69,7 @@ export interface EmailRefundResult {
 
 export const usePaylinkEmail = () => {
   const { obsidionWallet, currentNetwork } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, getSecretKey } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
   const { oidcKeyRegistryAddress } = useOidcKeyRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
@@ -277,6 +277,9 @@ export const usePaylinkEmail = () => {
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
           registry_address: oidcKeyRegistryAddress,
+          // Binds the paylink's secrets to the creator, so every escrow is recoverable from the
+          // passkey alone. Undefined falls back to random secrets that live only on the local row.
+          masterSecret: await getSecretKey(),
         }
 
         const usedToken = {

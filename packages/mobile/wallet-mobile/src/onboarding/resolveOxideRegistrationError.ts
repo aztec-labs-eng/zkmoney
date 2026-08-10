@@ -1,38 +1,42 @@
 import { OxideManifestValidationError } from "@obsidion/core/oxide"
 
-import { AccountServiceError } from "@obsidion/front-core"
+import { AccountServiceError, claimRefusalReason } from "@obsidion/front-core"
 import { logger } from "@/utils/logger"
 
 /**
  * Map an oxide-registration failure to actionable onboarding copy. The sibling
- * of `resolveCreateError` for the registration leg: onboarding now BLOCKS on the
- * a1 flow, so a failure must surface a steer the user can act on rather than the
- * raw `AccountServiceError` / HTTP / manifest string that `resolveCreateError`
- * would pass through verbatim. Every path returns a message (there is no silent
- * outcome — a failed registration always blocks with retry), so this returns the
- * copy string directly instead of `resolveCreateError`'s tagged union.
+ * of `resolveCreateError` for the registration leg: a throw out of the foreground
+ * session leaves the user with no tag, so it must surface a steer they can act on
+ * rather than the raw `AccountServiceError` / HTTP / manifest string that
+ * `resolveCreateError` would pass through verbatim. Every path returns a message,
+ * so this returns the copy string directly instead of `resolveCreateError`'s
+ * tagged union.
  *
- * The buckets mirror the failure surface of `runOxideRegistration` +
- * `useOxideAccountRegistration`:
+ * The buckets mirror the session's foreground failure surface (`signDomain`,
+ * `sponsor`, the bundle POST) plus `useOxideAccountRegistration`'s env wiring:
  *   - offline / aborted transport (fetch `TypeError`, timeout `AbortError`)
  *   - manifest fetch/validation (the pinned dev manifest is unreachable or
  *     malformed) — distinct from a service outage, but the user action is the same
  *   - sponsor / bundler / domain-signer outage (`AccountServiceError` 5xx / 429)
- *   - propagation-lag-ambiguous "may already be registered" (a `409` that
- *     escaped on-chain disambiguation, or the post-bundle Registry read still
- *     resolving to a different owner)
+ *   - propagation-lag-ambiguous "may already be registered" (a `409` that escaped
+ *     on-chain disambiguation)
  *   - env-guard misconfiguration (account-service URL absent from the build)
- * A receipt timeout / on-chain revert and the post-verify "no r1 key installed"
- * anomaly deliberately fall through to the generic retry steer: a retry re-derives
- * the SAME account and either self-heals (the name is already ours) or re-attempts
- * cleanly, so no bespoke copy is warranted. Anything unclassified likewise falls
- * back to that steer — never a raw diagnostic string.
+ * Inclusion never fails here — a submitted op is carried by the resume tick, and
+ * `pending_ambiguous` / `needs_credentials` are results, not throws. Anything
+ * unclassified falls back to the generic retry steer, never a raw diagnostic string.
  */
 export function resolveOxideRegistrationError(err: unknown): string {
   logger.warn("[Onboarding] oxide registration failed:", summarizeError(err))
 
   if (err instanceof AccountServiceError) {
-    if (err.status === 409) return AMBIGUOUS
+    if (err.status === 409) {
+      // The claim ledger's typed refusals are all wait-and-retry states on OUR OWN earlier
+      // attempt — steering the user to a different tag here would abandon a name they hold.
+      const reason = claimRefusalReason(err)
+      if (reason === "claim_inflight" || reason === "claim_superseded") return CLAIM_IN_FLIGHT
+      if (reason === "claim_conflict") return CLAIM_HELD
+      return AMBIGUOUS
+    }
     if (err.status === 429 || err.status >= 500) return SERVICE_UNAVAILABLE
     return GENERIC
   }
@@ -51,10 +55,6 @@ export function resolveOxideRegistrationError(err: unknown): string {
     return MANIFEST_UNREACHABLE
   }
 
-  // The post-bundle Registry read still resolves the name to someone else — the
-  // op may have landed and just not propagated to the mobile's RPC yet.
-  if (matches(err, /userSignup landed but Registry resolves/i)) return AMBIGUOUS
-
   if (matches(err, /requires ACCOUNT_SERVICE_URL/i)) return NOT_CONFIGURED
 
   return GENERIC
@@ -66,6 +66,10 @@ const SERVICE_UNAVAILABLE =
   "Our registration service is temporarily unavailable. Please try again in a moment."
 const AMBIGUOUS =
   "This tag may already be registered. Reopen the app to check — if it isn't yours, try again with a different tag."
+const CLAIM_IN_FLIGHT =
+  "We're still finishing your earlier attempt for this tag. Wait a moment and try again."
+const CLAIM_HELD =
+  "An earlier attempt from this device still holds this tag. Try again in about an hour, or pick a different tag."
 const MANIFEST_UNREACHABLE =
   "Couldn't reach the registration network. Please try again in a moment."
 const NOT_CONFIGURED = "Registration isn't configured on this build."

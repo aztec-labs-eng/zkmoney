@@ -75,12 +75,15 @@ import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKey
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator, useShakeToReset } from "../src/hooks"
 import {
+  pendingRegistrationStore,
+  providePendingRegistrationAdapter,
+} from "../src/onboarding/pendingRegistrationStore"
+import {
   IS_TEST_ACCOUNT,
   NETWORK,
   ENABLE_MAINNET,
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
-  EMAIL_REGISTRY_URL,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
   L1_RPC_URL,
@@ -97,6 +100,7 @@ import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { RegistrationResumeMount } from "../src/backend/oxide/RegistrationResumeMount"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
 import { MigrationMount } from "../src/migration/MigrationMount"
@@ -110,6 +114,10 @@ import { logger } from "@/utils/logger"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
+// Pending tag registration. Plain storage — the record holds no bearer material. The provider seam
+// is fed at module scope, ahead of any render, so every consumer reads through it unguarded.
+providePendingRegistrationAdapter(asyncStorageAdapter)
+void pendingRegistrationStore().load()
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const contractServiceOptions = {
@@ -465,7 +473,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
 
   return (
     <ObsidionAppProvider
-      registryUrl={EMAIL_REGISTRY_URL}
       useAuthenticator={useAuthenticator}
       assetOptions={{
         initialTokensToLoad: ["BOLD"],
@@ -477,6 +484,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <PaylinkClaimReconcilerMount />
+      <RegistrationResumeMount />
       <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>

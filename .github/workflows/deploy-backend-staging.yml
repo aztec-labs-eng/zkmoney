@@ -1,20 +1,11 @@
-# Deploy backend services (staging) — compile the Noir contracts once, build
-# one image per runner, push to ECR, register a new ECS task definition
-# revision per service, roll the service via ecs:UpdateService, wait for
-# stability.
+# Compile the Noir contracts once, build one image per runner, push to ECR, then register a
+# task-def revision per service and roll it.
 #
-# The fan-out is what keeps the runners inside their disk budget: a service
-# image is three copies of the workspace node_modules, and stacking every
-# image's build cache on one ubuntu-latest root filesystem exhausts it — the
-# runner agent then dies mid-write and uploads no log, leaving only
-# annotations. Hence the ::notice:: disk reporting in build-images.
+# ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
+# <service>-<sha> tag and "latest" can never be re-tagged.
 #
-# Differs from deploy-backend-dev.yml in shape (no host SSH, no compose)
-# but mirrors its tooling: Aztec/Foundry install, S3-style contract
-# artifact reuse via actions/cache, OIDC-only AWS auth.
-#
-# ECR is IMMUTABLE (iac/modules/ecr-repo/main.tf) so every push uses a
-# unique <service>-<sha> tag; "latest" cannot be re-tagged.
+# Contract compile and image builds run on gantry spot runners; the install steps keep
+# hosted-runner fallbacks so the pipeline survives gantry being unavailable.
 
 name: Deploy backend (staging)
 
@@ -30,6 +21,11 @@ on:
         description: "Comma-separated services to roll (empty = all)"
         required: false
         type: string
+      build_only:
+        description: "Build + push images only; skip the roll"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
@@ -39,8 +35,8 @@ concurrency:
   group: deploy-backend-staging
   cancel-in-progress: false
 
-# Pin must match pnpm-lock.yaml and iac/scripts/deploy-host.sh. Bumping
-# requires a coordinated change across all three.
+# Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a
+# coordinated change across both.
 env:
   AZTEC_VERSION: 5.1.0
   AWS_REGION: eu-west-2
@@ -70,53 +66,28 @@ jobs:
       - id: images
         env:
           REQUESTED: ${{ inputs.services }}
-        run: |
-          set -euo pipefail
-          ALL=$(jq -nc '[
-            {"image":"email-registry",  "dir":"packages/backend/email-registry",  "entry":"app.ts"},
-            {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
-          ]')
-          declare -A SERVICE_TO_IMAGE=(
-            [email-registry]=email-registry
-            [email-registry-jwk-cron]=email-registry
-            [account-service]=account-service
-          )
-          if [ -z "${REQUESTED// /}" ]; then
-            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
-            echo "::notice::Building all images"
-            exit 0
-          fi
-          WANT=()
-          IFS=',' read -ra SVCS <<< "$REQUESTED"
-          for raw in "${SVCS[@]}"; do
-            s=$(echo "$raw" | xargs)
-            [ -z "$s" ] && continue
-            img="${SERVICE_TO_IMAGE[$s]:-}"
-            if [ -z "$img" ]; then
-              echo "::error::Unknown service '$s'. Valid: ${!SERVICE_TO_IMAGE[*]}"
-              exit 1
-            fi
-            WANT+=("$img")
-          done
-          ASKED=$(printf '%s\n' "${WANT[@]}" | sort -u | jq -Rnc '[inputs]')
-          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '[.[] | select(.image as $i | $asked | index($i))]')
-          # An empty matrix is a hard workflow error, not a no-op fan-out.
-          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No image matches '$REQUESTED'"
-            exit 1
-          fi
-          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
-          echo "::notice::Building images: $(echo "$FILTERED" | jq -r '[.[].image] | join(", ")')"
+          IMAGES: |
+            [
+              {"image":"oidc-jwk-cron",   "dir":"packages/backend/oidc-jwk-cron",   "entry":"jwk-cron.ts"},
+              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"},
+              {"image":"zkmoney-api",     "dir":"packages/backend/zkmoney-api",     "entry":"app.ts"}
+            ]
+          SERVICE_MAP: |
+            oidc-jwk-cron=oidc-jwk-cron
+            account-service=account-service
+            zkmoney-api=zkmoney-api
+        run: .github/scripts/resolve-image-matrix.sh
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
-  # packages/contracts/src/services/utils.ts statically imports the compiled
-  # circuit JSON, so every image needs src/artifacts/target — and only `aztec`
-  # can produce it. Compiling once here and shipping the result as a run-scoped
-  # artifact keeps nargo (and the Aztec/Foundry install it needs) out of the
-  # image jobs entirely. Same pattern as ci-sandbox.yml's build-contracts job.
+  # Every image needs src/artifacts/target because the contracts package statically imports
+  # the compiled circuit JSON. Compiling once and shipping an artifact keeps nargo and the
+  # Aztec/Foundry install out of the image jobs entirely.
   contracts:
     name: Compile contracts
-    runs-on: ubuntu-latest
+    # gantry-aztec-8cpu bakes ~/.aztec and /opt/foundry at the repo's pins;
+    # the install steps below fall through to a fresh install on any other
+    # runner, so hosted runners remain a working escape hatch.
+    runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -126,65 +97,32 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - uses: pnpm/action-setup@v4
 
+      # 24, not 22: the fallback aztec installer refuses node < 24.12, and the
+      # gantry AMI's system node is 24.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Enable Corepack
         run: corepack enable
 
-      - name: Restore Aztec installation
-        id: cache-aztec
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
-          restore-keys: |
-            aztec-installation-${{ env.AZTEC_VERSION }}-
-
-      # The Aztec installer shells out to forge/anvil, so this precedes it.
+      # The Aztec toolchain shells out to forge/anvil, so this precedes it.
       - name: Install Foundry (pinned nightly)
-        run: |
-          set -euo pipefail
-          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
-          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
-          sudo mkdir -p /opt/foundry/bin
-          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
-          rm /tmp/foundry.tar.gz
-          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
-          /opt/foundry/bin/forge --version
+        run: .github/scripts/install-foundry.sh
 
-      - name: Install Aztec
-        id: install-aztec
-        run: |
-          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
-            echo "::notice::aztec install present from cache restore"
-            echo "did_install=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
-          echo "did_install=true" >> "$GITHUB_OUTPUT"
-
-      - name: Save Aztec installation
-        if: steps.install-aztec.outputs.did_install == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+      # ~/.aztec/current is a symlink to versions/<version>, so the basename is
+      # the installed version. Mismatch (an AZTEC_VERSION bump before the AMI
+      # is rebaked) warns and installs rather than failing the deploy.
+      - name: Ensure Aztec toolchain
+        run: .github/scripts/install-aztec.sh
 
       - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+        run: .github/scripts/add-aztec-to-path.sh
 
       # Keyed on .nr inputs + Aztec version. Cache hit skips ~9 min of nargo.
       # build_contracts.sh also compiles packages/contracts/circuits/**, which
@@ -223,14 +161,14 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 3: one image per runner, in parallel ──────────────────────────────
-  # Each image gets its own machine, so N images no longer stack N build caches
-  # on one root filesystem. The registry cache is what keeps the cost flat:
-  # the deps and build stages are identical across images, and without a
-  # cross-run cache each parallel job would rebuild both from scratch.
+  # Each image gets its own gantry spot runner (8 vCPU / 100 GB gp3). The
+  # registry cache is what keeps the cost flat: the deps and build stages are
+  # identical across images, and without a cross-run cache each parallel job
+  # would rebuild both from scratch.
   build-images:
     name: Build ${{ matrix.image.image }}
     needs: [preflight, contracts]
-    runs-on: ubuntu-latest
+    runs-on: gantry-x64-8cpu
     environment: staging
     timeout-minutes: 60
     strategy:
@@ -244,35 +182,13 @@ jobs:
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
         with:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
-
-      # The root filesystem is the binding constraint, and the failure mode is
-      # violent: the runner agent dies mid-write and uploads no log at all, so
-      # only ::notice:: annotations survive to explain a run. Reclaim the
-      # preinstalled toolchains nothing here uses.
-      - name: Reclaim root filesystem
-        run: |
-          set -euo pipefail
-          avail() { df -P "$1" | awk 'NR==2 {printf "%.1f", $4/1048576}'; }
-          before=$(avail /)
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
-          after=$(avail /)
-          echo "::notice title=Root filesystem reclaimed::${before} GiB -> ${after} GiB free on /"
-          # A build that starts under this has historically killed the runner agent
-          # outright, which uploads no log. Fail readably instead.
-          if [ "${after%.*}" -lt 20 ]; then
-            echo "::error title=Not enough disk to build::${after} GiB free on /"
-            exit 1
-          fi
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -294,19 +210,22 @@ jobs:
 
       # ECR rejects buildkit's default cache manifest, hence image-manifest +
       # oci-mediatypes. One tag per image, so parallel jobs never race on it;
-      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/envs/staging).
+      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/deployment, staging).
+      # zstd on the cache export: buildkit is the only consumer of the cache
+      # ref, and gzip of the cache blobs dominated the old build time.
       - name: Build + push
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: iac/backend-compose/Dockerfile.service
+          file: packages/backend/Dockerfile.service
           build-args: |
             SERVICE_DIR=${{ matrix.image.dir }}
             ENTRY=${{ matrix.image.entry }}
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}
           push: true
+          provenance: false
           cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }}
-          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }},mode=max,image-manifest=true,oci-mediatypes=true
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
 
       # Absence of this annotation on a failed run means the runner died during
       # the build itself.
@@ -326,6 +245,9 @@ jobs:
   plan-roll:
     name: Plan rollout
     needs: build-images
+    # Skipped by a build_only dispatch (roll-services follows via needs); an
+    # rc-tag push has no input, so it runs.
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -333,31 +255,13 @@ jobs:
       - id: plan
         env:
           REQUESTED: ${{ inputs.services }}
-        run: |
-          set -euo pipefail
-          # `kind` controls how the rollout step rolls each entry:
-          #   service   — register new task def + update-service + wait stable
-          #   scheduled — register new task def only; EventBridge Scheduler
-          #               resolves the family to LATEST on each fire, so the
-          #               next tick picks up the new image automatically
-          ALL=$(jq -nc '[
-            {"name":"email-registry", "image":"email-registry", "kind":"service"},
-            {"name":"email-registry-jwk-cron", "image":"email-registry", "kind":"scheduled"},
-            {"name":"account-service", "image":"account-service", "kind":"service"}
-          ]')
-          if [ -z "${REQUESTED:-}" ]; then
-            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          ASKED=$(echo "$REQUESTED" | jq -Rc 'split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; ""))')
-          FILTERED=$(echo "$ALL" | jq -c --argjson asked "$ASKED" '
-            [.[] | select(.name as $n | $asked | index($n))]
-          ')
-          if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching services in '$REQUESTED'. Valid: email-registry, email-registry-jwk-cron, account-service"
-            exit 1
-          fi
-          echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+          SERVICES: |
+            [
+              {"name":"oidc-jwk-cron", "image":"oidc-jwk-cron", "kind":"scheduled"},
+              {"name":"account-service", "image":"account-service", "kind":"service"},
+              {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
+            ]
+        run: .github/scripts/resolve-roll-matrix.sh
 
   # ── Stage 5: roll each ECS service ──────────────────────────────────────────
   # Per service: describe current task def → patch image → register new
@@ -390,88 +294,11 @@ jobs:
           KIND: ${{ matrix.service.kind }}
           NEW_IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}
         run: |
-          set -euo pipefail
-
-          # First-bring-up guard. On first staging deploy, the ECR push has
-          # to happen before `terraform apply` creates the services — so we
-          # tolerate "not yet provisioned" with a clear skip. Once the
-          # task def exists, every later run rolls it.
-          if ! aws ecs describe-task-definition \
-                --task-definition "$SERVICE" >/dev/null 2>&1; then
-            echo "::warning::$SERVICE task definition not found — skipping roll. Run 'terraform apply' from iac/envs/staging to create it, then re-run this workflow."
-            exit 0
-          fi
-
-          # For long-lived services we additionally need an ACTIVE ECS
-          # service to update. Scheduled tasks have no service — the
-          # EventBridge Scheduler fires them. Skip that part below.
-          if [ "$KIND" = "service" ]; then
-            STATUS=$(aws ecs describe-services \
-              --cluster "$CLUSTER" --services "$SERVICE" \
-              --query 'services[0].status' --output text 2>/dev/null || echo "MISSING")
-            if [ "$STATUS" != "ACTIVE" ]; then
-              echo "::warning::$SERVICE not ACTIVE (status=$STATUS) — skipping roll. Run 'terraform apply' to create the service."
-              exit 0
-            fi
-          fi
-
-          echo "Rolling $SERVICE ($KIND) → $NEW_IMAGE"
-
-          # Snapshot current revision. Strip server-managed fields that
-          # register-task-definition rejects.
-          OLD=$(aws ecs describe-task-definition --task-definition "$SERVICE" --query taskDefinition)
-          NEW_DEF=$(echo "$OLD" | jq --arg image "$NEW_IMAGE" '
-            .containerDefinitions[0].image = $image
-            | del(
-                .taskDefinitionArn,
-                .revision,
-                .status,
-                .requiresAttributes,
-                .compatibilities,
-                .registeredAt,
-                .registeredBy,
-                .enableFaultInjection
-              )
-          ')
-
-          # A real temp file, NOT file:///dev/stdin — current AWS CLI v2
-          # rejects piped stdin via the file:// URI with "Invalid JSON
-          # received" even for valid JSON (reproduced on v2.34; failed all
-          # six rolls on the first staging deploy).
-          TD_FILE=$(mktemp)
-          echo "$NEW_DEF" | jq -e . > "$TD_FILE"
-          NEW_ARN=$(aws ecs register-task-definition \
-            --cli-input-json "file://$TD_FILE" \
-            --query 'taskDefinition.taskDefinitionArn' \
-            --output text)
-          rm -f "$TD_FILE"
-          echo "Registered: $NEW_ARN"
-
-          if [ "$KIND" = "scheduled" ]; then
-            # The EventBridge Scheduler resolves the task def family to
-            # LATEST on each fire, so registering a new revision is the
-            # entire deploy step. Next tick uses $NEW_ARN automatically.
-            echo "::notice::$SERVICE task def registered ($NEW_ARN). Next scheduled fire picks it up."
-            exit 0
-          fi
-
-          aws ecs update-service \
-            --cluster "$CLUSTER" \
-            --service "$SERVICE" \
-            --task-definition "$NEW_ARN" \
-            --query 'service.serviceName' \
-            --output text
-
-          # Default wait is up to 10 min (40 polls × 15s). For slow-boot
-          # services (PXE init, registry fetch) that's tight but usually
-          # enough; bumping
-          # requires a custom poll loop. If you hit timeouts, check the
-          # CloudWatch log group /ecs/$SERVICE for boot errors.
-          aws ecs wait services-stable \
-            --cluster "$CLUSTER" \
-            --services "$SERVICE"
-
-          echo "::notice::$SERVICE stable on $NEW_ARN"
+          .github/scripts/ecs-roll.sh \
+            "${CLUSTER}" \
+            "${SERVICE}" \
+            "${NEW_IMAGE}" \
+            "${KIND}"
 
       - name: Summary
         if: always()

@@ -16,6 +16,7 @@
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
@@ -48,7 +49,7 @@ import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { OidcKeyRegistryService } from "../../../src/services/OidcKeyRegistryService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { OidcKeyRegistryServer } from "../../../../backend/email-registry/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 const __dirname = resolve(import.meta.url.replace("file://", ""), "..")
@@ -69,8 +70,8 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
-  let emailRegistryInstance: ContractInstanceWithAddress
-  let emailRegistryArtifact: ContractArtifact
+  let registryInstance: ContractInstanceWithAddress
+  let registryArtifact: ContractArtifact
   let fixture: ZkJwtFixture
   let oidcKeyRegistryService: OidcKeyRegistryService
   let resolveSpendMetadata: SpendMetadataResolver
@@ -110,31 +111,31 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new OidcKeyRegistryServer(
+    const registryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
+    const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    oidcKeyRegistryAddress = emailRegistryContract.address
-    emailRegistryArtifact = await contractService.getArtifactForContract(
+    oidcKeyRegistryAddress = registryContract.address
+    registryArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
-    emailRegistryInstance = (await node.getContract(
+    registryInstance = (await node.getContract(
       oidcKeyRegistryAddress,
     )!) as ContractInstanceWithAddress
-    await emailRegistryServer.addAudToContract(APPLE_AUD)
+    await registryServer.addAudToContract(APPLE_AUD)
 
     await registerFixtureRegistryEntries({
-      emailRegistryServer,
+      registryServer,
       contractService,
       wallet,
       oidcKeyRegistryAddress,
-      emailRegistryArtifact,
+      registryArtifact,
       deployerAccount,
       fixture,
     })
@@ -190,8 +191,8 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     )
     await receiverWallet.pxe.registerContractClass(tokenArtifact)
     await receiverWallet.pxe.registerContract(tokenInstance)
-    await receiverWallet.pxe.registerContractClass(emailRegistryArtifact)
-    await receiverWallet.pxe.registerContract(emailRegistryInstance)
+    await receiverWallet.pxe.registerContractClass(registryArtifact)
+    await receiverWallet.pxe.registerContract(registryInstance)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(
@@ -222,6 +223,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         vkey_hash: fixtureVkeyHash(fixture),
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        masterSecret: Fr.random(),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
       { resolveSpendMetadata, resolveDepositSpendMetadata },

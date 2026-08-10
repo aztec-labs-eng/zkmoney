@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from "react"
-import { useAztecContext } from "@obsidion/front-core"
+import { useCallback, useEffect } from "react"
+import { useAztecContext, useCachedRecords } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { ensureWithdrawalTracker, getWithdrawalStore } from "./withdrawGateway"
+import { reportWithdrawFunnel } from "./withdrawFunnel"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 
 export interface WithdrawalsState {
   records: WithdrawalRecord[]
+  /** True once the last-known records were read back from storage. */
+  hydrated: boolean
   /** Post-mine "Check again": kick an immediate re-poll for one record. */
   checkAgain: (l2TxHash: string) => Promise<void>
 }
@@ -17,19 +21,15 @@ export interface WithdrawalsState {
 export function useWithdrawals(): WithdrawalsState {
   const { obsidionWallet } = useAztecContext()
   const store = getWithdrawalStore()
-  const [records, setRecords] = useState<WithdrawalRecord[]>(() => store.list())
+  const { records, hydrated } = useCachedRecords(store)
 
+  // Gated on `hydrated`: the pre-hydration empty list would prune the persisted reported-phase
+  // map and re-report every finalization. An L1 leg that completed while no tab was open is
+  // reported from the record's own timestamps.
   useEffect(() => {
-    let cancelled = false
-    void store.load().then(() => {
-      if (!cancelled) setRecords(store.list())
-    })
-    const unsubscribe = store.onListChanged(() => setRecords(store.list()))
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [store])
+    if (!hydrated) return
+    reportWithdrawFunnel(records, new WebStorageAdapter())
+  }, [records, hydrated])
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -47,5 +47,5 @@ export function useWithdrawals(): WithdrawalsState {
     [obsidionWallet],
   )
 
-  return { records, checkAgain }
+  return { records, hydrated, checkAgain }
 }

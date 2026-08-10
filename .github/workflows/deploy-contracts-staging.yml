@@ -11,8 +11,9 @@ on:
     inputs:
       version:
         description:
-          "Registry slot, not a release number — the clients' CONTRACT_SERVICE_VERSION (0.0.3 on v5)"
-        required: true
+          "Registry slot override (empty = the checkout's CONTRACT_SERVICE_VERSION). A slot, not a
+          release number — clients only read the slot compiled into them."
+        required: false
         type: string
       includes:
         description: "Comma-separated contract names to deploy (empty = all)"
@@ -25,10 +26,10 @@ on:
         default: false
       force:
         description:
-          "Bypass per-contract idempotency and redeploy. Needed whenever a contract's artifact
-          changed but its address is already recorded in the slot — deploy.ts skips on address alone
-          (only ClaimFPC carries a config fingerprint), so nothing else ever redeploys itself.
-          Unscoped it replaces every address in the slot; narrow it with `includes`."
+          "Bypass per-contract idempotency and redeploy. Artifact drift and ClaimFPC config drift
+          redeploy on their own; force covers changes neither can see — deploy inputs outside the
+          artifact (e.g. a rotated FPC_PASSWORD). Unscoped it replaces every address in the slot;
+          narrow it with `includes`."
         required: false
         type: boolean
         default: false
@@ -50,12 +51,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The slot is the clients' compiled CONTRACT_SERVICE_VERSION — derive it from the
+      # checkout so a typo can't land the deploy in a slot no client reads. The input
+      # stays as an override for out-of-band slots.
+      - name: Resolve registry slot
+        run: .github/scripts/resolve-contract-slot.sh '${{ inputs.version }}'
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: |
-          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init --recursive vendor/oxide
+        run: .github/scripts/init-oxide-submodule.sh
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -115,53 +119,20 @@ jobs:
           aws-region: us-east-1
 
       - name: Fetch deploy parameters
-        run: |
-          set -euo pipefail
-          # 3rd arg: alias the value to a second env-var name (step-level
-          # `env: X: ${{ env.Y }}` drops masked secrets).
-          fetch() {
-            local path="$1"; local key="$2"; local alias="${3:-}"
-            # --region eu-west-2: SSM params + KMS keys live in eu-west-2,
-            # not the workflow's us-east-1 OIDC region.
-            v=$(aws ssm get-parameter \
-              --region eu-west-2 \
-              --name "${path}${key}" \
-              --with-decryption \
-              --query Parameter.Value --output text)
-            if [ -z "$v" ]; then
-              echo "::error::Parameter ${path}${key} is empty"; exit 1
-            fi
-            echo "::add-mask::$v"
-            echo "$key=$v" >> "$GITHUB_ENV"
-            if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
-          }
-          fetch /obsidion/staging/common/ ADMIN_SECRET_KEY
-          fetch /obsidion/staging/common/ L1_RPC_URL L1_RPC_URL_TESTNET
-          # deploy.ts Step D3 (PasswordFPC) fails closed via assertFpcPassword()
-          # unless FPC_PASSWORD is set — seeded by seed-staging-secrets.sh.
-          fetch /obsidion/staging/common/ FPC_PASSWORD
-          fetch /obsidion/staging/deploy/ L1_PRIVATE_KEY
-          # packages/backend/src/deploy.ts:1573-1574 throws unless both
-          # GOOGLE_CLIENT_ID and emailRegistryUrl are non-empty when
-          # `emailRegistry` is in the deploy scope (default = all).
-          fetch /obsidion/staging/deploy/         GOOGLE_CLIENT_ID
-          fetch /obsidion/staging/email-registry/ EMAIL_REGISTRY_URL
-          # ClaimFPC bakes the domain-owner pubkey immutably; the deployed
-          # account-services don't expose it via /domain/info, so it must come
-          # from SSM. Warn-only: scoped deploys without claimFpc don't need it.
-          # --region as in fetch() above: this job's OIDC session is us-east-1, but
-          # the parameters live in eu-west-2. Without it the lookup silently misses
-          # and the warn-only branch hides a parameter that is in fact present.
-          if v=$(aws ssm get-parameter \
-              --region eu-west-2 \
-              --name /obsidion/staging/deploy/CLAIM_FPC_DOMAIN_OWNER_PUBKEY \
-              --with-decryption --query Parameter.Value --output text 2>/dev/null) \
-            && [ -n "$v" ]; then
-            echo "::add-mask::$v"
-            echo "CLAIM_FPC_DOMAIN_OWNER_PUBKEY=$v" >> "$GITHUB_ENV"
-          else
-            echo "::warning::CLAIM_FPC_DOMAIN_OWNER_PUBKEY not in SSM — a deploy scope that includes claimFpc will fail"
-          fi
+        env:
+          PARAMS: |
+            /obsidion/staging/common/ ADMIN_SECRET_KEY
+            /obsidion/staging/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+            # deploy.ts step D4 fails closed via assertFpcPassword() without this.
+            /obsidion/staging/common/ FPC_PASSWORD
+            /obsidion/staging/deploy/ L1_PRIVATE_KEY
+            # deploy.ts throws unless this is non-empty when oidcKeyRegistry is in scope.
+            /obsidion/staging/deploy/ GOOGLE_CLIENT_ID
+          OPTIONAL_PARAMS: |
+            # ClaimFPC bakes the domain-owner pubkey immutably and the deployed
+            # account-services don't expose it via /domain/info, so SSM is the only source.
+            /obsidion/staging/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY | a deploy scope that includes claimFpc will fail
+        run: .github/scripts/fetch-deploy-params.sh
 
       # Restore the prior attempt's S3 checkpoint for this version (if any) so
       # deploy.ts idempotency resumes where it left off. Pairs with the persist
@@ -171,11 +142,11 @@ jobs:
         run: |
           set -euo pipefail
           dst=packages/backend/address-registry/deployed-contracts.json
-          if aws s3 cp "s3://${S3_BUCKET}/addresses/${{ inputs.version }}.json" "$dst"; then
-            echo "Restored prior progress for ${{ inputs.version }}"
-            jq -r --arg v "${{ inputs.version }}" '.[$v] // {} | keys[]' "$dst" | sed 's/^/  - /'
+          if aws s3 cp "s3://${S3_BUCKET}/addresses/${SLOT_VERSION}.json" "$dst"; then
+            echo "Restored prior progress for ${SLOT_VERSION}"
+            jq -r --arg v "${SLOT_VERSION}" '.[$v] // {} | keys[]' "$dst" | sed 's/^/  - /'
           else
-            echo "No prior object for ${{ inputs.version }} — starting from the committed registry"
+            echo "No prior object for ${SLOT_VERSION} — starting from the committed registry"
           fi
         env:
           S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
@@ -190,7 +161,7 @@ jobs:
           REGISTRY_S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
         run: |
           set -euo pipefail
-          args=(--network testnet --version "${{ inputs.version }}")
+          args=(--network testnet --version "${SLOT_VERSION}")
           if [ -n "${{ inputs.includes }}" ]; then
             args+=(--includes "${{ inputs.includes }}")
           fi
@@ -221,7 +192,7 @@ jobs:
           src=packages/backend/address-registry/deployed-contracts.json
           [ -f "$src" ] || { echo "no registry file produced — nothing to persist"; exit 0; }
           aws s3 cp "$src" \
-            "s3://${S3_BUCKET}/addresses/${{ inputs.version }}.json" \
+            "s3://${S3_BUCKET}/addresses/${SLOT_VERSION}.json" \
             --content-type application/json \
             --cache-control "no-store"
         env:
@@ -229,23 +200,7 @@ jobs:
 
       - name: Upload registry to S3
         if: ${{ inputs.dry_run != true }}
-        run: |
-          set -euo pipefail
-          version="${{ inputs.version }}"
-          src=packages/backend/address-registry/deployed-contracts.json
-          # NOT immutable: a version is a registry SLOT, redeployed into again and again under the
-          # same name, so `immutable` is a promise this upload breaks. Clients that believed it
-          # pinned dead addresses for a year — no reload or CDN invalidation reaches them, because
-          # `immutable` suppresses revalidation. Short TTL is the honest header for a mutable key.
-          aws s3 cp "$src" \
-            "s3://${S3_BUCKET}/addresses/${version}.json" \
-            --content-type application/json \
-            --cache-control "public,max-age=60"
-          jq -n --arg v "$version" '{ version: $v }' > /tmp/latest.json
-          aws s3 cp /tmp/latest.json \
-            "s3://${S3_BUCKET}/addresses/latest.json" \
-            --content-type application/json \
-            --cache-control "public,max-age=60"
+        run: .github/scripts/publish-contract-addresses.sh
         env:
           S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
 

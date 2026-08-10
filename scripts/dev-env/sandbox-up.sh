@@ -14,7 +14,7 @@
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/backend/.env) and
 #      sponsorFPC fee-juice funding (a fresh sponsorFPC starts at zero balance).
 #   5. The backend service launcher (start-servers-sandbox.sh) — deploys the
-#      oxide sandbox stack on first run, then address-registry/email/
+#      oxide sandbox stack on first run, then address-registry/
 #      account/resolver/relayer. Pass --with-enclave for withdrawals.
 #   5b. (default) The L2 block ticker, so out-of-band L1→L2 messages ripen.
 #       Skip it with --no-ticker: tests that don't sweep/finalize (onboarding,
@@ -164,7 +164,6 @@ run_deploy() {
   (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
     USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
     GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
-    EMAIL_REGISTRY_URL_SANDBOX="${EMAIL_REGISTRY_URL_SANDBOX:-http://localhost:5010/email}" \
     pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION")
 }
 
@@ -210,13 +209,12 @@ say "deploying ClaimFPC"
 say "ClaimFPC OK"
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
-if wait_http http://localhost:8082/health 1 && wait_http http://localhost:5010/health 2 && wait_http http://localhost:5060/health 2; then
+if wait_http http://localhost:8082/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
 else
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   wait_http http://localhost:8082/health 60 || { echo "address-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
-  wait_http http://localhost:5010/health 30 || { echo "email-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
@@ -231,10 +229,20 @@ if port_in_use 5090; then
 else
   say "starting zkmoney-api (postgres + migrate + serve)"
   (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 || {
-    echo "zkmoney-api postgres did not come up (see $LOG_DIR/zkmoney-db.log)"; exit 1; }
-  (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1
-  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
-  wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up (see $LOG_DIR/zkmoney-api.log)"; exit 1; }
+    echo "zkmoney-api postgres did not come up:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
+  # Retry: a fresh postgres container reports healthy during initdb's temp server, then
+  # restarts — the first connection can land in that gap (ECONNRESET).
+  for i in 1 2 3 4 5; do
+    (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1 && break
+    [ "$i" = 5 ] && { echo "zkmoney-api migrate failed:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
+    sleep 2
+  done
+  # ANALYTICS_PEPPER is required at boot (paylink funnel join key) and must be 32+ chars; a fixed
+  # sandbox value keeps pids stable across restarts. Never use this off a local machine.
+  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" \
+    ANALYTICS_PEPPER="sandbox-pepper-0000000000000000000000000000000000" \
+    nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
+  wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up:"; tail -40 "$LOG_DIR/zkmoney-api.log"; exit 1; }
 fi
 say "zkmoney-api OK"
 
@@ -259,7 +267,7 @@ fi
 
 echo ""
 say "endpoint summary"
-for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5010/health" "5060/health" "5070/health" "5090/health"; do
+for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
   printf "  %-30s %s\n" "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p")"
 done
 echo ""

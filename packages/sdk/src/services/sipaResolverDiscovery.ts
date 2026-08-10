@@ -46,7 +46,7 @@ export async function fetchSipaResolverRecords(
         url,
         depositPool,
         depositFeeStore,
-        stealthPublicKey: resolverPublicKey,
+        publicKey: resolverPublicKey,
       } = await readResolver(publicClient, registry, owner)
       return { owner, l2Address, url, depositPool, depositFeeStore, resolverPublicKey }
     }),

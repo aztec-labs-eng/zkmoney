@@ -17,6 +17,7 @@ import {
   StatusBadge,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
+import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
@@ -132,6 +133,7 @@ export function LinkViewScreen() {
       await retryUnlock()
     } catch (e) {
       showReportableError(e, "paylink:signin")
+      fireEvent("action_failed", { action: "paylink:signin", code: failureCode(e) })
     } finally {
       setSigningIn(false)
     }
@@ -152,6 +154,7 @@ export function LinkViewScreen() {
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
       showReportableError(e, "paylink:claim")
+      fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
       setPhase("view")
     }
   }

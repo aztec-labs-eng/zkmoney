@@ -10,7 +10,6 @@ import {
   computePartialAddress,
   ContractInstanceWithAddress,
   ContractInstancePreimageWithAddress,
-  computeArtifactHash,
 } from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
@@ -220,7 +219,7 @@ export class ContractService {
    * Resolve the currently applicable oxide tuple for read-time overlays.
    * Ensures the client lifecycle has started (idempotent, never throws) so
    * boot-time readers that never call initialize() themselves — ens-gateway,
-   * email-registry's jwk-cron — still inherit manifest values per process
+   * the oidc-jwk-cron — still inherit manifest values per process
    * start. No profile → null without constructing anything (sandbox path
    * stays byte-for-byte identical to pre-overlay behavior).
    */
@@ -905,17 +904,6 @@ export class ContractService {
         contractName,
         address: contractAddress,
       })
-
-      // ⚠️ TEMP DIAGNOSTIC (dual-generation artifact debugging) — revert after.
-      const diagArtifactHash = await computeArtifactHash(artifact)
-        .then((h) => h.toString())
-        .catch((e) => `unavailable (${e instanceof Error ? e.message : e})`)
-      console.log(
-        `[ContractService] registering ${contractName ?? "?"} at ${contractAddress.toString()}\n` +
-          `  artifact.name=${artifact.name}\n` +
-          `  computed artifactHash=${diagArtifactHash}\n` +
-          `  instance class=${contractInstanceFromNode.currentContractClassId.toString()}`,
-      )
 
       await registerContractInPXE(this.pxe, contractInstanceFromNode, artifact)
 

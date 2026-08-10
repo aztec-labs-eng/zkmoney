@@ -1,0 +1,56 @@
+variable "env" {
+  description = "Environment slug, used in the role name."
+  type        = string
+}
+
+variable "role_name" {
+  description = "IAM role name override. Defaults to `github-actions-<env>`. Set explicitly to adopt an existing role (e.g. import) whose name doesn't follow that pattern."
+  type        = string
+  default     = null
+}
+
+variable "repo" {
+  description = "GitHub repo in owner/name form (e.g. obsidion-labs/obsidion-wallet)."
+  type        = string
+}
+
+variable "allowed_refs" {
+  description = "GitHub OIDC sub-claim suffixes allowed to assume this role. Each entry is appended to `repo:<owner>/<name>:`. Branch/tag refs use `refs/heads/<branch>` or `refs/tags/<pattern>` and get a `:ref:` infix automatically. Environment-scoped workflows use `environment:<name>` (no `:ref:` infix). Mix both forms freely. Examples: [\"refs/heads/next\"], [\"refs/tags/v*\"], [\"environment:dev\"]."
+  type        = list(string)
+}
+
+variable "create_oidc_provider" {
+  description = "Whether to create the account-wide GitHub OIDC provider. Set false if it already exists."
+  type        = bool
+  default     = false
+}
+
+variable "existing_oidc_provider_arn" {
+  description = "ARN of the existing OIDC provider. Required when create_oidc_provider = false."
+  type        = string
+  default     = null
+}
+
+variable "managed_policy_arns" {
+  description = "AWS-managed or customer-managed policy ARNs to attach."
+  type        = list(string)
+  default     = []
+}
+
+variable "inline_policy_json" {
+  description = "Inline IAM policy JSON, or null to skip it (e.g. a role whose permissions come entirely from managed_policy_arns). Use for env-specific scoping (e.g. SSM SendCommand on the staging instance only). Pass a literal null, not an expression that's only known after apply — see the count gate note in main.tf."
+  type        = string
+  default     = null
+}
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary ARN, or null for none. Use on roles with broad managed_policy_arns (e.g. AdministratorAccess) so the boundary is the actual ceiling."
+  type        = string
+  default     = null
+}
+
+variable "tags" {
+  description = "Tags applied to the role."
+  type        = map(string)
+  default     = {}
+}

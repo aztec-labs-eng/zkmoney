@@ -1,5 +1,5 @@
 // Vendored from `@oxide/oxide-client/l2_operations.ts` (upstream
-// `vendor/oxide/yarn-project/oxide-client/src/l2_operations.ts`), with two
+// `vendor/oxide/yarn-project/oxide-client/src/l2_operations.ts`), with three
 // local edits:
 //   1. `Operation` carries a new `kind: 'outerCall'` variant for cross-
 //      contract flows (paylink deposit / claim / refund) that ride the
@@ -10,6 +10,10 @@
 //      `services/teeOperation.ts`; callers provide their own
 //      `buildOperationCall` closure (which knows how to handle the new
 //      `outerCall` variant).
+//   3. `L2SubmitContext.paymentMethod` is kept. Upstream removed it (oxide
+//      #434 — every oxide tx pays from its sender's bridged fee juice);
+//      obsidion txs pay via FPCs, and `buildTeeOperation` threads this
+//      field into the sim + send fee options.
 //
 // `SubmitResult` mirrors the upstream shape (including the colleague's
 // `offchainEffects` + `offchainMessages` additions) so external consumers
@@ -32,6 +36,7 @@ import type { BenchmarkFlow } from "@obsidion/core/types"
 export interface L2SubmitContext {
   wallet: Wallet
   node: AztecNode
+  /** Absent → the sender pays from its own fee-juice balance. Local divergence — see header. */
   paymentMethod?: FeePaymentMethod
   /**
    * Time-perf benchmark correlation key (docs/plans/2026-06-03-001). Set ONLY

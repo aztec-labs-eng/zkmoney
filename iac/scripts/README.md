@@ -11,7 +11,7 @@ bastion instead.
 
 ### Prereqs
 
-- `core-backend` applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
+- the backend-tier foundation (`modules/backend-tier/modules/core`) applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
   untouchable; bastion in the private subnet).
 - The bastion's SG is permitted ingress to RDS on 5432 (set up at the env root via
   `aws_security_group_rule`).
@@ -22,7 +22,7 @@ bastion instead.
 
 ```sh
 # Get the bastion ID and connect via SSM Session Manager
-aws ssm start-session --target $(terraform -chdir=iac/envs/staging output -raw bastion_instance_id)
+aws ssm start-session --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
 
 # Inside the session
 export TIER=staging
@@ -100,12 +100,12 @@ broadcast a real transaction.
 # AWS-generated key (usable right after apply)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(terraform -chdir=iac/envs/prod output -raw eoa_key_arn)" 0xRecipient 0.001
+  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw eoa_key_arn)" 0xRecipient 0.001
 
 # BYOK key — import material FIRST (else KMSInvalidStateException)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(terraform -chdir=iac/envs/prod output -raw byok_eoa_key_arn)" 0xRecipient 0.001
+  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw byok_eoa_key_arn)" 0xRecipient 0.001
 ```
 
 `SEPOLIA_RPC_URL` defaults to a public node; override for a paid endpoint. The script refuses to

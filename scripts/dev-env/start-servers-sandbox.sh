@@ -215,7 +215,6 @@ if [ "$NEEDS_OBSIDION" = "1" ]; then
   (cd "$BACKEND_DIR" && \
     export USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true && \
     export GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" && \
-    export EMAIL_REGISTRY_URL_SANDBOX="${EMAIL_REGISTRY_URL_SANDBOX:-http://localhost:5010/email}" && \
     pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" --includes sponsorFPC "${FORCE_ARG[@]}" && \
     OXIDE_SANDBOX_VERSION_OBSIDION="$OBSIDION_VERSION" pnpm sandbox:fund-sponsor-fpc && \
     pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" "${FORCE_ARG[@]}")
@@ -224,15 +223,10 @@ fi
 
 # 1. Start PostgreSQL
 echo "Starting PostgreSQL..."
-(cd "$BACKEND_DIR/email-registry" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 (cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
 # 2. Create tables if needed
-echo "Ensuring DB tables exist..."
-(cd "$BACKEND_DIR/email-registry" && \
-  DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
-  "${PNPM[@]}" exec tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
 # account-service (App-Attest counters + claim ledgers) on the shared root-compose Postgres (:5432).
 # CREATE DATABASE covers volumes predating POSTGRES_DB=account_service; migrations are idempotent.
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) \
@@ -243,7 +237,6 @@ echo "Ensuring DB tables exist..."
 # Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
 # GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
 PORT_OFFSET="${PORT_OFFSET:-0}"
-EMAIL_PORT=$((5010 + PORT_OFFSET))
 ACCOUNT_PORT=$((5060 + PORT_OFFSET))
 ADDR_PORT=$((8082 + PORT_OFFSET))
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
@@ -264,7 +257,6 @@ done
 
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
-echo "  Email Registry      → localhost:$EMAIL_PORT"
 echo "  Address Registry    → localhost:$ADDR_PORT"
 echo "  Account Service     → localhost:$ACCOUNT_PORT"
 echo "  Resolver Service    → localhost:$RESOLVER_PORT"
@@ -275,7 +267,7 @@ echo ""
 
 # Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
 # harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in $EMAIL_PORT $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+for port in $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -291,12 +283,6 @@ PID_ADDR=$!
 sleep 2
 
 # 4. Start all other services in background
-(cd "$BACKEND_DIR/email-registry" && \
-  DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
-  PORT=$EMAIL_PORT NETWORK=$NETWORK \
-  "${PNPM[@]}" exec tsx app.ts) &
-PID_EMAIL=$!
-
 (cd "$BACKEND_DIR/account-service" && \
   if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
   PORT="$ACCOUNT_PORT" \
@@ -318,13 +304,25 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   # no-op once built.
   node "$REPO_ROOT/scripts/build-oxide-tee.mjs"
 
+  # The enclave initializes Barretenberg's WASM CRS before it serves, which on a cold CI runner
+  # takes well over the 30s this used to allow — and the old loop registered anyway when the wait
+  # ran out, turning "not up yet" into an opaque 502/ECONNREFUSED from the registration RPC.
+  wait_enclave() {
+    for _ in $(seq 1 "${ENCLAVE_BOOT_SECS:-180}"); do
+      curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && return 0
+      sleep 1
+    done
+    echo "Enclave did not answer /health on $ENCLAVE_HTTP_PORT within ${ENCLAVE_BOOT_SECS:-180}s."
+    return 1
+  }
+
   echo "Starting mock TEE/enclave..."
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
-  for i in $(seq 1 30); do
-    curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && break
-    sleep 1
-  done
+  wait_enclave || {
+    kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+    exit 1
+  }
 
   echo "Registering enclave..."
   if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
@@ -337,13 +335,13 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     lsof -ti:$ENCLAVE_TCP_PORT 2>/dev/null | xargs kill -9 2>/dev/null || true
     (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
-    for i in $(seq 1 30); do
-      curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && break
-      sleep 1
-    done
+    wait_enclave || {
+      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      exit 1
+    }
     if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
-      kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     fi
   fi
@@ -359,7 +357,6 @@ PID_RELAYER=$!
 
 echo ""
 echo "All services started ($NETWORK)"
-echo "  Email Registry    PID: $PID_EMAIL"
 echo "  Address Registry  PID: $PID_ADDR"
 echo "  Account Service   PID: $PID_ACCOUNT"
 echo "  Resolver Service  PID: $PID_RESOLVER"
@@ -372,5 +369,5 @@ echo "Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait

@@ -17,7 +17,8 @@ import { pathToFileURL } from "url"
 
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
-import { createPool } from "./src/db/pool.js"
+import { createLimiterPool, createPool } from "./src/db/pool.js"
+import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { PgXSessionStore } from "./src/stores/PgXSessionStore.js"
 import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/credential.js"
@@ -27,6 +28,8 @@ import { XAuthService } from "./src/services/xauth/x_auth_service.js"
 import { HttpXApi } from "./src/services/xauth/x_api.js"
 import { createXAuthRouter } from "./src/services/xauth/router.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
+import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.js"
+import { PgSponsorshipQuotaStore } from "./src/stores/PgSponsorshipQuotaStore.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
@@ -35,12 +38,14 @@ import {
   createPaymasterService,
   type PaymasterService,
 } from "./src/services/paymaster/paymaster_service.js"
-import { createPaymasterRouter } from "./src/services/paymaster/router.js"
+import { createPaymasterRouter, type QuotaConfig } from "./src/services/paymaster/router.js"
+import { createSettleRetryRunner } from "./src/services/paymaster/settleRetry.js"
 import {
   createBundlerService,
   type BundlerService,
 } from "./src/services/bundler/bundler_service.js"
 import { createBundlerRouter } from "./src/services/bundler/router.js"
+import { createLimiters } from "./src/gating/rateLimiting.js"
 import { createAttestRouter } from "./src/services/attest/router.js"
 import type { OpAllowlistConfig } from "./src/services/opAllowlist.js"
 
@@ -50,6 +55,8 @@ import { freezeGate } from "./src/gating/freeze.js"
 import { AppAttestVerifier } from "./src/gating/AppAttestVerifier.js"
 
 dotenv.config({ path: [".env", "../.env"] })
+
+const RETENTION_SWEEP_INTERVAL_MS = 600_000
 
 function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
   if (!/^\/(attest|domain|paymaster|bundler)(\/|$)/.test(req.path)) {
@@ -89,14 +96,18 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
-  // Trust exactly one proxy hop so express-rate-limit reads the real client IP.
-  app.set("trust proxy", 1)
+  // CloudFront → ALB → here: trust both hops so express-rate-limit keys on the viewer IP.
+  // Safe only while the ALB refuses traffic that bypassed the distribution (x-origin-verify +
+  // cloudfront-origins prefix list); without that, X-Forwarded-For would be forgeable.
+  app.set("trust proxy", 2)
   app.use(
     cors({
       credentials: true,
       origin: true,
       methods: ["GET", "POST", "PUT", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", ...CREDENTIAL_HEADERS],
+      // Browsers can only read whitelisted response headers; Retry-After drives client backoff.
+      exposedHeaders: ["Retry-After"],
       optionsSuccessStatus: 204,
     }),
   )
@@ -110,8 +121,25 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   app.use(freezeGate(config.freeze))
 
   const pool = createPool()
+  // Limiter counters live in Postgres so replicas share one budget, on their own pool so that
+  // per-request write volume cannot queue ahead of the ledgers. Under IS_TEST_MODE the limiters
+  // are pass-throughs and the store is never touched.
+  const limiterPool = createLimiterPool()
+  const rateLimitStore = config.IS_TEST_MODE
+    ? null
+    : new PgRateLimitStore({ pool: limiterPool, pepper: config.rateLimitPepper })
+  // Frozen means every retention sweep pauses, limiter counters included — the kill switch
+  // preserves evidence, and a carve-out would make that claim false.
+  if (!config.freeze) rateLimitStore?.startCleanup()
+  const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE)
   const appAttestStore = new PgAppAttestStore(pool)
-  const claimStore = new PgClaimStore(pool)
+  // Identity columns store keyed digests; test mode has no configured pepper, so a fixed one
+  // keeps dev hashes stable across restarts (in-window replay depends on it).
+  const identityHasher = new IdentityHasher(
+    config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
+  )
+  const claimStore = new PgClaimStore(pool, identityHasher)
+  const quotaStore = new PgSponsorshipQuotaStore(pool, identityHasher)
 
   // Production assertion verifier (cert-chain / OID / P-256 assertion), ported
   // from ens-gateway. Under IS_TEST_MODE the gate is a pass-through; outside test
@@ -130,23 +158,31 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const gateDeps = { testMode: config.IS_TEST_MODE, verifiers: credentialVerifiers }
 
   // Device-key registration: verifies an Apple attestation, then stores the key.
-  app.use("/attest", createAttestRouter(verifier, appAttestStore, config))
+  app.use("/attest", createAttestRouter(verifier, appAttestStore, config, limiters))
 
   // X sign-in: how a browser acquires a credential, the counterpart to /attest for a device.
   if (config.enabledServices.includes("xauth")) {
     if (!config.xAuth) throw new Error("xauth enabled without X config")
-    const xAuthService = new XAuthService(new HttpXApi(config.xAuth), xSessionStore, config.xAuth)
-    app.use("/xauth", createXAuthRouter(xAuthService, config.IS_TEST_MODE))
+    if (!config.ensDomain) throw new Error("xauth enabled without OXIDE_ACCOUNT_ENS_DOMAIN")
+    const xAuthService = new XAuthService(new HttpXApi(config.xAuth), xSessionStore, config.xAuth, {
+      hasher: identityHasher,
+      ensDomain: config.ensDomain,
+    })
+    app.use("/xauth", createXAuthRouter(xAuthService, config.IS_TEST_MODE, limiters))
   }
 
-  // a1 (paymaster/bundler) need an L1 public client; a2 (domain-only) does not.
+  // Any deployment with an L1 RPC configured gets a client: a1 (paymaster/bundler) validates
+  // ops against L1, and the domain signer needs the chain clock even on a domain-only tier.
   const needsL1 = config.enabledServices.some((s) => s === "paymaster" || s === "bundler")
-  const publicClient =
-    needsL1 && config.l1RpcUrl ? createL1PublicClient(config.l1RpcUrl, config.chainId) : null
+  const publicClient = config.l1RpcUrl
+    ? createL1PublicClient(config.l1RpcUrl, config.chainId)
+    : null
 
   // Fail closed if the L1 chain lacks the P-256 precompile — every WebAuthn
   // validation would otherwise OOG and strand onboarding with an opaque AA23.
-  if (publicClient && !(await hasP256Precompile(publicClient))) {
+  // a1-only: the domain signer reads nothing but timestamps, so a domain-only
+  // tier must boot on chains without EIP-7951.
+  if (needsL1 && publicClient && !(await hasP256Precompile(publicClient))) {
     throw new Error(
       `the L1 chain at OXIDE_ACCOUNT_L1_RPC_URL has no P-256 precompile at 0x100 — onboarding would ` +
         `revert with 'AA23 reverted' (out-of-gas in WebAuthn validation). The target chain must have ` +
@@ -166,7 +202,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       ? async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)
       : undefined
     domainService = new DomainService(domainConfigFrom(config), signer, claimStore, chainNow)
-    app.use("/domain", createDomainRouter(domainService, gateDeps))
+    app.use("/domain", createDomainRouter(domainService, gateDeps, limiters, identityHasher))
   }
 
   // The op allowlist both a1 routers enforce: only onboarding-shaped ops get sponsored,
@@ -174,13 +210,31 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const allowlist: OpAllowlistConfig | null =
     needsL1 && config.factory ? { registry: config.registry, factory: config.factory } : null
 
+  const settleRetry = createSettleRetryRunner()
+
   let paymasterService: PaymasterService | null = null
   if (config.enabledServices.includes("paymaster")) {
     if (!publicClient || !allowlist) {
       throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
     paymasterService = createPaymasterService(config, publicClient)
-    app.use("/paymaster", createPaymasterRouter(paymasterService, allowlist, gateDeps))
+    // A max of 0 means the operator deliberately disabled the ledger (config.ts refuses that
+    // on a deployed tier without an explicit override).
+    const quota: QuotaConfig =
+      config.sponsorshipQuotaMax > 0
+        ? {
+            store: quotaStore,
+            max: config.sponsorshipQuotaMax,
+            windowSeconds: config.sponsorshipQuotaWindowSeconds,
+          }
+        : null
+    app.use(
+      "/paymaster",
+      createPaymasterRouter(paymasterService, allowlist, gateDeps, quota, {
+        limiters,
+        settleRetry,
+      }),
+    )
   }
 
   let bundlerService: BundlerService | null = null
@@ -189,7 +243,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
     }
     bundlerService = createBundlerService(config, publicClient)
-    app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps))
+    app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps, limiters))
   }
 
   app.get("/health", (_req, res) => {
@@ -204,8 +258,33 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     })
   })
 
+  // Identity-row retention: one sweep pass drops lapsed sessions/handshakes, past-deadline
+  // claims, and past-window quota slots. Not started under FREEZE — an incident investigation
+  // must not race a timer deleting the rows that distinguish legitimate claims from forged ones.
+  let retentionTimer: NodeJS.Timeout | undefined
+  if (!config.freeze) {
+    const sweep = (label: string, run: () => Promise<unknown>) =>
+      run().catch((err) => console.error(`[retention] ${label} sweep failed:`, err))
+    retentionTimer = setInterval(() => {
+      void sweep("x-session", () => xSessionStore.cleanupExpired())
+      void sweep("domain-claims", () => claimStore.cleanupExpired())
+      void sweep("sponsorship-quota", () =>
+        quotaStore.cleanupExpired(config.sponsorshipQuotaWindowSeconds),
+      )
+      // Terminalizes slots nothing is still settling, so they stop being re-ownable.
+      void sweep("sponsorship-settle", () => quotaStore.settleAbandoned())
+    }, RETENTION_SWEEP_INTERVAL_MS)
+    retentionTimer.unref()
+  }
+
   const shutdown = async () => {
-    await pool.end()
+    // Timers first, then outstanding settle writes, pools last: anything still holding a client
+    // when the pools end would reject on a closed pool. The drain is capped, so a stalled write
+    // cannot hold SIGTERM past the container stop grace.
+    if (retentionTimer) clearInterval(retentionTimer)
+    await settleRetry.drain()
+    await rateLimitStore?.shutdown()
+    await Promise.all([pool.end(), limiterPool.end()])
   }
 
   return { app, domainService, paymasterService, bundlerService, shutdown }
@@ -215,7 +294,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
  * On the deployed tier, pull DATABASE_URL + OXIDE_ACCOUNT_* from SSM into
  * process.env before loadConfig() reads them. No-op locally and in tests
  * (OBSIDION_TIER unset, or OBSIDION_SECRETS_SOURCE=env), so createApp(config)
- * stays SSM-free. Mirrors packages/backend/email-registry/app.ts.
+ * stays SSM-free. Same boot pattern as oidc-jwk-cron.
  */
 export async function loadTierSecrets(): Promise<void> {
   if (process.env.OBSIDION_TIER) {
@@ -244,6 +323,13 @@ async function main() {
       config.enabledServices.includes("bundler")
     ) {
       console.log(`  Sponsor mode: ${config.pimlico ? "pimlico" : "self"}`)
+      console.log(
+        `  Sponsorship quota: ${
+          config.sponsorshipQuotaMax > 0
+            ? `${config.sponsorshipQuotaMax} per subject / ${config.sponsorshipQuotaWindowSeconds}s`
+            : "DISABLED"
+        }`,
+      )
     }
     if (domainService) {
       console.log(`  Registry: ${domainService.registry}`)

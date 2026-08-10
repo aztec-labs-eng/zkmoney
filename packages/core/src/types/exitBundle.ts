@@ -125,7 +125,6 @@ export type GenerationStatus = "frozen" | "canonical"
  */
 export interface GenerationServices {
   addressRegistry?: string
-  emailRegistry?: string
   accountService?: string
   resolver?: string
 }

@@ -1,0 +1,40 @@
+name: Setup Aztec toolchain
+description: The pinned Aztec toolchain restored from cache or installed, with its four bin dirs on PATH.
+
+inputs:
+  version:
+    description: Aztec release to pin (AZTEC_VERSION).
+    required: true
+  github-token:
+    description: >-
+      Token for foundryup's release lookup. Anonymous GitHub API quota is 60 req/h shared
+      per runner IP, and foundryup 403s once a busy runner has spent it.
+    required: true
+  foundry:
+    description: >-
+      When to install Foundry — `on-cache-miss` (the Aztec installer shells out to it),
+      `always` (a job that also needs forge or anvil at test time), or `never`.
+    default: on-cache-miss
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.aztec
+        key: aztec-installation-${{ inputs.version }}
+
+    - if: inputs.foundry == 'always' || (inputs.foundry == 'on-cache-miss' && steps.cache.outputs.cache-hit != 'true')
+      uses: foundry-rs/foundry-toolchain@v1
+      with:
+        token: ${{ inputs.github-token }}
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        AZTEC_VERSION: ${{ inputs.version }}
+      run: .github/scripts/install-aztec.sh
+
+    - shell: bash
+      run: .github/scripts/add-aztec-to-path.sh

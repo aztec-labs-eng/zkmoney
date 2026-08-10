@@ -1,5 +1,20 @@
 import { describe, it, expect, vi } from "vitest"
-import { claimRandomTag, resolveAvailableTag } from "../../src/onboarding/claimRandomTag"
+import { normalizeTag } from "@obsidion/front-core"
+import { generate } from "random-words"
+
+// Wraps the real generator so deterministic cases stub per-call while the raw-form case keeps
+// genuine output.
+vi.mock("random-words", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("random-words")>()
+  return { ...actual, generate: vi.fn(actual.generate) }
+})
+
+import {
+  claimRandomTag,
+  generateRandomTag,
+  resolveAvailableTag,
+  toOnboardingTagResult,
+} from "../../src/onboarding/claimRandomTag"
 
 describe("claimRandomTag", () => {
   it("claims the preferred tag when available", async () => {
@@ -27,6 +42,14 @@ describe("claimRandomTag", () => {
     expect(register).toHaveBeenNthCalledWith(3, "third-try")
   })
 
+  it("stops on the optimistic success terminal without burning another tag", async () => {
+    const register = vi.fn(async (tag: string) => ({ status: "submitted" as const, tag }))
+    const generateTag = vi.fn(() => "never-used")
+    const result = await claimRandomTag({ preferredTag: "honk-goose", register, generateTag })
+    expect(result).toEqual({ status: "submitted", tag: "honk-goose" })
+    expect(generateTag).not.toHaveBeenCalled()
+  })
+
   it("gives up after maxAttempts taken tags", async () => {
     const register = vi.fn(async () => ({ status: "taken" as const }))
     const result = await claimRandomTag({
@@ -46,6 +69,48 @@ describe("claimRandomTag", () => {
     await expect(
       claimRandomTag({ preferredTag: "a-b", register, generateTag: () => "c-d" }),
     ).rejects.toThrow("network down")
+  })
+})
+
+describe("toOnboardingTagResult", () => {
+  it("keeps the sync confirmed outcome as registered", () => {
+    expect(toOnboardingTagResult({ status: "registered" }, "alice")).toEqual({
+      status: "registered",
+      tag: "alice",
+    })
+  })
+
+  it.each(["submitted", "pending_ambiguous", "needs_credentials"])(
+    "treats the resumable session outcome %s as a claimed tag",
+    (status) => {
+      expect(toOnboardingTagResult({ status }, "alice")).toEqual({
+        status: "submitted",
+        tag: "alice",
+      })
+    },
+  )
+
+  it("reports a lost name as taken, so the loop retries with a fresh tag", () => {
+    expect(toOnboardingTagResult({ status: "taken" }, "alice")).toEqual({ status: "taken" })
+  })
+
+  it("keeps already_registered distinct — no other tag can change an account-bound outcome", () => {
+    expect(toOnboardingTagResult({ status: "already_registered" }, "alice")).toEqual({
+      status: "already_registered",
+    })
+  })
+})
+
+describe("claimRandomTag — already_registered", () => {
+  it("stops immediately instead of burning attempts on tags that cannot help", async () => {
+    const register = vi.fn(async () => ({ status: "already_registered" } as const))
+    const result = await claimRandomTag({
+      preferredTag: "alice",
+      register,
+      generateTag: () => "other",
+    })
+    expect(result).toEqual({ status: "already_registered" })
+    expect(register).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -91,5 +156,24 @@ describe("resolveAvailableTag", () => {
     })
     expect(tag).toBe("c-d")
     expect(isTaken).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe("generateRandomTag", () => {
+  it("joins the mocked words with a hyphen", () => {
+    vi.mocked(generate).mockReturnValueOnce(["honk", "goose"])
+    expect(generateRandomTag()).toBe("honk-goose")
+    expect(generate).toHaveBeenLastCalledWith({ exactly: 2, minLength: 3, maxLength: 6 })
+  })
+
+  it("emits an already-canonical bare tag — raw form, not merely post-normalization", () => {
+    for (let i = 0; i < 20; i++) {
+      const tag = generateRandomTag()
+      // isValidTag alone is too weak: it normalizes before testing, so an uppercase
+      // generator would still pass it.
+      expect(tag).toBe(normalizeTag(tag))
+      expect(/^[a-z]+-[a-z]+$/.test(tag)).toBe(true)
+      expect(tag.length).toBeLessThanOrEqual(32)
+    }
   })
 })

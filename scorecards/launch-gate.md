@@ -63,7 +63,8 @@ mirror the Linear issues.
   [ULT-515](https://linear.app/aztec-labs/issue/ULT-515) migrations ledger + schema-rollback drill ·
   [ULT-521](https://linear.app/aztec-labs/issue/ULT-521) proving-cost measure + fee top-up path ·
   [ULT-525](https://linear.app/aztec-labs/issue/ULT-525) redeploy-and-repoint drill ·
-  [ULT-489](https://linear.app/aztec-labs/issue/ULT-489) MSK-derived paylink secret ·
+  [ULT-489](https://linear.app/aztec-labs/issue/ULT-489) MSK-derived paylink secret (SDK-complete;
+  the user-facing recovery flow rides the recovery kit) ·
   [ULT-227](https://linear.app/aztec-labs/issue/ULT-227) readiness/metrics endpoints ·
   [ULT-420](https://linear.app/aztec-labs/issue/ULT-420) LabsBox criticals pass
 - **Low:** [ULT-520](https://linear.app/aztec-labs/issue/ULT-520) horizontal-scale path ·
@@ -80,5 +81,8 @@ before launch day.
    sponsorship is drainable ([wallet-contracts Resilience](wallet-contracts-scorecard.md#resilience)).
 3. **No recovery kit** — journey 11 (recover onto a new device) has no shipped path on either
    client ([user-journeys.md](user-journeys.md)).
-4. **Web local-state loss** — an unclaimed paylink's secret is unrecoverable if the creator clears
-   site data, until ULT-489 lands ([web-wallet Resilience](web-wallet-scorecard.md#resilience)).
+4. **Web local-state loss** — paylink secrets and escrow addresses are re-derivable from the
+   passkey alone (ULT-489: nonce-derived keys + constant `initHash`;
+   `PaylinkService.recoverPaylinks` enumerates and refunds with no link and no local state). No
+   client surfaces the recovery flow yet — that rides the recovery kit (accepted red #3)
+   ([web-wallet Resilience](web-wallet-scorecard.md#resilience)).

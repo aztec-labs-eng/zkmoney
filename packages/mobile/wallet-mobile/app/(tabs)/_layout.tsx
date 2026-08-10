@@ -3,13 +3,6 @@ import React from "react"
 
 import { AddFundsSheetNative } from "../../src/components/AddFundsSheetNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import { useLegacyInstallReset } from "../../src/hooks/useLegacyInstallReset"
-
-/** Render-less mount for the launch-time legacy-install reset (runs once per account). */
-function LegacyInstallResetMount() {
-  useLegacyInstallReset()
-  return null
-}
 
 function TabsNavigator() {
   const { tabBarHidden } = useBottomSheet()
@@ -71,7 +64,6 @@ function TabsNavigator() {
 export default function TabLayout() {
   return (
     <>
-      <LegacyInstallResetMount />
       <TabsNavigator />
       {/* Receive-options sheet for the Home "Deposit" quick-action. The
           BottomSheetProvider it reads lives in the root layout. */}

@@ -31,10 +31,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# Default target: the prod domainOwner KMS key.
+# Default target: the prod domainOwner KMS key (the joint root's prod TF_DATA_DIR).
 if [ -z "$KEY_ID" ]; then
-  KEY_ID="$(terraform -chdir="$SCRIPT_DIR/../envs/prod" output -raw domain_owner_alias)" \
-    || { echo "error: couldn't read domain_owner_alias from iac/envs/prod (apply first, or pass --key-id)" >&2; exit 1; }
+  KEY_ID="$(TF_DATA_DIR=.terraform-prod terraform -chdir="$SCRIPT_DIR/../deployment" output -raw domain_owner_alias)" \
+    || { echo "error: couldn't read domain_owner_alias from iac/deployment (init/apply as prod first, or pass --key-id)" >&2; exit 1; }
 fi
 
 # Read the raw hex: hidden prompt if interactive, else stdin.

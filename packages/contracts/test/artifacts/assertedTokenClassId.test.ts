@@ -2,17 +2,14 @@
  * OxideToken class-id drift sentinel.
  *
  * Pinned to the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at
- * the pinned commit (`78028604`), compiled with the same
- * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. That commit
- * renamed the lazy-deposit surface (`store_unclaimed_deposit` -> `store_deposit`,
- * `enumerate_spendable_notes` -> `enumerate_owned_notes`), so the class id moved.
+ * the pinned commit (`5e839cdb`), compiled with the same
+ * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. That pin's token
+ * changes (backward spent-deposit pruning in oxide #426, registry-gated deposits
+ * in #427, k1 constant renames) moved the class id off the previous cut's.
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` checks the local build against the live instance
- * running it. That is the **dev** manifest's `v5.current.l2Token`, not staging's:
- * dev deployed `6cdb8d58` — two commits back, byte-identical here since the
- * intervening commits touch only the resolver circuit — while staging is still on
- * the previous cut (`aff68f33`). Both live on the same v5 testnet rollup, so one
- * node URL serves either instance.
+ * running it: staging's `v5.current.l2Token`, deployed from this pin, so local build
+ * and deployed bytecode agree.
  *
  * Re-pin per oxide deployment roll:
  * 1. Bump `vendor/oxide` to the new deploy commit.
@@ -31,11 +28,11 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
-const EXPECTED_CLASS_ID = "0x2538757aae83058d73a54e9906efbccd8d59057f4bb41ee2eeb1b5560692c778"
+const EXPECTED_CLASS_ID = "0x2dab35fe062ac12451b668acdab9e9d5d6399ba2242167b99620b3f3581132e8"
 
 const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 const LIVE_ASSERTED_TOKEN_ADDRESS =
-  "0x147b2eb969c65c4c6abfea7f039116dd926571449e5ea3da8cb4dc43ce4695ab"
+  "0x1f83569d040daa5a126db19246b26d690ec03cffca181e49925818a3c0b7e56b"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

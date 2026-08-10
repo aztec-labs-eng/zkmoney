@@ -41,7 +41,7 @@ const ZERO_BYTES32 = `0x${"0".repeat(64)}` as Hex
 
 const registryAbi = parseAbi([
   "struct K1Point { uint256 x; uint256 y; }",
-  "struct User { bytes32 nameHash; bytes32 l2Address; uint256 rollupVersion; K1Point stealthPublicKey; address resolver; }",
+  "struct User { bytes32 nameHash; bytes32 l2Address; uint256 rollupVersion; K1Point publicKey; address resolver; }",
   "function getUser(address userAddress) view returns (User)",
   "function updateUserL2Address(bytes32 l2Address, uint256 rollupVersion)",
 ])

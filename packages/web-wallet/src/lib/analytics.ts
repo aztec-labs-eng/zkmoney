@@ -1,18 +1,67 @@
-export type AnalyticsEvent = PXE_BOOT_EVENT | ONBOARDING_EVENT | ACTION_EVENT
+export type AnalyticsEvent =
+  | PXE_BOOT_EVENT
+  | ONBOARDING_EVENT
+  | ACTION_EVENT
+  | SEND_EVENT
+  | DEPOSIT_EVENT
+  | WITHDRAW_EVENT
+  | TX_TIMING_EVENT
 
 export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
+
+/** Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry. */
+export type TX_TIMING_EVENT = "tx_timing"
 
 export type ONBOARDING_EVENT =
   | "onboarding_started"
   | "onboarding_signin_completed"
   | "onboarding_account_created"
+  // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
+  // (optimistic path). The confirmed event for a submitted op fires from the detection tick with
+  // custody_to_confirmed_ms from the durable record, so the pair never needs cross-session pairing.
   | "onboarding_tag_claimed"
+  | "onboarding_tag_custody"
   | "onboarding_oxide_stage"
   | "onboarding_email_step"
   | "onboarding_completed"
 
 /** Screen-action failures, reported by useAsyncAction for any named action. */
 export type ACTION_EVENT = "action_failed"
+
+/**
+ * Contact-send funnel (ULT-497): one event per settled transfer, confirm-to-mine duration plus the
+ * amount range. The per-phase breakdown (sim/enclave/witgen/proving) rides tx_timing, flow "send".
+ */
+export type SEND_EVENT = "send_submitted"
+
+/**
+ * Withdraw funnel (ULT-503). The screen emits the first three; the last two ride the persisted
+ * record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1 wait that
+ * outlives the tab still reports on the next mount. `l1_wait_ms` (finalization-ready → finalized)
+ * is the headline number.
+ */
+export type WITHDRAW_EVENT =
+  | "withdraw_opened"
+  | "withdraw_confirmed"
+  | "withdraw_submitted"
+  | "withdraw_finalization_ready"
+  | "withdraw_finalized"
+
+/**
+ * SIPA deposit funnel (ULT-502). The resolve pair times the address derivation; the publish pair
+ * times the ZK resolution proof + sponsored broadcast behind it (the headline number). Stage laps
+ * ride deposit_resolve_stage like onboarding_oxide_stage. No event ever carries the address.
+ */
+export type DEPOSIT_EVENT =
+  | "deposit_sheet_opened"
+  | "address_resolve_started"
+  | "deposit_resolve_stage"
+  | "address_resolve_succeeded"
+  | "address_resolve_failed"
+  | "address_published"
+  | "address_publish_failed"
+  | "deposit_funded"
+  | "deposit_swept"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -35,6 +84,18 @@ export function bindAnalyticsConsent(getter: () => boolean) {
 export function analyticsEnabled(): boolean {
   return !!analyticsUrl && consentGranted()
 }
+
+/**
+ * Consent disclosure, shared by the onboarding modal and the Settings caption so the two can't
+ * drift. Paylink events carry amount ranges and a hashed link identifier (derived from the
+ * on-chain initHash), so neither may promise that amounts are never sent nor that nothing is
+ * chain-derived — "anonymized link identifier" is the honest phrasing.
+ */
+export const ANALYTICS_CONSENT_COPY =
+  "Share anonymous usage events — onboarding progress, timings, and payment-link activity as amount ranges (like “under $50”) tied to an anonymized link identifier. Never exact amounts, addresses, or tags. You can change this any time in Settings."
+
+export const ANALYTICS_SETTINGS_COPY =
+  "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
 
 /** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
 export function sessionId(): string {
@@ -64,6 +125,67 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
         app_version: appVersion,
         props,
       }),
+    }).catch(() => {})
+  } catch {
+    // Analytics must never break the app.
+  }
+}
+
+/** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
+const AMOUNT_BUCKETS: [bigint, string][] = [
+  [5n, "<5"],
+  [10n, "<10"],
+  [50n, "<50"],
+  [100n, "<100"],
+  [500n, "<500"],
+  [1000n, "<1k"],
+]
+
+/** Compares in atomic units — an exact amount never becomes a float and never leaves the device. */
+export function amountBucket(amount: bigint, decimals: number): string {
+  const scale = 10n ** BigInt(decimals)
+  for (const [threshold, label] of AMOUNT_BUCKETS) if (amount < threshold * scale) return label
+  return ">=1k"
+}
+
+const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v1"
+
+/**
+ * Funnel join key, client stage. Creator and claimant both hold initHash, so both derive the same
+ * value — but initHash is on-chain public, so this hash is chain-recomputable on its own. The
+ * server's pepper is what actually breaks the join back to the paylink; this stage only keeps the
+ * raw field off the wire.
+ */
+export async function paylinkPh(initHash: { toBuffer(): Uint8Array }): Promise<string> {
+  const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
+  const bytes = initHash.toBuffer()
+  const input = new Uint8Array(prefix.length + bytes.length)
+  input.set(prefix)
+  input.set(bytes, prefix.length)
+  const digest = await crypto.subtle.digest("SHA-256", input)
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+export interface PaylinkEvent {
+  stage: "created" | "claimed"
+  flavor: "direct" | "email" | "zk"
+  amount_bucket: string
+  paylink_ph: string
+}
+
+/**
+ * Paylink events take their own route: fireEvent posts to /events, whose lenient table has no
+ * peppered pid column, so a paylink hash landing there would be chain-joinable. No session id —
+ * the pid is the only join, deliberately.
+ */
+export function firePaylinkEvent(event: PaylinkEvent) {
+  if (!analyticsEnabled()) return
+  try {
+    void fetch(`${analyticsUrl}/paylink-events`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...event, app_version: appVersion }),
     }).catch(() => {})
   } catch {
     // Analytics must never break the app.
@@ -104,6 +226,7 @@ export type FailureCode =
   | "registry_mismatch"
   | "key_not_installed"
   | "contract_missing"
+  | "user_not_registered"
   | "unknown"
 
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
@@ -122,6 +245,8 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/Registry resolves/, "registry_mismatch"],
   [/no r1 key was installed/, "key_not_installed"],
   [/not found on-chain|not registered in PXE/, "contract_missing"],
+  [/UserNotFound|User not found/, "user_not_registered"],
+  [/no account for this session/, "wallet_locked"],
 ]
 
 export function failureCode(error: unknown): FailureCode {

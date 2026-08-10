@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && pnpm build:sdk && pnpm typecheck",
-    "typecheck": "pnpm --prefix account-service typecheck && pnpm --prefix address-registry typecheck && pnpm --prefix email-registry typecheck && pnpm --prefix zkmoney-api typecheck && tsc --noEmit -p tsconfig.fpc.json",
+    "typecheck": "pnpm --prefix account-service typecheck && pnpm --prefix address-registry typecheck && pnpm --prefix oidc-jwk-cron typecheck && pnpm --prefix zkmoney-api typecheck && tsc --noEmit -p tsconfig.fpc.json",
     "build:sdk": "pnpm --prefix ../sdk build",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "run:deploy": "rm -rf pxe-* && tsx scripts/deploy.ts",
@@ -27,6 +27,7 @@
     "sandbox:drive-blocks": "tsx scripts/driveSandboxBlocks.ts",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
     "test": "vitest run",
+    "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:fpc": "rm -rf pxe-* && USE_LOCAL_ARTIFACT=true vitest run --config test/fpc/vitest.config.ts",
     "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
   },
@@ -35,6 +36,7 @@
     "@aztec/accounts": "v5.1.0",
     "@aztec/aztec.js": "v5.1.0",
     "@aztec/bb.js": "v5.1.0",
+    "@aztec/constants": "v5.1.0",
     "@aztec/ethereum": "v5.1.0",
     "@aztec/foundation": "v5.1.0",
     "@aztec/noir-contracts.js": "v5.1.0",

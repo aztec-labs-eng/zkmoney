@@ -43,11 +43,8 @@ set -euo pipefail
 
 # dashed slug = Secrets Manager path / runtime service name; underscored = Postgres role/db.
 SERVICES=(
-  # DEFERRED (2026-07-14): email-registry not in the initial prod launch — see the
-  # runbook's "Re-enabling deferred services" section. account-service still needs
-  # its DB, so RDS stays. Re-add the line below to re-enable.
-  # "email-registry:email_registry"
   "account-service:account_service"
+  "zkmoney-api:zkmoney_api"
 )
 
 log() { echo "[bootstrap] $*" >&2; }
@@ -106,9 +103,9 @@ ensure_extensions() {
   local db="$1"
   local exts=""
   case "$db" in
-    # No current service needs a pre-created extension (account-service +
-    # email-registry migrations are plain DDL). Add a case here if a future
-    # migration does CREATE EXTENSION — the per-service LOGIN role can't.
+    # No current service needs a pre-created extension (all migrations are
+    # plain DDL). Add a case here if a future migration does CREATE
+    # EXTENSION — the per-service LOGIN role can't.
     *) exts="" ;;
   esac
   for ext in $exts; do
@@ -116,6 +113,29 @@ ensure_extensions() {
     PGPASSWORD="$MASTER_PASS" psql \
       "postgresql://${MASTER_USER}:${MASTER_PASS}@${RDS_ENDPOINT}:${RDS_PORT}/${db}?sslmode=require" \
       -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS \"${ext}\""
+  done
+}
+
+# Create the group roles a service's migrations GRANT to, AS MASTER. Same
+# constraint as ensure_extensions: the per-service LOGIN role has no CREATEROLE,
+# so a migration doing `CREATE ROLE` hits 42501. Pre-creating here lets the
+# migration's pg_roles guard short-circuit before the privilege check.
+ensure_roles() {
+  local db="$1"
+  local roles=""
+  case "$db" in
+    # zkmoney-api's 004 migration grants SELECT on the k-anonymous paylink views
+    # to this group; analysts get read access by being GRANTed into it.
+    zkmoney_api) roles="zkmoney_reporting" ;;
+    *) roles="" ;;
+  esac
+  for role in $roles; do
+    log "ensuring group role ${role}"
+    psql_master -c "DO \$\$ BEGIN
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') THEN
+        CREATE ROLE \"${role}\" NOLOGIN;
+      END IF;
+    END \$\$"
   done
 }
 
@@ -153,6 +173,7 @@ for entry in "${SERVICES[@]}"; do
 
   grant_role_on_database "$pg_name" "$pg_name"
   ensure_extensions "$pg_name"
+  ensure_roles "$pg_name"
 
   if [ -n "$new_pass" ]; then
     # no-verify (not require): node-postgres' pg-connection-string maps
