@@ -147,7 +147,7 @@ jobs:
           PROVER_TEST_DELAY_MS: "120000"
         run: |
           nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
-          AZTEC_LOG_FILE=/tmp/aztec-sandbox.log .github/scripts/wait/wait-for-sandbox.sh 120
+          AZTEC_LOG_FILE=/tmp/aztec-sandbox.log .github/scripts/bootstrap/wait-for-sandbox.sh 120
 
       - name: Build sdk chain (cache miss only)
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'
