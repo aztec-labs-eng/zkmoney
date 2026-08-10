@@ -289,10 +289,21 @@ jobs:
           jobs -p | xargs -r kill || true
 
   fpc-helpers:
-    name: FPC Deploy Helpers + Claim FPC
+    name: FPC Tests (${{ matrix.shard.name }})
     needs: [build-contracts]
     runs-on: gantry-aztec-8cpu
     if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          # Four suites over two runners, split by measured duration — claim-fpc alone
+          # runs ~2x the other three combined — so wall time is the slowest shard, not
+          # the sum. Each `groups` token gates its step below via contains(), so tokens
+          # have to stay collision-free substrings.
+          - { name: "helpers + unit", groups: "backend-unit gas-inventory fpc-helpers" }
+          - { name: "claim-fpc", groups: "claim-fpc" }
 
     steps:
       - uses: actions/checkout@v4
@@ -373,6 +384,7 @@ jobs:
       # Sandbox-free, but they need the contract artifacts and the built sdk this runner
       # already has: the ClaimFPC config-fingerprint cases.
       - name: Run backend unit tests
+        if: contains(matrix.shard.groups, 'backend-unit')
         env:
           CI: true
         run: cd packages/backend && pnpm test:unit
@@ -382,18 +394,21 @@ jobs:
       # sandbox suites below CANNOT catch — sandbox fees are ~200,000x under testnet's, so a limit
       # that overshoots a whitelist ceiling still sails through there.
       - name: Run ClaimFPC gas inventory tests
+        if: contains(matrix.shard.groups, 'gas-inventory')
         env:
           CI: true
         run: cd packages/sdk && pnpm test -- feePaymentMethod/
 
       - name: Run FPC helper tests
+        if: contains(matrix.shard.groups, 'fpc-helpers')
         env:
           CI: true
         run: cd packages/backend && pnpm test:fpc
 
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build, and this
-      # runner otherwise holds a single suite.
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Its own
+      # shard because it alone runs ~2x the rest of this job combined.
       - name: Run Claim FPC Tests
+        if: contains(matrix.shard.groups, 'claim-fpc')
         run: cd packages/sdk && pnpm test -- fpc/
 
       - name: Stop background processes
