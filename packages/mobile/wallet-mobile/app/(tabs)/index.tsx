@@ -194,7 +194,7 @@ function HomeWithAccount() {
 
   const { currentWalletIdentity } = useUserProfile()
   const userTag = currentWalletIdentity.tag
-  const registrationSnapshot = useRegistrationState()
+  const registrationSnapshot = useRegistrationState(obsidionAccount?.getAddress().toString())
   const handleRegistrationBadgeTap = useRegistrationBadgeTap(registrationSnapshot)
 
   // ─── Deposit flow ────────────────────────────────────────────────────────

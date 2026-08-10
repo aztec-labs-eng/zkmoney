@@ -107,6 +107,11 @@ export interface AccountServiceConfig {
   acceptedCredentials: AcceptedCredential[]
   /** X sign-in config; required when "xauth" is enabled or "x-session" is accepted. */
   xAuth?: XAuthConfig
+  /**
+   * Wire ENS domain (`oxidestaging.eth` staging, `zk.money` mainnet) for the x-session name
+   * binding. Required with "xauth": session mint stores a digest of the handle's nameHash over it.
+   */
+  ensDomain?: string
 }
 
 function requireEnv(name: string): string {
@@ -328,6 +333,17 @@ export function loadConfig(): AccountServiceConfig {
     }
   }
 
+  // Minting a session stores a digest of the handle's nameHash over this domain, so the binding
+  // needs it at session creation, not just at /domain/sign. Fail closed at boot: without it,
+  // /domain/sign would sign any name for any signed-in X account.
+  const ensDomain = process.env.OXIDE_ACCOUNT_ENS_DOMAIN?.trim() || undefined
+  if (wantsXAuth && !ensDomain) {
+    throw new Error(
+      'OXIDE_ACCOUNT_ENS_DOMAIN is required with "xauth" — a session binds its X sign-in to ' +
+        "namehash(<handle>.<ensDomain>) at mint, and /domain/sign refuses any other name",
+    )
+  }
+
   const domainOwnerPrivateKey = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY as
     | Hex
     | undefined
@@ -434,5 +450,6 @@ export function loadConfig(): AccountServiceConfig {
     ),
     acceptedCredentials,
     xAuth,
+    ensDomain,
   }
 }

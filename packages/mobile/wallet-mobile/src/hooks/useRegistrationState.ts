@@ -22,17 +22,25 @@ export interface RegistrationSnapshot {
 }
 
 /** The record the badges act on: the open one, else the latest unacknowledged failure. */
-function badgeRecord(store: PendingRegistrationStore): PendingRegistrationRecord | null {
-  return store.current() ?? store.latestFailed()
+function badgeRecord(
+  store: PendingRegistrationStore,
+  l2Address?: string,
+): PendingRegistrationRecord | null {
+  return store.current(l2Address) ?? store.latestFailed(l2Address)
 }
 
-export function useRegistrationState(): RegistrationSnapshot {
+/**
+ * `activeL2Address` scopes the badge to the active wallet — a registration another wallet on this
+ * device left in flight must not pin this one's status. Unscoped while the account is still
+ * loading.
+ */
+export function useRegistrationState(activeL2Address?: string): RegistrationSnapshot {
   const [snapshot, setSnapshot] = useState<RegistrationSnapshot>({ state: "none", record: null })
 
   useEffect(() => {
     const store = pendingRegistrationStore()
     const recompute = () => {
-      const record = badgeRecord(store)
+      const record = badgeRecord(store, activeL2Address)
       setSnapshot({ state: registrationUiState(record), record })
     }
     recompute()
@@ -42,7 +50,7 @@ export function useRegistrationState(): RegistrationSnapshot {
       unsubscribe()
       clearInterval(timer)
     }
-  }, [])
+  }, [activeL2Address])
 
   return snapshot
 }

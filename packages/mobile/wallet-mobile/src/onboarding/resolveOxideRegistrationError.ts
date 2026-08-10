@@ -1,6 +1,6 @@
 import { OxideManifestValidationError } from "@obsidion/core/oxide"
 
-import { AccountServiceError } from "@obsidion/front-core"
+import { AccountServiceError, claimRefusalReason } from "@obsidion/front-core"
 import { logger } from "@/utils/logger"
 
 /**
@@ -29,7 +29,14 @@ export function resolveOxideRegistrationError(err: unknown): string {
   logger.warn("[Onboarding] oxide registration failed:", summarizeError(err))
 
   if (err instanceof AccountServiceError) {
-    if (err.status === 409) return AMBIGUOUS
+    if (err.status === 409) {
+      // The claim ledger's typed refusals are all wait-and-retry states on OUR OWN earlier
+      // attempt — steering the user to a different tag here would abandon a name they hold.
+      const reason = claimRefusalReason(err)
+      if (reason === "claim_inflight" || reason === "claim_superseded") return CLAIM_IN_FLIGHT
+      if (reason === "claim_conflict") return CLAIM_HELD
+      return AMBIGUOUS
+    }
     if (err.status === 429 || err.status >= 500) return SERVICE_UNAVAILABLE
     return GENERIC
   }
@@ -59,6 +66,10 @@ const SERVICE_UNAVAILABLE =
   "Our registration service is temporarily unavailable. Please try again in a moment."
 const AMBIGUOUS =
   "This tag may already be registered. Reopen the app to check — if it isn't yours, try again with a different tag."
+const CLAIM_IN_FLIGHT =
+  "We're still finishing your earlier attempt for this tag. Wait a moment and try again."
+const CLAIM_HELD =
+  "An earlier attempt from this device still holds this tag. Try again in about an hour, or pick a different tag."
 const MANIFEST_UNREACHABLE =
   "Couldn't reach the registration network. Please try again in a moment."
 const NOT_CONFIGURED = "Registration isn't configured on this build."
