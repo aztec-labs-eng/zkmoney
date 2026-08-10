@@ -7,5 +7,11 @@
     "deploy": "arn:aws:iam::482881544723:role/github-actions-staging",
     "infra": "arn:aws:iam::482881544723:role/github-actions-infra-staging",
     "infraPlan": "arn:aws:iam::482881544723:role/github-actions-infra-staging-plan"
+  },
+  "contracts": {
+    "network": "testnet"
+  },
+  "config": {
+    "profile": "testnet"
   }
 }

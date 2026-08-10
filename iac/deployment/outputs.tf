@@ -116,3 +116,13 @@ output "config_service_profiles_base_url" {
   description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://config.<zone>/profiles/)."
   value       = module.backend_tier.config_service_profiles_base_url
 }
+
+output "deployment_releases_table_name" {
+  description = "Commit-scoped deployment release records consumed by deployctl."
+  value       = module.deployment_releases.name
+}
+
+output "deployment_releases_table_arn" {
+  description = "ARN used to scope deploy-writer IAM to this target's release table."
+  value       = module.deployment_releases.arn
+}

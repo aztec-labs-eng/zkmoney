@@ -9,14 +9,17 @@
     "start": "tsx src/serve.ts",
     "dev": "tsx watch src/serve.ts",
     "validate": "tsx src/validate.ts",
+    "release": "tsx src/releaseCli.ts",
     "publish:profile": "tsx src/publish.ts",
     "pretest": "pnpm --filter @obsidion/core build",
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.658.0",
     "@aws-sdk/client-cloudfront": "^3.658.0",
     "@aws-sdk/client-s3": "^3.658.0",
     "@aws-sdk/client-ssm": "^3.658.0",
+    "@aws-sdk/util-dynamodb": "^3.658.0",
     "@obsidion/core": "workspace:*",
     "cors": "^2.8.5",
     "express": "^4.21.2",

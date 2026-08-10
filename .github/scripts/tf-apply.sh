@@ -8,6 +8,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 ROOT="$("${HERE}/tf-root.sh" "${1:?job id required}")"
 ENV="$("${HERE}/tf-root.sh" -e "$1")"
 cd "${ROOT}"
@@ -33,3 +34,11 @@ fi
 
 terraform apply -input=false -lock-timeout=120s tfplan
 echo "### ✅ \`${ROOT}\`${ENV:+ (${ENV})} applied" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+
+# Account roots create permissions but publish no client facts. A successful joint app-root apply
+# snapshots its client-safe SSM facts into this checkout's release; plan-only runs return above.
+if [ "${ROOT}" = "iac/deployment" ] && [ -n "${ENV}" ]; then
+  source_commit="$(git -C "${REPO_ROOT}" rev-parse HEAD)"
+  pnpm --dir "${REPO_ROOT}/packages/backend/config-service" release -- \
+    record-infra --target "${ENV}" --source-commit "${source_commit}"
+fi

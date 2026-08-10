@@ -21,6 +21,13 @@ data "aws_iam_policy_document" "staging_deploy" {
     }
   }
 
+  # Every deploy layer publishes only its subtree in the commit-scoped release item. UpdateItem is
+  # sufficient for conditional creation and component writes; GetItem validates an existing plan.
+  statement {
+    actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem"]
+    resources = ["arn:aws:dynamodb:${var.aws_region}:*:table/obsidion-staging-deployment-releases"]
+  }
+
   # BatchGetImage + GetDownloadUrlForLayer look read-only but buildx needs them: its post-push
   # manifest verification and gha cache reads 403 without them.
   statement {
@@ -329,9 +336,12 @@ data "aws_iam_policy_document" "staging_infra" {
 
   # Same deterministic-name reasoning as Lambda above.
   statement {
-    sid       = "Dynamodb"
-    actions   = ["dynamodb:*"]
-    resources = ["arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks"]
+    sid     = "Dynamodb"
+    actions = ["dynamodb:*"]
+    resources = [
+      "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks",
+      "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/obsidion-staging-deployment-releases",
+    ]
   }
 
   # kms:CreateKey can't be resource-scoped — no ARN exists for a key that doesn't exist yet.
@@ -534,9 +544,12 @@ data "aws_iam_policy_document" "staging_infra_read" {
   }
 
   statement {
-    sid       = "DynamodbRead"
-    actions   = ["dynamodb:Describe*", "dynamodb:List*"]
-    resources = ["arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks"]
+    sid     = "DynamodbRead"
+    actions = ["dynamodb:Describe*", "dynamodb:List*"]
+    resources = [
+      "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks",
+      "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/obsidion-staging-deployment-releases",
+    ]
   }
 
   statement {

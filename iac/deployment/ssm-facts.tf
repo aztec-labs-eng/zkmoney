@@ -9,6 +9,7 @@ locals {
     "address-registry/bucket"          = module.backend_tier.address_registry_bucket
     "address-registry/distribution-id" = module.backend_tier.address_registry_distribution_id
     "address-registry/url"             = module.backend_tier.address_registry_url
+    "deployment-releases/table-name"   = module.deployment_releases.name
     # Stable service DNS, not the CloudFront domain. Suffix == zone in both tiers;
     # mirrors the service_domain_suffix ternary in environment.tf.
     "services/account-service/url" = "https://account.${var.environment == "prod" ? "zk.money" : "staging.zk.money"}"

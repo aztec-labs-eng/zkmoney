@@ -97,6 +97,9 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter @obsidion/config-service...
       - env:
           PLAN_ONLY: ${{ inputs.plan_only }}
         run: .github/scripts/tf-apply.sh ${{ github.job }}
@@ -154,6 +157,9 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter @obsidion/config-service...
       - env:
           PLAN_ONLY: ${{ inputs.plan_only }}
         run: .github/scripts/tf-apply.sh ${{ github.job }}

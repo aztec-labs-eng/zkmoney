@@ -12,6 +12,7 @@ Manager and are resolved at the consumption point.
 | `awsRegion`    | Primary region (both targets are locked to eu-west-2).                  |
 | `ssmPrefix`    | The target's SSM namespace root. Non-secret published facts live under `<ssmPrefix>/facts/…` (written by `iac/deployment`, see `ssm-facts.tf`); service secrets live under `<ssmPrefix>/<service>/…`. Facts consumers get IAM on the facts subtree only, never the whole prefix. |
 | `roles`        | GitHub-OIDC role ARNs for this target (defined in `iac/accounts/`): `deploy` (backend/contracts deploys), `infra` (terraform apply of `iac/deployment`), `infraPlan` (read-only plan role, where one exists). Prod currently uses `github-actions-admin-prod` for both. |
+| `config`       | Checked-in config profile identity for reconciliation (`profile` only). Band IDs are allocated from release provenance and never belong to target metadata. Targets without a valid profile (currently prod) cannot reconcile. |
 
 Account-bootstrap identity (`iac/accounts/` itself) is deliberately absent: it mints these
 roles, so it is not a target the tooling can act on.

@@ -17,6 +17,8 @@ usage() {
 Usage: scripts/deployctl <layer> <action> --target <target>
 
   infra deploy      --target staging|prod [--dry-run]   terraform apply of iac/deployment (--dry-run plans only)
+  release plan      --target staging|prod --components infra,backend,contracts
+                    [--services <csv>] [--contracts <csv>] [--correct-plan]
   contracts deploy      (not wired yet)
   backend build|roll    (not wired yet)
   config reconcile      (not wired yet)
@@ -31,11 +33,15 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" dry_run=false
+target="" dry_run=false components="" services="" contracts="" correct_plan=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
+    --components) components="${2:?--components needs a value}"; shift 2 ;;
+    --services) services="${2:?--services needs a value}"; shift 2 ;;
+    --contracts) contracts="${2:?--contracts needs a value}"; shift 2 ;;
+    --correct-plan) correct_plan=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -55,17 +61,44 @@ check_aws_account() {
     die "credentials belong to account ${actual_account}, not ${target}'s account ${expected_account}"
 }
 
+source_commit() {
+  need git
+  git rev-parse HEAD
+}
+
+require_clean_tracked_worktree() {
+  git diff --quiet && git diff --cached --quiet ||
+    die "tracked worktree changes present; check out and deploy the exact commit you intend to release"
+}
+
 case "${layer} ${action}" in
   "infra deploy")
+    [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}" = false ] ||
+      die "'infra deploy' takes only --target and --dry-run"
     need terraform
     check_aws_account
     if [ "${dry_run}" = true ]; then
       PLAN_ONLY=true exec .github/scripts/tf-apply.sh "plan-${target}-app"
     fi
+    need pnpm
+    require_clean_tracked_worktree
     exec .github/scripts/tf-apply.sh "apply-${target}-app"
     ;;
+  "release plan")
+    [ "${dry_run}" = false ] || die "'release plan' does not take --dry-run"
+    [ -n "${components}" ] || die "--components is required"
+    need pnpm
+    check_aws_account
+    require_clean_tracked_worktree
+    args=(plan --target "${target}" --source-commit "$(source_commit)" --components "${components}")
+    [ -z "${services}" ] || args+=(--services "${services}")
+    [ -z "${contracts}" ] || args+=(--contracts "${contracts}")
+    [ "${correct_plan}" != true ] || args+=(--correct-plan)
+    exec pnpm --dir packages/backend/config-service release -- "${args[@]}"
+    ;;
   "contracts deploy"|"backend build"|"backend roll"|"config reconcile")
-    [ "${dry_run}" = false ] || die "'${layer} ${action}' does not take --dry-run"
+    [ "${dry_run}" = false ] && [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}" = false ] ||
+      die "'${layer} ${action}' does not take these arguments"
     die "'${layer} ${action}' is not wired yet"
     ;;
   *)

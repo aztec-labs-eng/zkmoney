@@ -6,5 +6,11 @@
   "roles": {
     "deploy": "arn:aws:iam::478111025638:role/github-actions-admin-prod",
     "infra": "arn:aws:iam::478111025638:role/github-actions-admin-prod"
+  },
+  "contracts": {
+    "network": "mainnet"
+  },
+  "config": {
+    "profile": "mainnet"
   }
 }
