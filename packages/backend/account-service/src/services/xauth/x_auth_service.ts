@@ -14,6 +14,8 @@ import { createHash, randomBytes } from "crypto"
 
 import { HttpError } from "../../httpError.js"
 import { subjectForXUser } from "../../gating/xSessionCredential.js"
+import { boundNameDigest, composeWireNameHash } from "../domain/wireNameHash.js"
+import type { IdentityHasher } from "../../stores/identityHash.js"
 import type { PgXSessionStore } from "../../stores/PgXSessionStore.js"
 import type { XApi } from "./x_api.js"
 
@@ -50,6 +52,8 @@ export class XAuthService {
     private readonly api: XApi,
     private readonly sessions: PgXSessionStore,
     private readonly config: XAuthServiceConfig,
+    /** Turns the verified handle into the stored name binding at mint time; the DB never sees the handle. */
+    private readonly binding: { hasher: IdentityHasher; ensDomain: string },
   ) {}
 
   get redirectUri(): string {
@@ -83,6 +87,7 @@ export class XAuthService {
   async createSession(p: { code: string; state: string; publicKey: PublicKeyJwk }): Promise<{
     sessionId: string
     subject: string
+    handle: string
     expiresInSeconds: number
   }> {
     assertP256Jwk(p.publicKey)
@@ -92,10 +97,14 @@ export class XAuthService {
     if (!codeVerifier) throw new HttpError(400, "unknown or expired sign-in state")
 
     let subject: string
+    let handle: string
     try {
       const { accessToken } = await this.api.exchangeCode(p.code, codeVerifier)
       const identity = await this.api.identify(accessToken)
       subject = subjectForXUser(identity.id)
+      // Lowercased once here; every consumer (the /domain/sign binding, the client's tag) reads
+      // the canonical form. X handles are [A-Za-z0-9_], so lowercasing is the whole normalization.
+      handle = identity.handle.toLowerCase()
     } catch (err) {
       console.error("[xauth] code exchange failed:", err)
       throw new HttpError(401, "X sign-in failed")
@@ -103,13 +112,19 @@ export class XAuthService {
 
     const sessionId = randomBytes(32).toString("base64url")
     const expiresAt = Math.floor(Date.now() / 1000) + this.config.sessionTtlSeconds
+    // ensDomain is boot-fixed, so the binding check reduces to digest equality at /domain/sign.
+    // The plaintext handle goes only to the client (below), from this in-memory value.
     await this.sessions.createSession({
       sessionId,
       subject,
+      boundName: boundNameDigest(
+        this.binding.hasher,
+        composeWireNameHash(handle, this.binding.ensDomain),
+      ),
       publicKey: p.publicKey as JsonWebKey,
       expiresAtSeconds: expiresAt,
     })
 
-    return { sessionId, subject, expiresInSeconds: this.config.sessionTtlSeconds }
+    return { sessionId, subject, handle, expiresInSeconds: this.config.sessionTtlSeconds }
   }
 }

@@ -1,10 +1,11 @@
 /**
  * The X OAuth 2.0 surface account-service depends on, behind an interface so the routes can be
  * exercised without reaching the network. Two calls: exchange an authorization code for a token,
- * then read the authenticated user's id.
+ * then read the authenticated user's id + handle.
  *
- * The id is all we keep — it is the Sybil anchor. Handles are mutable and are never authority for
- * anything; the tag a user claims is their own input, checked on-chain.
+ * The id is the Sybil anchor (stable; handles are mutable). The handle is the ONLY name an
+ * x-session may claim: /domain/sign refuses a nameHash that isn't the session handle's
+ * (DESIGN.md §3.5).
  */
 
 const X_TOKEN_URL = "https://api.x.com/2/oauth2/token"
@@ -13,6 +14,8 @@ const X_ME_URL = "https://api.x.com/2/users/me"
 export interface XIdentity {
   /** X's immutable numeric account id. */
   id: string
+  /** The account's current handle (`username`), as X returns it. */
+  handle: string
 }
 
 export interface XApi {
@@ -76,9 +79,13 @@ export class HttpXApi implements XApi {
   async identify(accessToken: string): Promise<XIdentity> {
     const json = (await this.fetchJson(X_ME_URL, {
       headers: { Authorization: `Bearer ${accessToken}` },
-    })) as { data?: { id?: unknown } }
+    })) as { data?: { id?: unknown; username?: unknown } }
     const id = json.data?.id
+    const handle = json.data?.username
     if (typeof id !== "string" || id.length === 0) throw new Error("X /users/me carried no id")
-    return { id }
+    if (typeof handle !== "string" || handle.length === 0) {
+      throw new Error("X /users/me carried no username")
+    }
+    return { id, handle }
   }
 }

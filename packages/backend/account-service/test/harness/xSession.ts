@@ -24,14 +24,15 @@ export function generateSessionKeys() {
   return { privateKey, publicKey, jwk: publicKey.export({ format: "jwk" }) as JsonWebKey }
 }
 
-/** An X session store stubbed to one in-memory session, with a real monotonic CAS. */
-export function fakeSessionStore(subject: string, publicKey: JsonWebKey) {
+/** An X session store stubbed to one in-memory session, with a real monotonic CAS. Omitting
+ * `boundName` yields a session that vouches for no name, so /domain/sign skips the binding. */
+export function fakeSessionStore(subject: string, publicKey: JsonWebKey, boundName?: Buffer) {
   let counter = 0
   return {
     store: {
       getSession: vi.fn(async (id: string) =>
         id === SESSION_ID
-          ? { subject, publicKey, counter, expiresAt: Date.now() + 60_000 }
+          ? { subject, boundName, publicKey, counter, expiresAt: Date.now() + 60_000 }
           : undefined,
       ),
       advanceCounter: vi.fn(async (id: string, next: number) => {
