@@ -12,6 +12,7 @@ import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
   GlassRowCard,
+  GradientToggle,
   Icon,
   PrimaryGradientButton,
   ScreenNavBar,
@@ -43,12 +44,21 @@ export function NewLinkScreen() {
 
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
+  const [protectEnabled, setProtectEnabled] = useState(false)
+  const [email, setEmail] = useState("")
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  const trimmedEmail = email.trim()
+  // Same shape check as onboarding's EmailStep; the SDK enforces the 64-byte cap at create.
+  const validEmail =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
+    new TextEncoder().encode(trimmedEmail).length <= 64
+  const emailLocked = protectEnabled && !!trimmedEmail
+  const canContinue = validAmount && (!protectEnabled || validEmail)
   // The asset layer (tokenService, teeSigner) connects async after mount; the CTA waits for it.
   const ready = !!(
     obsidionWallet &&
@@ -73,7 +83,9 @@ export function NewLinkScreen() {
       }
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals.
-      setLink(await createSponsoredLink(deps, amount, setStage))
+      setLink(
+        await createSponsoredLink(deps, amount, setStage, emailLocked ? trimmedEmail : undefined),
+      )
       setPhase("success")
     } catch (e) {
       showReportableError(e, "paylink:create")
@@ -103,18 +115,49 @@ export function NewLinkScreen() {
               autoFocus
               value={amount}
               onChange={setAmount}
-              onSubmit={() => validAmount && setPhase("confirm")}
+              onSubmit={() => canContinue && setPhase("confirm")}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
               selectedValue={validAmount ? parsed : undefined}
               onSelect={(v) => setAmount(String(v))}
             />
+            <Card radius={16} padding={16}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>Require email to claim</div>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
+                    Only the owner of this email can claim the link
+                  </div>
+                </div>
+                <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
+              </div>
+              {protectEnabled && (
+                <div style={{ marginTop: 12 }}>
+                  <TextField
+                    placeholder="recipient@example.com"
+                    type="email"
+                    inputMode="email"
+                    value={email}
+                    onChange={setEmail}
+                    error={trimmedEmail && !validEmail ? "Enter a valid email address" : undefined}
+                    onSubmit={() => canContinue && setPhase("confirm")}
+                  />
+                </div>
+              )}
+            </Card>
           </div>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title="Continue"
-              isDisabled={!validAmount}
+              isDisabled={!canContinue}
               onClick={() => setPhase("confirm")}
             />
           </div>
@@ -125,12 +168,16 @@ export function NewLinkScreen() {
         <>
           <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
-              Anyone with the link can claim
+              {emailLocked ? `Only ${trimmedEmail} can claim` : "Anyone with the link can claim"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${parsed.toFixed(2)}</div>
           </div>
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <ConfirmationSheetDetailRow label="Link type" value="Direct" />
+            <ConfirmationSheetDetailRow
+              label="Link type"
+              value={emailLocked ? "Email-locked" : "Direct"}
+            />
+            {emailLocked && <ConfirmationSheetDetailRow label="Locked to" value={trimmedEmail} />}
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
             <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
           </Card>
@@ -156,7 +203,9 @@ export function NewLinkScreen() {
             <DoubleCheckIcon size={40} />
             <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 4px" }}>Link created</h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              ${link.amount} — share it with anyone, they claim it privately.
+              {link.flavor === "email"
+                ? `$${link.amount} — only ${link.email} can claim it, by signing in with that email in the zk.money app.`
+                : `$${link.amount} — share it with anyone, they claim it privately.`}
             </div>
           </div>
           <GlassRowCard>
