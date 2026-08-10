@@ -108,7 +108,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
     }
 
-    const config = makeTestClaimFpcConfig(
+    const config = await makeTestClaimFpcConfig(
       [
         {
           kind: KIND_BY_ADDRESS,
@@ -184,6 +184,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       const subscribePayload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: userAddr,
         innerCalls: [setupCall],
         classWitnesses: [accountWitness],
@@ -204,7 +205,10 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
 
       // ── Sponsored CREATE on the asserted token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+      const paylinkKeys = await derivePaylinkKeys({
+        secretKey: Fr.random(),
+        taggingSecret: Fr.random(),
+      })
       const depositArgs = [PAYLINK_AMOUNT, 0n, untilClaimable, tokenContract.address, userAddr]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -242,6 +246,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -297,6 +302,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -387,6 +393,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           {
             fpcAddress: fpc.fpcAddress,
             fpcArtifact: fpc.fpcArtifact,
+            policy: fpc.policy,
             user: userAddr,
             tokenContract: tokenContract as unknown as Contract,
             signer: teeSigner,

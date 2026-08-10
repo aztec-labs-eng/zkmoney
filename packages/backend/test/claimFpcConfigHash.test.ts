@@ -14,7 +14,13 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { KIND_BY_ADDRESS, KIND_BY_CLASS, KIND_BY_SELF, makeClaimFpcConfig } from "@obsidion/sdk"
+import {
+  KIND_BY_ADDRESS,
+  KIND_BY_CLASS,
+  KIND_BY_SELF,
+  buildClaimFpcPolicy,
+  type ClaimFpcWhitelistEntry,
+} from "@obsidion/sdk"
 
 import { hashClaimFpcConfig } from "../src/claimFpcConfig.js"
 
@@ -30,8 +36,12 @@ function entries(tokenTarget: Fr = TOKEN) {
   ]
 }
 
-function baseConfig(overrides: Record<string, unknown> = {}) {
-  return makeClaimFpcConfig({
+async function baseConfig(
+  overrides: Record<string, unknown> = {},
+  policyEntries: ClaimFpcWhitelistEntry[] = entries(),
+) {
+  const policy = await buildClaimFpcPolicy(policyEntries)
+  return {
     domain_owner_pub_key_x_hi: new Fr(1n),
     domain_owner_pub_key_x_lo: new Fr(2n),
     domain_owner_pub_key_y_hi: new Fr(3n),
@@ -48,18 +58,18 @@ function baseConfig(overrides: Record<string, unknown> = {}) {
     sipa_resolver_pub_key_y_hi: new Fr(10n),
     sipa_vkey_hash: new Fr(0x11n),
     refill_period: 86_400n,
-    entries: entries(),
+    policy_root: policy.root,
     ...overrides,
-  } as never)
+  } as never
 }
 
 describe("hashClaimFpcConfig", () => {
-  it("is stable across calls on an unchanged config", () => {
-    expect(hashClaimFpcConfig(baseConfig())).toBe(hashClaimFpcConfig(baseConfig()))
+  it("is stable across calls on an unchanged config", async () => {
+    expect(hashClaimFpcConfig(await baseConfig())).toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("ignores key insertion order (a fingerprint, not a serialization)", () => {
-    const forward = baseConfig() as unknown as Record<string, unknown>
+  it("ignores key insertion order (a fingerprint, not a serialization)", async () => {
+    const forward = (await baseConfig()) as unknown as Record<string, unknown>
     const shuffled = Object.fromEntries(
       Object.keys(forward)
         .reverse()
@@ -68,47 +78,51 @@ describe("hashClaimFpcConfig", () => {
     expect(hashClaimFpcConfig(shuffled as never)).toBe(hashClaimFpcConfig(forward as never))
   })
 
-  it("moves when the sponsored token address moves (oxide token redeploy)", () => {
-    const rolled = baseConfig({ entries: entries(new Fr(0x7013n)) })
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(baseConfig()))
+  it("moves when the sponsored token address moves (oxide token redeploy)", async () => {
+    const rolled = await baseConfig({}, entries(new Fr(0x7013n)))
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when the SIPA broadcaster moves", () => {
-    const rolled = baseConfig({
+  it("moves when the SIPA broadcaster moves", async () => {
+    const rolled = await baseConfig({
       sipa_broadcaster: AztecAddress.fromFieldUnsafe(new Fr(0xb0aen)),
     })
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(baseConfig()))
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when the registry EIP-712 domain separator moves (registry redeploy)", () => {
-    const rolled = baseConfig({ registry_domain_separator_lo: new Fr(0x60n) })
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(baseConfig()))
+  it("moves when the registry EIP-712 domain separator moves (registry redeploy)", async () => {
+    const rolled = await baseConfig({ registry_domain_separator_lo: new Fr(0x60n) })
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when the account factory or its clone implementation moves", () => {
-    expect(hashClaimFpcConfig(baseConfig({ factory_address: new Fr(0xfac1n) }))).not.toBe(
-      hashClaimFpcConfig(baseConfig()),
+  it("moves when the account factory or its clone implementation moves", async () => {
+    expect(hashClaimFpcConfig(await baseConfig({ factory_address: new Fr(0xfac1n) }))).not.toBe(
+      hashClaimFpcConfig(await baseConfig()),
     )
-    expect(hashClaimFpcConfig(baseConfig({ implementation_address: new Fr(0x11e1n) }))).not.toBe(
-      hashClaimFpcConfig(baseConfig()),
+    expect(
+      hashClaimFpcConfig(await baseConfig({ implementation_address: new Fr(0x11e1n) })),
+    ).not.toBe(hashClaimFpcConfig(await baseConfig()))
+  })
+
+  it("moves when a policy selector changes (renamed contract entrypoint)", async () => {
+    const rolled = await baseConfig(
+      {},
+      entries().map((e, i) => (i === 0 ? { ...e, selector: new Fr(0xacn) } : e)),
     )
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when a whitelisted selector changes (renamed contract entrypoint)", () => {
-    const rolled = baseConfig({
-      entries: entries().map((e, i) => (i === 0 ? { ...e, selector: new Fr(0xacn) } : e)),
-    })
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(baseConfig()))
+  it("moves when the SIPA broadcast entry is dropped (a deployment with SIPA unpinned)", async () => {
+    const rolled = await baseConfig(
+      {},
+      entries().filter((e) => e.kind !== KIND_BY_SELF),
+    )
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when the SIPA broadcast entry is dropped (a deployment with SIPA unpinned)", () => {
-    const rolled = baseConfig({ entries: entries().filter((e) => e.kind !== KIND_BY_SELF) })
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(baseConfig()))
-  })
-
-  it("distinguishes a bigint from its decimal string (no lossy coercion)", () => {
-    expect(hashClaimFpcConfig(baseConfig({ refill_period: 86_400n }))).not.toBe(
-      hashClaimFpcConfig(baseConfig({ refill_period: "86400" as never })),
+  it("distinguishes a bigint from its decimal string (no lossy coercion)", async () => {
+    expect(hashClaimFpcConfig(await baseConfig({ refill_period: 86_400n }))).not.toBe(
+      hashClaimFpcConfig(await baseConfig({ refill_period: "86400" as never })),
     )
   })
 })

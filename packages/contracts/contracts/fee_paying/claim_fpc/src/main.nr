@@ -24,7 +24,7 @@ use aztec::macros::aztec;
 /// new FPC.
 #[aztec]
 pub contract ClaimFPC {
-    use crate::config::{assert_call_whitelisted, ClassWitness, Config};
+    use crate::config::{assert_call_whitelisted, ClassWitness, Config, PolicyMerkleProof};
     use crate::eligibility::{
         binding_digest, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
         field_to_eth_address, fields_to_bytes32, name_claim_digest,
@@ -101,6 +101,7 @@ pub contract ClaimFPC {
     fn subscribe_with_name_claim(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
+        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
         user: AztecAddress,
         name_hash: [u8; 32],
         nonce: [u8; 32],
@@ -110,7 +111,8 @@ pub contract ClaimFPC {
         bootstrap_pub_key_y: [u8; 32],
         binding_sig: [u8; 64],
     ) {
-        let (config, batch_max_fee) = self.internal._entrypoint_preamble(calls, class_witnesses);
+        let (config, batch_max_fee) =
+            self.internal._entrypoint_preamble(calls, class_witnesses, policy_witnesses);
 
         // 1. Bootstrap key -> OxideAccount (CREATE2). The account is the claimed L1 identity.
         let bootstrap_addr = eth_address_from_pubkey(bootstrap_pub_key_x, bootstrap_pub_key_y);
@@ -203,9 +205,11 @@ pub contract ClaimFPC {
     fn sponsor(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
+        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
         user: AztecAddress,
     ) {
-        let (config, batch_max_fee) = self.internal._entrypoint_preamble(calls, class_witnesses);
+        let (config, batch_max_fee) =
+            self.internal._entrypoint_preamble(calls, class_witnesses, policy_witnesses);
 
         let anchor_ts = self.context.get_anchor_block_header().timestamp();
         self.internal._consume_subscription(
@@ -341,6 +345,7 @@ pub contract ClaimFPC {
     fn _entrypoint_preamble(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
+        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
     ) -> (Config, u128) {
         assert(
             self.context.maybe_msg_sender() == Option::none(),
@@ -362,6 +367,7 @@ pub contract ClaimFPC {
                     call.function_selector.to_field(),
                     call.is_public,
                     class_witnesses[i],
+                    policy_witnesses[i],
                     self.context.this_address(),
                     config,
                 );
@@ -383,10 +389,7 @@ pub contract ClaimFPC {
                 // the whitelist can't bind (the preamble already rejects public). hide_msg_sender
                 // is public-only, so it must be off.
                 assert(!call.is_public, "sponsored calls must be private");
-                assert(
-                    !call.hide_msg_sender,
-                    "hide_msg_sender is only available for public calls",
-                );
+                assert(!call.hide_msg_sender, "hide_msg_sender is only available for public calls");
                 let _result = self.context.call_private_function_with_args_hash(
                     call.target_address,
                     call.function_selector,
