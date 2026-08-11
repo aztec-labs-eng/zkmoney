@@ -32,6 +32,8 @@ export function stagingDoc(): any {
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
+          // A second L1 entry — L1 rows never reach a snapshot's L2 map.
+          stealthPortal: { address: "0x11196a10ae4ceff9d44b40e254c039e6dd974111" },
           adminAccount: { address: F32(1), classId: F32(101) },
           alphaAccount: { address: F32(2), classId: F32(102) },
           oidcKeyRegistry: { address: F32(3), classId: F32(103) },
