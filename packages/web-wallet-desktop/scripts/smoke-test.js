@@ -15,7 +15,14 @@ const {
   validateProxies,
 } = require("../src/config")
 const { upstreamPathFor } = require("../src/proxy")
-const { createLocalHttpsServer, listenOnLoopback, resolveRequestPath } = require("../src/server")
+const { createL1SubmitBridge } = require("../src/l1SubmitBridge")
+const { renderL1SubmitPage, renderL1SubmitGonePage } = require("../src/l1SubmitPage")
+const {
+  createL1SubmitHttpServer,
+  createLocalHttpsServer,
+  listenOnLoopback,
+  resolveRequestPath,
+} = require("../src/server")
 const { renderSettingsPage } = require("../src/settingsPage")
 const { loadOrCreateCertificate, certificateMatchesHostname } = require("../src/tls")
 
@@ -221,6 +228,8 @@ async function main() {
     fs.mkdirSync(snapshotDir, { recursive: true })
     fs.writeFileSync(path.join(snapshotDir, "latest.json"), JSON.stringify({ version: "0.0.3" }))
     fs.writeFileSync(path.join(snapshotDir, "0.0.3.json"), JSON.stringify({ snapshot: true }))
+    const l1Bridge = createL1SubmitBridge()
+    const openedSubmitPages = []
     const savedEndpoints = []
     let relaunchCount = 0
     const settings = {
@@ -245,8 +254,15 @@ async function main() {
         "/svc/registry": "http://127.0.0.1:9",
       },
       injectEndpoints: () => ({ l1RpcUrl: "https://override.example/rpc" }),
+      injectBridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
       registrySnapshotDir: snapshotDir,
       settings,
+      l1Submit: {
+        create: (body) => l1Bridge.create(body),
+        get: (id) => l1Bridge.get(id),
+        submitUrl: (id) => `http://127.0.0.1:9999/submit/${id}`,
+        openSubmitPage: async (id) => openedSubmitPages.push(id),
+      },
       launcherAssets: {
         "/favicon.ico": { filePath: faviconPath, contentType: "image/svg+xml; charset=utf-8" },
         "/favicon.svg": { filePath: faviconPath, contentType: "image/svg+xml; charset=utf-8" },
@@ -261,6 +277,8 @@ async function main() {
     assert.equal(index.statusCode, 200)
     assert.match(index.body, /fixture wallet/)
     assert.match(index.body, /__ZKMONEY_ENDPOINTS__/)
+    assert.match(index.body, /__ZKMONEY_DESKTOP_BRIDGE__/)
+    assert.match(index.body, /\/desktop\/l1-submit/)
     assert.match(index.body, /https:\/\/override\.example\/rpc/)
     assert.equal(Number(index.headers["content-length"]), Buffer.byteLength(index.body))
     assert.equal(index.headers["cross-origin-opener-policy"], "same-origin")
@@ -388,6 +406,98 @@ async function main() {
     assert.equal(liveRegistry.headers["x-zkmoney-registry-fallback"], undefined)
     assert.equal(JSON.parse(liveRegistry.body).ok, true)
     await new Promise((resolve) => liveRegistryServer.close(resolve))
+
+    // L1 submit bridge: validation, lifecycle, wallet-origin routes, helper listener
+    const validTx = {
+      to: "0x" + "ab".repeat(20),
+      data: "0xa9059cbb" + "00".repeat(64),
+      chainId: 11155111,
+    }
+    const validDisplay = {
+      title: "Fund your zk.money deposit",
+      lines: [
+        ["Amount", "5 BOLD"],
+        ["Deposit address", "0x" + "cd".repeat(20)],
+      ],
+    }
+    assert.throws(() => l1Bridge.create({ tx: { ...validTx, to: "nope" }, display: validDisplay }))
+    assert.throws(() => l1Bridge.create({ tx: { ...validTx, chainId: 0 }, display: validDisplay }))
+    assert.throws(() => l1Bridge.create({ tx: validTx, display: { title: "x", lines: [["one"]] } }))
+
+    const createResponse = await request(port, hostname, "/desktop/l1-submit", {
+      method: "POST",
+      body: JSON.stringify({ tx: validTx, display: validDisplay }),
+    })
+    assert.equal(createResponse.statusCode, 200)
+    const created = JSON.parse(createResponse.body)
+    const submissionId = created.id
+    assert.match(submissionId, /^[a-f0-9]{32}$/)
+    assert.equal(created.submitUrl, `http://127.0.0.1:9999/submit/${submissionId}`)
+    assert.deepEqual(openedSubmitPages, [submissionId])
+    const pendingStatus = await request(port, hostname, `/desktop/l1-submit/${submissionId}`)
+    assert.equal(JSON.parse(pendingStatus.body).state, "pending")
+    const unknownStatus = await request(port, hostname, `/desktop/l1-submit/${"0".repeat(32)}`)
+    assert.equal(unknownStatus.statusCode, 404)
+    const badCreate = await request(port, hostname, "/desktop/l1-submit", {
+      method: "POST",
+      body: JSON.stringify({ tx: {}, display: {} }),
+    })
+    assert.equal(badCreate.statusCode, 400)
+
+    // helper listener: page render, invalid report refused, submitted reported, terminal → gone
+    const submitServer = createL1SubmitHttpServer({
+      bridge: l1Bridge,
+      renderPage: renderL1SubmitPage,
+      renderGonePage: renderL1SubmitGonePage,
+    })
+    const submitPort = await listenOnLoopback(submitServer)
+    const submitBase = `http://127.0.0.1:${submitPort}/submit/${submissionId}`
+    const helperPage = await fetch(submitBase)
+    const helperHtml = await helperPage.text()
+    assert.equal(helperPage.status, 200)
+    assert.match(helperHtml, /Fund your zk.money deposit/)
+    assert.match(helperHtml, /5 BOLD/)
+    assert.match(helperHtml, /eth_sendTransaction/)
+    assert.match(helperHtml, /eth_estimateGas/)
+    assert.match(helperHtml, /page-origin/)
+    const reportBad = await fetch(`${submitBase}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: "submitted", txHash: "nope" }),
+    })
+    assert.equal(reportBad.status, 400)
+    const txHash = "0x" + "12".repeat(32)
+    const reportOk = await fetch(`${submitBase}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: "submitted", txHash }),
+    })
+    assert.equal(reportOk.status, 200)
+    const submittedStatus = await request(port, hostname, `/desktop/l1-submit/${submissionId}`)
+    assert.deepEqual(JSON.parse(submittedStatus.body), { state: "submitted", txHash })
+    assert.match(await (await fetch(submitBase)).text(), /expired/)
+    const reportAgain = await fetch(`${submitBase}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: "submitted", txHash }),
+    })
+    assert.equal(reportAgain.status, 400)
+    await new Promise((resolve) => submitServer.close(resolve))
+
+    // a new create supersedes the previous pending one
+    const first = l1Bridge.create({ tx: validTx, display: validDisplay })
+    const second = l1Bridge.create({ tx: validTx, display: validDisplay })
+    assert.equal(l1Bridge.get(first.id).state, "superseded")
+    assert.equal(l1Bridge.get(second.id).state, "pending")
+
+    // display strings are escaped in the helper page
+    const evil = l1Bridge.create({
+      tx: validTx,
+      display: { title: "<script>alert(1)</script>", lines: [["a", "<img src=x>"]] },
+    })
+    const evilHtml = renderL1SubmitPage(evil.id, l1Bridge.getPayload(evil.id))
+    assert.doesNotMatch(evilHtml, /<script>alert/)
+    assert.doesNotMatch(evilHtml, /<img src=x>/)
 
     // chrome
     const args = buildChromeArguments({

@@ -40,14 +40,27 @@ restores everything.
 - **The first launch starts fresh.** The app keeps its wallet data separate from your normal
   browser, so the first time you open it there is nothing there yet. Signing in with your passkey
   restores your accounts.
-- **Your passkey must be available on this computer.**
-  - **macOS**: passkeys stored in iCloud Keychain work automatically.
-  - **Windows**: Windows Hello only holds passkeys created on that machine. For passkeys synced from
-    elsewhere, sign in to Chrome (inside the app's window) to use Google Password Manager, or use
-    your phone via the QR code option.
-  - **Linux**: use Google Password Manager or your phone via the QR code option.
-- **No staging password.** If the online wallet you use normally sits behind a password prompt, the
-  desktop app skips it — that prompt is part of the website hosting, not the wallet itself.
+- **Your passkey has to be reachable from this computer** — it doesn't have to be stored on it. Pick
+  the option that matches where your passkey lives:
+
+  - **iCloud Keychain** — on a Mac it's offered automatically: allow Chrome to use iCloud Keychain
+    the first time it asks, then confirm with Touch ID. On any other computer, choose the QR code
+    option and scan it with your iPhone.
+  - **Google Password Manager** (a passkey you created in Chrome) — choose the **QR code option**
+    and scan it with a phone signed in to the same Google account; Google Password Manager syncs the
+    passkey to it.
+  - **Windows Hello** — offered automatically, but only on the machine where the passkey was
+    created.
+  - **Hardware security key** — plug it in; works on every platform.
+
+  The phone and security-key options work everywhere — on Linux, which has no built-in passkey
+  storage, they are the only options.
+
+- **Anything involving your Ethereum wallet happens in your regular browser.** Some actions need a
+  signature from your Ethereum wallet (e.g. MetaMask), which lives in your normal browser rather
+  than in this app. When one comes up, the app opens a page there showing what you're about to
+  approve, and your wallet asks you to confirm it. Approve it and close the tab; the app picks the
+  result up on its own.
 - **Only install official releases.** The app contains a full copy of the wallet, so a tampered copy
   could steal your funds. Never download it from a third-party website.
 
@@ -65,14 +78,28 @@ passkey the way Chrome does.
 
 ### Chrome opens but does not ask for my passkey
 
-Make sure the passkey you use for zk.money is available on this computer:
+The prompt can only offer passkeys it can reach. Go through the option that matches where yours
+lives:
 
-- **Touch ID / iCloud Keychain** — you must be signed in to the same Apple account.
-- **Windows Hello** — only works on the machine where the passkey was created.
-- **Google Password Manager** — sign in to Chrome inside the app's window with the same Google
-  account.
-- **Hardware security key** — plug it in before signing in.
-- **Phone** — choose the QR code option and scan it with the phone that holds the passkey.
+- **On your phone** (works for Google Password Manager and iCloud passkeys alike) — choose the QR
+  code option and scan it with the phone. Check that: the phone is signed in to the **same account**
+  that holds the passkey (Google account for Google Password Manager, Apple account for iCloud),
+  **Bluetooth is on** on both devices, and **both are online**. If you don't see a QR code in the
+  prompt, look for "More options" or "Use a different device".
+- **Touch ID / iCloud Keychain** (Mac) — check you're signed in to the same Apple account, and that
+  Chrome is allowed to use iCloud Keychain: it asks the first time; if that was ever declined, turn
+  it on in macOS **System Settings → Privacy & Security → Passkeys Access for Web Browsers**.
+- **Windows Hello** — only offers passkeys created on this machine. For a passkey created anywhere
+  else, use the phone option.
+- **Hardware security key** — plug it in before clicking sign-in, then touch it when it blinks.
+
+If none of the options appear at all, update Chrome — the passkey features the wallet relies on need
+a recent version.
+
+Note: a passkey saved in Google Password Manager in this computer's **normal** Chrome can't be used
+directly — the app runs its own separate Chrome profile, and its bare window has no way to sign in
+to Chrome. The phone route above reaches the same passkey, because Google Password Manager syncs it
+to your phone.
 
 ---
 
@@ -82,8 +109,9 @@ This usually means one of the following:
 
 - you used a different passkey than the one originally used for your wallet — try again and pick the
   right one,
-- this copy of the app targets a different network than the one your wallet lives on — check that
-  you installed the release matching your wallet.
+- this copy of the app is targeting a different network or configuration than the one your wallet
+  uses — check that you have installed the release that matches your wallet and that it is up to
+  date.
 
 ---
 

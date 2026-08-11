@@ -3,7 +3,7 @@
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
-const { app, dialog, Menu, Tray, nativeImage } = require("electron")
+const { app, dialog, Menu, Tray, nativeImage, shell } = require("electron")
 const {
   chromeNotFoundMessage,
   findChrome,
@@ -11,13 +11,16 @@ const {
   launchChrome,
 } = require("./chrome")
 const { loadConfig, loadEndpoints, saveEndpoints } = require("./config")
-const { createLocalHttpsServer, listenOnLoopback } = require("./server")
+const { createL1SubmitBridge } = require("./l1SubmitBridge")
+const { renderL1SubmitPage, renderL1SubmitGonePage } = require("./l1SubmitPage")
+const { createL1SubmitHttpServer, createLocalHttpsServer, listenOnLoopback } = require("./server")
 const { renderSettingsPage } = require("./settingsPage")
 const { loadOrCreateCertificate } = require("./tls")
 
 const PROBE_TIMEOUT_MS = 5_000
 
 let localServer = null
+let l1SubmitServer = null
 let chromeProcess = null
 let quitting = false
 let pendingRelaunch = false
@@ -62,6 +65,10 @@ async function stopEverything() {
 
   if (localServer) {
     await new Promise((resolve) => localServer.close(resolve))
+  }
+
+  if (l1SubmitServer) {
+    await new Promise((resolve) => l1SubmitServer.close(resolve))
   }
 }
 
@@ -205,6 +212,17 @@ async function start() {
     },
   }
 
+  // L1 submit bridge: the wallet prepares an L1 transaction; the helper page —
+  // opened in the user's DEFAULT browser, where their EVM wallet extension
+  // lives — submits it. Plain-HTTP loopback listener (see server.js).
+  const l1Bridge = createL1SubmitBridge()
+  l1SubmitServer = createL1SubmitHttpServer({
+    bridge: l1Bridge,
+    renderPage: renderL1SubmitPage,
+    renderGonePage: renderL1SubmitGonePage,
+  })
+  const l1SubmitPort = await listenOnLoopback(l1SubmitServer)
+
   localServer = createLocalHttpsServer({
     hostname: config.hostname,
     webRoot: servedRoot,
@@ -214,6 +232,13 @@ async function start() {
     spaFallback: config.spaFallback,
     proxies: effectiveProxies,
     injectEndpoints,
+    injectBridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
+    l1Submit: {
+      create: (body) => l1Bridge.create(body),
+      get: (id) => l1Bridge.get(id),
+      submitUrl: (id) => `http://127.0.0.1:${l1SubmitPort}/submit/${id}`,
+      openSubmitPage: (id) => shell.openExternal(`http://127.0.0.1:${l1SubmitPort}/submit/${id}`),
+    },
     registrySnapshotDir: hasSnapshot ? snapshotDir : null,
     settings,
     // Inside the asar when packaged; fs reads through Electron's asar shim.

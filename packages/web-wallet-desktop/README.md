@@ -87,7 +87,11 @@ The committed defaults are the local-sandbox pairing of web-wallet's dev setup:
 is a special hostname: Chrome opens `https://localhost:<port>` directly with no
 `--host-resolver-rules` mapping (localhost is already a valid passkey RP). The port must then be
 stable — it's part of the origin, so it partitions storage and anchors the local X-OAuth redirect
-(`localhost:5173`, same as `vite preview`); don't run the desktop app and a vite server at once. Any
+(`localhost:5173`, same as `vite preview`); don't run the desktop app and a vite server at once —
+the loser gets a fatal "listen EADDRINUSE: address already in use 127.0.0.1:5173" at startup, and
+the app must not silently move ports, since in localhost mode the port is part of the origin and a
+different one would present an empty wallet. Shipped tier builds are immune: their composed config
+sets `localPort: 0` (any free port), which is why this failure is absent from USER-GUIDE.md. Any
 real hostname gets the MAP rule so the production origin resolves to the local server (the port
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
 target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
@@ -139,6 +143,23 @@ degrade in two ways:
 Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working
 and new registrations don't.
+
+## L1 transactions (the submit helper)
+
+The dedicated Chrome profile has no wallet extensions, so anything needing an L1 signature (e.g.
+funding a SIPA deposit) runs through the **L1 submit bridge**: the wallet prepares the full
+transaction and POSTs it to its own origin (`/desktop/l1-submit`, injected as
+`window.__ZKMONEY_DESKTOP_BRIDGE__`); the launcher stores it under an unguessable 128-bit id and
+opens `http://127.0.0.1:<port>/submit/<id>` in the user's **default** browser — where their real
+MetaMask lives — via a second, plain-HTTP loopback listener (plain HTTP because the main server's
+certificate names the impersonated hostname; `http://127.0.0.1` is a secure context and injected
+wallets work there). The helper page shows the prepared summary and hands the transaction to the
+injected wallet, whose own confirmation UI is the review step; on success it reports the tx hash
+back, and the wallet (polling same-origin) resumes with receipt-watching over its own RPC. One
+pending submission at a time (a new one supersedes the old), 30-minute TTL, page-side failures are
+retryable, and a wallet-side poll timeout strands nothing — a late-approved transfer is still an
+ordinary send to the deposit address, which SIPA discovery credits on a later sync. The same
+mechanism is the intended channel for future self-submitted flows (e.g. rollup-exit refunds).
 
 Retargeting (testnet today, `wallet.zk.money` later) is a config + rebundle change: `hostname` +
 enclave proxy target here, the `VITE_*` block via shell env over `config/desktop.env`, re-run

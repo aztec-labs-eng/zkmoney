@@ -28,6 +28,7 @@ import type { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   createPublicClient,
+  encodeFunctionData,
   erc20Abi,
   formatUnits,
   http,
@@ -73,7 +74,8 @@ import {
   type SIPADepositRecord,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
-import { getConfig, l1Transport } from "../../config/env"
+import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
@@ -93,6 +95,7 @@ export type DepositStage =
   | "connecting"
   | "minting"
   | "sending"
+  | "awaiting-browser"
   | "confirming"
   | "done"
 
@@ -200,6 +203,8 @@ export interface SipaDepositGateway {
       from?: Hex
       mint?: boolean
       onStage?: (stage: DepositStage) => void
+      /** Desktop bridge only: receives the helper page's URL for display. */
+      onBrowserSubmit?: (submitUrl: string) => void
     },
   ): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
@@ -605,6 +610,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       from?: Hex
       mint?: boolean
       onStage?: (stage: DepositStage) => void
+      onBrowserSubmit?: (submitUrl: string) => void
     },
   ): Promise<{ txHash: Hex; address: Address; name: string }> {
     const onStage = params.onStage ?? (() => {})
@@ -627,6 +633,43 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error(
         `Amount must exceed the deposit fee (${formatUnits(fee, meta.decimals)} ${meta.symbol})`,
       )
+    }
+
+    // Desktop launcher: no injected wallet exists in the dedicated Chrome profile, so the prepared
+    // transfer is handed to a helper page in the user's DEFAULT browser (where their wallet lives)
+    // and we wait for the reported hash. Receipt-watching runs over our own RPC client.
+    if (isDesktopL1SubmitActive()) {
+      if (params.mint) {
+        throw new Error(
+          "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
+        )
+      }
+      onStage("awaiting-browser")
+      const txHash = await submitViaDesktopBridge({
+        onHelperOpened: params.onBrowserSubmit,
+        tx: {
+          to: token,
+          data: encodeFunctionData({
+            abi: erc20Abi,
+            functionName: "transfer",
+            args: [address, amount],
+          }),
+          chainId: this.config.l1ChainId,
+        },
+        display: {
+          title: "Fund your zk.money deposit",
+          lines: [
+            ["Amount", `${params.amountDisplay} ${meta.symbol}`],
+            ["Deposit address", address],
+            ["Token contract", token],
+            ["Network", l1ChainFor(this.config.l1ChainId).name],
+          ],
+        },
+      })
+      onStage("confirming")
+      await this.publicClient.waitForTransactionReceipt({ hash: txHash })
+      onStage("done")
+      return { txHash, address, name }
     }
 
     onStage("connecting")
