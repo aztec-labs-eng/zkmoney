@@ -86,9 +86,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     : !!tokenService
   // Abandoning the flow: pop history so the arrow returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/activity")
-  // Finishing the flow: land on the contact record, replacing this screen in history so the next
-  // back goes to the true origin (Home / Activity / Contacts) — not into the finished flow. Entry
-  // from the contact detail pops instead, avoiding two adjacent detail entries.
+  // Finishing the flow: replace so the next back reaches the true origin, not the finished flow.
   const finish = useCallback(() => {
     if (routerState?.from === "detail") navigate(-1)
     else navigate(entry ? `/contacts/${idOrTag}` : "/activity", { replace: true })
