@@ -43,6 +43,10 @@ describe("document rules", () => {
     const doc = testnetDoc()
     doc.bands[doc.canonical].nodeUrl = "http://localhost:8080"
     expect(() => parseConfigProfile(doc)).toThrow(/https/)
+
+    const paylink = testnetDoc()
+    paylink.shared.paylinkDomain = "http://paylink.test.zk.money"
+    expect(() => parseConfigProfile(paylink)).toThrow(/https/)
   })
 
   it("unknown or missing class: strict rejects, client degrades to ephemeral", () => {
@@ -62,6 +66,44 @@ describe("document rules", () => {
     const versioned = testnetDoc()
     versioned.schemaVersion = "2"
     expect(() => parseConfigProfile(versioned)).toThrow()
+  })
+})
+
+describe("contracts map", () => {
+  it("requires classId but not address, so a class-only contract is representable", () => {
+    const doc = testnetDoc()
+    const band = doc.bands[doc.canonical]
+
+    // paylinks have no canonical instance — class-only is the normal case.
+    expect(band.contracts.paylinkDirect.address).toBeUndefined()
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+
+    delete band.contracts.sponsorFPC.classId
+    expect(() => parseConfigProfile(doc)).toThrow(/classId/)
+  })
+
+  it("rejects a band with no contracts", () => {
+    const doc = testnetDoc()
+    doc.bands[doc.canonical].contracts = {}
+    expect(() => parseConfigProfile(doc)).toThrow(/no contracts/)
+  })
+
+  it("lets key sets differ per band", () => {
+    const doc = testnetDoc()
+    // v4 predates claimFpc; the v5 band carries it.
+    expect(doc.bands.v4.contracts.claimFpc).toBeUndefined()
+    expect(doc.bands.v5.contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+  })
+
+  it("carries opaque per-contract meta through validation unchanged", () => {
+    const doc = testnetDoc()
+    const shipped = doc.bands[doc.canonical].contracts.claimFpc.meta.policyManifest
+    // Nested, non-string payload: the schema must not flatten or reject it.
+    expect(Array.isArray(shipped.entries)).toBe(true)
+
+    const parsed = parseConfigProfile(doc)
+    expect(parsed.bands[parsed.canonical]!.contracts.claimFpc!.meta!.policyManifest).toEqual(shipped)
   })
 })
 
