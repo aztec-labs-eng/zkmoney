@@ -7,18 +7,16 @@ import { placeholder } from "./placeholder.js"
 async function main(): Promise<void> {
   const jwkId = process.argv[2] || process.env.JWK_ID
   const issuer = process.argv[3] || process.env.OIDC_ISSUER || GOOGLE_OIDC_ISSUER
-  const networkId = process.env.NETWORK_ID || "1"
 
-  if (!jwkId || !networkId) {
-    console.error("JWK ID and networkId are required")
+  if (!jwkId) {
     console.error("Usage: tsx remove_jwk.ts <JWK_ID> [OIDC_ISSUER]")
-    console.error("Or set JWK_ID, OIDC_ISSUER, and NETWORK_ID environment variables")
+    console.error("Or set JWK_ID and OIDC_ISSUER environment variables")
     process.exit(1)
   }
 
-  const { wallet, adminAccount } = await placeholder()
+  const { wallet, adminAccount, contractService, networkId, sendOptions } = await placeholder()
 
-  const registry = new OidcKeyRegistryServer(wallet, adminAccount, networkId)
+  const registry = new OidcKeyRegistryServer(wallet, adminAccount, networkId, contractService)
 
   try {
     console.log(`Checking if JWK ID ${jwkId} is valid for issuer ${issuer}...`)
@@ -32,7 +30,7 @@ async function main(): Promise<void> {
     }
 
     console.log("Clearing issuer JWK set on contract...")
-    await registry.removeJWK(jwkIdFr, issuer)
+    await registry.removeJWK(jwkIdFr, issuer, sendOptions)
 
     console.log("Issuer JWK set cleared successfully")
   } catch (error) {

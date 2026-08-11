@@ -72,6 +72,7 @@ import {
   DeploymentResult,
   DeploymentSummary,
 } from "./deploy.types.js"
+import { parseGoogleClientIds } from "./googleClientIds.js"
 import {
   DEFAULT_REGISTRY_PATH,
   saveDeploymentProgress,
@@ -1217,7 +1218,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Network-specific Google client env vars. Three-way so a mainnet deploy
   // doesn't register against the testnet Google client; the generic
   // (unsuffixed) var remains the final fallback for any network.
-  const googleClientId =
+  const googleClientIdEnv =
     options.googleClientId ??
     (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
@@ -1225,6 +1226,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       ? process.env.GOOGLE_CLIENT_ID_MAINNET
       : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
+
+  const googleClientIds = parseGoogleClientIds(googleClientIdEnv)
 
   // Mainnet defaults both on so a bare `run:deploy:mainnet` resolves the locally
   // compiled artifacts with no artifact env to configure. An explicit env value
@@ -2096,7 +2099,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   await deployIfNeeded(
     DEFAULT_CONTRACTS.oidcKeyRegistry,
     async () => {
-      if (!googleClientId) {
+      if (googleClientIds.length === 0) {
         throw new Error("GOOGLE_CLIENT_ID is not set")
       }
 
@@ -2119,7 +2122,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const contract = await registryServer.deployOidcKeyRegistry()
       oidcKeyRegistryAddress = contract.address
 
-      // Batch add all AUDs + JWKs in a single tx
+      // Seed the allowlists; the server chunks the calls to fit the entrypoint's per-tx limit.
       const appleAud = process.env.APPLE_AUD || "xyz.obsidion.mobile"
       console.log("   Adding AUDs and JWKs to the OidcKeyRegistry...")
       const pkr = new PublicKeyRegistry()
@@ -2136,7 +2139,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       )
 
       await registryServer.batchAddAudsAndIssuerJwks(
-        [googleClientId, appleAud],
+        [...googleClientIds, appleAud],
         issuerJwks,
       )
 
