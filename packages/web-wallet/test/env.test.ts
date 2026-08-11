@@ -57,12 +57,13 @@ describe("loadConfig", () => {
       expect(loadConfig(testnetEnv).predicate).toBeUndefined()
     })
 
-    it("parses the complete triple, defaulting baseUrl to production", () => {
+    it("parses the complete triple, defaulting baseUrl to the same-origin proxy", () => {
+      // Predicate serves no CORS — the default must be the /svc/predicate proxy, never direct.
       expect(loadConfig({ ...testnetEnv, ...complete }).predicate).toEqual({
         apiKey: "key",
         verificationHash: "x-managed-policy-abc",
         chain: "ethereum-sepolia",
-        baseUrl: undefined,
+        baseUrl: "/svc/predicate",
       })
     })
 

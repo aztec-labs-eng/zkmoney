@@ -31,6 +31,14 @@ const backendProxies = {
     // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
     rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
   },
+  // Predicate serves no CORS headers, so the app dials it same-origin. External HTTPS API with no
+  // localhost stand-in — default is their staging (Sepolia) tier; production fronts it via the
+  // vercel.json rewrite instead.
+  "/svc/predicate": {
+    target: process.env.PREDICATE_TARGET ?? "https://staging.api.predicate.io",
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
+  },
 }
 
 // vite-plugin-node-polyfills#81 (still open at 0.28.0): the plugin rewrites node

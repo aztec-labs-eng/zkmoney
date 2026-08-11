@@ -18,6 +18,10 @@
       "source": "/svc/enclave/rpc",
       "destination": "http://oxide-tee-staging-v5-1265603200.us-east-1.elb.amazonaws.com/rpc"
     },
+    {
+      "source": "/svc/predicate/v2/attestation",
+      "destination": "https://staging.api.predicate.io/v2/attestation"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

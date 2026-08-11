@@ -144,8 +144,10 @@ function resolveAccountServiceTestMode(
 /**
  * Screening arms on the key+hash pair; the chain then becomes mandatory too. Committed env files
  * may carry `VITE_PREDICATE_CHAIN`/`_BASE_URL` alone (the credentials come from CI or
- * `.env.local`) — those are inert, not a misconfiguration. Predicate's staging tier is
- * `VITE_PREDICATE_BASE_URL=https://staging.api.predicate.io`; default is production.
+ * `.env.local`) — those are inert, not a misconfiguration. Predicate serves no CORS headers, so
+ * the default base is the same-origin `/svc/predicate` proxy (vite dev/preview; the vercel.json
+ * rewrite on a deployed slot — its destination is what picks the Predicate tier there).
+ * `VITE_PREDICATE_BASE_URL` overrides for a direct dial.
  */
 function resolvePredicateConfig(
   env: Record<string, string | undefined>,
@@ -169,7 +171,12 @@ function resolvePredicateConfig(
         "and VITE_PREDICATE_CHAIN must all be set",
     )
   }
-  return { apiKey, verificationHash, chain, baseUrl: env.VITE_PREDICATE_BASE_URL || undefined }
+  return {
+    apiKey,
+    verificationHash,
+    chain,
+    baseUrl: env.VITE_PREDICATE_BASE_URL || "/svc/predicate",
+  }
 }
 
 /** Fail fast on unknown values — a typo'd network must never fall through to a default. */

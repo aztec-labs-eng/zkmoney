@@ -29,20 +29,20 @@ Every network-dependent value resolves once in `src/config/env.ts` (`loadConfig`
 the memoized `getConfig()`), so switching targets is env-only. `VITE_NETWORK` picks the L1 chain id
 and the oxide profile; everything else overrides a default.
 
-| Var                                                          | Default                              | Notes                                                                                                                         |
-| ------------------------------------------------------------ | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_NETWORK`                                               | `sandbox`                            | `sandbox` \| `testnet` \| `mainnet`; unknown values throw                                                                     |
-| `VITE_NODE_URL`                                              | `http://localhost:8080`              | Aztec node                                                                                                                    |
-| `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                       |
-| `VITE_REGISTRY_URL`                                          | `http://localhost:8082`              | address-registry base (`/addresses/*`, `/oxide/sandbox.json`)                                                                 |
-| `VITE_ADDRESS_REGISTRY_URL`                                  | `<registry>/addresses/latest.json`   | the pointer ContractService resolves                                                                                          |
-| `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | per-network profile                  | overrides the resolved oxide profile                                                                                          |
-| `VITE_ACCOUNT_SERVICE_URL`                                   | `/svc/account`                       | vite proxy; 5060 is a browser-restricted port                                                                                 |
-| `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet |
-| `VITE_ENCLAVE_URL`                                           | `/svc/enclave`                       | empty dials the manifest's `enclaveUrl` directly                                                                              |
-| `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                         |
-| `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces    |
-| `VITE_PREDICATE_BASE_URL`                                    | `https://api.predicate.io`           | Predicate's staging tier is `https://staging.api.predicate.io`                                                               |
+| Var                                                          | Default                              | Notes                                                                                                                                                                                                                              |
+| ------------------------------------------------------------ | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_NETWORK`                                               | `sandbox`                            | `sandbox` \| `testnet` \| `mainnet`; unknown values throw                                                                                                                                                                          |
+| `VITE_NODE_URL`                                              | `http://localhost:8080`              | Aztec node                                                                                                                                                                                                                         |
+| `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                                                                                                                            |
+| `VITE_REGISTRY_URL`                                          | `http://localhost:8082`              | address-registry base (`/addresses/*`, `/oxide/sandbox.json`)                                                                                                                                                                      |
+| `VITE_ADDRESS_REGISTRY_URL`                                  | `<registry>/addresses/latest.json`   | the pointer ContractService resolves                                                                                                                                                                                               |
+| `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | per-network profile                  | overrides the resolved oxide profile                                                                                                                                                                                               |
+| `VITE_ACCOUNT_SERVICE_URL`                                   | `/svc/account`                       | vite proxy; 5060 is a browser-restricted port                                                                                                                                                                                      |
+| `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet                                                                                                      |
+| `VITE_ENCLAVE_URL`                                           | `/svc/enclave`                       | empty dials the manifest's `enclaveUrl` directly                                                                                                                                                                                   |
+| `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
+| `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces                                                                                                          |
+| `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their staging tier) or the `vercel.json` rewrite (deployed — its destination picks the tier) |
 
 ### X sign-in
 
@@ -55,10 +55,10 @@ That redirect URI must be this app's `/auth/x/callback`, registered byte-identic
 or the code exchange is refused. The service sends its own configured value, so it is single-valued
 in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
 app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
-`account_service_x_redirect_uri` tfvar (`iac/deployment/`) rather than an SSM secret — it is
-public by nature, and holding the setting that must match byte-for-byte where nobody could read it
-was its own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override),
-so the tfvar is authoritative.
+`account_service_x_redirect_uri` tfvar (`iac/deployment/`) rather than an SSM secret — it is public
+by nature, and holding the setting that must match byte-for-byte where nobody could read it was its
+own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override), so the
+tfvar is authoritative.
 
 Sign-in happens once, in a popup, and the session is dropped when onboarding finishes — nothing is
 persisted, so the wallet never carries a live link to a social account. Allow popups on the origin.
@@ -85,16 +85,19 @@ others (`workflow_run`), so only green commits deploy:
 
 Build/output settings are pinned in [vercel.json](./vercel.json), not the dashboard: Vite framework,
 `pnpm build`, `dist/`, empty install command (CI installs at the repo root first). It also serves
-the three things the static host must add — COOP/COEP headers (`crossOriginIsolated` →
-`SharedArrayBuffer` → multithreaded bb.js proving; dev/preview get the same pair from
-`vite.config.ts`), the SPA fallback rewrite for client-side routes, and the `/svc/enclave` proxy.
+the things the static host must add — COOP/COEP headers (`crossOriginIsolated` → `SharedArrayBuffer`
+→ multithreaded bb.js proving; dev/preview get the same pair from `vite.config.ts`), the SPA
+fallback rewrite for client-side routes, and the `/svc/enclave` + `/svc/predicate` proxies.
 
-That proxy exists because the oxide manifest's `enclaveUrl` is a bare-IP **`http://`** origin, which
-an HTTPS page may not fetch: the rewrite makes it same-origin, and it must stay ordered ahead of the
-SPA catch-all or the fallback swallows it. The destination is a literal — Vercel rewrites cannot
-read env vars — so it needs a repo change whenever oxide rolls the TEE host. Everything else the
-wallet talks to is HTTPS and CORS-open (`addresses.*.zk.money` and the Aztec node send `*`,
-account-service reflects the origin), so those take absolute `VITE_*_URL`s and need no proxy.
+Those proxies exist because the oxide manifest's `enclaveUrl` is a bare-IP **`http://`** origin,
+which an HTTPS page may not fetch, and Predicate's API sends no CORS headers at all: the rewrites
+make both same-origin, and they must stay ordered ahead of the SPA catch-all or the fallback
+swallows them. The Predicate rewrite is deliberately a single path (`/v2/attestation`) so the app
+origin never becomes an open proxy to their API. Destinations are literals — Vercel rewrites cannot
+read env vars — so a repo change moves them: the enclave one whenever oxide rolls the TEE host, the
+Predicate one at a tier change (staging ↔ production). Everything else the wallet talks to is HTTPS
+and CORS-open (`addresses.*.zk.money` and the Aztec node send `*`, account-service reflects the
+origin), so those take absolute `VITE_*_URL`s and need no proxy.
 
 GitHub repo secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID` (zkpassport team id),
 `VERCEL_WEB_WALLET_PROJECT_ID`, `WEB_WALLET_BASIC_AUTH_USER` / `_PASS`, the two RPC endpoints
@@ -142,9 +145,9 @@ One-time Vercel dashboard setup:
   deploy if it is absent. A value that must stay out of the bundle belongs in the dashboard instead
   — it arrives in the pulled `.env.production.local`, which outranks `.env.production`.
 
-Custom domains (`wallet.zk.money` DNS in `iac/accounts/prod/dns.tf` + the auth-web related-origins/AASA
-ask, U9) attach to the project later; production-slot deploys auto-alias to whatever domains the
-project holds.
+Custom domains (`wallet.zk.money` DNS in `iac/accounts/prod/dns.tf` + the auth-web
+related-origins/AASA ask, U9) attach to the project later; production-slot deploys auto-alias to
+whatever domains the project holds.
 
 ### Pointing the deployed slot at the staging tier
 
@@ -152,18 +155,18 @@ The target is repo configuration, not code: `deploy-web-wallet.yml`'s build step
 settings below onto the `VITE_*` block it writes to `.env.production`, so retargeting the deployment
 is a settings change plus a redeploy.
 
-| GitHub setting                   | Kind   | Baked as                   | Staging-tier value                   |
-| -------------------------------- | ------ | -------------------------- | ------------------------------------ |
-| `WEB_WALLET_NETWORK`             | var    | `VITE_NETWORK`             | `testnet`                            |
-| `WEB_WALLET_NODE_URL`            | secret | `VITE_NODE_URL`            | the v5 testnet node                  |
-| `WEB_WALLET_L1_RPC_URL`          | secret | `VITE_L1_RPC_URL`          | a Sepolia RPC                        |
-| `WEB_WALLET_REGISTRY_URL`        | var    | `VITE_REGISTRY_URL`        | `https://addresses.staging.zk.money` |
-| `WEB_WALLET_ACCOUNT_SERVICE_URL` | var    | `VITE_ACCOUNT_SERVICE_URL` | `https://account.staging.zk.money`   |
-| `WEB_WALLET_PASSKEY_RP_ID`       | var    | `VITE_PASSKEY_RP_ID`       | `zkmoney-web-wallet.vercel.app`      |
-| `WEB_WALLET_PREDICATE_API_KEY`   | secret | `VITE_PREDICATE_API_KEY`   | a rate-limited Predicate key         |
-| `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id     |
-| `WEB_WALLET_PREDICATE_CHAIN`     | var    | `VITE_PREDICATE_CHAIN`     | the Sepolia chain name               |
-| `WEB_WALLET_PREDICATE_BASE_URL`  | var    | `VITE_PREDICATE_BASE_URL`  | `https://staging.api.predicate.io`   |
+| GitHub setting                           | Kind   | Baked as                           | Staging-tier value                                                                                                     |
+| ---------------------------------------- | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `WEB_WALLET_NETWORK`                     | var    | `VITE_NETWORK`                     | `testnet`                                                                                                              |
+| `WEB_WALLET_NODE_URL`                    | secret | `VITE_NODE_URL`                    | the v5 testnet node                                                                                                    |
+| `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                          |
+| `WEB_WALLET_REGISTRY_URL`                | var    | `VITE_REGISTRY_URL`                | `https://addresses.staging.zk.money`                                                                                   |
+| `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | `https://account.staging.zk.money`                                                                                     |
+| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `zkmoney-web-wallet.vercel.app`                                                                                        |
+| `WEB_WALLET_PREDICATE_API_KEY`           | secret | `VITE_PREDICATE_API_KEY`           | a rate-limited Predicate key                                                                                           |
+| `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                |
+| `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                 |
+| `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default rides the `vercel.json` rewrite, whose destination picks the Predicate tier |
 
 `testnet`'s baked oxide profile is already oxide's `staging.json` on the v5 testnet rollup, so that
 needs no override.
