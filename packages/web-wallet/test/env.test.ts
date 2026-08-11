@@ -45,6 +45,64 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("predicate screening config", () => {
+    const complete = {
+      VITE_PREDICATE_API_KEY: "key",
+      VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+      VITE_PREDICATE_CHAIN: "ethereum-sepolia",
+    }
+
+    it("is off when unset", () => {
+      expect(loadConfig({}).predicate).toBeUndefined()
+      expect(loadConfig(testnetEnv).predicate).toBeUndefined()
+    })
+
+    it("parses the complete triple, defaulting baseUrl to the same-origin proxy", () => {
+      // Predicate serves no CORS — the default must be the /svc/predicate proxy, never direct.
+      expect(loadConfig({ ...testnetEnv, ...complete }).predicate).toEqual({
+        apiKey: "key",
+        verificationHash: "x-managed-policy-abc",
+        chain: "ethereum-sepolia",
+        baseUrl: "/svc/predicate",
+      })
+    })
+
+    it("honors the staging base URL", () => {
+      const config = loadConfig({
+        ...testnetEnv,
+        ...complete,
+        VITE_PREDICATE_BASE_URL: "https://staging.api.predicate.io",
+      })
+      expect(config.predicate?.baseUrl).toBe("https://staging.api.predicate.io")
+    })
+
+    it("rejects a partial credential pair", () => {
+      expect(() => loadConfig({ VITE_PREDICATE_API_KEY: "key" })).toThrow(/Partial Predicate/)
+      expect(() => loadConfig({ ...complete, VITE_PREDICATE_CHAIN: undefined })).toThrow(
+        /Partial Predicate/,
+      )
+    })
+
+    it("chain/baseUrl alone (committed env file, credentials elsewhere) stay inert", () => {
+      const config = loadConfig({
+        ...testnetEnv,
+        VITE_PREDICATE_CHAIN: "ethereum-sepolia",
+        VITE_PREDICATE_BASE_URL: "https://staging.api.predicate.io",
+      })
+      expect(config.predicate).toBeUndefined()
+    })
+
+    it("mainnet refuses to build unscreened", () => {
+      // Mainnet has no baked oxide profile; supply one so the predicate check is what fires.
+      const mainnetEnv = {
+        VITE_NETWORK: "mainnet",
+        VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
+        VITE_OXIDE_VERSION: "v5",
+      }
+      expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
+      expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
+    })
+  })
 
   it("VITE_OXIDE_* overrides the baked profile", () => {
     const config = loadConfig({

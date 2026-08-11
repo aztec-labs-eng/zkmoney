@@ -8,7 +8,11 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import {
+  ScreeningProvider,
+  passThroughScreener,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import { isUnfundedSipaDeposit } from "../src/ui/screens/activityView"
 
 const record = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
@@ -160,7 +164,9 @@ describe.each([
     name: "WithdrawScreen",
     render: () => (
       <MemoryRouter>
-        <WithdrawScreen />
+        <ScreeningProvider screener={passThroughScreener}>
+          <WithdrawScreen />
+        </ScreeningProvider>
       </MemoryRouter>
     ),
     // Recipient first, amount second.
@@ -173,6 +179,10 @@ describe.each([
           c.querySelectorAll("input")[0] as HTMLInputElement,
           "0x1111111111111111111111111111111111111111",
         )
+      })
+      // Continue also gates on recipient screening; let the debounced pass-through verdict land.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 350))
       })
     },
   },

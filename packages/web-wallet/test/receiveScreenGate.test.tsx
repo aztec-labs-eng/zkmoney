@@ -2,7 +2,11 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
-import { PendingRegistrationStore } from "@obsidion/front-core"
+import {
+  PendingRegistrationStore,
+  ScreeningProvider,
+  passThroughScreener,
+} from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -107,7 +111,9 @@ describe("ReceiveScreen — claiming gate", () => {
     act(async () => {
       root.render(
         <MemoryRouter>
-          <ReceiveScreen />
+          <ScreeningProvider screener={passThroughScreener}>
+            <ReceiveScreen />
+          </ScreeningProvider>
         </MemoryRouter>,
       )
     })

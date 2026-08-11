@@ -18,7 +18,9 @@ BASIC_AUTH_PASS="${BASIC_AUTH_PASS:-}"
 
 : > "${APP}/.env.production"
 for key in VITE_NETWORK VITE_NODE_URL VITE_REGISTRY_URL VITE_ACCOUNT_SERVICE_URL \
-           VITE_L1_RPC_URL VITE_PASSKEY_RP_ID VITE_ZKMONEY_API_URL VITE_APP_VERSION; do
+           VITE_L1_RPC_URL VITE_PASSKEY_RP_ID VITE_ZKMONEY_API_URL VITE_APP_VERSION \
+           VITE_PREDICATE_API_KEY VITE_PREDICATE_VERIFICATION_HASH VITE_PREDICATE_CHAIN \
+           VITE_PREDICATE_BASE_URL; do
   printf '%s=%s\n' "${key}" "${!key:-}" >> "${APP}/.env.production"
 done
 # The runner masks the two RPC secrets, so they print as ***.
@@ -51,7 +53,10 @@ vercel build ${PROD} --token="${VERCEL_TOKEN}" --cwd "${APP}" || exit 1
 # Both endpoints are checked because a Vercel project env var of the same name outranks the
 # .env.production written above (vercel build puts the pulled env in process.env, which
 # Vite's loadEnv prefers) and would replace one while the other still looks right.
-for key in VITE_NODE_URL VITE_L1_RPC_URL; do
+# An unset var greps trivially (empty needle), so this only asserts values that were provided —
+# VITE_PREDICATE_VERIFICATION_HASH rides along so a screening-enabled slot can't silently ship
+# an unscreened bundle.
+for key in VITE_NODE_URL VITE_L1_RPC_URL VITE_PREDICATE_VERIFICATION_HASH; do
   if ! grep -rqF "${!key:-}" "${APP}/.vercel/output"; then
     echo "::error::${key} missing from the built bundle — a Vercel project env var of the same name overrides it, or the build never read .env.production"
     exit 1

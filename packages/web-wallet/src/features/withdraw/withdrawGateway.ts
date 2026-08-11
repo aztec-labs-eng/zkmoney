@@ -28,6 +28,7 @@ import {
   resolveWithdrawalWiring,
   WithdrawalStorage,
   WithdrawalTrackingService,
+  type AddressScreener,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
@@ -88,6 +89,7 @@ export interface WithdrawDeps {
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
+  screener: AddressScreener
 }
 
 /** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
@@ -137,6 +139,14 @@ export async function submitSponsoredWithdrawal(
   const store = getWithdrawalStore()
   await store.load()
   onStage("building")
+
+  // Re-screen at the commit point, before any record or burn exists: oxide's relayer enforces
+  // the same policy at batching time, where a blocked recipient means a burned-but-never-
+  // finalized withdrawal. A screener throw (verdict unknown) also aborts — fail closed.
+  const verdict = await deps.screener.screen(recipient)
+  if (!verdict.compliant) {
+    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+  }
 
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await sponsorContext(deps)
