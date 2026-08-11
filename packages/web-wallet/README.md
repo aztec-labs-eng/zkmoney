@@ -42,7 +42,7 @@ and the oxide profile; everything else overrides a default.
 | `VITE_ENCLAVE_URL`                                           | `/svc/enclave`                       | empty dials the manifest's `enclaveUrl` directly                                                                                                                                                                                   |
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
 | `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces                                                                                                          |
-| `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their staging tier) or the `vercel.json` rewrite (deployed — its destination picks the tier) |
+| `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the `vercel.json` rewrite (deployed) |
 
 ### X sign-in
 
@@ -94,8 +94,9 @@ which an HTTPS page may not fetch, and Predicate's API sends no CORS headers at 
 make both same-origin, and they must stay ordered ahead of the SPA catch-all or the fallback
 swallows them. The Predicate rewrite is deliberately a single path (`/v2/attestation`) so the app
 origin never becomes an open proxy to their API. Destinations are literals — Vercel rewrites cannot
-read env vars — so a repo change moves them: the enclave one whenever oxide rolls the TEE host, the
-Predicate one at a tier change (staging ↔ production). Everything else the wallet talks to is HTTPS
+read env vars — so a repo change moves them: the enclave one whenever oxide rolls the TEE host.
+(Predicate's production API serves every chain, Sepolia included, so its rewrite never changes at
+network cutover — only `VITE_PREDICATE_CHAIN` and the policy do.) Everything else the wallet talks to is HTTPS
 and CORS-open (`addresses.*.zk.money` and the Aztec node send `*`, account-service reflects the
 origin), so those take absolute `VITE_*_URL`s and need no proxy.
 

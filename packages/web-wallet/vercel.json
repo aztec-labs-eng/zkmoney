@@ -20,7 +20,7 @@
     },
     {
       "source": "/svc/predicate/v2/attestation",
-      "destination": "https://staging.api.predicate.io/v2/attestation"
+      "destination": "https://api.predicate.io/v2/attestation"
     },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

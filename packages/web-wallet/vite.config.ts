@@ -32,10 +32,12 @@ const backendProxies = {
     rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
   },
   // Predicate serves no CORS headers, so the app dials it same-origin. External HTTPS API with no
-  // localhost stand-in — default is their staging (Sepolia) tier; production fronts it via the
-  // vercel.json rewrite instead.
+  // localhost stand-in — default is their production tier, which serves every chain (Sepolia
+  // included) and is where our API keys are issued; each tier only accepts its own keys (the
+  // other 403s at the API gateway), so PREDICATE_TARGET must match where the key was issued. A
+  // deployed slot fronts it via the vercel.json rewrite instead.
   "/svc/predicate": {
-    target: process.env.PREDICATE_TARGET ?? "https://staging.api.predicate.io",
+    target: process.env.PREDICATE_TARGET ?? "https://api.predicate.io",
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
   },
