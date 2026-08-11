@@ -157,6 +157,14 @@ jobs:
       - name: Pull Vercel environment
         run: vercel pull --yes --environment="$SLOT" --token "$VC_TOKEN" --cwd "$PKG_DIR"
 
+      # Preview builds ship the mock dev tooling (gear panel, avatar dev window, ?screen=
+      # params); production never gets the flag. Written as a dotenv file because
+      # `vercel build` composes the build env from the pulled project env and forwards no
+      # ambient process.env (same constraint as deploy-web-wallet).
+      - name: Enable dev tools on preview builds
+        if: env.SLOT != 'production'
+        run: echo "VITE_ENABLE_DEV_TOOLS=true" > "$PKG_DIR/.env.production.local"
+
       - name: Build and deploy
         run: |
           PROD=""
