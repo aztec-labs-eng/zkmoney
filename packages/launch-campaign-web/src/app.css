@@ -808,15 +808,49 @@ button {
   white-space: nowrap;
 }
 
+/* Padding is cancelled by the negative margin so the pill reveal never shifts layout; it also
+   widens the hit target. */
 .lcw-queue__notify {
   display: flex;
   align-items: center;
   gap: 4px;
-  background: none;
+  margin: -10px -16px;
+  padding: 10px 16px;
   border: none;
+  border-radius: 999px;
+  background: transparent;
   color: #fff;
   font-size: 14px;
   font-weight: 500;
+  transition: background-color 0.15s ease;
+}
+
+.lcw-queue__notify:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.lcw-queue__notify svg {
+  transform-origin: 50% 15%;
+}
+
+.lcw-queue__notify:hover svg {
+  animation: lcw-bell-ring 0.6s ease;
+}
+
+@keyframes lcw-bell-ring {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(14deg);
+  }
+  45% {
+    transform: rotate(-10deg);
+  }
+  70% {
+    transform: rotate(5deg);
+  }
 }
 
 /* ---- Modal ------------------------------------------------------------- */
