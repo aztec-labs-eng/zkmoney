@@ -67,8 +67,7 @@ export async function setupHarnessWallet(opts: {
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    { useHardcodedArtifact: true },
-    "",
+    { useHardcodedArtifact: true, source: "local-ledger", oxideEnvProfile: null },
   )
 
   await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)

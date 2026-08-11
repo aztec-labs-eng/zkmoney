@@ -43,11 +43,19 @@ export interface ContractServiceOptions {
   /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
   addressRegistryURL?: string
   /**
+   * Where contract addresses come from. Omitted → the address registry over HTTP.
+   * `"profile"` → the `config` snapshot below, whose one writer is `applyConfig`, so the
+   * address mutators throw. `"local-ledger"` → storage alone, written by the caller, with no
+   * registry fetch (the deploy scripts, whose local registry file is the source of truth).
+   * Independent of the oxide overlay — disable that with `oxideEnvProfile: null`.
+   */
+  source?: "profile" | "local-ledger"
+  /** The address snapshot backing `source: "profile"`. Required there, ignored elsewhere. */
+  config?: ContractServiceConfig
+  /**
    * Oxide env-registry profile override. An explicit profile forces it; `null`
-   * disables the oxide overlay entirely; omitted → resolved from
-   * `OXIDE_ENV_PROFILES[network]`. Regardless of this option, the overlay is
-   * unconditionally disabled when `addressRegistryURL === ""` (the deploy
-   * script's "local registry file is the source of truth" mode).
+   * disables the oxide overlay entirely; omitted → the `config` snapshot's own
+   * `oxide` pointer in profile mode, else `OXIDE_ENV_PROFILES[network]`.
    */
   oxideEnvProfile?: OxideEnvProfile | null
   /**

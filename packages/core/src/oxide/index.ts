@@ -44,23 +44,19 @@ export class OxideManifestValidationError extends Error {}
  * for the precedence, shared by ContractService and wallet-mobile's release
  * guard so the guard inspects the exact URL the runtime will fetch:
  *
- *   1. `addressRegistryURL === ""` → none, UNCONDITIONALLY. That is the
- *      deploy script's "local registry file is the source of truth" mode —
- *      an overlay there would make getContractAddress report addresses that
- *      aren't in the local registry and the deploy would skip contracts that
- *      aren't actually on-chain.
- *   2. explicit override: a profile forces it; `null` disables.
- *   3. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
+ *   1. explicit override: a profile forces it; `null` disables. Callers that
+ *      own their own address ledger (the deploy scripts) pass `null` — an
+ *      overlay there would report addresses absent from the local registry
+ *      file and the deploy would skip contracts that aren't on-chain.
+ *   2. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
  *      default. Sandbox and mainnet get their profile from the override arm
- *      (step 2): sandbox via the local-smoke selector, mainnet env-supplied
+ *      (step 1): sandbox via the local-smoke selector, mainnet env-supplied
  *      (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B).
  */
 export function resolveOxideEnvProfile(
   network: Network | undefined,
   override: OxideEnvProfile | null | undefined,
-  addressRegistryURL: string,
 ): OxideEnvProfile | null {
-  if (addressRegistryURL === "") return null
   if (override === null) return null
   if (override) return override
   if (!network) return null

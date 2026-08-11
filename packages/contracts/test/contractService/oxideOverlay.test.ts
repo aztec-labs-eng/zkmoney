@@ -9,7 +9,8 @@
  *     (read-time derivation, nothing persisted)
  *   - getRegistry* pre-overlay accessors expose the comparison anchors
  *   - sandbox (no profile) → no client constructed, reads byte-identical
- *   - addressRegistryURL === "" (deploy mode) → overlay unconditionally off
+ *   - source and overlay are independent: local-ledger + oxideEnvProfile null → overlay off,
+ *     local-ledger + an explicit profile → overlay on
  *   - whole-source fallback: manifest down + no cache → raw registry values
  *   - resetInstance() disposes the client; a fresh instance overlays again
  */
@@ -83,6 +84,7 @@ function makeService(opts: {
   network?: Network
   manifest?: unknown | Error
   oxideEnvProfile?: OxideEnvProfile | null
+  source?: "local-ledger"
   addressRegistryURL?: string
 }) {
   const storage = new NodeContractServiceStorage(
@@ -97,6 +99,7 @@ function makeService(opts: {
     {
       useHardcodedArtifact: true,
       fetchFunction: routedFetch(opts.manifest ?? rolledManifest),
+      ...(opts.source !== undefined ? { source: opts.source } : {}),
       ...(opts.oxideEnvProfile !== undefined ? { oxideEnvProfile: opts.oxideEnvProfile } : {}),
     },
     opts.addressRegistryURL !== undefined ? opts.addressRegistryURL : REGISTRY_URL,
@@ -179,12 +182,8 @@ describe("ContractService oxide overlay", () => {
     expect(read?.equals(local)).toBe(true)
   })
 
-  it('deploy mode (addressRegistryURL "") on testnet: overlay unconditionally off', async () => {
-    const { service, storage } = makeService({
-      addressRegistryURL: "",
-      // No explicit profile: the OXIDE_ENV_PROFILES.testnet default WOULD
-      // apply if "" didn't kill it — that is exactly the regression to guard.
-    })
+  it("deploy mode (local-ledger + oxideEnvProfile null) on testnet: overlay off", async () => {
+    const { service, storage } = makeService({ source: "local-ledger", oxideEnvProfile: null })
     expect(service.getOxideClient()).toBeNull()
 
     const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
@@ -192,6 +191,17 @@ describe("ContractService oxide overlay", () => {
     await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, local)
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(read?.equals(local)).toBe(true)
+  })
+
+  it("local-ledger with an explicit profile still overlays: source and overlay are independent", async () => {
+    const { service, storage } = makeService({ source: "local-ledger", oxideEnvProfile: PROFILE })
+    expect(service.getOxideClient()).not.toBeNull()
+
+    const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
+    const ledgerToken = AztecAddress.fromStringUnsafe(registryAssertedToken)
+    await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, ledgerToken)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    expect(read?.toString()).toBe(ROLLED_L2_TOKEN)
   })
 
   it("explicit oxideEnvProfile: null disables the overlay on testnet", async () => {

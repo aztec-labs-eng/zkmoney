@@ -48,6 +48,7 @@ import {
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
+  DEFAULT_CONTRACTS_NAME,
   Network,
 } from "../../src"
 import type { ContractName, FetchFunction } from "../../src/services/types.js"
@@ -462,6 +463,52 @@ describe("ContractService", () => {
     const service = buildService({ fetchFunction: errorFetch })
 
     await expect(service.fetchAddressesForRegistry()).rejects.toThrow(/Failed to fetch registry/)
+  })
+
+  describe("getContractRecord", () => {
+    it("pairs the redeployed address with the manifest published beside it", async () => {
+      // A stored address that predates the registry's current record is the case worth pinning:
+      // reading the address before the metadata answers from storage and pairs the OLD address
+      // with the NEW manifest, which is a policy pointed at an FPC that no longer holds it.
+      const stale = AztecAddress.fromStringUnsafe("0x" + "11".repeat(32))
+      const redeployed = "0x" + "22".repeat(32)
+      const manifest = { version: 1, root: "0x" + "33".repeat(32) }
+
+      const published = JSON.parse(JSON.stringify(registryJson))
+      published[CONTRACT_SERVICE_VERSION].claimFpc = {
+        address: { [TEST_NETWORK]: redeployed },
+        policyManifest: manifest,
+      }
+
+      // Seed EVERY contract the load-if-needed completeness check looks at, not just the stale
+      // one. Otherwise an address-first implementation could be rescued by that check deciding to
+      // fetch anyway, and this test would quietly stop being about ordering.
+      const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, TEST_NETWORK)
+      for (const [index, name] of DEFAULT_CONTRACTS_NAME.entries()) {
+        const filler = "0x" + (index + 0xa0).toString(16).padStart(64, "0")
+        await storage.setContractAddress(name, AztecAddress.fromStringUnsafe(filler))
+      }
+      await storage.setContractAddress(DEFAULT_CONTRACTS.claimFpc, stale)
+      const service = ContractService.getInstance(
+        storage,
+        undefined,
+        undefined,
+        TEST_NETWORK,
+        {
+          useHardcodedArtifact: true,
+          fetchFunction: async () =>
+            new Response(JSON.stringify(published), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+        },
+        DUMMY_URL,
+      )
+
+      const record = await service.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
+      expect(record.address?.toString()).toBe(redeployed)
+      expect(record.meta?.policyManifest).toEqual(manifest)
+    })
   })
 
   // S3+CloudFront layout: ADDRESS_REGISTRY_URL points at /latest.json, which is a
