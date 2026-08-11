@@ -218,7 +218,7 @@ export function ReceiveScreen() {
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
-    if (!senderCleared) return
+    if (!bridgeMode && !senderCleared) return
     setPhase("depositing")
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
