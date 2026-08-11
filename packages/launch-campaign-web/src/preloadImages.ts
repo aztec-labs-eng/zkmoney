@@ -12,8 +12,21 @@ const imageUrls = import.meta.glob<string>("./assets/*.png", {
 // data URIs in the bundle.
 import iconRowInvite from "./assets/icon-row-invite.svg"
 
+// The warm images stay mounted in a hidden container for the whole session. A detached or
+// GC'd preload leaves reuse at the mercy of cache headers (a revalidation request per modal
+// open); an attached <img> keeps the resource alive with a live client, so later <img> mounts
+// of the same URL attach to it with no request at all.
 function warm() {
-  for (const url of [...Object.values(imageUrls), iconRowInvite]) new Image().src = url
+  const bin = document.createElement("div")
+  bin.setAttribute("aria-hidden", "true")
+  bin.style.cssText = "position:absolute;width:0;height:0;overflow:hidden"
+  for (const url of [...Object.values(imageUrls), iconRowInvite]) {
+    const img = new Image()
+    img.src = url
+    img.decode().catch(() => {})
+    bin.appendChild(img)
+  }
+  document.body.appendChild(bin)
 }
 
 const whenIdle = (fn: () => void) =>
