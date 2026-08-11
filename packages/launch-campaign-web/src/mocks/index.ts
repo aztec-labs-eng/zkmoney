@@ -21,6 +21,13 @@ export interface WaitlistUser {
   avatarUrl: string
 }
 
+/**
+ * Backend-decided admission state of a joined user. "granted" swaps the queue hub for the
+ * "You're in!" screen; "denied" has no designed state yet (ULT-560 forbids a rejection screen)
+ * and renders the queue hub unchanged.
+ */
+export type QueueStatus = "queued" | "granted" | "denied"
+
 export interface QueueStats {
   position: number
   /** Spots moved up today ("+X spots today!"). */
@@ -122,9 +129,13 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 // Mock API. Every method mirrors a backend call the integration will supply.
 // ---------------------------------------------------------------------------
 
+export function tagForHandle(handle: string): string {
+  return `${handle}.zk.money`
+}
+
 export const mockUser: WaitlistUser = {
   handle: "honktheg00se",
-  tag: "honktheg00se.zk.money",
+  tag: tagForHandle("honktheg00se"),
   avatarUrl: new URL("../assets/avatar-goose.png", import.meta.url).href,
 }
 
@@ -208,11 +219,20 @@ let stats: QueueStats = {
 
 const statsListeners = new Set<StatsListener>()
 
+/** While set, the position is pinned and the drift only moves the other stats. */
+let positionOverride: number | null = null
+
+export function setQueuePositionOverride(position: number | null): void {
+  positionOverride = position
+  if (position !== null) stats = { ...stats, position }
+  statsListeners.forEach((cb) => cb(stats))
+}
+
 setInterval(() => {
   const moveUp = Math.random() < 0.5 ? 1 : 0
   stats = {
     ...stats,
-    position: Math.max(1, stats.position - moveUp),
+    position: positionOverride ?? Math.max(1, stats.position - moveUp),
     deltaToday: stats.deltaToday + moveUp,
     joined24h: stats.joined24h + (Math.random() < 0.7 ? 1 : 0),
   }

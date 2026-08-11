@@ -75,9 +75,12 @@ integration time via the invite link's OG card; the intents only carry text.
 
 ## Reaching every state (no backend required)
 
-A dev panel (gear button, bottom left) plus URL params drive the mock outcomes. The tools are active
-in dev builds; production builds exclude them unless `VITE_ENABLE_DEV_TOOLS=true` is set at build
-time (set it on Vercel previews while the front end runs on mocks).
+A dev panel (gear button, bottom left) plus URL params drive the mock outcomes. On joined screens,
+clicking the header avatar toggles a dev window that overrides the queue position, the user handle,
+and the admission status (`queued` / `granted` / `denied` — `granted` shows the "You're in!"
+screen). The tools are active in dev builds; production builds exclude them unless
+`VITE_ENABLE_DEV_TOOLS=true` is set at build time (set it on Vercel previews while the front end
+runs on mocks).
 
 - `?screen=landing|verified|queue` — jump to a screen
 - `?lookup=not-found|one-role|two-roles` — outcome of the next address lookup

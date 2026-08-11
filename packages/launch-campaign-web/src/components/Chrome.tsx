@@ -1,7 +1,8 @@
 import type { ReactNode } from "react"
 import logoMark from "../assets/logo-mark.svg"
 import bgGradient from "../assets/bg-gradient.svg"
-import type { WaitlistUser } from "../mocks"
+import { DEV_TOOLS_ENABLED, type WaitlistUser } from "../mocks"
+import { useApp } from "../state/app"
 
 /** Purple/blue glow anchored to the bottom of the viewport, per the Figma gradient frame. */
 export function Backdrop({ dim = false }: { dim?: boolean }) {
@@ -42,12 +43,19 @@ export function LandingHeader() {
   )
 }
 
-/** Header once the user has joined: avatar + @handle + tag. */
+/** Header once the user has joined: avatar + @handle + tag. Avatar toggles the dev window. */
 export function UserHeader({ user }: { user: WaitlistUser }) {
+  const { toggleDevWindow } = useApp()
   return (
     <header className="lcw-header">
       <div className="lcw-logo-group">
-        <img className="lcw-avatar" src={user.avatarUrl} alt="" />
+        <img
+          className="lcw-avatar"
+          src={user.avatarUrl}
+          alt=""
+          onClick={DEV_TOOLS_ENABLED ? toggleDevWindow : undefined}
+          style={DEV_TOOLS_ENABLED ? { cursor: "pointer" } : undefined}
+        />
         <div className="lcw-logo-text">
           <span className="lcw-logo-text__name">@{user.handle}</span>
           <span className="lcw-logo-text__tag">.zk.money</span>

@@ -18,6 +18,8 @@ import {
   setNotificationsModalSeen,
   setTagShared,
   setVerifiedRoles,
+  tagForHandle,
+  type QueueStatus,
   type RoleId,
   type WaitlistUser,
 } from "../mocks"
@@ -35,6 +37,10 @@ interface AppState {
   flow: Flow
   /** True when the notifications modal was auto-opened on first arrival (vs the footer link). */
   notificationsAutoOpened: boolean
+  /** Admission state; comes from the backend at integration, driven by the dev window until then. */
+  queueStatus: QueueStatus
+  /** Dev-tools-only window toggled by clicking the header avatar. */
+  devWindowOpen: boolean
   setScreen: (screen: Screen) => void
   join: (user: WaitlistUser) => void
   /** Screen 2 handoff: land on Queue Actions with the notifications modal on top (first time only). */
@@ -43,6 +49,10 @@ interface AppState {
   closeFlow: () => void
   markRolesVerified: (roles: RoleId[]) => void
   markTagShared: () => void
+  setQueueStatus: (status: QueueStatus) => void
+  toggleDevWindow: () => void
+  /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
+  devSetHandle: (handle: string) => void
 }
 
 const AppContext = createContext<AppState | null>(null)
@@ -65,6 +75,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
   const [notificationsAutoOpened, setNotificationsAutoOpened] = useState(false)
+  const [queueStatus, setQueueStatus] = useState<QueueStatus>("queued")
+  const [devWindowOpen, setDevWindowOpen] = useState(false)
 
   const join = useCallback((joined: WaitlistUser) => {
     setJoined(true)
@@ -115,6 +127,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTagShared(true)
   }, [])
 
+  const toggleDevWindow = useCallback(() => setDevWindowOpen((open) => !open), [])
+
+  const devSetHandle = useCallback((handle: string) => {
+    setUser((prev) => (prev ? { ...prev, handle, tag: tagForHandle(handle) } : prev))
+  }, [])
+
   const value = useMemo<AppState>(
     () => ({
       screen,
@@ -123,6 +141,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       notificationsAutoOpened,
+      queueStatus,
+      devWindowOpen,
       setScreen,
       join,
       arriveAtQueue,
@@ -130,6 +150,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeFlow,
       markRolesVerified,
       markTagShared,
+      setQueueStatus,
+      toggleDevWindow,
+      devSetHandle,
     }),
     [
       screen,
@@ -138,12 +161,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       notificationsAutoOpened,
+      queueStatus,
+      devWindowOpen,
       join,
       arriveAtQueue,
       openFlow,
       closeFlow,
       markRolesVerified,
       markTagShared,
+      toggleDevWindow,
+      devSetHandle,
     ],
   )
 

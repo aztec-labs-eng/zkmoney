@@ -969,6 +969,12 @@ button {
   }
 }
 
+/* ---- Granted ("You're in!"), reuses the queue scaffold ------------------- */
+
+.lcw-granted__launch {
+  font-size: 16px;
+}
+
 /* ---- Modal ------------------------------------------------------------- */
 
 .lcw-overlay {
@@ -1871,6 +1877,28 @@ button {
 .lcw-dev__row button.is-active {
   background: #6d28d9;
   color: #fff;
+}
+
+/* Avatar-toggled dev window: same chrome as the panel, anchored below the header. */
+.lcw-dev--window {
+  bottom: auto;
+  top: 84px;
+}
+
+.lcw-dev input,
+.lcw-dev select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #dcdff0;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.lcw-dev option {
+  background: #101012;
 }
 
 /* ---- Mobile ------------------------------------------------------------- */
