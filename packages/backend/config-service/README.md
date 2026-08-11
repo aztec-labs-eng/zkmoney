@@ -32,6 +32,8 @@ pnpm publish:profile -- --profile profiles/staging.json --bucket <b> [--distribu
 
 `CONFIG_SERVICE_PROFILES_DIR` points the dev server at generated documents (sandbox launchers); `CONFIG_SERVICE_BUCKET` / `CONFIG_SERVICE_DISTRIBUTION_ID` are the publish defaults. Bucket and distribution are always explicit inputs — there is deliberately no environment-name switch in this package.
 
+The **Publish config profiles** workflow reads those two from GitHub repository variables. Terraform does not write them, so after the apply that first stands a tier's store up, seed them once from `terraform output config_service_bucket` and `config_service_distribution_id` in `iac/deployment`. Publishing before that seeding fails on a missing bucket.
+
 ## Consuming
 
 `client.ts` in `@obsidion/config-service` — `fetchConfigProfile(profileUrl)` then `resolveVersion(profile)`. Baked build config shrinks to `{profileUrl, version?}`. A 404, a schema violation, or an expired profile is fatal by design (a torn-down env must fail loudly, not degrade to silently-stale cached config).

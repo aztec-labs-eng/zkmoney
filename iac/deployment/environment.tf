@@ -69,12 +69,12 @@ module "backend_tier" {
   address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
 
   # jwk-cron deferred from the initial prod launch — re-enable per iac/docs/prod-deploy-runbook.md.
-  # zkmoney-api / paylink not mirrored to prod yet; config-service off on both (staging flipped
-  # to false on next).
+  # zkmoney-api / paylink not mirrored to prod yet. Config-service serves staging's profiles, which
+  # jwk-cron reads; prod stays off until its own profile is authored and published.
   enable_oidc_jwk_cron  = var.environment == "prod" ? false : true
   enable_zkmoney_api    = var.environment == "prod" ? false : true
   enable_paylink        = var.environment == "prod" ? false : true
-  enable_config_service = false
+  enable_config_service = var.environment == "prod" ? false : true
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # Prod tracks; staging pins until the first CI roll registers the renamed (ex-email-registry)
@@ -109,4 +109,8 @@ module "backend_tier" {
   paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
 
   config_service_bucket_name = var.config_service_bucket_name
+  # Which document to fetch is an operator knob; which identity the tier accepts is a property of
+  # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
+  # able to catch a tier pointed at the wrong profile.
+  config_expected_profile_id = var.environment == "prod" ? "mainnet" : "staging"
 }

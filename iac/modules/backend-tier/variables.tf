@@ -223,3 +223,14 @@ variable "config_service_bucket_name" {
   type        = string
   default     = null
 }
+
+variable "config_profile_id" {
+  description = "Which profile document this tier's services fetch, without the .json (one file under packages/backend/config-service/profiles/). Selects the URL only."
+  type        = string
+  default     = "staging"
+}
+
+variable "config_expected_profile_id" {
+  description = "The profileId this tier demands the fetched document declare. Deliberately NOT derived from config_profile_id: if one input chose both the URL and the identity, the runtime check would confirm itself and mispointing a tier at another profile would pass. Set from the tier's own identity (see environment.tf), so repointing the URL alone fails at boot."
+  type        = string
+}
