@@ -229,6 +229,70 @@ export type FailureCode =
   | "user_not_registered"
   | "unknown"
 
+/**
+ * Paylink create/claim/reclaim labels, assigned by the normalizer in
+ * `features/paylink/paylinkErrors.ts` — same closed-set rule: a label, never the message that
+ * produced it. A STANDALONE set, not an extension of {@link FailureCode}: the paylink flows have
+ * exactly one classifier, and this is its output. Labels shared with FailureCode (`wallet_locked`,
+ * `popup_blocked`, …) are the same spelling on purpose — same cause, same dashboard bucket.
+ */
+export type PaylinkFailureCode =
+  | "account_not_local"
+  | "aud_not_allowed"
+  | "chunk_load_failed"
+  | "clock_skew"
+  | "contract_missing"
+  | "create_daily_cap"
+  | "deposit_settling"
+  | "deposit_unredeemed"
+  | "email_claim_unsupported"
+  | "email_claims_paused"
+  | "email_mismatch"
+  | "email_unverified"
+  | "enclave_unreachable"
+  | "jwk_rotated"
+  | "jwk_unavailable"
+  | "jwt_malformed"
+  | "link_already_spent"
+  | "link_expired"
+  | "link_legacy"
+  | "link_malformed"
+  | "link_note_mismatch"
+  | "link_tampered"
+  | "network"
+  | "node_unreachable"
+  | "passkey_declined"
+  | "passkey_missing"
+  | "passkey_no_key_material"
+  | "popup_blocked"
+  | "proof_cache_corrupt"
+  | "proof_stale"
+  | "proof_stale_format"
+  | "proof_wrong_account"
+  | "proving_failed"
+  | "reclaim_not_sender"
+  | "reclaim_too_early"
+  | "registry_unreachable"
+  | "signin_cancelled"
+  | "signin_failed"
+  | "signin_state_mismatch"
+  | "signin_timeout"
+  | "sponsor_batch_too_large"
+  | "sponsor_claim_stale"
+  | "sponsor_daily_limit"
+  | "sponsor_fee_cap"
+  | "sponsor_not_subscribed"
+  | "sponsor_policy_mismatch"
+  | "sponsor_quote_stale"
+  | "sponsor_unavailable"
+  | "storage_full"
+  | "tee_attestation"
+  | "tx_no_receipt"
+  | "unknown"
+  | "user_cancelled"
+  | "wallet_locked"
+  | "wallet_not_ready"
+
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/is already taken/, "tag_taken"],
   [/is not the tag this passkey claimed/, "tag_mismatch"],

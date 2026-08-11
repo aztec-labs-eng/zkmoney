@@ -17,8 +17,7 @@ import {
   StatusBadge,
 } from "@obsidion/web-ds"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { showPaylinkError } from "./paylinkErrors"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
@@ -147,11 +146,7 @@ export function LinkViewScreen() {
         // status is unverified (viewLink only maps note-gone to "claimed").
         .catch((e: unknown) => {
           if (cancelled) return
-          showReportableError(e, "paylink:status", {
-            message: `Could not check the link's status: ${
-              e instanceof Error ? e.message : String(e)
-            }`,
-          })
+          showPaylinkError(e, "status", "paylink:status")
         })
         .finally(() => !cancelled && setChecking(false))
     }
@@ -175,8 +170,7 @@ export function LinkViewScreen() {
       await getAuthService().unlock()
       await retryUnlock()
     } catch (e) {
-      showReportableError(e, "paylink:signin")
-      fireEvent("action_failed", { action: "paylink:signin", code: failureCode(e) })
+      showPaylinkError(e, "signin", "paylink:signin")
     } finally {
       setSigningIn(false)
     }
@@ -184,8 +178,9 @@ export function LinkViewScreen() {
 
   const claim = async () => {
     if (!claimDeps) {
-      showReportableError(
+      showPaylinkError(
         new Error("The wallet is still loading — try again in a moment"),
+        "claim",
         "paylink:claim",
       )
       return
@@ -206,16 +201,16 @@ export function LinkViewScreen() {
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
-      showReportableError(e, "paylink:claim")
-      fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+      showPaylinkError(e, "claim", "paylink:claim")
       setPhase("view")
     }
   }
 
   const reclaim = async () => {
     if (!claimDeps) {
-      showReportableError(
+      showPaylinkError(
         new Error("The wallet is still loading — try again in a moment"),
+        "reclaim",
         "paylink:reclaim",
       )
       return
@@ -225,8 +220,7 @@ export function LinkViewScreen() {
       await refundSponsoredLink(claimDeps, fragment, setStage)
       setPhase("reclaimed")
     } catch (e) {
-      showReportableError(e, "paylink:reclaim")
-      fireEvent("action_failed", { action: "paylink:reclaim", code: failureCode(e) })
+      showPaylinkError(e, "reclaim", "paylink:reclaim")
       setPhase("view")
     }
   }

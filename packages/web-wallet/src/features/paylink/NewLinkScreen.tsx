@@ -19,8 +19,7 @@ import {
   ScreenNavBar,
   TextField,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { showPaylinkError } from "./paylinkErrors"
 import type { CreateStage, PaymentLink } from "./types"
 import {
   createSponsoredLink,
@@ -99,8 +98,7 @@ export function NewLinkScreen() {
       )
       setPhase("success")
     } catch (e) {
-      showReportableError(e, "paylink:create")
-      fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
+      showPaylinkError(e, "create", "paylink:create")
       setPhase("confirm")
     }
   }
