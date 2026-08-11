@@ -22,15 +22,18 @@ import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { StageProgress } from "../../ui/StageProgress"
+import { useBack } from "../../ui/hooks"
 import { requestFromContact, sendToContact, type PayStage } from "./contactPay"
 import { findContactEntry } from "./contactsView"
 import { resolveTagForCommit } from "./registryResolution"
 import { fulfillRequestById } from "./requestActions"
 import { addContact } from "./useInlineContactSearch"
 
-/** A fulfilling send carries the request through router state (activity-row Send). */
-interface FulfillingRequestState {
+/** Router state: a fulfilling send carries the request (activity-row Send); `from` marks entry
+ *  from the contact detail so the success exit pops instead of pushing a duplicate. */
+interface PayScreenState {
   request?: { id: string; tag?: string; amount: number }
+  from?: "detail"
 }
 
 type Phase = "amount" | "confirm" | "working" | "success"
@@ -52,7 +55,8 @@ const REQUEST_STAGES: { key: PayStage; label: string }[] = [
 export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const navigate = useNavigate()
   const { idOrTag } = useParams()
-  const request = (useLocation().state as FulfillingRequestState | null)?.request
+  const routerState = useLocation().state as PayScreenState | null
+  const request = routerState?.request
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
@@ -80,10 +84,15 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const ready = isSend
     ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
     : !!tokenService
-  const backToContact = useCallback(
-    () => navigate(entry ? `/contacts/${idOrTag}` : "/activity"),
-    [navigate, entry, idOrTag],
-  )
+  // Abandoning the flow: pop history so the arrow returns wherever the user came from.
+  const back = useBack(entry ? `/contacts/${idOrTag}` : "/activity")
+  // Finishing the flow: land on the contact record, replacing this screen in history so the next
+  // back goes to the true origin (Home / Activity / Contacts) — not into the finished flow. Entry
+  // from the contact detail pops instead, avoiding two adjacent detail entries.
+  const finish = useCallback(() => {
+    if (routerState?.from === "detail") navigate(-1)
+    else navigate(entry ? `/contacts/${idOrTag}` : "/activity", { replace: true })
+  }, [navigate, routerState, entry, idOrTag])
 
   const submit = async () => {
     setPhase("working")
@@ -154,7 +163,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         title={`${title} — @${handle}`}
         leadingIcon={phase === "success" ? "close" : "back"}
         onLeading={() => {
-          if (phase === "amount" || phase === "success") backToContact()
+          if (phase === "amount") back()
+          else if (phase === "success") finish()
           else if (phase === "confirm") setPhase("amount")
         }}
       />
@@ -244,7 +254,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
             </div>
           </div>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton title="Done" onClick={backToContact} />
+            <PrimaryGradientButton title="Done" onClick={finish} />
           </div>
         </>
       )}

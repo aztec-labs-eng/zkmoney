@@ -24,6 +24,7 @@ import {
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
+import { useBack } from "../../ui/hooks"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
@@ -45,6 +46,7 @@ import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
  *  the payment-request actions (inline compose + decline) and Send via the sponsored-send screen. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
+  const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const { tokenService } = useAssetContext()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
@@ -149,7 +151,7 @@ export function ContactDetailScreen() {
   if (entry === null) {
     return (
       <div className="ww-flow">
-        <ScreenNavBar title="Contact" onLeading={() => navigate("/contacts")} />
+        <ScreenNavBar title="Contact" onLeading={back} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
             Contact not found.
@@ -170,7 +172,7 @@ export function ContactDetailScreen() {
     <div className="ww-flow">
       <ScreenNavBar
         title=""
-        onLeading={() => navigate("/contacts")}
+        onLeading={back}
         trailing={
           <GlassCircleButton ariaLabel="Delete contact" onClick={() => setConfirmingDelete(true)}>
             <Icon name="trash" size={14} color="#fff" />
@@ -262,7 +264,7 @@ export function ContactDetailScreen() {
           <PrimaryGradientButton
             title="Send"
             style={{ flex: 1 }}
-            onClick={() => navigate(`/contacts/${idOrTag}/send`)}
+            onClick={() => navigate(`/contacts/${idOrTag}/send`, { state: { from: "detail" } })}
           />
         </div>
       )}
