@@ -184,16 +184,16 @@ button {
   color: var(--text-secondary);
 }
 
-/* Joined-user avatar. Cropped via the CSS background per the Figma export (Maria, review); the
-   image URL is injected per-user through --lcw-avatar-image so it stays dynamic. */
+/* Joined-user avatar. The image URL is injected per-user through --lcw-avatar-image so it stays
+   dynamic; centered cover fill so any avatar fills the circle without exposing the fallback. */
 .lcw-avatar {
   flex: none;
   width: 2.75rem;
   height: 2.75rem;
   aspect-ratio: 1 / 1;
   border-radius: 62.4375rem;
-  border: 1px solid var(--Linear-zkMoney, #9c04ff);
-  background: var(--lcw-avatar-image) lightgray -2.983px 0px / 121.196% 100% no-repeat;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: var(--lcw-avatar-image) lightgray 50% / cover no-repeat;
   box-shadow: 0 0 8px 0 rgba(0, 0, 0, 0.15);
 }
 
