@@ -355,6 +355,21 @@ export function decodeAppleJwt(jwt: string) {
 }
 
 /**
+ * Fail fast when the id_token's email can't claim this link: hash(email) must equal the link's
+ * commitment. The circuit re-enforces this; the guard only spares a wasted prove.
+ */
+export function assertJwtEmailMatchesCommitment(
+  jwt: string,
+  provider: JwtProvider,
+  commitment: FieldLike,
+): void {
+  const { payload } = provider === "google" ? decodeJwt(jwt) : decodeAppleJwt(jwt)
+  if (poseidon2HashPackedString(payload.email, EMAIL_LEN) !== BigInt(commitment.toString())) {
+    throw new Error(`this link is locked to a different email — you signed in as ${payload.email}`)
+  }
+}
+
+/**
  * Calculate c_hash from authorization code
  * c_hash = BASE64URL(leftmost_128_bits(SHA256(authorization_code)))
  */

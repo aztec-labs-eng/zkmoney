@@ -13,7 +13,13 @@ import {
   useAztecContext,
   useOidcKeyRegistryContext,
 } from "@obsidion/front-core"
-import { nextOperationId, PaylinkActionEnum, PaylinkService, QueueStatus } from "@obsidion/sdk"
+import {
+  assertJwtEmailMatchesCommitment,
+  nextOperationId,
+  PaylinkActionEnum,
+  PaylinkService,
+  QueueStatus,
+} from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
@@ -694,6 +700,9 @@ export function ClaimPaylinkNative({
           if (!nonce) {
             throw new Error("Nonce not computed — OAuth required for fresh proof")
           }
+          // Wrong-account guard: catches a commitment mismatch before the expensive prove.
+          if (params.commitment) assertJwtEmailMatchesCommitment(jwt, provider, params.commitment)
+
           logger.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
           // Generate proof on-device and cache it
           await new Promise<void>((resolve, reject) => {
@@ -944,6 +953,7 @@ export function ClaimPaylinkNative({
     if (inFlightAttemptRef.current !== null) return
     if (!parsedParamsRef.current) return
     const isZk = parsedParamsRef.current.paylinkType === "paylinkEmail"
+    const emailHint = parsedParamsRef.current.email
 
     const attemptId = Symbol("paylink-claim-google")
     inFlightAttemptRef.current = attemptId
@@ -1007,6 +1017,9 @@ export function ClaimPaylinkNative({
         useNonce: true,
         additionalParameters: {
           nonce: nonceData.nonce,
+          // Pre-select the locked email in Google's chooser; the commitment check still gates
+          // whatever account comes back.
+          ...(emailHint ? { login_hint: emailHint } : {}),
         },
       })
 
