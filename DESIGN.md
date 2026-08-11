@@ -360,9 +360,13 @@ when a Google OAuth client is configured: the proof comes from an encrypted cach
 `poseidon2(preimage, claimer address)` (same relay-through-localStorage shape as the X popup;
 COOP severs `window.opener`), then witness + UltraHonk proof in the browser
 (`zkJwtProver.ts`, the ACVM/noirc_abi WASM `web/` entrypoints + bb.js `noir-recursive`, mirroring
-the SIPA resolution prover). Apple stays app-only on web: its email-scoped flow requires
-`response_mode=form_post` — a server endpoint this stack doesn't have — so an unconfigured
-deployment (and any non-Google-account email) still hands off to the app.
+the SIPA resolution prover). Both claim surfaces guard against a wrong-account sign-in before the
+prove: the Google request carries the link's email hint as `login_hint` (pre-selecting the right
+account in the chooser), and the sdk's `assertJwtEmailMatchesCommitment` hashes the id_token's
+email against the link's commitment, failing fast with a named-email error instead of after a
+wasted prove (the circuit still enforces the match authoritatively). Apple stays app-only on web:
+its email-scoped flow requires `response_mode=form_post` — a server endpoint this stack doesn't
+have — so an unconfigured deployment (and any non-Google-account email) still hands off to the app.
 `refundSponsoredPaylink` (email-only, mirroring the claim leg with the refund intent)
 backs the /link view's creator-side "Reclaim funds" CTA, offered once an email link this device
 created sits unclaimed past `untilClaimable` (web deposits open immediately, so post-expiry is the
@@ -2294,10 +2298,11 @@ divider and relabelled **"Claim with Google" / "Claim with Apple"** (was an Appl
 Google-glass stack reading "Continue with …"). The amount / note / expiry-duration detail rows the
 Figma draws stay **omitted** — `parsePaylinkUrl` yields neither (same data gap as the §3.4
 unclaimed-paylink history detail, 2026-06-26). The Figma's wrong-email banner (8296-9158, _"This
-payment was sent to a different email."_) is **deferred** (decision 2026-06-29): there is no
-dedicated email-mismatch signal today — every provider-claim failure routes to `claimErrorBody` — so
-it will be wired once the SDK emits a real mismatch code rather than string-matching an opaque
-circuit error.
+payment was sent to a different email."_) is **deferred** (decision 2026-06-29): the banner UI is
+unwired — a mismatch still routes to `claimErrorBody` — but the signal now exists: the sdk's
+pre-prove `assertJwtEmailMatchesCommitment` guard (§2.2.3 email claim) throws a dedicated
+locked-to-a-different-email error, so wiring the banner is matching that error rather than an
+opaque circuit failure.
 
 The **send-to-an-existing-zk.money-user flow** (frames 7402-2313 home → 7304-7588 "Send money"
 landing → 7458-2456/2516/2626 Contacts → 7458-5514 chat → 7458-5577/5629/5701 amount → 7458-5857

@@ -83,7 +83,11 @@ export function GoogleCallbackScreen() {
  * decimal `PaylinkService.computeNonce(preimage, address)` string — Google echoes it into the
  * id_token's `nonce` claim, which is what binds the resulting zkJWT proof to the claimer.
  */
-export async function signInWithGoogleIdToken(nonce: string, clientId: string): Promise<string> {
+export async function signInWithGoogleIdToken(
+  nonce: string,
+  clientId: string,
+  loginHint?: string,
+): Promise<string> {
   const state = crypto.randomUUID()
   const params = new URLSearchParams({
     client_id: clientId,
@@ -94,6 +98,9 @@ export async function signInWithGoogleIdToken(nonce: string, clientId: string): 
     state,
     prompt: "select_account",
   })
+  // Pre-select the locked email in Google's account chooser. A hint only — the commitment check
+  // still gates whatever account comes back.
+  if (loginHint) params.set("login_hint", loginHint)
   clearRelay()
   const popup = window.open(
     `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
