@@ -24,7 +24,7 @@ Two named exports — there is intentionally **no** root `.` export. Pick the ri
 
 ```ts
 import { Network, ContractName, BaseTransactionResult, AUTH_TYPE } from "@obsidion/core/types"
-import { Network, FPCPaymentType, DEFAULT_CONTRACTS, L1_CHAIN_ID, WALLET_URL } from "@obsidion/core/constants"
+import { Network, FPCPaymentType, DEFAULT_CONTRACTS, L1_CHAIN_ID, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 ```
 
 - `./types` — type aliases, interfaces, enum *type* identities (transaction result types, `ContractName`, `IContractServiceStorage`, paylink commitment types, etc.).

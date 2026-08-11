@@ -12,8 +12,6 @@ export enum Network {
   MAINNET = "mainnet",
 }
 
-export const networks = [Network.TESTNET, Network.SANDBOX]
-
 /** True when a registry value is keyed by network rather than holding one flat value. */
 export function isNetworkScoped(value: object): boolean {
   return Object.values(Network).some((network) => network in value)
@@ -177,7 +175,6 @@ export enum Visibility {
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
-export const FEE_JUICE_DECIMALS = 0
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -269,12 +266,6 @@ export const L1_RPC_URL = {
 // through to the literal fallback exactly as the old code path did on Node.
 const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
-
-export const WALLET_URL = "https://app.obsidion.xyz"
-
-export const GOOGLE_CLIENT_ID =
-  _env("GOOGLE_CLIENT_ID") ||
-  "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
 
 // TODO: This is annoying we have all of these, they need to be cleaned and unified
 export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
