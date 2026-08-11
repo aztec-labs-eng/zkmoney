@@ -26,6 +26,10 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
+import {
+  amountExceedsBalance,
+  InsufficientL1BalanceError,
+} from "./l1DepositTokenBalance"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
@@ -82,6 +86,7 @@ export function ReceiveScreen() {
   // read, key unlock), so a second click can't buy a second derivation.
   const [generating, setGenerating] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  // Fetched on connect; ceiling for the amount field while typing (skipped when minting).
   const l1Balance = useL1TokenBalance({
     account: l1.account,
     wrongChain: l1.wrongChain,
@@ -90,10 +95,11 @@ export function ReceiveScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
-
-  // Only a KNOWN shortfall blocks: the balance arrives after connect, and minting tops the wallet
-  // up to the amount first, so neither state may flag a deposit that would have gone through.
-  const overspent = !mint && validAmount && !!l1Balance && parsed > l1Balance.value
+  const overspent =
+    !mint && validAmount && !!l1Balance && amountExceedsBalance(amount, l1Balance)
+  const fundsError = overspent
+    ? `Not enough funds — your wallet holds ${l1Balance.display}`
+    : undefined
 
   // Screen the depositing EOA on connect/switch — the relayer enforces the same policy at sweep
   // time, so a blocked sender's deposit would otherwise sit unswept with no surface saying why.
@@ -225,7 +231,7 @@ export function ReceiveScreen() {
     try {
       const res = await gateway.deposit(obsidionWallet, contractService, {
         target: deposit,
-        amountDisplay: parsed.toString(),
+        amountDisplay: amount.trim(),
         from: l1.account ?? undefined,
         mint,
         onStage: setStage,
@@ -238,9 +244,11 @@ export function ReceiveScreen() {
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
+      setPhase("form")
+      // Expected shortfall — amount-field gate should catch this; never the reportable modal.
+      if (e instanceof InsufficientL1BalanceError) return
       fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
       showReportableError(e, "deposit:send", { message: friendlyError(e) })
-      setPhase("form")
     }
   }
 
@@ -385,9 +393,7 @@ export function ReceiveScreen() {
               inputMode="decimal"
               value={amount}
               onChange={setAmount}
-              error={
-                overspent ? `Not enough funds — your wallet holds ${l1Balance?.display}` : undefined
-              }
+              error={fundsError}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}

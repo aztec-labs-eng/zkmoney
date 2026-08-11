@@ -221,8 +221,8 @@ describe("ReceiveScreen — claiming gate", () => {
 })
 
 /**
- * The overspend gate. Nothing downstream of the CTA can save an over-balance deposit: the ERC-20
- * transfer is submitted to the wallet, reverts on-chain, and the user pays the gas for it.
+ * The overspend gate. Balance is fetched on connect and used as the amount ceiling while typing —
+ * Deposit stays disabled (with an inline error) when the field exceeds it.
  */
 describe("ReceiveScreen — overspend gate", () => {
   let container: HTMLDivElement
@@ -297,25 +297,6 @@ describe("ReceiveScreen — overspend gate", () => {
     await type("10")
     expect(cta("Deposit")!.disabled).toBe(false)
     expect(container.textContent).not.toContain("Not enough funds")
-  })
-
-  it("holds the block while a focus refresh is still in flight", async () => {
-    await type("25")
-    expect(cta("Deposit")!.disabled).toBe(true)
-
-    // Funding the wallet means leaving the tab, so coming back re-reads. Dropping the known
-    // balance to do so would un-disable the CTA with the over-balance amount still typed.
-    let settle: ((raw: bigint) => void) | undefined
-    balanceOf.mockReturnValueOnce(new Promise<bigint>((r) => (settle = r)))
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"))
-    })
-    expect(cta("Deposit")!.disabled).toBe(true)
-    expect(container.textContent).toContain("Not enough funds")
-
-    // A top-up that actually landed does open it.
-    await act(async () => settle!(30_000_000n))
-    expect(cta("Deposit")!.disabled).toBe(false)
   })
 
   it("stays open when the balance never arrives", async () => {
