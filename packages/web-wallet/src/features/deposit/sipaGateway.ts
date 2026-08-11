@@ -79,6 +79,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
+import { readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { getL1Clients } from "./l1Wallet"
 import { generateSipaResolutionProof } from "./sipaResolutionProver"
 
@@ -206,8 +207,6 @@ export interface SipaDepositGateway {
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ symbol: string; decimals: number }>
-  /** How much of the deposit token `account` holds on L1, in raw units. */
-  tokenBalance(account: Address): Promise<bigint>
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
@@ -280,16 +279,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     ])
     this.meta = { symbol, decimals }
     return this.meta
-  }
-
-  async tokenBalance(account: Address): Promise<bigint> {
-    const tuple = await getOxideTuple(this.config)
-    return this.publicClient.readContract({
-      address: requireTupleField(tuple, "token") as Address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [account],
-    })
   }
 
   /**
@@ -664,16 +653,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Last stop before the wallet prompt. The form's gate reads a balance fetched on connect, so a
     // spend from another tab — or a wallet whose active account moved — still lands here; without
     // this the ERC-20 reverts on-chain and the user pays gas for it.
-    const held = await publicClient.readContract({
-      address: token,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [account],
-    })
-    if (held < amount) {
-      throw new Error(
-        `Not enough ${meta.symbol} — this wallet holds ${formatUnits(held, meta.decimals)}`,
-      )
+    const balance = await readL1DepositTokenBalance(account)
+    if (balance.raw < amount) {
+      throw new Error(`Not enough ${balance.symbol} — this wallet holds ${balance.display}`)
     }
 
     onStage("sending")

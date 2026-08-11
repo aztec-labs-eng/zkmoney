@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { formatUnits } from "viem"
 import {
   useAddressScreening,
   useAztecContext,
@@ -27,6 +26,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
+import { useL1TokenBalance } from "./useL1TokenBalance"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
   resolving: "Deriving your deposit address",
@@ -82,49 +82,14 @@ export function ReceiveScreen() {
   // read, key unlock), so a second click can't buy a second derivation.
   const [generating, setGenerating] = useState(false)
   const [publishing, setPublishing] = useState(false)
-  // What the connected wallet can actually send. Undefined until it lands (or if the read fails).
-  const [l1Balance, setL1Balance] = useState<{ value: number; display: string }>()
-  const [balanceTick, setBalanceTick] = useState(0)
+  const l1Balance = useL1TokenBalance({
+    account: l1.account,
+    wrongChain: l1.wrongChain,
+  })
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
-
-  // Only a new account or chain invalidates what's held — never a plain refresh. `overspent` needs
-  // a known balance, so blanking it re-opens the gate for the length of the read, with the
-  // over-balance amount still in the field.
-  useEffect(() => {
-    setL1Balance(undefined)
-  }, [l1.account, l1.wrongChain])
-
-  // The transfer spends the connected wallet's L1 token balance, so the form has to know it —
-  // otherwise any number is accepted and the shortfall only shows up as a reverted transfer the
-  // user has already paid gas for.
-  useEffect(() => {
-    if (!l1.account || l1.wrongChain) return
-    let live = true
-    Promise.all([gateway.tokenBalance(l1.account), gateway.tokenMeta()])
-      .then(([raw, meta]) => {
-        // Exact, never rounded up: a display that reads higher than the balance would flag the
-        // form's own suggestion as affordable.
-        const display = formatUnits(raw, meta.decimals)
-        if (live) setL1Balance({ value: Number(display), display: `${display} ${meta.symbol}` })
-      })
-      // Fail open — a late gate is better than one that blocks an affordable deposit because an
-      // RPC blinked, and the gateway re-checks before it moves anything.
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [gateway, l1.account, l1.wrongChain, balanceTick])
-
-  // Funding the connected wallet means leaving this tab. Re-reading on the way back is what keeps
-  // the gate from holding a balance the user has since topped up, with a reload as the only way out.
-  useEffect(() => {
-    const bump = () => setBalanceTick((n) => n + 1)
-    window.addEventListener("focus", bump)
-    return () => window.removeEventListener("focus", bump)
-  }, [])
 
   // Only a KNOWN shortfall blocks: the balance arrives after connect, and minting tops the wallet
   // up to the amount first, so neither state may flag a deposit that would have gone through.

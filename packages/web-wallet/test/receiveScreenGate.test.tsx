@@ -14,8 +14,8 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 const depositAddress = vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.oxide.eth" }))
 const deposit = vi.fn()
-const tokenBalance = vi.fn(async () => 10_000_000n)
-const tokenMeta = vi.fn(async () => ({ symbol: "BOLD", decimals: 6 }))
+/** Raw `balanceOf` result the hook's publicClient mock returns (10 BOLD at 6 decimals). */
+const balanceOf = vi.fn(async () => 10_000_000n)
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: {} }
@@ -50,8 +50,26 @@ vi.mock("../src/config/env", async (importOriginal) => ({
     l1Chain: { name: "Sepolia" },
   }),
 }))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({ token: "0x00000000000000000000000000000000000000bb" }),
+  requireTupleField: (tuple: { token: string }, field: "token") => tuple[field],
+}))
+vi.mock("viem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("viem")>()
+  return {
+    ...actual,
+    createPublicClient: () => ({
+      readContract: async ({ functionName }: { functionName: string }) => {
+        if (functionName === "balanceOf") return balanceOf()
+        if (functionName === "decimals") return 6
+        if (functionName === "symbol") return "BOLD"
+        throw new Error(`unexpected ${functionName}`)
+      },
+    }),
+  }
+})
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress, deposit, tokenBalance, tokenMeta }
+const gateway = { depositAddress, deposit }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
@@ -258,7 +276,7 @@ describe("ReceiveScreen — overspend gate", () => {
     l1.account = ACCOUNT
     l1.accounts = [ACCOUNT]
     // 10 BOLD at 6 decimals.
-    tokenBalance.mockResolvedValue(10_000_000n)
+    balanceOf.mockResolvedValue(10_000_000n)
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
 
     container = document.createElement("div")
@@ -288,7 +306,7 @@ describe("ReceiveScreen — overspend gate", () => {
     // Funding the wallet means leaving the tab, so coming back re-reads. Dropping the known
     // balance to do so would un-disable the CTA with the over-balance amount still typed.
     let settle: ((raw: bigint) => void) | undefined
-    tokenBalance.mockReturnValueOnce(new Promise<bigint>((r) => (settle = r)))
+    balanceOf.mockReturnValueOnce(new Promise<bigint>((r) => (settle = r)))
     await act(async () => {
       window.dispatchEvent(new Event("focus"))
     })
@@ -301,7 +319,7 @@ describe("ReceiveScreen — overspend gate", () => {
   })
 
   it("stays open when the balance never arrives", async () => {
-    await remount(() => tokenBalance.mockRejectedValue(new Error("rpc down")))
+    await remount(() => balanceOf.mockRejectedValue(new Error("rpc down")))
     await type("25")
     expect(cta("Deposit")!.disabled).toBe(false)
   })
@@ -310,7 +328,7 @@ describe("ReceiveScreen — overspend gate", () => {
     // Sandbox defaults the mint checkbox on, and `deposit()` mints the amount before transferring.
     await remount(() => {
       network = "sandbox"
-      tokenBalance.mockResolvedValue(0n)
+      balanceOf.mockResolvedValue(0n)
     })
     await type("25")
     expect(cta("Deposit")!.disabled).toBe(false)
