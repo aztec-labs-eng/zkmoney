@@ -100,7 +100,6 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   const f = FLAVOR[flavor]
 
   const [step, setStep] = useState<Step>({ id: "entry" })
-  const [bannerDismissed, setBannerDismissed] = useState(false)
   const [address, setAddress] = useState("")
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" })
   const lookupSeq = useRef(0)
@@ -202,10 +201,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
     </button>
   )
 
-  const banner = !bannerDismissed && <PrivacyBanner onDismiss={() => setBannerDismissed(true)} />
-  // The sheet close and the banner dismiss occupy the same top-right spot; while the banner is up,
-  // its dismiss is the only close control so the click hits what the user sees.
-  const sheetClose = bannerDismissed ? closeFlow : undefined
+  const banner = <PrivacyBanner />
 
   if (step.id === "signing") {
     return (
@@ -277,7 +273,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
 
   if (step.id === "wallets") {
     return (
-      <Modal onClose={sheetClose}>
+      <Modal onClose={closeFlow}>
         {banner}
         <div className="lcw-wallets">
           <BackButton onClick={() => setStep({ id: "entry" })} />
@@ -300,7 +296,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   const roles = lookup.kind === "found" ? lookup.roles : null
 
   return (
-    <Modal onClose={sheetClose}>
+    <Modal onClose={closeFlow}>
       {banner}
       <div className="lcw-verify">
         <div className="lcw-verify__art">

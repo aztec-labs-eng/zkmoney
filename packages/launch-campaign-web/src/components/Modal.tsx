@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 
 export function CloseButton({ onClick, className }: { onClick: () => void; className?: string }) {
   return (
@@ -35,7 +35,11 @@ export function BackButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-/** Centered 500px sheet over a dimming overlay; every sub-flow renders inside one of these. */
+/**
+ * Centered 500px sheet over a dimming overlay; every sub-flow renders inside one of these.
+ * With onClose set, Escape and clicking the overlay also dismiss; without it the sheet is
+ * uncloseable (signing, error, claimed steps steer through their own buttons).
+ */
 export function Modal({
   onClose,
   children,
@@ -45,8 +49,31 @@ export function Modal({
   children: ReactNode
   className?: string
 }) {
+  // A click only counts as an overlay click if the press also started there; otherwise
+  // dragging out of an input (text selection) would dismiss the sheet.
+  const pressedOverlay = useRef(false)
+
+  useEffect(() => {
+    if (!onClose) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [onClose])
+
   return (
-    <div className="lcw-overlay" role="dialog" aria-modal="true">
+    <div
+      className="lcw-overlay"
+      role="dialog"
+      aria-modal="true"
+      onPointerDown={(e) => {
+        pressedOverlay.current = e.target === e.currentTarget
+      }}
+      onClick={(e) => {
+        if (onClose && pressedOverlay.current && e.target === e.currentTarget) onClose()
+      }}
+    >
       <div className={"lcw-sheet" + (className ? ` ${className}` : "")}>
         {children}
         {onClose && <CloseButton onClick={onClose} className="lcw-sheet__close" />}
@@ -55,8 +82,8 @@ export function Modal({
   )
 }
 
-/** Dismissible privacy banner pinned to the top of the verify sheets. */
-export function PrivacyBanner({ onDismiss }: { onDismiss: () => void }) {
+/** Informational privacy banner pinned to the top of the verify sheets. */
+export function PrivacyBanner() {
   return (
     <div className="lcw-privacy">
       <svg
@@ -74,7 +101,6 @@ export function PrivacyBanner({ onDismiss }: { onDismiss: () => void }) {
         <br />
         We cannot access it or connect it to your X handle.
       </p>
-      <CloseButton onClick={onDismiss} className="lcw-privacy__close" />
     </div>
   )
 }
