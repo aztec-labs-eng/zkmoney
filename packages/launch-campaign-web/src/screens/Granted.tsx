@@ -1,4 +1,5 @@
 import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
+import { ConfettiBurst } from "../components/ConfettiBurst"
 import { useApp } from "../state/app"
 
 /** "You're in!" — replaces the queue hub once the backend grants access. */
@@ -9,6 +10,7 @@ export function Granted() {
   return (
     <div className="lcw-screen lcw-granted">
       <Backdrop dim />
+      <ConfettiBurst />
       <UserHeader user={user} />
       <main className="lcw-queue__content">
         <div className="lcw-queue__position">
