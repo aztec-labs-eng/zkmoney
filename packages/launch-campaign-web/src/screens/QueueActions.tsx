@@ -1,5 +1,7 @@
 import type { ReactNode } from "react"
-import iconAztec from "../assets/icon-aztec.svg"
+import iconRowAztec from "../assets/icon-row-aztec.svg"
+import iconRowInvite from "../assets/icon-row-invite.svg"
+import iconRowShare from "../assets/icon-row-share.svg"
 import { Backdrop, UserHeader, XGlyph } from "../components/Chrome"
 import { getReferralStats } from "../mocks"
 import { useApp } from "../state/app"
@@ -101,7 +103,7 @@ export function QueueActions() {
             />
             <hr className="lcw-queue__divider" />
             <ActionRow
-              icon={<img src={iconAztec} width="27" height="27" alt="" />}
+              icon={<img src={iconRowAztec} width="27" height="27" alt="" />}
               title="Aztec sale participant"
               subtext="Queue jump"
               status={
@@ -117,7 +119,7 @@ export function QueueActions() {
             />
             <hr className="lcw-queue__divider" />
             <ActionRow
-              icon={<XGlyph size={27} />}
+              icon={<img src={iconRowShare} width="27" height="27" alt="" />}
               title="Share your @tag"
               subtext="Queue jump"
               status={
@@ -133,11 +135,7 @@ export function QueueActions() {
             />
             <hr className="lcw-queue__divider" />
             <ActionRow
-              icon={
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                  <path d="M18.36 15.54a4.5 4.5 0 0 1-6.36 0l-1.06-1.06 1.41-1.42 1.06 1.06a2.5 2.5 0 1 0 3.54-3.53l-1.06-1.06 1.41-1.42 1.06 1.06a4.5 4.5 0 0 1 0 6.37ZM5.64 8.46a4.5 4.5 0 0 1 6.36 0l1.06 1.06-1.41 1.42-1.06-1.06a2.5 2.5 0 1 0-3.54 3.53l1.06 1.06-1.41 1.42-1.06-1.06a4.5 4.5 0 0 1 0-6.37Zm3.53 4.95 4.24-4.24 1.42 1.41-4.25 4.25-1.41-1.42Z" />
-                </svg>
-              }
+              icon={<img src={iconRowInvite} width="27" height="27" alt="" />}
               title="Invite friends"
               subtext="Queue jump"
               extra={

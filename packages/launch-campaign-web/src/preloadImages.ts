@@ -8,8 +8,12 @@ const imageUrls = import.meta.glob<string>("./assets/*.png", {
   import: "default",
 })
 
+// The one SVG over Vite's inline limit; globbing all SVGs would duplicate the small ones as
+// data URIs in the bundle.
+import iconRowInvite from "./assets/icon-row-invite.svg"
+
 function warm() {
-  for (const url of Object.values(imageUrls)) new Image().src = url
+  for (const url of [...Object.values(imageUrls), iconRowInvite]) new Image().src = url
 }
 
 const whenIdle = (fn: () => void) =>
