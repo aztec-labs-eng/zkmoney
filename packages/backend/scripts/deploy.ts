@@ -23,7 +23,7 @@
  *
  * Environment Variables:
  *   ADMIN_SECRET_KEY        Secret key for admin account (will generate new if not set)
- *   GOOGLE_CLIENT_ID        Google OAuth client ID (OidcKeyRegistry aud)
+ *   GOOGLE_CLIENT_ID        Google OAuth client ID(s), comma-separated (OidcKeyRegistry auds)
  *   L1_MNEMONIC             L1 wallet mnemonic for fee bridging
  *   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
  *
@@ -105,7 +105,7 @@ Available Contracts:
 
 Environment Variables:
   ADMIN_SECRET_KEY        Secret key for admin account
-  GOOGLE_CLIENT_ID        Google OAuth client ID
+  GOOGLE_CLIENT_ID        Google OAuth client ID(s), comma-separated
   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
 
 Examples:

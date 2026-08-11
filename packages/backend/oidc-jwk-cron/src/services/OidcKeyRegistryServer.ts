@@ -112,39 +112,46 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     await this.setIssuerJwks(issuer, [], options)
   }
 
+  // Throws on failure — a swallowed error here reports an aud as registered when it is not,
+  // and every claim carrying it then reverts on-chain.
   public async addAudToContract(aud: string, options?: SendInteractionOptions) {
     console.log("addAudToContract...")
     const audHash = processAud(aud)
     const registry = await this.getOidcKeyRegistry()
 
-    try {
-      const { result: isAudInContract } = await registry.methods
-        .is_aud_allowed(BigInt(audHash))
-        .simulate({ from: this.getDeployer() })
-      if (isAudInContract) {
-        console.log("Aud already in contract")
-        return
-      }
-
-      const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
-      await registry.methods.add_aud(BigInt(audHash)).send(sendOptions)
-      console.log("Aud added to contract")
-    } catch (error) {
-      console.error("Error adding aud to contract:", error)
+    const { result: isAudInContract } = await registry.methods
+      .is_aud_allowed(BigInt(audHash))
+      .simulate({ from: this.getDeployer() })
+    if (isAudInContract) {
+      console.log("Aud already in contract")
+      return
     }
+
+    const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
+    // send() waits for mining; the wait override covers testnet inclusion times.
+    await registry.methods
+      .add_aud(BigInt(audHash))
+      .send({ ...sendOptions, wait: { timeout: 180 } })
+
+    const { result: nowAllowed } = await registry.methods
+      .is_aud_allowed(BigInt(audHash))
+      .simulate({ from: this.getDeployer() })
+    if (!nowAllowed) {
+      throw new Error(`add_aud mined but ${aud} still reads as not allowed`)
+    }
+    console.log("Aud added to contract")
   }
 
+  // Throws on failure, same contract as addAudToContract.
   public async removeAudFromContract(aud: string, options?: SendInteractionOptions) {
     const registry = await this.getOidcKeyRegistry()
     const audHash = processAud(aud)
 
-    try {
-      const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
-      await registry.methods.remove_aud(BigInt(audHash)).send(sendOptions)
-      console.log("Aud removed from contract")
-    } catch (error) {
-      console.error("Error removing aud from contract:", error)
-    }
+    const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
+    await registry.methods
+      .remove_aud(BigInt(audHash))
+      .send({ ...sendOptions, wait: { timeout: 180 } })
+    console.log("Aud removed from contract")
   }
 
   async deployOidcKeyRegistry(options?: SendInteractionOptions): Promise<OidcKeyRegistryContract> {
