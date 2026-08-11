@@ -103,7 +103,10 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   // Environment-specific
   // ─────────────────────────────────────────────────────────────
-  /** Google OAuth client ID registered as an aud in the OidcKeyRegistry */
+  /**
+   * Google OAuth client ID(s) registered as auds in the OidcKeyRegistry. Comma-separated for the
+   * common case of one client per application type (iOS for mobile, Web for the web wallet).
+   */
   googleClientId?: string
   /** Timeout for transactions in seconds */
   timeout?: number

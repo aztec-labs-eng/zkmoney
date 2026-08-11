@@ -44,6 +44,7 @@ import {
   Network,
   OXIDE_ENV_PROFILES,
   ZKJWT_VKEY_HASH,
+  ZKJWT_VK_BASE64,
 } from "../../core/src/constants/index.js"
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
@@ -172,6 +173,8 @@ export async function checkArtifactClassIds(args: {
 export async function checkVkeyHash(args: {
   vkBuffer: Buffer
   expected: string
+  /** ZKJWT_VK_BASE64 pin; when supplied it must be exactly the vk file's bytes. */
+  vkBase64?: string
 }): Promise<Drift[]> {
   const { vkBuffer } = args
   if (vkBuffer.length === 0 || vkBuffer.length % 32 !== 0) {
@@ -190,18 +193,28 @@ export async function checkVkeyHash(args: {
     fields.push(Fr.fromBuffer(vkBuffer.subarray(i, i + 32)))
   }
   const computed = (await poseidon2Hash(fields)).toString()
+  const drifts: Drift[] = []
   if (!sameAddress(computed, expected)) {
-    return [
-      {
-        check: "D",
-        message:
-          `ZKJWT_VKEY_HASH = ${expected} but the committed zkJWT vk hashes to ${computed} — ` +
-          "the circuit changed and the ZKJWT_VKEY_HASH constant was not refreshed",
-        fix: RECOMPILE_FIX,
-      },
-    ]
+    drifts.push({
+      check: "D",
+      message:
+        `ZKJWT_VKEY_HASH = ${expected} but the committed zkJWT vk hashes to ${computed} — ` +
+        "the circuit changed and the ZKJWT_VKEY_HASH constant was not refreshed",
+      fix: RECOMPILE_FIX,
+    })
   }
-  return []
+  // The pinned vk fields (what claims send on-chain) must be the SAME bytes as the committed
+  // file — a refreshed vk with a stale base64 pin fails every email claim on vkey-hash mismatch.
+  if (args.vkBase64 !== undefined && args.vkBase64 !== vkBuffer.toString("base64")) {
+    drifts.push({
+      check: "D",
+      message:
+        "ZKJWT_VK_BASE64 does not match the committed circuits/zkJWT/target/vk/vk bytes — " +
+        "the vk was regenerated without refreshing the constant",
+      fix: RECOMPILE_FIX,
+    })
+  }
+  return drifts
 }
 
 /** Check B: registry assertedToken vs the live oxide manifest's `l2Token`
@@ -321,7 +334,9 @@ async function main(): Promise<void> {
     artifactJsonByKey[key] = existsSync(path) ? JSON.parse(readFileSync(path, "utf-8")) : undefined
   }
 
-  const drifts = [...(await checkVkeyHash({ vkBuffer, expected: ZKJWT_VKEY_HASH }))]
+  const drifts = [
+    ...(await checkVkeyHash({ vkBuffer, expected: ZKJWT_VKEY_HASH, vkBase64: ZKJWT_VK_BASE64 })),
+  ]
   if (noArtifactsBuilt(artifactJsonByKey)) {
     // Build outputs are gitignored — a clean checkout (CI) legitimately has
     // none. Loud notice, never a silent skip; Check D above and Check B in

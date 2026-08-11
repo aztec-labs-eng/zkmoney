@@ -444,6 +444,7 @@ async function syncOneNote(
           phase: "pendingClaim",
           inboxIndex: indexKey,
           netAmount: sweep.amount.toString(),
+          amount: formatUnits(sweep.amount, deps.token.decimals),
           sweepTxHash: sweep.txHash,
         })
         result.pendingSettlement += 1

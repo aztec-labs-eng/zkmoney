@@ -16,6 +16,7 @@ const CONFIG = {
   redirectUri: "https://wallet.example/auth/x/callback",
   sessionTtlSeconds: 900,
   handshakeTtlSeconds: 600,
+  minAccountAgeDays: 0,
 }
 
 const BINDING = { hasher: new IdentityHasher("test-pepper"), ensDomain: "oxidestaging.eth" }
@@ -51,10 +52,10 @@ function fakeStore() {
   }
 }
 
-function fakeApi(id = "9876", handle = "Alice_X") {
+function fakeApi(id = "9876", handle = "Alice_X", createdAtMs?: number) {
   return {
     exchangeCode: vi.fn(async () => ({ accessToken: "token" })),
-    identify: vi.fn(async () => ({ id, handle })),
+    identify: vi.fn(async () => ({ id, handle, createdAtMs })),
   }
 }
 
@@ -168,5 +169,53 @@ describe("XAuthService.createSession", () => {
     await expect(
       service.createSession({ code: "bad", state, publicKey: PUBLIC_JWK }),
     ).rejects.toMatchObject({ status: 401, message: "X sign-in failed" })
+  })
+})
+
+describe("XAuthService.createSession — account-age floor", () => {
+  const GATED = { ...CONFIG, minAccountAgeDays: 365 }
+  const DAY_MS = 86_400_000
+
+  it("refuses an account younger than the floor and mints no session", async () => {
+    const store = fakeStore()
+    const api = fakeApi("9876", "Alice_X", Date.now() - 30 * DAY_MS)
+    const service = new XAuthService(api, store as never, GATED, BINDING)
+    const { state } = await service.start()
+
+    await expect(
+      service.createSession({ code: "code", state, publicKey: PUBLIC_JWK }),
+    ).rejects.toMatchObject({ status: 403, options: { details: { reason: "x_account_too_young" } } })
+    expect(store.sessions).toHaveLength(0)
+  })
+
+  it("admits an account past the floor", async () => {
+    const store = fakeStore()
+    const api = fakeApi("9876", "Alice_X", Date.now() - 400 * DAY_MS)
+    const service = new XAuthService(api, store as never, GATED, BINDING)
+    const { state } = await service.start()
+
+    const session = await service.createSession({ code: "code", state, publicKey: PUBLIC_JWK })
+    expect(session.handle).toBe("alice_x")
+    expect(store.sessions).toHaveLength(1)
+  })
+
+  it("fails closed when X reports no created_at", async () => {
+    const store = fakeStore()
+    const service = new XAuthService(fakeApi(), store as never, GATED, BINDING)
+    const { state } = await service.start()
+
+    await expect(
+      service.createSession({ code: "code", state, publicKey: PUBLIC_JWK }),
+    ).rejects.toMatchObject({ status: 403, options: { details: { reason: "x_account_age_unknown" } } })
+    expect(store.sessions).toHaveLength(0)
+  })
+
+  it("a floor of 0 disables the check, even with no created_at", async () => {
+    const store = fakeStore()
+    const service = new XAuthService(fakeApi(), store as never, CONFIG, BINDING)
+    const { state } = await service.start()
+
+    await service.createSession({ code: "code", state, publicKey: PUBLIC_JWK })
+    expect(store.sessions).toHaveLength(1)
   })
 })

@@ -10,8 +10,8 @@ import assert from "assert"
 
 /**
  * Claim service for email paylinks (zkJWT proof verified on-chain). Builds the
- * `claim(vkey, proof, caller, ...emailFields)` interaction with the leaf-
- * specific zkJWT verifier args and routes through the shared
+ * `claim(vkey, proof, ...emailFields, recipient, authwit_nonce)` interaction
+ * with the leaf-specific zkJWT verifier args and routes through the shared
  * `preparePaylinkClaimSubmit` helper for TEE-aware preparation.
  */
 export class PaylinkEmailClaimService extends ServiceBase implements ClaimService {
@@ -40,16 +40,28 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
       (hex: string) => Fr.fromHexString(hex),
     )
 
+    // The contract verifies the proof with recipient in the caller slot, so a
+    // mismatched proof can only fail on-chain — catch it here with a clear error.
+    assert(
+      caller!.equals(recipient.getAddress().toField()),
+      `zkJWT proof is bound to ${caller!.toString()}, not the claiming account`,
+    )
+
+    // Self-claim through the recipient's own account (msg_sender == recipient):
+    // authorize_once takes the self path, which requires authwit_nonce == 0. A
+    // sponsored claim (FPC callstack) instead supplies a fresh nonce and the
+    // recipient's authwit — see PaylinkService.claimSponsoredPaylink.
     const interaction = contractInstance.methods.claim!(
       vkey,
       proofFields,
-      caller,
       emailHash,
       preEmailHash,
       audHash,
       iat,
       jwkId,
       hIss,
+      recipient.getAddress(),
+      new Fr(0),
     )
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({

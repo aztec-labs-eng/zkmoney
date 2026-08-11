@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import {
+  useAddressScreening,
+  useAztecContext,
+  useContractServiceContext,
+  useScreener,
+} from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
 import {
   AmountChipRow,
@@ -64,6 +69,8 @@ export function ReceiveScreen() {
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const screener = useScreener()
+  const { lastScreened, screen } = useAddressScreening(screener)
 
   const [deposit, setDeposit] = useState<DepositAddress>()
   const [amount, setAmount] = useState("")
@@ -78,6 +85,19 @@ export function ReceiveScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+
+  // Screen the depositing EOA on connect/switch — the relayer enforces the same policy at sweep
+  // time, so a blocked sender's deposit would otherwise sit unswept with no surface saying why.
+  useEffect(() => {
+    void screen(l1.account ?? "")
+  }, [l1.account, screen])
+  const senderScreening =
+    l1.account && lastScreened?.address === l1.account.toLowerCase() ? lastScreened : null
+  const senderCleared = senderScreening?.status === "compliant"
+
+  useEffect(() => {
+    if (senderScreening?.status === "blocked") fireEvent("screening_blocked", { flow: "deposit" })
+  }, [senderScreening?.status, senderScreening?.address])
 
   useEffect(() => {
     fireEvent("deposit_sheet_opened")
@@ -190,6 +210,7 @@ export function ReceiveScreen() {
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
+    if (!senderCleared) return
     setPhase("depositing")
     const elapsed = lapTimer()
     try {
@@ -312,6 +333,31 @@ export function ReceiveScreen() {
                 </div>
               </GlassRowCard>
             )}
+            {l1.account && !senderCleared && (
+              <div style={{ fontSize: 13 }}>
+                {(!senderScreening || senderScreening.status === "screening") && (
+                  <span style={{ color: "var(--text-secondary)" }}>Checking your wallet…</span>
+                )}
+                {senderScreening?.status === "blocked" && (
+                  <span style={{ color: "var(--accent-red, #e66)" }}>
+                    {senderScreening.reason?.message ??
+                      "This wallet can't be used to deposit. Connect a different one."}
+                  </span>
+                )}
+                {senderScreening?.status === "error" && (
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    Couldn't verify your wallet.{" "}
+                    <span
+                      role="button"
+                      onClick={() => void screen(l1.account ?? "")}
+                      style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
+                    >
+                      Retry
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
             {l1.account && l1.wrongChain && (
               <PrimaryGradientButton
                 title={
@@ -360,7 +406,7 @@ export function ReceiveScreen() {
             {deposit ? (
               <PrimaryGradientButton
                 title="Deposit"
-                isDisabled={!l1.account || l1.wrongChain || !validAmount}
+                isDisabled={!l1.account || l1.wrongChain || !validAmount || !senderCleared}
                 onClick={runDeposit}
               />
             ) : (

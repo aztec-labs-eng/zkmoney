@@ -22,6 +22,7 @@
  * fix the model, never guess.
  */
 import {
+  EMAIL_CLAIM_PUBLIC_CALLS,
   accountSetupEffects,
   authorizeIntentsEffects,
   privateSideEffectGas,
@@ -213,6 +214,29 @@ export function deriveClaimFpcGasBudgets(
     mPaylinkClaim,
     teeOpMeasured("sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]"),
   )
+  // Email claim: identical structural spend, one more enqueued public call (assert_valid) and its
+  // own AVM residual — solved from the measured bare email claim tx.
+  const mPaylinkEmailClaim = worstPaylinkClaimMarginal(
+    measuredTx("sponsor[authorize_intents,paylink_email.claim]"),
+    base,
+    mAuth,
+    EMAIL_CLAIM_PUBLIC_CALLS,
+  )
+  assertModelDominates(
+    "paylink_email.claim",
+    mPaylinkEmailClaim,
+    teeOpMeasured("sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]"),
+  )
 
-  return { base, mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim }
+  return {
+    base,
+    mAuth,
+    mSipa,
+    mSetup,
+    mTransfer,
+    mWithdraw,
+    mPaylinkDeposit,
+    mPaylinkClaim,
+    mPaylinkEmailClaim,
+  }
 }
