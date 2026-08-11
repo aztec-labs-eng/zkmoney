@@ -285,6 +285,122 @@ button {
   margin-top: 24px;
 }
 
+/* ---- Hover / press feedback ---------------------------------------------- */
+/* Glass surfaces brighten via background-color (their gradient variants keep their
+   background-image and brighten via filter instead); presses compress slightly. */
+
+.lcw-btn-gradient,
+.lcw-btn-glass,
+.lcw-row__cta,
+.lcw-close,
+.lcw-connect,
+.lcw-wallets__item,
+.lcw-field__paste {
+  transition:
+    background-color 0.15s ease,
+    filter 0.15s ease,
+    color 0.15s ease,
+    transform 0.1s ease;
+}
+
+.lcw-btn-gradient:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+
+.lcw-btn-gradient:not(:disabled):active {
+  filter: brightness(0.95);
+  transform: scale(0.98);
+}
+
+.lcw-btn-glass:not(:disabled):hover,
+.lcw-row__cta:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.lcw-btn-glass:not(:disabled):active,
+.lcw-row__cta:active {
+  background-color: rgba(255, 255, 255, 0.13);
+  transform: scale(0.97);
+}
+
+.lcw-row__cta--highlight:hover {
+  filter: brightness(1.12);
+}
+
+.lcw-row__cta--highlight:active {
+  filter: brightness(0.95);
+}
+
+.lcw-close:hover {
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.lcw-close:active {
+  transform: scale(0.92);
+}
+
+.lcw-field__clear:hover {
+  background-color: rgba(255, 255, 255, 0.4);
+}
+
+.lcw-connect:hover,
+.lcw-wallets__item:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.lcw-connect:active,
+.lcw-wallets__item:active {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.lcw-field__paste:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.lcw-field__paste:active {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.lcw-textlink:hover,
+.lcw-verified__skip:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lcw-textlink:active,
+.lcw-verified__skip:active {
+  opacity: 0.8;
+}
+
+.lcw-sharesheet__item {
+  transition: color 0.15s ease;
+}
+
+.lcw-sharesheet__logo {
+  transition: transform 0.15s ease;
+}
+
+.lcw-sharesheet__item:hover {
+  color: var(--text-primary);
+}
+
+.lcw-sharesheet__item:hover .lcw-sharesheet__logo {
+  transform: scale(1.06);
+}
+
+.lcw-sharesheet__item:active .lcw-sharesheet__logo {
+  transform: scale(0.98);
+}
+
+.lcw-referral__copy {
+  transition: opacity 0.15s ease;
+}
+
+.lcw-referral__copy:hover {
+  opacity: 0.75;
+}
+
 /* ---- Landing ----------------------------------------------------------- */
 
 .lcw-landing__coins {
