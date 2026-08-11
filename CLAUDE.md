@@ -146,6 +146,7 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 ```
 packages/
   core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; @aztec/* via peerDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
+  config-service/    — Config-profile contract (@obsidion/config-service): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-service leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
@@ -153,6 +154,7 @@ packages/
   backend/           — Express API server
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
+    config-service/  — Host for the leaf above (@obsidion/config-service-host): the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
     oxide-relayer/   — sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
@@ -218,11 +220,26 @@ runtime adapters (AsyncStorage, App Attest, secure keys, native fee providers); 
 is React/TS app surface that composes front-core services with platform adapters and the SwiftUI
 views in `modules/native-ui/`. Top of the stack — nothing imports from here.
 
+### Where the config-service leaf sits
+
+`@obsidion/config-service` is **beside** the chain above, not a rung in it: it sits directly on
+`core` (plus zod) and nothing in the chain imports it. Contracts, sdk, and front-core must stay
+ignorant of the profile vocabulary — `ContractService` takes a plain `ContractServiceConfig`
+snapshot that `@obsidion/core/types` declares, and the leaf's `toContractServiceConfig` is the one
+place profile keys are translated into it. Consumers are composition roots and backend services:
+the thing that owns `main()` acquires config and hands it down.
+
+This is **not** precedent for putting HTTP clients outside `front-core`. The leaf is where it is for
+one reason: `contracts` must not depend on it, and `front-core` sits above `contracts`, so a client
+the contracts layer's own composition root needs cannot live there. Every other HTTP client in the
+wallet still belongs in `front-core` (gotcha #3).
+
 ### Decision tree
 
 ```
 new code is a pure type alias, enum, or constant with no runtime logic
   beyond @aztec/* type imports                              → core
+new code parses, fetches, or maps a config profile          → config-service
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
