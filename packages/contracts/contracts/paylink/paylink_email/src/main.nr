@@ -3,7 +3,7 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkEmail {
     use aztec::{
-        macros::{functions::external, storage::storage},
+        macros::{functions::{authorize_once, external}, storage::storage},
         messages::delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
@@ -41,6 +41,10 @@ pub contract PaylinkEmail {
     // DEPOSIT
     // =============================================
 
+    /// `sender` is the funding account; refund rights bind to it. Authorization is the token's
+    /// standard gate on the pull below: a self-created link (account entrypoint, msg_sender ==
+    /// sender) needs nothing; a sponsored creation (msg_sender is the FPC) consumes the sender's
+    /// authwit.
     #[external("private")]
     fn deposit(
         amount: u128,
@@ -50,8 +54,9 @@ pub contract PaylinkEmail {
         from_claimable: u64,
         until_claimable: u64,
         token_address: AztecAddress,
+        sender: AztecAddress,
     ) {
-        let sender = self.msg_sender();
+        assert(!sender.is_zero(), "sender required");
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
@@ -141,22 +146,30 @@ pub contract PaylinkEmail {
     // REFUND
     // =============================================
 
+    /// `sender` must be the original funder (`execute_refund` checks it against the note's
+    /// sender_hash) and authorizes the refund via `#[authorize_once]`: a self-refund
+    /// (msg_sender == sender) passes authwit_nonce = 0; a sponsoring FPC's callstack consumes
+    /// the sender's authwit. Same treatment as PaylinkDirect.claim.
+    #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund_post_claim() {
+    fn refund_post_claim(sender: AztecAddress, authwit_nonce: Field) {
         assert_is_initialized_private(self.context);
+        assert(!sender.is_zero(), "sender required");
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
         let (_, until_claimable_val) =
-            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+            execute_refund(sender, self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
     }
 
+    #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund_pre_claim() {
+    fn refund_pre_claim(sender: AztecAddress, authwit_nonce: Field) {
         assert_is_initialized_private(self.context);
+        assert(!sender.is_zero(), "sender required");
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
         let (from_claimable_val, _) =
-            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+            execute_refund(sender, self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
     }
