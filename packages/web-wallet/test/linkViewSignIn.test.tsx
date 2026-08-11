@@ -16,11 +16,10 @@ const obtainEmailClaimProof = vi.fn()
 const claimSponsoredLink = vi.fn()
 /** Resolves when the in-flight status check should finish — hang it to assert sign-in stays parallel. */
 let resolveViewLink: ((value: unknown) => void) | undefined
-const viewLinkMock = vi.fn(
-  () =>
-    new Promise((resolve) => {
-      resolveViewLink = resolve
-    }),
+const viewLinkMock = vi.fn((..._args: unknown[]) =>
+  new Promise((resolve) => {
+    resolveViewLink = resolve
+  }),
 )
 
 /** Per-test account state: no `obsidionAccount` = locked or never entered on this browser. */
