@@ -10,7 +10,7 @@
  *  3. Negative paths: claim replay (same oxide account), non-whitelisted call, bad claim
  *     signature, exhausted allowance before the refill window.
  */
-import { beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -30,7 +30,17 @@ import {
   DEFAULT_CONTRACTS,
   claimFpcOverheadGas,
   getHardcodedArtifact,
+  type ContractService,
 } from "@obsidion/contracts"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { GOOGLE_CLIENT_ID, restoreFetch } from "../utils/index.js"
+import {
+  fixtureVkeyHash,
+  registerFixtureRegistryEntries,
+  toZkProofClaimInput,
+} from "../utils/zkJwtFixtureHelpers.js"
+import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -79,10 +89,13 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   let fpcContract: ClaimFPCContract
   let paylinkArtifact: ContractArtifact
   let paylinkClassId: Fr
+  let emailArtifact: ContractArtifact
+  let emailClassId: Fr
   let accountArtifact: ContractArtifact
   let accountContract: Contract
   let accountWitness: ClassWitnessInput
   let whitelistEntries: Parameters<typeof makeTestClaimFpcConfig>[0]
+  let contractService: ContractService
 
   function transferInteraction(from: AztecAddress, nonce: number, amount = TRANSFER_AMOUNT) {
     return token.methods.transfer(from, recipient, amount, nonce)
@@ -118,6 +131,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     wallet = setup.wallet
     admin = setup.accounts[0]!
     sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
+    contractService = setup.contractService
     recipient = setup.accounts[1]!.getAddress()
 
     // Fresh user: registered + funded with tokens, NEVER initialized (no self-tx).
@@ -147,11 +161,30 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     }
     const depositSelector = await paylinkSelector("deposit")
 
+    emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
+    emailClassId = (await getContractClassFromArtifact(emailArtifact)).id
+    const emailSelector = async (name: string) => {
+      const abi = emailArtifact.functions.find((f) => f.name === name)!
+      return FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
+    }
+
     const sampleCall = (await transferInteraction(user.getAddress(), 0).request()).calls[0]!
     const noopSelector = await token.methods.noop.selector()
     // Allowance budget: subscribe burns 1, then the sponsor test, the sponsored paylink
-    // creation, and the sponsored claim each burn one more.
+    // creation + claim (direct), and the email creation + claim each burn one more.
     whitelistEntries = [
+      {
+        kind: KIND_BY_CLASS,
+        target: emailClassId,
+        selector: (await emailSelector("deposit")).toField(),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: emailClassId,
+        selector: (await emailSelector("claim")).toField(),
+        max_fee: MAX_FEE,
+      },
       {
         kind: KIND_BY_ADDRESS,
         target: token.address.toField(),
@@ -190,7 +223,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         max_fee: MAX_FEE,
       },
     ]
-    const config = await makeTestClaimFpcConfig(whitelistEntries, { maxDailyTx: 8 })
+    const config = await makeTestClaimFpcConfig(whitelistEntries, { maxDailyTx: 10 })
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
   }, TIMEOUT)
@@ -713,4 +746,168 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     },
     TIMEOUT,
   )
+
+  it(
+    "sponsors an EMAIL paylink creation and its zkJWT claim via the class-id whitelist",
+    async () => {
+      const PAYLINK_AMOUNT = TRANSFER_AMOUNT
+      const untilClaimable = BigInt((await getChainTimestamp(wallet.node)) + 86400)
+
+      // The claim's freshness gate rides an enqueued OidcKeyRegistry view — deploy one and
+      // allowlist the fixture's (iss, aud, jwk). The proof is bound to THIS run's user, so it is
+      // regenerated per run (nargo + bb.js, ~1 min) and never persisted over the shared fixture.
+      const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())]).toString()
+      const registryServer = new OidcKeyRegistryServer(
+        wallet as never,
+        admin,
+        networkID,
+        contractService,
+      )
+      const registryContract =
+        await registryServer.deployOidcKeyRegistryAndInitialize(GOOGLE_CLIENT_ID)
+      const fixture = await generateZkJwtFixtureForCaller(user.getAddress().toString(), {
+        persist: false,
+      })
+      await registerFixtureRegistryEntries({
+        registryServer,
+        contractService,
+        wallet,
+        oidcKeyRegistryAddress: registryContract.address,
+        registryArtifact: await contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.oidcKeyRegistry,
+        ),
+        deployerAccount: admin,
+        fixture,
+      })
+
+      // ── Sponsored email deposit (same shape as direct + the registry/vkey binding) ──
+      const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
+      const paylinkKeys = await derivePaylinkKeys({
+        secretKey: Fr.random(),
+        taggingSecret: Fr.random(),
+      })
+      const depositArgs = [
+        PAYLINK_AMOUNT,
+        registryContract.address,
+        fixtureVkeyHash(fixture),
+        preEmailHash,
+        0n,
+        untilClaimable,
+        token.address,
+        user.getAddress(),
+      ]
+      const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
+        salt: new Fr(0n),
+        publicKeys: paylinkKeys.publicKeys,
+      })
+      await registerPaylinkContractWithKeys({
+        wallet,
+        instance,
+        artifact: emailArtifact,
+        keyMaterial: paylinkKeys,
+      })
+      await wallet.registerSender(instance.address)
+      const escrow = Contract.at(instance.address, emailArtifact, wallet)
+      const emailWitness = await classWitnessFor(instance)
+
+      const pullInteraction = token.methods.transfer(
+        user.getAddress(),
+        instance.address,
+        PAYLINK_AMOUNT,
+        0,
+      )
+      const pullIntent = await computeAuthWitMessageHash(
+        { caller: instance.address, action: pullInteraction },
+        { chainId: user.getChainId(), version: user.getVersion() },
+      )
+      const depositPayload = await buildClaimSponsorPayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
+        user: user.getAddress(),
+        innerCalls: [
+          await buildAuthorizeIntentsCall(pullIntent),
+          (await escrow.methods.deposit(...depositArgs).request()).calls[0]!,
+        ],
+        classWitnesses: [accountWitness, emailWitness],
+        intentHashes: [pullIntent],
+        combinedAuthWitness: await userAuthProvider.createAuthWit(
+          await computeIntentsOnlySignatureHash([pullIntent]),
+        ),
+      })
+      await wallet.sendTx(
+        depositPayload,
+        withClaimFpcGasRecord("sponsor[authorize_intents,paylink_email.deposit]", depositPayload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+          fee: sponsoredFeeFor("sponsor[authorize_intents,paylink_email.deposit]"),
+        }),
+      )
+
+      // ── Sponsored zkJWT claim: proof bound to the recipient, recipient-authorized ──
+      const balanceBefore = (
+        await token.methods.balance_of(user.getAddress()).simulate({
+          from: user.getAddress(),
+        })
+      ).result
+      const { zkProof } = toZkProofClaimInput(fixture)
+      const [, emailHash, , audHash, iat, jwkId, hIss] = zkProof.public_inputs.map((hex) =>
+        Fr.fromHexString(hex),
+      )
+      const claimInteraction = escrow.methods.claim(
+        zkProof.vkey,
+        zkProof.proof,
+        emailHash,
+        preEmailHash,
+        audHash,
+        iat,
+        jwkId,
+        hIss,
+        user.getAddress(),
+        Fr.random(),
+      )
+      const claimIntentHash = await computeAuthWitMessageHash(
+        { caller: fpc.fpcAddress, action: claimInteraction },
+        { chainId: user.getChainId(), version: user.getVersion() },
+      )
+      const claimPayload = await buildClaimSponsorPayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
+        user: user.getAddress(),
+        innerCalls: [
+          await buildAuthorizeIntentsCall(claimIntentHash),
+          (await claimInteraction.request()).calls[0]!,
+        ],
+        classWitnesses: [accountWitness, emailWitness],
+        intentHashes: [claimIntentHash],
+        combinedAuthWitness: await userAuthProvider.createAuthWit(
+          await computeIntentsOnlySignatureHash([claimIntentHash]),
+        ),
+      })
+      await wallet.sendTx(
+        claimPayload,
+        withClaimFpcGasRecord("sponsor[authorize_intents,paylink_email.claim]", claimPayload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+          fee: sponsoredFeeFor("sponsor[authorize_intents,paylink_email.claim]"),
+        }),
+      )
+
+      const balanceAfter = (
+        await token.methods.balance_of(user.getAddress()).simulate({
+          from: user.getAddress(),
+        })
+      ).result
+      expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
+    },
+    TIMEOUT,
+  )
+
+  afterAll(() => {
+    // generateZkJwtFixtureForCaller installs the Google/Apple JWKS fetch interceptor.
+    restoreFetch()
+  })
 })

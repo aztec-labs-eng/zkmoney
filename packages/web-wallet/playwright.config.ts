@@ -28,7 +28,13 @@ export default defineConfig({
     // Fake ingest origin baked into the build so analytics.spec.ts can observe
     // fireEvent's POSTs via route interception. Nothing listens on it: specs
     // that never grant consent send nothing, and a stray send fails silently.
-    env: { VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid" },
+    // Short EMAIL claim window so paylink.spec.ts can wait out expiry and
+    // exercise the creator's post-expiry reclaim (direct links keep the real
+    // window — their claim leg must not race it).
+    env: {
+      VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
+      VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "90",
+    },
     port: PORT,
     timeout: 420_000,
     reuseExistingServer: !!process.env.PW_REUSE_SERVER,

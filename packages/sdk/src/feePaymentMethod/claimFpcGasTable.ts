@@ -36,6 +36,22 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 6816,
     l2Gas: 755900,
   },
+  "sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]": {
+    daGas: 3072,
+    l2Gas: 972640,
+  },
+  "sponsor[authorize_intents,paylink_email.claim]": {
+    daGas: 2656,
+    l2Gas: 965140,
+  },
+  "sponsor[authorize_intents,paylink_email.deposit,oxide_token.publish_da]": {
+    daGas: 7264,
+    l2Gas: 763400,
+  },
+  "sponsor[authorize_intents,paylink_email.deposit]": {
+    daGas: 6816,
+    l2Gas: 755900,
+  },
   "sponsor[authorize_intents,test_token.transfer]": {
     daGas: 3296,
     l2Gas: 633300,

@@ -30,6 +30,7 @@ import { deriveClaimFpcGasBudgets } from "../../src/feePaymentMethod/claimFpcGas
 import { SPEND_LADDER } from "../../src/feePaymentMethod/claimFpcGasModel.js"
 import { CLAIM_FPC_GAS_TABLE } from "../../src/feePaymentMethod/claimFpcGasTable.js"
 import { meterClaimFpcOverheadGas } from "../../src/feePaymentMethod/claimFpcOverhead.js"
+import { flavorCalls } from "../utils/claimFpcShapes.js"
 
 const OXIDE_TOKEN_MAIN = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -46,14 +47,8 @@ const CONFIG_FEE_PER_GAS = 10n ** 13n
 /** Testnet, 2026-08-06: worst predicted min fee 2.233e12 x the base wallet's 1.5 padding. */
 const TESTNET_DECLARED_FEE_PER_L2_GAS = 3349589516130n
 
-/** The calls a measured table key carries, as the FunctionCall names the inventory keys on. */
-function callsOf(tableKey: string): { name: string }[] {
-  const shape = tableKey.slice(tableKey.indexOf("[") + 1, -1)
-  return shape.split(",").map((leg) => {
-    const fn = leg.includes(".") ? leg.slice(leg.indexOf(".") + 1) : leg
-    return { name: fn === "account_setup" ? "entrypoint_setup_intents_only" : fn }
-  })
-}
+/** The calls a measured table key carries — the shared shape parser (email-claim aware). */
+const callsOf = flavorCalls
 
 /** What the circuit compares: declared limits priced at the tx's fee-per-gas. */
 function maxPossibleFee(
@@ -111,6 +106,11 @@ describe("ClaimFPC declared gas limits", () => {
     expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "deposit" })).toEqual(budgets.mPaylinkDeposit)
     expect(claimFpcCallGas({ name: "claim" })).toEqual(budgets.mPaylinkClaim)
+    // The email claim shares the name; the zkJWT vkey+proof in its args is the discriminator.
+    expect(claimFpcCallGas({ name: "claim", args: new Array(573) })).toEqual(
+      budgets.mPaylinkEmailClaim,
+    )
+    expect(budgets.mPaylinkEmailClaim.l2Gas).toBeGreaterThan(budgets.mPaylinkClaim.l2Gas)
     // The DA leg rides its operation's budget, so it adds nothing of its own.
     expect(claimFpcCallGas({ name: "publish_da" })).toEqual({ daGas: 0, l2Gas: 0 })
     expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/cannot sponsor/)

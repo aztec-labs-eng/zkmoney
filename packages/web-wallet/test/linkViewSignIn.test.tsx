@@ -37,10 +37,13 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
     fragment,
     amount: "5",
     status: "unclaimed",
+    flavor: "direct",
     createdAt: 0,
   }),
   viewLink: vi.fn(async () => ({ fragment: FRAGMENT, amount: "5", status: "unclaimed" })),
   claimSponsoredLink: vi.fn(),
+  creatorRowFor: vi.fn(async () => null),
+  refundSponsoredLink: vi.fn(),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; the test is about which CTA appears.
 vi.mock("@obsidion/web-ds", () => ({

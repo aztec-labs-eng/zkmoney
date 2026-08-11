@@ -9,7 +9,10 @@ import {
   NameClaimStore,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
+  PredicateScreeningService,
+  ScreeningProvider,
   createOxideTeeSignerSource,
+  passThroughScreener,
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
@@ -24,6 +27,7 @@ import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
 import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
+import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
 import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
@@ -71,6 +75,10 @@ function createAppServices() {
     storageAdapter,
     configService: new ConfigService(storageAdapter),
     contractServiceStorage: new BrowserContractServiceStorage(config.network),
+    // L1 address screening (withdraw recipient, deposit EOA). Unconfigured builds pass everything.
+    screener: config.predicate
+      ? new PredicateScreeningService(config.predicate)
+      : passThroughScreener,
     // TEE co-signer for asserted-token operations. Portal comes from the oxide
     // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
     // and `VITE_ENCLAVE_URL=""` dials the manifest's URL directly.
@@ -150,12 +158,17 @@ function AccountGate() {
  */
 function AssetGate({
   assetOptions,
+  screener,
 }: {
   assetOptions: ReturnType<typeof createAppServices>["assetOptions"]
+  screener: ReturnType<typeof createAppServices>["screener"]
 }) {
   return (
     <AssetProvider assetOptions={assetOptions}>
-      <Outlet />
+      {/* L1 address screening for the surfaces below it (withdraw recipient, deposit EOA). */}
+      <ScreeningProvider screener={screener}>
+        <Outlet />
+      </ScreeningProvider>
     </AssetProvider>
   )
 }
@@ -223,6 +236,8 @@ export function App() {
                 popup that only relays the code to its opener, so booting a PXE there would be a
                 multi-second stall for a window about to close. */}
               <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
+              {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
+              <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
               <Route element={<AppShell />}>
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>
@@ -232,7 +247,14 @@ export function App() {
                     <Route path="enter" element={<EnterAppScreen />} />
                   </Route>
                   {/* Wallet + paylink surfaces additionally mount the asset layer. */}
-                  <Route element={<AssetGate assetOptions={services.assetOptions} />}>
+                  <Route
+                    element={
+                      <AssetGate
+                        assetOptions={services.assetOptions}
+                        screener={services.screener}
+                      />
+                    }
+                  >
                     {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
                         unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
                     <Route element={<SidebarLayout />}>
