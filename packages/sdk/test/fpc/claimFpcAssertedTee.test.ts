@@ -3,10 +3,7 @@
  * paylink rail runs on. A DIRECT paylink holding the REAL (oxide/asserted)
  * token is created AND claimed under ClaimFPC sponsorship, with the TEE
  * signing pipeline riding the wallet's staged execution (single sim) —
- * `buildSponsoredTeeOperation`. An EMAIL-locked paylink is then created
- * through the production `PaylinkService.createSponsoredPaylink` surface and
- * zk-claimed by the recipient on the fee-paying app path (email claim is
- * deliberately not sponsorable).
+ * `buildSponsoredTeeOperation`.
  *
  * Batch shapes (MAX_SPONSORED_CALLS = 4, exactly):
  *   create: [authorize_intents(pull), deposit, publish_da]
@@ -18,7 +15,7 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Contract, type ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
+import { Contract } from "@aztec/aztec.js/contracts"
 import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import {
   getContractClassFromArtifact,
@@ -43,18 +40,14 @@ import {
   registerPaylinkContractWithKeys,
 } from "../../src/services/paylink/paylinkKeys.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
-import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { TokenService } from "../../src/services/TokenService.js"
 import {
   TIMEOUT,
-  SENDER_ACCOUNT_INDEX,
   GOOGLE_CLIENT_ID,
-  APPLE_AUD,
   getChainTimestamp,
-  setupAdditionalPXE,
   restoreFetch,
   waitForPaylinkDepositMined,
 } from "../utils/index.js"
@@ -64,7 +57,7 @@ import {
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
 } from "../utils/zkJwtFixtureHelpers.js"
-import { ensureZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
@@ -91,7 +84,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
   let accountContract: Contract
   let paylinkArtifact: ContractArtifact
   let paylinkClassId: Fr
-  let paylinkEmailArtifact: ContractArtifact
+  let emailArtifact: ContractArtifact
+  let emailClassId: Fr
   let accountWitness: ClassWitnessInput
   let userSpendResolver: SpendMetadataResolver
 
@@ -118,13 +112,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     paylinkClassId = (await getContractClassFromArtifact(paylinkArtifact)).id
-    // The email whitelist entry MUST derive from the same artifact source
-    // `createSponsoredPaylink` resolves through (ContractService), or the
-    // in-circuit class-witness check rejects the deposit.
-    paylinkEmailArtifact = await sandbox.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.paylinkEmail,
-    )
-    const paylinkEmailClassId = (await getContractClassFromArtifact(paylinkEmailArtifact)).id
+    emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
+    emailClassId = (await getContractClassFromArtifact(emailArtifact)).id
 
     const tokenField = sandbox.tokenContract.address.toField()
     const tokenSelector = async (name: string) => {
@@ -172,18 +161,24 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           max_fee: MAX_FEE,
         },
         {
-          // Email flavor: deposit + the post-expiry sender-authorized refund are
-          // sponsorable (claim pays msg_sender and stays app-side; the grace
-          // refund is fee-paying only — web links have no grace window).
+          // Email flavor: deposit, the recipient-authorized claim, and the post-expiry
+          // sender-authorized refund (the grace refund is fee-paying only — web links
+          // have no grace window).
           kind: KIND_BY_CLASS,
-          target: paylinkEmailClassId,
-          selector: await artifactSelector(paylinkEmailArtifact, "deposit"),
+          target: emailClassId,
+          selector: await artifactSelector(emailArtifact, "deposit"),
           max_fee: MAX_FEE,
         },
         {
           kind: KIND_BY_CLASS,
-          target: paylinkEmailClassId,
-          selector: await artifactSelector(paylinkEmailArtifact, "refund_post_claim"),
+          target: emailClassId,
+          selector: await artifactSelector(emailArtifact, "claim"),
+          max_fee: MAX_FEE,
+        },
+        {
+          kind: KIND_BY_CLASS,
+          target: emailClassId,
+          selector: await artifactSelector(emailArtifact, "refund_post_claim"),
           max_fee: MAX_FEE,
         },
         {
@@ -199,7 +194,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           max_fee: MAX_FEE,
         },
       ],
-      // Allowance: subscribe + direct create/claim + email create/claim leg +
+      // Allowance: subscribe + direct create/claim + email create/claim +
       // short-window create/refund + transfer + withdraw = 9 sponsored batches.
       { maxDailyTx: 10 },
     )
@@ -210,10 +205,6 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       config,
     )
   }, TIMEOUT)
-
-  afterAll(() => {
-    restoreFetch()
-  })
 
   it(
     "sponsored create + sponsored claim of a REAL-token paylink, TEE-attested, single sim each",
@@ -401,50 +392,198 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
   )
 
   it(
-    "sponsors EMAIL paylink create (recipient zk-claims) and a post-expiry sponsored refund",
+    "sponsored create + zkJWT claim of a REAL-token EMAIL paylink, TEE-attested",
     async () => {
-      const { wallet, node, contractService, tokenContract, teeSigner } = sandbox
-      const deployerAccount = sandbox.accounts[0]!
+      const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
       const userAddr = user.getAddress()
 
-      // The zkJWT fixture proves ownership of this exact email; the create must lock to it.
-      const FIXTURE_EMAIL = "johnny@obsidion.xyz"
-
-      // Recipient lives in its own PXE; the fixture binds to its address.
-      const receiverSetup = await setupAdditionalPXE(node)
-      const recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]!
-      const receiverWallet = receiverSetup.wallet
-      const fixture = await ensureZkJwtFixtureForCaller(recipientAccount.getAddress().toString())
-
-      // OidcKeyRegistry deployed + seeded with the fixture's issuer/jwk/aud.
-      const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-      const emailRegistryServer = new OidcKeyRegistryServer(
-        // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
-        wallet,
-        deployerAccount,
-        networkID.toString(),
+      // Registry + a proof bound to this run's user (regenerated per run; never persisted).
+      const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())]).toString()
+      const registryServer = new OidcKeyRegistryServer(
+        wallet as never,
+        sandbox.accounts[0]!,
+        networkID,
         contractService,
       )
-      const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
-        GOOGLE_CLIENT_ID,
-      )
-      const oidcKeyRegistryAddress = emailRegistryContract.address
-      const emailRegistryArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.oidcKeyRegistry,
-      )
-      await emailRegistryServer.addAudToContract(APPLE_AUD)
+      const registryContract =
+        await registryServer.deployOidcKeyRegistryAndInitialize(GOOGLE_CLIENT_ID)
+      const fixture = await generateZkJwtFixtureForCaller(userAddr.toString(), { persist: false })
       await registerFixtureRegistryEntries({
-        registryServer: emailRegistryServer,
+        registryServer,
         contractService,
         wallet,
-        oidcKeyRegistryAddress,
-        registryArtifact: emailRegistryArtifact,
-        deployerAccount,
+        oidcKeyRegistryAddress: registryContract.address,
+        registryArtifact: await contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.oidcKeyRegistry,
+        ),
+        deployerAccount: sandbox.accounts[0]!,
         fixture,
       })
 
-      // ── Sponsored EMAIL create through the production SDK surface ─────────
-      // Relies on the subscription the first test's subscribe leg wrote.
+      // ── Sponsored email CREATE on the asserted token ──────────────────────
+      const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
+      const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
+      const paylinkKeys = await derivePaylinkKeys({
+        secretKey: Fr.random(),
+        taggingSecret: Fr.random(),
+      })
+      const depositArgs = [
+        PAYLINK_AMOUNT,
+        registryContract.address,
+        fixtureVkeyHash(fixture),
+        preEmailHash,
+        0n,
+        untilClaimable,
+        tokenContract.address,
+        userAddr,
+      ]
+      const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
+        salt: new Fr(0n),
+        publicKeys: paylinkKeys.publicKeys,
+      })
+      await registerPaylinkContractWithKeys({
+        wallet,
+        instance,
+        artifact: emailArtifact,
+        keyMaterial: paylinkKeys,
+      })
+      await wallet.registerSender(instance.address)
+      const escrow = Contract.at(instance.address, emailArtifact, wallet)
+      const emailWitness = await classWitnessFor(instance)
+
+      const pull = tokenContract.methods.transfer!(userAddr, instance.address, PAYLINK_AMOUNT, 0)
+      const pullIntent = await computeAuthWitMessageHash(
+        { caller: instance.address, action: pull },
+        { chainId: user.getChainId(), version: user.getVersion() },
+      )
+      const createAuthCall = (
+        await accountContract.methods.authorize_intents(padIntentHashes([pullIntent])).request()
+      ).calls[0]!
+      const createOp = await buildSponsoredTeeOperation(
+        { wallet, node },
+        {
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
+          user: userAddr,
+          tokenContract: tokenContract as unknown as Contract,
+          signer: teeSigner,
+          operations: [
+            {
+              kind: "outerCall",
+              interaction: escrow.methods.deposit!(...depositArgs),
+              additionalScopes: [instance.address],
+            },
+          ],
+          buildOperationCall,
+          resolveSpendMetadata: userSpendResolver,
+          resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
+          operationClassWitnesses: [emailWitness],
+          accountCall: { call: createAuthCall, classWitness: accountWitness },
+          intentHashes: [pullIntent],
+          combinedAuthWitness: await userAuthProvider.createAuthWit(
+            await computeIntentsOnlySignatureHash([pullIntent]),
+          ),
+        },
+      )
+      const created = await wallet.sendTx(
+        createOp.payload,
+        withClaimFpcGasRecord(
+          "sponsor[authorize_intents,paylink_email.deposit,oxide_token.publish_da]",
+          createOp.payload,
+          {
+            from: NO_FROM,
+            sendMessagesAs: userAddr,
+            additionalScopes: [fpc.fpcAddress, userAddr, ...createOp.sendOpts.additionalScopes],
+            finalize: createOp.sendOpts.finalize,
+            fee: createOp.sendOpts.fee,
+          },
+        ),
+      )
+      const depositTxHash = (created as { receipt: { txHash: TxHash } }).receipt.txHash
+
+      // ── Sponsored zkJWT CLAIM back to the user, recipient-authorized ─────
+      const balanceBefore = (
+        await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
+      ).result
+      const { zkProof } = toZkProofClaimInput(fixture)
+      const [, emailHash, , audHash, iat, jwkId, hIss] = zkProof.public_inputs.map((hex) =>
+        Fr.fromHexString(hex),
+      )
+      const claimInteraction = escrow.methods.claim!(
+        zkProof.vkey,
+        zkProof.proof,
+        emailHash,
+        preEmailHash,
+        audHash,
+        iat,
+        jwkId,
+        hIss,
+        userAddr,
+        Fr.random(),
+      )
+      const claimIntent = await computeAuthWitMessageHash(
+        { caller: fpc.fpcAddress, action: claimInteraction },
+        { chainId: user.getChainId(), version: user.getVersion() },
+      )
+      const claimAuthCall = (
+        await accountContract.methods.authorize_intents(padIntentHashes([claimIntent])).request()
+      ).calls[0]!
+      const claimOp = await buildSponsoredTeeOperation(
+        { wallet, node },
+        {
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
+          user: userAddr,
+          tokenContract: tokenContract as unknown as Contract,
+          signer: teeSigner,
+          operations: [
+            {
+              kind: "outerCall",
+              interaction: claimInteraction,
+              additionalScopes: [instance.address],
+            },
+          ],
+          buildOperationCall,
+          resolveSpendMetadata: makePaylinkSpendMetadataResolver(
+            instance,
+            depositTxHash,
+            paylinkKeys,
+          ),
+          operationClassWitnesses: [emailWitness],
+          accountCall: { call: claimAuthCall, classWitness: accountWitness },
+          intentHashes: [claimIntent],
+          combinedAuthWitness: await userAuthProvider.createAuthWit(
+            await computeIntentsOnlySignatureHash([claimIntent]),
+          ),
+        },
+      )
+      await wallet.sendTx(
+        claimOp.payload,
+        withClaimFpcGasRecord(
+          "sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]",
+          claimOp.payload,
+          {
+            from: NO_FROM,
+            sendMessagesAs: userAddr,
+            additionalScopes: [fpc.fpcAddress, userAddr, ...claimOp.sendOpts.additionalScopes],
+            finalize: claimOp.sendOpts.finalize,
+            fee: claimOp.sendOpts.fee,
+          },
+        ),
+      )
+
+      const balanceAfter = (
+        await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
+      ).result
+      expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
+
+      // ── Short-window link through the production surface: expire → sponsored refund ──
+      // Exactly the web reclaim path: deposit opens immediately, the claim window lapses
+      // unclaimed, and refund_post_claim pays the bound sender back under the sender's
+      // authwit (the timestamp check runs at inclusion time, so the refund tx's own block
+      // must postdate the window).
       const userTokenService = await TokenService.create(
         wallet,
         user,
@@ -456,75 +595,9 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         user,
         userTokenService,
         contractService,
-        oidcKeyRegistryAddress,
+        registryContract.address,
         teeSigner,
       )
-      const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkParams = await paylinkService.createSponsoredPaylink(
-        {
-          amount: PAYLINK_AMOUNT,
-          token: tokenContract.address,
-          until_claimable: untilClaimable,
-          email: {
-            address: FIXTURE_EMAIL,
-            registryAddress: oidcKeyRegistryAddress,
-            vkeyHash: fixtureVkeyHash(fixture),
-          },
-          masterSecret: Fr.random(),
-        },
-        { fpcAddress: fpc.fpcAddress, fpcArtifact: fpc.fpcArtifact, policy: fpc.policy },
-      )
-      expect(paylinkParams.paylinkType).toBe(DEFAULT_CONTRACTS.paylinkEmail)
-      expect(paylinkParams.email).toBe(FIXTURE_EMAIL)
-      await waitForPaylinkDepositMined(node, paylinkParams)
-
-      // ── Recipient claims with the zkJWT proof (fee-paying app path) ───────
-      const tokenInstance = (await node.getContract(
-        tokenContract.address,
-      )) as ContractInstanceWithAddress
-      const emailRegistryInstance = (await node.getContract(
-        oidcKeyRegistryAddress,
-      )) as ContractInstanceWithAddress
-      const tokenArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.assertedToken,
-      )
-      await receiverWallet.pxe.registerContractClass(tokenArtifact)
-      await receiverWallet.pxe.registerContract(tokenInstance)
-      await receiverWallet.pxe.registerContractClass(emailRegistryArtifact)
-      await receiverWallet.pxe.registerContract(emailRegistryInstance)
-      await receiverWallet.setAccounts([recipientAccount])
-      const receiverTokenService = await TokenService.create(
-        receiverWallet,
-        recipientAccount,
-        tokenContract.address,
-        teeSigner,
-      )
-      const receiverPaylinkService = new PaylinkService(
-        receiverWallet,
-        recipientAccount,
-        receiverTokenService,
-        contractService,
-        oidcKeyRegistryAddress,
-        teeSigner,
-      )
-
-      const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
-      const claimResult = await receiverPaylinkService.claimPaylink(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams,
-        toZkProofClaimInput(fixture),
-      )
-      await claimResult.txHash
-      await claimResult.txPromise
-
-      const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
-      expect(balanceAfter - balanceBefore).toBe(PAYLINK_AMOUNT)
-
-      // ── Short-window link: sponsored create, wait out expiry, sponsored refund ──
-      // Exactly the web reclaim path: deposit opens immediately, the claim window
-      // lapses unclaimed, and refund_post_claim pays the bound sender back under
-      // the sender's authwit (the timestamp check runs at inclusion time, so the
-      // refund tx's own block must postdate the window).
       const creatorBalance = async () =>
         BigInt(
           (await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })).result,
@@ -537,8 +610,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           token: tokenContract.address,
           until_claimable: shortUntil,
           email: {
-            address: FIXTURE_EMAIL,
-            registryAddress: oidcKeyRegistryAddress,
+            address: "johnny@obsidion.xyz",
+            registryAddress: registryContract.address,
             vkeyHash: fixtureVkeyHash(fixture),
           },
           masterSecret: Fr.random(),
@@ -552,7 +625,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       // block, and CI runs --no-ticker so nothing else mines). Bounded so a stuck clock
       // fails loudly instead of spinning.
       for (let i = 0; i < 12 && BigInt(await getChainTimestamp(node)) <= shortUntil; i++) {
-        await sendEmptyTxs(wallet, deployerAccount, 1, sandbox.sponsoredFeePaymentMethod)
+        await sendEmptyTxs(wallet, sandbox.accounts[0]!, 1, sandbox.sponsoredFeePaymentMethod)
       }
       expect(BigInt(await getChainTimestamp(node))).toBeGreaterThan(shortUntil)
       const refundTx = await paylinkService.refundSponsoredPaylink(shortParams, false, {
@@ -565,6 +638,11 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
     },
     TIMEOUT,
   )
+
+  afterAll(() => {
+    // generateZkJwtFixtureForCaller installs the Google/Apple JWKS fetch interceptor.
+    restoreFetch()
+  })
 
   it(
     "sponsored direct transfer and sponsored withdraw on the real token, TEE-attested",

@@ -21,8 +21,13 @@
  */
 import { Gas } from "@aztec/stdlib/gas"
 import type { FunctionCall } from "@aztec/stdlib/abi"
+import { PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@obsidion/core/constants"
 import { deriveClaimFpcGasBudgets } from "./claimFpcGasBudgets.js"
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
+
+/** A batched call as the gas inventory sees it: the whitelist-matched name plus the flattened
+ * args, which disambiguate the flavors that share a name. */
+export type SponsorableCall = Pick<FunctionCall, "name"> & { args?: readonly unknown[] }
 
 /**
  * The sponsorable calls, keyed by the function name the whitelist matches on. `publish_da` is
@@ -44,6 +49,12 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
 
 const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])
 
+/** Both paylink flavors name their claim `claim` (separate ByClass whitelist entries); the email
+ * flavor is recognizable by the zkJWT vkey+proof riding its flattened args. The deposit needs no
+ * split — both flavors share one budget. */
+const isEmailClaim = (call: SponsorableCall): boolean =>
+  call.name === "claim" && (call.args?.length ?? 0) >= VKEY_FIELD_COUNT + PROOF_FIELD_COUNT
+
 /** Cached: the derivation runs every model-vs-measured cross-check, and the inputs are constants. */
 let cached: ReturnType<typeof deriveClaimFpcGasBudgets> | undefined
 const budgets = () => (cached ??= deriveClaimFpcGasBudgets())
@@ -53,9 +64,9 @@ const budgets = () => (cached ??= deriveClaimFpcGasBudgets())
  * has no entry for: the FPC would reject the batch in-circuit, and a silent zero would declare
  * limits too low to execute.
  */
-export function claimFpcCallGas(call: Pick<FunctionCall, "name">): ClaimFpcMeasuredTx {
+export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
   if (ZERO_MARGINAL_FUNCTIONS.has(call.name)) return { daGas: 0, l2Gas: 0 }
-  const key = MARGINAL_BY_FUNCTION[call.name]
+  const key = isEmailClaim(call) ? "mPaylinkEmailClaim" : MARGINAL_BY_FUNCTION[call.name]
   if (!key) {
     throw new Error(
       `ClaimFPC cannot sponsor "${call.name}" — no whitelist entry, so no gas budget. ` +
@@ -71,7 +82,7 @@ export function claimFpcCallGas(call: Pick<FunctionCall, "name">): ClaimFpcMeasu
  * `_entrypoint_preamble`'s `batch_max_fee` in gas terms, so pricing this at the config's
  * fee-per-gas reproduces the batch's budget exactly.
  */
-export function claimFpcBatchGas(calls: Pick<FunctionCall, "name">[]): ClaimFpcMeasuredTx {
+export function claimFpcBatchGas(calls: SponsorableCall[]): ClaimFpcMeasuredTx {
   return calls.reduce<ClaimFpcMeasuredTx>(
     (total, call) => {
       const marginal = claimFpcCallGas(call)
@@ -98,7 +109,7 @@ export function claimFpcBatchGas(calls: Pick<FunctionCall, "name">[]): ClaimFpcM
  * needs no adjustment: the appended call's marginal is zero, and the operation entry that pays for
  * it already budgets the DA leg at its capsule ceiling.
  */
-export function claimFpcSponsoredFee(calls: Pick<FunctionCall, "name">[]): {
+export function claimFpcSponsoredFee(calls: SponsorableCall[]): {
   gasSettings: { gasLimits: Gas; teardownGasLimits: Gas }
 } {
   const gas = claimFpcBatchGas(calls)

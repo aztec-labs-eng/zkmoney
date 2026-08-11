@@ -422,19 +422,29 @@ export async function createSponsoredLink(
   return link
 }
 
-/** Sponsored claim of a DIRECT paylink, paying out to the active account. */
+/**
+ * Sponsored claim paying out to the active account. Email-flavored links additionally need
+ * `zkProof` (a claimer-bound zkJWT proof — see `emailClaim.ts`); the claim enqueues a public
+ * `assert_valid` view on the OidcKeyRegistry, so that contract is registered in the PXE first.
+ */
 export async function claimSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
+  zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
 ): Promise<void> {
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await sponsorContext(deps)
   const params = decodePaylinkInline(fragment)
-  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
-    throw new Error("This link is locked to an email — claim it in the zk.money app")
+  const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+  if (isEmail && !zkProof) {
+    throw new Error("This link is locked to an email — sign in first to prove ownership")
   }
+  if (isEmail) {
+    await deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
+  }
+  const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = await tokenDecimals(deps)
   const queueId = await startPaylinkRow(
     deps,
@@ -442,25 +452,27 @@ export async function claimSponsoredLink(
     "paylink-claim",
     PaylinkActionEnum.CLAIM,
     Number(formatUnits(params.amount, decimals)),
+    { flavor },
   )
   onStage?.("proving")
   try {
     const txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
+      ...(isEmail ? { zkProof } : {}),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
     await markCreateRowClaimed(
       params.secret.toString(),
-      "direct",
+      flavor,
       deps.account.getAddress().toString(),
     )
   } catch (e) {
     failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("claimed", "direct", params.initHash, params.amount, decimals)
+  emitPaylinkStage("claimed", flavor, params.initHash, params.amount, decimals)
 }
 
 /**

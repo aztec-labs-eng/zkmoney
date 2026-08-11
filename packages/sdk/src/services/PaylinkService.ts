@@ -46,6 +46,7 @@ import {
   ClaimInput,
   type ClaimService,
   type ClaimSubmitContext,
+  type ZkProofClaimInput,
 } from "./paylink/types.js"
 import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylink/paylinkInlineCodec.js"
@@ -1103,7 +1104,8 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * ClaimFPC-sponsored, TEE-attested DIRECT paylink claim. The claim is
+   * ClaimFPC-sponsored, TEE-attested paylink claim (direct, or email when
+   * `options.zkProof` carries the claimer-bound zkJWT proof). The claim is
    * authorized BY the recipient (msg_sender is the FPC), so the escrow consumes
    * the recipient's authwit over the fresh-nonce'd claim intent. Returns the
    * claim tx hash.
@@ -1111,8 +1113,21 @@ export class PaylinkService extends ServiceBase {
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
+    options?: {
+      operationId?: string
+      /** Claimer-bound zkJWT proof (email flavor). Hex strings accepted — proof caches store hex. */
+      zkProof?: {
+        vkey: (FieldLike | string)[]
+        proof: (FieldLike | string)[]
+        public_inputs: string[]
+      }
+    },
   ): Promise<string> {
+    const isEmail = claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+    assert(
+      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkDirect || isEmail,
+      `sponsored claim supports direct and email paylinks, got ${claimParams.paylinkType}`,
+    )
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -1135,7 +1150,36 @@ export class PaylinkService extends ServiceBase {
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
-    const claimInteraction = escrow.methods.claim!(user, Fr.random())
+    let claimInteraction
+    if (isEmail) {
+      // Validated shape (field counts) via the flavor processor; the recipient slot
+      // of the proof's public inputs must be the claiming account — the contract
+      // verifies exactly that, so catch a mismatched proof here with a clear error.
+      const { zkProof } = (await this.prepareClaimInputs(DEFAULT_CONTRACTS.paylinkEmail, {
+        zkProof: options?.zkProof,
+      } as ClaimInput)) as ZkProofClaimInput
+      const [caller, emailHash, preEmailHash, audHash, iat, jwkId, hIss] =
+        zkProof.public_inputs.map((hex: string) => Fr.fromHexString(hex))
+      assert(
+        caller!.equals(user.toField()),
+        `zkJWT proof is bound to ${caller!.toString()}, not the claiming account`,
+      )
+      const toFr = (v: FieldLike | string) => (typeof v === "string" ? Fr.fromHexString(v) : v)
+      claimInteraction = escrow.methods.claim!(
+        zkProof.vkey.map(toFr),
+        zkProof.proof.map(toFr),
+        emailHash,
+        preEmailHash,
+        audHash,
+        iat,
+        jwkId,
+        hIss,
+        user,
+        Fr.random(),
+      )
+    } else {
+      claimInteraction = escrow.methods.claim!(user, Fr.random())
+    }
     const claimIntentHash = await computeAuthWitMessageHash(
       { caller: sponsor.fpcAddress, action: claimInteraction },
       { chainId, version },

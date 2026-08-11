@@ -24,6 +24,7 @@ import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
 import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
+import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
 import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
@@ -223,6 +224,8 @@ export function App() {
                 popup that only relays the code to its opener, so booting a PXE there would be a
                 multi-second stall for a window about to close. */}
               <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
+              {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
+              <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
               <Route element={<AppShell />}>
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>

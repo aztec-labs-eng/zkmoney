@@ -23,7 +23,9 @@
  *     the PUBLIC regime (PUBLIC_TX_L2_GAS_OVERHEAD, AVM per-side-effect rates, AVM startup +
  *     opcode gas). Everything countable is modeled at AVM rates; the AVM opcode gas — the one
  *     term not derivable from side-effect counts — is solved as the residual of the measured
- *     claim tx and carried into the budget as a measured constant.
+ *     claim tx and carried into the budget as a measured constant. The email claim is the same
+ *     shape with a third enqueued call (the OidcKeyRegistry `assert_valid` view) and its own
+ *     measured residual (the recursive zkJWT verify is circuit work, not metered gas).
  */
 import {
   AVM_EMITNOTEHASH_BASE_L2_GAS,
@@ -283,6 +285,8 @@ const claimWorstExtraEffects = (): SideEffects => ({
 
 /** The two enqueued public static `check_timestamp` calls that flip the tx into the AVM regime. */
 const CLAIM_PUBLIC_CALLS = 2
+/** paylink_email.claim additionally enqueues the OidcKeyRegistry `assert_valid` view. */
+export const EMAIL_CLAIM_PUBLIC_CALLS = CLAIM_PUBLIC_CALLS + 1
 
 /**
  * Solve the AVM opcode residual from the measured bare claim tx (no publish_da leg): whatever the
@@ -290,10 +294,13 @@ const CLAIM_PUBLIC_CALLS = 2
  * execution gas plus public-call-request DA. Throws if the model overshoots the measurement —
  * that means the modeled shape is wrong, not that the residual is negative.
  */
-export function solveClaimAvmResidual(measuredBareClaimTx: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
+export function solveClaimAvmResidual(
+  measuredBareClaimTx: ClaimFpcMeasuredTx,
+  publicCalls: number = CLAIM_PUBLIC_CALLS,
+): ClaimFpcMeasuredTx {
   const countable = publicRegimeTxGas(
     mergeEffects(entrypointEffects(), authorizeIntentsEffects(), claimStructuralEffects()),
-    CLAIM_PUBLIC_CALLS,
+    publicCalls,
   )
   const daGas = measuredBareClaimTx.daGas - countable.daGas
   const l2Gas = measuredBareClaimTx.l2Gas - countable.l2Gas
@@ -318,8 +325,9 @@ export function worstPaylinkClaimMarginal(
   measuredBareClaimTx: ClaimFpcMeasuredTx,
   budgetedBase: ClaimFpcMeasuredTx,
   budgetedAuth: ClaimFpcMeasuredTx,
+  publicCalls: number = CLAIM_PUBLIC_CALLS,
 ): ClaimFpcMeasuredTx {
-  const residual = solveClaimAvmResidual(measuredBareClaimTx)
+  const residual = solveClaimAvmResidual(measuredBareClaimTx, publicCalls)
   const worstTx = publicRegimeTxGas(
     mergeEffects(
       entrypointEffects(),
@@ -328,7 +336,7 @@ export function worstPaylinkClaimMarginal(
       claimWorstExtraEffects(),
       publishDaCeilingEffects(),
     ),
-    CLAIM_PUBLIC_CALLS,
+    publicCalls,
   )
   return {
     daGas: worstTx.daGas + residual.daGas - budgetedBase.daGas - budgetedAuth.daGas,

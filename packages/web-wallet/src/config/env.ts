@@ -46,6 +46,11 @@ export type WebWalletConfig = {
    * `VITE_XMTP_ENV` overrides.
    */
   xmtpEnv: "local" | "dev" | "production"
+  /**
+   * Google OAuth web client id for email-locked paylink claims (OIDC id_token popup). Unset means
+   * the /link view offers no in-browser email claim and hands off to the app.
+   */
+  googleClientId?: string
 }
 
 const XMTP_ENVS = ["local", "dev", "production"] as const
@@ -160,6 +165,7 @@ export function loadConfig(
     enclaveUrl: env.VITE_ENCLAVE_URL ?? "/svc/enclave",
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     xmtpEnv: resolveXmtpEnv(env),
+    googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
   }
 }
 
