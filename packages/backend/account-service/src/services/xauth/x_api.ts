@@ -5,17 +5,20 @@
  *
  * The id is the Sybil anchor (stable; handles are mutable). The handle is the ONLY name an
  * x-session may claim: /domain/sign refuses a nameHash that isn't the session handle's
- * (DESIGN.md §3.5).
+ * (DESIGN.md §3.5). `created_at` prices that anchor: session mint refuses accounts younger
+ * than the configured floor.
  */
 
 const X_TOKEN_URL = "https://api.x.com/2/oauth2/token"
-const X_ME_URL = "https://api.x.com/2/users/me"
+const X_ME_URL = "https://api.x.com/2/users/me?user.fields=created_at"
 
 export interface XIdentity {
   /** X's immutable numeric account id. */
   id: string
   /** The account's current handle (`username`), as X returns it. */
   handle: string
+  /** Account creation time (ms epoch); absent when X omits or garbles `created_at`. */
+  createdAtMs?: number
 }
 
 export interface XApi {
@@ -79,13 +82,15 @@ export class HttpXApi implements XApi {
   async identify(accessToken: string): Promise<XIdentity> {
     const json = (await this.fetchJson(X_ME_URL, {
       headers: { Authorization: `Bearer ${accessToken}` },
-    })) as { data?: { id?: unknown; username?: unknown } }
+    })) as { data?: { id?: unknown; username?: unknown; created_at?: unknown } }
     const id = json.data?.id
     const handle = json.data?.username
     if (typeof id !== "string" || id.length === 0) throw new Error("X /users/me carried no id")
     if (typeof handle !== "string" || handle.length === 0) {
       throw new Error("X /users/me carried no username")
     }
-    return { id, handle }
+    const createdAt = json.data?.created_at
+    const createdAtMs = typeof createdAt === "string" ? Date.parse(createdAt) : Number.NaN
+    return { id, handle, ...(Number.isFinite(createdAtMs) ? { createdAtMs } : {}) }
   }
 }
