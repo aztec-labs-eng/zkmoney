@@ -175,7 +175,12 @@ describe("syncSipaDeposits", () => {
 
     expect(result).toMatchObject({ claimed: 0, pendingSettlement: 1 })
     expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
-    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "pendingClaim", inboxIndex: "7" })
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "pendingClaim",
+      inboxIndex: "7",
+      netAmount: "990000",
+      amount: "0.99",
+    })
   })
 
   it("on the v4 generation, checks readiness via getBlock/checkpoint instead of the v5 helper", async () => {
