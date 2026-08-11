@@ -51,7 +51,11 @@ Design: DESIGN.md §3.5 (backend services).
   both can run at once. An x-session may only claim its own verified X handle: at mint the session
   stores a peppered digest of `namehash(<handle>.<OXIDE_ACCOUNT_ENS_DOMAIN>)` — never the handle —
   and `/domain/sign` hashes the incoming nameHash the same way and 403s a mismatch. That env is
-  required with xauth (DESIGN.md §3.5).
+  required with xauth (DESIGN.md §3.5). Session mint also enforces an account-age floor on the X
+  account (`created_at` from `/2/users/me`): younger than `OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS`
+  (default 365; 0 disables) is refused `403` + `reason: x_account_too_young`, and a response with
+  no usable `created_at` fails closed as `x_account_age_unknown`. The age is checked in memory and
+  never stored.
 - ✅ **local-anvil harness e2e** (§5) — proves the full gasless flow end-to-end in self mode against
   `anvil --odyssey` (the EIP-7951 P-256 precompile at 0x100).
 

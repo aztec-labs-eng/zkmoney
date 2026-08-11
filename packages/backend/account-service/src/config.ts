@@ -38,6 +38,8 @@ export interface XAuthConfig {
   /** Session lifetime: long enough for one onboarding burst plus a retry, not for persistence. */
   sessionTtlSeconds: number
   handshakeTtlSeconds: number
+  /** Minimum X account age to mint a session — what makes the Sybil anchor cost something. 0 disables. */
+  minAccountAgeDays: number
 }
 
 export interface AccountServiceConfig {
@@ -330,6 +332,13 @@ export function loadConfig(): AccountServiceConfig {
       redirectUri: requireEnv("OXIDE_ACCOUNT_X_REDIRECT_URI"),
       sessionTtlSeconds: parseInt(process.env.OXIDE_ACCOUNT_X_SESSION_TTL_SECONDS ?? "900", 10),
       handshakeTtlSeconds: parseInt(process.env.OXIDE_ACCOUNT_X_HANDSHAKE_TTL_SECONDS ?? "600", 10),
+      // Defaults ON: the account-age floor is the price on the Sybil anchor, so a tier must opt
+      // OUT (0) rather than remember to opt in.
+      minAccountAgeDays: requireNonNegativeInt(
+        "OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS",
+        process.env.OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS,
+        365,
+      ),
     }
   }
 
