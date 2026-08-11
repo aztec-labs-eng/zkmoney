@@ -40,7 +40,6 @@
 html,
 body {
   margin: 0;
-  min-width: 1280px;
   background: #070707;
   color: var(--text-primary, #fdfdfd);
   font-family: var(--font-body, "Sen", sans-serif);
@@ -102,7 +101,7 @@ button {
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 1280px;
+  width: min(1280px, 100%);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -300,7 +299,7 @@ button {
 
 .lcw-landing__content {
   position: relative;
-  width: 1280px;
+  width: min(1280px, 100%);
   margin: 0 auto;
   min-height: 100dvh;
   padding: 200px 140px 160px;
@@ -312,7 +311,7 @@ button {
 }
 
 .lcw-landing__text {
-  width: 556px;
+  width: min(556px, 100%);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -442,7 +441,7 @@ button {
 
 .lcw-verified__content {
   position: relative;
-  width: 1280px;
+  width: min(1280px, 100%);
   margin: 0 auto;
   min-height: 100dvh;
   padding: 120px 140px 60px;
@@ -487,6 +486,7 @@ button {
 }
 
 .lcw-verified__card {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -507,7 +507,7 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 24px;
-  width: 400px;
+  width: min(400px, 100%);
 }
 
 .lcw-verified__share {
@@ -524,8 +524,11 @@ button {
 
 /* ---- Share card --------------------------------------------------------- */
 
+/* Fixed width + max-width (not min()) because the parent is content-sized; a percentage there
+   resolves against the widest sibling and shrinks the card. */
 .lcw-sharecard {
   width: 358px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -631,7 +634,7 @@ button {
 
 .lcw-queue__content {
   position: relative;
-  width: 1280px;
+  width: min(1280px, 100%);
   margin: 0 auto;
   min-height: 100dvh;
   padding: 120px 140px 60px;
@@ -689,6 +692,7 @@ button {
 }
 
 .lcw-queue__actions-wrapper {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -703,8 +707,10 @@ button {
   color: var(--text-primary);
 }
 
+/* Fixed width + max-width for the same content-sized-parent reason as .lcw-sharecard. */
 .lcw-queue__actions {
   width: 518px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -828,7 +834,7 @@ button {
 
 .lcw-sheet {
   position: relative;
-  width: 500px;
+  width: min(500px, 100%);
   max-height: calc(100dvh - 48px);
   overflow-y: auto;
   overflow-x: hidden;
@@ -924,7 +930,7 @@ button {
 /* ---- Verify flow -------------------------------------------------------- */
 
 .lcw-verify {
-  width: 368px;
+  width: min(368px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1269,7 +1275,7 @@ button {
 }
 
 .lcw-wallets {
-  width: 368px;
+  width: min(368px, 100%);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1379,8 +1385,7 @@ button {
 /* ---- Notifications flow -------------------------------------------------- */
 
 .lcw-notif {
-  width: 400px;
-  max-width: 100%;
+  width: min(400px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1470,7 +1475,7 @@ button {
 
 .lcw-share,
 .lcw-invite {
-  width: 368px;
+  width: min(368px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1604,7 +1609,7 @@ button {
 }
 
 .lcw-sharesheet {
-  width: 368px;
+  width: min(368px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1723,4 +1728,150 @@ button {
 .lcw-dev__row button.is-active {
   background: #6d28d9;
   color: #fff;
+}
+
+/* ---- Mobile ------------------------------------------------------------- */
+/* From the 402px mobile Figma frames: centered hero under a 200px top inset, coins full-bleed
+   below the text, feature callouts and joined-badge off-canvas (hidden). */
+
+@media (max-width: 1023px) {
+  .lcw-header {
+    left: 0;
+    transform: none;
+    width: 100%;
+    padding: 20px 16px;
+    gap: 12px;
+  }
+
+  /* Long @handles truncate instead of running under the status pill. */
+  .lcw-logo-group {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .lcw-logo-text {
+    min-width: 0;
+  }
+
+  .lcw-logo-text__name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lcw-status {
+    flex: none;
+    padding: 12px 16px;
+  }
+
+  .lcw-status__label {
+    white-space: nowrap;
+  }
+
+  .lcw-landing__content {
+    padding: min(200px, 24svh) 16px 20px;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .lcw-landing__text {
+    width: 100%;
+    max-width: 370px;
+    align-items: center;
+    text-align: center;
+  }
+
+  .lcw-landing__badge {
+    display: none;
+  }
+
+  .lcw-landing__headline {
+    font-size: clamp(40px, 12vw, 48px);
+  }
+
+  .lcw-landing__subhead {
+    font-size: 16px;
+    max-width: 282px;
+  }
+
+  .lcw-landing__cta {
+    max-width: 100%;
+  }
+
+  .lcw-btn-gradient {
+    max-width: 100%;
+    padding: 12px min(58px, 12vw);
+  }
+
+  .lcw-landing__coins {
+    top: 466px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .lcw-landing__info {
+    display: none;
+  }
+
+  .lcw-verified__content {
+    padding: 120px 16px 40px;
+    gap: 32px;
+  }
+
+  .lcw-queue__content {
+    padding: 110px 16px 40px;
+    gap: 32px;
+  }
+
+  .lcw-queue__actions {
+    padding: 16px;
+  }
+
+  .lcw-queue__heading {
+    text-align: center;
+  }
+
+  .lcw-row__title {
+    font-size: 17px;
+    white-space: normal;
+  }
+
+  .lcw-row__joined {
+    font-size: 11px;
+  }
+
+  .lcw-row__cta {
+    width: auto;
+    padding: 8px 14px;
+  }
+
+  .lcw-overlay {
+    padding: 16px;
+  }
+
+  .lcw-sheet {
+    max-height: calc(100dvh - 32px);
+  }
+
+  .lcw-privacy {
+    padding: 10px 56px 10px 16px;
+  }
+
+  /* 16px stops iOS Safari from auto-zooming focused inputs. */
+  .lcw-field__raw {
+    font-size: 16px;
+  }
+}
+
+/* Below the 402px design frame, tighten the status pill so the wordmark keeps its full text. */
+@media (max-width: 399px) {
+  .lcw-header {
+    gap: 8px;
+  }
+
+  .lcw-status {
+    padding: 12px 10px;
+    gap: 6px;
+  }
 }
