@@ -1815,11 +1815,14 @@ button {
   z-index: 100;
   width: 36px;
   height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: rgba(20, 20, 20, 0.9);
   color: #9ca0b8;
-  font-size: 16px;
 }
 
 .lcw-dev {
