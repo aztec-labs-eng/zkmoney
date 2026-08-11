@@ -134,7 +134,6 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `GOOGLE_CLIENT_ID_MAINNET`     | Google OAuth client ID (mainnet override)                 | Optional                                       |
 | `APPLE_AUD`                    | Apple Sign-In audience                                    | Default: xyz.obsidion.mobile                   |
 | `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService                | Default: true on mainnet, else false           |
-| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts                    | Default: true on mainnet, else false           |
 
 ## Examples
 

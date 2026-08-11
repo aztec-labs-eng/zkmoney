@@ -1220,16 +1220,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
-  // Mainnet defaults both on so a bare `run:deploy:mainnet` resolves the locally
+  // Mainnet defaults it on so a bare `run:deploy:mainnet` resolves the locally
   // compiled artifacts with no artifact env to configure. An explicit env value
   // (including "false") always wins; testnet/sandbox keep the explicit opt-in.
-  const artifactDefault = network === Network.MAINNET
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT
     ? process.env.USE_HARDCODED_ARTIFACT === "true"
-    : artifactDefault
-  const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN
-    ? process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
-    : artifactDefault
+    : network === Network.MAINNET
 
   console.log(`\n🚀 Starting deployment to ${network}...`)
   console.log(`   Version: ${version}`)
@@ -1269,7 +1265,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     wallet.node,
     wallet.pxe,
     network,
-    { useHardcodedArtifact, useLocalArtifactForToken },
+    { useHardcodedArtifact },
     "",
   )
 

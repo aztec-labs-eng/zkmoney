@@ -111,8 +111,6 @@ export const NETWORK: Network = resolveNetwork(process.env.EXPO_PUBLIC_NETWORK)
 export const ENABLE_MAINNET = process.env.EXPO_PUBLIC_ENABLE_MAINNET === "true"
 
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
-export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
-  process.env.EXPO_PUBLIC_USE_LOCAL_ARTIFACT_FOR_TOKEN !== "false"
 
 // On physical device, replace localhost with the dev machine's LAN IP. Exported so callers that
 // consume a URL not sourced from env — e.g. the resolver gateway URL viem reads from the Registry's

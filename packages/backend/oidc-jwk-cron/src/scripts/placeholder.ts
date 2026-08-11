@@ -44,7 +44,6 @@ export async function placeholder(): Promise<Placeholder> {
     Network.SANDBOX,
     {
       useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
     },
   )
 

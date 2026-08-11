@@ -3145,7 +3145,7 @@ over the script's `0.0.0.0` one and every subsequent L1 call silently lands on a
 P256VERIFY at `0x100` — the stack comes up clean and onboarding then reverts `AA23`.
 `ANVIL_PORT=8546` parks the throwaway anvil elsewhere so the precompile probe stays true for the
 whole run. **A sandbox deploy resolves artifacts locally.** Every `run:deploy` the launcher fires
-exports `USE_HARDCODED_ARTIFACT` / `USE_LOCAL_ARTIFACT_FOR_TOKEN`; without them `ContractService`
+exports `USE_HARDCODED_ARTIFACT`; without it `ContractService`
 fetches each artifact by hash from the production registry, which holds no object for a
 locally-built hash and answers with an HTML 404 that surfaces as a JSON parse error. Its "already
 deployed" gate keys on `sponsorFPC`, which the deploy persists — a paylink address never reaches the

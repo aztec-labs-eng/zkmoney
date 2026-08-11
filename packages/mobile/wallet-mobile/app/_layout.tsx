@@ -83,7 +83,6 @@ import {
   NETWORK,
   ENABLE_MAINNET,
   USE_HARDCODED_ARTIFACT,
-  USE_LOCAL_ARTIFACT_FOR_TOKEN,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
   L1_RPC_URL,
@@ -122,7 +121,6 @@ const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Netwo
 
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
-  useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
   // An unset EXPO_PUBLIC_ADDRESS_REGISTRY_URL means "use the default
   // registry" — pass undefined so ContractService resolves its per-network
   // default. NEVER pass "" from mobile: the empty string is the deploy

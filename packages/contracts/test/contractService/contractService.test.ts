@@ -107,7 +107,6 @@ function buildService(opts: { fetchFunction: FetchFunction; version?: string; ne
     opts.network ?? TEST_NETWORK,
     {
       useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
       fetchFunction: opts.fetchFunction,
     },
     DUMMY_URL,
@@ -340,7 +339,6 @@ describe("ContractService", () => {
         Network.MAINNET,
         {
           useHardcodedArtifact: true,
-          useLocalArtifactForToken: true,
           fetchFunction: fetchBoth,
           oxideEnvProfile: { manifestUrl: oxideUrl, version: "v4", expectedGitSha: PROD_SHA },
         },
@@ -438,7 +436,7 @@ describe("ContractService", () => {
         undefined,
         undefined,
         TEST_NETWORK,
-        { useHardcodedArtifact: true, useLocalArtifactForToken: true, fetchFunction: fetch },
+        { useHardcodedArtifact: true, fetchFunction: fetch },
         POINTER_URL,
       )
 
@@ -467,7 +465,7 @@ describe("ContractService", () => {
         undefined,
         undefined,
         TEST_NETWORK,
-        { useHardcodedArtifact: true, useLocalArtifactForToken: true, fetchFunction: fetch },
+        { useHardcodedArtifact: true, fetchFunction: fetch },
         POINTER_URL,
       )
 
@@ -484,7 +482,7 @@ describe("ContractService", () => {
         undefined,
         undefined,
         TEST_NETWORK,
-        { useHardcodedArtifact: true, useLocalArtifactForToken: true, fetchFunction: fetch },
+        { useHardcodedArtifact: true, fetchFunction: fetch },
         POINTER_URL,
       )
 
@@ -513,7 +511,6 @@ describe("ContractService", () => {
         TEST_NETWORK,
         {
           useHardcodedArtifact: true,
-          useLocalArtifactForToken: true,
           fetchFunction: directFetch,
         },
         directUrl,
