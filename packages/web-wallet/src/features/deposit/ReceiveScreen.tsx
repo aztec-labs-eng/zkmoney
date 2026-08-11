@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAccountContext, useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
 import {
   AmountChipRow,
@@ -19,7 +19,6 @@ import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analyt
 import { useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
-import { accountNeedsInit } from "../onboarding/accountSetup"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
 
@@ -56,15 +55,12 @@ export function ReceiveScreen() {
   const navigate = useNavigate()
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
-  // A string (not the object) so the resolve effect below doesn't re-fire every
-  // render — loadWalletIdentity() returns a fresh object each call.
   const handle = loadWalletIdentity()?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
   const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -74,6 +70,9 @@ export function ReceiveScreen() {
   const [mint, setMint] = useState(isSandbox)
   const [phase, setPhase] = useState<"form" | "depositing" | "sent">("form")
   const [stage, setStage] = useState<DepositStage>()
+  // Covers the gap between the click and the first gateway stage event (tuple fetch, epoch-day
+  // read, key unlock), so a second click can't buy a second derivation.
+  const [generating, setGenerating] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const { copied, copy } = useCopy()
 
@@ -84,11 +83,14 @@ export function ReceiveScreen() {
     fireEvent("deposit_sheet_opened")
   }, [])
 
-  // `fresh` derives and broadcasts a new address instead of serving the cached one — an
-  // in-browser proof plus a broadcast, so it is only ever user-initiated.
+  // Always behind a click: every derivation costs an in-browser proof and one sponsored-broadcast
+  // slot, and a first-ever publish batches the account-setup passkey assertion, which browsers only
+  // honour inside a live user-activation window. `fresh` discards even an unpublished cached
+  // derivation.
   const resolveAddress = useCallback(
     (fresh = false) => {
       if (!handle || !obsidionWallet || !contractService) return
+      setGenerating(true)
       // Funnel timing: `elapsed` spans start → address; `stageLap` measures each gateway stage (the
       // "proving" stage lap is the ZK resolution proof, the headline number). A cached republish
       // never fires "resolving", so `cached` is the pre-warm hit signal.
@@ -104,7 +106,7 @@ export function ReceiveScreen() {
       // `stage` is cleared per terminal branch, never on the outer chain: `depositAddress` settles
       // as soon as the address is known, while the publish behind it keeps reporting stages. A
       // single outer `finally` would clear the stage before those arrive and leave it stuck on the
-      // last one forever — which disables the refresh control below for the rest of the mount.
+      // last one forever.
       gateway
         .depositAddress(obsidionWallet, contractService, handle, { fresh, onStage })
         .then((next) => {
@@ -113,6 +115,7 @@ export function ReceiveScreen() {
             cached: !sawResolving,
             fresh,
           })
+          setGenerating(false)
           setDeposit(next)
           // The address is usable immediately; publishing is what makes it sweepable, so it gets
           // its own indicator rather than blocking the address behind a spinner.
@@ -140,41 +143,12 @@ export function ReceiveScreen() {
         .catch((e) => {
           fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
           showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
+          setGenerating(false)
           setStage(undefined)
         })
     },
     [gateway, handle, obsidionWallet, contractService],
   )
-
-  // A first-ever publish batches the account's setup call, which needs a WebAuthn assertion — and
-  // `navigator.credentials.get()` without user activation is refused outright by some browsers, so
-  // that one case waits for a click instead of auto-resolving. The click yields the same single
-  // transaction either way; only the trigger differs. Undefined until the check settles, so the
-  // screen never briefly offers the wrong one.
-  const [needsGesture, setNeedsGesture] = useState<boolean>()
-  useEffect(() => {
-    if (!obsidionAccount) return
-    let cancelled = false
-    const check = () => accountNeedsInit(obsidionAccount)
-    check().then((v) => {
-      if (!cancelled) setNeedsGesture(v)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [obsidionAccount])
-
-  // Once per mount, not once per `resolveAddress` identity: every derivation costs a proof and one
-  // sponsored-broadcast slot, so a context value re-identifying must not silently buy another.
-  const resolved = useRef(false)
-  useEffect(() => {
-    // The claiming gate is effectful, not cosmetic: while the registration is unconfirmed, no
-    // address may be derived or published for a name that may be lost. It never consumes the
-    // once-per-mount ref, so pending → settled re-triggers the auto-resolve without a remount.
-    if (claiming || needsGesture !== false || resolved.current) return
-    resolved.current = true
-    resolveAddress()
-  }, [resolveAddress, claiming, needsGesture])
 
   if (claiming) {
     return (
@@ -248,35 +222,7 @@ export function ReceiveScreen() {
         onLeading={() => navigate("/")}
       />
 
-      {/* The click IS the address request — one tx behind it sets the account up, claims the
-          sponsored fee subscription and publishes the address. It exists only because the passkey
-          prompt inside that tx needs a user gesture to be allowed at all. */}
-      {needsGesture && !deposit && !stage && (
-        <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 16 }}>
-          <GlassRowCard>
-            <span className="zkm-type-card-title" style={{ color: "var(--text-primary)" }}>
-              Get your deposit address
-            </span>
-            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-              Your first one comes with a passkey confirmation — it activates your account and your
-              free sponsored fees in the same transaction. It only happens once.
-            </span>
-          </GlassRowCard>
-          <PrimaryGradientButton title="Continue" onClick={() => resolveAddress()} />
-        </div>
-      )}
-
-      {/* The init check is a chain read; hold the surface until it settles rather than flashing
-          the funding form at someone about to be shown the passkey card instead. */}
-      {phase === "form" && needsGesture === undefined && (
-        <div style={{ display: "flex", justifyContent: "center", padding: "40px 0" }}>
-          <Spinner size={20} />
-        </div>
-      )}
-
-      {/* Also shown while the address itself is being generated: that runs an
-          in-browser proof and a broadcast, so the screen would otherwise sit blank for seconds. */}
-      {(phase === "depositing" || (stage && !deposit)) && (
+      {phase === "depositing" && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "40px 0" }}>
           <Spinner size={20} />
           <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Working…"}</span>
@@ -300,7 +246,7 @@ export function ReceiveScreen() {
         </>
       )}
 
-      {phase === "form" && needsGesture !== undefined && !(needsGesture && !deposit) && (
+      {phase === "form" && (
         <>
           <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>
@@ -407,46 +353,72 @@ export function ReceiveScreen() {
             )}
           </div>
 
+          {/* The click IS the address request — generation runs an in-browser proof and buys a
+              sponsored-broadcast slot, and a first-ever publish folds account setup and the
+              sponsored fee subscription (with its passkey confirmation) into the same tx. */}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton
-              title="Deposit"
-              isDisabled={!l1.account || l1.wrongChain || !validAmount}
-              onClick={runDeposit}
-            />
-          </div>
-
-          <div
-            style={{ borderTop: "1px solid var(--border, rgba(255,255,255,0.08))", paddingTop: 16 }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                color: "var(--text-secondary)",
-                fontSize: 12,
-                marginBottom: 8,
-              }}
-            >
-              <span style={{ flex: 1 }}>Or send manually to this address</span>
-              <span
-                role="button"
-                onClick={() => !stage && !publishing && resolveAddress(true)}
+            {deposit ? (
+              <PrimaryGradientButton
+                title="Deposit"
+                isDisabled={!l1.account || l1.wrongChain || !validAmount}
+                onClick={runDeposit}
+              />
+            ) : (
+              <PrimaryGradientButton
+                title="Generate deposit address"
+                isLoading={generating}
+                onClick={() => resolveAddress()}
+              />
+            )}
+            {generating && !deposit && (
+              <div
                 style={{
-                  fontSize: 12,
-                  color: "var(--accent-green, #6c9)",
-                  cursor: stage || publishing ? "default" : "pointer",
-                  opacity: stage || publishing ? 0.5 : 1,
+                  textAlign: "center",
+                  marginTop: 12,
+                  color: "var(--text-secondary)",
+                  fontSize: 13,
                 }}
               >
-                {stage || publishing ? "Generating…" : "Refresh address"}
-              </span>
-            </div>
-            {deposit ? (
+                {stage ? STAGE_LABEL[stage] : "Working…"}
+              </div>
+            )}
+          </div>
+
+          {deposit && (
+            <div
+              style={{
+                borderTop: "1px solid var(--border, rgba(255,255,255,0.08))",
+                paddingTop: 16,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  color: "var(--text-secondary)",
+                  fontSize: 12,
+                  marginBottom: 8,
+                }}
+              >
+                <span style={{ flex: 1 }}>Or send manually to this address</span>
+                <span
+                  role="button"
+                  onClick={() => !generating && !publishing && resolveAddress(true)}
+                  style={{
+                    fontSize: 12,
+                    color: "var(--accent-green, #6c9)",
+                    cursor: generating || publishing ? "default" : "pointer",
+                    opacity: generating || publishing ? 0.5 : 1,
+                  }}
+                >
+                  {generating || publishing ? "Generating…" : "Refresh address"}
+                </span>
+              </div>
               <GlassRowCard>
                 <div
                   style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}
-                  onClick={() => deposit && copy(deposit.address)}
+                  onClick={() => copy(deposit.address)}
                   role="button"
                 >
                   <span
@@ -465,19 +437,13 @@ export function ReceiveScreen() {
                   <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
                 </div>
               </GlassRowCard>
-            ) : (
-              <div style={{ display: "flex", justifyContent: "center", padding: 12 }}>
-                <Spinner size={16} />
+              <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 8 }}>
+                {publishing
+                  ? "Publishing to the network — safe to copy and share now; deposits are swept once it lands."
+                  : `For ${deposit.name}. Single-use — regenerate for a fresh one, so senders never share an address.`}
               </div>
-            )}
-            <div style={{ color: "var(--text-secondary)", fontSize: 11, marginTop: 8 }}>
-              {publishing
-                ? "Publishing to the network — safe to copy and share now; deposits are swept once it lands."
-                : `${
-                    deposit ? `For ${deposit.name}. ` : ""
-                  }Single-use — reopen for a fresh one, so senders never share an address.`}
             </div>
-          </div>
+          )}
         </>
       )}
     </div>

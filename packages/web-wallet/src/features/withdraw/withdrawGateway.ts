@@ -17,6 +17,7 @@ import { createPublicClient } from "viem"
 import {
   ContractService,
   L1WithdrawalFinalizationReader,
+  loadClaimFpcPolicy,
   nextOperationId,
   type ClaimSponsorContext,
   type ObsidionAccount,
@@ -91,11 +92,16 @@ export interface WithdrawDeps {
 
 /** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
 async function sponsorContext(deps: WithdrawDeps): Promise<ClaimSponsorContext> {
-  const fpcAddress = (await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc))!
-  const fpcArtifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
+    loadClaimFpcPolicy(deps.contractService),
+    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+  ])
+  if (!fpcAddress)
+    throw new Error("No ClaimFPC on this network — sponsored withdrawals unavailable")
   return {
     fpcAddress,
     fpcArtifact,
+    policy,
     subscribe: await subscribeContext({
       wallet: deps.wallet,
       account: deps.account,

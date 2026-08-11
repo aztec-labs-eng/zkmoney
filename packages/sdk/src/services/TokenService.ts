@@ -807,6 +807,7 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        policy: sponsor.policy,
         user,
         tokenContract,
         signer: this.getTeeSigner(),
@@ -943,6 +944,7 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        policy: sponsor.policy,
         user,
         tokenContract,
         signer: this.getTeeSigner(),

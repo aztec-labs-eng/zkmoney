@@ -1,11 +1,11 @@
 /**
- * ClaimFPC baseline benchmark (live sandbox): per-circuit gate counts (profileTx), metered DA/L2
- * gas (the same capture the gas table uses), and the mined transactionFee, for the canonical batch
- * shapes. `noop` emits no side effects, so noop-only batches isolate the entrypoint's own cost and
- * the 1/2/4-call spread shows how cost scales with batch size.
+ * ClaimFPC Merkle-policy benchmark (live sandbox): per-circuit gate counts (profileTx), metered
+ * DA/L2 gas, and the mined transactionFee for the same canonical shapes as the pre-Merkle baseline.
+ * `noop` emits no side effects, so the 1/2/4-call spread shows fixed-width ClaimFPC policy cost
+ * alongside the kernel overhead added by each dispatched call.
  *
- * Results: benchmark/claim-fpc-baseline/{claim-fpc-baseline.json,claim-fpc-baseline.md,run-meta.json}
- * (named to dodge the `*benchmark*.json` gitignore so baselines are committable).
+ * Results: benchmark/claim-fpc-merkle/{claim-fpc-merkle.json,claim-fpc-merkle.md,run-meta.json}
+ * (named to dodge the `*benchmark*.json` gitignore so results are committable).
  */
 import { execSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
@@ -41,10 +41,10 @@ import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
 import { inspectTransaction } from "../utils/txInspector.js"
 import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
 
-const REPORT_NAME = "claim-fpc-baseline"
+const REPORT_NAME = "claim-fpc-merkle"
 const NAME_HASH = toBytes(keccak256(toBytes("bench")))
 
-describe("ClaimFPC: baseline benchmark", () => {
+describe("ClaimFPC: Merkle-policy benchmark", () => {
   const entries: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
@@ -61,9 +61,18 @@ describe("ClaimFPC: baseline benchmark", () => {
     sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    user = await wallet.createObsidionAccount(Fr.random(), new EcdsaK256AlphaAuthProvider(signingKey))
+    user = await wallet.createObsidionAccount(
+      Fr.random(),
+      new EcdsaK256AlphaAuthProvider(signingKey),
+    )
 
-    const deployed = await deployTestToken(wallet, admin.getAddress(), admin.getAddress(), user.getAddress(), 1n)
+    const deployed = await deployTestToken(
+      wallet,
+      admin.getAddress(),
+      admin.getAddress(),
+      user.getAddress(),
+      1n,
+    )
     token = deployed.contract as TestTokenContract
     noopCall = (await token.methods.noop().request()).calls[0]!
 
@@ -71,7 +80,7 @@ describe("ClaimFPC: baseline benchmark", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      makeTestClaimFpcConfig([
+      await makeTestClaimFpcConfig([
         {
           kind: KIND_BY_ADDRESS,
           target: token.address.toField(),
@@ -132,9 +141,9 @@ describe("ClaimFPC: baseline benchmark", () => {
       profileMode: "gates",
       skipProofGeneration: true,
     })
-    const profileSteps = profile.executionSteps.map((s) => ({
-      method: s.functionName,
-      gateCount: s.gateCount ?? 0,
+    const profileSteps = profile.executionSteps.map((step) => ({
+      method: step.functionName,
+      gateCount: step.gateCount ?? 0,
     }))
     expect(profileSteps.length).toBeGreaterThan(0)
 
@@ -143,13 +152,8 @@ describe("ClaimFPC: baseline benchmark", () => {
       payload,
       withClaimFpcGasCapture(
         payload,
-        {
-          from: NO_FROM,
-          sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress()],
-          fee: paddedFee(),
-        },
-        (g) => (measured = g),
+        { ...sendOptsBase(), fee: paddedFee() },
+        (gas) => (measured = gas),
       ),
     )
     expect(measured).toBeDefined()
@@ -159,7 +163,7 @@ describe("ClaimFPC: baseline benchmark", () => {
       flowName: "claim-fpc",
       functionName,
       profileSteps,
-      totalGates: profileSteps.reduce((sum, s) => sum + s.gateCount, 0),
+      totalGates: profileSteps.reduce((sum, step) => sum + step.gateCount, 0),
       txInspection: await inspectTransaction(txHash, wallet.node, measured),
     })
   }
@@ -172,6 +176,7 @@ describe("ClaimFPC: baseline benchmark", () => {
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [noopCall],
         claim: witness,
@@ -181,17 +186,18 @@ describe("ClaimFPC: baseline benchmark", () => {
     TIMEOUT,
   )
 
-  for (const n of [1, 2, 4]) {
+  for (const callCount of [1, 2, 4]) {
     it(
-      `sponsor[${Array(n).fill("noop").join(",")}]`,
+      `sponsor[${Array(callCount).fill("noop").join(",")}]`,
       async () => {
         const payload = await buildClaimSponsorPayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: user.getAddress(),
-          innerCalls: Array(n).fill(noopCall),
+          innerCalls: Array(callCount).fill(noopCall),
         })
-        await benchCase(`sponsor[${Array(n).fill("noop").join(",")}]`, payload)
+        await benchCase(`sponsor[${Array(callCount).fill("noop").join(",")}]`, payload)
       },
       TIMEOUT,
     )

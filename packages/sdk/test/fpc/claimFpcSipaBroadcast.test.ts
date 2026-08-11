@@ -149,6 +149,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     return buildClaimSponsorPayload({
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
+      policy: fpc.policy,
       user: user.getAddress(),
       innerCalls: [await broadcastCall(res, bundle)],
     })
@@ -254,7 +255,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
     // FPC whitelist: the account's setup call plus the FPC's OWN broadcast (BY_SELF) — without the
     // latter the batch cannot dispatch the broadcast at all.
     const limbs = k1PointLimbs(resolverPub)
-    const config = makeTestClaimFpcConfig(
+    const config = await makeTestClaimFpcConfig(
       [
         {
           kind: KIND_BY_CLASS,
@@ -306,6 +307,7 @@ describe("ClaimFPC: proof-gated SIPA self-broadcast (e2e)", () => {
         await buildClaimSubscribePayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: user.getAddress(),
           innerCalls: [setupCall, await broadcastCall(resolution, proofBundle)],
           // Only the account call needs one; the broadcast matches BY_SELF, which takes no witness.

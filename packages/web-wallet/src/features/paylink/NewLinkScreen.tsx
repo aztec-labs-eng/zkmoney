@@ -4,6 +4,7 @@ import {
   useAccountContext,
   useAssetContext,
   useAztecContext,
+  useBalance,
   useContractServiceContext,
 } from "@obsidion/front-core"
 import {
@@ -20,7 +21,11 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import type { CreateStage, PaymentLink } from "./types"
-import { createSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import {
+  createSponsoredLink,
+  hasPendingDeposits,
+  type SponsoredPaylinkDeps,
+} from "./sponsoredPaylink"
 import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 
@@ -40,6 +45,7 @@ export function NewLinkScreen() {
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner } = useAssetContext()
   const { contractService } = useContractServiceContext()
+  const { boldAsset, boldBalance, assetsLoaded } = useBalance()
 
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
@@ -49,6 +55,11 @@ export function NewLinkScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount, and
+  // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
+  // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
+  // after the passkey prompt, and the link never exists.
+  const overspent = assetsLoaded && !hasPendingDeposits() && parsed > (boldAsset?.balance ?? 0)
   // The asset layer (tokenService, teeSigner) connects async after mount; the CTA waits for it.
   const ready = !!(
     obsidionWallet &&
@@ -103,7 +114,8 @@ export function NewLinkScreen() {
               autoFocus
               value={amount}
               onChange={setAmount}
-              onSubmit={() => validAmount && setPhase("confirm")}
+              onSubmit={() => validAmount && !overspent && setPhase("confirm")}
+              error={overspent ? `Not enough funds — your balance is $${boldBalance}` : undefined}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -114,7 +126,7 @@ export function NewLinkScreen() {
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title="Continue"
-              isDisabled={!validAmount}
+              isDisabled={!validAmount || overspent}
               onClick={() => setPhase("confirm")}
             />
           </div>
@@ -134,10 +146,16 @@ export function NewLinkScreen() {
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
             <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
           </Card>
+          {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
+          {overspent && (
+            <div style={{ color: "var(--accent-pink)", fontSize: 13, marginTop: 12 }}>
+              Not enough funds — your balance is ${boldBalance}
+            </div>
+          )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title={ready ? "Create link" : "Connecting…"}
-              isDisabled={!ready}
+              isDisabled={!ready || overspent}
               onClick={create}
             />
           </div>

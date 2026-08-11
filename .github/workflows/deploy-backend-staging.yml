@@ -252,6 +252,9 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - id: plan
         env:
           REQUESTED: ${{ inputs.services }}
@@ -278,6 +281,9 @@ jobs:
       matrix:
         service: ${{ fromJson(needs.plan-roll.outputs.matrix) }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}

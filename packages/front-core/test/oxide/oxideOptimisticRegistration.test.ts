@@ -107,7 +107,7 @@ function makeL1() {
     predictAccountAddress: vi.fn(async () => OXIDE_ACCOUNT),
     getAccountNonce: vi.fn(async () => 0n),
     readUserAddress: vi.fn(async () => zeroAddress as Address),
-    getUser: vi.fn(async () => ({ nameHash: ZERO_NAME_HASH, l2Address: L2_ADDRESS })),
+    getUser: vi.fn(async () => ({ nameHash: ZERO_NAME_HASH, l2Address: L2_ADDRESS, rollupVersion: 3n })),
     getUserOpHash: vi.fn(async () => USER_OP_HASH),
     getAuthKeys: vi.fn(async () => [{ key: R1KEY, metadata: "0x" as Hex }]),
     getCode: vi.fn(async () => undefined),
@@ -414,7 +414,7 @@ describe("startOxideRegistrationSession — outcomes", () => {
     const mapped = makeSession({
       resolveLocalTag: async () => "older",
     } as Partial<OxideOptimisticSessionDeps>)
-    mapped.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS })
+    mapped.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS, rollupVersion: 3n })
     expect(await startOxideRegistrationSession(mapped.deps)).toEqual({
       status: "already_registered",
       name: "older.oxidestaging.eth",
@@ -423,7 +423,7 @@ describe("startOxideRegistrationSession — outcomes", () => {
     })
 
     const unmapped = makeSession()
-    unmapped.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS })
+    unmapped.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS, rollupVersion: 3n })
     expect((await startOxideRegistrationSession(unmapped.deps)) as unknown).toMatchObject({
       status: "already_registered",
       name: null,
@@ -513,7 +513,7 @@ describe("resumeOxideRegistration — detection", () => {
   it("adopts a different on-chain name only when locally mapped with a matching l2Address", async () => {
     const world = makeTick({})
     await world.seedRecord()
-    world.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS })
+    world.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS, rollupVersion: 3n })
     ;(world.deps as { resolveLocalTag?: (h: Hex) => Promise<string | null> }).resolveLocalTag =
       async () => "older"
     expect(await resumeOxideRegistration(world.deps)).toBe("confirmed")
@@ -525,7 +525,7 @@ describe("resumeOxideRegistration — detection", () => {
   it("routes an unmapped adoption to recovery — no guessed identity", async () => {
     const world = makeTick({})
     await world.seedRecord()
-    world.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS })
+    world.l1.getUser.mockResolvedValue({ nameHash: OTHER_NAME_HASH, l2Address: L2_ADDRESS, rollupVersion: 3n })
     expect(await resumeOxideRegistration(world.deps)).toBe("needs_recovery")
     const record = world.store.get(OXIDE_ACCOUNT)!
     expect(record.nameHash).toBe(OTHER_NAME_HASH)
@@ -538,6 +538,7 @@ describe("resumeOxideRegistration — detection", () => {
     world.l1.getUser.mockResolvedValue({
       nameHash: OTHER_NAME_HASH,
       l2Address: `0x${"99".repeat(32)}` as Hex,
+      rollupVersion: 3n,
     })
     ;(world.deps as { resolveLocalTag?: (h: Hex) => Promise<string | null> }).resolveLocalTag =
       async () => "older"

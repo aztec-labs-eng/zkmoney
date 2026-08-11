@@ -95,11 +95,7 @@ const EXPECTED_DEPLOYED: ContractName[] = [
 // aren't checked into the file).
 const TEST_NETWORK = Network.TESTNET
 
-function buildService(opts: {
-  fetchFunction: FetchFunction
-  version?: string
-  network?: Network
-}) {
+function buildService(opts: { fetchFunction: FetchFunction; version?: string; network?: Network }) {
   const storage = new NodeContractServiceStorage(
     opts.version ?? CONTRACT_SERVICE_VERSION,
     opts.network ?? TEST_NETWORK,
@@ -164,6 +160,68 @@ describe("ContractService", () => {
 
     const cachedHash = await service.getArtifactHashForContract(DEFAULT_CONTRACTS.sponsorFPC)
     expect(cachedHash).toBe(expectedHash)
+  })
+
+  it("selects contract-specific public metadata for the active network", async () => {
+    const testnetPolicy = { version: 1, depth: 6, root: "0x01", entries: [] }
+    const sandboxPolicy = { version: 1, depth: 6, root: "0x02", entries: [] }
+    const registry = {
+      ...registryJson,
+      [CONTRACT_SERVICE_VERSION]: {
+        ...registryJson[CONTRACT_SERVICE_VERSION],
+        [DEFAULT_CONTRACTS.claimFpc]: {
+          ...(registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.claimFpc] ?? {}),
+          policyManifest: {
+            [Network.TESTNET]: testnetPolicy,
+            [Network.SANDBOX]: sandboxPolicy,
+          },
+        },
+      },
+    }
+    const fetchFunction: FetchFunction = async () =>
+      new Response(JSON.stringify(registry), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    const testnetService = buildService({ fetchFunction, network: Network.TESTNET })
+
+    const testnetMetadata = await testnetService.getRegistryContractMetadata(
+      DEFAULT_CONTRACTS.claimFpc,
+    )
+
+    expect(testnetMetadata?.policyManifest).toEqual(testnetPolicy)
+
+    ContractService.resetInstance()
+    const sandboxService = buildService({ fetchFunction, network: Network.SANDBOX })
+    const sandboxMetadata = await sandboxService.getRegistryContractMetadata(
+      DEFAULT_CONTRACTS.claimFpc,
+    )
+
+    expect(sandboxMetadata?.policyManifest).toEqual(sandboxPolicy)
+  })
+
+  it("accepts a legacy flat policy manifest during registry migration", async () => {
+    const policyManifest = { version: 1, depth: 6, root: "0x01", entries: [] }
+    const registry = {
+      ...registryJson,
+      [CONTRACT_SERVICE_VERSION]: {
+        ...registryJson[CONTRACT_SERVICE_VERSION],
+        [DEFAULT_CONTRACTS.claimFpc]: {
+          ...(registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.claimFpc] ?? {}),
+          policyManifest,
+        },
+      },
+    }
+    const fetchFunction: FetchFunction = async () =>
+      new Response(JSON.stringify(registry), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    const service = buildService({ fetchFunction })
+
+    const metadata = await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
+
+    expect(metadata?.policyManifest).toEqual(policyManifest)
   })
 
   it("returns L1 addresses from the l1Addresses section", async () => {
@@ -267,10 +325,13 @@ describe("ContractService", () => {
       }
       const oxideUrl = "https://oxide.invalid/prod.json"
       const fetchBoth: FetchFunction = async (url) =>
-        new Response(JSON.stringify(String(url).includes("oxide.invalid") ? prodManifest : registryJson), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        })
+        new Response(
+          JSON.stringify(String(url).includes("oxide.invalid") ? prodManifest : registryJson),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        )
       const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.MAINNET)
       const service = ContractService.getInstance(
         storage,
@@ -388,8 +449,10 @@ describe("ContractService", () => {
         `https://registry.invalid/addresses/${CONTRACT_SERVICE_VERSION}.json`,
       ])
 
-      const sponsorFPC = registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.sponsorFPC]
-        ?.address?.[TEST_NETWORK]
+      const sponsorFPC =
+        registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.sponsorFPC]?.address?.[
+          TEST_NETWORK
+        ]
       if (typeof sponsorFPC === "string" && sponsorFPC.length > 0) {
         const actual = await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
         expect(actual?.toString()).toBe(sponsorFPC)

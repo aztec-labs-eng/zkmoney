@@ -3,7 +3,7 @@ import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
-import { showReportableError } from "../errors/errorModal"
+import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../lib/analytics"
 import { createPxeStore } from "../platform/storage/createPxeStore"
 
@@ -36,18 +36,31 @@ let bootPromise: Promise<void> | undefined
 function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
   bootPromise ??= (async () => {
     const elapsed = lapTimer()
+    let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
     try {
       const config = getConfig()
-      const store = await createPxeStore(config.nodeUrl)
+      store = await createPxeStore(config.nodeUrl)
       await initializePXE({ proverEnabled: config.proverEnabled, store })
       fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
     } catch (e) {
+      // Release the OPFS pool lock, or every retry after a post-open failure
+      // collides with our own leaked store.
+      await store?.close().catch(() => {})
       bootPromise = undefined
       fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e) })
       throw e
     }
   })()
   return bootPromise
+}
+
+/**
+ * The OPFS pool lock is origin-wide, so this fires when zk.money is already
+ * open in another tab. Name check instead of instanceof — the bundle may
+ * carry more than one @aztec/kv-store instance.
+ */
+function isPoolBusy(e: unknown): boolean {
+  return e instanceof Error && e.name === "SqlitePoolBusyError"
 }
 
 /**
@@ -72,7 +85,16 @@ export function PxeBootProvider({ children }: { children: ReactNode }) {
       .then(() => !cancelled && setState({ bootStatus: "ready" }))
       .catch((e: unknown) => {
         if (cancelled) return
-        showReportableError(e, "pxe:boot", { title: "PXE failed to start" })
+        if (isPoolBusy(e)) {
+          showErrorModal({
+            title: "zk.money is already open",
+            message:
+              "You can only have zk.money running in one tab at a time — sorry for the inconvenience! Close the other tab, then retry.",
+            context: "pxe:boot",
+          })
+        } else {
+          showReportableError(e, "pxe:boot", { title: "PXE failed to start" })
+        }
         setState({ bootStatus: "error", bootError: e instanceof Error ? e.message : String(e) })
       })
     return () => {
