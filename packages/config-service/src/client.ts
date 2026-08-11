@@ -4,7 +4,7 @@ import {
   type ConfigVersion,
   formatProfileIssues,
   parseConfigProfile,
-} from "./schema.ts"
+} from "./schema.js"
 
 /**
  * The baked build config a consumer carries is {profileUrl, version?} — everything else comes from

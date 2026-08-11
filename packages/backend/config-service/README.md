@@ -8,7 +8,7 @@ A value belongs in a profile only if it is **profile-anchored**: it differentiat
 
 ## Document shape (schemaVersion 1)
 
-See `src/schema.ts` — it is the single normative definition. Structural rules it enforces:
+See `schema.ts` in `@obsidion/config-service` — it is the single normative definition. Structural rules it enforces:
 
 - **Omit, never empty-string.** Absent = key absent; `""` fails validation everywhere.
 - **`network` is a closed enum** (`sandbox|testnet|mainnet`) inside the body, pinned to `l1ChainId`. An ephemeral env is a new *profile* on an existing *network* — preview envs cannot side-step mainnet fail-closed logic.
@@ -34,6 +34,6 @@ pnpm publish:profile -- --profile profiles/staging.json --bucket <b> [--distribu
 
 ## Consuming
 
-`src/client.ts` — `fetchConfigProfile(profileUrl)` then `resolveVersion(profile)`. Baked build config shrinks to `{profileUrl, version?}`. A 404, a schema violation, or an expired profile is fatal by design (a torn-down env must fail loudly, not degrade to silently-stale cached config).
+`client.ts` in `@obsidion/config-service` — `fetchConfigProfile(profileUrl)` then `resolveVersion(profile)`. Baked build config shrinks to `{profileUrl, version?}`. A 404, a schema violation, or an expired profile is fatal by design (a torn-down env must fail loudly, not degrade to silently-stale cached config).
 
 **This package does not check identity — its consumers do**, and each one must. `resolveWalletProfile` (wallets) and `profileBoot.ts` (oidc-jwk-cron) compare the fetched `profileId` and `network` against what their build was built against. That pair prevents cross-wiring two honest documents, and it is deliberately all this schema asserts, since the tier taxonomy that used to gate release builds was removed. What it cannot express is "this build must never consume an ephemeral deployment": a short-lived stack that truthfully declares the expected `profileId` and `network`, and omits the optional `expiresAt`, is accepted. Profile ids are not bound to tiers by anything here — that binding lives in whoever publishes.

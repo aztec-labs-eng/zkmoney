@@ -1,4 +1,4 @@
-# Dispatch-only: profile edits — notably a canonical-band cutover — are deliberate operator
+# Dispatch-only: profile edits — notably a canonical-version cutover — are deliberate operator
 # actions, never a side effect of a deploy. All logic lives in the package's publish CLI;
 # this file only wires credentials and arguments.
 
@@ -11,7 +11,7 @@ on:
         description: "Profile document to publish (path under packages/backend/config-service)"
         required: false
         type: string
-        default: "profiles/testnet.json"
+        default: "profiles/staging.json"
       dry_run:
         description: "Print the publish plan without touching AWS"
         required: false
@@ -47,6 +47,12 @@ jobs:
       - name: Install workspace
         working-directory: .
         run: pnpm install --frozen-lockfile
+
+      # Every command below imports @obsidion/config-service, so its dist (and
+      # core's beneath it) must exist before the first one — validate included.
+      - name: Build the config contract
+        working-directory: .
+        run: pnpm --filter @obsidion/config-service build
 
       - name: Validate all profile documents
         run: pnpm validate

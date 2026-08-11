@@ -1,7 +1,7 @@
 import { join } from "path"
 import { describe, expect, it } from "vitest"
 import { planPublish } from "../src/publish.ts"
-import { parseConfigProfile } from "../src/schema.ts"
+import { parseConfigProfile } from "@obsidion/config-service"
 import { STAGING_PROFILE_PATH, stagingDoc, writeProfilesDir } from "./helpers.ts"
 
 const NOW = new Date("2026-08-08T12:00:00Z")

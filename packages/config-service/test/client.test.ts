@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.ts"
-import { stagingDoc } from "./helpers.ts"
+import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.js"
+import { stagingDoc } from "./fixture.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging.json"
 
