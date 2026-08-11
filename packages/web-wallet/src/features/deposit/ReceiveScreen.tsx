@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { formatUnits } from "viem"
 import {
   useAddressScreening,
   useAztecContext,
@@ -81,10 +82,53 @@ export function ReceiveScreen() {
   // read, key unlock), so a second click can't buy a second derivation.
   const [generating, setGenerating] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  // What the connected wallet can actually send. Undefined until it lands (or if the read fails).
+  const [l1Balance, setL1Balance] = useState<{ value: number; display: string }>()
+  const [balanceTick, setBalanceTick] = useState(0)
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+
+  // Only a new account or chain invalidates what's held — never a plain refresh. `overspent` needs
+  // a known balance, so blanking it re-opens the gate for the length of the read, with the
+  // over-balance amount still in the field.
+  useEffect(() => {
+    setL1Balance(undefined)
+  }, [l1.account, l1.wrongChain])
+
+  // The transfer spends the connected wallet's L1 token balance, so the form has to know it —
+  // otherwise any number is accepted and the shortfall only shows up as a reverted transfer the
+  // user has already paid gas for.
+  useEffect(() => {
+    if (!l1.account || l1.wrongChain) return
+    let live = true
+    Promise.all([gateway.tokenBalance(l1.account), gateway.tokenMeta()])
+      .then(([raw, meta]) => {
+        // Exact, never rounded up: a display that reads higher than the balance would flag the
+        // form's own suggestion as affordable.
+        const display = formatUnits(raw, meta.decimals)
+        if (live) setL1Balance({ value: Number(display), display: `${display} ${meta.symbol}` })
+      })
+      // Fail open — a late gate is better than one that blocks an affordable deposit because an
+      // RPC blinked, and the gateway re-checks before it moves anything.
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [gateway, l1.account, l1.wrongChain, balanceTick])
+
+  // Funding the connected wallet means leaving this tab. Re-reading on the way back is what keeps
+  // the gate from holding a balance the user has since topped up, with a reload as the only way out.
+  useEffect(() => {
+    const bump = () => setBalanceTick((n) => n + 1)
+    window.addEventListener("focus", bump)
+    return () => window.removeEventListener("focus", bump)
+  }, [])
+
+  // Only a KNOWN shortfall blocks: the balance arrives after connect, and minting tops the wallet
+  // up to the amount first, so neither state may flag a deposit that would have gone through.
+  const overspent = !mint && validAmount && !!l1Balance && parsed > l1Balance.value
 
   // Screen the depositing EOA on connect/switch — the relayer enforces the same policy at sweep
   // time, so a blocked sender's deposit would otherwise sit unswept with no surface saying why.
@@ -210,7 +254,7 @@ export function ReceiveScreen() {
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
-    if (!senderCleared) return
+    if (!senderCleared || overspent) return
     setPhase("depositing")
     const elapsed = lapTimer()
     try {
@@ -376,6 +420,9 @@ export function ReceiveScreen() {
               inputMode="decimal"
               value={amount}
               onChange={setAmount}
+              error={
+                overspent ? `Not enough funds — your wallet holds ${l1Balance?.display}` : undefined
+              }
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -406,7 +453,9 @@ export function ReceiveScreen() {
             {deposit ? (
               <PrimaryGradientButton
                 title="Deposit"
-                isDisabled={!l1.account || l1.wrongChain || !validAmount || !senderCleared}
+                isDisabled={
+                  !l1.account || l1.wrongChain || !validAmount || !senderCleared || overspent
+                }
                 onClick={runDeposit}
               />
             ) : (
