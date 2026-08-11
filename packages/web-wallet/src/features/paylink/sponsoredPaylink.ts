@@ -161,7 +161,21 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  localStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+  try {
+    localStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+  } catch (e) {
+    // Deposits stay parked; the already/dedup filter absorbs the re-redeem next run.
+    console.warn("persisting pending deposits failed:", e)
+  }
+}
+
+/** Post-submit bookkeeping: the tx is already on chain, so a failed row write must not fail the flow. */
+async function settleRowAfterSubmit(fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn()
+  } catch (e) {
+    console.warn("paylink row bookkeeping failed after submit:", e)
+  }
 }
 
 /**
@@ -385,7 +399,6 @@ export async function createSponsoredLink(
   // proving marker around it (the fine-grained sheet is the passkey prompt itself).
   onStage?.("proving")
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
-  let link: PaymentLink
   try {
     params = await svc.createSponsoredPaylink(
       {
@@ -401,11 +414,19 @@ export async function createSponsoredLink(
       // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
       { operationId: nextOperationId("paylink-create") },
     )
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-    onStage?.("submitting")
-    const fragment = encodePaylinkInline(params)
-    link = { ...linkShape(fragment, amount, decimals, flavor, email), createdAt: Date.now() }
-    await finishPaylinkRow(queueId, params.txHash, {
+  } catch (e) {
+    failPaylinkRow(queueId, e)
+    throw e
+  }
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  onStage?.("submitting")
+  const fragment = encodePaylinkInline(params)
+  const link: PaymentLink = {
+    ...linkShape(fragment, amount, decimals, flavor, email),
+    createdAt: Date.now(),
+  }
+  await settleRowAfterSubmit(() =>
+    finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
       taggingSecret: params.taggingSecret?.toString(),
@@ -413,11 +434,8 @@ export async function createSponsoredLink(
       fromClaimable: 0,
       untilClaimable: Number(until),
       paylink: link.url,
-    })
-  } catch (e) {
-    failPaylinkRow(queueId, e)
-    throw e
-  }
+    }),
+  )
   emitPaylinkStage("created", flavor, params.initHash, amount, decimals)
   return link
 }
@@ -455,23 +473,20 @@ export async function claimSponsoredLink(
     { flavor },
   )
   onStage?.("proving")
+  let txHash: string
   try {
-    const txHash = await svc.claimSponsoredPaylink(params, sponsor, {
+    txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
     })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-    onStage?.("submitting")
-    await finishPaylinkRow(queueId, txHash)
-    await markCreateRowClaimed(
-      params.secret.toString(),
-      flavor,
-      deps.account.getAddress().toString(),
-    )
   } catch (e) {
     failPaylinkRow(queueId, e)
     throw e
   }
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  onStage?.("submitting")
+  await settleRowAfterSubmit(() => finishPaylinkRow(queueId, txHash))
+  await markCreateRowClaimed(params.secret.toString(), flavor, deps.account.getAddress().toString())
   emitPaylinkStage("claimed", flavor, params.initHash, params.amount, decimals)
 }
 
@@ -502,22 +517,23 @@ export async function refundSponsoredLink(
     { flavor: "email" },
   )
   onStage?.("proving")
+  let txHash: string
   try {
-    const txHash = await svc.refundSponsoredPaylink(params, false, sponsor, {
+    txHash = await svc.refundSponsoredPaylink(params, false, sponsor, {
       operationId: nextOperationId("paylink-refund"),
     })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-    onStage?.("submitting")
-    await finishPaylinkRow(queueId, txHash)
-    await markCreateRowRefunded(
-      params.secret.toString(),
-      "email",
-      deps.account.getAddress().toString(),
-    )
   } catch (e) {
     failPaylinkRow(queueId, e)
     throw e
   }
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  onStage?.("submitting")
+  await settleRowAfterSubmit(() => finishPaylinkRow(queueId, txHash))
+  await markCreateRowRefunded(
+    params.secret.toString(),
+    "email",
+    deps.account.getAddress().toString(),
+  )
 }
 
 function linkShape(
