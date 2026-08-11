@@ -42,8 +42,6 @@ export interface ContractServiceOptions {
   fetchFunction?: FetchFunction
   /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
   addressRegistryURL?: string
-  /** Custom artifact registry URL */
-  artifactRegistryURL?: string
   /**
    * Oxide env-registry profile override. An explicit profile forces it; `null`
    * disables the oxide overlay entirely; omitted → resolved from

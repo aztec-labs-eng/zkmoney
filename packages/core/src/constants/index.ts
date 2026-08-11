@@ -276,7 +276,6 @@ export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
 export const ADDRESS_REGISTRY_URL =
   _env("ADDRESS_REGISTRY_URL") || "https://addresses.zk.money/addresses/latest.json"
-export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 
 // ── Oxide env-registry ───────────────────────────────────────────────
 // Builds bake ONLY this pointer (manifest URL + pinned version key); the
