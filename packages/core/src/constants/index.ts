@@ -383,13 +383,6 @@ export const PROOF_FIELD_COUNT = 458
 /** Public input count emitted by the zkJWT circuit. */
 export const ZKJWT_PUBLIC_INPUT_COUNT = 7
 
-// ── Exit-bundle protocol ─────────────────────────────────────────────
-// Wire version of the host↔exit-bundle postMessage envelope (types in
-// ../types/exitBundle.ts). Bump only on a non-additive wire change; the
-// bundle mirror and the golden vector must move in the same change.
-
-export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
-
 /**
  * Exit-broadcast calls per v5 transaction: the account entrypoint's 5-slot AppPayload
  * (ACCOUNT_MAX_CALLS in payloads.nr) minus the sponsor-FPC fee call in slot 0.

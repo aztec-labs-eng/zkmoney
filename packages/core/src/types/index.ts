@@ -393,8 +393,9 @@ export interface ZkProofClaimInput {
 }
 
 // ── Exit-bundle protocol + generation manifest ──────────────────────
-// Cross-generation migration wire types. Pure data; the runtime
-// EXIT_BUNDLE_PROTOCOL_VERSION and GENERATIONS live in constants.
+// Cross-generation migration wire types. Pure data; the runtime GENERATIONS
+// manifest lives in constants and the wire version in front-core's
+// exitBundleCodec.
 export type {
   ExitBundleRequest,
   ExitBundleProceed,

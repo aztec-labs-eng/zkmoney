@@ -1611,8 +1611,8 @@ per-generation relayer: the broadcast channel is opaque, so a v6 relayer execute
 without knowing what it is. A straggler who migrates two generations late is therefore bounded by
 whichever of those retention legs lapses first, and that window is a product decision rather than a
 technical one. The mapped result is stamped with the exit-bundle codec's **wire** `protocolVersion`
-(4, per the golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather
-than importing, to stay dependency-free). The v4 proving runtime is the `mobileV4Prover`
+(4, per the golden vector; the codec declares the literal rather than importing one, to stay
+dependency-free). The v4 proving runtime is the `mobileV4Prover`
 device-gated seam, and the `ExitBundleRequest` DTO is harness-shaped (raw keys for the SDK
 exit-runner's ECDSA test accounts) so its key fields do not all map to a production account: only
 the Aztec `secretKey` is device-held (it decrypts the frozen notes); account authorization for the
