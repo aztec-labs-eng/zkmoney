@@ -14,6 +14,13 @@ const showErrorModal = vi.fn()
 const showReportableError = vi.fn()
 const obtainEmailClaimProof = vi.fn()
 const claimSponsoredLink = vi.fn()
+/** Resolves when the in-flight status check should finish — hang it to assert sign-in stays parallel. */
+let resolveViewLink: ((value: unknown) => void) | undefined
+const viewLinkMock = vi.fn((..._args: unknown[]) =>
+  new Promise((resolve) => {
+    resolveViewLink = resolve
+  }),
+)
 
 /** Per-test account state: no `obsidionAccount` = locked or never entered on this browser. */
 const accountState: { obsidionAccount?: unknown; accountExists?: boolean } = {}
@@ -47,12 +54,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
     flavor: linkFlavor,
     createdAt: 0,
   }),
-  viewLink: vi.fn(async () => ({
-    fragment: FRAGMENT,
-    amount: "5",
-    status: "unclaimed",
-    flavor: linkFlavor,
-  })),
+  viewLink: (...args: unknown[]) => viewLinkMock(...args),
   claimSponsoredLink: (...args: unknown[]) => claimSponsoredLink(...args),
   creatorRowFor: vi.fn(async () => null),
   refundSponsoredLink: vi.fn(),
@@ -121,9 +123,24 @@ describe("LinkViewScreen sign-in", () => {
   }
   const cta = () => container.querySelector("button")
 
+  const settleStatus = async (status: "unclaimed" | "claimed" = "unclaimed") => {
+    await act(async () => {
+      resolveViewLink?.({
+        id: FRAGMENT,
+        url: `http://test/link#${FRAGMENT}`,
+        fragment: FRAGMENT,
+        amount: "5",
+        status,
+        flavor: linkFlavor,
+        createdAt: 0,
+      })
+    })
+  }
+
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
+    resolveViewLink = undefined
     linkFlavor = "direct"
     delete accountState.obsidionAccount
     delete accountState.accountExists
@@ -133,6 +150,16 @@ describe("LinkViewScreen sign-in", () => {
   })
 
   afterEach(async () => {
+    // Unblock any hung status promise so the unmount cleanup can settle.
+    resolveViewLink?.({
+      id: FRAGMENT,
+      url: `http://test/link#${FRAGMENT}`,
+      fragment: FRAGMENT,
+      amount: "5",
+      status: "unclaimed",
+      flavor: linkFlavor,
+      createdAt: 0,
+    })
     await act(async () => root.unmount())
     container.remove()
   })
@@ -141,12 +168,30 @@ describe("LinkViewScreen sign-in", () => {
     accountState.obsidionAccount = account
     accountState.accountExists = true
     await render()
+    await settleStatus()
     expect(cta()?.textContent).toBe("Claim privately")
+  })
+
+  it("checks claim status without an account, and sign-in stays available while it runs", async () => {
+    accountState.accountExists = true
+    await render()
+    expect(viewLinkMock).toHaveBeenCalledTimes(1)
+    expect(viewLinkMock.mock.calls[0]?.[0]).toEqual({
+      wallet: aztec.obsidionWallet,
+      contractService: contracts.contractService,
+    })
+    expect(cta()?.textContent).toBe("Sign in with passkey")
+    expect(cta()?.disabled).toBe(false)
+    await act(async () => cta()!.click())
+    expect(unlock).toHaveBeenCalled()
+    // Still only the pre-unlock status read — unlock must not re-fire it.
+    expect(viewLinkMock).toHaveBeenCalledTimes(1)
   })
 
   it("re-derives a memory-lost key with one passkey assertion", async () => {
     accountState.accountExists = true
     await render()
+    await settleStatus()
     expect(cta()?.textContent).toBe("Sign in with passkey")
     await act(async () => cta()!.click())
     expect(unlock).toHaveBeenCalled()
@@ -154,9 +199,28 @@ describe("LinkViewScreen sign-in", () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
+  it("does not re-check claim status when the account unlocks", async () => {
+    accountState.accountExists = true
+    await render()
+    await settleStatus()
+    expect(viewLinkMock).toHaveBeenCalledTimes(1)
+
+    accountState.obsidionAccount = account
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[`/link#${FRAGMENT}`]}>
+          <LinkViewScreen />
+        </MemoryRouter>,
+      )
+    })
+    expect(viewLinkMock).toHaveBeenCalledTimes(1)
+    expect(cta()?.textContent).toBe("Claim privately")
+  })
+
   it("sends a browser with no account through /enter and back to the link", async () => {
     accountState.accountExists = false
     await render()
+    await settleStatus()
     await act(async () => cta()!.click())
     expect(unlock).not.toHaveBeenCalled()
     expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })
@@ -173,6 +237,7 @@ describe("LinkViewScreen sign-in", () => {
     obtainEmailClaimProof.mockRejectedValueOnce(mismatch)
 
     await render()
+    await settleStatus()
     expect(cta()?.textContent).toBe("Sign in with Google & claim")
     await act(async () => cta()!.click())
 
