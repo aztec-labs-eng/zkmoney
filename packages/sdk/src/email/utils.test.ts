@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { assertJwtEmailMatchesCommitment, EMAIL_LEN, poseidon2HashPackedString } from "./utils.js"
+import {
+  assertJwtEmailMatchesCommitment,
+  EmailMismatchError,
+  EMAIL_LEN,
+  poseidon2HashPackedString,
+} from "./utils.js"
 import { Fr } from "@aztec/foundation/curves/bn254"
 
 const EMAIL = "alice@example.com"
@@ -27,9 +32,22 @@ describe("assertJwtEmailMatchesCommitment", () => {
     ).not.toThrow()
   })
 
-  it("throws for a different email", () => {
-    expect(() =>
-      assertJwtEmailMatchesCommitment(fakeGoogleJwt("mallory@example.com"), "google", commitment),
-    ).toThrow(/locked to a different email.*mallory@example.com/)
+  it("throws EmailMismatchError naming the locked email and the signed-in account", () => {
+    try {
+      assertJwtEmailMatchesCommitment(
+        fakeGoogleJwt("mallory@example.com"),
+        "google",
+        commitment,
+        EMAIL,
+      )
+      expect.unreachable("expected throw")
+    } catch (e) {
+      expect(e).toBeInstanceOf(EmailMismatchError)
+      expect((e as EmailMismatchError).signedInAs).toBe("mallory@example.com")
+      expect((e as EmailMismatchError).lockedTo).toBe(EMAIL)
+      expect((e as EmailMismatchError).message).toBe(
+        `This link is locked to ${EMAIL} — you signed in as mallory@example.com. Sign in with the right account and try again.`,
+      )
+    }
   })
 })

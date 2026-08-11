@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { EmailMismatchError } from "@obsidion/sdk"
 
 const FRAGMENT = "abc123"
 
@@ -9,9 +10,15 @@ const navigate = vi.fn()
 const unlock = vi.fn(async () => {})
 const retryUnlock = vi.fn(async () => {})
 const account = { getAddress: () => "0xself" }
+const showErrorModal = vi.fn()
+const showReportableError = vi.fn()
+const obtainEmailClaimProof = vi.fn()
+const claimSponsoredLink = vi.fn()
 
 /** Per-test account state: no `obsidionAccount` = locked or never entered on this browser. */
 const accountState: { obsidionAccount?: unknown; accountExists?: boolean } = {}
+/** Decode flavor — email claim path needs this to hit obtainEmailClaimProof. */
+let linkFlavor: "direct" | "email" = "direct"
 
 // Stable identities: the screen memoizes its paylink deps off these, and fresh objects per render
 // would re-fire the status effect forever.
@@ -37,13 +44,35 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
     fragment,
     amount: "5",
     status: "unclaimed",
-    flavor: "direct",
+    flavor: linkFlavor,
     createdAt: 0,
   }),
-  viewLink: vi.fn(async () => ({ fragment: FRAGMENT, amount: "5", status: "unclaimed" })),
-  claimSponsoredLink: vi.fn(),
+  viewLink: vi.fn(async () => ({
+    fragment: FRAGMENT,
+    amount: "5",
+    status: "unclaimed",
+    flavor: linkFlavor,
+  })),
+  claimSponsoredLink: (...args: unknown[]) => claimSponsoredLink(...args),
   creatorRowFor: vi.fn(async () => null),
   refundSponsoredLink: vi.fn(),
+}))
+vi.mock("../src/features/paylink/emailClaim", () => ({
+  emailClaimAvailable: () => true,
+  obtainEmailClaimProof: (...args: unknown[]) => obtainEmailClaimProof(...args),
+}))
+vi.mock("../src/errors/errorModal", () => ({
+  showErrorModal,
+  showReportableError,
+}))
+vi.mock("../src/lib/analytics", () => ({
+  fireEvent: vi.fn(),
+  failureCode: () => "unknown",
+}))
+vi.mock("../src/ui/StageProgress", () => ({ StageProgress: () => null }))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  decodePaylinkInline: vi.fn(() => ({})),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; the test is about which CTA appears.
 vi.mock("@obsidion/web-ds", () => ({
@@ -95,6 +124,7 @@ describe("LinkViewScreen sign-in", () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
+    linkFlavor = "direct"
     delete accountState.obsidionAccount
     delete accountState.accountExists
     container = document.createElement("div")
@@ -130,5 +160,28 @@ describe("LinkViewScreen sign-in", () => {
     await act(async () => cta()!.click())
     expect(unlock).not.toHaveBeenCalled()
     expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })
+  })
+
+  it("surfaces an email mismatch as a notify modal — no stack, no Report", async () => {
+    linkFlavor = "email"
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    const mismatch = new EmailMismatchError({
+      signedInAs: "dave@notalawyer-labs.com",
+      lockedTo: "alice@example.com",
+    })
+    obtainEmailClaimProof.mockRejectedValueOnce(mismatch)
+
+    await render()
+    expect(cta()?.textContent).toBe("Sign in with Google & claim")
+    await act(async () => cta()!.click())
+
+    expect(showErrorModal).toHaveBeenCalledWith({
+      title: "Email mismatch",
+      message: mismatch.message,
+      context: "paylink:claim",
+    })
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 })

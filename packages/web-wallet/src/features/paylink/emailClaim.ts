@@ -5,7 +5,12 @@
  * (`ZkJwtStorage` refuses a plain adapter).
  */
 import { Fr } from "@aztec/aztec.js/fields"
-import { assertJwtEmailMatchesCommitment, PaylinkService, type PaylinkParams } from "@obsidion/sdk"
+import {
+  assertJwtEmailMatchesCommitment,
+  EmailMismatchError,
+  PaylinkService,
+  type PaylinkParams,
+} from "@obsidion/sdk"
 import {
   EncryptedStorageAdapter,
   ZkJwtService,
@@ -87,7 +92,7 @@ export async function obtainEmailClaimProof(
   }
 
   // Wrong-account guard: catches a commitment mismatch before the expensive prove.
-  assertJwtEmailMatchesCommitment(jwt, "google", params.commitment!)
+  assertJwtEmailMatchesCommitment(jwt, "google", params.commitment!, params.email)
 
   onStage?.("proving-jwt")
   await new Promise<void>((resolve, reject) => {
@@ -99,10 +104,6 @@ export async function obtainEmailClaimProof(
   // The prove caches under the proof's own email commitment; a miss here means the signed-in
   // account's email is not the one the link is locked to.
   const proof = await svc.getCachedZkProof(caller, commitment)
-  if (!proof) {
-    throw new Error(
-      "the Google account you signed in with does not match the email this link is locked to",
-    )
-  }
+  if (!proof) throw new EmailMismatchError({ lockedTo: params.email })
   return proof
 }

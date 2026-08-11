@@ -701,7 +701,8 @@ export function ClaimPaylinkNative({
             throw new Error("Nonce not computed — OAuth required for fresh proof")
           }
           // Wrong-account guard: catches a commitment mismatch before the expensive prove.
-          if (params.commitment) assertJwtEmailMatchesCommitment(jwt, provider, params.commitment)
+          if (params.commitment)
+            assertJwtEmailMatchesCommitment(jwt, provider, params.commitment, params.email)
 
           logger.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
           // Generate proof on-device and cache it
