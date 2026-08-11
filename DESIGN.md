@@ -3719,8 +3719,7 @@ That split is the shape of every cutover. Anything read live from the manifest n
 (§3.2.1); what does are the values that TRACK the deployment rather than read it —
 `GENERATIONS[v5].portalAddress` (the migration/exit path's portal; re-pin only after checking the
 candidate's `POOL()` / `UNDERLYING()` against the manifest, per the note on that field),
-`GENERATIONS[v5].expectedGitSha`, and `EXPECTED_TOKEN_CLASS_ID` when the bytecode moved with the
-deployment. The one on-chain consequence is ClaimFPC, whose immutable config binds the token, the
+and `GENERATIONS[v5].expectedGitSha`. The one on-chain consequence is ClaimFPC, whose immutable config binds the token, the
 broadcaster and the registry's EIP-712 domain — its deploy detects that itself (§2.4.2).
 
 Relative to `78028604`, this pin brings a **floorless withdrawal rail**, a registry-gated deposit
@@ -3833,7 +3832,7 @@ reconciled in-tree:
 
 Because the cut changes Noir sources, the `OxideToken` class id moved with it — again at `5e839cdb`,
 whose token changes (backward pruning, registry-gated deposits, the `BoundedVec` signed data, the k1
-constant renames) shifted the bytecode, so `EXPECTED_TOKEN_CLASS_ID` moved too. `SIPABroadcaster`'s
+constant renames) shifted the bytecode. `SIPABroadcaster`'s
 did NOT: its source is untouched and its `oxide_lib` dependency only renamed constants, so only its
 deployed instance moves. Sandbox redeploys from the pin, and the class-id sentinels
 (`assertedTokenClassId.test.ts`, `sipaBroadcasterClassId.test.ts`) pin the LOCAL build and cross-check

@@ -918,18 +918,13 @@ function splitAroundMarkedSection(
   }
 }
 
-interface PaylinkClassIdSnapshot {
-  paylinks: Partial<Record<ContractName, string>>
-  token: string
-}
-
 /**
- * Recompute the paylink + token class IDs from on-disk artifacts and rewrite
- * the marker-bounded auto-gen section in `packages/core/src/constants/index.ts`.
+ * Recompute the paylink class IDs from on-disk artifacts and rewrite the
+ * marker-bounded auto-gen section in `packages/core/src/constants/index.ts`.
  *
- * This is the sole writer of `EXPECTED_PAYLINK_CLASS_IDS` /
- * `EXPECTED_TOKEN_CLASS_ID`. Consumers (PaylinkService.ts, oidc-jwk-cron,
- * mobile) import from `@obsidion/core/constants`.
+ * This is the sole writer of `EXPECTED_PAYLINK_CLASS_IDS`. Consumers
+ * (PaylinkService.ts, oidc-jwk-cron, mobile) import from
+ * `@obsidion/core/constants`.
  *
  * Preservation rule: when a paylink artifact is missing on disk (e.g. the
  * caller compiled only a subset), preserve the existing snapshot value from
@@ -938,7 +933,7 @@ interface PaylinkClassIdSnapshot {
  * left without a class id for that paylink, which would crash consumers at
  * module load.
  */
-async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> {
+async function refreshPaylinkClassIdSnapshot(): Promise<void> {
   const {
     readFileSync: readFs,
     writeFileSync: writeFs,
@@ -956,10 +951,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
     { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
   ]
-  const TOKEN_ARTIFACT = resolve(
-    repoRoot,
-    "packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json",
-  )
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
   const currentSource = readFs(constantsPath, "utf-8")
@@ -974,8 +965,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   // section is hand-written by deploy.ts, so the format is stable enough.
   const extractFromSection = (key: string): string | undefined =>
     section.match(new RegExp(`${key}\\s*:\\s*"(0x[0-9a-fA-F]+)"`))?.[1]
-  const extractTokenFromSection = (): string | undefined =>
-    section.match(/EXPECTED_TOKEN_CLASS_ID\s*=\s*\n?\s*"(0x[0-9a-fA-F]+)"/)?.[1]
 
   // Compute per-paylink class IDs (preserving prior values where artifacts
   // are missing on disk).
@@ -1002,23 +991,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     }
   }
 
-  // Compute token class ID (same preservation rule).
-  let token: string
-  if (existsSync(TOKEN_ARTIFACT)) {
-    const tokenArtifact = loadContractArtifact(JSON.parse(readFs(TOKEN_ARTIFACT, "utf-8")))
-    token = (await getContractClassFromArtifact(tokenArtifact)).id.toString()
-  } else {
-    const prior = extractTokenFromSection()
-    if (!prior) {
-      throw new Error(
-        `refreshPaylinkClassIdSnapshot: oxide_token_contract artifact not found at ${TOKEN_ARTIFACT} ` +
-          `and no prior EXPECTED_TOKEN_CLASS_ID exists. Run a full deploy or recompile.`,
-      )
-    }
-    console.log(`   oxide_token_contract: artifact missing, preserving prior snapshot value`)
-    token = prior
-  }
-
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
   const sortedKeys: ContractName[] = (["paylinkDirect", "paylinkEmail"] as ContractName[]).filter(
@@ -1038,9 +1010,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     "export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {\n" +
     paylinkLines +
     "\n}\n" +
-    "\n" +
-    "export const EXPECTED_TOKEN_CLASS_ID =\n" +
-    `  "${token}"\n` +
     PAYLINK_CLASS_IDS_END
 
   const newSource = before + newSection + after
@@ -1059,8 +1028,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     }
     console.log(`   Refreshed paylink class id snapshot in ${constantsPath}`)
   }
-
-  return { paylinks, token }
 }
 
 /**

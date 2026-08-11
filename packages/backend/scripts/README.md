@@ -85,7 +85,7 @@ Skips the entire pipeline above. Instead:
 3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
 4. Compiles the paylink contracts (email, direct)
 5. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
-   (`EXPECTED_PAYLINK_CLASS_IDS` + `EXPECTED_TOKEN_CLASS_ID`); consumers in the SDK
+   (`EXPECTED_PAYLINK_CLASS_IDS`); consumers in the SDK
    import from there
 
 No wallet, PXE, or node connection needed. Assumes classes are already registered on-chain.

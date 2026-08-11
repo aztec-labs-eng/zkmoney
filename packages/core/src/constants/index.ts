@@ -362,9 +362,6 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
   paylinkDirect: "0x1dfb2c0ff2f38d78af265907dd4276da3493ea69898bb3e26dff52427cf028cd",
   paylinkEmail: "0x2d982eae80311d1c862977e15e68a1e9c78efe9eef549001faf3562c14127ffa",
 }
-
-export const EXPECTED_TOKEN_CLASS_ID =
-  "0x2dab35fe062ac12451b668acdab9e9d5d6399ba2242167b99620b3f3581132e8"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
