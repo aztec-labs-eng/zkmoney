@@ -15,15 +15,18 @@ pnpm typecheck  # tsc --noEmit
 and `vercel deploy --prebuilt` uploads the result, so Vercel's build container never runs. The
 Vercel project has no connected Git repository, making this workflow the only deploy path: anyone
 who can push or PR to this repo (including bots) triggers deploys without being a Vercel team
-member. A push to `next` hits the project's production slot; PRs touching this package get a preview
-from ready-for-review (drafts and fork PRs deploy nothing). The `vercel-deploy` label opts a draft
-PR into previews, and removing + re-adding it re-triggers a deploy on any PR (the path filter still
-applies). Build/output settings are pinned in `vercel.json`.
+member. A push to `main` hits the project's production slot; a push to `next` deploys to the
+`staging` custom environment; PRs touching this package get a preview from ready-for-review (drafts
+and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR into previews, and removing
+and re-adding it re-triggers a deploy on any PR (the path filter still applies). Build/output
+settings are pinned in `vercel.json`.
 
 One-time setup:
 
 - Vercel dashboard: Root Directory empty (the CLI runs with `--cwd packages/launch-campaign-web`),
   no connected Git repository (deploys come only from the workflow).
+- Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
+  `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
 - GitHub secrets: `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
   `VERCEL_ORG_ID`. Optional: a `VERCEL_TOKEN_<GITHUB_USERNAME>` secret (username uppercased,
   non-alphanumerics as `_`, e.g. `VERCEL_TOKEN_MICHAELELLIOT`) holding that teammate's own Vercel
@@ -79,8 +82,8 @@ A dev panel (gear button, bottom left) plus URL params drive the mock outcomes. 
 clicking the header avatar toggles a dev window that overrides the queue position, the user handle,
 and the admission status (`queued` / `granted` / `denied` — `granted` shows the "You're in!"
 screen). The tools are active in dev builds; production builds exclude them unless
-`VITE_ENABLE_DEV_TOOLS=true` is set at build time (set it on Vercel previews while the front end
-runs on mocks).
+`VITE_ENABLE_DEV_TOOLS=true` is set at build time. The deploy workflow bakes the flag into preview
+and staging builds; the production slot never gets it.
 
 - `?screen=landing|verified|queue` — jump to a screen
 - `?lookup=not-found|one-role|two-roles` — outcome of the next address lookup
