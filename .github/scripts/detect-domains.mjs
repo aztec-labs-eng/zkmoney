@@ -151,7 +151,17 @@ export function computeFlags(rawFiles) {
         "packages/contracts/package.json",
       ),
 
-    backend: all || any("packages/backend/", "packages/config-service/", "packages/core/src/constants/"),
+    // front-core/src/oxide is here because account-service duplicates front-core's manifest loader
+    // (it cannot take the @aztec weight) and a parity test in the backend suite is what holds the two
+    // together. Editing front-core must run that test, and `app` alone would not reach it.
+    backend:
+      all ||
+      any(
+        "packages/backend/",
+        "packages/config-service/",
+        "packages/core/src/constants/",
+        "packages/front-core/src/oxide/",
+      ),
 
     // One per terraform root+env. ci-infra.yml and deploy-infra.yml carry a job per flag, named
     // so tf-root.sh can derive the path (and environment flag) from the job id. The two app
