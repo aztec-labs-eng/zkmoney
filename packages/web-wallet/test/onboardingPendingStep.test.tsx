@@ -361,7 +361,7 @@ describe("pending step — retry with keys in memory", () => {
     })
     await click("Retry claiming @taga")
 
-    expect(h.navigate).toHaveBeenCalledWith("/claim")
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
     expect(container.textContent).toContain("landing-signin")
     expect(container.textContent).toContain("try this one again later")
     expect(container.textContent).not.toContain("different tag")
@@ -371,7 +371,7 @@ describe("pending step — retry with keys in memory", () => {
     await walkToPendingWithKeys()
     h.runDetectionTick.mockResolvedValue("needs_recovery")
     await click("Retry claiming @taga")
-    expect(h.navigate).toHaveBeenCalledWith("/enter")
+    expect(h.navigate).toHaveBeenCalledWith("/enter", { replace: true })
   })
 
   it("a generic tick rejection reports and keeps the pending step mounted", async () => {
@@ -423,7 +423,7 @@ describe("pending step — no-keys two-click retry", () => {
     // Confirmed on this leg ends at the identity write + home — finishOnboarding never runs.
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     expect(loadWalletIdentity()?.pending).toBeUndefined()
-    expect(h.navigate).toHaveBeenCalledWith("/")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(container.textContent).not.toContain("email-step")
     expect(h.fireEvent).not.toHaveBeenCalledWith("onboarding_completed", expect.anything())
     expect(h.createAccount).not.toHaveBeenCalled()
@@ -529,7 +529,7 @@ describe("pending step — escape, custody, and background closes", () => {
     await render()
     await click("Start over")
 
-    expect(h.navigate).toHaveBeenCalledWith("/claim")
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
     expect(container.textContent).toContain("landing-signin")
     // The user chose this exit — it is not also reported back as a failure.
     expect(container.textContent).not.toContain("Registration failed")
@@ -542,7 +542,7 @@ describe("pending step — escape, custody, and background closes", () => {
       await getPendingStore().close(ACCOUNT, "failed_taken")
     })
 
-    expect(h.navigate).toHaveBeenCalledWith("/claim")
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
     expect(container.textContent).toContain("landing-signin")
     expect(container.textContent).toContain("Tag not available")
   })
@@ -557,7 +557,7 @@ describe("pending step — escape, custody, and background closes", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_600)
     })
-    expect(h.navigate).toHaveBeenCalledWith("/enter")
+    expect(h.navigate).toHaveBeenCalledWith("/enter", { replace: true })
     expect(loadWalletIdentity()).toBeNull()
   })
 
@@ -572,7 +572,7 @@ describe("pending step — escape, custody, and background closes", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_600)
     })
-    expect(h.navigate).toHaveBeenCalledWith("/")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
   it("a held tick that loses to a needs_recovery close never fabricates the identity", async () => {
@@ -594,8 +594,8 @@ describe("pending step — escape, custody, and background closes", () => {
     await act(async () => release("pending"))
 
     expect(loadWalletIdentity()).toBeNull()
-    expect(h.navigate).toHaveBeenCalledWith("/enter")
-    expect(h.navigate).not.toHaveBeenCalledWith("/")
+    expect(h.navigate).toHaveBeenCalledWith("/enter", { replace: true })
+    expect(h.navigate).not.toHaveBeenCalledWith("/", { replace: true })
   })
 
   it("terminal steering lands on a claim landing whose tag input is editable", async () => {
@@ -729,7 +729,7 @@ describe("check status — ordering fix and custody heuristic", () => {
     })
     await click("Check status")
 
-    expect(h.navigate).toHaveBeenCalledWith("/claim")
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
     expect(loadWalletIdentity()).toBeNull()
     expect(container.textContent).toContain("landing-signin")
   })
@@ -748,7 +748,7 @@ describe("check status — ordering fix and custody heuristic", () => {
       address: L2_ADDRESS,
       pending: true,
     })
-    expect(h.navigate).toHaveBeenCalledWith("/")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 })
 

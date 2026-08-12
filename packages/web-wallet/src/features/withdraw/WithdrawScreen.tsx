@@ -26,6 +26,7 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { StageProgress } from "../../ui/StageProgress"
+import { useBack } from "../../ui/hooks"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
 type Phase = "form" | "confirm" | "proving" | "success"
@@ -50,6 +51,7 @@ const STAGES: { key: WithdrawStage; label: string }[] = [
  */
 export function WithdrawScreen() {
   const navigate = useNavigate()
+  const back = useBack("/")
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
@@ -143,7 +145,7 @@ export function WithdrawScreen() {
         title="Withdraw to Ethereum"
         leadingIcon={phase === "success" ? "close" : "back"}
         onLeading={() => {
-          if (phase === "form" || phase === "success") navigate("/")
+          if (phase === "form" || phase === "success") back()
           else if (phase === "confirm") setPhase("form")
         }}
       />

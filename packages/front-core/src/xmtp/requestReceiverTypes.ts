@@ -1,47 +1,39 @@
 /**
- * Public type surface for the payment-request receiver pipeline.
- *
- * Lives in `@obsidion/front-core` alongside the transfer receiver types. The
- * receiver is pure orchestration over an injected `RequestStoreWrites` port —
- * front-core cannot import the mobile `RequestStorage`, so the mount injects an
- * adapter that satisfies this port. No `@aztec/*` runtime imports here.
+ * Types for the payment-request receiver. Pure ports — mounts inject store / binding / verification adapters.
  */
 
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
-/**
- * Store-write surface the receiver needs. The mobile adapter wraps
- * `RequestStorage`; a hand-rolled fake satisfies it in tests.
- */
+/** Store writes the receiver needs. */
 export interface RequestStoreWrites {
-  /**
-   * Insert an incoming request row. `inserted: false` means a row with this
-   * `requestId` already exists (dedup on the join key).
-   */
+  /** Insert incoming row; `inserted: false` = duplicate `requestId`. */
   addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }>
-  /**
-   * Apply a terminal status transition to the matching row. `applied: false`
-   * means either there is no row with this `requestId`, or the monotonic guard
-   * rejected the transition (e.g. already fulfilled).
-   */
+  /** Terminal status flip; `applied: false` = missing row or monotonic reject. */
   applyStatus(
     requestId: string,
     status: RequestTerminalStatus,
     txHash?: string,
   ): Promise<{ applied: boolean }>
-  /**
-   * Row lookup feeding the sender-binding check on fulfilled/declined flips.
-   * Required when a `RequestTagBindingResolver` is wired; without it those
-   * flips skip the binding check.
-   */
-  findById?(requestId: string): Promise<{ contactTag: string } | null>
+  /** Row lookup for binding / verification. Required when those ports are wired. */
+  findById?(requestId: string): Promise<StoredRequestView | null>
+  /** Remember an unverified fulfilment tx for the reconciler; does not change status. */
+  recordFulfillmentClaim?(requestId: string, txHash: string): Promise<void>
+}
+
+/** Row fields the receiver reads for bind / verify. */
+export interface StoredRequestView {
+  contactTag: string
+  direction: "outgoing" | "incoming"
+  /** Display amount when atomic fields are absent. */
+  amount?: number
+  amountAtomic?: string
+  tokenDecimals?: number
+  tokenAddress?: string
 }
 
 /**
- * Published XMTP binding lookup for a tag, read through the Registry with a
- * fresh manifest (never a contact cache). `null` when the tag does not resolve
- * or has no verified binding. Throws on transport failure — the receiver maps
- * the throw to a retryable defer, never an accept.
+ * Registry XMTP binding for a tag (fresh manifest, not contact cache).
+ * `null` if unresolved; throw on transport failure → receiver defers.
  */
 export interface RequestTagBindingResolver {
   resolveXmtpBinding(tag: string): Promise<string | null>
@@ -49,12 +41,12 @@ export interface RequestTagBindingResolver {
 
 export type RequestTerminalStatus = "fulfilled" | "declined"
 
-/** Fields the receiver hands the store to build an incoming request row. */
+/** Fields for an incoming request row. */
 export interface IncomingRequestInput {
   requestId: string
-  /** Requester's normalized Aztec tag — the payee, and the chat-contact key. */
+  /** Requester's Aztec tag (payee / contact key). */
   requesterTag: string
-  /** Raw amount in the token's base units. `"0"` = "any amount". */
+  /** Raw amount in base units; `"0"` = any amount. */
   amountAtomic: string
   decimals: number
   tokenAddress: string
@@ -67,24 +59,13 @@ export interface IncomingRequestInput {
 /** One decoded `AztecPaymentRequestContent` message. */
 export interface RequestReceiveInput {
   content: AztecPaymentRequestContent
-  /**
-   * Authenticated XMTP address of the DM peer (driver-resolved), or null when
-   * unresolvable. Consumed by the sender-binding check; ignored when no
-   * `RequestTagBindingResolver` is wired.
-   */
+  /** DM peer XMTP address, or null if unresolvable. Used by the binding check. */
   senderXmtpAddress?: string | null
 }
 
 /**
- * The receiver's discriminated return type. Never thrown.
- *
- * - `accepted`  — the store applied the message (row inserted or status flipped).
- * - `duplicate` — an incoming request whose `requestId` already exists.
- * - `ignored`   — terminal no-op (fulfilled/declined with no matching pending row).
- * - `deferred`  — a store write threw; the driver holds the cursor and retries.
- *
- * The driver advances its cursor on every terminal status (accepted | duplicate
- * | ignored) and holds only on `deferred`.
+ * Receiver result — never thrown.
+ * Driver advances on accepted | duplicate | ignored; holds only on deferred.
  */
 export type RequestReceiveStatus =
   | { status: "accepted"; kind: AztecPaymentRequestContent["kind"] }
@@ -94,11 +75,14 @@ export type RequestReceiveStatus =
 
 export type RequestIgnoreReason =
   | "no-matching-request"
-  /** The DM peer does not match the Registry's published XMTP binding for the
-   *  claimed tag (or the binding / peer is unresolvable). Skipped, never stored. */
+  /** Peer ≠ Registry XMTP binding for the claimed tag. */
   | "sender-binding-mismatch"
+  /** Fulfilled flip on a non-outgoing row. */
+  | "not-outgoing"
+  /** Verified tx token/amount does not satisfy the request. */
+  | "fulfillment-mismatch"
 
 export type RequestDeferReason =
   | "store-write-failure"
-  /** The binding resolver threw — transport outage. Retryable, never an accept. */
+  /** Binding resolver threw (transport); retryable. */
   | "binding-resolver-unavailable"

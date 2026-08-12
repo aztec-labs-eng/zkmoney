@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react"
-import { useNavigate } from "react-router-dom"
 import { IssuedConnectStorage } from "@obsidion/front-core"
 import {
   Card,
@@ -12,14 +11,14 @@ import { showReportableError } from "../../errors/errorModal"
 import { renderSVG } from "uqr"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { useCopy } from "../../ui/hooks"
+import { useBack, useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { mintMyConnectLink } from "./myCode"
 
 /** "My code": a fresh single-use connect QR + copyable link in the tag-bearing shape released
  *  mobile parsers accept ({tag}.zk.money/connect#<packet>). One mint per visit; retry on failure. */
 export function MyCodeScreen() {
-  const navigate = useNavigate()
+  const back = useBack("/contacts")
   const { copied, copy } = useCopy()
   const [payload, setPayload] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -55,7 +54,7 @@ export function MyCodeScreen() {
 
   return (
     <div className="ww-flow">
-      <ScreenNavBar title="My code" onLeading={() => navigate("/contacts")} />
+      <ScreenNavBar title="My code" onLeading={back} />
 
       {ownTag && (
         <section style={{ textAlign: "center", padding: "24px 0 8px" }}>
