@@ -7,6 +7,12 @@ import { z } from "zod"
  * fail-closed logic by inventing a network value.
  */
 
+/**
+ * Still "1" across a wire-incompatible reshape, deliberately: no profile has ever been published,
+ * so no consumer holds a document of the earlier v1 shape to be confused by this one. Bumping would
+ * also collide with a "2" already in use elsewhere for a different shape. The next shape change
+ * after a document ships must bump.
+ */
 export const PROFILE_SCHEMA_VERSION = "1"
 
 export const PROFILE_NETWORKS = ["sandbox", "testnet", "mainnet"] as const
@@ -68,7 +74,7 @@ export type ConfigContractEntry = z.infer<typeof contractEntry>
 export type ConfigL1ContractEntry = z.infer<typeof l1ContractEntry>
 export type ConfigL2ContractEntry = z.infer<typeof l2ContractEntry>
 
-/** The class is what separates the two: an L1 entry has no class to verify against. */
+/** Presence of `classId` separates the two: an L1 entry has no class to verify against. */
 export function isL2ContractEntry(entry: ConfigContractEntry): entry is ConfigL2ContractEntry {
   return "classId" in entry
 }
@@ -82,8 +88,9 @@ const sharedSchema = z.strictObject({
 /**
  * A version is a self-contained snapshot of one deployment: everything that can move between
  * deployments lives here, so reading an older version tells you what it actually shipped with
- * rather than borrowing whatever the current one uses. `shared` keeps only what a deployment
- * cannot change — the chain it is on, and the messaging network that follows from it.
+ * rather than borrowing whatever the current one uses. `shared` holds what every deployment on the
+ * profile agrees on: the chain id, which is pinned to `network`, and the messaging network, which
+ * is enumerated but not pinned — nothing stops a testnet profile naming `production` there.
  *
  * The name collides with the oxide manifest's own `versions` map, which keys oxide's stack. They
  * are different axes: `oxide.stack` is the key into theirs.
@@ -156,7 +163,9 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       path: ["versions"],
     })
   }
-  if (!(p.canonical in p.versions)) {
+  // Own keys only: `in` would accept "constructor" and friends off the prototype chain, and the
+  // resolver would then hand a consumer `Object` typed as a version.
+  if (!Object.hasOwn(p.versions, p.canonical)) {
     ctx.issues.push({
       code: "custom",
       message: `canonical "${p.canonical}" is not a key of versions (${Object.keys(p.versions).join(", ")})`,
@@ -182,14 +191,33 @@ export const configProfileSchema = baseSchema.check((ctx) => {
     })
   }
 
-  // A version with no contracts tells a consumer nothing it can act on.
   for (const [id, version] of Object.entries(p.versions)) {
+    // A version with no contracts tells a consumer nothing it can act on.
     if (Object.keys(version.contracts).length === 0) {
       ctx.issues.push({
         code: "custom",
         message: `version "${id}" has no contracts`,
         input: version.contracts,
         path: ["versions", id, "contracts"],
+      })
+    }
+    // Obsidion deploys the account factory on every tier and a wallet cannot onboard without it,
+    // so its absence is a broken document rather than a version that predates it. The entry shapes
+    // are structurally disjoint but the map does not bind names to layers, so state the layer here.
+    const factory = version.contracts.accountFactory
+    if (!factory || isL2ContractEntry(factory)) {
+      ctx.issues.push({
+        code: "custom",
+        message: `version "${id}" must carry an L1 accountFactory entry ({ address })`,
+        input: factory,
+        path: ["versions", id, "contracts", "accountFactory"],
+      })
+    } else if (/^0x0{40}$/i.test(factory.address)) {
+      ctx.issues.push({
+        code: "custom",
+        message: `version "${id}" accountFactory is the zero address`,
+        input: factory.address,
+        path: ["versions", id, "contracts", "accountFactory", "address"],
       })
     }
   }

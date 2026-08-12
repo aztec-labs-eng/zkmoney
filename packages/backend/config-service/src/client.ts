@@ -88,7 +88,10 @@ export interface ResolvedVersion {
 
 export function resolveVersion(profile: ConfigProfile, versionIdOverride?: string): ResolvedVersion {
   const versionId = versionIdOverride ?? profile.canonical
-  const version = profile.versions[versionId]
+  // Own keys only — a caller-supplied override must not reach the prototype chain.
+  const version = Object.hasOwn(profile.versions, versionId)
+    ? profile.versions[versionId]
+    : undefined
   if (!version) {
     throw new ConfigProfileError(
       "VERSION_NOT_FOUND",

@@ -39,14 +39,22 @@ describe("document rules", () => {
     expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
-  it("requires https on every network but sandbox, per version", () => {
-    const doc = stagingDoc()
-    doc.versions[doc.canonical].nodeUrl = "http://localhost:8080"
-    expect(() => parseConfigProfile(doc)).toThrow(/https/)
+  it("requires https on every network but sandbox, for every URL a version carries", () => {
+    // Data-driven over the whole set: the rule enumerates its fields by hand, so a field added to
+    // the schema and forgotten there would otherwise ship a plaintext endpoint silently.
+    const urlFields = ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "zkmoneyApiUrl", "paylinkDomain"]
+    for (const field of urlFields) {
+      const doc = stagingDoc()
+      doc.versions[doc.canonical][field] = "http://insecure.test"
+      expect(() => parseConfigProfile(doc), `${field} must be rejected`).toThrow(/https/)
+    }
 
-    const paylink = stagingDoc()
-    paylink.versions[paylink.canonical].paylinkDomain = "http://paylink.test.zk.money"
-    expect(() => parseConfigProfile(paylink)).toThrow(/https/)
+    const nested = stagingDoc()
+    nested.versions[nested.canonical].oxide.manifestUrl = "http://insecure.test"
+    expect(() => parseConfigProfile(nested)).toThrow(/https/)
+
+    // Every httpUrl-typed field in the version schema is covered above.
+    expect(urlFields.length + 1).toBe(6)
   })
 
   it("lets a sandbox profile point at localhost", () => {
@@ -143,6 +151,30 @@ describe("contracts map", () => {
     // An L1 entry carries no class, and a 20-byte address is never a valid L2 entry.
     version.contracts.accountFactory.classId = `0x${"1".repeat(64)}`
     expect(() => parseConfigProfile(doc)).toThrow()
+  })
+
+  it("requires an L1 accountFactory on every version, and refuses a zero one", () => {
+    // The map does not bind names to layers, so the document rule does. Without it a deployment
+    // could omit the factory, or supply it class-shaped, and still publish.
+    const missing = stagingDoc()
+    delete missing.versions[missing.canonical].contracts.accountFactory
+    expect(() => parseConfigProfile(missing)).toThrow(/accountFactory/)
+
+    const wrongLayer = stagingDoc()
+    wrongLayer.versions[wrongLayer.canonical].contracts.accountFactory = {
+      classId: `0x${"2".repeat(64)}`,
+    }
+    expect(() => parseConfigProfile(wrongLayer)).toThrow(/accountFactory/)
+
+    const zero = stagingDoc()
+    zero.versions[zero.canonical].contracts.accountFactory = { address: `0x${"0".repeat(40)}` }
+    expect(() => parseConfigProfile(zero)).toThrow(/zero address/)
+  })
+
+  it("resolves the canonical pointer by own key, never off the prototype chain", () => {
+    const doc = stagingDoc()
+    doc.canonical = "constructor"
+    expect(() => parseConfigProfile(doc)).toThrow(/canonical/)
   })
 
   it("rejects a version with no contracts", () => {

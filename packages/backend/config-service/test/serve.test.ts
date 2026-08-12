@@ -32,7 +32,7 @@ describe("config-service dev server", () => {
   it("404s a path-traversal profile name", async () => {
     const dir = writeProfilesDir([stagingDoc()])
     running = await listen(createConfigServiceApp({ profilesDir: dir }))
-    expect((await fetch(`${running.baseUrl}/profiles/..%2Ftestnet.json`)).status).toBe(404)
+    expect((await fetch(`${running.baseUrl}/profiles/..%2Fstaging.json`)).status).toBe(404)
   })
 
   it("re-validates per request: in-place edits are served, invalid edits are a 500", async () => {

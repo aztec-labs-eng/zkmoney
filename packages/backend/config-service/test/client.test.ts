@@ -30,6 +30,8 @@ describe("fetchConfigProfile", () => {
     const other = Object.keys(profile.versions).find((v) => v !== profile.canonical)!
     expect(resolveVersion(profile, other).versionId).toBe(other)
     expect(() => resolveVersion(profile, "no-such-version")).toThrow(ConfigProfileError)
+    // An override must not reach the prototype chain and hand back `Object` as a version.
+    expect(() => resolveVersion(profile, "constructor")).toThrow(ConfigProfileError)
   })
 
   it("a malformed document is fatal, not degraded", async () => {
