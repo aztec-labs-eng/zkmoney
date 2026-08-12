@@ -670,8 +670,7 @@ Users MUST understand:
 ### Required Testing
 
 > **Status: not yet built.** None of the five tests below currently exists in
-> `packages/contracts` or `packages/sdk/test`. This is the required future suite, not a description
-> of current test coverage.
+> `packages/contracts` or `packages/sdk/test`. These tests are requirements, not current coverage.
 
 We MUST have comprehensive tests verifying that `ivsk` and `nsk` actually serve as defense layers:
 

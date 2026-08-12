@@ -61,9 +61,9 @@ harness context.
 
 ## Why derive the secret from PRF
 
-A randomly generated MSK stored only in the device-local iOS Keychain would **pin the account to one
-device**: the random secret would exist nowhere else, so a second device could not reconstruct it
-without syncing the raw secret.
+A randomly generated MSK stored only in the device-local iOS Keychain would **limit the account to
+that device**: the random secret would exist nowhere else, so a second device could not reconstruct
+it without syncing the raw secret.
 
 Deriving the MSK from the passkey's PRF removes that pin:
 
@@ -125,10 +125,10 @@ MSK = Fr.fromBufferReduce( PRF(credential, C) )            // reduce 32 PRF byte
 
 The canonical implementation lives in
 [`packages/sdk/src/obsidion/alpha/auth/mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts).
-The mobile app keeps a byte-identical realm-local copy at
+The mobile app keeps a byte-identical copy in its own module realm at
 [`packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts)
-because sharing that runtime module across the mobile wrapper boundary is impractical. Both copies
-are pinned to the same golden parity fixture.
+because the mobile wrapper boundary prevents it from sharing the SDK runtime module. Both copies are
+checked against the same parity fixture.
 
 ---
 
@@ -356,17 +356,15 @@ PRF support can only be known by **attempting creation** — so by the time you 
 (usable) PRF, the passkey **already exists** in the user's authenticator, and WebAuthn has **no
 client-side delete**.
 
-- **An iOS 18.4 floor gates a fresh create (before minting a credential) and recover (before
-  prompting for an assertion).** Below iOS 18, `create`/`get` still succeed but return no PRF. On
-  iOS 18.0–18.3 PRF is present but can produce divergent output for the same passkey, which would
-  derive the wrong MSK. `createNewWebauthnCredential` / `recoverWebauthnCredential` therefore throw
-  up front (`assertPlatformPrfSupported` in `src/platform/passkey/prfOsFloor.ts`, floor
-  `MIN_IOS_MAJOR_FOR_PRF = 18`, `MIN_IOS_MINOR_FOR_PRF = 4`) rather than mint or recover with an
-  unusable key. This is the primary defense against the orphan below. An unknown/unparseable OS
-  version is treated as supported (the post-create PRF-absent check is the backstop); security keys
-  are exempt (their own higher native floor, iOS 26.4); and signing-key **rotation** is exempt (it
-  reuses the existing MSK and ignores the new credential's PRF, so it passes
-  `requirePlatformPrf:false`).
+- **The wallet requires iOS 18.4 before creating a credential or prompting for a recovery
+  assertion.** Below iOS 18, `create`/`get` still succeed but return no PRF. On iOS 18.0–18.3 PRF is
+  present but can produce divergent output for the same passkey, which would derive the wrong MSK.
+  `createNewWebauthnCredential` / `recoverWebauthnCredential` therefore fail before either action
+  (`assertPlatformPrfSupported` in `src/platform/passkey/prfOsFloor.ts`, floor
+  `MIN_IOS_MAJOR_FOR_PRF = 18`, `MIN_IOS_MINOR_FOR_PRF = 4`). An unknown or unparseable OS version
+  is treated as supported; the later PRF-absent check is the fallback. Security keys use their own
+  higher native floor, iOS 26.4. Signing-key **rotation** also skips this check because it reuses the
+  existing MSK and ignores the new credential's PRF (`requirePlatformPrf:false`).
 - The wallet **also fails fast** if PRF is somehow absent on a supported OS: it reads the PRF result
   right after create, chains one assertion as a fallback (some authenticators only return PRF on
   assertion), and treats a still-missing output as fatal ("the wallet master key requires WebAuthn
@@ -438,8 +436,8 @@ the authenticator that holds `CredRandom`.
 
 ## Where the MSK lives at rest
 
-The PRF output is the **source of truth**; the iOS Keychain holds a **device-local cache protected by
-biometry or the device passcode** of the derived MSK:
+The PRF output is the **source of truth**. The iOS Keychain caches the derived MSK on the device and
+protects it with **biometry or the device passcode**:
 
 - At login the wallet reads the cached MSK from the Keychain (one Face ID per process); the cache is
   process-lifetime and dropped only on explicit logout (`MobileAlphaAuthService`).
