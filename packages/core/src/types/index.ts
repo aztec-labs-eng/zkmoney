@@ -39,8 +39,6 @@ export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Pr
 
 export interface ContractServiceOptions {
   useHardcodedArtifact: boolean
-  useLocalArtifactForToken: boolean
-  dirPath?: string
   fetchFunction?: FetchFunction
   /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
   addressRegistryURL?: string
@@ -395,8 +393,9 @@ export interface ZkProofClaimInput {
 }
 
 // ── Exit-bundle protocol + generation manifest ──────────────────────
-// Cross-generation migration wire types. Pure data; the runtime
-// EXIT_BUNDLE_PROTOCOL_VERSION and GENERATIONS live in constants.
+// Cross-generation migration wire types. Pure data; the runtime GENERATIONS
+// manifest lives in constants and the wire version in front-core's
+// exitBundleCodec.
 export type {
   ExitBundleRequest,
   ExitBundleProceed,

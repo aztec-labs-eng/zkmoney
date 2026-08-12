@@ -1685,8 +1685,8 @@ per-generation relayer: the broadcast channel is opaque, so a v6 relayer execute
 without knowing what it is. A straggler who migrates two generations late is therefore bounded by
 whichever of those retention legs lapses first, and that window is a product decision rather than a
 technical one. The mapped result is stamped with the exit-bundle codec's **wire** `protocolVersion`
-(4, per the golden vector and `EXIT_BUNDLE_PROTOCOL_VERSION`; the codec inlines the literal rather
-than importing, to stay dependency-free). The v4 proving runtime is the `mobileV4Prover`
+(4, per the golden vector; the codec declares the literal rather than importing one, to stay
+dependency-free). The v4 proving runtime is the `mobileV4Prover`
 device-gated seam, and the `ExitBundleRequest` DTO is harness-shaped (raw keys for the SDK
 exit-runner's ECDSA test accounts) so its key fields do not all map to a production account: only
 the Aztec `secretKey` is device-held (it decrypts the frozen notes); account authorization for the
@@ -3220,7 +3220,7 @@ over the script's `0.0.0.0` one and every subsequent L1 call silently lands on a
 P256VERIFY at `0x100` — the stack comes up clean and onboarding then reverts `AA23`.
 `ANVIL_PORT=8546` parks the throwaway anvil elsewhere so the precompile probe stays true for the
 whole run. **A sandbox deploy resolves artifacts locally.** Every `run:deploy` the launcher fires
-exports `USE_HARDCODED_ARTIFACT` / `USE_LOCAL_ARTIFACT_FOR_TOKEN`; without them `ContractService`
+exports `USE_HARDCODED_ARTIFACT`; without it `ContractService`
 fetches each artifact by hash from the production registry, which holds no object for a
 locally-built hash and answers with an HTML 404 that surfaces as a JSON parse error. Its "already
 deployed" gate keys on `sponsorFPC`, which the deploy persists — a paylink address never reaches the
@@ -3800,8 +3800,7 @@ That split is the shape of every cutover. Anything read live from the manifest n
 (§3.2.1); what does are the values that TRACK the deployment rather than read it —
 `GENERATIONS[v5].portalAddress` (the migration/exit path's portal; re-pin only after checking the
 candidate's `POOL()` / `UNDERLYING()` against the manifest, per the note on that field),
-`GENERATIONS[v5].expectedGitSha`, and `EXPECTED_TOKEN_CLASS_ID` when the bytecode moved with the
-deployment. The one on-chain consequence is ClaimFPC, whose immutable config binds the token, the
+and `GENERATIONS[v5].expectedGitSha`. The one on-chain consequence is ClaimFPC, whose immutable config binds the token, the
 broadcaster and the registry's EIP-712 domain — its deploy detects that itself (§2.4.2).
 
 Relative to `78028604`, this pin brings a **floorless withdrawal rail**, a registry-gated deposit
@@ -3914,7 +3913,7 @@ reconciled in-tree:
 
 Because the cut changes Noir sources, the `OxideToken` class id moved with it — again at `5e839cdb`,
 whose token changes (backward pruning, registry-gated deposits, the `BoundedVec` signed data, the k1
-constant renames) shifted the bytecode, so `EXPECTED_TOKEN_CLASS_ID` moved too. `SIPABroadcaster`'s
+constant renames) shifted the bytecode. `SIPABroadcaster`'s
 did NOT: its source is untouched and its `oxide_lib` dependency only renamed constants, so only its
 deployed instance moves. Sandbox redeploys from the pin, and the class-id sentinels
 (`assertedTokenClassId.test.ts`, `sipaBroadcasterClassId.test.ts`) pin the LOCAL build and cross-check

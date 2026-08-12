@@ -59,7 +59,6 @@ export async function placeholder(): Promise<Placeholder> {
     network,
     {
       useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
     },
     // Tier registry URL. Without it ContractService falls back to the @obsidion/core constants
     // default and resolves the WRONG tier's contracts.

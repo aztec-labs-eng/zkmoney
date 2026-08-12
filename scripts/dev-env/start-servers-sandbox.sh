@@ -209,11 +209,11 @@ if [ "$NEEDS_OBSIDION" = "1" ]; then
   echo "Deploying Obsidion contracts (version $OBSIDION_VERSION)..."
   FORCE_ARG=()
   [ "$FORCE_DEPLOY" = "1" ] && FORCE_ARG=(--force)
-  # USE_*_ARTIFACT keeps artifact resolution local: without them ContractService fetches each
+  # USE_HARDCODED_ARTIFACT keeps artifact resolution local: without it ContractService fetches each
   # artifact by hash from the PRODUCTION registry, which has no object for a locally-built hash and
   # answers with an HTML 404 that surfaces as "Unexpected token '<' ... is not valid JSON".
   (cd "$BACKEND_DIR" && \
-    export USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true && \
+    export USE_HARDCODED_ARTIFACT=true && \
     export GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" && \
     pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" --includes sponsorFPC "${FORCE_ARG[@]}" && \
     OXIDE_SANDBOX_VERSION_OBSIDION="$OBSIDION_VERSION" pnpm sandbox:fund-sponsor-fpc && \

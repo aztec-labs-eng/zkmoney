@@ -223,7 +223,6 @@ export function App() {
         contractServiceStorage={services.contractServiceStorage}
         contractServiceOptions={{
           useHardcodedArtifact: true,
-          useLocalArtifactForToken: true,
           addressRegistryURL: services.config.addressRegistryUrl,
           oxideEnvProfile: services.config.oxideProfile,
         }}

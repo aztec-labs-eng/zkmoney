@@ -161,7 +161,7 @@ function mountProvider(options: Record<string, unknown> = {}) {
   const utils = render(
     <ContractServiceProvider
       storage={{} as any}
-      options={{ useHardcodedArtifact: true, useLocalArtifactForToken: true, ...options } as any}
+      options={{ useHardcodedArtifact: true, ...options } as any}
     >
       <Probe />
     </ContractServiceProvider>,

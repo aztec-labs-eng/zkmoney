@@ -3,8 +3,8 @@
 // share one node_modules, so each generation's runner is a version-pinned
 // out-of-process step and these types cross the boundary as JSON, pinned by one
 // golden-vector fixture (packages/front-core/test/fixtures/exit-bundle-golden.json).
-// A non-additive wire change must update the fixture and bump
-// EXIT_BUNDLE_PROTOCOL_VERSION (constants).
+// A non-additive wire change must update the fixture and bump the wire version
+// declared in @obsidion/front-core's exitBundleCodec.
 //
 // Trust boundary: the host treats every runner→host message as untrusted input
 // (fail-closed parse in @obsidion/front-core exitBundleCodec). The runner never

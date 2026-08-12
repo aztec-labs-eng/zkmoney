@@ -76,7 +76,6 @@ export class ContractService {
    * // Browser/Node.js (uses global fetch)
    * const service = ContractService.getInstance(storage, node, pxe, network, {
    *   useHardcodedArtifact: false,
-   *   useLocalArtifactForToken: false,
    * })
    *
    * @example
@@ -84,7 +83,6 @@ export class ContractService {
    * import { fetch } from 'react-native-fetch-api'
    * const service = ContractService.getInstance(storage, node, pxe, network, {
    *   useHardcodedArtifact: true,
-   *   useLocalArtifactForToken: true,
    *   fetchFunction: fetch,
    * })
    */
@@ -181,7 +179,6 @@ export class ContractService {
     this.artifactRegistryURL = artifactRegistryURL
     this.options = options || {
       useHardcodedArtifact: false,
-      useLocalArtifactForToken: false,
     }
     // Use provided fetch function or default to global fetch
     this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch

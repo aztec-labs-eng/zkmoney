@@ -12,8 +12,6 @@ export enum Network {
   MAINNET = "mainnet",
 }
 
-export const networks = [Network.TESTNET, Network.SANDBOX]
-
 /** True when a registry value is keyed by network rather than holding one flat value. */
 export function isNetworkScoped(value: object): boolean {
   return Object.values(Network).some((network) => network in value)
@@ -177,7 +175,6 @@ export enum Visibility {
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
-export const FEE_JUICE_DECIMALS = 0
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -269,12 +266,6 @@ export const L1_RPC_URL = {
 // through to the literal fallback exactly as the old code path did on Node.
 const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
-
-export const WALLET_URL = "https://app.obsidion.xyz"
-
-export const GOOGLE_CLIENT_ID =
-  _env("GOOGLE_CLIENT_ID") ||
-  "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
 
 // TODO: This is annoying we have all of these, they need to be cleaned and unified
 export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
@@ -371,9 +362,6 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
   paylinkDirect: "0x1dfb2c0ff2f38d78af265907dd4276da3493ea69898bb3e26dff52427cf028cd",
   paylinkEmail: "0x210255f7feb97bcffd1c4cc6d284239a7f72862e58c9ec24123c8365a1d21f92",
 }
-
-export const EXPECTED_TOKEN_CLASS_ID =
-  "0x2dab35fe062ac12451b668acdab9e9d5d6399ba2242167b99620b3f3581132e8"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -395,13 +383,6 @@ export const VKEY_FIELD_COUNT = 115
 export const PROOF_FIELD_COUNT = 458
 /** Public input count emitted by the zkJWT circuit. */
 export const ZKJWT_PUBLIC_INPUT_COUNT = 7
-
-// ── Exit-bundle protocol ─────────────────────────────────────────────
-// Wire version of the host↔exit-bundle postMessage envelope (types in
-// ../types/exitBundle.ts). Bump only on a non-additive wire change; the
-// bundle mirror and the golden vector must move in the same change.
-
-export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 
 /**
  * Exit-broadcast calls per v5 transaction: the account entrypoint's 5-slot AppPayload
