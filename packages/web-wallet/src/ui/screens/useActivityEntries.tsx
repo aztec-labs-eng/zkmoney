@@ -110,13 +110,14 @@ function bridgeItemTime(item: BridgeActivityItem): number {
 }
 
 /** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
-function RequestRow({
+export function RequestRow({
   row,
   reminded,
   onDecline,
   onSend,
   onCancel,
   onRemind,
+  onOpen,
 }: {
   row: RequestRowView
   reminded: boolean
@@ -124,6 +125,7 @@ function RequestRow({
   onSend: (row: RequestRowView) => void
   onCancel: (id: string) => void
   onRemind: (id: string) => void
+  onOpen?: () => void
 }) {
   const actions =
     row.kind === "incoming"
@@ -141,7 +143,7 @@ function RequestRow({
           },
         ]
       : [{ title: "Cancel", onClick: () => onCancel(row.id) }]
-  return (
+  const content = (
     <ActivityListRow
       counterparty={row.counterparty}
       counterpartyBadge="Requested"
@@ -159,8 +161,11 @@ function RequestRow({
         ) : undefined
       }
       actions={actions}
+      onClick={onOpen}
+      ariaLabel={onOpen ? "Open request link details" : undefined}
     />
   )
+  return content
 }
 
 export interface ActivityEntry {
@@ -184,11 +189,12 @@ export interface ActivityEntriesState {
  * empty state: until every persisted source has been read back, an empty feed
  * means "still loading", not "no activity".
  *
- * `onRowDetail` makes the L2 transaction rows tappable — the caller owns the
- * detail modal (mobile's row-tap → TxDetail sheet).
+ * `onRowDetail` makes L2 transaction rows tappable and `onRequestLinkDetail`
+ * does the same for outgoing request-link rows. The caller owns both modals.
  */
 export function useActivityEntries(
   onRowDetail?: (row: ActivityRowView) => void,
+  onRequestLinkDetail?: (request: PaymentRequest) => void,
 ): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -259,6 +265,10 @@ export function useActivityEntries(
     [transactions, directory.contacts],
   )
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
+  const requestsById = useMemo(
+    () => new Map(requests.map((request) => [request.id, request])),
+    [requests],
+  )
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
@@ -274,6 +284,14 @@ export function useActivityEntries(
           onSend={onSend}
           onCancel={onCancel}
           onRemind={onRemind}
+          onOpen={
+            row.kind === "outgoingLink" && onRequestLinkDetail
+              ? () => {
+                  const request = requestsById.get(row.id)
+                  if (request) onRequestLinkDetail(request)
+                }
+              : undefined
+          }
         />
       ),
     })),

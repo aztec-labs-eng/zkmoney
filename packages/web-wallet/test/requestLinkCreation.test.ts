@@ -13,6 +13,7 @@ const input = {
   tokenDecimals: 18,
   tokenSymbol: "BOLD",
   networkId: "0xrollup",
+  baseUrl: "https://paylink.test.zk.money",
   amountInput: "25",
   noteInput: "dinner",
   durationMs: 30 * 86_400_000,

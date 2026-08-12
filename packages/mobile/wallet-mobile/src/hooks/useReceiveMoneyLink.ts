@@ -15,7 +15,13 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Alert, Share } from "react-native"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractService } from "@obsidion/sdk"
-import { mintRequestLink, RequestLinkMintError, useAztecContext } from "@obsidion/front-core"
+import {
+  mintRequestLink,
+  paylinkLandingBaseUrl,
+  RequestLinkMintError,
+  useAztecContext,
+} from "@obsidion/front-core"
+import { Network } from "@obsidion/core/constants"
 
 import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import { FORCE_TEST_EXPIRY_OPTION, PAYLINK_TEST_EXPIRY_SECONDS } from "../config"
@@ -45,7 +51,7 @@ export function useReceiveMoneyLink({
   visible,
   onClose,
 }: UseReceiveMoneyLinkArgs) {
-  const { rollupAddress } = useAztecContext()
+  const { rollupAddress, currentNetwork } = useAztecContext()
   const onCloseRef = useRef(onClose)
   useEffect(() => {
     onCloseRef.current = onClose
@@ -111,6 +117,8 @@ export function useReceiveMoneyLink({
         ? PAYLINK_TEST_EXPIRY_SECONDS * 1000
         : expirationDays * MS_PER_DAY
 
+      const baseUrl = paylinkLandingBaseUrl(currentNetwork?.type ?? Network.TESTNET)
+
       let minted
       try {
         minted = mintRequestLink({
@@ -121,6 +129,7 @@ export function useReceiveMoneyLink({
           tokenDecimals: TOKEN_DECIMALS,
           tokenSymbol: "BOLD",
           networkId: rollupAddress,
+          baseUrl,
           amountInput: amount,
           noteInput: noteValue,
           durationMs,
@@ -150,13 +159,13 @@ export function useReceiveMoneyLink({
       }
 
       setLinkUrl(minted.url)
-      setLinkDisplay("paylink.zk.money/request")
+      setLinkDisplay(`${new URL(baseUrl).host}/request`)
       setAmountLabel(minted.amountLabel)
       setNote(minted.note ?? "")
       setExpiryLabel(minted.expiryLabel)
       setStep("result")
     },
-    [userTag, requesterAddress, rollupAddress],
+    [userTag, requesterAddress, rollupAddress, currentNetwork?.type],
   )
 
   // Nav back: result → form (edit & regenerate); form → close the flow.
