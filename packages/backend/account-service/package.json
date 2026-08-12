@@ -21,6 +21,7 @@
   "dependencies": {
     "@aws-sdk/client-kms": "^3.658.0",
     "@noble/curves": "^1.9.0",
+    "@obsidion/config-service": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "cbor-x": "^1.6.0",

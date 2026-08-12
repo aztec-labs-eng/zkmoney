@@ -1,0 +1,63 @@
+/**
+ * A staging-shaped config profile, post-reshape: `versions`, `shared` reduced to `{l1ChainId,
+ * xmtpEnv}`, contract entries an L1/L2 union.
+ *
+ * `accountFactory` here is deliberately NOT the manifest's — the two really are different addresses
+ * on staging, and the tests that matter most turn on which one gets picked.
+ */
+
+const L2 = (n: string) => `0x${n.repeat(64).slice(0, 64)}`
+
+/** Ours, from the address registry. Correct on mainnet only. */
+export const PROFILE_ACCOUNT_FACTORY = "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
+
+export function configProfile(
+  overrides: {
+    shared?: Record<string, unknown>
+    version?: Record<string, unknown>
+    top?: Record<string, unknown>
+  } = {},
+) {
+  return {
+    schemaVersion: "1",
+    profileId: "staging",
+    network: "testnet",
+    publishedAt: "2026-08-01T10:00:00.000Z",
+    canonical: "v5",
+    shared: { l1ChainId: 11155111, xmtpEnv: "dev", ...overrides.shared },
+    versions: {
+      v5: {
+        rollupVersion: "4127419662",
+        nodeUrl: "https://node.staging.example",
+        l1RpcUrl: "https://sepolia.staging.example/rpc",
+        accountServiceUrl: "https://account.staging.example",
+        zkmoneyApiUrl: "https://api.staging.example",
+        paylinkDomain: "https://paylink.staging.example",
+        oxide: {
+          manifestUrl: "https://manifest.example/staging.json",
+          stack: "v5",
+          expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+        },
+        contracts: {
+          accountFactory: { address: PROFILE_ACCOUNT_FACTORY },
+          oidcKeyRegistry: { address: L2("a"), classId: L2("b") },
+        },
+        ...overrides.version,
+      },
+    },
+    ...overrides.top,
+  }
+}
+
+/** Routes the profile URL and the manifest URL to different bodies. */
+export function routedFetch(byUrl: Record<string, unknown>): typeof fetch {
+  return (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    const match = Object.keys(byUrl).find((key) => url.includes(key))
+    if (!match) return new Response("not found", { status: 404 })
+    return new Response(JSON.stringify(byUrl[match]), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })
+  }) as unknown as typeof fetch
+}
