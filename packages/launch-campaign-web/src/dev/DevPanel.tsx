@@ -15,8 +15,28 @@ import { useApp } from "../state/app"
 export function DevPanel() {
   const app = useApp()
   const [open, setOpen] = useState(false)
+  const [signOutResult, setSignOutResult] = useState("")
   const [, bump] = useState(0)
   const rerender = () => bump((n) => n + 1)
+
+  const signOut = async () => {
+    try {
+      const res = await fetch("/api/auth/sign-out", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      })
+      if (!res.ok) {
+        setSignOutResult(`failed (${res.status})`)
+        return
+      }
+      // Reload clean: the boot session check finds no session, clears the
+      // joined flag, and lands on the landing page.
+      window.location.replace("/")
+    } catch {
+      setSignOutResult("failed (backend unreachable)")
+    }
+  }
 
   if (!open) {
     return (
@@ -118,6 +138,12 @@ export function DevPanel() {
           re-arm auto-open
         </button>
         <button onClick={() => app.openFlow("notifications")}>open now</button>
+      </div>
+
+      <label>Backend session</label>
+      <div className="lcw-dev__row">
+        <button onClick={() => void signOut()}>sign out</button>
+        {signOutResult && <span className="lcw-dev__note">{signOutResult}</span>}
       </div>
 
       <div className="lcw-dev__row">

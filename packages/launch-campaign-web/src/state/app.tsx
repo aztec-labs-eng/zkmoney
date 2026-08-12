@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { fetchSessionUser } from "../auth"
 import {
   getVerifiedRoles,
   initialScreenParam,
@@ -37,6 +38,8 @@ interface AppState {
   flow: Flow
   /** True when the notifications modal was auto-opened on first arrival (vs the footer link). */
   notificationsAutoOpened: boolean
+  /** True while the return leg from X OAuth (/?joined=1) waits for get-session. */
+  completingSignIn: boolean
   /** Admission state; comes from the backend at integration, driven by the dev window until then. */
   queueStatus: QueueStatus
   /** Dev-tools-only window toggled by clicking the header avatar. */
@@ -71,6 +74,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<WaitlistUser | null>(
     initialScreen === "landing" ? null : mockUser,
   )
+  const [completingSignIn, setCompletingSignIn] = useState(
+    () => !devScreen && !isJoined() && new URLSearchParams(window.location.search).has("joined"),
+  )
   const [verifiedRoles, setVerified] = useState<RoleId[]>(getVerifiedRoles)
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
@@ -103,6 +109,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setNotificationsModalSeen(true)
       setNotificationsAutoOpened(true)
       setFlow("notifications")
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Reconcile with the backend session. The localStorage flag renders the
+  // right screen instantly; the session then either completes a fresh X
+  // OAuth return (join -> one-time verified screen), swaps the placeholder
+  // identity for the signed-in one, or, when the server session is gone,
+  // sends a stale joined client back to the landing page. Backend
+  // unreachable (front-end-only dev) keeps the localStorage behavior; dev
+  // screen jumps skip the check entirely.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("joined")) {
+      const url = new URL(window.location.href)
+      url.searchParams.delete("joined")
+      window.history.replaceState(null, "", url)
+    }
+    if (devScreen) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const sessionUser = await fetchSessionUser()
+        if (cancelled) return
+        if (sessionUser) {
+          if (isJoined()) setUser(sessionUser)
+          else join(sessionUser)
+        } else if (isJoined()) {
+          setJoined(false)
+          setUser(null)
+          setScreen("landing")
+        }
+      } catch {
+        // keep localStorage-driven state
+      } finally {
+        if (!cancelled) setCompletingSignIn(false)
+      }
+    })()
+    return () => {
+      cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -141,6 +186,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       notificationsAutoOpened,
+      completingSignIn,
       queueStatus,
       devWindowOpen,
       setScreen,
@@ -161,6 +207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       notificationsAutoOpened,
+      completingSignIn,
       queueStatus,
       devWindowOpen,
       join,

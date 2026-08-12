@@ -4,24 +4,35 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "rm -rf dist && vite build",
+    "dev": "pnpm dev:vercel",
+    "dev:vercel": "vercel dev",
+    "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate": "tsx server/migrate-cli.ts"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.1.0",
+    "better-auth": "^1.6.27",
+    "h3": "^1.15.11",
+    "pg": "^8.23.0",
     "react": "19.1.0",
     "react-dom": "19.1.0"
   },
   "devDependencies": {
-    "@types/node": "^20.10.0",
+    "@types/node": "^22.19.20",
+    "@types/pg": "^8.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react-swc": "^3.7.2",
+    "tsx": "^4",
     "typescript": "5.7.3",
-    "vite": "^6.0.11"
+    "vercel": "^58.9.5",
+    "vite": "^6.0.11",
+    "vitest": "^3.2.4"
   },
   "engines": {
-    "node": ">=20.10.0"
+    "node": ">=22.13.0"
   }
 }

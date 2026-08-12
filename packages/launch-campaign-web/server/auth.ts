@@ -1,0 +1,259 @@
+import { betterAuth } from "better-auth"
+import { APIError } from "better-auth/api"
+import { createError, type H3Event } from "h3"
+import type { Db } from "./db"
+import { createDb } from "./db"
+import { loadServerEnv } from "./env"
+import { migrate } from "./migrate"
+
+export interface AuthConfig {
+  db: Db
+  baseURL: string
+  secret: string
+  x: { clientId: string; clientSecret: string }
+}
+
+export type Auth = ReturnType<typeof createAuth>
+
+// Schema shape shared by createAuth, migration generation, and the
+// schema-completeness test so the checked-in SQL always covers it. Column
+// names are snake_case (the `fields` maps for better-auth's core camelCase
+// fields, `fieldName` for our additions); the API keys stay camelCase.
+//
+// user.additionalFields is everything the X profile shows us under the
+// granted scopes, snapshotted at account creation (values drift on X
+// afterwards; a later re-read needs the stored tokens). Input must stay
+// enabled: better-auth funnels provider-profile fields through the same
+// parser as client input and would drop input:false fields; the update hook
+// in createAuth keeps clients from rewriting them instead. Not persisted:
+// confirmed_email (needs the users.email scope), the self-relative relation
+// fields (connection_status, receives_your_dm, subscribes_to_you), entities
+// (derived from description/url), and withheld (non-scalar moderation edge).
+export const authSchemaOptions = {
+  user: {
+    fields: {
+      // better-auth requires a non-null unique email as the account
+      // identifier; ours is synthetic (<x-id>@x.invalid, see getUserInfo), so
+      // it lives under sign_in_identifier. The real `email` column belongs to
+      // contactEmail below: user-entered via the notifications modal, NULL
+      // until then.
+      email: "sign_in_identifier",
+      emailVerified: "email_verified",
+      createdAt: "created_at",
+      updatedAt: "updated_at",
+    },
+    additionalFields: {
+      contactEmail: { type: "string", required: false, fieldName: "email" },
+      handle: { type: "string", required: false },
+      xVerified: { type: "boolean", required: false, fieldName: "x_verified" },
+      xVerifiedType: { type: "string", required: false, fieldName: "x_verified_type" },
+      xIdentityVerified: { type: "boolean", required: false, fieldName: "x_identity_verified" },
+      xParody: { type: "boolean", required: false, fieldName: "x_parody" },
+      xSubscriptionType: { type: "string", required: false, fieldName: "x_subscription_type" },
+      xProtected: { type: "boolean", required: false, fieldName: "x_protected" },
+      xCreatedAt: { type: "date", required: false, fieldName: "x_created_at" },
+      xDescription: { type: "string", required: false, fieldName: "x_description" },
+      xLocation: { type: "string", required: false, fieldName: "x_location" },
+      xUrl: { type: "string", required: false, fieldName: "x_url" },
+      xBannerUrl: { type: "string", required: false, fieldName: "x_banner_url" },
+      xFollowersCount: { type: "number", required: false, fieldName: "x_followers_count" },
+      xFollowingCount: { type: "number", required: false, fieldName: "x_following_count" },
+      xPostCount: { type: "number", required: false, fieldName: "x_post_count" },
+      xListedCount: { type: "number", required: false, fieldName: "x_listed_count" },
+      xVerifiedFollowersCount: {
+        type: "number",
+        required: false,
+        fieldName: "x_verified_followers_count",
+      },
+    },
+  },
+  session: {
+    fields: {
+      expiresAt: "expires_at",
+      createdAt: "created_at",
+      updatedAt: "updated_at",
+      ipAddress: "ip_address",
+      userAgent: "user_agent",
+      userId: "user_id",
+    },
+  },
+  account: {
+    fields: {
+      accountId: "account_id",
+      providerId: "provider_id",
+      userId: "user_id",
+      accessToken: "access_token",
+      refreshToken: "refresh_token",
+      idToken: "id_token",
+      accessTokenExpiresAt: "access_token_expires_at",
+      refreshTokenExpiresAt: "refresh_token_expires_at",
+      createdAt: "created_at",
+      updatedAt: "updated_at",
+    },
+  },
+  verification: {
+    fields: {
+      expiresAt: "expires_at",
+      createdAt: "created_at",
+      updatedAt: "updated_at",
+    },
+  },
+} as const
+
+const X_USER_FIELDS = [
+  "profile_image_url",
+  "verified",
+  "verified_type",
+  "is_identity_verified",
+  "parody",
+  "subscription_type",
+  "protected",
+  "created_at",
+  "description",
+  "location",
+  "url",
+  "profile_banner_url",
+  "public_metrics",
+  "verified_followers_count",
+].join(",")
+
+// Sign in with X only (better-auth's provider id for X is "twitter").
+// Sessions are better-auth defaults: opaque tokens stored in the session
+// table, sent as an HTTP-only cookie (Secure on https baseURLs); no cookie
+// cache, so sign-out revokes server-side immediately.
+export function createAuth(config: AuthConfig) {
+  return betterAuth({
+    baseURL: config.baseURL,
+    basePath: "/api/auth",
+    secret: config.secret,
+    database: config.db.kind === "postgres" ? config.db.pool : config.db.database,
+    ...authSchemaOptions,
+    socialProviders: {
+      twitter: {
+        clientId: config.x.clientId,
+        clientSecret: config.x.clientSecret,
+        // users.read + tweet.read are the floor for X's /2/users/me.
+        // offline.access adds the refresh token the share-verification job
+        // needs to read posts after the 2h access token expires ("Share your
+        // tag" queue jump, ULT-453). users.email stays excluded: we only
+        // collect the handle, so the username doubles as the email value.
+        disableDefaultScope: true,
+        scope: ["users.read", "tweet.read", "offline.access"],
+        // Replaces the provider's default userinfo fetch (which only asks for
+        // profile_image_url) so one request captures the whole snapshot in
+        // userModel. Keeps the default's email fallback semantics.
+        getUserInfo: async (token) => {
+          const res = await fetch(`https://api.x.com/2/users/me?user.fields=${X_USER_FIELDS}`, {
+            headers: { Authorization: `Bearer ${token.accessToken}` },
+          })
+          if (!res.ok) return null
+          const profile = (await res.json()) as {
+            data: {
+              id: string
+              name: string
+              username: string
+              profile_image_url?: string
+              verified?: boolean
+              verified_type?: string
+              is_identity_verified?: boolean
+              parody?: boolean
+              subscription_type?: string
+              protected?: boolean
+              created_at?: string
+              description?: string
+              location?: string
+              url?: string
+              profile_banner_url?: string
+              public_metrics?: {
+                followers_count?: number
+                following_count?: number
+                tweet_count?: number
+                listed_count?: number
+              }
+              verified_followers_count?: number
+            }
+          }
+          const u = profile.data
+          return {
+            user: {
+              id: u.id,
+              name: u.name,
+              // Synthetic identifier from the immutable numeric X id (.invalid
+              // is the RFC-reserved TLD): X never discloses the real email
+              // under our scopes, and handles are mutable/recyclable so they
+              // would collide here eventually.
+              email: `${u.id}@x.invalid`,
+              emailVerified: false,
+              image: u.profile_image_url,
+              handle: u.username,
+              xVerified: u.verified ?? false,
+              xVerifiedType: u.verified_type,
+              xIdentityVerified: u.is_identity_verified ?? false,
+              xParody: u.parody ?? false,
+              xSubscriptionType: u.subscription_type,
+              xProtected: u.protected ?? false,
+              xCreatedAt: u.created_at ? new Date(u.created_at) : undefined,
+              xDescription: u.description,
+              xLocation: u.location,
+              xUrl: u.url,
+              xBannerUrl: u.profile_banner_url,
+              xFollowersCount: u.public_metrics?.followers_count,
+              xFollowingCount: u.public_metrics?.following_count,
+              xPostCount: u.public_metrics?.tweet_count,
+              xListedCount: u.public_metrics?.listed_count,
+              xVerifiedFollowersCount: u.verified_followers_count,
+            },
+            data: profile,
+          }
+        },
+      },
+    },
+    databaseHooks: {
+      user: {
+        update: {
+          // The X snapshot comes only from the OAuth profile at account
+          // creation; reject any update that touches it (hook results merge,
+          // so stripping keys here would not remove them). contactEmail is
+          // the exception: the notifications modal sets it via update-user.
+          before: async (user) => {
+            const frozen = Object.keys(authSchemaOptions.user.additionalFields).filter(
+              (key) => key !== "contactEmail" && key in user,
+            )
+            if (frozen.length > 0) {
+              throw new APIError("BAD_REQUEST", {
+                message: `${frozen.join(", ")} cannot be changed`,
+              })
+            }
+          },
+        },
+      },
+    },
+    telemetry: { enabled: false },
+  })
+}
+
+let authPromise: Promise<Auth> | undefined
+
+// Lazy singleton from process env, used by the serverless entry (and by
+// `vercel dev`, which emulates it). SQLite (local dev) auto-migrates on
+// first use; Postgres (deployed) is migrated explicitly via `pnpm db:migrate`.
+export function getAuth(): Promise<Auth> {
+  return (authPromise ??= (async () => {
+    const env = loadServerEnv()
+    const db = await createDb(env.db)
+    if (db.kind === "sqlite") await migrate(db)
+    return createAuth({
+      db,
+      baseURL: env.baseURL,
+      secret: env.authSecret,
+      x: { clientId: env.xClientId, clientSecret: env.xClientSecret },
+    })
+  })())
+}
+
+// Handlers read the app-scoped auth instance injected by createApiApp.
+export function useAuth(event: H3Event): Auth {
+  const auth = event.context.auth as Auth | undefined
+  if (!auth) throw createError({ statusCode: 500, statusMessage: "auth not initialized" })
+  return auth
+}

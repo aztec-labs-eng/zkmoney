@@ -2,8 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "buildCommand": "pnpm build",
+  "devCommand": "vite --port $PORT",
   "outputDirectory": "dist",
   "installCommand": "",
+  "rewrites": [{ "source": "/api/:apiPath*", "destination": "/api/index" }],
   "headers": [
     {
       "source": "/assets/(.*)",

@@ -1088,6 +1088,23 @@ button {
   }
 }
 
+/* Return leg from X OAuth (see SigningIn in screens/Landing.tsx). */
+.lcw-signing-in {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.lcw-signing-in p {
+  margin: 0;
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
 /* ---- Verify flow -------------------------------------------------------- */
 
 .lcw-verify {
@@ -1916,6 +1933,12 @@ button {
 .lcw-dev__row button.is-active {
   background: #6d28d9;
   color: #fff;
+}
+
+.lcw-dev__note {
+  align-self: center;
+  font-size: 11px;
+  color: #808396;
 }
 
 /* Avatar-toggled dev window: same chrome as the panel, anchored below the header. */

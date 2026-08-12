@@ -1,13 +1,98 @@
 # @obsidion/launch-campaign-web
 
 zk.money waitlist flow front end (ULT-560 and sub-issues ULT-562..566). React + Vite, desktop-first
-(designed at 1280x832). Front end only: every dynamic value is mocked, no backend calls.
+(designed at 1280x832). The front end still runs fully on mocks (ULT-453 wires it up); the package
+also ships the campaign backend under `/api` (Sign in with X via Better Auth, see "Backend"
+below).
 
 ```shell
-pnpm dev        # Vite dev server
-pnpm build      # Production build to dist/
-pnpm typecheck  # tsc --noEmit
+pnpm dev         # vercel dev: the whole stack on localhost:3000 (Vite HMR + middleware + /api function)
+pnpm build       # Production front-end build to dist/
+pnpm typecheck   # tsc --noEmit
+pnpm test        # Vitest integration tests (X OAuth mocked, in-memory SQLite)
+pnpm db:migrate  # Apply pending migrations (DATABASE_URL -> Postgres, else local SQLite)
 ```
+
+Local development is `vercel dev`, nothing else: one port serving the Vite dev server (HMR
+included), the basic-auth middleware, the `/api/:apiPath*` rewrite, and the `api/index.ts`
+function exactly as deployed. It needs the project linked once (`vercel link`, or answer the
+prompt on first run) and a filled-in `.env` (below). The `dev` script delegates to `dev:vercel`
+(which runs `vercel dev`) because the CLI's recursion guard statically rejects a script named
+`dev` containing the literal string `vercel dev`; the framework command it runs underneath is
+pinned in `vercel.json` (`devCommand`).
+
+## Backend
+
+Route handlers live in `server/handlers.ts` and are mounted by the `apiRoutes` table in
+`server/app.ts`; new API routes go there. Everything is served by one Vercel serverless function
+(`api/index.ts`), which `vercel dev` emulates locally. Vercel's zero-config `api/` router can't
+express multi-segment catch-alls, so the `/api/:apiPath*` rewrite in `vercel.json` funnels every
+`/api` path into the function, and `restoreOriginalUrl` rebuilds the original pathname + query
+string should an invocation ever arrive with the rewrite destination as its URL. `vercel build`
+bundles the function straight from source (the function builds run before the framework build
+command, so it cannot depend on build artifacts).
+
+Routes:
+
+- `/api/auth/*` — Better Auth. The ones the front end uses: `POST /api/auth/sign-in/social`
+  (body `{"provider": "twitter", "callbackURL": "/"}`), `GET /api/auth/callback/twitter` (X
+  redirects here), `GET /api/auth/get-session`, `POST /api/auth/sign-out`. OAuth scopes:
+  `users.read tweet.read` (the floor for X's `/2/users/me`) plus `offline.access`, whose stored
+  refresh token lets the share-verification job read the user's posts after the 2h access token
+  expires ("Share your tag" queue jump, ULT-453). `users.email` is excluded: we only collect the handle. Better Auth's
+  required unique account identifier is therefore synthetic (`<x-id>@x.invalid`, in the
+  `sign_in_identifier` column); the `email` column holds the user-entered notification contact
+  email (`contactEmail` in the API, set by the "Add your email" modal via
+  `POST /api/auth/update-user`) and stays NULL until then.
+- `GET /api/me` — example protected route; 401 without a session, else the current user plus
+  session expiry (never the token).
+- `GET /api/invites/:token`, `POST /api/invites/:token/accept` — routing skeletons for the invite
+  flow; they answer 501 with the parsed token until invite storage lands (ULT-453).
+
+Sessions are Better Auth defaults: opaque tokens stored in the `session` table and sent in an
+HTTP-only `SameSite=Lax` cookie (`__Secure-` prefixed and `Secure` on https base URLs). No JWT or
+cookie cache, so sign-out revokes server-side immediately.
+
+**Database.** Deployed environments use PostgreSQL (`DATABASE_URL`, required when `VERCEL=1`;
+env validation in `server/env.ts` fails the function loudly if it's missing). Neon URLs
+(`*.neon.tech`, pooled or direct) automatically get the `@neondatabase/serverless` driver
+(pg-compatible, WebSocket transport); any other Postgres uses node-postgres. Local dev and tests
+use SQLite via `node:sqlite` (dev: `.data/launch-campaign.sqlite`, auto-migrated on boot; tests:
+`:memory:`), which is why the package needs Node >= 22.13. Schema lives in versioned per-dialect
+SQL files under `migrations/{postgres,sqlite}/`, generated with Better Auth's own migration
+compiler (`getMigrations().compileMigrations()`) and applied in filename order by
+`server/migrate.ts`, which records applied files in `schema_migrations`. Beyond the Better Auth
+core tables, the user record carries a `handle` column (the X username; the front end derives the
+payment tag from it) and an X profile snapshot captured at account creation by the custom
+`getUserInfo` in `server/auth.ts`: verification (`x_verified`, `x_verified_type`,
+`x_identity_verified`, `x_parody`), account facts (`x_created_at`, `x_protected`,
+`x_subscription_type`, bio/location/url/banner), and `public_metrics` counts. Snapshot means
+snapshot: values drift on X afterwards; re-reading needs the stored tokens. The update hook
+rejects client writes to all of these. Column names are snake_case throughout while the API keys
+stay camelCase: `authSchemaOptions` in `server/auth.ts` holds the mapping (`fields` for better-auth
+core fields, `fieldName` for our additions) and must accompany every `getMigrations` call. Regenerate on Better Auth
+upgrades by adding a new numbered file; `tests/migrations.test.ts` fails if the checked-in schema
+no longer satisfies what Better Auth expects. Postgres is never migrated at runtime: run
+`DATABASE_URL=... pnpm db:migrate` against the deployed database before the first deploy and after
+adding a migration (the CLI prefers `DATABASE_URL_UNPOOLED` when set, as in Neon's Vercel env
+file: the migration advisory lock needs a direct connection, not a transaction-mode pooler).
+
+**Env.** Copy `.env.example` to `.env` (`vercel dev` and `pnpm db:migrate` both load it) and fill
+it in; on
+Vercel set the same vars in project settings (they snapshot per deployment, so changes need a
+redeploy). All secrets are server-only: nothing here is `VITE_`-prefixed, and `server/` is never
+imported from `src/`. The X developer app must register
+`<BETTER_AUTH_URL>/api/auth/callback/twitter` as an OAuth 2.0 redirect URI (for local dev that's
+`http://localhost:3000/api/auth/callback/twitter`, the `vercel dev` origin).
+
+**Tests.** `pnpm test` runs the full sign-in/session/sign-out flow against the real handler stack
+with only X's token and userinfo endpoints stubbed (`tests/helpers.ts`), plus deployed-runtime
+routing tests (`tests/deployed-routing.test.ts`) that drive the actual Vercel entry over HTTP in
+both URL shapes the platform can produce, confirming `/api/auth/*` and `/api/invites/*` reach the
+backend and unknown `/api` routes get the API's JSON 404 instead of the SPA. Two opt-ins: point
+`TEST_DATABASE_URL` at a disposable Postgres to cover the Postgres migrations (it drops the Better
+Auth tables around the run), and point `DEPLOYED_URL` (plus `DEPLOYED_BASIC_AUTH=user:pass` if the
+gate is on) at a real deployment to run the routing expectations against it live.
 
 ## Deploy
 
@@ -36,7 +121,11 @@ One-time setup:
 ## Screens and flows
 
 - **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
-  24h join counter. The CTA simulates the native X OAuth round-trip via `mocks.joinWithX()`.
+  24h join counter. The CTA runs the real Sign in with X flow (`src/auth.ts`): it fetches the
+  authorization URL from `POST /api/auth/sign-in/social` and redirects to X; the callback returns
+  to `/?joined=1`, which renders a signing-in state while the boot session check in
+  `src/state/app.tsx` fetches the new session, then lands on the verified screen. A cancelled or
+  failed OAuth attempt comes back to `/?join-error=1` and shows the retryable error under the CTA.
 - **Verified** (`src/screens/Verified.tsx`): one-time post-verification prompt. Confetti on entry,
   live queue position, dynamically generated share card. "Share on X" opens X compose AND hands off
   to Queue Actions with the Notifications modal open; "Skip" does the same minus the compose.
@@ -64,14 +153,17 @@ integration has to fulfil (real definitions land with ULT-453):
 
 - `WaitlistUser`, `QueueStats` (live feed via `subscribeQueueStats`), `RoleLookupResult`,
   `SignOutcome`, `ReferralStats`
-- `joinWithX()`, `lookupRoles(address, flavor)`, `signToVerify(flavor)` (granted roles come from the
-  sign response, never from the client), `enablePushNotifications()`, `addNotificationEmail(email)`
+- `lookupRoles(address, flavor)`, `signToVerify(flavor)` (granted roles come from the sign
+  response, never from the client), `enablePushNotifications()` (the email half of the
+  notifications modal is real: `saveContactEmail` in `src/auth.ts`)
+- Joining is no longer mocked: the CTA and the joined identity (handle, tag, avatar) come from the
+  real backend session (`src/auth.ts`). The `lcw.joined` localStorage flag remains as a
+  render-instantly cache; the boot session check overrides it in both directions (a live session
+  signs a fresh client in, a dead one sends a stale client back to landing) and is skipped only
+  when the backend is unreachable or a dev `?screen=` jump is active.
 - Completed-action persistence is client-side localStorage for now. The notifications-modal-seen
   flag MUST move to a server-side field on the user record at integration, otherwise the modal
   reappears on a new device or after a cache clear.
-- The joined state persists too, so a reload (or the return from the real X OAuth redirect at
-  integration) resumes at Queue Actions instead of repeating onboarding. The backend session
-  replaces this flag at integration.
 
 `src/share.ts` holds the X compose + per-platform share intents. The share card image is attached at
 integration time via the invite link's OG card; the intents only carry text.
@@ -91,7 +183,8 @@ and staging builds; the production slot never gets it.
 - `?reset=1` — clear all client-side persistence
 
 The panel can also flip each row's verified/completed state, set the referral count, re-arm the
-notifications auto-open, and reset everything.
+notifications auto-open, sign out of the backend session (`POST /api/auth/sign-out`, then reloads
+at `/` so the boot session check lands back on the landing page), and reset everything.
 
 ## Design source
 
@@ -104,15 +197,18 @@ defined in `src/app.css`.
 
 ## Do not expose publicly while mocked
 
-Every build of this package runs fully on mocks: joining, verification, and email capture create no
-server-side records, so a public deployment would tell users they joined the waitlist when nothing
-was recorded. Until the real services land (ULT-453), keep every deployment behind the basic auth
-gate below or Vercel access protection.
+Joining and email capture now go through the backend for real, but verification, queue positions,
+and referral counts are still mocks: a public deployment would show users queue movement and
+completed actions that nothing tracks. Until the real services land
+(ULT-453), keep every deployment behind the basic auth gate below or Vercel access protection.
 
 ## Basic auth
 
-Optional site-wide HTTP basic auth (`middleware.ts` on Vercel, the `devAuth` Vite plugin locally).
-Off by default; enable by setting the `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` envs (on Vercel, or in
-`.env.local` for dev). Unset or empty `BASIC_AUTH_USER` disables the gate. The Vercel middleware
-reads them from `process.env` at request time, but Vercel snapshots env vars into each deployment,
-so setting or rotating them takes effect on the next deploy (no code change needed, just redeploy).
+Optional site-wide HTTP basic auth (`middleware.ts`, emulated locally by `vercel dev`). Off by
+default; enable by setting the `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` envs (on Vercel, or in
+`.env` for dev). Unset or empty `BASIC_AUTH_USER` disables the gate. The middleware `matcher`
+skips Vite's dev-only paths (`/src/*`, `/@vite/*`, pre-bundled deps and friends) so `vercel dev`
+page refreshes stay fast; those paths don't exist in production builds, so deployed coverage is
+unchanged. The middleware reads them
+from `process.env` at request time, but Vercel snapshots env vars into each deployment, so setting
+or rotating them takes effect on the next deploy (no code change needed, just redeploy).

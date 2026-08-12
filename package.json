@@ -38,6 +38,13 @@
       "react-dom": "19.2.0",
       "zod": "^4.4.3"
     },
+    "packageExtensions": {
+      "@vercel/static-build": {
+        "dependencies": {
+          "@vercel/build-utils": "14.0.5"
+        }
+      }
+    },
     "patchedDependencies": {}
   }
 }

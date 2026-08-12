@@ -2,7 +2,8 @@ import { useState } from "react"
 import envelope from "../assets/envelope.png"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
-import { addNotificationEmail, enablePushNotifications } from "../mocks"
+import { saveContactEmail } from "../auth"
+import { enablePushNotifications } from "../mocks"
 import { useApp } from "../state/app"
 
 type Step = "main" | "email" | "thanks"
@@ -43,7 +44,7 @@ export function NotificationsFlow() {
     }
     setSaving(true)
     try {
-      await addNotificationEmail(email.trim())
+      await saveContactEmail(email.trim())
       setStep("thanks")
     } catch {
       setError("failed")

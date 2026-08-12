@@ -76,7 +76,7 @@ export interface DevKnobs {
   lookup: "auto" | "not-found" | "one-role" | "two-roles"
   /** Outcome of the next signature attempt. */
   sign: SignOutcome
-  /** Mock latency in ms for lookups / signing / OAuth. */
+  /** Mock latency in ms for lookups / signing. */
   latencyMs: number
 }
 
@@ -98,7 +98,6 @@ const KEYS = {
   NOTIF_SEEN: "lcw.notifications-seen",
   VERIFIED_ROLES: "lcw.verified-roles",
   TAG_SHARED: "lcw.tag-shared",
-  EMAIL: "lcw.notification-email",
 }
 
 const params = new URLSearchParams(window.location.search)
@@ -141,12 +140,6 @@ export const mockUser: WaitlistUser = {
 
 export function referralLink(user: WaitlistUser): string {
   return `invite.zk.money/?${user.handle}`
-}
-
-/** Simulates the native X OAuth round-trip and returns the joined user. */
-export async function joinWithX(): Promise<WaitlistUser> {
-  await delay(devKnobs.latencyMs)
-  return mockUser
 }
 
 /**
@@ -196,11 +189,6 @@ export async function signToVerify(flavor: RoleId): Promise<SignResult> {
 export async function enablePushNotifications(): Promise<NotificationPermission> {
   if (!("Notification" in window)) return "denied"
   return Notification.requestPermission()
-}
-
-export async function addNotificationEmail(email: string): Promise<void> {
-  await delay(devKnobs.latencyMs)
-  localStorage.setItem(KEYS.EMAIL, email)
 }
 
 // ---------------------------------------------------------------------------
