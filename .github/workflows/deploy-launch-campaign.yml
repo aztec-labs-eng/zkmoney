@@ -40,6 +40,8 @@ on:
     branches: [main, next]
     paths:
       - "packages/launch-campaign-web/**"
+      # src/main.tsx bundles the design-system CSS via a relative import.
+      - "packages/design-system/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
@@ -48,6 +50,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "packages/launch-campaign-web/**"
+      # src/main.tsx bundles the design-system CSS via a relative import.
+      - "packages/design-system/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
@@ -95,8 +99,8 @@ jobs:
       # input set to false downgrades either branch to preview.
       SLOT:
         ${{ (github.event_name != 'pull_request' && github.event.inputs.production != 'false' &&
-        (github.ref == 'refs/heads/main' && 'production' ||
-        github.ref == 'refs/heads/next' && 'staging')) || 'preview' }}
+        (github.ref == 'refs/heads/main' && 'production' || github.ref == 'refs/heads/next' &&
+        'staging')) || 'preview' }}
     # Drafts deploy nothing (previews start at ready_for_review) unless the
     # vercel-deploy label opts them in; re-adding that label re-triggers a
     # deploy, while additions of any other label do not. Fork PRs get no
