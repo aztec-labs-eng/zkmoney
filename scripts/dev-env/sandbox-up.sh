@@ -21,6 +21,8 @@
 #       paylink — funding self-drives its own blocks) don't need it, and its
 #       ~72s/block warps race the chain clock ~9× wall speed, which drifts past
 #       UTC midnight mid-run and trips the FPC's day-freshness check.
+#   5c. The sandbox config profile (generated from what just deployed) and the
+#       config-service serving it on 8083, for profile-mode boot.
 #
 # After this, `pnpm dev` (VITE_* defaults already point at the local stack)
 # and `pnpm test:smoke` to assert the app boots clean.
@@ -39,6 +41,14 @@ AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$REPO_ROOT/packages/backend/
 AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
+
+# The config leaf, built before anything starts. Both the profile generator and the config server
+# import its compiled output, and its build wipes @obsidion/core's dist — harmless here, but not
+# once services are running off that dist. Unconditional: a stale dist would have the generator and
+# the app exercising code the checkout no longer contains.
+say "building @obsidion/config-service"
+(cd "$REPO_ROOT/packages/backend" && pnpm build:config-service) > "$LOG_DIR/config-build.log" 2>&1 || {
+  echo "@obsidion/config-service build failed (see $LOG_DIR/config-build.log)"; exit 1; }
 
 # --no-ticker is consumed here; everything else is forwarded to the launcher.
 # Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
@@ -265,9 +275,39 @@ else
   say "block ticker disabled (--no-ticker): self-driving flows only; avoids chain-clock midnight drift"
 fi
 
+# ── 5c. Sandbox config profile + config-service on 8083 ──────────────────────
+# Regenerated on every run, from the registry and oxide manifest the steps above
+# produced. The document expires 24h after generation and clients hard-fail an
+# expired one, so a sandbox left up past that stops booting wallets until this
+# script runs again.
+CONFIG_DIR="$BACKEND_DIR/config-service"
+PROFILE_DIR="$CONFIG_DIR/generated"
+say "generating sandbox config profile"
+(cd "$CONFIG_DIR" && pnpm generate:sandbox) > "$LOG_DIR/config-profile.log" 2>&1 || {
+  echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
+
+if port_in_use 8083; then
+  say "config-service already on 8083"
+else
+  say "starting config-service (serving $PROFILE_DIR)"
+  # No manifest passthrough here: the profile points every client at the address
+  # registry's /oxide/sandbox.json, so there is one manifest authority.
+  (cd "$CONFIG_DIR" && PORT=8083 CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \
+    nohup pnpm start > "$LOG_DIR/config-service.log" 2>&1 &)
+  wait_http http://localhost:8083/health 30 1 || {
+    echo "config-service did not come up (see $LOG_DIR/config-service.log)"; exit 1; }
+fi
+# A listener is not the right listener: the testnet launcher also binds 8083, serving the committed
+# staging document and no sandbox profile at all. Assert the document this run just generated is
+# actually reachable rather than reporting OK for someone else's server.
+wait_http http://localhost:8083/profiles/sandbox.json 10 1 || {
+  echo "8083 is serving something other than this sandbox profile — stop the other config-service"
+  echo "(scripts/start-servers-testnet.sh also binds it) and rerun."; exit 1; }
+say "config profile OK (http://localhost:8083/profiles/sandbox.json)"
+
 echo ""
 say "endpoint summary"
-for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "5060/health" "5070/health" "5090/health"; do
+for p in "8082/health" "8082/addresses/latest.json" "8082/oxide/sandbox.json" "8083/health" "8083/profiles/sandbox.json" "5060/health" "5070/health" "5090/health"; do
   printf "  %-30s %s\n" "$p" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p")"
 done
 echo ""
