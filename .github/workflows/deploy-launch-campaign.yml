@@ -6,7 +6,8 @@ name: Deploy Launch Campaign (Vercel)
 # deploy path, and anyone who can push or PR to this repo (including bots)
 # triggers deploys without being a Vercel team member.
 #
-#   - push to `next`           -> production slot
+#   - push to `main`           -> production slot
+#   - push to `next`           -> `staging` custom environment
 #   - PRs touching these paths -> preview slot, from ready_for_review (drafts
 #                                 and fork PRs deploy nothing)
 #   - `vercel-deploy` label    -> opts a draft PR into previews; re-adding the
@@ -36,7 +37,7 @@ name: Deploy Launch Campaign (Vercel)
 
 on:
   push:
-    branches: [next]
+    branches: [main, next]
     paths:
       - "packages/launch-campaign-web/**"
       - "pnpm-lock.yaml"
@@ -54,7 +55,8 @@ on:
   workflow_dispatch:
     inputs:
       production:
-        description: "Deploy to the production slot (only honored on next; false -> preview)"
+        description:
+          "Deploy to the branch's slot (main -> production, next -> staging); false -> preview"
         required: false
         default: true
         type: boolean
@@ -88,10 +90,13 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      # Only next hits the production slot; PRs and any other ref preview.
+      # main hits the production slot, next hits the `staging` custom
+      # environment; PRs and any other ref preview. The dispatch `production`
+      # input set to false downgrades either branch to preview.
       SLOT:
-        ${{ (github.ref == 'refs/heads/next' && github.event_name != 'pull_request' &&
-        github.event.inputs.production != 'false') && 'production' || 'preview' }}
+        ${{ (github.event_name != 'pull_request' && github.event.inputs.production != 'false' &&
+        (github.ref == 'refs/heads/main' && 'production' ||
+        github.ref == 'refs/heads/next' && 'staging')) || 'preview' }}
     # Drafts deploy nothing (previews start at ready_for_review) unless the
     # vercel-deploy label opts them in; re-adding that label re-triggers a
     # deploy, while additions of any other label do not. Fork PRs get no
@@ -157,20 +162,20 @@ jobs:
       - name: Pull Vercel environment
         run: vercel pull --yes --environment="$SLOT" --token "$VC_TOKEN" --cwd "$PKG_DIR"
 
-      # Preview builds ship the mock dev tooling (gear panel, avatar dev window, ?screen=
-      # params); production never gets the flag. Written as a dotenv file because
+      # Preview and staging builds ship the mock dev tooling (gear panel, avatar dev window,
+      # ?screen= params); production never gets the flag. Written as a dotenv file because
       # `vercel build` composes the build env from the pulled project env and forwards no
       # ambient process.env (same constraint as deploy-web-wallet).
-      - name: Enable dev tools on preview builds
+      - name: Enable dev tools on non-production builds
         if: env.SLOT != 'production'
         run: echo "VITE_ENABLE_DEV_TOOLS=true" > "$PKG_DIR/.env.production.local"
 
       - name: Build and deploy
         run: |
-          PROD=""
-          [ "$SLOT" = "production" ] && PROD="--prod"
-          vercel build $PROD --token "$VC_TOKEN" --cwd "$PKG_DIR"
-          DEPLOY_URL=$(vercel deploy --prebuilt $PROD --token "$VC_TOKEN" --yes --cwd "$PKG_DIR")
+          TARGET=""
+          [ "$SLOT" != "preview" ] && TARGET="--target=$SLOT"
+          vercel build $TARGET --token "$VC_TOKEN" --cwd "$PKG_DIR"
+          DEPLOY_URL=$(vercel deploy --prebuilt $TARGET --token "$VC_TOKEN" --yes --cwd "$PKG_DIR")
           echo "DEPLOY_URL=$DEPLOY_URL" >> "$GITHUB_ENV"
 
           # Stable per-PR alias, re-pointed on every deploy. (The CLI's
@@ -194,12 +199,13 @@ jobs:
         with:
           script: |
             const isPR = context.eventName === 'pull_request';
-            const prod = process.env.SLOT === 'production';
+            const slot = process.env.SLOT;
+            const prod = slot === 'production';
             const { data: dep } = await github.rest.repos.createDeployment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               ref: isPR ? context.payload.pull_request.head.sha : context.sha,
-              environment: `${prod ? 'Production' : 'Preview'} - ${process.env.PROJECT_NAME}`,
+              environment: `${slot[0].toUpperCase() + slot.slice(1)} - ${process.env.PROJECT_NAME}`,
               auto_merge: false,
               required_contexts: [],
               transient_environment: false,
