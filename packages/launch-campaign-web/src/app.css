@@ -1,0 +1,2080 @@
+/* Launch campaign styles. Tokens come from the design system (styles.css); values that differ
+   here (e.g. the #9c04ff -> #0693ff CTA gradient) are taken verbatim from the campaign Figma. */
+
+@font-face {
+  font-family: "Sen";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("./assets/fonts/Sen-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("./assets/fonts/Outfit-800-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./assets/fonts/GeistMono-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("./assets/fonts/Roboto-latin.woff2") format("woff2");
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: #070707;
+  color: var(--text-primary, #fdfdfd);
+  font-family: var(--font-body, "Sen", sans-serif);
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+:root {
+  --lcw-gradient-cta: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
+  --lcw-mono: "Geist Mono", ui-monospace, monospace;
+}
+
+/* ---- Screen scaffold + background ------------------------------------- */
+
+/* Screens are designed to fit the viewport: exactly 100vh, never scrolled. */
+.lcw-screen {
+  position: relative;
+  height: 100vh;
+  overflow: clip;
+}
+
+.lcw-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Glow geometry from the Figma "gradient" frame: a 2373.95x1322.55 blurred-ellipse SVG whose box
+   sits at (-505.84, 71.35) inside a 749px band anchored to the bottom of the 1280 frame. */
+.lcw-bg__glow {
+  position: absolute;
+  left: calc(50% - 1145.84px);
+  bottom: -644.9px;
+  width: 2373.95px;
+  height: 1322.55px;
+  max-width: none;
+}
+
+.lcw-bg--dim {
+  opacity: 0.65;
+}
+
+.lcw-confetti {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* ---- Header ------------------------------------------------------------ */
+
+.lcw-header {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1280px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 40px;
+  z-index: 10;
+}
+
+.lcw-logo-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lcw-logo-tile {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: #181818;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  flex: none;
+}
+
+.lcw-logo-tile__coins {
+  position: absolute;
+  left: -15.7px;
+  top: 26.2px;
+  width: 73.1px;
+  height: 34.1px;
+  max-width: none;
+}
+
+.lcw-logo-tile__zk,
+.lcw-logo-tile__money {
+  position: absolute;
+  font-size: 10.5px;
+  line-height: 0.77;
+  letter-spacing: -0.24px;
+  color: #fff;
+}
+
+.lcw-logo-tile__zk {
+  left: 6.5px;
+  top: 13px;
+}
+
+.lcw-logo-tile__money {
+  left: 6px;
+  top: 21.2px;
+}
+
+.lcw-logo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lcw-logo-text__name {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.6px;
+  color: var(--text-primary);
+}
+
+.lcw-logo-text__by {
+  font-family: var(--lcw-mono);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  color: var(--text-secondary);
+}
+
+.lcw-logo-text__tag {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  color: var(--text-secondary);
+}
+
+.lcw-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid #9c04ff;
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.15);
+  object-fit: cover;
+}
+
+.lcw-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.lcw-status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-green);
+  animation: lcw-blink 2.6s ease-in-out infinite;
+}
+
+@keyframes lcw-blink {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 6px rgba(86, 231, 157, 0.8);
+  }
+  50% {
+    opacity: 0.25;
+    box-shadow: none;
+  }
+}
+
+.lcw-status__label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lcw-status__value {
+  font-size: 11px;
+  font-weight: 500;
+  color: #fff;
+}
+
+/* ---- Buttons ----------------------------------------------------------- */
+
+.lcw-btn-gradient {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 56px;
+  padding: 12px 58px;
+  border: none;
+  border-radius: 9999px;
+  background: var(--lcw-gradient-cta);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lcw-btn-gradient:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.lcw-btn-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 24px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.lcw-btn-glass:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.lcw-textlink {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 24px;
+}
+
+/* ---- Hover / press feedback ---------------------------------------------- */
+/* Glass surfaces brighten via background-color (their gradient variants keep their
+   background-image and brighten via filter instead); presses compress slightly. */
+
+.lcw-btn-gradient,
+.lcw-btn-glass,
+.lcw-row__cta,
+.lcw-close,
+.lcw-connect,
+.lcw-wallets__item,
+.lcw-field__paste {
+  transition:
+    background-color 0.15s ease,
+    filter 0.15s ease,
+    color 0.15s ease,
+    transform 0.1s ease;
+}
+
+.lcw-btn-gradient:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+
+.lcw-btn-gradient:not(:disabled):active {
+  filter: brightness(0.95);
+  transform: scale(0.98);
+}
+
+.lcw-btn-glass:not(:disabled):hover,
+.lcw-row__cta:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.lcw-btn-glass:not(:disabled):active,
+.lcw-row__cta:active {
+  background-color: rgba(255, 255, 255, 0.13);
+  transform: scale(0.97);
+}
+
+.lcw-row__cta--highlight:hover {
+  filter: brightness(1.12);
+}
+
+.lcw-row__cta--highlight:active {
+  filter: brightness(0.95);
+}
+
+.lcw-close:hover {
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.lcw-close:active {
+  transform: scale(0.92);
+}
+
+.lcw-field__clear:hover {
+  background-color: rgba(255, 255, 255, 0.4);
+}
+
+.lcw-connect:hover,
+.lcw-wallets__item:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.lcw-connect:active,
+.lcw-wallets__item:active {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.lcw-field__paste:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.lcw-field__paste:active {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.lcw-textlink:hover,
+.lcw-verified__skip:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lcw-textlink:active,
+.lcw-verified__skip:active {
+  opacity: 0.8;
+}
+
+.lcw-sharesheet__item {
+  transition: color 0.15s ease;
+}
+
+.lcw-sharesheet__logo {
+  transition: transform 0.15s ease;
+}
+
+.lcw-sharesheet__item:hover {
+  color: var(--text-primary);
+}
+
+.lcw-sharesheet__item:hover .lcw-sharesheet__logo {
+  transform: scale(1.06);
+}
+
+.lcw-sharesheet__item:active .lcw-sharesheet__logo {
+  transform: scale(0.98);
+}
+
+.lcw-referral__copy {
+  transition: opacity 0.15s ease;
+}
+
+.lcw-referral__copy:hover {
+  opacity: 0.75;
+}
+
+/* ---- Landing ----------------------------------------------------------- */
+
+.lcw-landing__coins {
+  position: absolute;
+  top: 87px;
+  left: calc(50% - 1060px);
+  width: 1004px;
+  height: 1004px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.lcw-landing__content {
+  position: relative;
+  width: min(1280px, 100%);
+  margin: 0 auto;
+  height: 100%;
+  padding: 200px 140px 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  z-index: 2;
+}
+
+.lcw-landing__text {
+  width: min(556px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  /* Centers in the space left above the in-flow feature card. */
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+.lcw-landing__badge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  padding: 3px 12px 3px 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  margin-bottom: 32px;
+}
+
+.lcw-landing__badge-early {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.lcw-landing__badge-count {
+  font-family: var(--lcw-mono);
+  font-size: 12px;
+  color: var(--accent-green);
+}
+
+.lcw-landing__headline {
+  margin: 0 0 10px;
+  font-size: 60px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.6px;
+  color: #fff;
+}
+
+.lcw-landing__subhead {
+  margin: 0 0 32px;
+  max-width: 360px;
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+.lcw-landing__cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+}
+
+.lcw-landing__microcopy {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+/* In flow below the CTA block so the two can never collide; the transform reproduces the
+   Figma offset (card left edge at calc(50% - 56px)) without affecting layout. */
+.lcw-landing__info {
+  flex: none;
+  align-self: center;
+  transform: translateX(222px);
+  margin-top: 32px;
+  width: 556px;
+  display: flex;
+  gap: 23px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lcw-landing__feature {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.lcw-landing__feature-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+
+.lcw-landing__feature-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0;
+}
+
+.lcw-landing__feature-text b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.lcw-landing__feature-text span {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.lcw-landing__divider {
+  width: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ---- Verified (screen 2) ----------------------------------------------- */
+
+.lcw-verified__content {
+  position: relative;
+  width: min(1280px, 100%);
+  margin: 0 auto;
+  height: 100%;
+  padding: 120px 140px 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  z-index: 2;
+}
+
+.lcw-verified__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.lcw-verified__position {
+  margin: 0;
+  font-family: var(--lcw-mono);
+  font-size: 12px;
+  color: var(--accent-green);
+}
+
+.lcw-verified__headline {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  color: var(--text-primary);
+}
+
+.lcw-verified__subhead {
+  margin: 0;
+  max-width: 276px;
+  font-size: 18px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.lcw-verified__card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+
+.lcw-verified__jump {
+  margin: 0;
+  max-width: 292px;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.lcw-verified__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: min(400px, 100%);
+}
+
+.lcw-verified__share {
+  width: 100%;
+}
+
+.lcw-verified__skip {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* ---- Share card --------------------------------------------------------- */
+
+/* Fixed width + max-width (not min()) because the parent is content-sized; a percentage there
+   resolves against the widest sibling and shrinks the card. */
+.lcw-sharecard {
+  width: 358px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lcw-sharecard__canvas {
+  position: relative;
+  height: 216px;
+  border-radius: 15.4px;
+  border: 1.28px solid #212121;
+  background: #181818;
+  overflow: hidden;
+}
+
+/* Figma export of the card backdrop (gradient + static copy), pre-clipped to the card bounds. */
+.lcw-sharecard__bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lcw-sharecard__coin {
+  position: absolute;
+  width: 65px;
+  height: 58px;
+  object-fit: contain;
+}
+
+.lcw-sharecard__coin--left {
+  left: 17.7px;
+  top: 61.3px;
+}
+
+.lcw-sharecard__coin--right {
+  left: 282.7px;
+  top: 116px;
+}
+
+.lcw-sharecard__chip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(calc(-50% + 0.5px), calc(-50% + 5.3px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8.5px;
+  padding: 17px;
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset -1.1px 0 18.2px rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(4px);
+}
+
+.lcw-sharecard__avatar {
+  width: 40.5px;
+  height: 40.5px;
+  border-radius: 999px;
+  border: 1.56px solid #9c04ff;
+  object-fit: cover;
+}
+
+.lcw-sharecard__handle {
+  margin: 0;
+  font-size: 17.6px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.lcw-sharecard__domain {
+  margin: 0;
+  font-size: 13.7px;
+  color: var(--text-secondary);
+}
+
+.lcw-sharecard__pill {
+  position: absolute;
+  left: 37.4px;
+  bottom: 11px;
+  display: flex;
+  align-items: center;
+  height: 15.4px;
+  padding: 0 7.7px;
+  border-radius: 2.6px;
+  background: rgba(0, 0, 0, 0.81);
+  font-family: Roboto, sans-serif;
+  font-size: 10px;
+  font-weight: 500;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.lcw-sharecard__from {
+  margin: 0;
+  font-family: Roboto, sans-serif;
+  font-size: 12.8px;
+  color: var(--text-primary);
+}
+
+/* ---- Queue actions (screen 3) ------------------------------------------ */
+
+.lcw-queue__content {
+  position: relative;
+  width: min(1280px, 100%);
+  margin: 0 auto;
+  height: 100%;
+  padding: 120px 140px 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  z-index: 2;
+}
+
+.lcw-queue__position {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.lcw-queue__position p {
+  margin: 0;
+}
+
+.lcw-queue__label {
+  font-family: var(--lcw-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  background: linear-gradient(90deg, #c188ff 0%, #7cc4ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lcw-queue__number {
+  font-family: Outfit, var(--font-display);
+  font-size: 64px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.lcw-queue__delta {
+  font-family: var(--lcw-mono);
+  font-size: 14px;
+  color: var(--accent-green);
+}
+
+.lcw-queue__wait {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.lcw-queue__wait b {
+  color: var(--text-primary);
+}
+
+.lcw-queue__actions-wrapper {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.lcw-queue__heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+/* Fixed width + max-width for the same content-sized-parent reason as .lcw-sharecard. */
+.lcw-queue__actions {
+  width: 518px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lcw-queue__divider {
+  width: 100%;
+  margin: 0;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lcw-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.lcw-row__icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+
+.lcw-row__zk {
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.lcw-row__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lcw-row__title {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.lcw-row__subtext {
+  font-family: var(--lcw-mono);
+  font-size: 12px;
+  color: var(--accent-green);
+}
+
+.lcw-row__cta {
+  flex: none;
+  width: 110px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.lcw-row__cta--highlight {
+  background: var(--lcw-gradient-cta);
+}
+
+.lcw-row__done {
+  font-size: 14px;
+  font-weight: 500;
+  padding-right: 12px;
+  background: linear-gradient(90deg, #c188ff 0%, #7cc4ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Same ✓-status text style as .lcw-row__done; the invite row keeps its CTA next to it. */
+.lcw-row__joined {
+  font-size: 14px;
+  font-weight: 500;
+  background: linear-gradient(90deg, #c188ff 0%, #7cc4ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+}
+
+/* Padding is cancelled by the negative margin so the pill reveal never shifts layout; it also
+   widens the hit target. */
+.lcw-queue__notify {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -10px -16px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 0.15s ease;
+}
+
+.lcw-queue__notify:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.lcw-queue__notify svg {
+  transform-origin: 50% 15%;
+}
+
+.lcw-queue__notify:hover svg {
+  animation: lcw-bell-ring 0.6s ease;
+}
+
+@keyframes lcw-bell-ring {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(14deg);
+  }
+  45% {
+    transform: rotate(-10deg);
+  }
+  70% {
+    transform: rotate(5deg);
+  }
+}
+
+/* ---- Granted ("You're in!"), reuses the queue scaffold ------------------- */
+
+.lcw-granted__launch {
+  font-size: 16px;
+}
+
+/* ---- Modal ------------------------------------------------------------- */
+
+.lcw-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.lcw-sheet {
+  position: relative;
+  width: min(500px, 100%);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px;
+  border-radius: 24px;
+  border: 1px solid #303030;
+  background: var(--surface-sheet, #212121);
+  box-shadow: 0 0 40px 33px rgba(0, 0, 0, 0.15);
+}
+
+.lcw-sheet__close {
+  position: absolute;
+  top: 23px;
+  right: 23px;
+}
+
+.lcw-sheet__confetti {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 500px;
+  height: 500px;
+  /* Decorative; clamped to the sheet so it never makes the sheet scrollable. */
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.lcw-close {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.6);
+  z-index: 2;
+}
+
+.lcw-privacy {
+  position: relative;
+  flex: none;
+  width: calc(100% + 48px);
+  margin: -24px -24px 24px;
+  min-height: 74px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 66px;
+  border-radius: 23px 23px 0 0;
+  background: #29312d;
+}
+
+.lcw-privacy__shield {
+  flex: none;
+}
+
+.lcw-privacy__text {
+  margin: 0;
+  flex: 1;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--accent-green);
+}
+
+.lcw-spinner {
+  border: 4px solid rgba(99, 102, 241, 0.15);
+  border-top-color: #5865f2;
+  border-radius: 50%;
+  flex: none;
+  animation: lcw-spin 0.9s linear infinite;
+}
+
+@keyframes lcw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- Verify flow -------------------------------------------------------- */
+
+.lcw-verify {
+  width: min(368px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lcw-verify__art {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.lcw-verify__img--zk {
+  width: 239px;
+  height: 168px;
+}
+
+.lcw-verify__img--aztec {
+  width: 156px;
+  height: 169px;
+  margin-left: 11px;
+}
+
+.lcw-verify__chip {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 182.5px;
+  height: 44.3px;
+  padding: 9.8px;
+  border-radius: 9.8px;
+  border: 0.65px solid rgba(189, 189, 189, 0.1);
+  background: rgba(132, 132, 132, 0.2);
+  box-shadow: inset -0.65px 0 10.4px rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(5px);
+  transform: rotate(-2.11deg);
+}
+
+.lcw-verify__chip--zk {
+  left: 30px;
+  top: 103px;
+}
+
+.lcw-verify__chip--aztec {
+  left: 0;
+  top: 84px;
+}
+
+.lcw-verify__chip-icon {
+  flex: none;
+  width: 23.6px;
+  height: 23.6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 9.2px rgba(0, 0, 0, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lcw-verify__chip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1.8px;
+}
+
+.lcw-verify__chip-text b {
+  font-size: 9.8px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.lcw-verify__chip-text i {
+  font-style: normal;
+  font-size: 7.8px;
+  line-height: 1.35;
+  color: var(--accent-green);
+}
+
+.lcw-verify__title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.lcw-verify__subtext {
+  margin: 0 0 32px;
+  max-width: 242px;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.lcw-connect {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+
+.lcw-connect__icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--lcw-gradient-cta);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lcw-connect__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lcw-connect__text b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.lcw-connect__text span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.lcw-connect__chevron {
+  flex: none;
+}
+
+.lcw-or {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 12px 0;
+}
+
+.lcw-or hr {
+  flex: 1;
+  margin: 0;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lcw-or span {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lcw-field {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.lcw-field__label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.lcw-field__input {
+  width: 100%;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lcw-field__input--error {
+  border-color: var(--accent-pink);
+  background: rgba(254, 112, 139, 0.05);
+}
+
+/* Ticket-confirmed amber border for the claimed residual state (Figma export shows white). */
+.lcw-field__input--claimed {
+  border-color: var(--accent-gold);
+  background: rgba(238, 208, 78, 0.05);
+}
+
+.lcw-field__raw {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lcw-field__raw::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.5;
+}
+
+.lcw-field__input:focus-within:not(.lcw-field__input--error):not(.lcw-field__input--claimed) {
+  border-color: #4a4a4a;
+}
+
+/* Autofill must keep the field's dark appearance. WebKit/Blink paint an opaque UA background and
+   dark text; the inset shadow repaints it with the field color composited over the sheet
+   (#212121 + 5% white = #2c2c2c) and the endless transition holds off Blink's late repaint. */
+.lcw-field__raw:-webkit-autofill,
+.lcw-field__raw:-webkit-autofill:hover,
+.lcw-field__raw:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #2c2c2c inset;
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--text-primary);
+  border-radius: 12px;
+  transition: background-color 2147483647s ease-out;
+}
+
+/* Firefox's autofill tint. Kept separate: a group with an unsupported selector would be dropped. */
+.lcw-field__raw:autofill {
+  box-shadow: 0 0 0 1000px #2c2c2c inset;
+  -webkit-text-fill-color: var(--text-primary);
+  border-radius: 12px;
+}
+
+.lcw-field__edit {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+}
+
+.lcw-field__paste {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lcw-field__clear {
+  width: 20px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.lcw-field__clear svg {
+  width: 8px;
+  height: 8px;
+}
+
+.lcw-field__error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--accent-pink);
+}
+
+.lcw-field__claimed {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--accent-gold);
+}
+
+.lcw-field__roles {
+  width: 100%;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid #7de0b0;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.lcw-field__roles-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--text-primary);
+}
+
+.lcw-field__role {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #7de0b0;
+}
+
+.lcw-addr {
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--text-primary);
+}
+
+.lcw-addr b {
+  font-weight: 700;
+}
+
+.lcw-addr__muted {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.lcw-verify__sign {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.lcw-verify__sign .lcw-btn-gradient {
+  width: 100%;
+  font-size: 16px;
+}
+
+.lcw-helper {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 14px;
+  text-align: left;
+  color: var(--text-secondary);
+}
+
+.lcw-helper svg {
+  flex: none;
+}
+
+.lcw-wallets {
+  width: min(368px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.lcw-wallets__label {
+  margin: 12px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.lcw-wallets__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lcw-wallets__item img {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+
+.lcw-wallets__item b {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.lcw-wallets .lcw-helper {
+  margin-top: 12px;
+}
+
+.lcw-signing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding: 40px 0;
+}
+
+.lcw-signing p {
+  margin: 0;
+  max-width: 178px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.lcw-result {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+  text-align: center;
+}
+
+.lcw-result__badge {
+  width: 141px;
+  height: 141px;
+  object-fit: contain;
+}
+
+.lcw-result__caption {
+  margin: 0;
+  font-family: var(--lcw-mono);
+  font-size: 12px;
+  color: var(--accent-green);
+}
+
+.lcw-result h2 {
+  margin: 0;
+  max-width: 280px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  color: var(--text-primary);
+}
+
+.lcw-result p {
+  margin: 0;
+  max-width: 254px;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+.lcw-result .lcw-btn-glass {
+  margin-top: 12px;
+}
+
+/* ---- Notifications flow -------------------------------------------------- */
+
+.lcw-notif {
+  width: min(400px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 0 16px;
+}
+
+.lcw-notif__art {
+  width: 277px;
+  height: 222px;
+  object-fit: contain;
+  margin-bottom: 32px;
+}
+
+.lcw-notif__title {
+  margin: 0 0 12px;
+  max-width: 328px;
+  font-size: 22px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.lcw-notif__option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: 0 0 22px rgba(0, 0, 0, 0.05);
+}
+
+.lcw-notif__option-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lcw-notif__option b {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.lcw-notif__cta {
+  width: 100px;
+  font-weight: 700;
+}
+
+.lcw-notif__email-title {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.lcw-notif__email-title h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lcw-notif__email-title .lcw-back {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.lcw-notif .lcw-btn-gradient {
+  width: 100%;
+  margin-top: 24px;
+  font-size: 16px;
+}
+
+/* ---- Share tag / invite flows -------------------------------------------- */
+
+.lcw-share,
+.lcw-invite {
+  width: min(368px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+}
+
+.lcw-share__badge {
+  margin: 0 0 8px;
+  font-family: var(--lcw-mono);
+  font-size: 12px;
+  color: var(--accent-green);
+}
+
+.lcw-share__title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.lcw-share__subtext {
+  margin: 0 0 32px;
+  max-width: 248px;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.lcw-share__cta {
+  width: 100%;
+  margin: 32px 0 24px;
+}
+
+.lcw-invite__art {
+  position: relative;
+  width: 219px;
+  margin-bottom: 24px;
+}
+
+.lcw-invite__gift {
+  display: block;
+  width: 164px;
+  height: 164px;
+  margin-left: 27.5px;
+}
+
+.lcw-invite__chip {
+  left: 0;
+  top: 123px;
+  width: 217.4px;
+  height: 52.8px;
+  padding: 11.7px;
+  border-radius: 11.7px;
+  gap: 5.8px;
+}
+
+.lcw-invite__chip .lcw-verify__chip-icon {
+  width: 28.1px;
+  height: 28.1px;
+}
+
+.lcw-invite__chip .lcw-verify__chip-text b {
+  font-size: 11.7px;
+}
+
+.lcw-invite__chip .lcw-verify__chip-text i {
+  font-size: 9.3px;
+}
+
+.lcw-referral {
+  width: 100%;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lcw-referral__label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.lcw-referral__value {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lcw-referral__copy {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+.lcw-invite__buttons {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.lcw-invite__copy {
+  flex: 1;
+  height: 56px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.lcw-invite__share {
+  flex: 1;
+  padding: 12px 0;
+}
+
+.lcw-sharesheet {
+  width: min(368px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32px 0 8px;
+}
+
+.lcw-sharesheet h2 {
+  margin: 0 0 32px;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lcw-sharesheet__grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 32px;
+}
+
+.lcw-sharesheet__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.lcw-sharesheet__logo {
+  width: 101px;
+  height: 101px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  overflow: hidden;
+}
+
+.lcw-sharesheet .lcw-referral {
+  margin-top: 32px;
+}
+
+/* ---- Dev panel ----------------------------------------------------------- */
+
+.lcw-dev__toggle {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 100;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(20, 20, 20, 0.9);
+  color: #9ca0b8;
+}
+
+.lcw-dev {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 100;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(16, 16, 18, 0.96);
+  font-size: 12px;
+}
+
+.lcw-dev__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lcw-dev__head button {
+  background: none;
+  border: none;
+  color: #9ca0b8;
+  font-size: 16px;
+}
+
+.lcw-dev label {
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #808396;
+}
+
+.lcw-dev__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lcw-dev__row button {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #dcdff0;
+  font-size: 11px;
+}
+
+.lcw-dev__row button.is-active {
+  background: #6d28d9;
+  color: #fff;
+}
+
+/* Avatar-toggled dev window: same chrome as the panel, anchored below the header. */
+.lcw-dev--window {
+  bottom: auto;
+  top: 84px;
+}
+
+.lcw-dev input,
+.lcw-dev select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #dcdff0;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.lcw-dev option {
+  background: #101012;
+}
+
+/* ---- Mobile ------------------------------------------------------------- */
+/* From the 402px mobile Figma frames: centered hero under a 200px top inset, coins full-bleed
+   below the text, feature callouts and joined-badge off-canvas (hidden). */
+
+@media (max-width: 1023px) {
+  .lcw-header {
+    left: 0;
+    transform: none;
+    width: 100%;
+    padding: 20px 16px;
+    gap: 12px;
+  }
+
+  /* Long @handles truncate instead of running under the status pill. */
+  .lcw-logo-group {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .lcw-logo-text {
+    min-width: 0;
+  }
+
+  .lcw-logo-text__name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lcw-status {
+    flex: none;
+    padding: 12px 16px;
+  }
+
+  .lcw-status__label {
+    white-space: nowrap;
+  }
+
+  .lcw-landing__content {
+    padding: min(200px, 24svh) 16px 20px;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .lcw-landing__text {
+    width: 100%;
+    max-width: 370px;
+    align-items: center;
+    text-align: center;
+    /* The feature card is hidden here; content packs to the top per the mobile frame. */
+    margin: 0;
+  }
+
+  .lcw-landing__badge {
+    display: none;
+  }
+
+  .lcw-landing__headline {
+    font-size: clamp(40px, 12vw, 48px);
+  }
+
+  .lcw-landing__subhead {
+    font-size: 16px;
+    max-width: 282px;
+  }
+
+  .lcw-landing__cta {
+    max-width: 100%;
+  }
+
+  .lcw-btn-gradient {
+    max-width: 100%;
+    padding: 12px min(58px, 12vw);
+  }
+
+  .lcw-landing__coins {
+    top: 466px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .lcw-landing__info {
+    display: none;
+  }
+
+  .lcw-verified__content {
+    padding: 120px 16px 40px;
+    gap: 32px;
+  }
+
+  .lcw-queue__content {
+    padding: 110px 16px 40px;
+    gap: 32px;
+  }
+
+  .lcw-queue__actions {
+    padding: 16px;
+  }
+
+  .lcw-queue__heading {
+    text-align: center;
+  }
+
+  .lcw-row__title {
+    font-size: 17px;
+    white-space: normal;
+  }
+
+  .lcw-row__cta {
+    width: auto;
+    padding: 8px 14px;
+  }
+
+  .lcw-overlay {
+    padding: 16px;
+  }
+
+  .lcw-sheet {
+    max-height: calc(100dvh - 32px);
+  }
+
+  .lcw-privacy {
+    padding: 10px 56px 10px 16px;
+  }
+
+  /* 16px stops iOS Safari from auto-zooming focused inputs. */
+  .lcw-field__raw {
+    font-size: 16px;
+  }
+}
+
+/* Mobile: the status pill is dropped entirely; the header holds only the logo/identity group. */
+@media (max-width: 639px) {
+  .lcw-status {
+    display: none;
+  }
+}
