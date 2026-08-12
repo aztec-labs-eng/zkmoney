@@ -191,7 +191,7 @@ Benefits:
 ### With Foundation
 
 The mobile foundation fork uses `BarretenbergApiNative` for crypto operations. See
-[foundation.md](foundation.md).
+[FOUNDATION.md](FOUNDATION.md).
 
 ### With Prover
 
@@ -213,7 +213,9 @@ The `BBRNPrivateKernelProver` uses `BarretenbergApiNative` directly for proof ge
 
 ## Version Bump / Migration Guide
 
-When upgrading to a new Aztec SDK version (e.g. `v4.3.0` -> `v4.4.0`), follow these steps.
+When upgrading to a new Aztec SDK version, follow these steps. This guide targets the current v5
+crate under `native/Rust-v5`; `native/Rust` is the frozen v4 compatibility tree and must not be
+changed by a v5 bump. See [generations.md](generations.md).
 
 ### 1. Resolve the exact Noir commit
 
@@ -239,13 +241,13 @@ git show <NOIR_COMMIT_HASH>:.release-please-manifest.json
 
 ### 2. Update `Cargo.toml`
 
-**File:** `native/Rust/Cargo.toml`
+**File:** `native/Rust-v5/Cargo.toml`
 
 Use the **commit hash** from step 1, not a version tag:
 
 ```toml
 [package]
-version = "<TARGET_VERSION>"          # e.g. "4.2.0"
+version = "<TARGET_VERSION>"          # e.g. "5.x.y"
 
 [dependencies]
 barretenberg-rs = { version = "<TARGET_VERSION>", ... }
@@ -278,7 +280,7 @@ pins when using the right noir commit. Only add pins if `cargo check` fails.
 ### 4. Regenerate `Cargo.lock`
 
 ```bash
-cd native/Rust
+cd native/Rust-v5
 rm Cargo.lock
 cargo generate-lockfile
 cargo check   # verify it compiles
@@ -341,4 +343,3 @@ otherwise only surface at runtime during proving or transaction flows.
 | Noir label      | 1.0.0-beta.22                              | Informational only              |
 | barretenberg-rs | 5.0.1                     | Must match SDK version          |
 | bbrn crate      | 5.0.1                                      | Follows SDK version             |
-
