@@ -94,7 +94,14 @@ export function InviteFlow() {
     null,
   )
   const revertTimer = useRef<number>(undefined)
-  useEffect(() => () => clearTimeout(revertTimer.current), [])
+  const noteTimer = useRef<number>(undefined)
+  useEffect(
+    () => () => {
+      clearTimeout(revertTimer.current)
+      clearTimeout(noteTimer.current)
+    },
+    [],
+  )
   if (!user) return null
 
   const link = referralLink(user)
@@ -117,7 +124,8 @@ export function InviteFlow() {
       result === "copied" ? "✓ Copied!" : result === "copy-failed" ? "Copy failed" : null
     if (label) {
       setPlatformNote({ id: platform, label })
-      window.setTimeout(() => setPlatformNote(null), 2000)
+      clearTimeout(noteTimer.current)
+      noteTimer.current = window.setTimeout(() => setPlatformNote(null), 2000)
     }
   }
 
