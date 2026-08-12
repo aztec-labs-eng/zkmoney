@@ -153,7 +153,7 @@ packages/
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
     oxide-relayer/    — Sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
     resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
-    zkmoney-api/      — Analytics and user-submitted error-report ingest
+    zkmoney-api/      — Receives analytics events and user-submitted error reports
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool
