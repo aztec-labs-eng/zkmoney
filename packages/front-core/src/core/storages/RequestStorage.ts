@@ -41,6 +41,10 @@ export interface PaymentRequest {
   fulfillmentTxHash?: string
   /** Aztec network the request targets. */
   networkId?: string
+  /** Requester's tag at mint time — preferred over the current tag when re-minting a share URL. */
+  requesterTag?: string
+  /** Requester's L2 address at mint time. */
+  requesterAddress?: string
 }
 
 interface StoredShape {

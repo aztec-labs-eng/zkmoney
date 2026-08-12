@@ -1458,7 +1458,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
       <ReceiveMoneyLinkNative
         visible={receiveLinkVisible}
-        userTag={currentUserTag}
+        // Raw registered tag (not the "you"/handle display fallback): the link
+        // embeds the tag payers resolve, so an unregistered account must block.
+        userTag={currentWalletIdentity.tag ?? ""}
+        requesterAddress={obsidionAccount?.getAddress().toString()}
         onClose={() => setReceiveLinkVisible(false)}
       />
 

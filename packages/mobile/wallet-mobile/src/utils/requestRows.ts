@@ -46,23 +46,35 @@ export function transformPaymentRequests(
   )
 }
 
-/** Rebuild the shareable link for a stored outgoing `kind:"link"` row. */
+/**
+ * Rebuild the shareable link for a stored outgoing `kind:"link"` row. Prefers
+ * the mint-time `requesterTag` so a re-share reproduces the original link even
+ * after a tag rename; `requesterTag` param is the fallback for older rows.
+ * Returns null for rows the v3 encoder can't represent (legacy `req-…` ids, no
+ * tokenAddress) — the Share action no-ops.
+ */
 export function buildRequestShareUrl(request: PaymentRequest, requesterTag: string): string | null {
-  if (!request.networkId) return null
-  const fragment = encodeRequestInline({
-    requestId: request.id,
-    requesterTag,
-    amountAtomic: BigInt(request.amountAtomic ?? "0"),
-    tokenSymbol: request.asset,
-    // Omit when the stored row has no decimals: a legacy (pre-v2) row's
-    // amountAtomic is 6-dp, and the decoder falls back to 6 dp only while the
-    // field stays absent. Never force-stamp 18 here.
-    ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
-    ...(request.note !== undefined && { note: request.note }),
-    ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
-    networkId: request.networkId,
-  })
-  return `https://paylink.zk.money/request#${fragment}`
+  if (!request.networkId || !request.tokenAddress) return null
+  try {
+    const fragment = encodeRequestInline({
+      requestId: request.id,
+      requesterTag: request.requesterTag || requesterTag,
+      ...(request.requesterAddress !== undefined && { requesterAddress: request.requesterAddress }),
+      amountAtomic: BigInt(request.amountAtomic ?? "0"),
+      tokenAddress: request.tokenAddress,
+      tokenSymbol: request.asset,
+      // Omit when the stored row has no decimals: a legacy (pre-v2) row's
+      // amountAtomic is 6-dp, and the decoder falls back to 6 dp only while the
+      // field stays absent. Never force-stamp 18 here.
+      ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
+      ...(request.note !== undefined && { note: request.note }),
+      ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
+      networkId: request.networkId,
+    })
+    return `https://paylink.zk.money/request#${fragment}`
+  } catch {
+    return null
+  }
 }
 
 /** "Today, 14:32" for same-day, otherwise "27 Feb, 18:00" — the request-sheet Date row. */

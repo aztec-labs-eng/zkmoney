@@ -703,7 +703,15 @@ mirroring `aztec-send-transfer` / `connect-back`), with generic per-kind fallbac
 request details to non-Obsidion clients. Link requests carry the request inline in the URL fragment
 as integer-keyed CBOR (`packages/front-core/src/core/paymentRequest/requestInlineCodec.ts`) — same
 fail-closed ≤512-byte posture as the paylink codec, with the amount as a 16-byte u128; expiry is
-checked **soft at the UI**, never in decode. The orchestration lives in front-core
+checked **soft at the UI**, never in decode. The encoder emits **wire format v3** (v1/v2 remain
+decode-only): the `requestId` is a 254-bit BN254 field carried as 32 raw bytes (minted via
+`Fr.random()`, hex-stringified in stores and XMTP signals — sized to ride a future transfer-log
+`reference` field so a payment can one day link back to its request on-chain), the requested token
+is identified by its required L2 `tokenAddress` (the env tuple's one L1↔L2 pair makes the L1
+counterpart derivable; this is also what fulfilment verification compares), and an optional
+`requesterAddress` lets the payer pin the recipient against tag re-registration. No L1 SIPA address
+rides in the link — a payer wanting to fulfil from L1 resolves a fresh SIPA address from the
+embedded tag via the CCIP gateway at consume time, matching the resolve-fresh-per-deposit doctrine. The orchestration lives in front-core
 (`RequestBroadcaster.announce/signalFulfilled/signalDeclined`, `RequestReceiver` over an injected
 `RequestStoreWrites` port); the shared `XmtpInboxReceiverDriver`
 (`packages/front-core/src/xmtp/inboxDriver.ts`, consuming the platform XMTP client behind the
@@ -2165,13 +2173,22 @@ lets _anyone_ pay the user's `@tag`, with an OPTIONAL amount + note and an expir
 7/30-day presets, a dev-only "~5 min (test)" row, or a "Custom…" sheet taking 1 to 365 days. This is
 the **inverse** of the send-side escrow paylink (§2.3, `SendFundsLinkNative` → `usePaylink` /
 `PaylinkService`, where the _sender_ locks funds for a recipient to _claim_); a receive link locks
-no funds and deploys no contract. Per a scope decision (2026-06-18) this milestone is
-**requester-side UI only**: "Create link" generates a _representative_ link string client-side
-(`useReceiveMoneyLink`, `https://paylink.zk.money/request#<id>` — the `/request` universal-link
-host, whose open-routing is deferred with the rest of the request-delivery layer) with **no
-paylink-backend write and no on-chain escrow** — what happens when someone _opens_ the link (payment
-routing via a resolver) is deferred, matching the deferred-delivery scope used across the
-receive/request flow. The flow is one native view, **`NativeReceiveMoneyLink`**, with an internal
+no funds and deploys no contract — the fragment IS the whole request. "Create link"
+(`useReceiveMoneyLink` → the pure `mintRequestLink` in `src/utils/requestLinkMint.ts`) mints a
+self-contained **v3 fragment** (`https://paylink.zk.money/request#<CBOR>`, §2.3 codec paragraph):
+the mint is gated on the **raw registered tag** (the "you"/handle display fallback never reaches the
+packet — an unregistered account gets a blocking Alert, the same posture as the SIPA
+deposit-address flow) and on a hydrated network + token context (`rollupAddress`, the
+`assertedToken` address via `ContractService`), with every failure — invalid amount, missing
+context, encode error, storage write — surfaced as an Alert instead of a dead button. The outgoing
+`kind:"link"` row (id = the `Fr.random()` requestId, `tokenAddress`, mint-time `requesterTag` +
+`requesterAddress` stamped) is **awaited into `RequestStorage` before the result step reveals the
+link**, since that row is the join key the verification-gated fulfilled signal flips — a link
+without its row could never show as paid. Home/Activity's Share action re-mints the URL from the
+stored row (`buildRequestShareUrl`), preferring the stamped `requesterTag` so a tag rename doesn't
+drift a re-share away from the original link; rows the v3 encoder can't represent (legacy text ids,
+no tokenAddress) re-mint as null and the action no-ops. Payer-side open-routing lives on
+`PaymentLandingScreen` (`?openRequest`, §2.3). The flow is one native view, **`NativeReceiveMoneyLink`**, with an internal
 `form` / `result` step (a single screen whose content swaps, not a multi-screen stack — the
 `ScreenNavBar` ("Request money by paylink", the app's first user-facing "paylink", paired with the
 send side's "Send money by paylink") + privacy banner persist across the step), wrapped in
@@ -2184,7 +2201,7 @@ purple→cyan gradient card reusing the `privacy-shield-eye` illustration + "Pri
 link" card (Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), an optional
 amount
 ($10/$25/$50 quick chips + a custom `$`field), an optional note, and a "Link expiration" selector (plain `Int`days, no longer the shared`PaymentLinkExpiration`enum: 7/30-day preset rows, a "~5 min (test)" row gated by a`showTestExpiryOption` bridge prop exactly like the send side since the 0-day sentinel only maps to a real 5-min window in dev builds, and a "Custom…" row opening a small docked sheet with a numberPad "Number of days" field clamped to 1...365) — over a Back / gradient "Create link" pair. The form's amount/note/expiry are entered natively and emitted via the`onCreateLink`bridge event; the hook formats them (amount → "$N" or "Any amount"; expiry → the coarsest fitting unit with correct plurals: "N day(s)" at a day or more, "N hour(s)" below a day, "N min(s)" below an hour) and flips to the result. The **result** (7406-7051) shows the same banner, a "Share link to get paid" header with the truncated underlined link (the`ChainLinkIconShape`glyph), the gradient-masked QR (the shared`QRCodeCard`, given a new `showLabel:
-false`option so the link sits above the code per Figma instead of in the card footer), a details card (Amount / Note / Expiry duration), a glass **Share** + gradient **Copy link** pair, and no separate info section (the result fits one viewport per ULT-391 screen 14; the expiry explainer moved into the details card as an `icon-question-line` disclosure on the Expiry row that expands inline); Copy and Share run in React via`expo-clipboard`and React Native`Share`. Nav-back pops result → form (edit & regenerate) then form → close. Switching tabs away closes the flow (a `useFocusEffect`blur cleanup in`PaymentLandingScreen`resets the receive-link overlay), so returning always lands on a fresh form. New bundled assets follow the exact-Figma rule: template SVG glyphs`icon-{shield-user,calendar-close,arrow-down-s}-line`(the banner shield reuses the existing`privacy-shield-eye`
+false`option so the link sits above the code per Figma instead of in the card footer), a details card (Amount / Note / Expiry duration), a glass **Share** + gradient **Copy link** pair, and no separate info section (the result fits one viewport per ULT-391 screen 14; the expiry explainer moved into the details card as an `icon-question-line` disclosure on the Expiry row that expands inline); Copy runs through the expiring secure clipboard (`setSecureClipboardString`, send-side parity) and Share hands the URL to React Native `Share`. Nav-back pops result → form (edit & regenerate) then form → close. Switching tabs away closes the flow (a `useFocusEffect`blur cleanup in`PaymentLandingScreen`resets the receive-link overlay), so returning always lands on a fresh form. New bundled assets follow the exact-Figma rule: template SVG glyphs`icon-{shield-user,calendar-close,arrow-down-s}-line`(the banner shield reuses the existing`privacy-shield-eye`
 raster).
 
 The Send page's "Via payment link" card opens the redesigned **Send-money-via-link flow** (frames
