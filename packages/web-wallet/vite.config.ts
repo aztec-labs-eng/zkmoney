@@ -146,7 +146,10 @@ export default defineConfig({
   // ("does not provide an export named 'contentTypeToString'").
   optimizeDeps: {
     exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
-    include: ["@xmtp/proto"],
+    // ethereum-provider is dynamically imported on the first "Connect mobile wallet"
+    // click — pre-bundle it so the dev optimizer's mid-session discovery sweep (see
+    // caveat above) can't kill in-flight PXE work.
+    include: ["@xmtp/proto", "@walletconnect/ethereum-provider"],
   },
   server: {
     headers: crossOriginIsolation,
@@ -166,6 +169,8 @@ export default defineConfig({
       // Mobile has the same problem and the same fix (Metro mock, fail-at-call-time).
       // Proper fix is upstream: oxide imports from `@aztec/blob-lib/types` (pure subpath).
       "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
+      // Dead lazy chunk: ethereum-provider only imports this when showQrModal is true.
+      "@reown/appkit/core": path.resolve(__dirname, "src/shims/reown-appkit-core.ts"),
     },
   },
 })

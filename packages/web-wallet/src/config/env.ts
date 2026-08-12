@@ -53,6 +53,11 @@ export type WebWalletConfig = {
    */
   googleClientId?: string
   /**
+   * Reown (WalletConnect) project id. Unset hides "Connect mobile wallet" on the
+   * deposit screen; the injected-wallet path is unaffected.
+   */
+  walletConnectProjectId?: string
+  /**
    * Predicate L1 address screening. Undefined means screening is off (every address passes) —
    * allowed everywhere except mainnet, which refuses to build unscreened. Must be the same
    * policy oxide's relayer enforces, or the client verdict and the relayer's disagree.
@@ -211,6 +216,7 @@ export function loadConfig(
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     xmtpEnv: resolveXmtpEnv(env),
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
+    walletConnectProjectId: env.VITE_WALLETCONNECT_PROJECT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),
   }
 }

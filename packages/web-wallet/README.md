@@ -43,6 +43,7 @@ and the oxide profile; everything else overrides a default.
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
 | `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces                                                                                                          |
 | `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the `vercel.json` rewrite (deployed) |
+| `VITE_WALLETCONNECT_PROJECT_ID`                              | unset (mobile connect hidden)        | Reown project id — enables "Connect mobile wallet" (WalletConnect) on the deposit screen; testnet/mainnet only, the sandbox anvil is unreachable from a phone                                                                       |
 
 ### X sign-in
 
@@ -169,6 +170,7 @@ is a settings change plus a redeploy.
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                 |
 | `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default rides the `vercel.json` rewrite, whose destination picks the Predicate tier |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim). Must NOT also exist as a Vercel project env var — the pulled value outranks the baked one |
+| `WEB_WALLET_WALLETCONNECT_PROJECT_ID`    | var    | `VITE_WALLETCONNECT_PROJECT_ID`    | Reown project id (public value); the deployed origin must be allowlisted on the Reown dashboard                        |
 
 `testnet`'s baked oxide profile is already oxide's `staging.json` on the v5 testnet rollup, so that
 needs no override.

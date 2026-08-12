@@ -1,8 +1,9 @@
 /**
- * Minimal injected-L1-wallet connection (MetaMask et al.) over viem's
- * `custom(window.ethereum)` transport — no wagmi/RainbowKit: connect via
- * EIP-1193 requests, build a walletClient for the ERC-20 transfer that funds
- * a SIPA deposit address.
+ * Minimal L1-wallet connection for the ERC-20 transfer that funds a SIPA
+ * deposit address — no wagmi/RainbowKit: EIP-1193 requests over viem's
+ * `custom(provider)` transport. Two connection kinds: the injected provider
+ * (MetaMask et al.) and a WalletConnect session to a phone wallet
+ * (`connectMobile`, QR pairing).
  */
 import {
   createPublicClient,
@@ -13,10 +14,11 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import { showReportableError } from "../../errors/errorModal"
 import { l1ChainFor } from "../../config/env"
+import { getWalletConnectProvider } from "./walletConnect"
 
 declare global {
   interface Window {
@@ -27,17 +29,33 @@ declare global {
   }
 }
 
+type Eip1193 = NonNullable<Window["ethereum"]>
+
+// A WalletConnect session swaps its provider in here; null = injected.
+let activeProvider: Eip1193 | null = null
+
+function getProvider(): Eip1193 | undefined {
+  return activeProvider ?? window.ethereum
+}
+
+// Injected wallets answer eth_chainId (and chainChanged) with hex; WalletConnect
+// answers eth_chainId with a decimal number.
+const toChainId = (raw: unknown): number =>
+  typeof raw === "number" ? raw : parseInt(raw as string, 16)
+
 export async function connectWallet(): Promise<Hex[]> {
-  if (!window.ethereum) throw new Error("No EVM wallet found — install MetaMask (or similar)")
-  const accounts = (await window.ethereum.request({ method: "eth_requestAccounts" })) as Hex[]
+  const p = getProvider()
+  if (!p) throw new Error("No EVM wallet found — install MetaMask (or similar)")
+  const accounts = (await p.request({ method: "eth_requestAccounts" })) as Hex[]
   if (!accounts[0]) throw new Error("No account returned")
   return accounts
 }
 
 export async function getConnectedAccounts(): Promise<Hex[]> {
-  if (!window.ethereum) return []
+  const p = getProvider()
+  if (!p) return []
   try {
-    return (await window.ethereum.request({ method: "eth_accounts" })) as Hex[]
+    return (await p.request({ method: "eth_accounts" })) as Hex[]
   } catch {
     return []
   }
@@ -45,21 +63,22 @@ export async function getConnectedAccounts(): Promise<Hex[]> {
 
 /** Re-open the wallet's account permission picker (EIP-2255) and return the permitted set. */
 export async function requestAccountPermissions(): Promise<Hex[]> {
-  if (!window.ethereum) throw new Error("No EVM wallet found")
-  await window.ethereum.request({
+  const p = getProvider()
+  if (!p) throw new Error("No EVM wallet found")
+  await p.request({
     method: "wallet_requestPermissions",
     params: [{ eth_accounts: {} }],
   })
-  const accounts = (await window.ethereum.request({ method: "eth_accounts" })) as Hex[]
+  const accounts = (await p.request({ method: "eth_accounts" })) as Hex[]
   if (!accounts[0]) throw new Error("No account selected")
   return accounts
 }
 
 export async function getWalletChainId(): Promise<number | null> {
-  if (!window.ethereum) return null
+  const p = getProvider()
+  if (!p) return null
   try {
-    const hex = (await window.ethereum.request({ method: "eth_chainId" })) as string
-    return parseInt(hex, 16)
+    return toChainId(await p.request({ method: "eth_chainId" }))
   } catch {
     return null
   }
@@ -67,8 +86,9 @@ export async function getWalletChainId(): Promise<number | null> {
 
 /** Add the local anvil network to the wallet (so `switchChain` stops 4902-ing). */
 export async function addLocalChain(chainId: number, rpcUrl: string): Promise<void> {
-  if (!window.ethereum) throw new Error("No wallet found")
-  await window.ethereum.request({
+  const p = getProvider()
+  if (!p) throw new Error("No wallet found")
+  await p.request({
     method: "wallet_addEthereumChain",
     params: [
       {
@@ -90,9 +110,10 @@ export async function addLocalChain(chainId: number, rpcUrl: string): Promise<vo
  * build happens to carry, under the sandbox's name.
  */
 export async function switchChain(chainId: number, rpcUrl?: string): Promise<void> {
-  if (!window.ethereum) throw new Error("No wallet found")
+  const p = getProvider()
+  if (!p) throw new Error("No wallet found")
   try {
-    await window.ethereum.request({
+    await p.request({
       method: "wallet_switchEthereumChain",
       params: [{ chainId: `0x${chainId.toString(16)}` }],
     })
@@ -100,7 +121,7 @@ export async function switchChain(chainId: number, rpcUrl?: string): Promise<voi
     if ((err as { code?: number }).code !== 4902) throw err
     if (rpcUrl && chainId === L1_CHAIN_ID.LOCAL) {
       await addLocalChain(chainId, rpcUrl)
-      await window.ethereum.request({
+      await p.request({
         method: "wallet_switchEthereumChain",
         params: [{ chainId: `0x${chainId.toString(16)}` }],
       })
@@ -122,7 +143,7 @@ export interface L1Clients {
 }
 
 /**
- * Wallet + public clients over the injected provider, switching to `chainId`
+ * Wallet + public clients over the active provider, switching to `chainId`
  * first. `from` pins the sending account to the app's selection — the wallet's
  * own "active" account ordering is not authoritative for the deposit.
  */
@@ -131,10 +152,11 @@ export async function getL1Clients(
   rpcUrl?: string,
   from?: Hex,
 ): Promise<L1Clients> {
-  if (!window.ethereum) throw new Error("No EVM wallet found")
+  const p = getProvider()
+  if (!p) throw new Error("No EVM wallet found")
   if ((await getWalletChainId()) !== chainId) await switchChain(chainId, rpcUrl)
   const chain = l1ChainFor(chainId)
-  const transport = custom(window.ethereum)
+  const transport = custom(p)
   const publicClient = createPublicClient({ chain, transport })
   const walletClient = createWalletClient({ chain, transport })
   const addresses = await walletClient.requestAddresses()
@@ -153,7 +175,17 @@ export interface L1WalletState {
   connecting: boolean
   /** True when connected but on the wrong chain for the active network. */
   wrongChain: boolean
+  /** Which provider backs the connection — WC hides injected-only affordances. */
+  kind: "injected" | "walletconnect"
+  /** Pairing URI while a mobile connect awaits scan + approval; null otherwise. */
+  wcUri: string | null
   connect: () => Promise<void>
+  /** Pair a phone wallet over WalletConnect; a persisted session reconnects without a QR. */
+  connectMobile: () => Promise<void>
+  /** Abandon an in-flight pairing (hides the QR). */
+  cancelMobile: () => void
+  /** End the WalletConnect session. */
+  disconnectMobile: () => Promise<void>
   /** Switch (adding the local chain if the wallet lacks it) to the expected chain. */
   switchNetwork: () => Promise<void>
   /** Pick the sending account among the permitted ones. */
@@ -162,12 +194,15 @@ export interface L1WalletState {
   switchAccount: () => Promise<void>
 }
 
-/** React state for the connected injected wallet, tracking account/chain changes. */
+/** React state for the connected L1 wallet, tracking account/chain changes. */
 export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }): L1WalletState {
   const [accounts, setAccounts] = useState<Hex[]>([])
   const [account, setAccount] = useState<Hex | null>(null)
   const [chainId, setChainId] = useState<number | null>(null)
   const [connecting, setConnecting] = useState(false)
+  const [kind, setKind] = useState<"injected" | "walletconnect">("injected")
+  const [wcUri, setWcUri] = useState<string | null>(null)
+  const wcCancelled = useRef(false)
 
   // A new permitted set keeps the current selection when still granted.
   const adopt = useCallback((list: Hex[]) => {
@@ -177,19 +212,32 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     )
   }, [])
 
+  // Session death (disconnect from either side, expiry) falls back to injected.
+  const dropWcSession = useCallback(() => {
+    activeProvider = null
+    setKind("injected")
+    adopt([])
+    setChainId(null)
+  }, [adopt])
+
   useEffect(() => {
     getConnectedAccounts().then((list) => list.length && adopt(list))
     getWalletChainId().then((c) => c != null && setChainId(c))
-    if (!window.ethereum?.on) return
+    // Captured once per run so cleanup unsubscribes the provider it subscribed to.
+    const p = getProvider()
+    if (!p?.on) return
     const onAccounts = (...a: unknown[]) => adopt(a[0] as Hex[])
-    const onChain = (...a: unknown[]) => setChainId(parseInt(a[0] as string, 16))
-    window.ethereum.on("accountsChanged", onAccounts)
-    window.ethereum.on("chainChanged", onChain)
+    const onChain = (...a: unknown[]) => setChainId(toChainId(a[0]))
+    const onDisconnect = () => dropWcSession()
+    p.on("accountsChanged", onAccounts)
+    p.on("chainChanged", onChain)
+    if (kind === "walletconnect") p.on("disconnect", onDisconnect)
     return () => {
-      window.ethereum?.removeListener?.("accountsChanged", onAccounts)
-      window.ethereum?.removeListener?.("chainChanged", onChain)
+      p.removeListener?.("accountsChanged", onAccounts)
+      p.removeListener?.("chainChanged", onChain)
+      p.removeListener?.("disconnect", onDisconnect)
     }
-  }, [adopt])
+  }, [adopt, dropWcSession, kind])
 
   const connect = useCallback(async () => {
     setConnecting(true)
@@ -202,6 +250,55 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
       setConnecting(false)
     }
   }, [adopt])
+
+  const connectMobile = useCallback(async () => {
+    setConnecting(true)
+    wcCancelled.current = false
+    try {
+      const provider = await getWalletConnectProvider()
+      const onUri = (uri: string) => setWcUri(uri)
+      provider.on("display_uri", onUri)
+      try {
+        // A session persisted from an earlier visit restores at init — reuse it, no QR.
+        if (!provider.session) await provider.connect()
+      } finally {
+        provider.removeListener("display_uri", onUri)
+        setWcUri(null)
+      }
+      activeProvider = provider as unknown as Eip1193
+      setKind("walletconnect")
+      adopt(provider.accounts as Hex[])
+      setChainId(provider.chainId)
+    } catch (e) {
+      if (!wcCancelled.current) showReportableError(e, "l1-wallet:wc-connect")
+    } finally {
+      setConnecting(false)
+    }
+  }, [adopt])
+
+  const cancelMobile = useCallback(() => {
+    wcCancelled.current = true
+    setWcUri(null)
+    setConnecting(false)
+    // Rejects the pending connect(); the cancelled flag silences the resulting error.
+    void getWalletConnectProvider()
+      .then((p) => p.signer.abortPairingAttempt())
+      .catch(() => {})
+  }, [])
+
+  const disconnectMobile = useCallback(async () => {
+    if (kind !== "walletconnect") return
+    setConnecting(true)
+    try {
+      await (await getWalletConnectProvider()).disconnect()
+    } catch (e) {
+      showReportableError(e, "l1-wallet:wc-disconnect")
+    } finally {
+      // Reset locally even if the relay round-trip failed — the session is unusable either way.
+      dropWcSession()
+      setConnecting(false)
+    }
+  }, [dropWcSession, kind])
 
   const expectedChainId = opts?.expectedChainId
   const rpcUrl = opts?.rpcUrl
@@ -239,7 +336,12 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     chainId,
     connecting,
     wrongChain,
+    kind,
+    wcUri,
     connect,
+    connectMobile,
+    cancelMobile,
+    disconnectMobile,
     switchNetwork,
     selectAccount,
     switchAccount,

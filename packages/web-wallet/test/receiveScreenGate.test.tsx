@@ -25,7 +25,12 @@ const l1 = {
   accounts: [] as string[],
   connecting: false,
   wrongChain: false,
+  kind: "injected" as "injected" | "walletconnect",
+  wcUri: null as string | null,
   connect: vi.fn(),
+  connectMobile: vi.fn(),
+  cancelMobile: vi.fn(),
+  disconnectMobile: vi.fn(),
   switchNetwork: vi.fn(),
   switchAccount: vi.fn(),
   selectAccount: vi.fn(),
@@ -41,6 +46,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 let network = "testnet"
+let wcProjectId: string | undefined
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({
@@ -48,6 +54,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
     l1ChainId: 11155111,
     l1RpcUrl: "http://127.0.0.1:8545",
     l1Chain: { name: "Sepolia" },
+    walletConnectProjectId: wcProjectId,
   }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -313,5 +320,71 @@ describe("ReceiveScreen — overspend gate", () => {
     })
     await type("25")
     expect(cta("Deposit")!.disabled).toBe(false)
+  })
+})
+
+/**
+ * The mobile-connect (WalletConnect) entry point: only offered where a phone wallet can actually
+ * pay — a configured project id AND a public network (sandbox anvil is unreachable from a phone).
+ */
+describe("ReceiveScreen — mobile connect button", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const btn = (title: string) =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === title)
+
+  const render = () =>
+    act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ScreeningProvider screener={passThroughScreener}>
+            <ReceiveScreen />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    vi.clearAllMocks()
+    resetDetectionSettledForTests()
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    network = "testnet"
+    wcProjectId = undefined
+    l1.account = null
+    l1.accounts = []
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("is hidden without a project id", async () => {
+    await render()
+    expect(btn("Connect wallet")).toBeDefined()
+    expect(btn("Connect mobile wallet")).toBeUndefined()
+  })
+
+  it("is hidden on the sandbox even when configured", async () => {
+    network = "sandbox"
+    wcProjectId = "pid"
+    await render()
+    expect(btn("Connect mobile wallet")).toBeUndefined()
+  })
+
+  it("shows on testnet when configured and starts the mobile connect on click", async () => {
+    wcProjectId = "pid"
+    await render()
+    const b = btn("Connect mobile wallet")
+    expect(b).toBeDefined()
+    await act(async () => b!.click())
+    expect(l1.connectMobile).toHaveBeenCalledTimes(1)
   })
 })

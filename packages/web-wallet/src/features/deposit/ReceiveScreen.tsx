@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { renderSVG } from "uqr"
 import {
   useAddressScreening,
   useAztecContext,
@@ -26,10 +27,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
-import {
-  amountExceedsBalance,
-  InsufficientL1BalanceError,
-} from "./l1DepositTokenBalance"
+import { amountExceedsBalance, InsufficientL1BalanceError } from "./l1DepositTokenBalance"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
@@ -65,6 +63,8 @@ export function ReceiveScreen() {
   const navigate = useNavigate()
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
+  // No WalletConnect on sandbox — a phone wallet can't reach localhost anvil.
+  const wcAvailable = !!config.walletConnectProjectId && !isSandbox
   const handle = loadWalletIdentity()?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
@@ -95,8 +95,7 @@ export function ReceiveScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
-  const overspent =
-    !mint && validAmount && !!l1Balance && amountExceedsBalance(amount, l1Balance)
+  const overspent = !mint && validAmount && !!l1Balance && amountExceedsBalance(amount, l1Balance)
   const fundsError = overspent
     ? `Not enough funds — your wallet holds ${l1Balance.display}`
     : undefined
@@ -263,7 +262,13 @@ export function ReceiveScreen() {
       {phase === "depositing" && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "40px 0" }}>
           <Spinner size={20} />
-          <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Working…"}</span>
+          <span style={{ fontSize: 15 }}>
+            {stage === "sending" && l1.kind === "walletconnect"
+              ? "Confirm the transfer on your phone"
+              : stage
+              ? STAGE_LABEL[stage]
+              : "Working…"}
+          </span>
         </div>
       )}
 
@@ -300,11 +305,59 @@ export function ReceiveScreen() {
 
           <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 12 }}>
             {!l1.account ? (
-              <PrimaryGradientButton
-                title={l1.connecting ? "Connecting…" : "Connect wallet"}
-                isLoading={l1.connecting}
-                onClick={l1.connect}
-              />
+              l1.wcUri ? (
+                <Card radius={20} padding={16}>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                  >
+                    <div
+                      aria-label="WalletConnect pairing QR code"
+                      style={{ width: 240, height: 240, background: "#fff", borderRadius: 12 }}
+                      dangerouslySetInnerHTML={{ __html: renderSVG(l1.wcUri) }}
+                    />
+                    <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                      Scan with your phone wallet
+                    </span>
+                    <div style={{ display: "flex", gap: 20, fontSize: 13 }}>
+                      <span
+                        role="button"
+                        onClick={() => l1.wcUri && copy(l1.wcUri)}
+                        style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
+                      >
+                        {copied ? "Copied" : "Copy link"}
+                      </span>
+                      <span
+                        role="button"
+                        onClick={l1.cancelMobile}
+                        style={{ color: "var(--text-secondary)", cursor: "pointer" }}
+                      >
+                        Cancel
+                      </span>
+                    </div>
+                  </div>
+                </Card>
+              ) : (
+                <>
+                  <PrimaryGradientButton
+                    title={l1.connecting ? "Connecting…" : "Connect wallet"}
+                    isLoading={l1.connecting}
+                    onClick={l1.connect}
+                  />
+                  {wcAvailable && (
+                    <PrimaryGradientButton
+                      title="Connect mobile wallet"
+                      buttonStyle="dark"
+                      isLoading={l1.connecting}
+                      onClick={l1.connectMobile}
+                    />
+                  )}
+                </>
+              )
             ) : (
               <GlassRowCard>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -340,13 +393,32 @@ export function ReceiveScreen() {
                   <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                     {l1.wrongChain ? "wrong network" : `chain ${l1.chainId}`}
                   </span>
-                  <span
-                    role="button"
-                    onClick={l1.switchAccount}
-                    style={{ fontSize: 12, color: "var(--accent-green, #6c9)", cursor: "pointer" }}
-                  >
-                    Add account
-                  </span>
+                  {/* EIP-2255 (add account) doesn't exist over WalletConnect — offer disconnect. */}
+                  {l1.kind === "walletconnect" ? (
+                    <span
+                      role="button"
+                      onClick={l1.disconnectMobile}
+                      style={{
+                        fontSize: 12,
+                        color: "var(--accent-green, #6c9)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Disconnect
+                    </span>
+                  ) : (
+                    <span
+                      role="button"
+                      onClick={l1.switchAccount}
+                      style={{
+                        fontSize: 12,
+                        color: "var(--accent-green, #6c9)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Add account
+                    </span>
+                  )}
                 </div>
               </GlassRowCard>
             )}

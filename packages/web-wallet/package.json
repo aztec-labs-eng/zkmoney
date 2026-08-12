@@ -33,6 +33,7 @@
     "@obsidion/proving-progress": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/web-ds": "workspace:*",
+    "@walletconnect/ethereum-provider": "2.23.10",
     "@xmtp/browser-sdk": "7.0.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",

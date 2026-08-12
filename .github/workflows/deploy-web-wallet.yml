@@ -355,6 +355,9 @@ jobs:
           # hands email links off to the app. Baked here rather than left to the Vercel dashboard
           # so the value is visible in the deploy log and grep-asserted into the built bundle.
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # Reown (WalletConnect) project id — unset hides "Connect mobile wallet" on the deposit
+          # screen. Public value; the deployed origin must be allowlisted on the Reown dashboard.
+          VITE_WALLETCONNECT_PROJECT_ID: ${{ vars.WEB_WALLET_WALLETCONNECT_PROJECT_ID }}
           # Analytics ingest (zkmoney-api). Unset leaves the client a no-op, which is the correct
           # default for any slot without an ingest endpoint.
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
