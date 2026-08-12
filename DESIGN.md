@@ -1298,7 +1298,7 @@ decode as 6.
   `LOCAL_CONFIG_DEFAULTS` for that key only. Immutable snapshot + `subscribe` contract shaped for
   `useSyncExternalStore`; `IStorageAdapter` is constructor-injected (sqlite on mobile, localStorage
   on web), deliberately not the `.get()` first-call-injection singleton the other storages use (see
-  [ConfigService implementation](packages/front-core/src/core/config/ConfigService.ts)). The adapter interface gains an optional
+  [LocalConfigStore implementation](packages/front-core/src/core/config/LocalConfigStore.ts)). The adapter interface gains an optional
   `watch(prefix, onChange)` capability so another context's writes invalidate the snapshot live
   (web: the browser `storage` event, so a toggle in one tab updates the others). `reset()`
   enumerates known keys and never calls `adapter.clear()`. React binding lives beside the other
