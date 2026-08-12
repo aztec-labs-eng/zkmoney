@@ -109,7 +109,7 @@ alongside the v5 ones — native proving speed. Each generation's toolchain is p
 versioned dynamic framework (`BBRNv4.framework`, `BBRNv5.framework`, …) so both can export the same C
 ABI without symbol collision; dyld's two-level namespace binds each client to its own image, and the
 frozen framework pages in lazily only when a migration runs. See the
-[on-device PXE bootstrap design](../../DESIGN.md#341-on-device-pxe-bootstrap) for the shipped
+[on-device PXE bootstrap section](../../DESIGN.md#341-on-device-pxe-bootstrap) for details on the
 dual-runtime packaging. (Static symbol-namespacing was the first candidate and is a no-go with the
 current toolchain; dynamic frameworks are the shipped approach.)
 
