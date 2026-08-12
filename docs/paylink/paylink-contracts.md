@@ -8,8 +8,8 @@ in a single private note until a recipient proves they satisfy the link's claim 
 covers both flavour contracts and the shared library they are built on.
 
 For the end-to-end product view (link format, client-side storage, refund UX) see
-`[paylinks.md](paylinks.md)`. For how the email flavour's zkJWT proof is generated, cached, and
-reused on-device, see `[zkjwt-proof-caching.md](zkjwt-proof-caching.md)`.
+[paylinks.md](paylinks.md). For how the email flavour's zkJWT proof is generated, cached, and
+reused on-device, see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
 
 > Source of truth: the Noir contracts under `packages/contracts/contracts/paylink/` and the shared
 > library `packages/contracts/contracts/libs/paylink_note/src/lib.nr`.
@@ -18,13 +18,13 @@ reused on-device, see `[zkjwt-proof-caching.md](zkjwt-proof-caching.md)`.
 
 - Every paylink is its own escrow contract, holding exactly **one**
   `SinglePrivateImmutable<PaylinkNote>`.
-- Both flavours — `direct` and `email` — share the same note shape, the same
-  deposit/claim/refund lifecycle, and the same `paylink_note` library. **They differ only in how
-  `claim` proves the caller is the intended recipient.**
-- The note is delivered **off-chain** (`MessageDelivery.OFFCHAIN`) — there is no DA cost for the
-  note itself; only the nullifier and the token transfer hit chain state. One nice side-effect of
-  having the note offchain is that the sender's address (creator) of the paylink is not needed to be
-  known by the claimer (recipient), this allows for more privacy.
+- Both flavours — `direct` and `email` — share the same note shape, the same broad
+  deposit/claim/refund lifecycle, and the same `paylink_note` library. Their claim proof and refund
+  authorization details differ as described below.
+- The note uses constrained on-chain delivery,
+  `MessageDelivery::onchain_constrained().with_sender(self.address)`, in both contracts. Tagging
+  the delivery as sent by the escrow lets a link holder discover it without knowing or registering
+  the creator as a PXE sender.
 - Funds are escrowed at deposit and released to the claimer (or refunded to the sender) by a single
   private token transfer.
 
@@ -40,11 +40,18 @@ Every flavour stores the same note (`paylink_note/src/lib.nr`):
 ```noir
 #[note]
 pub struct PaylinkNote {
-    pub hash: Field,        // commitment to the recipient identity (0 for direct)
-    pub sender_hash: Field, // Poseidon2::hash([sender], 1) — gates refunds to the creator
-    pub data: Field,        // packed (amount, from_claimable, until_claimable)
+    pub hash: Field,                       // recipient commitment (0 for direct)
+    pub sender_hash: Field,                // Poseidon2::hash([sender], 1)
+    pub data: Field,                       // packed amount and claim window
+    pub oidc_key_registry: AztecAddress,   // zero for direct
+    pub vkey_hash: Field,                  // zero for direct
+    pub token_address: AztecAddress,       // per-link token
 }
 ```
+
+The email-only bindings are zeroed for a direct paylink. `token_address` comes from each deposit and
+travels with the note, so claim and refund always transfer the token selected for that link; there
+is no shared compile-time `TOKEN_ADDRESS`.
 
 `data` packs three values into one Field. The layout is 32 bytes, big-endian:
 
@@ -61,12 +68,13 @@ bytes 24..32  until_claimable (u64, unix seconds)
 
 Both contracts delegate the heavy lifting to `paylink_note`:
 
-| Function         | What it does                                                                                    |
-| ---------------- | ----------------------------------------------------------------------------------------------- |
-| `transfer`       | `AssertedToken::transfer_private_to_private(from, to, amount, 0)` against the hardcoded token.  |
-| `_get_note`      | Reads the note **and pushes a nullifier** `Poseidon2([this_address, storage_slot], 2)`.         |
-| `execute_claim`  | Reads note, enforces the claim window, asserts `note.hash == commitment_hash`, transfers out.   |
-| `execute_refund` | Asserts `sender_hash == Poseidon2([sender], 1)`, transfers back, returns the window timestamps. |
+| Function                   | What it does                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| `transfer`                 | Calls the per-link `OxideToken::transfer(from, to, amount, 0)`.                                   |
+| `_get_note`                | Reads the note **and pushes a nullifier** `Poseidon2([this_address, storage_slot], 2)`.            |
+| `get_note_and_unpack_data` | Reads/nullifies the note, checks the commitment, and unpacks amount plus claim-window timestamps. |
+| `execute_claim`            | Enforces the claim window and transfers the note's token to the authorized recipient.            |
+| `execute_refund`           | Checks `sender_hash`, transfers the note's token back, and returns the claim-window timestamps.   |
 
 Two consequences:
 
@@ -76,9 +84,8 @@ Two consequences:
   the escrow guarantee (no double-claim, no claim-then-refund) and the signal the app uses to derive
   claim status (see §7). A side-effect of this is that anyone with the paylink information can see
   if the paylink has been "spent". But does not know if its a refund or claim operation.
-- **Refunds are sender-gated.** `execute_refund` recomputes `Poseidon2([sender], 1)` from
-  `msg_sender` and asserts it equals the stored `sender_hash`, so only the original creator can
-  reclaim.
+- **Refunds are sender-gated.** `execute_refund` recomputes `Poseidon2([sender], 1)` from the sender
+  argument and asserts it equals the stored `sender_hash`, so only the original creator can reclaim.
 
 ## 4. Deposit (creation)
 
@@ -86,20 +93,35 @@ Each contract is initializerless (`initHash = 0`) and manually emits its one-tim
 initialization nullifier at the end of `deposit` — there is **no separate constructor** and the
 deposit values do not affect the escrow address:
 
+The current deposit APIs are:
+
 ```noir
-#[external("private")]
-fn deposit(amount: u128, /* identity hash + */ from_claimable: u64, until_claimable: u64) {
-    let sender = self.msg_sender();
-    let sender_hash = Poseidon2::hash([sender.to_field()], 1);
-    let data = pack_data(amount, from_claimable, until_claimable);
+// PaylinkDirect
+fn deposit(
+    amount: u128,
+    from_claimable: u64,
+    until_claimable: u64,
+    token_address: AztecAddress,
+    sender: AztecAddress,
+)
 
-    self.storage.<flavour>_note.initialize(PaylinkNote { hash, sender_hash, data })
-        .deliver(MessageDelivery.OFFCHAIN);
-
-    transfer(sender, self.address, amount, self.context);
-    mark_as_initialized_from_private_initializer(self.context, false);
-}
+// PaylinkEmail
+fn deposit(
+    amount: u128,
+    oidc_key_registry: AztecAddress,
+    vkey_hash: Field,
+    emailhash: Field,
+    from_claimable: u64,
+    until_claimable: u64,
+    token_address: AztecAddress,
+    sender: AztecAddress,
+)
 ```
+
+Both construct the six-field note, call `transfer(sender, self.address, amount, token_address,
+self.context)`, deliver with
+`MessageDelivery::onchain_constrained().with_sender(self.address)`, and finally call
+`mark_as_initialized_from_private_initializer(self.context, false)`.
 
 Because the contract has no `#[initializer]` macro, claim/refund call
 `assert_is_initialized_private` explicitly and `sync_note` calls
@@ -107,45 +129,53 @@ Because the contract has no `#[initializer]` macro, claim/refund call
 
 - The identity commitment (`emailhash`, or the fixed `DIRECT_HASH = 0`)
   is computed off-chain by the SDK processor and passed in as `hash`.
-- The funding transfer `sender → escrow` rides on an **auth witness** the SDK builds for the bound
-  token; the contract just invokes `transfer_private_to_private` with nonce `0`.
-- `deliver(OFFCHAIN)` emits the note as an off-chain message rather than writing it to the note hash
-  tree, so the escrow costs little to create.
+- The funding transfer `sender → escrow` rides on the token's standard authorization gate. Making
+  `sender` explicit lets a self-created link take the self path and a sponsored creation consume
+  the sender's authwit without changing the deposit shape.
+- Direct deposits set the note's registry address and vkey hash to zero. Email deposits persist the
+  supplied `oidc_key_registry` and `vkey_hash` beside the email commitment.
+- Both flavours use `onchain_constrained()` delivery and override its sender with the escrow address.
 
 ## 5. Per-flavour claim
 
-All four call `execute_claim(sender, self.address, storage_slot, commitment, ctx)`. The only
-difference is **what they verify before deciding the `commitment`** to match against `note.hash`.
+Both claims read and nullify the note, match its commitment, and call `execute_claim` with the
+authorized `recipient`. The difference is **what they verify before releasing the funds**.
 
 ### `PaylinkDirect` — bearer
 
 ```noir
-fn claim() { execute_claim(self.msg_sender(), self.address, slot, DIRECT_HASH, ctx); }
+#[authorize_once("recipient", "authwit_nonce")]
+fn claim(recipient: AztecAddress, authwit_nonce: Field) {
+    // read note and assert DIRECT_HASH, then transfer to recipient
+}
 ```
 
 `DIRECT_HASH = 0`, so the commitment check is satisfied by construction: anyone holding the link can
-claim. No proof.
+claim. `recipient` is the payout target, and `#[authorize_once]` makes that recipient authorize the
+call: a self-claim uses nonce `0`, while a sponsoring FPC supplies a fresh nonce and the recipient's
+authwit. No identity proof is required.
 
 ### `PaylinkEmail` — zkJWT
 
 ```noir
+#[authorize_once("recipient", "authwit_nonce")]
 fn claim(
     zkjwt_vkey: [Field; 115],
-    zkjwt_proof: [Field; 500],
-    caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss: Field,
+    zkjwt_proof: [Field; 458],
+    email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss: Field,
+    recipient: AztecAddress,
+    authwit_nonce: Field,
 ) {
-    assert(caller == self.msg_sender().to_field(), "caller mismatch");
-
     verify_proof_with_type(
         zkjwt_vkey, zkjwt_proof,
-        [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
-        self.storage.vkey_hash.read(), HONK_IDENTIFIER,
+        [recipient.to_field(), email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
+        note.vkey_hash, HONK_IDENTIFIER,
     );
 
-    execute_claim(self.msg_sender(), self.address, slot, pre_email_hash, ctx);
+    execute_claim(recipient, self.address, from, until, note.token_address, amount, ctx);
 
-    OidcKeyRegistry::at(self.storage.oidc_key_registry.read())
-        .assert_valid(h_iss, aud_hash, jwk_id)
+    OidcKeyRegistry::at(note.oidc_key_registry)
+        .assert_valid(h_iss, aud_hash, jwk_id, iat as u64)
         .enqueue_view_incognito(self.context);
 }
 ```
@@ -157,17 +187,19 @@ fn claim(
   different circuit or registry.
 - **Public outputs** of the proof are `[caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss]`.
   The contract matches `pre_email_hash` against `note.hash` (the committed recipient), and binds
-  `caller == msg_sender` so a proof cannot be replayed by another address. `h_iss` scopes the
-  signing-key lookup to the issuer that was checked inside the JWT circuit.
+  `caller` to `recipient`, which is also the payout target and the principal protected by
+  `#[authorize_once("recipient", "authwit_nonce")]`. A self-claim uses nonce `0`; a sponsored claim
+  uses a fresh nonce plus the recipient's authwit. `h_iss` scopes the signing-key lookup to the
+  issuer checked inside the JWT circuit.
 - The email/JWT claim commitments use Poseidon2 over fixed-count, 31-byte little-endian packed
   fields: `iss` hashes 32 bytes as 2 fields, `sub` and `email` hash 64 bytes as 3 fields, and `aud`
   hashes 128 bytes as 5 fields. Packing respects the actual JWT claim length, so bytes beyond the
   bounded-vector `len` do not affect the final partial chunk.
-- `assert_valid(h_iss, aud_hash, jwk_id)` checks the issuer-scoped signing key and OAuth client
-  against the on-chain `OidcKeyRegistry`. **This is the on-chain gate the client re-checks before
-  reusing a cached proof** — see `[zkjwt-proof-caching.md](zkjwt-proof-caching.md)`.
-- Open TODOs and open design questions. enforce an `iat` freshness window (today the JWT's `iat` is
-  verified but not bounded) this is a UX decision.
+- `assert_valid(h_iss, aud_hash, jwk_id, iat)` checks the issuer-scoped signing key and OAuth client
+  against the on-chain `OidcKeyRegistry`, then asserts `now <= iat + 14 days`. The proof binds
+  `iat`, so the on-chain gate prevents indefinite reuse after an email address changes hands. The
+  mobile cache pre-checks the allowlists before reuse — see
+  [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
 
 ## 6. Refund
 
@@ -182,6 +214,12 @@ as a claim would:
 During the claim window `[from_claimable, until_claimable]` neither refund path is callable, so the
 recipient has an uncontested window to claim.
 
+`PaylinkEmail.refund_pre_claim(sender, authwit_nonce)` and `refund_post_claim(sender,
+authwit_nonce)` are both protected by `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
+uses nonce `0`; a ClaimFPC-sponsored refund uses a fresh nonce and the sender's authwit. The shared
+`sender_hash` check still determines who receives the funds. Direct refunds remain self-called and
+derive the sender from `msg_sender`.
+
 ## 7. Replay protection & claim status
 
 The deterministic nullifier from §3 is the whole story:
@@ -190,17 +228,17 @@ The deterministic nullifier from §3 is the whole story:
   duplicate nullifier.
 - The app derives **claimed vs unclaimed** without any extra contract state: read the deposit tx's
   note hash, derive the app nullifier `Poseidon2([escrow_address, storage_slot], 2)`, silo it, and
-  query the nullifier tree — present ⇒ consumed. (See `[paylinks.md](paylinks.md)` §6.)
+  query the nullifier tree — present ⇒ consumed. (See [paylinks.md](paylinks.md) §6.)
 
-## 8. Hardcoded values & test patching
+## 8. Per-link bindings
 
-These values are compile-time constants or per-paylink immutable bindings:
+The note carries the runtime bindings used at claim or refund:
 
-| Constant                 | Where                         | Notes                                        |
-| ------------------------ | ----------------------------- | -------------------------------------------- |
-| `TOKEN_ADDRESS`          | `paylink_note/src/lib.nr`     | The bound token, shared across all flavours. |
-| `oidc_key_registry`      | `PaylinkEmail` deposit arg    | Registry queried by `assert_valid`.          |
-| `vkey_hash`              | `PaylinkEmail` deposit arg    | Expected zkJWT circuit verifying-key hash.   |
+| Binding             | Where                      | Notes                                                   |
+| ------------------- | -------------------------- | ------------------------------------------------------- |
+| `token_address`     | Both flavours' deposit arg | Per-link token used by deposit, claim, and refund.       |
+| `oidc_key_registry` | `PaylinkEmail` deposit arg | On-chain registry queried by `assert_valid`.             |
+| `vkey_hash`         | `PaylinkEmail` deposit arg | Expected zkJWT circuit verifying-key hash for this link. |
 
 ## 9. Key files
 
