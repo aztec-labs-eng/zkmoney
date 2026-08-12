@@ -39,7 +39,7 @@ export function loadProfileFile(path: string): LoadedProfile {
   }
   let profile: ConfigProfile
   try {
-    profile = parseConfigProfile(data, "strict")
+    profile = parseConfigProfile(data)
   } catch (e) {
     if (e instanceof z.ZodError) throw new ProfileLoadError(abs, `schema violations:\n${formatProfileIssues(e)}`)
     throw e
