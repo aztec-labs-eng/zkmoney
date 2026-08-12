@@ -4,3 +4,4 @@
 export * from "./schema.js"
 export * from "./client.js"
 export * from "./toContractServiceConfig.js"
+export * from "./walletProfile.js"

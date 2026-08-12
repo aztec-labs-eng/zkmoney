@@ -107,8 +107,9 @@ const versionSchema = z.strictObject({
   /** Origin the wallet composes claim/request links against, e.g. `https://paylink.test.zk.money`. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied: everything oxide publishes is fetched from its own manifest.
-  // `expectedGitSha` is advisory and sits with the pointer it qualifies — a client warns when the
-  // live manifest has moved off it, and never adopts.
+  // `expectedGitSha` sits with the pointer it qualifies. Advisory against the live manifest — a
+  // client warns when it has moved off the pin and never adopts — but optional only in the schema:
+  // a mainnet consumer requires one and holds the whole pointer to its own baked pair.
   oxide: z.strictObject({
     manifestUrl: httpUrl,
     stack: nonEmpty,
