@@ -2038,14 +2038,9 @@ button {
   }
 }
 
-/* Below the 402px design frame, tighten the status pill so the wordmark keeps its full text. */
-@media (max-width: 399px) {
-  .lcw-header {
-    gap: 8px;
-  }
-
+/* Mobile: the status pill is dropped entirely; the header holds only the logo/identity group. */
+@media (max-width: 639px) {
   .lcw-status {
-    padding: 12px 10px;
-    gap: 6px;
+    display: none;
   }
 }
