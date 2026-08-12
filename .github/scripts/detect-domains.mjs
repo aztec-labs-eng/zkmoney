@@ -180,7 +180,14 @@ function sandboxFlags(all, any, exact) {
     "packages/proving-progress/",
     "vendor/oxide",
   )
-  const web = any("packages/front-core/", "packages/web-wallet/", "packages/design-system/")
+  // The config-service leaf is a runtime dependency of the web wallet: it resolves the profile the
+  // e2e suite boots from, so a leaf-only change has to reach the jobs that exercise that boot.
+  const web = any(
+    "packages/front-core/",
+    "packages/web-wallet/",
+    "packages/design-system/",
+    "packages/config-service/",
+  )
 
   return {
     // vitest over packages/contracts/test — @obsidion/core and the artifact only. The class-id

@@ -53,6 +53,11 @@ const contractName = z
  *
  * The address widths tell them apart on their own: 20 bytes is L1, 32 is L2.
  *
+ * Wallets enforce the served L2 class, and what makes that sound is a rollout rule: no production
+ * surface activates profile mode until clients verify a signature against a baked trust root.
+ * Below that tier the bucket writer already controls the addresses, so enforcing the class grants
+ * no authority they lack.
+ *
  * `meta` is the deliberate exception to strict-object-everywhere: it is per-contract config with no
  * other home, and its shape is owned by whoever consumes it, not by this schema. Consumers must
  * validate their own payload fail-closed — `parseClaimFpcPolicyManifest` in @obsidion/sdk is the

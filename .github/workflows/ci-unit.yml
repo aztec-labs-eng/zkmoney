@@ -38,7 +38,9 @@ jobs:
 
           - name: config-service-host
             build_core: true
-            run: cd packages/backend/config-service && pnpm test
+            # `build` is this package's typecheck (tsc --noEmit) — the sandbox-profile generator has
+            # no other gate.
+            run: cd packages/backend/config-service && pnpm test && pnpm build
 
           - name: oidc-jwk-cron
             run: cd packages/backend/oidc-jwk-cron && pnpm test
