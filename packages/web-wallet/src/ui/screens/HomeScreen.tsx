@@ -7,7 +7,7 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { useBalance } from "@obsidion/front-core"
+import { useBalance, type PaymentRequest } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { pastedLinkRoute } from "../../features/paylink/pastedLink"
@@ -17,6 +17,7 @@ import {
   useTagPresentationPending,
 } from "../../features/onboarding/webRegistration"
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
+import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
 import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
@@ -48,7 +49,8 @@ export function HomeScreen() {
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
   const [pastedLink, setPastedLink] = useState("")
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
-  const { entries, hydrated } = useActivityEntries(setDetail)
+  const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
+  const { entries, hydrated } = useActivityEntries(setDetail, setRequestLinkDetail)
   useSipaDeposits()
 
   return (
@@ -258,6 +260,13 @@ export function HomeScreen() {
 
       {picker && <PickRecipientModal mode={picker} onClose={() => setPicker(null)} />}
       {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+      {requestLinkDetail && (
+        <RequestLinkDetailModal
+          request={requestLinkDetail}
+          requesterTag={identity?.handle ?? ""}
+          onClose={() => setRequestLinkDetail(null)}
+        />
+      )}
     </>
   )
 }

@@ -7,10 +7,11 @@
 import { useCallback } from "react"
 import { Share } from "react-native"
 import { useRouter } from "expo-router"
+import { buildRequestShareUrl, paylinkLandingBaseUrl, useAztecContext } from "@obsidion/front-core"
+import { Network } from "@obsidion/core/constants"
 
 import type { NativeHomeTransactionDTO } from "../../modules/native-ui"
 import { useRequestResult } from "../requests/RequestResultProvider"
-import { buildRequestShareUrl } from "../utils/requestRows"
 import { RequestDelivery, RequestStorage } from "../utils/requestStorage"
 import { useDeclineRequest } from "./useDeclineRequest"
 import { logger } from "@/utils/logger"
@@ -27,6 +28,7 @@ export function useRequestRowActions({ userTag, findRow, startRefund }: UseReque
   const router = useRouter()
   const declineRequest = useDeclineRequest()
   const requestResult = useRequestResult()
+  const { currentNetwork } = useAztecContext()
 
   const run = useCallback(
     async (id: string, actionId: string) => {
@@ -52,7 +54,8 @@ export function useRequestRowActions({ userTag, findRow, startRefund }: UseReque
         }
         case "share": {
           const target = await RequestStorage.findById(id)
-          const url = target ? buildRequestShareUrl(target, userTag) : null
+          const baseUrl = paylinkLandingBaseUrl(currentNetwork?.type ?? Network.TESTNET)
+          const url = target ? buildRequestShareUrl(target, userTag, baseUrl) : null
           if (url) await Share.share({ message: url })
           return
         }
@@ -68,7 +71,7 @@ export function useRequestRowActions({ userTag, findRow, startRefund }: UseReque
         }
       }
     },
-    [router, declineRequest, requestResult, userTag, findRow, startRefund],
+    [router, declineRequest, requestResult, userTag, findRow, startRefund, currentNetwork?.type],
   )
 
   const onTransactionAction = useCallback(

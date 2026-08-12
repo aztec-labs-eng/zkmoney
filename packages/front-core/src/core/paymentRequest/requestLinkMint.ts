@@ -2,6 +2,7 @@
  * Pure request-link minting shared by mobile and web. Platform callers own
  * request-id generation, wallet/network lookups, persistence, and sharing UI.
  */
+import { Network } from "@obsidion/core/constants"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
 import type { PaymentRequest } from "../storages/RequestStorage"
 import { encodeRequestInline } from "./requestInlineCodec"
@@ -9,6 +10,17 @@ import { encodeRequestInline } from "./requestInlineCodec"
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 const MS_PER_HOUR = 60 * 60 * 1000
 const MS_PER_MIN = 60 * 1000
+
+/** Landing-page origin for shareable `/claim` and `/request` links (DESIGN §2.3). */
+export function paylinkLandingBaseUrl(network: Network): string {
+  return network === Network.MAINNET
+    ? "https://paylink.zk.money"
+    : "https://paylink.test.zk.money"
+}
+
+function requestLinkUrl(baseUrl: string, fragment: string): string {
+  return `${baseUrl.replace(/\/$/, "")}/request#${fragment}`
+}
 
 /** "3 days" / "5 hours" / "5 mins" — coarsest unit that fits, singular below 2. */
 export function formatExpiryDuration(ms: number): string {
@@ -34,6 +46,8 @@ export interface MintRequestLinkArgs {
   tokenDecimals: number
   tokenSymbol: string
   networkId: string
+  /** Landing origin — `paylinkLandingBaseUrl(network)` (no trailing slash). */
+  baseUrl: string
   /** Blank or non-positive input mints an any-amount link. */
   amountInput: string
   noteInput: string
@@ -53,6 +67,39 @@ export class RequestLinkMintError extends Error {
   constructor(message: string) {
     super(message)
     this.name = "RequestLinkMintError"
+  }
+}
+
+/**
+ * Rebuild a shareable v3 URL from a persisted outgoing link request. The mint-time tag wins so a
+ * later rename cannot change the original request identity; `currentRequesterTag` supports older
+ * rows that predate the persisted requester identity.
+ */
+export function buildRequestShareUrl(
+  request: PaymentRequest,
+  currentRequesterTag: string,
+  baseUrl: string,
+): string | null {
+  if (!request.networkId || !request.tokenAddress) return null
+  try {
+    const fragment = encodeRequestInline({
+      requestId: request.id,
+      requesterTag: request.requesterTag || currentRequesterTag,
+      ...(request.requesterAddress !== undefined && {
+        requesterAddress: request.requesterAddress,
+      }),
+      amountAtomic: BigInt(request.amountAtomic ?? "0"),
+      tokenAddress: request.tokenAddress,
+      tokenSymbol: request.asset,
+      // Preserve absence for legacy 6-dp rows so the decoder's 6-dp fallback remains authoritative.
+      ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
+      ...(request.note !== undefined && { note: request.note }),
+      ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
+      networkId: request.networkId,
+    })
+    return requestLinkUrl(baseUrl, fragment)
+  } catch {
+    return null
   }
 }
 
@@ -107,7 +154,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
   }
 
   return {
-    url: `https://paylink.zk.money/request#${fragment}`,
+    url: requestLinkUrl(args.baseUrl, fragment),
     row,
     amountLabel:
       human > 0

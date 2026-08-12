@@ -1,5 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import {
+  paylinkLandingBaseUrl,
   RequestLinkMintError,
   useAssetContext,
   useAztecContext,
@@ -18,13 +19,15 @@ import {
 } from "@obsidion/web-ds"
 import { useState } from "react"
 import { renderSVG } from "uqr"
+import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { useBack, useCopy } from "../../ui/hooks"
+import { useBack } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
+import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 const MS_PER_DAY = 86_400_000
 
@@ -35,7 +38,6 @@ export function NewRequestLinkScreen() {
   const claiming = useTagPresentationPending()
   const { rollupAddress } = useAztecContext()
   const { tokenService } = useAssetContext()
-  const { copied, copy } = useCopy()
 
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
@@ -43,6 +45,7 @@ export function NewRequestLinkScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [result, setResult] = useState<MintedRequestLink>()
+  const { copied, copy, share } = useRequestLinkSharing(result?.url)
 
   const parsedAmount = amount.trim() ? Number(amount) : 0
   const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)
@@ -65,6 +68,7 @@ export function NewRequestLinkScreen() {
           tokenDecimals: token.decimals,
           tokenSymbol: token.symbol,
           networkId: rollupAddress,
+          baseUrl: paylinkLandingBaseUrl(getConfig().network),
           amountInput: amount,
           noteInput: note,
           durationMs: parsedDays * MS_PER_DAY,
@@ -87,28 +91,9 @@ export function NewRequestLinkScreen() {
     }
   }
 
-  const share = async () => {
-    if (!result) return
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: "Payment request", url: result.url })
-        return
-      } catch (cause) {
-        if (cause instanceof DOMException && cause.name === "AbortError") return
-      }
-    }
-    await copy(result.url)
-  }
-
   return (
     <div className="ww-flow">
-      <ScreenNavBar
-        title="Request money by paylink"
-        onLeading={() => {
-          if (result) setResult(undefined)
-          else back()
-        }}
-      />
+      <ScreenNavBar title="Request money by paylink" onLeading={back} />
 
       {!result && (
         <>
@@ -253,7 +238,7 @@ export function NewRequestLinkScreen() {
             <PrimaryGradientButton
               title={copied ? "Copied!" : "Copy link"}
               buttonStyle="dark"
-              onClick={() => void copy(result.url)}
+              onClick={() => void copy()}
             />
           </div>
         </>

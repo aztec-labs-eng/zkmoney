@@ -1,4 +1,7 @@
 import { useState } from "react"
+import type { PaymentRequest } from "@obsidion/front-core"
+import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
+import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { ActivityListSkeleton } from "../Skeletons"
 import type { ActivityRowView } from "./activityView"
 import { TxDetailModal } from "./TxDetailModal"
@@ -17,7 +20,8 @@ function matches(entry: ActivityEntry, filter: Filter): boolean {
 /** Activity page: the unified feed with direction/pending filter chips. */
 export function ActivityScreen() {
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
-  const { entries, hydrated } = useActivityEntries(setDetail)
+  const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
+  const { entries, hydrated } = useActivityEntries(setDetail, setRequestLinkDetail)
   const [filter, setFilter] = useState<Filter>("All")
   const visible = entries.filter((e) => matches(e, filter))
 
@@ -90,6 +94,13 @@ export function ActivityScreen() {
         )}
       </div>
       {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+      {requestLinkDetail && (
+        <RequestLinkDetailModal
+          request={requestLinkDetail}
+          requesterTag={loadWalletIdentity()?.handle ?? ""}
+          onClose={() => setRequestLinkDetail(null)}
+        />
+      )}
     </>
   )
 }
