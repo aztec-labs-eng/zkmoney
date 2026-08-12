@@ -5,7 +5,8 @@
  * `deriveXmtpSigner(msk.toBigInt())` + `signEip191`; the OPFS DB is encrypted under the shared
  * `deriveKeyFromSecret(msk, "xmtp-store")` key (never persisted). Warm start (`Client.build`) is
  * keyed by the cached inboxId under the same `"xmtp.v2.inboxId"` key mobile uses; cold start
- * (`Client.create`) registers a fresh installation. Adapter methods normalize browser-sdk shapes to
+ * (`Client.create`) registers a fresh installation; a warm start whose local DB holds no registered
+ * installation falls back to the cold path. Adapter methods normalize browser-sdk shapes to
  * the port DTOs: bigint `sentAtNs` passes straight through, numeric consent enums map to the
  * driver's `"allowed" | "unknown" | "denied"` strings.
  */
@@ -112,11 +113,21 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       loggingLevel: LogLevel.Off,
     } as unknown as ClientOptions
     const cachedInboxId = await options.storage.getItem(XMTP_INBOX_ID_STORAGE_KEY)
-    const client = cachedInboxId
+    let client = cachedInboxId
       ? await Client.build(identifier, clientOptions)
       : await Client.create(signer, clientOptions)
+    let isFirstInstallation = !cachedInboxId
+    if (cachedInboxId && !(await client.isRegistered())) {
+      // The cached inboxId is a global flag — not keyed by account or env — so a warm start can
+      // build against a DB with no registered installation (wallet re-created, OPFS cleared, env
+      // switched). Every network op would then throw "Uninitialized identity"; re-register cold.
+      // Close first: the OPFS VFS supports a single connection.
+      client.close()
+      client = await Client.create(signer, clientOptions)
+      isFirstInstallation = true
+    }
     if (client.inboxId) await options.storage.setItem(XMTP_INBOX_ID_STORAGE_KEY, client.inboxId)
-    return new WebXmtpClient(client as NativeClient, material.address, !cachedInboxId)
+    return new WebXmtpClient(client as NativeClient, material.address, isFirstInstallation)
   }
 
   close(): void {
