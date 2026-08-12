@@ -15,7 +15,7 @@ Before starting, ensure you have the following installed:
 **Required:**
 
 - **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
-- **Xcode 26.2+** (the app targets iOS 18.4; the Podfile applies known Xcode 26 compatibility workarounds automatically)
+- **Xcode 26.2+** ([required by Expo SDK 55](https://docs.expo.dev/versions/v55.0.0/#support-for-android-and-ios-versions); the app targets iOS 18.4)
 - **Node.js >= 20.10.0** and **pnpm 9.14.4**
 - **Rust 1.89.0** (for native modules and CRS download)
 - **CocoaPods** (for iOS dependencies)
@@ -409,7 +409,7 @@ After initial setup, your daily workflow is:
 
 ```bash
 # 1. Pull latest changes
-git pull origin main
+git pull origin next
 
 # 2. Rebuild TypeScript if dependencies changed
 cd packages/mobile/wallet-mobile
