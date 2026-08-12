@@ -25,9 +25,10 @@ is idempotent — it completes a partially-up stack, detects a wiped chain under
 
 ## Pointing it at another network
 
-Every network-dependent value resolves once in `src/config/env.ts` (`loadConfig`, consumed through
-the memoized `getConfig()`), so switching targets is env-only. `VITE_NETWORK` picks the L1 chain id
-and the oxide profile; everything else overrides a default.
+Every network-dependent value resolves once in `src/config/env.ts` — `resolveBootConfig()` runs
+before React mounts and seeds the memoized `getConfig()` every consumer reads — so switching targets
+is env-only. `VITE_NETWORK` picks the L1 chain id and the oxide profile, `VITE_CONFIG_PROFILE_URL`
+picks where the endpoints and contract addresses come from, and everything else overrides a default.
 
 | Var                                                          | Default                              | Notes                                                                                                                                                                                                                              |
 | ------------------------------------------------------------ | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,6 +44,28 @@ and the oxide profile; everything else overrides a default.
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
 | `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces                                                                                                          |
 | `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the `vercel.json` rewrite (deployed) |
+| `VITE_CONFIG_PROFILE_URL`                                    | unset (registry boot)                | the config profile to boot from — it serves the node, L1 RPC, account-service, XMTP and oxide values plus the contract snapshot, and each `VITE_*` above still wins where it is set. Unsetting it is the revert                                       |
+| `VITE_CONFIG_EXPECTED_PROFILE_ID`                            | unset                                | the `profileId` the fetched document must carry. Required whenever the URL is set (a URL that vouches for itself checks nothing); inert on its own                                                                                                  |
+
+### Booting from a config profile
+
+`sandbox:up` generates a sandbox profile and serves it at
+`http://localhost:8083/profiles/sandbox.json`. `pnpm dev` and `pnpm build` still take the
+address-registry boot unless you set the pair yourself, in `.env.local` or the shell:
+
+```shell
+VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json
+VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox
+```
+
+The e2e suite bakes them in for you. `pnpm test:e2e:smoke` deliberately builds without them, so the
+address-registry boot keeps its coverage while both modes are supported — Vite bakes `VITE_*` at
+build time, so the two modes are two builds.
+
+A profile the app cannot resolve — unreachable, expired, naming a rollup this build cannot speak,
+or a document identifying as something else — is a boot error with a retry, never a quiet fall back
+to the registry. The one exception is a profile for another network, which warns and boots the registry
+path.
 
 ### X sign-in
 
@@ -104,10 +127,11 @@ GitHub repo secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID` (zkpassport team id),
 `VERCEL_WEB_WALLET_PROJECT_ID`, `WEB_WALLET_BASIC_AUTH_USER` / `_PASS`, the two RPC endpoints
 `WEB_WALLET_NODE_URL` / `WEB_WALLET_L1_RPC_URL` (plus the existing `OXIDE_SUBMODULE_PAT`). GitHub
 repo **variables** carry the rest of the network target: `WEB_WALLET_NETWORK`,
-`WEB_WALLET_REGISTRY_URL`, `WEB_WALLET_ACCOUNT_SERVICE_URL`, `WEB_WALLET_PASSKEY_RP_ID`. All six of
-the target's values are required, and the deploy job's first step fails the run when any is unset,
-before the build: an empty value does not fall back to the table's default (`loadConfig` coalesces
-only on undefined) but bakes an empty string, which the bundle grep cannot catch either.
+`WEB_WALLET_REGISTRY_URL`, `WEB_WALLET_ACCOUNT_SERVICE_URL`, `WEB_WALLET_PASSKEY_RP_ID`,
+`WEB_WALLET_CONFIG_PROFILE_URL`, `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID`. The set the mode requires
+(see the table below) is required in full, and the deploy job's first step fails the run when any of
+it is unset, before the build: an empty value does not fall back to the table's default (`loadConfig`
+coalesces only on undefined) but bakes an empty string, which the bundle grep cannot catch either.
 
 ### Who can see the deployment
 
@@ -169,9 +193,18 @@ is a settings change plus a redeploy.
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                 |
 | `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default rides the `vercel.json` rewrite, whose destination picks the Predicate tier |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim). Must NOT also exist as a Vercel project env var — the pulled value outranks the baked one |
+| `WEB_WALLET_CONFIG_PROFILE_URL`          | var    | `VITE_CONFIG_PROFILE_URL`          | the published profile, or unset for the registry boot                                                                  |
+| `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID`  | var    | `VITE_CONFIG_EXPECTED_PROFILE_ID`  | the id that document must carry — required with the URL                                                                |
 
 `testnet`'s baked oxide profile is already oxide's `staging.json` on the v5 testnet rollup, so that
 needs no override.
+
+Which settings are required depends on the boot mode, and `WEB_WALLET_CONFIG_PROFILE_URL` is what
+selects it. Without it: the four endpoint settings above (`_NODE_URL`, `_L1_RPC_URL`,
+`_REGISTRY_URL`, `_ACCOUNT_SERVICE_URL`). With it: `_CONFIG_EXPECTED_PROFILE_ID`, and the profile
+serves the endpoints instead. `WEB_WALLET_NETWORK` and `WEB_WALLET_PASSKEY_RP_ID` are required
+either way — the network the profile must agree with, and the WebAuthn origin, are the deployment's
+own facts.
 
 The two RPC endpoints are secrets because a keyed provider carries its API key in the URL — but
 `VITE_`-prefixed values are baked into a public browser bundle, so that only keeps the key out of

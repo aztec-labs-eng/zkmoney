@@ -14,7 +14,7 @@
     "sandbox:up": "../../scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "../../scripts/dev-env/sandbox-down.sh",
     "test:e2e": "playwright test",
-    "test:e2e:smoke": "playwright test smoke",
+    "test:e2e:smoke": "E2E_REGISTRY_MODE=1 playwright test smoke",
     "test:e2e:onboarding": "playwright test onboarding",
     "test:e2e:paylink": "playwright test paylink"
   },
@@ -28,6 +28,7 @@
     "@aztec/pxe": "v5.1.0",
     "@aztec/stdlib": "v5.1.0",
     "@noble/curves": "^1.7.0",
+    "@obsidion/config-service": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/proving-progress": "workspace:*",

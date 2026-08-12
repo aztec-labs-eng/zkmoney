@@ -540,11 +540,15 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # web-wallet resolves @obsidion/{core,sdk,front-core} from built dist (only
+      # web-wallet resolves @obsidion/{config-service,core,sdk,front-core} from built dist (only
       # @obsidion/web-ds is aliased to source), so build the front-core chain first
       # — build:sdk pulls in contracts + the vendored @oxide/* via build-oxide-tee.
+      # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then
+      # consumes.
       - name: Build @obsidion deps
-        run: cd packages/front-core && pnpm build:sdk && pnpm build
+        run: |
+          pnpm --filter @obsidion/config-service build
+          cd packages/front-core && pnpm build:sdk && pnpm build
 
       - name: Typecheck web-wallet
         run: cd packages/web-wallet && pnpm typecheck
@@ -594,11 +598,15 @@ jobs:
         uses: ./.github/actions/setup-pnpm
 
       # sandbox-up's deploy scripts (tsx) import @obsidion/core|sdk from their built
-      # dist, and the app build consumes front-core dist. build:sdk chains
+      # dist, and the app build consumes front-core and config-service dist. build:sdk chains
       # core→contracts→sdk + build-oxide-tee (vendored @oxide); then front-core's dist.
       # (Contract artifacts were downloaded above so the contracts tsc resolves them.)
+      # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then
+      # consumes.
       - name: Build @obsidion packages
-        run: cd packages/front-core && pnpm build:sdk && pnpm build
+        run: |
+          pnpm --filter @obsidion/config-service build
+          cd packages/front-core && pnpm build:sdk && pnpm build
 
       # Playwright's own bundled Chromium (config uses devices["Desktop Chrome"], no
       # system-Chromium executablePath); browsers cached keyed on the resolved version.
@@ -625,10 +633,20 @@ jobs:
         run: pnpm sandbox:up --no-ticker
         working-directory: packages/web-wallet
 
+      # Profile mode, against the document sandbox-up generated and serves on 8083.
       - name: Run e2e (in-browser proving off)
         env:
           VITE_PROVER_ENABLED: "false"
         run: pnpm test:e2e
+        working-directory: packages/web-wallet
+
+      # The address-registry boot is what the deployed slots run until the profile rollout lands,
+      # and Vite bakes VITE_* at build time — so it needs its own build, not a re-run of the one
+      # above. `test:e2e:smoke` sets E2E_REGISTRY_MODE.
+      - name: Run e2e smoke against a registry-mode build
+        env:
+          VITE_PROVER_ENABLED: "false"
+        run: pnpm test:e2e:smoke
         working-directory: packages/web-wallet
 
       - name: Upload Playwright report + sandbox logs

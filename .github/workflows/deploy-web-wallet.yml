@@ -74,6 +74,7 @@ jobs:
               'packages/sdk/',
               'packages/contracts/',
               'packages/core/',
+              'packages/config-service/',
               'packages/l1-bridge/',
               'packages/proving-progress/',
               'vendor/oxide',
@@ -85,6 +86,9 @@ jobs:
               'scripts/transform-artifact.js',
               'scripts/build-oxide-tee.mjs',
               '.github/workflows/deploy-web-wallet.yml',
+              // The workflow's own helper: it writes the baked env and asserts what reached the
+              // bundle, so a change to it changes what deploying means.
+              '.github/scripts/vercel-build-deploy.sh',
             ];
             // Same doc exclusion as .github/scripts/detect-domains.mjs — a README under
             // packages/web-wallet/ is on a RELEVANT prefix but cannot change the bundle.
@@ -181,22 +185,27 @@ jobs:
       # The network target lives in repo settings (see the build step). An unset one bakes an empty
       # string — `loadConfig` coalesces only on undefined, and the bundle grep below can't catch it
       # because an empty needle matches everything — so check before spending the build.
+      # WEB_WALLET_CONFIG_PROFILE_URL decides which set is required: set, the config profile serves
+      # the endpoints and only its expected id has to come from settings; unset, each endpoint does.
       # Only presence crosses into this step, never a secret value.
       - name: Check deploy config is set
         env:
+          MODE: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL != '' && 'profile' || 'registry' }}
           PRESENT: |
-            var WEB_WALLET_NETWORK ${{ vars.WEB_WALLET_NETWORK != '' }}
-            var WEB_WALLET_REGISTRY_URL ${{ vars.WEB_WALLET_REGISTRY_URL != '' }}
-            var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
-            var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
-            secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
-            secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
+            any var WEB_WALLET_NETWORK ${{ vars.WEB_WALLET_NETWORK != '' }}
+            any var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
+            profile var WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID != '' }}
+            registry var WEB_WALLET_REGISTRY_URL ${{ vars.WEB_WALLET_REGISTRY_URL != '' }}
+            registry var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
+            registry secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
+            registry secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
         # Inline, not .github/scripts/: this step precedes checkout, so no
         # script from the repo is on disk yet.
         run: |
-          missing=$(awk '$3 == "false" { printf "%s %s, ", $2, $1 }' <<<"$PRESENT")
+          missing=$(awk -v mode="$MODE" \
+            '$1 != "any" && $1 != mode { next } $4 == "false" { printf "%s %s, ", $3, $2 }' <<<"$PRESENT")
           if [ -n "$missing" ]; then
-            echo "::error::unset web-wallet deploy config: ${missing%, } — see packages/web-wallet/README.md#deploy"
+            echo "::error::unset web-wallet deploy config (${MODE} mode): ${missing%, } — see packages/web-wallet/README.md#deploy"
             exit 1
           fi
 
@@ -295,13 +304,16 @@ jobs:
         if: steps.artifacts.outputs.present != 'true'
         run: pnpm build-contracts
 
-      # web-wallet resolves @obsidion/{core,sdk,front-core} from built dist
+      # web-wallet resolves @obsidion/{config-service,core,sdk,front-core} from built dist
       # (only @obsidion/web-ds is aliased to source), so build the front-core
       # chain first — build:sdk pulls in contracts + the vendored @oxide/* via
-      # build-oxide-tee. The wallet's own vite build runs under `vercel build`
-      # below, so the network target set on that step is what lands in the bundle.
+      # build-oxide-tee. The leaf goes first: its build rebuilds @obsidion/core's
+      # dist, which the chain then consumes. The wallet's own vite build runs under
+      # `vercel build` below, so the network target set on that step is what lands in the bundle.
       - name: Build @obsidion deps
-        run: cd packages/front-core && pnpm build:sdk && pnpm build
+        run: |
+          pnpm --filter @obsidion/config-service build
+          cd packages/front-core && pnpm build:sdk && pnpm build
 
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
@@ -336,6 +348,11 @@ jobs:
           VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          # Config profile. The URL is the mode switch — set it and the document supplies the node,
+          # L1 RPC, account-service, XMTP and oxide values, with any VITE_* above still winning. The
+          # expected id is what makes the URL trustworthy, so it is checked with it and inert alone.
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           # WebAuthn requires the rpId to be the origin's host, so this must be the production
           # alias's host and only that alias can onboard: a preview lands on a per-deployment
           # hostname it will not match. Previews cannot onboard anyway — account-service holds ONE

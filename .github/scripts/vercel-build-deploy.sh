@@ -19,6 +19,7 @@ BASIC_AUTH_PASS="${BASIC_AUTH_PASS:-}"
 : > "${APP}/.env.production"
 for key in VITE_NETWORK VITE_NODE_URL VITE_REGISTRY_URL VITE_ACCOUNT_SERVICE_URL \
            VITE_L1_RPC_URL VITE_PASSKEY_RP_ID VITE_ZKMONEY_API_URL VITE_APP_VERSION \
+           VITE_CONFIG_PROFILE_URL VITE_CONFIG_EXPECTED_PROFILE_ID \
            VITE_PREDICATE_API_KEY VITE_PREDICATE_VERIFICATION_HASH VITE_PREDICATE_CHAIN \
            VITE_PREDICATE_BASE_URL VITE_GOOGLE_CLIENT_ID; do
   printf '%s=%s\n' "${key}" "${!key:-}" >> "${APP}/.env.production"
@@ -59,6 +60,23 @@ vercel build ${PROD} --token="${VERCEL_TOKEN}" --cwd "${APP}" || exit 1
 for key in VITE_NODE_URL VITE_L1_RPC_URL VITE_PREDICATE_VERIFICATION_HASH VITE_GOOGLE_CLIENT_ID; do
   if ! grep -rqF "${!key:-}" "${APP}/.vercel/output"; then
     echo "::error::${key} missing from the built bundle — a Vercel project env var of the same name overrides it, or the build never read .env.production"
+    exit 1
+  fi
+done
+
+# The config target is checked against the manifest the build emits, not by searching the bundle:
+# an id like "testnet" appears in network enums and error copy regardless, so a text search passes
+# even when a Vercel project variable outranked .env.production — exactly the case this catches.
+MANIFEST=$(find "${APP}/.vercel/output" -name build-target.json -print -quit)
+if [ -z "${MANIFEST}" ]; then
+  echo "::error::build-target.json missing from the built output — the vite plugin did not run"
+  exit 1
+fi
+echo "--- build target ---"; cat "${MANIFEST}"
+for key in VITE_NETWORK VITE_CONFIG_PROFILE_URL VITE_CONFIG_EXPECTED_PROFILE_ID; do
+  baked=$(node -e "process.stdout.write((require('${PWD}/${MANIFEST}')['${key}'] ?? ''))")
+  if [ "${baked}" != "${!key:-}" ]; then
+    echo "::error::${key} was configured as '${!key:-}' but the build baked '${baked}' — a Vercel project env var of the same name overrides .env.production"
     exit 1
   fi
 done
