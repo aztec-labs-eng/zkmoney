@@ -16,8 +16,8 @@ import {
   Spinner,
   StatusBadge,
 } from "@obsidion/web-ds"
-import { decodePaylinkInline } from "@obsidion/sdk"
-import { showReportableError } from "../../errors/errorModal"
+import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useCopy } from "../../ui/hooks"
@@ -59,18 +59,16 @@ export function LinkViewScreen() {
   const { tokenService, teeSigner } = useAssetContext()
   const { contractService } = useContractServiceContext()
 
-  /** Nullifier status needs only wallet + contracts — runs before passkey unlock. */
-  const viewDeps: ViewLinkDeps | undefined = useMemo(
+  /**
+   * Nullifier status needs only wallet + contracts. Keep account/tokenService OUT of this memo so
+   * unlock does not re-fire the claim check — status should already be known by sign-in time.
+   */
+  const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
       obsidionWallet && contractService
-        ? {
-            wallet: obsidionWallet,
-            contractService,
-            account: obsidionAccount,
-            tokenService: tokenService ?? undefined,
-          }
+        ? { wallet: obsidionWallet, contractService }
         : undefined,
-    [obsidionWallet, contractService, obsidionAccount, tokenService],
+    [obsidionWallet, contractService],
   )
 
   const claimDeps: SponsoredPaylinkDeps | undefined = useMemo(
@@ -133,15 +131,15 @@ export function LinkViewScreen() {
       return
     }
     void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
-    if (viewDeps) {
-      void Promise.resolve(viewDeps.wallet.node?.getBlock("latest" as never))
+    if (statusDeps) {
+      void Promise.resolve(statusDeps.wallet.node?.getBlock("latest" as never))
         .then(
           (b) =>
             !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)),
         )
         .catch(() => {})
       setChecking(true)
-      viewLink(viewDeps, fragment)
+      viewLink(statusDeps, fragment)
         .then((l) => !cancelled && setLink(l))
         // Transport failures keep the decoded view but tell the user the
         // status is unverified (viewLink only maps note-gone to "claimed").
@@ -158,7 +156,7 @@ export function LinkViewScreen() {
     return () => {
       cancelled = true
     }
-  }, [viewDeps, fragment])
+  }, [statusDeps, fragment])
 
   /**
    * Claiming needs the account key, and /link sits outside the wallet's unlock gate on purpose so a
@@ -195,19 +193,25 @@ export function LinkViewScreen() {
     try {
       // Email flavor: Google sign-in (nonce-bound to this account) + the in-browser zkJWT
       // prove come first; the resulting proof rides the same sponsored claim batch.
-      const zkProof = isEmail
-        ? await obtainEmailClaimProof(
-            claimDeps.account.getAddress(),
-            decodePaylinkInline(fragment),
-            setStage,
-          )
-        : undefined
+      let zkProof
+      if (isEmail) {
+        const params = decodePaylinkInline(fragment)
+        zkProof = await obtainEmailClaimProof(
+          claimDeps.account.getAddress(),
+          { ...params, email: params.email ?? link?.email },
+          setStage,
+        )
+      }
       await claimSponsoredLink(claimDeps, fragment, setStage, zkProof)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
-      showReportableError(e, "paylink:claim")
-      fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+      if (e instanceof EmailMismatchError) {
+        showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
+      } else {
+        showReportableError(e, "paylink:claim")
+        fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+      }
       setPhase("view")
     }
   }
@@ -374,7 +378,6 @@ export function LinkViewScreen() {
                   <PrimaryGradientButton
                     title="Sign in with passkey"
                     isLoading={signingIn}
-                    isDisabled={checking}
                     onClick={signIn}
                   />
                 ) : null}
@@ -398,7 +401,6 @@ export function LinkViewScreen() {
                   <PrimaryGradientButton
                     title="Sign in with passkey"
                     isLoading={signingIn}
-                    isDisabled={checking}
                     onClick={signIn}
                   />
                 )}

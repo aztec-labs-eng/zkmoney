@@ -8,27 +8,19 @@ import { placeholder } from "./placeholder.js"
 
 async function main(): Promise<void> {
   const aud = process.argv[2] || process.env.AUD
-  const networkId = process.env.NETWORK_ID || "1"
 
-  if (!aud || !networkId) {
-    console.error("Aud and networkId are required")
-    console.error("Usage: tsx remove_aud.ts <AUD>")
-    console.error("Or set AUD and NETWORK_ID environment variables")
+  if (!aud) {
+    console.error("Usage: tsx remove_aud.ts <AUD>  (or set the AUD environment variable)")
     process.exit(1)
   }
 
-  const { wallet, adminAccount } = await placeholder()
+  const { wallet, adminAccount, contractService, networkId, sendOptions } = await placeholder()
 
-  const registry = new OidcKeyRegistryServer(
-    wallet,
-    adminAccount,
-    networkId,
-  )
+  const registry = new OidcKeyRegistryServer(wallet, adminAccount, networkId, contractService)
 
   try {
     console.log(`Removing AUD ${aud} from contract...`)
-    await registry.removeAudFromContract(aud)
-    console.log("AUD removed from contract")
+    await registry.removeAudFromContract(aud, sendOptions)
   } catch (error) {
     console.error("Error removing AUD from contract:", error)
     process.exit(1)

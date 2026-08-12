@@ -9,9 +9,9 @@ import type { SIPADepositRecord } from "./SIPADepositStore"
  * screen shows the send amount (gross) while the detail/list show net.
  *
  * Encoding is per-field: `amount` is a human-decimal string (parseUnits),
- * `netAmount`/`fee` are raw base-unit strings (BigInt). `amount` is gross while
- * pending but net once claimed, so gross comes from the authoritative
- * `netAmount + fee` once the sweep is known and from `amount` only while pending.
+ * `netAmount`/`fee` are raw base-unit strings (BigInt). `amount` is gross until
+ * a sweep is seen and net after, so gross comes from the authoritative
+ * `netAmount + fee` once the sweep is known and from `amount` only before it.
  */
 export interface DepositAmounts {
   grossAtomic: bigint
