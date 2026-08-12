@@ -23,7 +23,7 @@ Deployment supports multiple Google audiences because other clients can receive 
 GOOGLE_CLIENT_ID=<ios-client-id>,<web-client-id>
 ```
 
-The deployer trims and deduplicates the list, hashes each client ID, and registers every audience with `OidcKeyRegistry.add_aud`. To add an audience to an already deployed registry, run the OIDC JWK cron package's `script:update-aud` command.
+The deployer removes empty and duplicate entries, hashes each client ID, and registers each audience with `OidcKeyRegistry.add_aud`. To add an audience to an existing registry, run the OIDC JWK cron package's `script:update-aud` command.
 
 ## Google Cloud Console Setup
 
@@ -91,7 +91,7 @@ The nonce is computed via `PaylinkService.computeNonce(preimage, address)` using
 - **JWK allowlist**: Google's RSA signing keys (fetched from `googleapis.com/oauth2/v3/certs`). These are Google's keys, not ours. `JWKSyncService` handles this automatically.
 - **AUD allowlist**: Hashes of allowed client IDs. Every supported OAuth client ID must be registered with `add_aud`.
 
-Because the iOS client ID is the only `clientId` passed to the mobile `authorize()` call, the mobile JWT's `aud` is the iOS client ID. The comma-separated deployment setting lets that iOS audience coexist with the web audience in the same registry.
+Because the iOS client ID is the only `clientId` passed to the mobile `authorize()` call, the mobile JWT's `aud` is the iOS client ID. The comma-separated setting allows both the iOS and web audiences in the same registry.
 
 ## Dependencies
 
