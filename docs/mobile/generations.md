@@ -29,7 +29,7 @@ The application uses three wrappers for the v4 packages:
 | `packages/mobile/obsidion/prover-mobile-v4/` | Provides the v4 private-kernel prover package. |
 | `packages/mobile/obsidion/sdk-mobile-v4/` | Exports the frozen v4 wallet, node client, contract service, and other services. |
 
-Use these packages only for v4 compatibility, not for new v5 code. `packages/mobile/obsidion/l1-contracts-mobile/` is the current mobile wrapper for `@oxide/l1-contracts`. The former `l1-bridge-mobile` wrapper was removed with the old L1 bridge code.
+Use these packages only for v4 compatibility, not for new v5 code. `packages/mobile/obsidion/l1-contracts-mobile/` is the current mobile wrapper for `@oxide/l1-contracts`.
 
 ## Metro Resolution
 

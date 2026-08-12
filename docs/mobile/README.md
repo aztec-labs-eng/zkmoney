@@ -161,7 +161,7 @@ These bridge the main workspace and mobile workspace:
 | [`sdk-mobile`](../../packages/mobile/obsidion/sdk-mobile)                       | Re-exports `@obsidion/sdk` with mobile deps        |
 | [`l1-contracts-mobile`](../../packages/mobile/obsidion/l1-contracts-mobile)     | Re-exports `@oxide/l1-contracts` with mobile deps  |
 
-The frozen v4 stack uses `foundation-v4`, `prover-mobile-v4`, and `sdk-mobile-v4`; see [generations.md](generations.md). The old `l1-bridge-mobile` wrapper was removed with the old L1 bridge code. `l1-contracts-mobile` is the current mobile L1 ABI wrapper.
+The frozen v4 stack uses `foundation-v4`, `prover-mobile-v4`, and `sdk-mobile-v4`; see [generations.md](generations.md). `l1-contracts-mobile` is the current mobile L1 ABI wrapper.
 
 `@obsidion/proving-progress` (the root-workspace package) is consumed via `link:`
 directly from `wallet-mobile` and `aztec-react-native-prover`. It has no
@@ -171,21 +171,21 @@ environment-specific transitive deps, so a mobile wrapper isn't needed.
 
 ## How It Works
 
-The mobile PXE initialization wires in native prover, simulator, and store implementations:
+The current v5 PXE initialization selects the configured generation toolchain and uses a generation-prefixed store directory:
 
 ```typescript
 // wallet-mobile/app/_layout.tsx
 import { createLogger } from "@aztec/foundation/log"
-import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
+import { generationStorePrefix, manifestCanonicalVersion } from "@obsidion/front-core"
 import { createStore } from "@obsidion/aztec-sqlite-store"
+import { getGenerationToolchain } from "../src/platform/generationToolchain"
 
-const simulator = new ACVMRNSimulator()
-const prover = new BBRNPrivateKernelProver(simulator)
+const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
 const storeLogger = createLogger("pxe:store:sqlite")
+const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
 const store = await createStore(
   "pxe_data",
-  { dataDirectory: currentNetwork.name },
+  { dataDirectory: genPrefix },
   storeLogger,
 )
 const pendingTxStore = PendingTxStore.get(encryptedAdapter)
@@ -194,9 +194,9 @@ const masterKeyProvider = new MobileMasterKeyProvider(authService)
 await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
 ```
 
-The app constructs the native prover, simulator, and store, then injects them into the shared PXE
-initialization flow. PXE itself comes straight from upstream npm — only the components we inject
-need mobile-specific implementations.
+The v4 path creates a v4 wallet and passes it to `initializePXE`. See [generations.md](generations.md)
+for both startup paths. PXE itself comes from upstream npm. The injected components provide the
+mobile implementations.
 
 ---
 
@@ -213,7 +213,7 @@ packages/mobile/
 ├── aztec/                                # Aztec package forks
 │   ├── bb-rn.js/                         # @aztec/bb.js fork (JSI native)
 │   ├── foundation/                       # @aztec/foundation fork
-│   └── foundation-v4/                    # Frozen v4 foundation crypto graft
+│   └── foundation-v4/                    # Frozen v4 wrapper: native crypto with v4 types
 │
 ├── noir/                                 # Noir native modules
 │   ├── acvm_rn_js/                       # @aztec/noir-acvm_js replacement
