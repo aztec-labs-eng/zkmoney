@@ -9,8 +9,8 @@ How a user gets out of a stuck Aztec tx, and what alpha actually ships.
 
 - **Cancel** is a paid, on-chain race: the wallet submits a competing tx that
   shares the original's `tx_nonce`, so only one of the pair can mine.
-- Sends, withdrawals, and paylink-creation transactions are all cancellable;
-  each persists the data needed to rebuild the same-nonce replacement.
+- Sends, withdrawals, and paylink-creation transactions are all cancellable. The wallet stores the
+  data needed to rebuild each same-nonce replacement.
 - **Speed Up** is the same primitive applied to a tx that does real work (a
   bumped-fee re-submit of the original payload) instead of a no-op cancel.
 - For alpha, only **Cancel** is exposed in the iOS app. The SDK speed-up
@@ -92,12 +92,10 @@ in fence-precedence order before classifying.
 protected override cancellableTransactions = true
 ```
 
-Every wallet-originated runtime tx pushes the nullifier. That includes normal
-sends, withdrawals, and paylink creation — withdrawals and paylink-create are
-not exceptions to cancellation. `entrypoint_setup` is force-set
-`cancellable=false` defensively (the cancel nullifier path is unreachable on
-a setup tx anyway). Account-deployment and admin-path `node.sendTx` callers
-are out of scope.
+Normal sends, withdrawals, and paylink creation use `cancellable=true` and
+push the nullifier. `entrypoint_setup` uses `cancellable=false` because the
+cancel nullifier path is unreachable on a setup tx. Account-deployment and
+administrative `node.sendTx` callers are out of scope.
 
 ### Dedicated `entrypoint_cancel`
 
@@ -141,9 +139,8 @@ To rebuild a cancel tx after a cold launch, the wallet needs the original's
 `tx_nonce`, fee setup call, fee options, and execution payload. These are
 persisted by `PendingTxStore` keyed by `txHash`:
 
-The canonical record type lives in the SDK; front-core's `PendingTxStore`
-implements the SDK-defined persistence interface rather than owning a second
-shape:
+The SDK defines the canonical record type. Front-core's `PendingTxStore`
+implements the SDK persistence interface:
 
 ```typescript
 // packages/sdk/src/obsidion/pending/types.ts
@@ -302,8 +299,8 @@ brainstorm on 2026-05-06:
   with the wallet's neo-bank UX target. Cancel survives because cancel maps
   to a real trad-finance intent ("I changed my mind"). Speed-up does not.
 - A future **auto-retry** feature is planned: after the original finishes
-  proving, the app will silently prove a near-identical same-nonce tx with a
-  higher fee and send it to a backend for safekeeping. The backend monitors
+  proving, the app will silently prove a second tx with the same nonce and
+  payload but a higher fee, then send it to a backend for storage. The backend monitors
   the mempool and broadcasts it only if the original remains unmined beyond
   the configured delay (the original product sketch used 10 minutes). The
   user never sees a fee multiplier or a retry button and is not asked for
@@ -336,14 +333,14 @@ they don't get gardened away as orphan dead code.
 Out of scope for alpha, but the SDK keeps enough that the future feature
 should be a thin wrapper:
 
-1. After the initial transaction finishes proving, the app silently queues a
-   near-identical, same-nonce speed-up build/prove in the background using the
-   same `proveSpeedUp` primitive with a default multiplier (e.g. 2×). It is
-   non-interactive and must not require another Face ID prompt.
-2. The proven speed-up tx is encrypted and shipped to a backend retry
-   service for safekeeping alongside the original tx hash and a "resubmit if
-   unmined after N seconds" policy. The original product sketch used 10
-   minutes; the production threshold remains a policy decision.
+1. After the initial transaction finishes proving, the app silently calls
+   `proveSpeedUp` in the background with the same nonce and payload and a
+   default fee multiplier (e.g. 2×). It must not require another Face ID
+   prompt.
+2. The proven speed-up tx is encrypted and sent to a backend retry service
+   with the original tx hash and a "resubmit if unmined after N seconds"
+   policy. The earlier proposal used 10 minutes; the final delay has not been
+   set.
 3. If the original mines first, the backend drops the speed-up. If not,
    the backend submits the speed-up; the on-chain nullifier collision
    (the same primitive Cancel uses) ensures only one mines.

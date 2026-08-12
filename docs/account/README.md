@@ -98,9 +98,9 @@ tx → entrypoint(app_payload, fee_method, cancellable)
 ## Key and address derivation
 
 Everything derives from the MSK. Given the MSK (`secretKey: Fr`), Aztec's `deriveKeys` produces the
-master key material and the v5 `PublicKeys` record committed into the account address. That record
+master key material and the v5 `PublicKeys` record used to compute the account address. That record
 has **six** entries — `npkMHash`, `ivpkM`, `ovpkMHash`, `tpkMHash`, `mspkMHash`, and `fbpkMHash` —
-and the address is a function of all six, a fixed salt, and the contract instance:
+and the address depends on all six, a fixed salt, and the contract instance:
 
 ```
 MSK (Fr)
@@ -363,9 +363,8 @@ Other functions:
 The normal path validates by loading the passkey witness, checking the key is enabled, and
 verifying the P-256 signature (`validate_normal`, `main.nr:201-219`). The setup path enrolls the
 key from the entrypoint args first, marks the account initialized, then validates
-(`validate_setup`, `main.nr:221-243`). The two intents-only paths are designed for a sponsoring
-FPC's whitelisted call: their no-payload shape prevents a caller from making the sponsor pay for
-arbitrary app calls.
+(`validate_setup`, `main.nr:221-243`). A sponsoring FPC can whitelist the two intents-only paths.
+Because they have no app payload, a caller cannot make the sponsor pay for arbitrary app calls.
 
 ---
 
@@ -539,8 +538,8 @@ most sensitive secrets (`nsk`, `ivsk`) never enter the circuit.
 > **Correction.** The old `alpha_account.md` documented a `recover_account` that took
 > `npk_m_x, npk_m_y, ivpk_m_x, ivpk_m_y, partial_address` as explicit arguments. That is **stale** —
 > those values are now fetched from the PXE oracle, and the signature instead takes `fee_method` +
-> `fee_call`. The old doc also listed WebAuthn PRF as a *rejected* recovery alternative; PRF now
-> supplies the shipping MSK derivation (see [`secret-key.md`](./secret-key.md)).
+> `fee_call`. The old doc also listed WebAuthn PRF as a *rejected* recovery alternative; PRF is now
+> used to derive the MSK (see [`secret-key.md`](./secret-key.md)).
 
 ---
 
@@ -610,8 +609,8 @@ was dropped for the alpha rollup phase for two reasons:
 
 The modular architecture may **return** in a later rollup phase. (Intent, per internal direction.)
 
-> ⚠️ **Benchmarks are outdated — re-benchmarking is a TODO.** The surviving
-> [`benchmark.txt`](./benchmark.txt) is a stale modular-era capture: it profiles the external
+> ⚠️ **Benchmarks are outdated — re-benchmarking is a TODO.**
+> [`benchmark.txt`](./benchmark.txt) contains stale modular-era results. It profiles the external
 > `EcdsaK256Module` and pre-v5 kernels, so it does not represent the current inline account. Its
 > figures (e.g. a module call ≈ one `private_kernel_inner` ≈ ~107k gates; ~57k net savings per tx)
 > predate two changes:
@@ -633,12 +632,12 @@ The modular architecture may **return** in a later rollup phase. (Intent, per in
 
 ### Cross-device MSK sync via passkey PRF — SHIPPED (see [`secret-key.md`](./secret-key.md))
 
-Deriving the MSK from the passkey's WebAuthn PRF (instead of syncing a raw secret) is **implemented**:
-dual-salt, provider/AAGUID slot pick, fail-closed on unverified providers, and verify-before-commit
-recovery. The full mechanism, the supported-provider matrix, and the cross-device determinism caveats
-(the Apple `CredRandom` macOS-Tahoe regression window; QR-to-phone as the robust recovery path; the
-"PRF is flaky/absent on some providers" surface) all live in [`secret-key.md`](./secret-key.md). What
-remains genuinely future is the *consequence* below.
+Deriving the MSK from the passkey's WebAuthn PRF (instead of syncing a raw secret) is **implemented**.
+It uses dual salts, selects a slot by provider/AAGUID, fails closed on unverified providers, and
+verifies a recovered MSK before storing it. See [`secret-key.md`](./secret-key.md) for the full
+mechanism, supported providers, and cross-device limits, including the Apple `CredRandom` macOS-Tahoe
+regression window, QR-to-phone recovery, and providers with missing or unreliable PRF. The account
+simplification below remains speculative.
 
 ### If cross-device PRF is proven: collapse to an immutable signing key (speculative)
 
