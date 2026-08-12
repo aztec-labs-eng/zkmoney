@@ -12,23 +12,23 @@ title: Backend services scorecard
 2. **Owner:** Porco
 3. **Backup owner:** none
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-28
+5. **Last reviewed:** 2026-08-13
 
 ## Component Description
 
-The remaining Express services and stores.
+The backend services and static configuration stores covered by this card.
 
-- **`email-registry`** (port 5010) and its hourly cron — republishes Apple's and Google's
-  login-token signing keys into `OidcKeyRegistry`, so the contract can still verify a login token
-  after a provider rotates its keys. The cron's transactions pay through `PasswordFPC`, deployed
-  and funded with bridged [fee juice](glossary.md#fee-juice) at launch.
+- **`oidc-jwk-cron`** (no HTTP port or database) — republishes Apple's and Google's login-token
+  signing keys into `OidcKeyRegistry`, so the contract can verify tokens after a provider rotates
+  its keys. EventBridge starts one ECS task per scheduled run. The worker's transactions fail closed
+  unless `PasswordFPC` is deployed and funded with [fee juice](glossary.md#fee-juice). It runs in
+  staging and is deferred from the initial production deployment.
 - **`address-registry`** (port 8082 locally; [S3 and CloudFront](glossary.md#s3-and-cloudfront) at
   `addresses.zk.money` in the cloud tiers) — the versioned contract-address document that every
   client and service resolves from. This is the Tier-0 component of the group.
-- **`config-service`** (port 8083 locally) — the planned replacement for `address-registry`: the
-  same pattern — no server in the cloud tiers, a versioned static JSON document — with richer
-  per-version info. Built, but nothing consumes it yet and the cutover work has not started; until
-  it lands, `address-registry` is what ships. Once live, it inherits the Tier-0 role.
+- **`config-service`** (port 8083 locally) — serves versioned profile documents locally and can
+  publish them to S3 and CloudFront. The package is built, but both cloud tiers disable it and
+  clients still use `address-registry`. Once enabled, it becomes Tier 0.
 
 **Removed (decision 2026-07-28):** the `fees` service and the serverless paylink store are cut
 from the product. Their code is still in the tree pending deletion; nothing below scores them.
@@ -45,9 +45,9 @@ Anything a user or developer can interact with, directly or indirectly.
 
    - `addresses/latest.json` → `addresses/<version>.json` behind CloudFront, read by every client
      and service at boot
-   - `email-registry` HTTP endpoints, and the hourly key-publishing cron task
-   - `config-service`'s `publish:entry` and `serve` — the future registry's tooling; nothing
-     consumes it yet
+   - The scheduled `oidc-jwk-cron` task; it has no HTTP interface
+   - `config-service`'s `publish:profile` and `start` commands; clients do not consume its profiles
+     yet
 
 2. **Indirect:**
    - Contract resolution for the whole system; the address document is the single deploy handoff
@@ -72,25 +72,25 @@ See [user-journeys.md](user-journeys.md).
 ## CI/CD
 
 1. Time from "change lands in `next`" to deployed
-   1. **Value:** staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); prod: nothing
-      from this group is wired — `email-registry` is commented out of the workflow and the prod root
+   1. **Value:** staging: ~30-60 min via the [rc tag](glossary.md#rc-tag-and-v-tag); prod:
+      `oidc-jwk-cron` is deferred and config-service is disabled
    2. **Status:** RED
-   3. **Justification:** The launch ships `email-registry` and its key-publishing cron (decision
-      2026-07-28), but the prod path for it is still commented out, so the decided topology has no
-      pipeline yet. A contract deploy publishes `address-registry` outside this pipeline, and no
-      prod contracts workflow exists to do that.
+   3. **Justification:** The production workflow builds and deploys account-service only.
+      `oidc-jwk-cron` is commented out, and Terraform disables config-service. A contract deploy
+      publishes `address-registry` outside this pipeline, and no production contract workflow
+      exists.
       tracked: [ULT-508](https://linear.app/aztec-labs/issue/ULT-508)
 2. Rollback last tested
    1. **Value:** never
    2. **Status:** RED
-   3. **Justification:** The two [ECS](glossary.md#ecs-and-fargate) services inherit the
-      immutable-ECR and circuit-breaker mechanics. The address registry is a versioned S3 object, so
-      a rollback is one object-version restore. None of this has been drilled.
+   3. **Justification:** The scheduled [ECS](glossary.md#ecs-and-fargate) task uses immutable ECR
+      images. The address registry is a versioned S3 object, so a rollback is one object-version
+      restore. Neither recovery path has been tested.
 3. Change failure rate (% of deploys leading to rollback or incident)
    1. **Value:** staging: occasional; prod: no data
    2. **Status:** RED
-   3. **Justification:** Per-PR CI coverage is uneven. `email-registry` runs in `ci-postgres.yml`.
-      The `ci-backend.yml` matrix contains `address-registry` only; the rest is commented out.
+   3. **Justification:** `ci-unit.yml` tests address-registry, config-service, and zkmoney-api. The
+      backend aggregate typecheck includes `oidc-jwk-cron`, but the cron has no dedicated CI test.
 
 ## Security
 
@@ -173,24 +173,24 @@ expected peak.
    3. **Justification:** If the address registry is lost, clients have no source for contract
       addresses. The key-publishing cron is the most dangerous failure because nothing breaks
       immediately: the on-chain key set becomes stale, and then email paylink claims stop, with no
-      signal. Email paylinks are in the launch, so the cron must run — and be alerted on — from day
-      one.
+      signal. The cron is deferred from the initial production deployment. Before it is enabled, it
+      needs an alert for stopped runs and stale keys.
 2. Last tested RTO / RPO
    1. **Value:** RTO: never tested, RPO: never tested
    2. **Status:** RED
    3. **Justification:** The registry document can be regenerated from the deploy output, and its
-      bucket is versioned. The `email-registry` database is single-AZ with 7-day backups. No restore
-      has been run. tracked: [ULT-524](https://linear.app/aztec-labs/issue/ULT-524)
+      bucket is versioned. `oidc-jwk-cron` has no database; it can fetch the provider keys again.
+      Neither recovery path has been tested. tracked:
+      [ULT-524](https://linear.app/aztec-labs/issue/ULT-524)
    4. **Objectives**
       - **Recovery time objective**: minutes: restore an object version or re-publish; roll a task
       - **Recovery point objective**: all recoverable: the registry can be regenerated, and the
         login-token key state can be fetched again from Google and Apple
 3. SPOF count
-   1. **Value:** 3
+   1. **Value:** 2
    2. **Status:** RED
-   3. **Justification:** The single address-registry S3 object in one region; the single hourly
-      key-publishing cron; and the shared database instance every DB-backed service uses (single-AZ
-      on staging; the unapplied prod root sets multi-AZ).
+   3. **Justification:** The single address-registry S3 object in one region and the single
+      scheduled key-publishing task.
 
 ## Dependencies
 
@@ -203,9 +203,9 @@ Every component or component group this one depends on. Both external and intern
 3. Google + Apple key endpoints - external - when they rotate keys unexpectedly: the cron publishes
    late, and email claims fail inside that window
 4. Wallet contracts (`OidcKeyRegistry`, the fee-payment contracts, and `PasswordFPC` which pays for
-   the cron's transactions) - internal - `PasswordFPC` is deployed and funded with bridged fee juice
-   at launch (decision 2026-07-28); when its reserve empties, the cron stops and email paylink
-   claims decay silently
+   the cron's transactions) - internal - before enabling the cron, deploy and fund `PasswordFPC`
+   with bridged fee juice; when its reserve empties, the cron stops and email paylink claims fail
+   after the on-chain key set becomes stale
 5. Deployments - internal - the contract-deploy workflow writes the address registry; no prod
    workflow exists yet
 6. Account service - internal - reads the registry at boot for the `Registry` / factory / paymaster

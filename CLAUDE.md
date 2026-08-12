@@ -43,18 +43,18 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 
 ## Tech Stack
 
-| Layer                | Tech                     | Version          |
-| -------------------- | ------------------------ | ---------------- |
-| Package Manager      | pnpm                     | 9.14.4           |
-| Node.js              | required                 | >= 20.10.0       |
-| TypeScript           | strict, ES2022           | 5.7.3            |
-| Backend              | Express.js               | 4.21.2           |
-| Mobile               | React Native + Expo      | 0.83.6 / ~55.0.26 |
-| L2 Contracts         | Noir (Aztec)             | —                |
-| L1 Contracts         | Solidity (Foundry/Forge) | —                |
-| Testing              | Vitest                   | —                |
-| iOS minimum          | iOS 18.4                 | Xcode 16.3+      |
-| Rust (mobile native) | required for JSI modules | 1.89.0           |
+| Layer                | Tech                     | Version            |
+| -------------------- | ------------------------ | ------------------ |
+| Package Manager      | pnpm                     | 9.14.4             |
+| Node.js              | required                 | >= 20.10.0         |
+| TypeScript           | strict, ES2022           | 5.7.3              |
+| Backend              | Express.js               | 4.21.2             |
+| Mobile               | React Native + Expo      | 0.83.6 / ~55.0.26  |
+| L2 Contracts         | Noir (Aztec)             | —                  |
+| L1 Contracts         | Vendored Oxide Solidity | vendor pin         |
+| Testing              | Vitest                   | —                  |
+| iOS minimum          | iOS 18.4                 | Xcode 16.3+        |
+| Rust (mobile native) | required for JSI modules | 1.89.0             |
 
 ## Commands
 
@@ -157,6 +157,7 @@ packages/
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool
+  web-wallet/        — Browser wallet with an in-browser PXE
   paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); serves the iOS apple-app-site-association for universal links
 
 scripts/
@@ -274,7 +275,6 @@ never the reverse.
 - `PaylinkService` / `TokenService` / `OidcKeyRegistryService` — call contract methods on their
   respective deployed contracts. (`ContractService` itself lives in `@obsidion/contracts` because it
   loads artifacts; sdk only re-exports it.)
-- `TokenBridgeService` — drives the L1↔L2 bridge contract methods.
 
 **Belongs in `wallet-mobile`:**
 
@@ -400,11 +400,13 @@ packages/mobile/
 ### How PXE initialization works
 
 ```typescript
-// wallet-mobile/app/_layout.tsx
-const simulator = new ACVMRNSimulator()
-const prover = new BBRNPrivateKernelProver(simulator)
-const store = await createStore("pxe_data", config, logger)
-await initializePXE(prover, store, simulator)
+// wallet-mobile/app/_layout.tsx (v5 path, abbreviated)
+const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
+const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
+const store = await createStore("pxe_data", { dataDirectory: genPrefix }, storeLogger)
+const pendingTxStore = PendingTxStore.get(encryptedAdapter)
+const masterKeyProvider = new MobileMasterKeyProvider(authService)
+await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
 ```
 
 ### SwiftUI native UI architecture
