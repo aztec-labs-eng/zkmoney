@@ -3,6 +3,7 @@ import { RequestStorage, type IStorageAdapter, type PaymentRequest } from "@obsi
 import {
   announceOutgoingRequest,
   declineIncomingRequest,
+  fulfillLinkRequest,
   fulfillRequest,
   newOutgoingRequest,
 } from "../src/features/contacts/requestFlow"
@@ -248,5 +249,65 @@ describe("fulfillRequest", () => {
     })
     expect(applied2).toBe(true)
     expect((await store2.findById("req-1"))!.status).toBe("fulfilled")
+  })
+})
+
+describe("fulfillLinkRequest", () => {
+  const TX = "0x" + "ab".repeat(32)
+  const ID = "0x" + "0a".repeat(32)
+
+  it("signals the requester even with NO stored row (the payer never has one for a link)", async () => {
+    const store = new RequestStorage(memStorage())
+    const signalFulfilled = vi.fn().mockResolvedValue({ status: "sent", messageId: "m1" })
+    await fulfillLinkRequest(ID, TX, "alice", {
+      store,
+      broadcaster: { signalFulfilled },
+      resolveXmtpAddress: async () => "0xabc",
+      networkId: "testnet",
+    })
+    expect(signalFulfilled).toHaveBeenCalledWith({
+      recipientXmtpAddress: "0xabc",
+      requestId: ID,
+      fulfillmentTxHash: TX,
+      networkId: "testnet",
+    })
+  })
+
+  it("flips a local row too when one happens to exist", async () => {
+    const store = new RequestStorage(memStorage())
+    await store.add(incomingRow({ id: ID }))
+    await fulfillLinkRequest(ID, TX, "alice", {
+      store,
+      broadcaster: null,
+      resolveXmtpAddress: async () => "0xabc",
+      networkId: "testnet",
+    })
+    const row = (await store.findById(ID))!
+    expect(row.status).toBe("fulfilled")
+    expect(row.fulfillmentTxHash).toBe(TX)
+  })
+
+  it("is silent on a null broadcaster, a tag with no binding, and a throwing signal", async () => {
+    const store = new RequestStorage(memStorage())
+    await fulfillLinkRequest(ID, TX, "alice", {
+      store,
+      broadcaster: null,
+      resolveXmtpAddress: async () => "0xabc",
+      networkId: "testnet",
+    })
+    const signalFulfilled = vi.fn()
+    await fulfillLinkRequest(ID, TX, "alice", {
+      store,
+      broadcaster: { signalFulfilled },
+      resolveXmtpAddress: async () => null,
+      networkId: "testnet",
+    })
+    expect(signalFulfilled).not.toHaveBeenCalled()
+    await fulfillLinkRequest(ID, TX, "alice", {
+      store,
+      broadcaster: { signalFulfilled: vi.fn().mockRejectedValue(new Error("xmtp down")) },
+      resolveXmtpAddress: async () => "0xabc",
+      networkId: "testnet",
+    })
   })
 })

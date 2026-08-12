@@ -26,13 +26,23 @@ import { useBack } from "../../ui/hooks"
 import { requestFromContact, sendToContact, type PayStage } from "./contactPay"
 import { findContactEntry } from "./contactsView"
 import { resolveTagForCommit } from "./registryResolution"
-import { fulfillRequestById } from "./requestActions"
+import { fulfillLinkRequestById, fulfillRequestById } from "./requestActions"
 import { addContact } from "./useInlineContactSearch"
 
-/** Router state: a fulfilling send carries the request (activity-row Send); `from` marks entry
- *  from the contact detail so the success exit pops instead of pushing a duplicate. */
+/** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
+ *  link via `/request`); `from` marks entry from the contact detail so the success exit pops
+ *  instead of pushing a duplicate. Link requests add: `source:"link"` (no local row — the fulfilled
+ *  signal must not require one), the packet's `requesterAddress` pin, and the note. amount 0 =
+ *  any-amount link (starts on the amount phase). */
 interface PayScreenState {
-  request?: { id: string; tag?: string; amount: number }
+  request?: {
+    id: string
+    tag?: string
+    amount: number
+    source?: "link"
+    requesterAddress?: string
+    note?: string
+  }
   from?: "detail"
 }
 
@@ -64,8 +74,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const { boldAsset, boldBalance, assetsLoaded } = useBalance()
 
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
-  const [phase, setPhase] = useState<Phase>(request ? "confirm" : "amount")
-  const [amount, setAmount] = useState(request ? String(request.amount) : "")
+  const [phase, setPhase] = useState<Phase>(request && request.amount > 0 ? "confirm" : "amount")
+  const [amount, setAmount] = useState(request && request.amount > 0 ? String(request.amount) : "")
   const [stage, setStage] = useState<PayStage>()
 
   useEffect(() => {
@@ -110,7 +120,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
             tokenService,
             contractService,
           },
-          { tag, senderTag, amountDisplay: amount },
+          { tag, senderTag, amountDisplay: amount, expectedL2Address: request?.requesterAddress },
           setStage,
         )
         // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
@@ -122,7 +132,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         if (request) {
           // Fire-and-forget, mirroring mobile: flip the local row + signal the requester, and
           // save an unsaved requester as a contact. The on-chain transfer is the fallback truth.
-          void fulfillRequestById(request.id, txHash).catch(console.warn)
+          // Link requests have no local row on the payer's device, so the link variant signals
+          // with the packet's tag instead of requiring a stored row.
+          if (request.source === "link") {
+            void fulfillLinkRequestById(request.id, txHash, tag).catch(console.warn)
+          } else {
+            void fulfillRequestById(request.id, txHash).catch(console.warn)
+          }
           if (!entry) {
             void resolveTagForCommit(tag)
               .then(async (r) => {
@@ -214,6 +230,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           </div>
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
+            {request?.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
             {isSend && <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />}
           </Card>
           {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
