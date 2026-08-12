@@ -15,7 +15,7 @@ Before starting, ensure you have the following installed:
 **Required:**
 
 - **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
-- **Xcode 16.3+** (with iOS 18.4+ SDK; the Podfile applies newer Xcode compatibility fixes automatically)
+- **Xcode 26.2+** (the app targets iOS 18.4; the Podfile applies known Xcode 26 compatibility workarounds automatically)
 - **Node.js >= 20.10.0** and **pnpm 9.14.4**
 - **Rust 1.89.0** (for native modules and CRS download)
 - **CocoaPods** (for iOS dependencies)
@@ -36,7 +36,7 @@ sudo gem install cocoapods
 
 # Verify installations
 rustc --version  # Should be 1.89.0 or higher
-xcodebuild -version  # Should be 16.3 or higher
+xcodebuild -version  # Should be 26.2 or higher
 node --version  # Should be 20.10.0+
 pnpm --version  # Should be 9.14.4
 ```
