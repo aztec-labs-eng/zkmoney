@@ -782,6 +782,26 @@ export class ContractService {
   }
 
   /**
+   * The class id the served config states for a contract, or undefined outside profile mode, where
+   * no document states one.
+   *
+   * Fail-closed on a missing row rather than undefined: the profile describes the deployment, so a
+   * version without the requested class is a stale or class-less deployment. Returning undefined there
+   * would read as "nothing to check" to a caller that cannot tell the two apart.
+   */
+  public getConfiguredClassId(contract: ContractName): string | undefined {
+    if (!this.config) return undefined
+    const classId = this.config.contracts[contract]?.classId
+    if (!classId) {
+      throw new Error(
+        `The config profile for network "${this.config.network}" states no class id for ` +
+          `"${contract}" — the deployment it describes does not carry that contract.`,
+      )
+    }
+    return classId
+  }
+
+  /**
    * Register a local contract address directly in the contract map
    * This is useful during tests when contracts are deployed on-the-fly
    * and need to be immediately available to other services

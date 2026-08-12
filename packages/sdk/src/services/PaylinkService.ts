@@ -702,16 +702,37 @@ export class PaylinkService extends ServiceBase {
       publicKeys: paylinkKeys.publicKeys,
     })
 
-    // Assert class ID matches expected value for supported paylink types
-    const expectedClassId = EXPECTED_PAYLINK_CLASS_IDS[escrowtype]
-    if (expectedClassId) {
-      assert(
-        instance.currentContractClassId.toString() === expectedClassId,
-        `Unexpected class ID for ${escrowtype}: got ${instance.currentContractClassId.toString()}, expected ${expectedClassId}`,
-      )
-    }
+    this.assertEscrowClass(escrowtype, instance)
 
     return { instance, secret, artifact }
+  }
+
+  /**
+   * Hold a derived escrow instance to the class the deployment states. The instance class comes
+   * from the bundled artifact, so this compares what the deployment states against what this
+   * binary compiles. Which types are asserted stays keyed on the baked map, so a profile listing
+   * other contracts never widens the check; what a supported type is asserted AGAINST is the served
+   * class id when a config states one.
+   *
+   * Every path that derives an escrow instance to fund must call this. A creation path that skips
+   * it can fund a counterfactual address of the old class after the deployment rolls, and the link
+   * carries no class id — so a recipient on a current build reconstructs a different address and
+   * the funds are unreachable.
+   */
+  private assertEscrowClass(escrowtype: ContractName, instance: { currentContractClassId: Fr }) {
+    const bakedClassId = EXPECTED_PAYLINK_CLASS_IDS[escrowtype]
+    if (!bakedClassId) return
+    const actualClassId = instance.currentContractClassId.toString()
+    const servedClassId = this.contractService.getConfiguredClassId(escrowtype)
+    // The profile schema accepts mixed-case hex, so a served id is compared canonically. The
+    // baked constant is compared exactly.
+    const matches = servedClassId
+      ? actualClassId.toLowerCase() === servedClassId.toLowerCase()
+      : actualClassId === bakedClassId
+    assert(
+      matches,
+      `Unexpected class ID for ${escrowtype}: got ${actualClassId}, expected ${servedClassId ?? bakedClassId}`,
+    )
   }
 
   public async getContractAddress(
@@ -1013,6 +1034,7 @@ export class PaylinkService extends ServiceBase {
       salt: new Fr(0n),
       publicKeys: paylinkKeys.publicKeys,
     })
+    this.assertEscrowClass(paylinkType, instance)
     await registerPaylinkContractWithKeys({
       wallet: this.wallet,
       instance,
