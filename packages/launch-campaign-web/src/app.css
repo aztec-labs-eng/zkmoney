@@ -57,9 +57,10 @@ button {
 
 /* ---- Screen scaffold + background ------------------------------------- */
 
+/* Screens are designed to fit the viewport: exactly 100vh, never scrolled. */
 .lcw-screen {
   position: relative;
-  min-height: 100dvh;
+  height: 100vh;
   overflow: clip;
 }
 
@@ -417,7 +418,7 @@ button {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  min-height: 100dvh;
+  height: 100%;
   padding: 200px 140px 160px;
   display: flex;
   flex-direction: column;
@@ -559,7 +560,7 @@ button {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  min-height: 100dvh;
+  height: 100%;
   padding: 120px 140px 60px;
   display: flex;
   flex-direction: column;
@@ -752,7 +753,7 @@ button {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  min-height: 100dvh;
+  height: 100%;
   padding: 120px 140px 60px;
   display: flex;
   flex-direction: column;
