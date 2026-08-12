@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { isL2ContractEntry, parseConfigProfile } from "../src/schema.js"
+import { L1_CHAIN_ID_BY_NETWORK, Network } from "@obsidion/core/constants"
+import { isL2ContractEntry, NETWORK_L1_CHAIN_IDS, PROFILE_NETWORKS, parseConfigProfile } from "../src/schema.js"
 import { stagingDoc } from "./fixture.js"
 
 describe("document rules", () => {
@@ -191,5 +192,23 @@ describe("contracts map", () => {
     const parsed = parseConfigProfile(doc)
     const claimFpc = parsed.versions[parsed.canonical]!.contracts.claimFpc!
     expect(isL2ContractEntry(claimFpc) && claimFpc.meta!.policyManifest).toEqual(shipped)
+  })
+})
+
+/**
+ * The network vocabulary restates values @obsidion/core also carries, on purpose: these literals
+ * govern what an already-published document may contain, so they move by a deliberate edit and a
+ * schemaVersion bump rather than by following an app constant. Silent divergence is the hazard —
+ * it would leave the validator and the wallet disagreeing about the same network.
+ */
+describe("network vocabulary is pinned to @obsidion/core", () => {
+  it("accepts exactly the networks core defines", () => {
+    expect([...PROFILE_NETWORKS].sort()).toEqual(Object.values(Network).sort())
+  })
+
+  it("states the L1 chain id core states, for every network", () => {
+    for (const network of PROFILE_NETWORKS) {
+      expect(NETWORK_L1_CHAIN_IDS[network]).toBe(L1_CHAIN_ID_BY_NETWORK[network as Network])
+    }
   })
 })
