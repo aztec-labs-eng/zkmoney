@@ -64,8 +64,9 @@ export function ReceiveScreen() {
   const back = useBack("/")
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
-  // No WalletConnect on sandbox — a phone wallet can't reach localhost anvil.
-  const wcAvailable = !!config.walletConnectProjectId && !isSandbox
+  // Phone wallets still can't reach localhost anvil unless you tunnel `VITE_L1_RPC_URL`; the button
+  // is offered whenever a project id is set so the WC path can be exercised on sandbox.
+  const wcAvailable = !!config.walletConnectProjectId
   const handle = loadWalletIdentity()?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
@@ -305,123 +306,142 @@ export function ReceiveScreen() {
           </div>
 
           <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 12 }}>
-            {!l1.account ? (
-              l1.wcUri ? (
-                <Card radius={20} padding={16}>
+            {l1.wcUri ? (
+              <Card radius={20} padding={16}>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
+                >
                   <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: 12,
-                    }}
-                  >
-                    <div
-                      aria-label="WalletConnect pairing QR code"
-                      style={{ width: 240, height: 240, background: "#fff", borderRadius: 12 }}
-                      dangerouslySetInnerHTML={{ __html: renderSVG(l1.wcUri) }}
-                    />
-                    <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-                      Scan with your phone wallet
-                    </span>
-                    <div style={{ display: "flex", gap: 20, fontSize: 13 }}>
-                      <span
-                        role="button"
-                        onClick={() => l1.wcUri && copy(l1.wcUri)}
-                        style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
-                      >
-                        {copied ? "Copied" : "Copy link"}
-                      </span>
-                      <span
-                        role="button"
-                        onClick={l1.cancelMobile}
-                        style={{ color: "var(--text-secondary)", cursor: "pointer" }}
-                      >
-                        Cancel
-                      </span>
-                    </div>
-                  </div>
-                </Card>
-              ) : (
-                <>
-                  <PrimaryGradientButton
-                    title={l1.connecting ? "Connecting…" : "Connect wallet"}
-                    isLoading={l1.connecting}
-                    onClick={l1.connect}
+                    aria-label="WalletConnect pairing QR code"
+                    style={{ width: 240, height: 240, background: "#fff", borderRadius: 12 }}
+                    dangerouslySetInnerHTML={{ __html: renderSVG(l1.wcUri) }}
                   />
-                  {wcAvailable && (
-                    <PrimaryGradientButton
-                      title="Connect mobile wallet"
-                      buttonStyle="dark"
-                      isLoading={l1.connecting}
-                      onClick={l1.connectMobile}
-                    />
-                  )}
-                </>
-              )
-            ) : (
-              <GlassRowCard>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <Icon name="link" size={18} color="var(--text-secondary)" />
-                  {l1.accounts.length > 1 ? (
-                    // Send-from picker over the permitted accounts. In-app because the
-                    // wallet only emits accountsChanged for already-permitted accounts —
-                    // its own active-account switch is invisible to this origin otherwise.
-                    <select
-                      value={l1.account}
-                      onChange={(e) => l1.selectAccount(e.target.value as `0x${string}`)}
-                      style={{
-                        flex: 1,
-                        fontSize: 13,
-                        fontFamily: "monospace",
-                        background: "transparent",
-                        color: "inherit",
-                        border: "none",
-                        outline: "none",
-                      }}
-                    >
-                      {l1.accounts.map((a) => (
-                        <option key={a} value={a} style={{ color: "#000" }}>
-                          {short(a)}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span style={{ flex: 1, fontSize: 13, fontFamily: "monospace" }}>
-                      {short(l1.account)}
-                    </span>
-                  )}
-                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                    {l1.wrongChain ? "wrong network" : `chain ${l1.chainId}`}
+                  <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                    Scan with your phone wallet
                   </span>
-                  {/* EIP-2255 (add account) doesn't exist over WalletConnect — offer disconnect. */}
-                  {l1.kind === "walletconnect" ? (
+                  <div style={{ display: "flex", gap: 20, fontSize: 13 }}>
                     <span
                       role="button"
-                      onClick={l1.disconnectMobile}
-                      style={{
-                        fontSize: 12,
-                        color: "var(--accent-green, #6c9)",
-                        cursor: "pointer",
-                      }}
+                      onClick={() => l1.wcUri && copy(l1.wcUri)}
+                      style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
                     >
-                      Disconnect
+                      {copied ? "Copied" : "Copy link"}
                     </span>
-                  ) : (
                     <span
                       role="button"
-                      onClick={l1.switchAccount}
-                      style={{
-                        fontSize: 12,
-                        color: "var(--accent-green, #6c9)",
-                        cursor: "pointer",
-                      }}
+                      onClick={l1.cancelMobile}
+                      style={{ color: "var(--text-secondary)", cursor: "pointer" }}
                     >
-                      Add account
+                      Cancel
                     </span>
-                  )}
+                  </div>
                 </div>
-              </GlassRowCard>
+              </Card>
+            ) : !l1.account ? (
+              <>
+                <PrimaryGradientButton
+                  title={l1.connecting ? "Connecting…" : "Connect wallet"}
+                  isLoading={l1.connecting}
+                  onClick={l1.connect}
+                />
+                {wcAvailable && (
+                  <PrimaryGradientButton
+                    title="Connect mobile wallet"
+                    buttonStyle="dark"
+                    isLoading={l1.connecting}
+                    onClick={l1.connectMobile}
+                  />
+                )}
+              </>
+            ) : (
+              <div style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <GlassRowCard>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <Icon name="link" size={18} color="var(--text-secondary)" />
+                      {l1.accounts.length > 1 ? (
+                        // Send-from picker over the permitted accounts. In-app because the
+                        // wallet only emits accountsChanged for already-permitted accounts —
+                        // its own active-account switch is invisible to this origin otherwise.
+                        <select
+                          value={l1.account}
+                          onChange={(e) => l1.selectAccount(e.target.value as `0x${string}`)}
+                          style={{
+                            flex: 1,
+                            fontSize: 13,
+                            fontFamily: "monospace",
+                            background: "transparent",
+                            color: "inherit",
+                            border: "none",
+                            outline: "none",
+                          }}
+                        >
+                          {l1.accounts.map((a) => (
+                            <option key={a} value={a} style={{ color: "#000" }}>
+                              {short(a)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span style={{ flex: 1, fontSize: 13, fontFamily: "monospace" }}>
+                          {short(l1.account)}
+                        </span>
+                      )}
+                      <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                        {l1.wrongChain ? "wrong network" : `chain ${l1.chainId}`}
+                      </span>
+                      {/* EIP-2255 (add account) doesn't exist over WalletConnect — offer disconnect. */}
+                      {l1.kind === "walletconnect" ? (
+                        <span
+                          role="button"
+                          onClick={l1.disconnectMobile}
+                          style={{
+                            fontSize: 12,
+                            color: "var(--accent-green, #6c9)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Disconnect
+                        </span>
+                      ) : (
+                        <span
+                          role="button"
+                          onClick={l1.switchAccount}
+                          style={{
+                            fontSize: 12,
+                            color: "var(--accent-green, #6c9)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Add account
+                        </span>
+                      )}
+                    </div>
+                  </GlassRowCard>
+                </div>
+                {/* Injected sessions auto-restore on load — keep mobile connect reachable. */}
+                {wcAvailable && l1.kind === "injected" && (
+                  <PrimaryGradientButton
+                    title="Use phone"
+                    buttonStyle="dark"
+                    isLoading={l1.connecting}
+                    onClick={l1.connectMobile}
+                    style={{
+                      width: "auto",
+                      height: "auto",
+                      minHeight: 48,
+                      padding: "0 16px",
+                      flexShrink: 0,
+                      fontSize: 14,
+                    }}
+                  />
+                )}
+              </div>
             )}
             {l1.account && !senderCleared && (
               <div style={{ fontSize: 13 }}>

@@ -54,7 +54,7 @@ export type WebWalletConfig = {
   googleClientId?: string
   /**
    * Reown (WalletConnect) project id. Unset hides "Connect mobile wallet" on the
-   * deposit screen; the injected-wallet path is unaffected.
+   * deposit screen; the injected-wallet path is unaffected. Sandbox is included when set.
    */
   walletConnectProjectId?: string
   /**

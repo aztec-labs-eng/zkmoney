@@ -324,8 +324,9 @@ describe("ReceiveScreen — overspend gate", () => {
 })
 
 /**
- * The mobile-connect (WalletConnect) entry point: only offered where a phone wallet can actually
- * pay — a configured project id AND a public network (sandbox anvil is unreachable from a phone).
+ * The mobile-connect (WalletConnect) entry point: offered whenever a project id is configured
+ * (including sandbox, so the WC path can be exercised locally — a phone still needs a reachable
+ * `VITE_L1_RPC_URL` to actually pay anvil).
  */
 describe("ReceiveScreen — mobile connect button", () => {
   let container: HTMLDivElement
@@ -333,6 +334,9 @@ describe("ReceiveScreen — mobile connect button", () => {
 
   const btn = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
+
+  const action = (title: string) =>
+    [...container.querySelectorAll('[role="button"], button')].find((b) => b.textContent === title)
 
   const render = () =>
     act(async () => {
@@ -355,6 +359,8 @@ describe("ReceiveScreen — mobile connect button", () => {
     wcProjectId = undefined
     l1.account = null
     l1.accounts = []
+    l1.kind = "injected"
+    l1.wcUri = null
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -372,11 +378,11 @@ describe("ReceiveScreen — mobile connect button", () => {
     expect(btn("Connect mobile wallet")).toBeUndefined()
   })
 
-  it("is hidden on the sandbox even when configured", async () => {
+  it("shows on the sandbox when configured", async () => {
     network = "sandbox"
     wcProjectId = "pid"
     await render()
-    expect(btn("Connect mobile wallet")).toBeUndefined()
+    expect(btn("Connect mobile wallet")).toBeDefined()
   })
 
   it("shows on testnet when configured and starts the mobile connect on click", async () => {
@@ -385,6 +391,18 @@ describe("ReceiveScreen — mobile connect button", () => {
     const b = btn("Connect mobile wallet")
     expect(b).toBeDefined()
     await act(async () => b!.click())
+    expect(l1.connectMobile).toHaveBeenCalledTimes(1)
+  })
+
+  it("stays available when an injected browser wallet is already connected", async () => {
+    wcProjectId = "pid"
+    l1.account = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    l1.accounts = [l1.account]
+    l1.kind = "injected"
+    await render()
+    const b = action("Use phone")
+    expect(b).toBeDefined()
+    await act(async () => (b as HTMLElement).click())
     expect(l1.connectMobile).toHaveBeenCalledTimes(1)
   })
 })

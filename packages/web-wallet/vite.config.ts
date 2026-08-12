@@ -146,9 +146,8 @@ export default defineConfig({
   // ("does not provide an export named 'contentTypeToString'").
   optimizeDeps: {
     exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
-    // ethereum-provider is dynamically imported on the first "Connect mobile wallet"
-    // click — pre-bundle it so the dev optimizer's mid-session discovery sweep (see
-    // caveat above) can't kill in-flight PXE work.
+    // Pre-bundle WC with the app (static import in walletConnect.ts) so the first
+    // "Use phone" click does not wait on a mid-session optimizer discovery sweep.
     include: ["@xmtp/proto", "@walletconnect/ethereum-provider"],
   },
   server: {
