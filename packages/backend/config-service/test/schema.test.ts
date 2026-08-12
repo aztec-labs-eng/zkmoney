@@ -1,115 +1,179 @@
 import { describe, expect, it } from "vitest"
-import { parseConfigProfile } from "../src/schema.ts"
+import { isL2ContractEntry, parseConfigProfile } from "../src/schema.ts"
 import { DEFAULT_PROFILES_DIR, loadProfilesDir, ProfileLoadError } from "../src/profiles.ts"
-import { testnetDoc, writeProfilesDir } from "./helpers.ts"
+import { stagingDoc, writeProfilesDir } from "./helpers.ts"
 
 describe("shipped profiles", () => {
   it("every committed profile document validates strictly", () => {
     const profiles = loadProfilesDir(DEFAULT_PROFILES_DIR)
     expect(profiles.size).toBeGreaterThan(0)
-    expect([...profiles.keys()]).toContain("testnet")
+    expect([...profiles.keys()]).toContain("staging")
   })
 })
 
 describe("document rules", () => {
-  it("rejects a canonical pointer that names no band, and an empty bands map", () => {
-    const doc = testnetDoc()
-    doc.canonical = "no-such-band"
+  it("rejects a canonical pointer that names no version, and an empty versions map", () => {
+    const doc = stagingDoc()
+    doc.canonical = "no-such-version"
     expect(() => parseConfigProfile(doc)).toThrow(/canonical/)
 
-    const empty = testnetDoc()
-    empty.bands = {}
-    expect(() => parseConfigProfile(empty)).toThrow(/bands|canonical/)
+    const empty = stagingDoc()
+    empty.versions = {}
+    expect(() => parseConfigProfile(empty)).toThrow(/versions|canonical/)
   })
 
   it("pins l1ChainId to the network enum", () => {
-    const doc = testnetDoc()
+    const doc = stagingDoc()
     doc.shared.l1ChainId = 1
     expect(() => parseConfigProfile(doc)).toThrow(/l1ChainId/)
   })
 
-  it("requires expiresAt on ephemeral profiles, after publishedAt", () => {
-    const doc = testnetDoc()
-    doc.class = "ephemeral"
-    expect(() => parseConfigProfile(doc)).toThrow(/expiresAt/)
+  it("accepts an absent expiresAt, and requires it to be after publishedAt", () => {
+    const doc = stagingDoc()
+    expect(doc.expiresAt).toBeUndefined()
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+
     doc.expiresAt = "2020-01-01T00:00:00Z"
     expect(() => parseConfigProfile(doc)).toThrow(/expiresAt/)
     doc.expiresAt = "2030-01-01T00:00:00Z"
-    doc.shared.l1RpcUrl = "http://localhost:8545"
     expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
-  it("requires https everywhere on non-ephemeral profiles", () => {
-    const doc = testnetDoc()
-    doc.bands[doc.canonical].nodeUrl = "http://localhost:8080"
+  it("requires https on every network but sandbox, per version", () => {
+    const doc = stagingDoc()
+    doc.versions[doc.canonical].nodeUrl = "http://localhost:8080"
     expect(() => parseConfigProfile(doc)).toThrow(/https/)
 
-    const paylink = testnetDoc()
-    paylink.shared.paylinkDomain = "http://paylink.test.zk.money"
+    const paylink = stagingDoc()
+    paylink.versions[paylink.canonical].paylinkDomain = "http://paylink.test.zk.money"
     expect(() => parseConfigProfile(paylink)).toThrow(/https/)
   })
 
-  it("unknown or missing class: strict rejects, client degrades to ephemeral", () => {
-    const doc = testnetDoc()
-    doc.class = "preview"
-    expect(() => parseConfigProfile(doc, "strict")).toThrow()
-    doc.expiresAt = "2030-01-01T00:00:00Z"
-    expect(parseConfigProfile(doc, "client").class).toBe("ephemeral")
-    delete doc.class
-    expect(parseConfigProfile(doc, "client").class).toBe("ephemeral")
+  it("lets a sandbox profile point at localhost", () => {
+    const doc = stagingDoc()
+    doc.profileId = "sandbox"
+    doc.network = "sandbox"
+    doc.shared.l1ChainId = 31337
+    for (const version of Object.values<any>(doc.versions)) {
+      version.nodeUrl = "http://localhost:8080"
+      version.l1RpcUrl = "http://localhost:8545"
+    }
+    expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
   it("rejects unknown top-level keys and wrong schemaVersion", () => {
-    const extra = testnetDoc()
+    const extra = stagingDoc()
     extra.contractServiceVersion = "0.0.3"
     expect(() => parseConfigProfile(extra)).toThrow()
-    const versioned = testnetDoc()
+    const versioned = stagingDoc()
     versioned.schemaVersion = "2"
     expect(() => parseConfigProfile(versioned)).toThrow()
+    // `class` was removed with the tier taxonomy; a document still carrying one is a schema bump.
+    const classed = stagingDoc()
+    classed.class = "staging"
+    expect(() => parseConfigProfile(classed)).toThrow()
+  })
+})
+
+describe("versions", () => {
+  it("carries every deploy-varying endpoint, so a version stands alone", () => {
+    const doc = stagingDoc()
+    const version = doc.versions[doc.canonical]
+
+    for (const field of [
+      "nodeUrl",
+      "l1RpcUrl",
+      "accountServiceUrl",
+      "zkmoneyApiUrl",
+      "paylinkDomain",
+    ]) {
+      expect(version[field]).toMatch(/^https?:\/\//)
+      delete version[field]
+      expect(() => parseConfigProfile(doc)).toThrow(new RegExp(field))
+      version[field] = "https://example.test"
+    }
+  })
+
+  it("keeps only chain-fixed values in shared", () => {
+    const doc = stagingDoc()
+    expect(Object.keys(doc.shared).sort()).toEqual(["l1ChainId", "xmtpEnv"])
+  })
+
+  it("carries our own commit per version, separate from oxide's pin", () => {
+    const doc = stagingDoc()
+    for (const version of Object.values<any>(doc.versions)) {
+      expect(version.gitSha).toMatch(/^[0-9a-f]{40}$/)
+    }
+    // Oxide's pin qualifies their manifest pointer and is unrelated to ours.
+    expect(doc.versions[doc.canonical].oxide.expectedGitSha).not.toBe(
+      doc.versions[doc.canonical].gitSha,
+    )
+  })
+
+  it("carries a vkey hash on every version", () => {
+    const doc = stagingDoc()
+    for (const version of Object.values<any>(doc.versions)) {
+      expect(version.vkeys.zkJwtVkeyHash).toMatch(/^0x[0-9a-f]{64}$/)
+    }
   })
 })
 
 describe("contracts map", () => {
-  it("requires classId but not address, so a class-only contract is representable", () => {
-    const doc = testnetDoc()
-    const band = doc.bands[doc.canonical]
+  it("requires classId but not address on L2, so a class-only contract is representable", () => {
+    const doc = stagingDoc()
+    const version = doc.versions[doc.canonical]
 
     // paylinks have no canonical instance — class-only is the normal case.
-    expect(band.contracts.paylinkDirect.address).toBeUndefined()
+    expect(version.contracts.paylinkDirect.address).toBeUndefined()
     expect(() => parseConfigProfile(doc)).not.toThrow()
 
-    delete band.contracts.sponsorFPC.classId
-    expect(() => parseConfigProfile(doc)).toThrow(/classId/)
+    delete version.contracts.sponsorFPC.classId
+    expect(() => parseConfigProfile(doc)).toThrow()
   })
 
-  it("rejects a band with no contracts", () => {
-    const doc = testnetDoc()
-    doc.bands[doc.canonical].contracts = {}
+  it("holds L1 contracts by address alone, with no class to verify", () => {
+    const doc = stagingDoc()
+    const version = doc.versions[doc.canonical]
+
+    expect(version.contracts.accountFactory).toEqual({
+      address: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
+    })
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+
+    // An L1 entry carries no class, and a 20-byte address is never a valid L2 entry.
+    version.contracts.accountFactory.classId = `0x${"1".repeat(64)}`
+    expect(() => parseConfigProfile(doc)).toThrow()
+  })
+
+  it("rejects a version with no contracts", () => {
+    const doc = stagingDoc()
+    doc.versions[doc.canonical].contracts = {}
     expect(() => parseConfigProfile(doc)).toThrow(/no contracts/)
   })
 
-  it("lets key sets differ per band", () => {
-    const doc = testnetDoc()
-    // v4 predates claimFpc; the v5 band carries it.
-    expect(doc.bands.v4.contracts.claimFpc).toBeUndefined()
-    expect(doc.bands.v5.contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
+  it("lets key sets differ per version", () => {
+    const doc = stagingDoc()
+    // v4 predates claimFpc; the v5 version carries it.
+    expect(doc.versions.v4.contracts.claimFpc).toBeUndefined()
+    expect(doc.versions.v5.contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
   it("carries opaque per-contract meta through validation unchanged", () => {
-    const doc = testnetDoc()
-    const shipped = doc.bands[doc.canonical].contracts.claimFpc.meta.policyManifest
+    const doc = stagingDoc()
+    const shipped = doc.versions[doc.canonical].contracts.claimFpc.meta.policyManifest
     // Nested, non-string payload: the schema must not flatten or reject it.
     expect(Array.isArray(shipped.entries)).toBe(true)
 
     const parsed = parseConfigProfile(doc)
-    expect(parsed.bands[parsed.canonical]!.contracts.claimFpc!.meta!.policyManifest).toEqual(shipped)
+    const claimFpc = parsed.versions[parsed.canonical]!.contracts.claimFpc!
+    expect(isL2ContractEntry(claimFpc) && claimFpc.meta!.policyManifest).toEqual(shipped)
   })
 })
 
 describe("file layer", () => {
   it("filename must equal <profileId>.json", () => {
-    const dir = writeProfilesDir([testnetDoc()], ["renamed.json"])
+    const dir = writeProfilesDir([stagingDoc()], ["renamed.json"])
     expect(() => loadProfilesDir(dir)).toThrow(ProfileLoadError)
   })
 })

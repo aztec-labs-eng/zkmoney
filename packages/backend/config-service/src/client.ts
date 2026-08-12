@@ -1,26 +1,23 @@
 import { z } from "zod"
 import {
-  type ConfigBand,
   type ConfigProfile,
-  type ProfileClass,
-  PROFILE_CLASSES,
+  type ConfigVersion,
   formatProfileIssues,
   parseConfigProfile,
 } from "./schema.ts"
 
 /**
- * The baked build config a consumer carries is {profileUrl, band?} — everything else comes from the
- * fetched document. Every failure is fatal: a client that cannot resolve its profile must say so at
- * boot, not degrade to silently-stale config.
+ * The baked build config a consumer carries is {profileUrl, version?} — everything else comes from
+ * the fetched document. Every failure is fatal: a client that cannot resolve its profile must say so
+ * at boot, not degrade to silently-stale config.
  */
 
 export type ConfigProfileErrorCode =
   | "HTTP_ERROR"
   | "NOT_FOUND"
   | "INVALID_PROFILE"
-  | "CLASS_REFUSED"
   | "EXPIRED"
-  | "BAND_NOT_FOUND"
+  | "VERSION_NOT_FOUND"
 
 export class ConfigProfileError extends Error {
   constructor(
@@ -33,12 +30,6 @@ export class ConfigProfileError extends Error {
 }
 
 export interface FetchProfileOptions {
-  /**
-   * Release builds pass ["production"] (plus "staging" for TestFlight tiers); the permissive
-   * default is for dev tooling only. A missing/unknown class parses as "ephemeral", so an
-   * unclassified document can never pass a release allow-list.
-   */
-  allowedClasses?: readonly ProfileClass[]
   fetchImpl?: typeof fetch
   now?: () => Date
 }
@@ -48,7 +39,6 @@ export async function fetchConfigProfile(
   options: FetchProfileOptions = {},
 ): Promise<ConfigProfile> {
   const fetchImpl = options.fetchImpl ?? fetch
-  const allowed = options.allowedClasses ?? PROFILE_CLASSES
   const now = options.now ?? (() => new Date())
 
   let response: Response
@@ -74,7 +64,7 @@ export async function fetchConfigProfile(
 
   let profile: ConfigProfile
   try {
-    profile = parseConfigProfile(data, "client")
+    profile = parseConfigProfile(data)
   } catch (e) {
     if (e instanceof z.ZodError) {
       throw new ConfigProfileError("INVALID_PROFILE", `schema violations:\n${formatProfileIssues(e)}`)
@@ -82,12 +72,6 @@ export async function fetchConfigProfile(
     throw e
   }
 
-  if (!allowed.includes(profile.class)) {
-    throw new ConfigProfileError(
-      "CLASS_REFUSED",
-      `profile "${profile.profileId}" has class "${profile.class}" but this build accepts [${allowed.join(", ")}]`,
-    )
-  }
   if (profile.expiresAt && Date.parse(profile.expiresAt) <= now().getTime()) {
     throw new ConfigProfileError(
       "EXPIRED",
@@ -97,19 +81,19 @@ export async function fetchConfigProfile(
   return profile
 }
 
-export interface ResolvedBand {
-  bandId: string
-  band: ConfigBand
+export interface ResolvedVersion {
+  versionId: string
+  version: ConfigVersion
 }
 
-export function resolveBand(profile: ConfigProfile, bandIdOverride?: string): ResolvedBand {
-  const bandId = bandIdOverride ?? profile.canonical
-  const band = profile.bands[bandId]
-  if (!band) {
+export function resolveVersion(profile: ConfigProfile, versionIdOverride?: string): ResolvedVersion {
+  const versionId = versionIdOverride ?? profile.canonical
+  const version = profile.versions[versionId]
+  if (!version) {
     throw new ConfigProfileError(
-      "BAND_NOT_FOUND",
-      `band "${bandId}" is not in profile "${profile.profileId}" (${Object.keys(profile.bands).join(", ")})`,
+      "VERSION_NOT_FOUND",
+      `version "${versionId}" is not in profile "${profile.profileId}" (${Object.keys(profile.versions).join(", ")})`,
     )
   }
-  return { bandId, band }
+  return { versionId, version }
 }

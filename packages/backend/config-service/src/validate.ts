@@ -15,11 +15,11 @@ export function validatePaths(paths: string[]): { ok: string[]; errors: ProfileL
     try {
       if (statSync(p).isDirectory()) {
         for (const { profile, path } of loadProfilesDir(p).values()) {
-          ok.push(`${path} (${profile.profileId}, class=${profile.class}, canonical=${profile.canonical})`)
+          ok.push(`${path} (${profile.profileId}, canonical=${profile.canonical})`)
         }
       } else {
         const { profile, path } = loadProfileFile(p)
-        ok.push(`${path} (${profile.profileId}, class=${profile.class}, canonical=${profile.canonical})`)
+        ok.push(`${path} (${profile.profileId}, canonical=${profile.canonical})`)
       }
     } catch (e) {
       if (e instanceof ProfileLoadError) errors.push(e)
