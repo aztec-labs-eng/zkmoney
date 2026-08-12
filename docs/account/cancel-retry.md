@@ -133,27 +133,30 @@ Three properties make this cheap:
 Speed Up does NOT use this entrypoint — it executes real work, so it goes
 through the regular `entrypoint` with the same payload + bumped fee.
 
-### `PendingTxStore` — the persistence backbone
+### `PendingTxStore` — pending transaction storage
 
 To rebuild a cancel tx after a cold launch, the wallet needs the original's
 `tx_nonce`, fee setup call, fee options, and execution payload. These are
-persisted by `PendingTxStore` keyed by `txHash`:
-
-The SDK defines the canonical record type. Front-core's `PendingTxStore`
-implements the SDK persistence interface:
+defined by the SDK's canonical record type and persisted by front-core's
+`PendingTxStore`, which implements the SDK persistence interface and keys records by `txHash`:
 
 ```typescript
-// packages/sdk/src/obsidion/pending/types.ts
-type TxKind =
+// packages/proving-progress/src/race.ts
+export type TxKind =
   | "send"
   | "withdraw"
   | "paylink-create"
+  | "paylink-claim"
+  | "paylink-refund"
   | "cancel"
   | "speedup"
 
+// packages/sdk/src/obsidion/pending/types.ts
+import type { TxKind } from "@obsidion/proving-progress"
+
 interface PendingTxRecord {
   txHash: string
-  txNonce: Fr               // load-bearing — produces the colliding nullifier
+  txNonce: Fr               // required to produce the colliding nullifier
   from: AztecAddress
   executionPayload: ExecutionPayload
   feeOptions: FeeOptions
@@ -358,7 +361,7 @@ re-renders) when auto-retry lands; the exhaustive switch branches over
 | -------------------------------- | ------------------------------------------------------------------------------------------ |
 | Cancel nullifier emission        | `packages/contracts/contracts/alpha/lib/src/utils.nr` (`push_tx_nullifier_if_cancellable`) |
 | Cancel entrypoint                | `packages/contracts/contracts/alpha/alpha_account/src/main.nr` (`entrypoint_cancel`)       |
-| `cancellable=true` plumbing      | `packages/sdk/src/obsidion/alpha/account/ObsidionAccountEntrypoint.ts`                     |
+| `cancellable=true` handling      | `packages/sdk/src/obsidion/alpha/account/ObsidionAccountEntrypoint.ts`                     |
 | Cancel TS request builder        | `packages/sdk/src/obsidion/cancel/buildCancelTxRequest.ts`                                 |
 | `proveCancel` / `proveSpeedUp`   | `packages/sdk/src/obsidion/ObsidionWallet.ts`                                              |
 | Pending-tx persistence interface | `packages/sdk/src/obsidion/pending/types.ts`                                               |
