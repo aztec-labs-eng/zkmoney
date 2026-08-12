@@ -78,8 +78,8 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   `n` is the first free slot that day, probed via the candidate address's initialization nullifier
   and the local PXE; two devices racing the same slot revert on the duplicate init nullifier and
   the retry lands on `n + 1`. Creation requires a master secret (or bring-your-own `paylinkKeys`).
-- The funding transfer (`sender → escrow`) rides on an **auth witness** built for the bound token;
-  `deposit` performs the private-to-private transfer internally
+- An **auth witness** built for the selected token authorizes the funding transfer (`sender →
+  escrow`). `deposit` performs the private-to-private transfer internally
   (`OxideToken::at(token_address).transfer(sender, paylink, amount, 0)`), and nullifies the sender's
   notes as part of the deposit.
 - Both deposit entrypoints take the funding `sender` explicitly, so the same call works when the
@@ -91,7 +91,7 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 
 ## 5. Link & encoding
 
-The reconstruction payload rides inline in the URL fragment — there is no backend.
+The URL fragment contains the reconstruction payload; there is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
   `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey, email?}`,
@@ -131,7 +131,7 @@ can pay the fee without becoming the payout target.
 
 Email refunds similarly take `(sender, authwit_nonce)` under `#[authorize_once("sender",
 "authwit_nonce")]`, allowing ClaimFPC sponsorship without changing the refund recipient. Direct
-refunds remain self-called and derive the sender from `msg_sender`.
+refunds are self-called and derive the sender from `msg_sender`.
 
 Claim status is derived from the paylink note's nullifier: read the deposit tx's first note hash,
 derive the app nullifier, silo it, and query the nullifier tree — present ⇒ consumed by claim or

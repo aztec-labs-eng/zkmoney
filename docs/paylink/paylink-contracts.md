@@ -65,7 +65,7 @@ bytes 24..32  until_claimable (u64, unix seconds)
 
 ## 3. Shared lifecycle primitives
 
-Both contracts delegate the heavy lifting to `paylink_note`:
+Both contracts use these functions from `paylink_note`:
 
 | Function                   | What it does                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -117,23 +117,22 @@ fn deposit(
 )
 ```
 
-Both construct the six-field note, call `transfer(sender, self.address, amount, token_address,
-self.context)`, deliver with
-`MessageDelivery::onchain_constrained().with_sender(self.address)`, and finally call
+Both construct and deliver the six-field note with
+`MessageDelivery::onchain_constrained().with_sender(self.address)`, call
+`transfer(sender, self.address, amount, token_address, self.context)`, and finally call
 `mark_as_initialized_from_private_initializer(self.context, false)`.
 
 Because the contract has no `#[initializer]` macro, claim/refund call
 `assert_is_initialized_private` explicitly and `sync_note` calls
 `assert_is_initialized_utility`.
 
-- The identity commitment (`emailhash`, or the fixed `DIRECT_HASH = 0`)
-  is computed off-chain by the SDK processor and passed in as `hash`.
+- Email deposits pass the SDK-computed commitment as `emailhash`. Direct deposits take no
+  commitment; the contract sets `note.hash` to `DIRECT_HASH = 0`.
 - The token's standard authorization gate protects the `sender → escrow` transfer. With an explicit
   `sender`, the account can submit directly, or a sponsored creation can consume the sender's
   authwit through the same deposit API.
 - Direct deposits set the note's registry address and vkey hash to zero. Email deposits store the
   supplied `oidc_key_registry` and `vkey_hash` with the email commitment.
-- Both flavours use `onchain_constrained()` delivery and override its sender with the escrow address.
 
 ## 5. Per-flavour claim
 
@@ -216,12 +215,12 @@ recipient has an uncontested window to claim.
 `PaylinkEmail.refund_pre_claim(sender, authwit_nonce)` and `refund_post_claim(sender,
 authwit_nonce)` are both protected by `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
 uses nonce `0`; a ClaimFPC-sponsored refund uses a fresh nonce and the sender's authwit. The shared
-`sender_hash` check still verifies the refund recipient. Direct refunds remain self-called and
+`sender_hash` check verifies the refund recipient. Direct refunds are self-called and
 derive the sender from `msg_sender`.
 
 ## 7. Replay protection & claim status
 
-The deterministic nullifier from §3 is the whole story:
+The deterministic nullifier from §3 provides replay protection and claim status:
 
 - A consumed escrow (claimed or refunded) cannot be consumed again — the second call reverts on the
   duplicate nullifier.

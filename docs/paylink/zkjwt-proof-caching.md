@@ -32,8 +32,8 @@ The contract uses these seven public inputs:
 [ caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss ]
 ```
 
-The claim service passes outputs 1–6 to their matching arguments and uses output 0, `caller`, as the
-contract's `recipient` argument.
+The claim service passes outputs 1–6 to their matching arguments. It asserts that output 0,
+`caller`, equals the claiming account, which it passes as the contract's `recipient` argument.
 
 `pre_email_hash`, the intermediate `sub_hash` used inside `email_hash`, `aud_hash`, and `h_iss` are packed Poseidon2 commitments: the JWT claim bytes are packed little-endian into 31-byte field chunks, the hash arity is fixed by the claim's max length (`iss`: 2 fields, `sub`/`email`: 3 fields, `aud`: 5 fields), and bytes at or beyond the actual claim length are ignored. This is a breaking cache/registry migration: bundles or allowlist rows created before packed hashing are intentionally not reusable.
 
@@ -48,7 +48,7 @@ about validity without re-parsing:
 | `audHash`       | `public_inputs[3]`                    | registry re-check (`isAudAllowed`)           |
 | `iat`           | `public_inputs[4]`                    | freshness TTL                                |
 | `jwkId`         | from JWK lookup at prove time         | registry re-check (`isValidJwk`)             |
-| `issHash`       | `public_inputs[6]` (`h_iss`)          | current zkJWT public-input layout marker     |
+| `issHash`       | `public_inputs[6]` (`h_iss`)          | issuer scope for `isValidJwk`; layout marker |
 | `callerAddress` | the claiming account                  | caller binding (proofs are address-specific) |
 | `cachedAt`      | wall clock at prove time              | cache TTL                                    |
 | `provider`      | `google` or `apple`                   | which OAuth button to skip on reuse          |
@@ -153,17 +153,18 @@ entirely. The fresh path proves first, reloads the bundle via `getCachedZkProof`
   `assertJwtEmailMatchesCommitment` hashes the ID token's email and compares it with the link's
   commitment. A wrong account throws `EmailMismatchError` immediately; the circuit also checks the
   match.
-- Web claims use `packages/web-wallet/src/features/paylink/emailClaim.ts`. It uses the same encrypted
-  cache and `ZkJwtService`, obtains a Google ID token, and creates the proof in the browser.
-  It passes the plaintext link email as `login_hint` and as mismatch-error context. Apple remains a
+- Web claims use `packages/web-wallet/src/features/paylink/emailClaim.ts`. This code creates its own
+  encrypted localStorage adapter, passes it to `ZkJwtStorage`, and passes that storage to
+  `ZkJwtService`. It obtains a Google ID token and creates the proof in the browser. It passes the
+  plaintext link email as `login_hint` and as mismatch-error context. Apple is a
   mobile-only path because its email flow requires a server-side `form_post` callback.
 - The component also threads proving progress, in-flight cancel, and crash recovery around these
 calls; those concerns are out of scope here.
 
 The client cache TTL is one week for both `iat` and `cachedAt`, less than the contract's 14-day
-maximum. The web claim code does not currently pass an allowlist checker to `ZkJwtService`; a cached
-web proof still passes the local TTL/address/commitment checks. The on-chain `OidcKeyRegistry` still
-checks the JWK, audience, and freshness.
+maximum. The web claim code does not pass an allowlist checker to `ZkJwtService`; a cached
+web proof passes the local TTL/address/commitment checks. The on-chain `OidcKeyRegistry` checks the
+JWK, audience, and freshness.
 
 ## 6. Invalidation triggers at a glance
 
