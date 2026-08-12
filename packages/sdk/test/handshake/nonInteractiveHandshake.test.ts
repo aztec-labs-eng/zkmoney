@@ -1,13 +1,11 @@
 /**
- * Non-interactive send-to-new-user on the production AssertedToken (HandshakeRegistry spike,
- * docs/plans/2026-07-01-001; adoption decision in docs/handshake/handshake-registry-evaluation.md).
+ * Non-interactive send-to-new-user on the production AssertedToken.
  *
- * AssertedToken delivers its notes AND its TransferEvent `onchain_constrained` (the two flips
- * adopted from the spike), so a fresh sender's TEE-attested transfer to a fresh recipient whose
- * keys exist only on a second PXE is discovered by pure PXE sync — no recipient transaction, no
- * offchain message, no registerSender — from the very first payment, event included. The
- * recipient then spends back in their first (sponsored) transaction, and the sender discovers the
- * return the same way.
+ * AssertedToken uses `ONCHAIN_UNCONSTRAINED` delivery, and the TEE-attested operation batch appends
+ * `publish_da`, so a fresh sender's transfer to a fresh recipient whose keys exist only on a second
+ * PXE is discovered by pure PXE sync — no recipient transaction, no offchain message, no
+ * registerSender — from the very first payment, event included. The recipient then spends back in
+ * their first (sponsored) transaction, and the sender discovers the return the same way.
  *
  * Requires a live sandbox (`aztec start --local-network`, which includes Anvil for the L1
  * portal + TEE stack). Bring-up shape: see assertedTokenBringUp.ts.
