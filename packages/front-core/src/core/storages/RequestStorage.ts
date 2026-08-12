@@ -37,10 +37,7 @@ export interface PaymentRequest {
   tokenDecimals?: number
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
-  /** Hash of the L2 send that fulfilled this request. On a `pending` row this
-   * is an UNVERIFIED claim from a `request-fulfilled` signal — the row only
-   * flips to `fulfilled` once a verified incoming transfer with this hash
-   * lands (`RequestReceiver` / `requestFulfillmentReconciler`). */
+  /** Hash of the L2 send that fulfilled this request. */
   fulfillmentTxHash?: string
   /** Aztec network the request targets. */
   networkId?: string
