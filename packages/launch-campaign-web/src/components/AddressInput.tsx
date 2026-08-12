@@ -85,7 +85,7 @@ export function AddressInput({
             className="lcw-field__raw"
             placeholder="Paste your wallet address"
             value={address}
-            autoFocus={editing}
+            autoFocus
             onFocus={() => setEditing(true)}
             onBlur={() => setEditing(false)}
             onChange={(e) => onAddress(e.target.value.trim())}

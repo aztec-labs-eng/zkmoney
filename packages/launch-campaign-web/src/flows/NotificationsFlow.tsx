@@ -84,6 +84,7 @@ export function NotificationsFlow() {
                 className="lcw-field__raw"
                 type="email"
                 placeholder="you@email.com"
+                autoFocus
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value)
