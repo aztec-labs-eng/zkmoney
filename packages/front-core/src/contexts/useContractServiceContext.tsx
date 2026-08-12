@@ -1,4 +1,4 @@
-import { createContext, useContext, ReactNode, useState, useEffect } from "react"
+import { createContext, useContext, ReactNode, useState, useEffect, useRef } from "react"
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -12,17 +12,26 @@ import {
 } from "@obsidion/sdk"
 import { canonicalContractServiceVersion } from "../core/migration/generationRegistry"
 import { BalanceStorage, NetworkStorage, TokenStorage } from "src/core"
+import type { IStorageAdapter } from "src/core"
 import { useAztecContext } from "./useAztecContext"
 import { useStorageContext } from "./useStorageContext"
 import { logger } from "src/utils/logger"
 
 type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefined
 
+/** Addresses as they resolved: the config snapshot unioned with the applied oxide tuple. */
+type EffectiveAddresses = Partial<Record<ContractName, string>>
+
+/** How much each reset clears, so the widest pending one is the one the user is asked about. */
+const RESET_RANK: Record<"patch" | "minor" | "major", number> = { patch: 0, minor: 1, major: 2 }
+
 interface ResetConfirmationState {
   isOpen: boolean
   type: "minor" | "patch" | "major" | null
   contractService?: ContractService
   contractsChanged?: ContractName[]
+  /** Profile mode: the addresses this confirmation records once accepted. */
+  acceptedAddresses?: EffectiveAddresses
 }
 
 interface ContractServiceContextProps {
@@ -54,8 +63,29 @@ export const ContractServiceProvider = ({
   })
   // Mainnet-only hard boot error surfaced from the oxide manifest gate below.
   const [fatalError, setFatalError] = useState<Error | null>(null)
+  // The profile-mode service THIS provider constructed. Every profile-mode behaviour keys on that
+  // identity rather than on props: the v4 exit path adopts a registry-mode instance the props do
+  // not describe, and an adopted instance keeps the adopted treatment whatever they say.
+  const profileService = useRef<ContractService | null>(null)
+  // One reconciliation in flight per service — StrictMode's double invocation and a tuple
+  // arriving mid-run join the run already going rather than starting a second one.
+  const reconciliation = useRef<{ service: ContractService; run: Promise<void> } | null>(null)
+  // Suppresses state writes from an operation that outlives the provider. Declared ahead of the
+  // effects that read it so a StrictMode remount restores it before any of them resume.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   useEffect(() => {
+    // Set once this run commits to constructing, so the failure routing below reaches only the
+    // profile construction path — an adopted instance, whose props may still say profile, keeps
+    // today's behaviour.
+    let profileConstruction = false
+
     const initializeContractService = async () => {
       if (!obsidionWallet || !currentNetwork) return
 
@@ -83,16 +113,43 @@ export const ContractServiceProvider = ({
         return
       }
 
-      const newContractService = ContractService.getInstance(
-        storage,
-        obsidionWallet.node,
-        obsidionWallet.pxe,
-        network.type as any,
-        options,
-        options.addressRegistryURL,
-      )
+      const profileMode = options.source === "profile"
+      profileConstruction = profileMode
+      if (profileMode) {
+        // Provider-level backstop: the composition root resolves the profile against this same
+        // network before it ever builds these options.
+        assert(
+          options.config,
+          'ContractServiceProvider requires a config snapshot for source "profile"',
+        )
+        assert(
+          options.config.network === network.type,
+          `Config snapshot is for network "${options.config.network}" but the wallet is on ` +
+            `"${network.type}"`,
+        )
+      }
+
+      const newContractService = profileMode
+        ? // The snapshot answers every address read, so no registry URL applies.
+          ContractService.getInstance(
+            storage,
+            obsidionWallet.node,
+            obsidionWallet.pxe,
+            network.type as any,
+            options,
+          )
+        : ContractService.getInstance(
+            storage,
+            obsidionWallet.node,
+            obsidionWallet.pxe,
+            network.type as any,
+            options,
+            options.addressRegistryURL,
+          )
 
       logger.log("contract service created: ", newContractService?.getNetwork())
+
+      if (profileMode) profileService.current = newContractService
 
       setContractService(newContractService)
       await initFPC(newContractService)
@@ -106,7 +163,14 @@ export const ContractServiceProvider = ({
         logger.warn("Failed to load L1 addresses from registry:", err)
       }
     }
-    initializeContractService()
+    initializeContractService().catch((error) => {
+      // Rethrowing leaves registry mode with the unhandled rejection it produces today; profile
+      // mode instead reaches the error boundary, which nothing in this fire-and-forget effect
+      // would otherwise do.
+      if (!profileConstruction) throw error
+      logger.error("Failed to construct the contract service from the config snapshot:", error)
+      if (mounted.current) setFatalError(error as Error)
+    })
   }, [obsidionWallet, currentNetwork])
 
   // Oxide env-registry lifecycle. The provider owns this (not useAsset)
@@ -126,28 +190,29 @@ export const ContractServiceProvider = ({
   //   2. Subscribe: a tuple-to-tuple change in portal or l2Token is an
   //      environment redeploy → same reset confirmation. enclaveUrl-only
   //      changes are not the provider's business (useAsset reconnects).
+  // Profile mode replaces step 1 with reconcileProfileAddresses (its candidate
+  // map already waits for the tuple) and keeps step 2, whose confirmation then
+  // also records the map the new tuple produces.
   useEffect(() => {
     if (!contractService) return
+    const profileMode = profileService.current === contractService
     const client = contractService.getOxideClient()
-    if (!client) return // no manifest for this environment (sandbox)
+    // No manifest for this environment (sandbox). A profile without an oxide pointer still
+    // reconciles below — its candidate map is the snapshot alone.
+    if (!client && !profileMode) return
 
     let cancelled = false
-    let previousTuple = client.getCurrentTuple()
+    let previousTuple = client?.getCurrentTuple() ?? null
     let reconciledFirstTuple = false
 
-    const openEnvRedeployReset = () => {
-      // Functional update: never stomp an already-open confirmation (a
-      // version-bump dialog and a manifest roll can coincide).
-      setResetConfirmation((prev) =>
-        prev.isOpen
-          ? prev
-          : {
-              isOpen: true,
-              type: "patch",
-              contractService,
-              contractsChanged: [DEFAULT_CONTRACTS.assertedToken],
-            },
-      )
+    const openEnvRedeployReset = (acceptedAddresses?: EffectiveAddresses) => {
+      openReset({
+        isOpen: true,
+        type: "patch",
+        contractService,
+        contractsChanged: [DEFAULT_CONTRACTS.assertedToken],
+        acceptedAddresses,
+      })
     }
 
     const reconcileFirstTuple = async (tuple: { l2Token: string }) => {
@@ -170,24 +235,40 @@ export const ContractServiceProvider = ({
       }
     }
 
-    const unsubscribe = client.subscribe((tuple) => {
-      if (cancelled) return
-      const prev = previousTuple
-      previousTuple = tuple
-      if (!prev) {
-        void reconcileFirstTuple(tuple)
-        return
-      }
-      if (prev.portal !== tuple.portal || prev.l2Token !== tuple.l2Token) {
-        logger.warn(
-          "[ContractServiceProvider] oxide environment redeployed " +
-            `(portal ${prev.portal} → ${tuple.portal}, l2Token ${prev.l2Token} → ${tuple.l2Token})`,
-        )
-        openEnvRedeployReset()
-      }
-    })
+    const unsubscribe =
+      client?.subscribe((tuple) => {
+        if (cancelled) return
+        const prev = previousTuple
+        previousTuple = tuple
+        if (!prev) {
+          void (profileMode
+            ? reconcileProfileAddresses(contractService)
+            : reconcileFirstTuple(tuple))
+          return
+        }
+        if (prev.portal !== tuple.portal || prev.l2Token !== tuple.l2Token) {
+          logger.warn(
+            "[ContractServiceProvider] oxide environment redeployed " +
+              `(portal ${prev.portal} → ${tuple.portal}, l2Token ${prev.l2Token} → ${tuple.l2Token})`,
+          )
+          if (!profileMode) {
+            openEnvRedeployReset()
+            return
+          }
+          // Accepting this reset records the map the new tuple produces, so the change settles
+          // here instead of re-prompting on the next boot.
+          void (async () => {
+            const acceptedAddresses = await readEffectiveAddresses(contractService)
+            if (!cancelled) openEnvRedeployReset(acceptedAddresses)
+          })()
+        }
+      }) ?? (() => {})
 
     void (async () => {
+      if (!client) {
+        await reconcileProfileAddresses(contractService)
+        return
+      }
       await client.initialize()
       if (cancelled) return
       // Mainnet: a wrong/partial/mismatched-gitSha manifest leaves the client
@@ -208,6 +289,10 @@ export const ContractServiceProvider = ({
         )
         return
       }
+      if (profileMode) {
+        await reconcileProfileAddresses(contractService)
+        return
+      }
       const seeded = client.getCurrentTuple()
       if (seeded) {
         previousTuple = seeded
@@ -219,7 +304,93 @@ export const ContractServiceProvider = ({
       cancelled = true
       unsubscribe()
     }
-  }, [contractService])
+    // storageAdapter: the reconciliation persists through it, so it must not run without one.
+  }, [contractService, storageAdapter])
+
+  /**
+   * Profile mode's cross-boot address-change detection: what this boot resolves, against what the
+   * last accepted boot recorded. Registry mode's anchors are absent here — no persisted address
+   * map, no tuple cache — so the record is the anchor, and it is written only once the addresses
+   * are accepted (nothing changed, or the user confirmed the reset). It runs on every profile
+   * boot: a profile can move an address with no app release, which no version bump would announce.
+   *
+   * Web multi-tab: the record is a plain get/set with no compare-and-swap, so two tabs are
+   * last-writer-wins and one tab's confirmation suppresses the other's re-prompt on its next boot.
+   * Accepted — the confirmation triggers cache cleanup, it does not arbitrate between tabs.
+   */
+  const reconcileProfileAddresses = (service: ContractService): Promise<void> => {
+    // No adapter, no run to join: the record is the whole point, and a run created without one
+    // would be memoised and re-joined by the render that finally has it.
+    if (!storageAdapter) return Promise.resolve()
+    const inFlight = reconciliation.current
+    if (inFlight?.service === service) return inFlight.run
+    const run = runProfileReconciliation(service, storageAdapter).finally(() => {
+      if (reconciliation.current?.run === run) reconciliation.current = null
+    })
+    reconciliation.current = { service, run }
+    return run
+  }
+
+  const runProfileReconciliation = async (service: ContractService, adapter: IStorageAdapter) => {
+    try {
+      const client = service.getOxideClient()
+      if (client) {
+        await client.initialize()
+        // initialize() also resolves after a failed fetch (the client retries), and the snapshot
+        // leaves assertedToken to the manifest — recording a map without it would accept an
+        // address the wallet never resolved. Stay pending; the first tuple re-enters here.
+        if (!client.getCurrentTuple()) return
+      }
+
+      const network = service.getNetwork()
+      const candidate = await readEffectiveAddresses(service)
+      // A missing record is not "nothing changed": the first profile boot of an upgraded install
+      // is the boot whose registry-era caches are at stake, so it compares against the map the
+      // registry left behind. A fresh install has none and simply records what it resolved.
+      const baseline =
+        (await readLastSeenAddresses(adapter, network)) ?? (await registryEraAddresses(storage))
+      const contractsChanged = changedContracts(baseline, candidate)
+
+      if (contractsChanged.length === 0) {
+        // A run that outlived the provider must not record what it resolved: the addresses it read
+        // belong to a service the app no longer uses.
+        if (mounted.current) await writeLastSeenAddresses(adapter, network, candidate)
+        return
+      }
+
+      logger.warn(
+        "[ContractServiceProvider] config addresses moved since the last accepted boot " +
+          `(${contractsChanged.join(", ")}); opening reset confirmation`,
+      )
+      if (!mounted.current) return
+      openReset({
+        isOpen: true,
+        type: "patch",
+        contractService: service,
+        contractsChanged,
+        acceptedAddresses: candidate,
+      })
+    } catch (error) {
+      logger.warn("[ContractServiceProvider] profile address reconciliation failed:", error)
+    }
+  }
+
+  /**
+   * One writer for the confirmation slot, ordered by how much the reset clears. Two triggers can
+   * coincide — a version bump and a manifest roll — and either direction of plain first- or
+   * last-writer-wins loses something: dropping a larger reset skips a clear that confirming the
+   * smaller one then marks as done via `setVersion`, while dropping the profile reset loses the
+   * addresses it would have recorded.
+   */
+  const openReset = (next: ResetConfirmationState) => {
+    setResetConfirmation((prev) => {
+      if (!prev.isOpen) return next
+      if (RESET_RANK[next.type ?? "patch"] <= RESET_RANK[prev.type ?? "patch"]) return prev
+      // A wider reset supersedes a narrower one, carrying its accepted addresses so confirming the
+      // survivor still records what the profile reconciliation resolved.
+      return { ...next, acceptedAddresses: next.acceptedAddresses ?? prev.acceptedAddresses }
+    })
+  }
 
   useEffect(() => {
     if (!contractService || !storageAdapter) return
@@ -259,6 +430,12 @@ export const ContractServiceProvider = ({
         return
       }
       if (versionToBump === "patch") {
+        // Profile mode's diff runs on every boot and owns any reset it opens, and there is no
+        // registry document behind getAddressRegistryURL() to fetch.
+        if (profileService.current === contractService) {
+          await reconcileProfileAddresses(contractService)
+          return
+        }
         await showPatchVersionBumpConfirmation(contractService)
       }
     }
@@ -308,12 +485,7 @@ export const ContractServiceProvider = ({
         }
       }
 
-      setResetConfirmation({
-        isOpen: true,
-        type: "patch",
-        contractService,
-        contractsChanged,
-      })
+      openReset({ isOpen: true, type: "patch", contractService, contractsChanged })
     } catch (error) {
       logger.error("Error fetching contract registry:", error)
       throw error
@@ -321,16 +493,13 @@ export const ContractServiceProvider = ({
   }
 
   const showMinorVersionBumpConfirmation = async () => {
-    setResetConfirmation({
-      isOpen: true,
-      type: "minor",
-    })
+    openReset({ isOpen: true, type: "minor" })
   }
 
   // A major bump means every contract may have changed, so drop the whole catalog
   // rather than checking entries one by one.
   const showMajorVersionBumpConfirmation = async (contractService: ContractService) => {
-    setResetConfirmation({
+    openReset({
       isOpen: true,
       type: "major",
       contractService,
@@ -338,6 +507,12 @@ export const ContractServiceProvider = ({
     })
   }
 
+  /**
+   * Confirming is not transactional: it clears caches, records the version and writes the accepted
+   * addresses across several awaits, and a reset that opens mid-flight is not tracked through them.
+   * Unreachable today — nothing in either app renders this dialog or calls these handlers — so the
+   * fix belongs with whatever finally does, which needs a commit token the state alone cannot carry.
+   */
   const handleResetConfirm = async () => {
     if (
       (resetConfirmation.type === "patch" || resetConfirmation.type === "major") &&
@@ -366,6 +541,14 @@ export const ContractServiceProvider = ({
       }
     }
 
+    // Accepting the reset is what makes these addresses the recorded ones. Declining leaves the
+    // record alone so the next boot re-prompts — in profile mode that is all declining defers,
+    // since the snapshot serves the new addresses either way.
+    const { acceptedAddresses, contractService: acceptedOn } = resetConfirmation
+    if (acceptedAddresses && acceptedOn && storageAdapter) {
+      await writeLastSeenAddresses(storageAdapter, acceptedOn.getNetwork(), acceptedAddresses)
+    }
+
     setResetConfirmation({ isOpen: false, type: null })
   }
 
@@ -389,8 +572,12 @@ export const ContractServiceProvider = ({
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
     }
-    for (const contract of contractsChanged) {
-      await contractService.removeContract(contract)
+    // Profile mode keeps no per-contract stored address to drop — the snapshot answers every read
+    // regardless — and removeContract refuses to run against it.
+    if (profileService.current !== contractService) {
+      for (const contract of contractsChanged) {
+        await contractService.removeContract(contract)
+      }
     }
     await contractService.setVersion(canonicalContractServiceVersion())
   }
@@ -413,6 +600,82 @@ export const useContractServiceContext = (): ContractServiceContextProps => {
   assert(context, "useContractServiceContext must be used within a ContractServiceProvider")
   return context
 }
+
+/**
+ * Where a profile boot records the addresses it accepted. Per network, so switching networks never
+ * compares one network's addresses against another's.
+ */
+const lastSeenAddressesKey = (network: Network) =>
+  `@obsidion/profile-addresses/last-seen/${network}`
+
+const readLastSeenAddresses = async (
+  storageAdapter: IStorageAdapter,
+  network: Network,
+): Promise<EffectiveAddresses | null> => {
+  const raw = await storageAdapter.getItem(lastSeenAddressesKey(network))
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    // Shape-checked, not just parseable. `[]` parses fine and would read as a baseline where every
+    // contract is absent — which compares equal to anything and records a moved address without
+    // ever prompting. Anything unrecognized is treated as absent instead.
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`expected an object, got ${Array.isArray(parsed) ? "an array" : typeof parsed}`)
+    }
+    const entries = Object.entries(parsed as Record<string, unknown>)
+    if (!entries.every(([, address]) => typeof address === "string")) {
+      throw new Error("every entry must be a contract name mapped to an address string")
+    }
+    return Object.fromEntries(entries) as EffectiveAddresses
+  } catch (error) {
+    // Unreadable counts as absent: the comparison then seeds from the registry-era map and
+    // re-prompts, rather than silently accepting whatever the snapshot now says.
+    logger.warn("[ContractServiceProvider] discarding unreadable last-seen addresses:", error)
+    return null
+  }
+}
+
+const writeLastSeenAddresses = (
+  storageAdapter: IStorageAdapter,
+  network: Network,
+  addresses: EffectiveAddresses,
+): Promise<void> => storageAdapter.setItem(lastSeenAddressesKey(network), JSON.stringify(addresses))
+
+/** What every address read resolves to right now — snapshot plus oxide overlay. */
+const readEffectiveAddresses = async (
+  contractService: ContractService,
+): Promise<EffectiveAddresses> => {
+  const addresses: EffectiveAddresses = {}
+  for (const contract of DEFAULT_CONTRACTS_NAME) {
+    const address = await contractService.getContractAddress(contract)
+    if (address) addresses[contract] = address.toString()
+  }
+  return addresses
+}
+
+/** The map a registry-mode install persisted — what the first profile boot compares against. */
+const registryEraAddresses = async (
+  storage: IContractServiceStorage,
+): Promise<EffectiveAddresses> => {
+  const addresses: EffectiveAddresses = {}
+  for (const [contract, address] of (await storage.getContractAddressMap()).entries()) {
+    addresses[contract] = address.toString()
+  }
+  return addresses
+}
+
+/**
+ * Contracts whose address moved. Only one both sides carry counts: a contract the candidate does
+ * not govern has nowhere to have moved to, and one the baseline never had has no stale cache.
+ */
+const changedContracts = (
+  baseline: EffectiveAddresses,
+  candidate: EffectiveAddresses,
+): ContractName[] =>
+  DEFAULT_CONTRACTS_NAME.filter(
+    (contract) =>
+      baseline[contract] && candidate[contract] && baseline[contract] !== candidate[contract],
+  )
 
 // when we have more complexity around fpc in the future
 // fpc service in client should exist in which registration is handled via service base.
