@@ -82,6 +82,7 @@ import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
+import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { generateSipaResolutionProof } from "./sipaResolutionProver"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
@@ -618,10 +619,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // the user never saw — and, since each derivation is single-use, burn a second proof.
     const { address, name, published } = params.target
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    // Unlike a displayed address — which is safe to hand out early, since an unswept SIPA just
-    // waits — this path is about to MOVE money, so it waits for the broadcast to land rather than
-    // funding an address the relayer might never hear about.
-    if (published) await published
     const token = requireTupleField(tuple, "token") as Address
     const depositFeeStore = requireTupleField(tuple, "depositFeeStore") as Address
     const amount = parseUnits(params.amountDisplay, meta.decimals)
@@ -634,6 +631,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         `Amount must exceed the deposit fee (${formatUnits(fee, meta.decimals)} ${meta.symbol})`,
       )
     }
+
+    // Form gate should have stopped a known shortfall. Re-check before waiting on publish / mint so
+    // an overspend never burns a long prove-and-broadcast wait then a reportable modal.
+    if (params.from && !params.mint) {
+      const balance = await readL1DepositTokenBalance(params.from)
+      if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
+    }
+
+    // Unlike a displayed address — which is safe to hand out early, since an unswept SIPA just
+    // waits — this path is about to MOVE money, so it waits for the broadcast to land rather than
+    // funding an address the relayer might never hear about.
+    if (published) await published
 
     // Desktop launcher: no injected wallet exists in the dedicated Chrome profile, so the prepared
     // transfer is handed to a helper page in the user's DEFAULT browser (where their wallet lives)
@@ -691,6 +700,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       })
       await publicClient.waitForTransactionReceipt({ hash: mintHash })
     }
+
+    // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
+    const balance = await readL1DepositTokenBalance(account)
+    if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
 
     onStage("sending")
     const txHash = await walletClient.writeContract({
