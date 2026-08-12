@@ -18,13 +18,12 @@ reused on-device, see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
 
 - Every paylink is its own escrow contract, holding exactly **one**
   `SinglePrivateImmutable<PaylinkNote>`.
-- Both flavours — `direct` and `email` — share the same note shape, the same broad
-  deposit/claim/refund lifecycle, and the same `paylink_note` library. Their claim proof and refund
-  authorization details differ as described below.
+- Both flavours — `direct` and `email` — share the same note shape, deposit/claim/refund lifecycle,
+  and `paylink_note` library. Their claim proof and refund authorization details differ.
 - The note uses constrained on-chain delivery,
-  `MessageDelivery::onchain_constrained().with_sender(self.address)`, in both contracts. Tagging
-  the delivery as sent by the escrow lets a link holder discover it without knowing or registering
-  the creator as a PXE sender.
+  `MessageDelivery::onchain_constrained().with_sender(self.address)`, in both contracts. Setting the
+  delivery sender to the escrow lets a link holder discover it without knowing or registering the
+  creator as a PXE sender.
 - Funds are escrowed at deposit and released to the claimer (or refunded to the sender) by a single
   private token transfer.
 
@@ -49,9 +48,9 @@ pub struct PaylinkNote {
 }
 ```
 
-The email-only bindings are zeroed for a direct paylink. `token_address` comes from each deposit and
-travels with the note, so claim and refund always transfer the token selected for that link; there
-is no shared compile-time `TOKEN_ADDRESS`.
+The email-only bindings are zeroed for a direct paylink. Each deposit supplies `token_address`, and
+the note stores it. Claim and refund therefore transfer the token selected for that link; there is
+no shared compile-time `TOKEN_ADDRESS`.
 
 `data` packs three values into one Field. The layout is 32 bytes, big-endian:
 
@@ -129,11 +128,11 @@ Because the contract has no `#[initializer]` macro, claim/refund call
 
 - The identity commitment (`emailhash`, or the fixed `DIRECT_HASH = 0`)
   is computed off-chain by the SDK processor and passed in as `hash`.
-- The funding transfer `sender → escrow` rides on the token's standard authorization gate. Making
-  `sender` explicit lets a self-created link take the self path and a sponsored creation consume
-  the sender's authwit without changing the deposit shape.
-- Direct deposits set the note's registry address and vkey hash to zero. Email deposits persist the
-  supplied `oidc_key_registry` and `vkey_hash` beside the email commitment.
+- The token's standard authorization gate protects the `sender → escrow` transfer. With an explicit
+  `sender`, the account can submit directly, or a sponsored creation can consume the sender's
+  authwit through the same deposit API.
+- Direct deposits set the note's registry address and vkey hash to zero. Email deposits store the
+  supplied `oidc_key_registry` and `vkey_hash` with the email commitment.
 - Both flavours use `onchain_constrained()` delivery and override its sender with the escrow address.
 
 ## 5. Per-flavour claim
@@ -187,7 +186,7 @@ fn claim(
   different circuit or registry.
 - **Public outputs** of the proof are `[caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss]`.
   The contract matches `pre_email_hash` against `note.hash` (the committed recipient), and binds
-  `caller` to `recipient`, which is also the payout target and the principal protected by
+  `caller` to `recipient`, which is also the payout address protected by
   `#[authorize_once("recipient", "authwit_nonce")]`. A self-claim uses nonce `0`; a sponsored claim
   uses a fresh nonce plus the recipient's authwit. `h_iss` scopes the signing-key lookup to the
   issuer checked inside the JWT circuit.
@@ -197,8 +196,8 @@ fn claim(
   bounded-vector `len` do not affect the final partial chunk.
 - `assert_valid(h_iss, aud_hash, jwk_id, iat)` checks the issuer-scoped signing key and OAuth client
   against the on-chain `OidcKeyRegistry`, then asserts `now <= iat + 14 days`. The proof binds
-  `iat`, so the on-chain gate prevents indefinite reuse after an email address changes hands. The
-  mobile cache pre-checks the allowlists before reuse — see
+  `iat`, so the contract rejects the proof after `iat + 14 days`. The mobile cache checks the
+  allowlists before reuse — see
   [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
 
 ## 6. Refund
@@ -217,7 +216,7 @@ recipient has an uncontested window to claim.
 `PaylinkEmail.refund_pre_claim(sender, authwit_nonce)` and `refund_post_claim(sender,
 authwit_nonce)` are both protected by `#[authorize_once("sender", "authwit_nonce")]`. A self-refund
 uses nonce `0`; a ClaimFPC-sponsored refund uses a fresh nonce and the sender's authwit. The shared
-`sender_hash` check still determines who receives the funds. Direct refunds remain self-called and
+`sender_hash` check still verifies the refund recipient. Direct refunds remain self-called and
 derive the sender from `msg_sender`.
 
 ## 7. Replay protection & claim status
@@ -232,7 +231,7 @@ The deterministic nullifier from §3 is the whole story:
 
 ## 8. Per-link bindings
 
-The note carries the runtime bindings used at claim or refund:
+The note stores the runtime bindings used at claim or refund:
 
 | Binding             | Where                      | Notes                                                   |
 | ------------------- | -------------------------- | ------------------------------------------------------- |

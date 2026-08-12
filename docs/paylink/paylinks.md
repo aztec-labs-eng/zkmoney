@@ -37,8 +37,8 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`)
 ## 2. Lifecycle
 
 1. **Create** — the sender commits to the recipient identity, deploys the escrow, and funds it in a
-   single tx. The deposit delivers the note with constrained on-chain delivery, tagged as sent by
-   the escrow contract itself.
+   single tx. The deposit uses constrained on-chain delivery and sets the delivery sender to the
+   escrow contract.
 2. **Share** — the reconstruction payload is encoded inline into the link fragment (plaintext CBOR,
    no backend; see §5).
 3. **Claim** — the recipient decodes the link, recreates the contract address, and submits the
@@ -86,8 +86,8 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   account submits it directly or a ClaimFPC sponsors it. They also take `token_address` as a
   per-link argument and persist it in the note; there is no compile-time paylink token constant.
 - Both contracts deliver the note with
-  `MessageDelivery::onchain_constrained().with_sender(self.address)`. Self-tagging lets a holder
-  discover the note from the link without first registering the depositor as a PXE sender.
+  `MessageDelivery::onchain_constrained().with_sender(self.address)`. Setting the sender to the
+  escrow lets a holder discover the note without first registering the depositor as a PXE sender.
 
 ## 5. Link & encoding
 
@@ -99,9 +99,8 @@ The reconstruction payload rides inline in the URL fragment — there is no back
   bearer secret, so an encryption layer added no protection. `taggingPublicKey` is written
   unconditionally and carries just the master tagging public key, since the other master public
   keys are reconstructed from `secret`. For an email link, `email` is also plaintext in the
-  fragment (integer key `9`) so the claim UI can show which account to use. Anyone who receives or
-  otherwise obtains the link can read that email; the on-chain commitment, not this display hint,
-  enforces who can claim.
+  fragment (integer key `9`) so the claim UI can show which account to use. Anyone with the link can
+  read that email. The on-chain commitment, not this display value, enforces who can claim.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
 - **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,
@@ -123,8 +122,7 @@ contract:
 - **`paylinkDirect`** — no proof; bearer claim.
 - **`paylinkEmail`** — zkJWT derived from a Google/Apple sign-in; verified against the committed
   packed email hash and issuer-scoped `OidcKeyRegistry`. Its `assert_valid(h_iss, aud_hash,
-  jwk_id, iat)` call also enforces an on-chain 14-day freshness window for the proof-bound JWT
-  issue time.
+  jwk_id, iat)` call also rejects the proof after the verified JWT `iat` plus 14 days.
 
 Both contracts expose `claim(recipient, authwit_nonce)` (with the zkJWT fields prepended for the
 email flavour) under `#[authorize_once("recipient", "authwit_nonce")]`. A self-claim passes nonce
