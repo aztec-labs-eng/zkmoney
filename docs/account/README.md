@@ -19,7 +19,7 @@ than repeating them:
 
 - [`secret-key.md`](./secret-key.md) — how the MSK is **derived from the passkey's WebAuthn PRF**
   (dual-salt, provider/AAGUID slot pick, cross-device determinism, supported providers). Authoritative
-  for the secret-key model and **supersedes** the [MSK section](#the-secret-key-msk) below.
+  for the detailed secret-key model; the [MSK section](#the-secret-key-msk) below is its summary.
 - [`cancel-retry.md`](./cancel-retry.md) — the full cancel / speed-up transaction lifecycle.
 - [`private-state-security.md`](./private-state-security.md) — the private-state
   threat model behind the "keys are append-only, never disabled" decision.
@@ -98,8 +98,9 @@ tx → entrypoint(app_payload, fee_method, cancellable)
 ## Key and address derivation
 
 Everything derives from the MSK. Given the MSK (`secretKey: Fr`), Aztec's `deriveKeys` produces the
-four master keys and their public counterparts; the account address is then a function of those
-public keys, a fixed salt, and the contract instance:
+master key material and the v5 `PublicKeys` record committed into the account address. That record
+has **six** entries — `npkMHash`, `ivpkM`, `ovpkMHash`, `tpkMHash`, `mspkMHash`, and `fbpkMHash` —
+and the address is a function of all six, a fixed salt, and the contract instance:
 
 ```
 MSK (Fr)
@@ -108,6 +109,10 @@ MSK (Fr)
         ├── ivsk_m  (incoming viewing secret) → ivpk_m
         ├── ovsk_m  (outgoing viewing secret) → ovpk_m
         └── tsk_m   (tagging secret)          → tpk_m
+
+v5 PublicKeys = {
+  npkMHash, ivpkM, ovpkMHash, tpkMHash, mspkMHash, fbpkMHash
+}
 
 CompleteAddress = fromSecretKeyAndInstance(MSK, instance)
   where instance = getContractInstanceFromInstantiationParams(
@@ -168,8 +173,9 @@ reseeded from the PRF on recovery / a cold cache:
 
 - Single Keychain entry — service `"obsidion.aztec"`, account `"aztec_master_secret"`
   (`SecureKeysBridge.swift:184-185`).
-- **Biometric-gated** on real devices (`.biometryAny`) and accessible only while the device is
-  unlocked (`kSecAttrAccessibleWhenUnlocked`) (`SecureKeysBridge.swift:627,632`).
+- Protected on real devices by **biometry or the device passcode**
+  (`[.biometryAny, .or, .devicePasscode]`) and accessible only while the device is unlocked
+  (`kSecAttrAccessibleWhenUnlocked`) (`SecureKeysBridge.swift:715,720`).
 - **Not synced.** The Keychain query deliberately omits `kSecAttrSynchronizable`
   (`masterSecretQueryBase`, `SecureKeysBridge.swift:606-615`). The cache is device-local; cross-device
   continuity comes from re-deriving via the passkey PRF, not from syncing this entry.
@@ -195,8 +201,9 @@ transactions; it is *not* the MSK and is never used to derive the address.
 On mobile, passkeys are created and asserted through `react-native-passkeys`
 ([`packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)):
 
-- **RP ID** `"obsidion.xyz"`, **platform** authenticator, `residentKey: "required"`,
-  `userVerification: "required"` (`PasskeyAPIMobile.ts:61-84`).
+- **RP ID** `"auth.zk.money"`
+  ([`rp.ts:5`](../../packages/mobile/wallet-mobile/src/platform/passkey/rp.ts)), **platform**
+  authenticator, `residentKey: "required"`, `userVerification: "required"`.
 - `pubKeyCredParams` lists ES256 (`-7`, P-256) **and an RS256 (`-257`) fallback**
   (`PasskeyAPIMobile.ts:72-75`). Note: **only P-256 verifies on-chain** — the contract's verifier
   is `ecdsa_secp256r1` (see below). RS256 is in the request for credential-creation breadth, not
@@ -340,6 +347,8 @@ the shared SDK path is used as-is.
 | `entrypoint_with_intent` | Normal tx that also authorizes intents (batched authwit) |
 | `entrypoint_setup` | First tx — initializes the account, enrolls the passkey, validates |
 | `entrypoint_setup_with_intent` | First tx + intents |
+| `entrypoint_setup_intents_only` | Sponsored first tx — initializes the account, enrolls the passkey, and authorizes intents without executing app calls |
+| `authorize_intents` | Existing account — authorizes an intent batch without executing app calls |
 | `entrypoint_cancel` | Cancel an in-flight cancellable tx (master-key auth, no passkey) |
 
 Other functions:
@@ -352,9 +361,11 @@ Other functions:
 - `get_key_status(key_id)` — `#[utility]` view.
 
 The normal path validates by loading the passkey witness, checking the key is enabled, and
-verifying the P-256 signature (`validate_normal`, `main.nr:152-168`). The setup path enrolls the
+verifying the P-256 signature (`validate_normal`, `main.nr:201-219`). The setup path enrolls the
 key from the entrypoint args first, marks the account initialized, then validates
-(`validate_setup`, `main.nr:172-192`).
+(`validate_setup`, `main.nr:221-243`). The two intents-only paths are designed for a sponsoring
+FPC's whitelisted call: their no-payload shape prevents a caller from making the sponsor pay for
+arbitrary app calls.
 
 ---
 
@@ -397,6 +408,8 @@ Aztec transactions need a fee payer. The account integrates fee payment directly
   `entrypoint_setup`, `entrypoint_setup_with_intent`) take a `fee_method` arg and call
   `set_as_fee_payer` via `execute_calls` (`main.nr:62,70,84,101,122-134`;
   [`lib/src/utils.nr:34-44`](../../packages/contracts/contracts/alpha/lib/src/utils.nr)).
+- `entrypoint_setup_intents_only` and `authorize_intents` take no fee arguments and execute no app
+  payload. A sponsoring FPC pays for and dispatches the whitelisted intents-only account call.
 - `recover_account`, `recover_account_setup`, and `entrypoint_cancel` route a `fee_call` through
   `handle_recovery_fee` (`main.nr:266,285,320`; `lib/src/utils.nr:99-108`) — so recovery/cancel can
   pay via an FPC without the passkey.
@@ -435,6 +448,19 @@ Obsidion batches them into **one signature**.
    `compute_intents_hash(intent_hashes)` — one note for the whole 4-slot batch, **not** one note
    per intent (`main.nr:135-141`; `compute_intents_hash`, `lib/src/utils.nr:68-71`).
 
+The sponsored intents-only path binds the same four intent hashes without an app payload:
+
+```
+intents_only_hash = poseidon2_hash_with_separator(
+    intent_hashes, DOM_SEP__SIGNATURE_PAYLOAD)
+```
+
+`entrypoint_setup_intents_only` initializes the account and enrolls the signing key before writing
+the batch note; `authorize_intents` validates an already-enabled key and writes the same note. Both
+execute no calls. The four-element input is length-domain-separated from the five-element combined
+`[app_payload_hash, ...intent_hashes]` form (`main.nr:149-167,297-307`;
+`compute_intents_only_signature_hash`, `lib/src/utils.nr:68-72`).
+
 ### Why per-intent witnesses are empty
 
 Because the single combined-payload signature already binds the intent hashes, the **per-intent
@@ -471,7 +497,7 @@ This invariant is documented in the contract source above `verify_private_authwi
 
 ## Recovery
 
-Passkeys are domain-bound to the RP ID (`obsidion.xyz`). If that domain becomes unreachable, or the
+Passkeys are domain-bound to the RP ID (`auth.zk.money`). If that domain becomes unreachable, or the
 device holding the passkey is lost, the user must be able to enroll a **new** passkey. Recovery
 authenticates not with a passkey but with **knowledge of the MSK**.
 
@@ -488,14 +514,15 @@ fn recover_account(
 )
 ```
 
-The check (`verify_master_key_ownership`, `lib/src/utils.nr:110-136`):
+The check (`verify_master_key_ownership`, `lib/src/utils.nr:116-148`):
 
 1. Derive `ovpk_m` and `tpk_m` in-circuit from the provided `ovsk`/`tsk` scalars
    (`fixed_base_scalar_mul`).
-2. Fetch `npk_m`, `ivpk_m`, and the partial address **from the PXE oracle**
-   (`get_public_keys_and_partial_address`) — these are public-key hints, not secrets.
-3. Recompute the account address from all four public keys + partial address and assert it equals
-   `self.address`.
+2. Fetch `npk_m_hash`, `ivpk_m`, `mspk_m_hash`, `fbpk_m_hash`, and the partial address **from the PXE
+   oracle** (`get_public_keys_and_partial_address`) — these are public-key hints, not secrets.
+3. Assemble all six v5 `PublicKeys` entries — the four oracle values plus the in-circuit-derived
+   `ovpk_m_hash` and `tpk_m_hash` — then recompute the account address with the partial address and
+   assert it equals `self.address`.
 4. Enroll the new passkey (`_enable_key`).
 
 Because `ovsk`/`tsk` can only be derived from the MSK by one-way derivations (`ovsk` via
@@ -512,8 +539,8 @@ most sensitive secrets (`nsk`, `ivsk`) never enter the circuit.
 > **Correction.** The old `alpha_account.md` documented a `recover_account` that took
 > `npk_m_x, npk_m_y, ivpk_m_x, ivpk_m_y, partial_address` as explicit arguments. That is **stale** —
 > those values are now fetched from the PXE oracle, and the signature instead takes `fee_method` +
-> `fee_call`. The old doc also listed WebAuthn PRF as a *rejected* recovery alternative; PRF is now
-> a **forward direction** for secret-key sync (see [Future directions](#future-directions)).
+> `fee_call`. The old doc also listed WebAuthn PRF as a *rejected* recovery alternative; PRF now
+> supplies the shipping MSK derivation (see [`secret-key.md`](./secret-key.md)).
 
 ---
 
@@ -583,13 +610,15 @@ was dropped for the alpha rollup phase for two reasons:
 
 The modular architecture may **return** in a later rollup phase. (Intent, per internal direction.)
 
-> ⚠️ **Benchmarks are outdated — re-benchmarking is a TODO.** The figures in the old
-> `alpha_account.md` (now deleted; e.g. a module call ≈ one `private_kernel_inner`
-> ≈ ~107k gates; ~57k net savings per tx) and `benchmark_new.txt` predate two changes:
+> ⚠️ **Benchmarks are outdated — re-benchmarking is a TODO.** The surviving
+> [`benchmark.txt`](./benchmark.txt) is a stale modular-era capture: it profiles the external
+> `EcdsaK256Module` and pre-v5 kernels, so it does not represent the current inline account. Its
+> figures (e.g. a module call ≈ one `private_kernel_inner` ≈ ~107k gates; ~57k net savings per tx)
+> predate two changes:
 >
 > - **Oxide.** zk.money actions now go through Oxide, which adds ~2 more kernel calls not reflected
 >   in those numbers.
-> - **Aztec v5 (expected ~July 2026).** Per Aztec Labs (Grego), v5 collapses the kernel-inner
+> - **Aztec v5.** Per Aztec Labs (Grego), v5 collapses the kernel-inner
 >   overhead to a **single** one regardless of how many kernel calls a circuit makes — which
 >   substantially weakens the gate-count rationale for staying non-modular.
 >
@@ -604,12 +633,12 @@ The modular architecture may **return** in a later rollup phase. (Intent, per in
 
 ### Cross-device MSK sync via passkey PRF — SHIPPED (see [`secret-key.md`](./secret-key.md))
 
-Deriving the MSK from the passkey's WebAuthn PRF (instead of syncing a raw secret) is **implemented**
-on the `tm/new-onboarding-ux` branch — dual-salt, provider/AAGUID slot pick, fail-closed on unverified
-providers, and verify-before-commit recovery. The full mechanism, the supported-provider matrix, and
-the cross-device determinism caveats (the Apple `CredRandom` macOS-Tahoe regression window;
-QR-to-phone as the robust recovery path; the "PRF is flaky/absent on some providers" surface) all live
-in [`secret-key.md`](./secret-key.md). What remains genuinely future is the *consequence* below.
+Deriving the MSK from the passkey's WebAuthn PRF (instead of syncing a raw secret) is **implemented**:
+dual-salt, provider/AAGUID slot pick, fail-closed on unverified providers, and verify-before-commit
+recovery. The full mechanism, the supported-provider matrix, and the cross-device determinism caveats
+(the Apple `CredRandom` macOS-Tahoe regression window; QR-to-phone as the robust recovery path; the
+"PRF is flaky/absent on some providers" surface) all live in [`secret-key.md`](./secret-key.md). What
+remains genuinely future is the *consequence* below.
 
 ### If cross-device PRF is proven: collapse to an immutable signing key (speculative)
 
