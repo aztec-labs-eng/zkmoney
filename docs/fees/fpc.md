@@ -1,291 +1,30 @@
 ---
-title: Fee Payer Contract
+title: Fee Sponsorship
 ---
-# ObsidionFPC ZK Sponsor Specification
 
-> Technical specification for the two ZK-sponsored fee payment flows in the
-> Obsidion wallet: `fee_entrypoint_sponsor_zk` (account-entrypoint model) and
-> `sponsor_call_zk` (FPC-as-entrypoint model).
+# Fee sponsorship
 
-## 1. Overview
+zk.money uses several fee-sponsorship mechanisms, but they are not interchangeable. ObsidionFPC is the mobile wallet's Aztec L2 fee payer for the App Attest path; ClaimFPC is the web wallet's claim-gated Aztec L2 transaction entrypoint; the account-service paymaster sponsors ERC-4337 operations on L1 during onboarding; and SponsorFPC is an unrestricted Aztec L2 fee payer reserved for development and sandbox use.
 
-The ObsidionFPC contract pays transaction fees on behalf of users who prove
-they hold a genuine Apple device. Instead of requiring users to hold fee tokens,
-the FPC absorbs the fee after verifying a recursive ZK proof of the device's
-App Attest certificate chain and a per-transaction Schnorr signature from a
-derived Grumpkin key.
+| Mechanism | Layer and client | Eligibility and scope | Production role |
+| --- | --- | --- | --- |
+| ObsidionFPC | Aztec L2; mobile wallet | A recursive proof of an Apple App Attest certificate chain, built with circuit components adapted from zkPassport, plus a per-transaction Schnorr approval | Mobile fee payment |
+| ClaimFPC | Aztec L2; web wallet | An L1 NameClaim creates a per-account subscription; later batches consume that subscription and every dispatched call must satisfy an immutable Merkle policy | Web fee payment |
+| L1 onboarding paymaster | Ethereum L1; account-service | A gated ERC-4337 `PackedUserOperation`; production uses Pimlico's verifying paymaster and bundler | Gasless L1 account onboarding and allowed account updates; not an Aztec FPC |
+| SponsorFPC | Aztec L2; simulator and explicit development mode | No credential, quota, call policy, or fee ceiling in the contract | Development and sandbox only; never a production sponsorship policy |
 
-Two entrypoints serve different call patterns:
+The implementation boundaries are visible in the [mobile fee-service wiring](../../packages/mobile/wallet-mobile/src/contexts/FeeServiceContext.tsx), [web ClaimFPC onboarding composition](../../packages/web-wallet/src/features/onboarding/accountSetup.ts), [account-service paymaster abstraction](../../packages/backend/account-service/src/services/paymaster/paymaster_service.ts), and [SponsorFPC contract](../../packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr).
 
+## 1. ObsidionFPC: mobile App Attest sponsorship
 
-| Entrypoint                  | Who sits at the top of the call stack | Use case                                                                                                          |
-| --------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `fee_entrypoint_sponsor_zk` | **User's account contract**           | User submits a normal transaction through their account entrypoint; the FPC is attached as the fee payment method |
-| `sponsor_call_zk`           | **The FPC itself**                    | The FPC dispatches the user's function call directly — no account entrypoint is involved                          |
+### 1.1 Current entrypoint and call topology
 
-
-Both share the same cryptographic verification pipeline. The difference is the
-call stack topology and who originates the sponsored function call.
-
-### 1.1 Purpose: rate limiting, not access control
-
-Sponsorship exists to give genuine users a reasonable number of free
-transactions without letting the FPC be drained. App Attest (and, on other
-platforms, Play Integrity) gives a strong guarantee that a request comes from a
-genuine, non-jailbroken app instance; the per-day nullifier limit
-(`MAX_DAILY_TX`) bounds how much any one device can spend. It is a rate-limiting
-mechanism, not an identity or authorization system.
-
-When a user exhausts their daily sponsored quota, the wallet falls back to
-paying fees in USDC. The previous **quote FPC** fallback (adapted from
-Nethermind's `aztec-fpc`) is **deprecated**: it had no App Attest gate and, per
-the Oxide design, a user could simply withhold the fee tokens with no way for
-the FPC to collect — i.e. it is rugable. It has been removed.
-
-### 1.2 Platform support
-
-| Platform   | Status      | Attestation    | Notes                                                                                                                                                                            |
-| ---------- | ----------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Apple iOS  | **Shipped** | App Attest     | Single fixed cert chain (1 root, 1 intermediate, credential). This spec describes this flow.                                                                                    |
-| Android    | Planned     | Play Integrity | Variable cert chain → needs a circuit builder fetched per device; the Play Integrity token is verified server-side. The credential key signs `client_data` with a separate P-256 sig the circuit verifies. |
-| GrapheneOS | Future      | TBD            | Open question.                                                                                                                                                                  |
-
-Only the Apple flow is implemented today. The goal is a single sponsorship
-entrypoint that serves all platforms; the current `sponsor_zk` entrypoints are
-Apple-shaped and will be generalized for Android.
-
-> **Backend services** (as opposed to end-user devices) use a separate
-> **password-gated FPC** (`packages/contracts/contracts/fee_paying/password_fpc`),
-> not the App Attest ZK flow described here.
-
-## 2. Shared Cryptographic Infrastructure
-
-### 2.1 Apple App Attest Certificate Chain Proof
-
-A recursive UltraHonk proof that verifies the Apple attestation certificate
-chain binding a Grumpkin public key and the user's tagging public key to a
-genuine Apple device.
-
-**Circuit**: `packages/contracts/circuits/app_attest_chain/`
-
-**Public outputs** (4 Fields):
-
-```
-[grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash]
-```
-
-- `grumpkin_pk_x`, `grumpkin_pk_y` — The Grumpkin public key embedded in
-`client_data` during device enrollment
-- `root_ca_hash` — Hash of the Apple root CA public key coordinates
-- `tpk_m_hash` — `Poseidon2::hash([tpk_m.x, tpk_m.y], 2)` of the user's
-master tagging public key, also embedded in `client_data`
-
-**Proof size**: 458 on-chain Fields (bb.js may emit ~500; only the first 458 are passed to `verify_proof_with_type`). **Verification key size**: 115 Fields.
-
-The proof is generated once per device enrollment and cached. It does not
-change between transactions — only the per-tx Schnorr signature varies.
-
-### 2.2 Grumpkin Key Derivation
-
-During enrollment, a random Grumpkin private key is generated on-device. The
-corresponding public key is embedded in the App Attest `client_data` alongside
-the user's `tpk_m` (master tagging public key). The attestation binds these
-values to the device hardware.
-
-The Grumpkin private key is stored in secure device storage and used to produce
-per-transaction Schnorr signatures.
-
-### 2.3 Approval Hash and Schnorr Signature
-
-Each transaction requires a fresh Schnorr signature over an approval hash:
-
-```
-approval_hash = poseidon2_hash_with_separator(
-    [date, tx_index, tpk_m_hash],
-    domain_separator
-)
-```
-
-- `date` — Packed YYYYMMDD integer (e.g. `20260508`) matching the anchor
-block's UTC date
-- `tx_index` — 0-based index within the daily window (max `MAX_DAILY_TX - 1`)
-- `tpk_m_hash` — From the cert chain proof public outputs
-- `domain_separator` — Function-specific; see each flow below
-
-The Schnorr signature is verified against the Grumpkin public key from the
-cert chain proof.
-
-**Important**: `poseidon2_hash_with_separator` uses `IV = separator` directly.
-This corresponds to `@aztec/foundation/crypto/poseidon`'s
-`poseidon2HashWithSeparator()` on the TS side. The `tpk_m_hash` itself uses
-Noir's `Poseidon2::hash([x, y], 2)` which has `IV = N * 2^64` — this matches
-`@zkpassport/poseidon2`'s `poseidon2Hash()`. These are two different hash
-functions with different IV conventions.
-
-### 2.4 Date Freshness and Expiration
-
-```noir
-assert_fresh_app_attest_approval(context, date)
-```
-
-1. Reads the anchor block timestamp
-2. Asserts `date == pack_date(anchor_date)` — the packed YYYYMMDD must match
-  the anchor block's UTC date
-3. Sets transaction expiration to `min(anchor_ts + 3600s, end_of_anchor_day)`
-
-This ensures the approval is valid only for the current UTC day and expires
-within at most 1 hour.
-
-### 2.5 Replay Protection
-
-Each transaction pushes a nullifier:
-
-```
-nullifier = poseidon2_hash_with_separator(
-    [date, tx_index, tpk_m_hash],
-    domain_separator
-)
-```
-
-The `(date, tx_index, tpk_m_hash)` triple is unique per transaction. With
-`MAX_DAILY_TX = 1000` and per-day scoping, a user can submit at most 1000
-sponsored transactions per UTC day. (This limit was raised from 20 to 1000 in
-PR #300; changing it alters the `obsidion_fpc` contract class, so a redeploy is
-required — see deployment notes.)
-
-### 2.6 Fee Cap Enforcement
-
-Both flows enforce `assert_fee_within_max` in private before any execution:
-
-```noir
-let total_gas = gas_settings.gas_limits + gas_settings.teardown_gas_limits;
-let max_possible_fee = (total_gas.da_gas as u128) * max_fees_per_gas.fee_per_da_gas
-    + (total_gas.l2_gas as u128) * max_fees_per_gas.fee_per_l2_gas;
-assert(max_possible_fee <= max_fee);
-```
-
-This prevents a transaction's private execution from being provable if it could
-exceed the FPC's configured `max_fee`. Without this check, an over-budget
-transaction could be proven, included in a block, and the FPC would be forced
-to pay more than `max_fee`.
-
-## 3. Flow 1: `fee_entrypoint_sponsor_zk`
-
-### 3.1 Call Stack Topology
-
-```
-User Account Entrypoint (top of stack)
-  └─ ... user's function calls ...
-FPC.fee_entrypoint_sponsor_zk (fee payment method, setup phase)
-  └─ verifies cert chain + signature
-  └─ pushes nullifier
-  └─ sets FPC as fee payer
-  └─ ends setup phase
-```
-
-The user's account contract sits at the top of the call stack and executes
-the user's function calls through its normal entrypoint. The FPC's
-`fee_entrypoint_sponsor_zk` runs as the fee payment method in the setup
-phase — it does not dispatch any user calls.
-
-### 3.2 Contract Function Signature
+The current ObsidionFPC exposes one sponsorship entrypoint, `fee_entrypoint_sponsor_zk`. It is a private fee-payment call attached to a normal account transaction: the user's account remains the transaction entrypoint and ObsidionFPC becomes the fee payer. The contract does not contain an FPC-as-entrypoint dispatcher. See [ObsidionFPC `main.nr`](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L103) and the SDK's [`ZKAppAttestFeePaymentMethod`](../../packages/sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.ts#L14).
 
 ```noir
 fn fee_entrypoint_sponsor_zk(
-    cert_chain_vkey: [Field; 115],   // Verification key for cert chain circuit
-    cert_chain_proof: [Field; 500],  // Recursive proof
-    grumpkin_pk_x: Field,            // From proof public outputs
-    grumpkin_pk_y: Field,
-    root_ca_hash: Field,             // From proof public outputs
-    tpk_m_hash: Field,               // From proof public outputs
-    signature: [Field; 4],             // Per-tx Schnorr signature
-    date: u64,                       // YYYYMMDD packed integer
-    tx_index: u16,                   // 0-based daily index
-)
-```
-
-### 3.3 Domain Separator
-
-Computed at compile time from the function's type signature:
-
-```noir
-let sponsor_zk_selector = comptime {
-    FunctionSelector::from_signature(
-        "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[Field;4],u64,u16)",
-    ).to_field()
-};
-```
-
-The value is used for:
-
-- The `domain_sep` in `verify_app_attest_approval()`
-- The `domain_sep` in the nullifier hash
-
-### 3.4 Verification Steps (in order)
-
-1. `assert_fee_within_max` — Gas settings within FPC's max_fee
-2. `get_public_keys(msg_sender())` → compute `tpk_m_hash` → assert matches input
-3. Hash vkey → assert delayed-current `trusted_vkeys[vkey_hash] == true`
-4. Assert delayed-current `trusted_roots[root_ca_hash] == true`
-5. `verify_proof_with_type(vkey, proof, [pk_x, pk_y, root_ca_hash, tpk_m_hash], vkey_hash, HONK)`
-6. Assert Grumpkin pubkey on curve: `y^2 == x^3 - 17`
-7. `assert_fresh_app_attest_approval(context, date)`
-8. `verify_app_attest_approval(derived_pubkey, signature, date, tx_index, tpk_m_hash, sponsor_zk_selector)`
-9. Push nullifier and set FPC as fee payer
-10. `end_setup()`
-
-### 3.5 SDK: `ZKAppAttestFeePaymentMethod`
-
-**File**: `packages/sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.ts`
-
-Implements the `FeePaymentMethod` interface. Constructs an `ExecutionPayload`
-with a single `FunctionCall` to `fee_entrypoint_sponsor_zk`.
-
-The dispatch selector uses the same signature string as the contract:
-
-```typescript
-FunctionSelector.fromSignature(
-  "fee_entrypoint_sponsor_zk([Field;115],[Field;458],Field,Field,Field,Field,[Field;4],u64,u16)"
-)
-```
-
-### 3.6 When to Use
-
-- Standard user transactions where the user has a deployed account contract
-- The user's account entrypoint handles call execution and authwit
-- Fee sponsorship is transparent — the user's tx looks normal, only the fee
-payment method changes
-
-## 4. Flow 2: `sponsor_call_zk`
-
-### 4.1 Call Stack Topology
-
-```
-FPC.sponsor_call_zk (top of stack, NO msg_sender)
-  ├─ verifies cert chain + signature (setup phase)
-  ├─ pushes nullifier
-  ├─ sets FPC as fee payer
-  ├─ ends setup phase
-  └─ FPC._call_sponsored_fn(call)  (revertible phase)
-       └─ target_contract.function(args)
-            └─ (if authwit needed) user_account.verify_private_authwit()
-```
-
-The FPC sits at the top of the call stack. There is no account entrypoint.
-The FPC dispatches the user's function call through `_call_sponsored_fn`
-after completing verification.
-
-**Key difference**: `msg_sender` is `None` at the top of the stack (enforced
-by the contract). The sponsored function sees `msg_sender == FPC address`.
-
-### 4.2 Contract Function Signature
-
-```noir
-fn sponsor_call_zk(
-    call: FunctionCall,              // The function to dispatch
-    user: AztecAddress,              // User whose tpk_m is bound in the proof
     cert_chain_vkey: [Field; 115],
-    cert_chain_proof: [Field; 500],
+    cert_chain_proof: [Field; 458],
     grumpkin_pk_x: Field,
     grumpkin_pk_y: Field,
     root_ca_hash: Field,
@@ -296,424 +35,97 @@ fn sponsor_call_zk(
 )
 ```
 
-The `FunctionCall` struct contains:
-
-```noir
-struct FunctionCall {
-    args_hash: Field,
-    function_selector: FunctionSelector,
-    hide_msg_sender: bool,
-    is_static: bool,
-    target_address: AztecAddress,
-    is_public: bool,
-}
-```
-
-### 4.3 Domain Separator
-
-Uses `self.context.selector().inner` — the runtime dispatch selector of
-`sponsor_call_zk` itself. Unlike `fee_entrypoint_sponsor_zk` which uses a
-comptime constant, this reads the selector dynamically.
-
-### 4.4 Verification Steps (in order)
-
-1. Assert `max_fees > 0` → enforce setup phase (not in revertible phase)
-2. `assert_fee_within_max` — Gas settings within FPC's max_fee
-3. Assert `msg_sender == None` (must be top of stack)
-4. `get_public_keys(user)` → compute `tpk_m_hash` → assert matches input
-5. Hash vkey → assert delayed-current `trusted_vkeys[vkey_hash] == true`
-6. Assert delayed-current `trusted_roots[root_ca_hash] == true`
-7. `verify_proof_with_type(vkey, proof, [pk_x, pk_y, root_ca_hash, tpk_m_hash], vkey_hash, HONK)`
-8. Assert Grumpkin pubkey on curve: `y^2 == x^3 - 17`
-9. `assert_fresh_app_attest_approval(context, date)`
-10. `verify_app_attest_approval(derived_pubkey, signature, date, tx_index, tpk_m_hash, selector)`
-11. Push nullifier and set FPC as fee payer
-12. Conditionally `end_setup()`
-13. `set_sender_for_tags(user)` — unconstrained oracle for note tagging
-14. `_call_sponsored_fn(call)` — dispatch the user's function
-
-### 4.5 Function Dispatch (`_call_sponsored_fn`)
-
-```noir
-fn _call_sponsored_fn(call: FunctionCall) {
-    if call.is_public {
-        context.call_public_function_with_calldata_hash(...)
-    } else {
-        context.call_private_function_with_args_hash(...)
-    }
-}
-```
-
-Private calls use `call_private_function_with_args_hash` — the oracle
-reconstructs full args from the hash. Public calls use
-`call_public_function_with_calldata_hash`. `hide_msg_sender` is only
-allowed for public calls.
-
-### 4.6 Authwit in the `sponsor_call_zk` Flow
-
-When the sponsored function triggers an authwit check (e.g., a token
-`transfer_private_to_private` checks if the caller is authorized), the
-authwit consumer is the target contract (e.g., the token contract), and the
-`msg_sender` seen by the target is the FPC address.
-
-The SDK creates an authwit that authorizes the FPC to call the sponsored
-function on behalf of the user:
-
-```typescript
-const sponsoredAuthwit = await wallet.createAuthWit(userAddress, {
-  caller: fpcAddress,
-  call: sponsoredCall,
-})
-```
-
-For accounts using inline signature verification (e.g., ECDSA K256 alpha
-accounts), `verify_private_authwit` loads an ECDSA witness and verifies the
-signature directly — no `IntentsHashNote` is needed.
-
-### 4.7 SDK: `sendObsidionSponsoredCallZk`
-
-**File**: `packages/sdk/src/feePaymentMethod/obsidion-fpc-helpers.ts`
-
-Orchestrates the full `sponsor_call_zk` transaction:
-
-1. `buildNoirFunctionCall(sponsoredCall)` — Converts the TS `FunctionCall`
-  to the Noir struct shape (hashes args, extracts selector, etc.)
-2. Creates authwit: `wallet.createAuthWit(userAddress, { caller: fpcAddress, call: sponsoredCall })`
-3. Builds `GasSettings` from calibrated limits + overhead + current min fees
-4. Calls `fpcContract.methods.sponsor_call_zk(noirCall, user, vkey, proof, ...)`
-5. Wraps payload with `feePayer = fpcAddress`
-6. Sends via `wallet.sendTx(payload, { from: undefined, additionalScopes: [userAddress, fpcAddress] })`
-
-`from: undefined` signals the transaction has no account entrypoint (top-of-stack).
-
-### 4.8 Future: Call Restriction for `sponsor_call_zk`
-
-Currently `sponsor_call_zk` dispatches any `FunctionCall` the user provides —
-there is no on-chain restriction on which contracts or functions the FPC will
-sponsor. This means a user with a valid App Attest proof could ask the FPC to
-pay for calls to arbitrary contracts, not just Obsidion's own.
-
-Several approaches could restrict sponsored calls to Obsidion contracts and
-functions. These are future options — none are implemented yet.
-
-#### Option A: Allowed-Calls Merkle Tree
-
-An operator-managed Merkle tree of allowed calls. Each leaf is a hash of
-`(target_address, function_selector)` (or just `target_address` for
-contract-level gating). The tree root is stored on-chain as a
-`PublicImmutable<Field>`.
-
-At dispatch time, `sponsor_call_zk` would:
-
-1. Accept an additional `allowed_call_proof: [Field; TREE_DEPTH]` parameter
-  (the Merkle sibling path)
-2. Compute the leaf: `leaf = poseidon2_hash([call.target_address, call.function_selector])`
-3. Walk the sibling path up to the stored root
-4. Assert the computed root matches the on-chain root
-
-```
-sponsor_call_zk(call, user, ..., allowed_call_proof)
-  ├─ leaf = hash(call.target_address, call.function_selector)
-  ├─ assert merkle_verify(leaf, allowed_call_proof, stored_root)
-  ├─ ... existing verification ...
-  └─ _call_sponsored_fn(call)
-```
-
-**Admin operations**:
-
-
-| Function                       | Purpose                                |
-| ------------------------------ | -------------------------------------- |
-| `set_allowed_calls_root(root)` | Update the Merkle root (operator-only) |
-
-
-The operator builds the tree off-chain from the set of approved
-`(contract, selector)` pairs, publishes the root on-chain, and distributes
-the sibling paths to clients (e.g., via a static config or bundled
-in the app). Adding or removing an allowed call requires recomputing the
-tree and updating the root.
-
-**Granularity options**:
-
-- **Contract + selector**: Only specific functions on specific contracts are
-sponsorable. Tightest control, but requires a tree update for each new
-function.
-- **Contract only**: Any function on an approved contract is sponsorable.
-Simpler to manage, but permits calls to functions the operator may not
-have intended to sponsor.
-- **Hybrid**: Leaf = `hash(target_address, selector_or_zero)`. A zero
-selector acts as a wildcard for that contract. The verification logic
-first checks the exact `(address, selector)` leaf; if absent, checks
-`(address, 0)`.
+The on-chain proof size is exactly **458 fields**, and the verification key is 115 fields. The signature string, contract constants, and SDK payload encoding agree on those sizes. See [ObsidionFPC proof constants and signature](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L31) and [SDK proof conversion](../../packages/sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.ts#L31).
 
-**Why a Merkle tree instead of a storage map**: The check runs in private
-context. A storage map would require one `PublicImmutable` read per allowed
-entry (each needing a historical storage proof). A single Merkle root read
-plus an in-circuit path verification is cheaper and scales to hundreds of
-allowed calls without additional storage slots.
+### 1.2 What the App Attest proof establishes
 
-**SDK impact**: `sendObsidionSponsoredCallZk` would need the sibling path
-as an additional parameter. A static config (or a small backend endpoint)
-would serve the current tree and paths for each supported call.
+Enrollment generates and caches a recursive proof of the Apple App Attest certificate chain. The circuit verifies the root-to-intermediate and intermediate-to-credential signatures and binds four public outputs: `[grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash]`. The reusable App Attest circuit code is vendored and adapted from zkPassport's circuits; “zkPassport” here identifies the circuit lineage, not a separate user credential or a second ObsidionFPC entrypoint. See the [App Attest circuit](../../packages/contracts/circuits/app_attest_chain/src/main.nr), [adapted zkPassport library](../../packages/contracts/contracts/libs/app_attest_chain/src/lib.nr), and [mobile enrollment service](../../packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts#L1).
 
-**Best suited for**: Contracts with known, stable addresses (e.g., the
-ObsidionToken, FPC itself, identity registry).
-
-#### Option B: Trusted Contract Class IDs with Address Recomputation
+App Attest does not establish device-compromise or jailbreak status. The contract verifies only the certificate-chain, public-output, registered-key, trusted-root, trusted-vkey, curve, signature, freshness, quota, and replay conditions implemented in the cited code.
 
-Some Obsidion contracts — paylink contracts in particular — don't have
-constant addresses. Each paylink is a fresh deployment with a unique address
-derived from its constructor arguments and salt. An address-based allowlist
-can't cover these because the address isn't known until deployment time.
+The mobile verification-key hash is **computed**, not copied from a hand-maintained constant. `computeAppAttestVkeyHash()` parses the 115 bundled key fields, hashes them with Poseidon2, memoizes the result, stores it with the cached proof, and invalidates stale caches when the computed hash changes. ObsidionFPC independently hashes the vkey supplied to the entrypoint and compares it with the delayed trusted config. See [`appAttestCircuit.ts`](../../packages/mobile/wallet-mobile/src/platform/appAttest/appAttestCircuit.ts#L36), [`SponsorZkService` cache validation](../../packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts#L212), and [ObsidionFPC vkey verification](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L131).
 
-Instead, the FPC can enforce the contract's **class ID** — the hash of the
-contract's bytecode and artifact. All instances of the same contract share
-the same class ID regardless of their deployment address.
-
-The verification would:
+### 1.3 Per-transaction approval, date window, quota, and replay protection
 
-1. Store a set of trusted class IDs on-chain (operator-managed)
-2. At dispatch time, accept the class ID and the deployment parameters
-  (salt, constructor args, deployer, etc.) as additional inputs
-3. Recompute the expected contract address from the class ID and deployment
-  parameters using Aztec's address derivation:
-4. Assert the recomputed address matches `call.target_address`
-5. Assert the class ID is in the trusted set
+For each transaction, the derived Grumpkin key signs a domain-separated Poseidon2 hash of `(date, tx_index, tpk_m_hash)`. ObsidionFPC verifies that signature, checks that the proof's `tpk_m_hash` equals the sending account's registered tagging-key hash, and pushes a nullifier over the same day/index/account binding so the approval cannot be replayed. See [ObsidionFPC verification](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L125) and the [shared FPC approval library](../../packages/contracts/contracts/libs/fpc/src/lib.nr#L87).
 
-```
-sponsor_call_zk(call, user, ..., class_id, salt, init_hash, deployer)
-  ├─ assert trusted_class_ids[class_id] == true
-  ├─ expected_addr = compute_address(class_id, salt, init_hash, deployer)
-  ├─ assert expected_addr == call.target_address
-  ├─ ... existing verification ...
-  └─ _call_sponsored_fn(call)
-```
+The date check is a **plus/minus one-hour midnight-skew window**, not strict equality with the block's UTC date:
 
-**Admin operations**:
+- The anchor block's UTC date is accepted throughout the day.
+- Tomorrow's date is accepted only during the final hour of the anchor day.
+- Yesterday's date is accepted only during the first hour of the anchor day.
+- Transaction expiration is capped at the earlier of one hour after the anchor or the end of the anchor day.
 
+The shared implementation is [`assert_fresh_day_window`](../../packages/contracts/contracts/libs/fpc/src/lib.nr#L41), with boundary coverage in [`freshness.nr`](../../packages/contracts/contracts/libs/fpc/src/tests/freshness.nr).
 
-| Function                    | Purpose                                         |
-| --------------------------- | ----------------------------------------------- |
-| `trust_class_id(class_id)`  | Add a contract class ID to the trusted set      |
-| `revoke_class_id(class_id)` | Remove a contract class ID from the trusted set |
+`MAX_DAILY_TX` is **100**, so the valid zero-based indices are 0 through 99. The Noir circuit rejects `tx_index >= 100`; the mobile service mirrors the same value, advances its stored index, and refuses to create another payment method once the quota is exhausted. See [`MAX_DAILY_TX`](../../packages/contracts/contracts/libs/fpc/src/lib.nr#L10), [`MAX_DAILY_SPONSOR_ZK_TX`](../../packages/mobile/wallet-mobile/src/platform/appAttest/appAttestConstants.ts#L44), and [the mobile counter](../../packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts#L186).
 
+### 1.4 Fee limits, failure behavior, and configuration
 
-**Advantages over the Merkle tree approach**:
+ObsidionFPC reads one delayed configuration containing `max_fee`, `trusted_vkey`, and `trusted_root`. Before proving can succeed it computes the transaction's maximum possible fee from the declared DA and L2 gas limits and rejects values above `max_fee`. The admin can schedule whole-config updates through the three setters; they activate after the one-hour delay. See [ObsidionFPC storage and setters](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L37) and [private fee-cap enforcement](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L225).
 
-- Covers contracts with unpredictable addresses (paylinks, per-user
-contract instances)
-- No tree recomputation when new instances are deployed — the class ID
-stays the same
-- Proves the target is genuinely an instance of the trusted contract, not
-just an address that happens to be on a list
+There is no fee-token fallback. Missing enrollment, a missing or stale cached proof, quota exhaustion, or any other provider failure makes the provider return no payment method; `ClientFeeService` then throws `FeeUnavailableError` with reason `sponsor-zk-unavailable` (or `feeService-not-configured` when no provider is installed). The transaction does not fall back to paying fees in USDC or another token. See [`ClientFeeService`](../../packages/sdk/src/services/ClientFeeService.ts#L19) and [`SponsorZkFeeProvider`](../../packages/mobile/wallet-mobile/src/platform/fees/SponsorZkFeeProvider.ts#L17).
 
-**Tradeoffs**:
+### 1.5 Mobile lifecycle
 
-- Requires the caller to provide deployment parameters (salt, init hash,
-deployer) so the address can be recomputed in-circuit
-- The address derivation formula must match Aztec's — any protocol changes
-to address computation would require a contract update
-- Trusting by class ID means all functions on that contract class are
-sponsorable (no per-selector gating unless combined with Option A)
+On a supported device, enrollment creates the App Attest key and attestation, generates the certificate-chain proof on the native prover, and caches the 115-field vkey, proof, four public inputs, and computed vkey hash. Later transactions reuse that proof and add a fresh day/index Schnorr approval. App startup clears an interrupted enrollment or proof from a different circuit version so enrollment can run again. See [`SponsorZkService`](../../packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts) and [`ZKAppAttestFeePaymentMethod`](../../packages/sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.ts).
 
-**Best suited for**: Paylink contracts, per-user contract instances, and
-any contract class where new deployments happen frequently.
+## 2. ClaimFPC: web claim-gated sponsorship
 
-#### Option C: Hybrid
+ClaimFPC is a separate FPC-as-entrypoint design for the web wallet. Transactions are sent with `from: NO_FROM`; ClaimFPC validates a batch, becomes the fee payer, and dispatches the allowed private calls. Its configuration is immutable, so changing eligibility pins, quota parameters, SIPA pins, fee prices, or policy root requires deployment and funding of a new instance. See [ClaimFPC contract overview and storage](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L8) and [ClaimFPC config](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L36).
 
-Combine both approaches. Use a Merkle tree for fixed-address contracts
-(token, identity registry) and class ID verification for dynamic-address
-contracts (paylinks). The FPC could accept a mode flag or use separate
-entrypoints to determine which check to apply.
+ClaimFPC has exactly two sponsorship entrypoints:
 
----
+1. `subscribe_with_name_claim` verifies eligibility, creates the account's subscription note, pays for the first batch, and dispatches it.
+2. `sponsor` consumes an existing subscription use, pays for a later batch, and dispatches it.
 
-All call restriction options apply only to `sponsor_call_zk`. The
-`fee_entrypoint_sponsor_zk` flow does not need them because the FPC does
-not dispatch calls — the user's account entrypoint does, and the FPC only
-pays the fee.
+The SDK builds those payloads in [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L419), and the web wallet decides whether the live ClaimFPC instance needs a subscription in [`accountSetup.ts`](../../packages/web-wallet/src/features/onboarding/accountSetup.ts#L71).
 
-### 4.9 When to Use
+### 2.1 `subscribe_with_name_claim`
 
-- When the user's account contract doesn't support the traditional fee
-payment method attachment (e.g., certain account types)
-- When you want the FPC to fully control the call dispatch
-- For "gasless" UX where the user never interacts with fee concepts
-- When the user's account entrypoint isn't needed (single function calls)
+The first entrypoint verifies two signatures. The configured domain owner must have signed the L1 `NameClaim` for the CREATE2-derived OxideAccount, and the bootstrap key must sign a binding to the specific L2 user address. A nullifier keyed by the derived L1 account permits one subscription per claimed account in that ClaimFPC/rollup instance. The entrypoint inserts a private `SubscriptionNote`, makes ClaimFPC the fee payer, ends setup, and dispatches the first whitelisted batch. Account initialization is not implicit FPC behavior: the client may include the account's whitelisted setup call in that same batch. See [`subscribe_with_name_claim`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L94) and [`buildClaimSubscribePayload`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L419).
 
-## 5. Gas Calibration System
+### 2.2 General `sponsor` batches
 
-### 5.1 The `calibrate` Entrypoint
+After subscription, `sponsor` is the general fee-sponsorship entrypoint. It accepts up to four private calls, consumes one subscription use for the transaction, applies the batch's policy-derived fee ceiling, sets a one-hour expiration, becomes the fee payer, and dispatches the calls in order. A batch consumes one quota use regardless of how many allowed calls it carries. Public calls, an empty primary call, a non-top-level invocation, a missing subscription, an invalid policy witness, or an excessive declared fee are rejected. See [`sponsor`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L199), [entrypoint preamble and dispatch](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L339), and [SDK batch construction](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L380).
 
-```noir
-fn calibrate(call: FunctionCall, user: AztecAddress)
-```
+### 2.3 Per-account quota and refill
 
-An admin-gated, simulation-only entrypoint that dispatches the sponsored
-function through the same `_call_sponsored_fn` path as `sponsor_call_zk`,
-but without any ZK verification, nullifier push, or fee payer setup. This
-measures the sponsored function's standalone gas.
+Production deployment config sets `max_daily_tx` to **100** and `refill_period` to **86,400 seconds**. The initial `subscribe_with_name_claim` transaction is use one, so its inserted note starts with 99 remaining uses. Every later `sponsor` transaction pops the account's note and either decrements it or, if it is exhausted and at least one refill period has elapsed since `refilled_at`, refills it to 99 after consuming the current transaction. If uses remain, elapsed time alone does not reset the note; the existing allowance continues to decrement. See [production ClaimFPC constants](../../packages/backend/src/claimFpcConfig.ts#L60), [first-use insertion](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L176), and [`refresh_subscription_note`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr#L17).
 
-**Auth**: Uses an inner-hash authwit verified against the operator's account
-(the FPC's configured admin). Because `msg_sender` is `None` at top of
-stack, it uses `compute_inner_authwit_hash` + `static_call_private_function`
-to the operator's `verify_private_authwit`.
-
-### 5.2 Gas Computation Formula
+Quota belongs to the subscription in the deployed ClaimFPC instance. `has_subscription` distinguishes an absent note from an exhausted note, while `get_subscription_uses` reports zero for either case; clients must not try to subscribe again merely because remaining uses are zero. See [ClaimFPC subscription utilities](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L415).
 
-```
-totalGas = calibrate.gas + FPC_SPONSOR_ZK_OVERHEAD
-```
+### 2.4 Immutable 64-leaf sponsorable-call policy
 
-The overhead constants are pinned in
-`packages/sdk/src/feePaymentMethod/fpc-gas-constants.ts` and validated by
-`packages/sdk/test/fpc/fpcOverhead.test.ts`, which compares `sponsor_call_zk`
-simulation against `calibrate` simulation on a real deployment.
+Every non-empty call needs a six-sibling inclusion proof in a fixed depth-6, 64-leaf Poseidon2 Merkle tree whose root is stored in ClaimFPC's immutable config. A leaf commits to `(kind, target, selector, max_fee)`. `BY_ADDRESS` binds an exact contract address, `BY_CLASS` binds a contract class and proves the actual target address derives from that class, and `BY_SELF` binds an `#[only_self]` function on ClaimFPC itself. The contract rejects public calls and sums the matched leaves' marginal fee ceilings with its fixed entrypoint overhead to cap the batch. See [Noir policy definitions and verifier](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L10), [TypeScript tree builder](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L22), and [deployed policy construction](../../packages/backend/src/claimFpcConfig.ts#L163).
 
-Overhead splits by pricing regime:
+The public policy manifest is not trusted by itself: the SDK parses it, rebuilds the tree, and rejects it unless the computed root matches the declared root; the on-chain inclusion proof must then match the immutable root. Cross-language and malformed-policy coverage lives in [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts).
 
-- **Private-only** sponsored function: `FPC_SPONSOR_ZK_OVERHEAD_*_PRIVATE`
-- **Public-enqueuing** sponsored function: `FPC_SPONSOR_ZK_OVERHEAD_*_PUBLIC`
+### 2.5 Proof-gated SIPA self-broadcast
 
-### 5.3 SDK: `calibrateObsidionFPC`
+`broadcast_sipa_with_proof` is not a third ClaimFPC entrypoint. It is a private `#[only_self]` call that can run only when one of the two sponsorship entrypoints dispatches it through a `BY_SELF` policy leaf. A first web receive can include account setup, `subscribe_with_name_claim`, and the SIPA broadcast in one transaction; later broadcasts ride `sponsor`. The web composition is implemented in [`sipaGateway.ts`](../../packages/web-wallet/src/features/deposit/sipaGateway.ts#L10) and the SDK call builder in [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L468).
 
-**File**: `packages/sdk/src/feePaymentMethod/obsidion-fpc-helpers.ts`
+The SIPA call recursively verifies a **458-field** `sipa_user_resolution` proof against the vkey hash pinned in immutable config. Its public inputs bind the recipient commitment and recovery address, the user's stealth public key and L2 address, the configured resolver public key, and the epoch day. It then applies the same plus/minus one-hour midnight-skew rule through `assert_fresh_epoch_day`, emits a resolution nullifier so the resolution is single-use, and calls the configured SIPABroadcaster. No separate user signature authorizes this call; the proof, `#[only_self]` access control, policy witness, and subscription gate provide the authorization. See [`broadcast_sipa_with_proof`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L233), [`assert_fresh_epoch_day`](../../packages/contracts/contracts/libs/fpc/src/lib.nr#L81), and [`claimFpcSipaBroadcast.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts).
 
-1. Converts the sample call to Noir shape
-2. Creates authwits (operator calibrate authwit + user sponsored authwit)
-3. Builds a `TxExecutionRequest` via `DefaultEntrypoint`
-4. Simulates via `pxe.simulateTx` with `skipFeeEnforcement: true`
-5. Returns `{ daGas, l2Gas, hasPublicCall }`
+A SIPA broadcast consumes the same one per-account ClaimFPC quota use as any other sponsored batch. A deployment without SIPA pins stores a zero vkey hash and omits the `BY_SELF` policy entry, which disables this leg. See [ClaimFPC SIPA config](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L59) and [deployment-time SIPA policy construction](../../packages/backend/src/claimFpcConfig.ts#L286).
 
-## 6. Mobile Integration
+## 3. The non-L2-FPC and development-only rails
 
-### 6.1 Enrollment (Once Per Device)
+### 3.1 L1 onboarding paymaster
 
-**File**: `packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts`
+The account-service paymaster handles Ethereum L1 ERC-4337 `PackedUserOperation`s for the OxideAccount onboarding stack. It is not an Aztec fee-paying contract and does not share ObsidionFPC or ClaimFPC entrypoints, proofs, quotas, or policies. Production selects Pimlico's verifying paymaster and bundler when `OXIDE_ACCOUNT_PIMLICO_API_KEY` is configured; self-hosted OxidePaymaster and raw-key bundling are development/anvil/sandbox mode. See [account-service configuration](../../packages/backend/account-service/src/config.ts#L1), [paymaster selection](../../packages/backend/account-service/src/services/paymaster/paymaster_service.ts#L1), and [sponsored-operation allowlist](../../packages/backend/account-service/src/services/opAllowlist.ts).
 
-Triggered after account creation. Runs in the background:
+### 3.2 SponsorFPC
 
-1. `AppAttestService.enroll()`:
-  a. Generate random Grumpkin keypair
-   b. Build `client_data` embedding Grumpkin pubkey + user's `tpk_m`
-   c. Hash `client_data` with Poseidon2 (matching circuit's nonce computation)
-   d. Call `AppAttest.attestKey(keyId, clientDataHash)` — iOS hardware attestation
-   e. Parse Apple attestation response
-   f. Build circuit inputs from attestation
-   g. Generate UltraHonk proof via native Rust prover (ACVM + bb-rn.js)
-2. Cache proof bundle (vkey fields + proof fields + public inputs) in device storage
-3. Store Grumpkin private key in secure storage
+SponsorFPC is deliberately simple and unrestricted: its private and public fee entrypoints only set the contract as fee payer and end setup. It has no attestation verification, NameClaim eligibility, daily counter, Merkle call policy, or max-fee assertion. The mobile wallet selects it automatically on the simulator or when `EXPO_PUBLIC_USE_SPONSOR_FPC=true` is explicitly set, bypassing App Attest enrollment. That makes it suitable for development and sandbox pipelines only, not as a production fallback. See [SponsorFPC](../../packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr), [mobile development flag](../../packages/mobile/wallet-mobile/src/config.ts#L81), and [fee-service selection](../../packages/mobile/wallet-mobile/src/contexts/FeeServiceContext.tsx#L26).
 
-### 6.2 Per-Transaction
+## 4. Verification map
 
-```
-SponsorZkService.createFeePaymentMethod()
-  1. Load cached proof + Grumpkin private key
-  2. Get and increment daily tx index (resets each UTC day)
-  3. Compute approval_hash = poseidon2_hash_with_separator(
-       [date, tx_index, tpk_m_hash],
-       sponsor_zk_selector
-     )
-  4. Schnorr-sign approval_hash with Grumpkin private key
-  5. Return ZKAppAttestFeePaymentMethod instance
-```
-
-### 6.3 Daily Transaction Limit
-
-Enforced both on-device (client-side check in `getAndIncrementTxIndex`) and
-on-chain (`assert(tx_index < MAX_DAILY_TX)` where `MAX_DAILY_TX = 1000`,
-defined in `packages/contracts/contracts/libs/fpc/src/lib.nr`).
-The on-device counter resets when the UTC date changes.
-
-### 6.4 Recovery and Versioning
-
-On app startup, `checkAndRecoverEnrollment()`:
-
-- Detects interrupted enrollments (state stuck at "enrolling") and resets
-- Detects stale proofs (cached vkey hash doesn't match current circuit's
-`EXPECTED_APP_ATTEST_VKEY_HASH`) and clears for re-enrollment
-- Detects `tpk_m_hash` mismatches when loading cached proofs
-
-## 7. On-Chain Trust Configuration
-
-### 7.1 Storage
-
-```noir
-admin: PublicImmutable<AztecAddress>        // operator authorised to update config
-config: DelayedPublicMutable<Config, 3600>  // max_fee + trusted vkey + trusted root
-// Config = { max_fee: u128, trusted_vkey: Field, trusted_root: Field }
-```
-
-`max_fee`, the trusted cert-chain verification-key hash, and the trusted
-root-CA hash are packed into a single `Config` so the private
-`fee_entrypoint_sponsor_zk` reads them in ONE historical public-storage read
-instead of three. A private `DelayedPublicMutable` read costs one `WithHash`
-inclusion proof + a packed-value hint regardless of `Config`'s packed length,
-so this collapses the entrypoint's storage reads from three to one (6 node
-round-trips → 2). The tradeoff is a shared mutation delay across the fields.
-
-Trust is a single pair (`trusted_vkey`, `trusted_root`) checked by equality
-in-circuit — there is always exactly one valid pair. The constructor
-bootstraps the initial `Config` (root CA hash + vkey hash + `max_fee`) with an
-immediate, non-scheduled write, so it is current at deploy time. Later admin
-updates are delayed by one hour before becoming current for private reads;
-private reads also constrain the transaction expiration timestamp to the
-delayed-mutable read horizon.
-
-### 7.2 Admin Functions (operator-only)
-
-
-| Function                      | Purpose                                          |
-| ----------------------------- | ------------------------------------------------ |
-| `set_trusted_root(root_hash)` | Schedule the trusted root-CA hash (replaces it)  |
-| `set_trusted_vkey(vkey_hash)` | Schedule the trusted vkey hash (replaces it)     |
-| `set_max_fee(max_fee)`        | Schedule a max-fee update                        |
-
-Each setter read-modify-writes the whole scheduled `Config`, so two updates
-inside one 3600s delay window merge (e.g. rotate the root AND change `max_fee`)
-rather than the second clobbering the first.
-
-
-Vkey hash: `Poseidon2::hash(cert_chain_vkey, 115)` (separator = vkey length).
-
-There is always exactly one trusted `(vkey, root)` pair. "Revoking" a vkey or
-root means replacing it: `set_trusted_vkey` / `set_trusted_root` schedule the
-new value, which becomes current after the one-hour delay. A vkey upgrade is
-therefore a hard cutover (no old+new overlap window) — clients on the old vkey
-must update before the new vkey activates.
-
-## 8. Comparison of the Two ZK Flows
-
-
-| Aspect                       | `fee_entrypoint_sponsor_zk`                 | `sponsor_call_zk`                                         |
-| ---------------------------- | ------------------------------------------- | --------------------------------------------------------- |
-| Top of stack                 | User's account contract                     | FPC contract                                              |
-| `msg_sender` at FPC          | User's account address                      | `None`                                                    |
-| Who dispatches user calls    | User's account entrypoint                   | FPC via `_call_sponsored_fn`                              |
-| Domain separator             | Comptime constant `0xfb14f99a`              | Runtime `self.context.selector()`                         |
-| Setup phase enforcement      | Implicit (fee entrypoint)                   | Explicit conditional check                                |
-| Note tagging                 | Handled by account entrypoint               | FPC calls `set_sender_for_tags(user)`                     |
-| Authwit model                | Normal (account entrypoint created intents) | Inline verification (FPC is `msg_sender` for child calls) |
-| Accepts `FunctionCall` param | No                                          | Yes                                                       |
-| SDK class                    | `ZKAppAttestFeePaymentMethod`               | `sendObsidionSponsoredCallZk()` helper                    |
-| Gas calibration              | Not needed (standard fee estimation)        | `calibrateObsidionFPC()` + overhead constants             |
-
-
-## 9. Key File Reference
-
-
-| File                                                                         | Purpose                                                                        |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr`           | FPC contract (both entrypoints)                                                |
-| `packages/contracts/contracts/libs/fpc/src/lib.nr`                           | Shared verification: date freshness, approval hash                             |
-| `packages/sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.ts`      | `ZKAppAttestFeePaymentMethod` class                                            |
-| `packages/sdk/src/feePaymentMethod/obsidion-fpc-helpers.ts`                  | `calibrateObsidionFPC`, `sendObsidionSponsoredCallZk`, `buildNoirFunctionCall` |
-| `packages/sdk/src/feePaymentMethod/fpc-gas-constants.ts`                     | Gas overhead constants                                                         |
-| `packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts`        | Mobile enrollment orchestration + payment method creation                      |
-| `packages/mobile/wallet-mobile/src/platform/appAttest/AppAttestService.ts`   | Device enrollment, Schnorr signing, proof validation                           |
-| `packages/mobile/wallet-mobile/src/platform/appAttest/appAttestConstants.ts` | Apple root CA keys, client_data layout, selector signature                     |
-| `packages/contracts/circuits/app_attest_chain/`                              | Noir cert chain circuit                                                        |
-| `packages/backend/test/fpc/ObsidionFPC/sponsorZk.integration.test.ts`        | Integration tests for `fee_entrypoint_sponsor_zk`                              |
-| `packages/sdk/test/fpc/fpcOverhead.test.ts`                                  | Gas overhead measurement tests                                                 |
-
-
+| Invariant | Authoritative implementation | Existing coverage |
+| --- | --- | --- |
+| ObsidionFPC has one 115-field-vkey/458-field-proof sponsor entrypoint | [`obsidion_fpc/src/main.nr`](../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr#L31) | [`sponsorZk.integration.test.ts`](../../packages/backend/test/fpc/ObsidionFPC/sponsorZk.integration.test.ts) |
+| App Attest quota is 100 and date freshness allows the one-hour midnight skew | [`libs/fpc/src/lib.nr`](../../packages/contracts/contracts/libs/fpc/src/lib.nr#L10) | [`happyPath.nr`](../../packages/contracts/contracts/libs/fpc/src/tests/happyPath.nr), [`freshness.nr`](../../packages/contracts/contracts/libs/fpc/src/tests/freshness.nr) |
+| Mobile computes the bundled vkey hash and fails closed without a sponsor method | [`appAttestCircuit.ts`](../../packages/mobile/wallet-mobile/src/platform/appAttest/appAttestCircuit.ts#L60), [`ClientFeeService.ts`](../../packages/sdk/src/services/ClientFeeService.ts#L19) | Cache mismatch behavior is implemented in [`SponsorZkService.ts`](../../packages/mobile/wallet-mobile/src/platform/fees/SponsorZkService.ts#L212) |
+| ClaimFPC subscription, sponsorship, quota consumption, and refill | [`claim_fpc/src/main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L94), [`notes.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr) | [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts) |
+| ClaimFPC fixed depth-6/64-leaf policy | [`claim_fpc/src/config.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L10), [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L22) | [`claimFpcPolicy.test.ts`](../../packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts) |
+| Proof-gated SIPA self-broadcast is a quota-consuming `BY_SELF` batch leg | [`claim_fpc/src/main.nr`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L233) | [`claimFpcSipaBroadcast.test.ts`](../../packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts) |
