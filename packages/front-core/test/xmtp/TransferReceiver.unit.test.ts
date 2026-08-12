@@ -377,6 +377,22 @@ describe("TransferReceiver", () => {
       expect(verifier.calls).toHaveLength(0)
     })
 
+    it("rejects own outbound echoes (sender resolves to self)", async () => {
+      const tags = new FakeTagResolver()
+      tags.impl = async () => ({ l2Address: SELF_L2 })
+      const { receiver, verifier, node } = buildReceiver({ tags })
+
+      const result = await receiver.processMessage(
+        sampleInput({ content: sampleContent({ senderTag: "bob" }) }),
+      )
+
+      expect(result.status).toBe("rejected")
+      if (result.status !== "rejected") throw new Error("unreachable")
+      expect(result.reason).toBe("own-outbound")
+      expect(verifier.calls).toHaveLength(0)
+      expect(node.calls).toHaveLength(0)
+    })
+
     it("uses the resolver's L2 address as the sole authority — a conflicting display contact never overrides it", async () => {
       // Post-cutover the resolver reads the Registry; there is no tag→address
       // cache the receiver could short-circuit on. A display contact keyed to a
