@@ -722,9 +722,9 @@ binding (`RequestTagBindingResolver`, wired on web via `verifyTag` and on mobile
 `resolveTagViaRegistry`): the DM peer must own the Registry's published XMTP binding for the tag it
 claims — the wire `requesterTag` on an announce, the stored row's `contactTag` on a flip — with a
 mismatch skipped and a resolver transport failure deferred. Fulfilment verification
-(`VerifiedTransferReads` + the store's `findById`/`recordFulfillmentClaim`): the receiver looks the
-cited tx hash up among verified `action:"receive"` rows (written only after the transfer verifier
-proved the on-chain `TransferEvent`) and flips the row `pending → fulfilled` (chat bubble →
+(a `TransactionStorage.findByTxHash` lookup + the store's `findById`/`recordFulfillmentClaim`): the
+receiver looks the cited tx hash up among verified `action:"receive"` rows (written only after the
+transfer verifier proved the on-chain `TransferEvent`) and flips the row `pending → fulfilled` (chat bubble →
 Received) only when the verified transfer's token + amount satisfy the request; if the transfer
 hasn't verified yet, the signal merely records the claimed hash on the still-pending row and
 `requestFulfillmentReconciler` (`packages/front-core/src/xmtp/requestFulfillmentReconciler.ts`,

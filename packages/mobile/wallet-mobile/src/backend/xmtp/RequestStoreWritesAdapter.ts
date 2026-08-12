@@ -10,26 +10,13 @@ import type {
   IncomingRequestInput,
   RequestStoreWrites,
   RequestTerminalStatus,
-  StoredRequestView,
 } from "@obsidion/front-core"
 
 import { RequestStorage, type PaymentRequest } from "../../utils/requestStorage"
 
 export function createRequestStoreWrites(): RequestStoreWrites {
   return {
-    async findById(requestId: string): Promise<StoredRequestView | null> {
-      const row = await RequestStorage.findById(requestId)
-      return row
-        ? {
-            contactTag: row.contactTag,
-            direction: row.direction,
-            amount: row.amount,
-            amountAtomic: row.amountAtomic,
-            tokenDecimals: row.tokenDecimals,
-            tokenAddress: row.tokenAddress,
-          }
-        : null
-    },
+    findById: (requestId: string) => RequestStorage.findById(requestId),
 
     recordFulfillmentClaim: (requestId: string, txHash: string) =>
       RequestStorage.recordFulfillmentClaim(requestId, txHash),

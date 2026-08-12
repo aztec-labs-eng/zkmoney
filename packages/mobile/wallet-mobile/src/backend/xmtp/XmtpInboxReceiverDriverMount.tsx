@@ -45,7 +45,7 @@ import {
 } from "@obsidion/front-core"
 import { ContractService, Network } from "@obsidion/sdk"
 import { NETWORK } from "../../config"
-import { RequestDelivery, requestStorageInstance } from "../../utils/requestStorage"
+import { RequestDelivery, RequestStorage } from "../../utils/requestStorage"
 import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
 import { createRequestAnnounce } from "./RequestDeliveryAdapter"
 import { createRequestStoreWrites } from "./RequestStoreWritesAdapter"
@@ -147,7 +147,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
 
     // Flip pending request rows whose claimed fulfilment tx verifies later
     // (driver or hint-poller path). Independent of XMTP readiness.
-    const stopReconciler = startRequestFulfillmentReconciler(requestStorageInstance)
+    const stopReconciler = startRequestFulfillmentReconciler(RequestStorage)
 
     const ensureDriver = async (): Promise<void> => {
       if (!active) return
@@ -299,13 +299,9 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       }
 
       // ── Payment-request receiver + delivery seam ─────────────────────────
-      // The receiver handles incoming announce / fulfilled / declined messages;
-      // the delivery seam reassigns the `RequestDelivery` stub so an outgoing
-      // contact request is actually announced over XMTP. Binding-gated (the DM
-      // peer must own the Registry's published XMTP binding for the claimed
-      // tag, fresh manifest) AND verification-gated: a fulfilled signal only
-      // flips a row once the cited tx exists as a verified receive matching
-      // the request (looked up here, or later via the reconciler below).
+      // Binding- and verification-gated — see RequestReceiver. The delivery
+      // seam reassigns the `RequestDelivery` stub so an outgoing contact
+      // request is actually announced over XMTP.
       const requestReceiver = new RequestReceiver(
         createRequestStoreWrites(),
         receiverLogger,
@@ -315,17 +311,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
             return resolution.status === "resolved" ? (resolution.xmtpAddress ?? null) : null
           },
         },
-        {
-          findVerifiedReceive: async (txHash: string) => {
-            const tx = await transactionStorage.findByTxHash(txHash)
-            if (!tx || tx.action !== "receive") return null
-            return {
-              tokenAddress: tx.token.address,
-              decimals: tx.token.decimals,
-              amount: tx.token.amount,
-            }
-          },
-        },
+        transactionStorage,
       )
       const requestBroadcaster = new RequestBroadcaster(createXmtpSenderAdapter(manager))
       RequestDelivery.announce = createRequestAnnounce({

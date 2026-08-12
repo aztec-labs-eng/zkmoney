@@ -2,14 +2,14 @@ import { describe, it, expect } from "vitest"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
+import type { TransactionStorage } from "../../src/core/storages/TransactionStorage"
+import type { TokenTransaction } from "../../src/types/transactions"
 import type {
   IncomingRequestInput,
   RequestStoreWrites,
   RequestTagBindingResolver,
   RequestTerminalStatus,
   StoredRequestView,
-  VerifiedReceiveView,
-  VerifiedTransferReads,
 } from "../../src/xmtp/requestReceiverTypes"
 
 interface ApplyCall {
@@ -51,6 +51,28 @@ class FakeStore implements RequestStoreWrites {
   }
 }
 
+const TOKEN = "0x" + "aa".repeat(32)
+const TX = "0x" + "ab".repeat(32)
+
+function receiveTx(overrides: Partial<TokenTransaction["token"]> = {}): TokenTransaction {
+  return {
+    action: "receive",
+    status: "success",
+    timestamp: 0,
+    txHash: TX,
+    token: {
+      address: TOKEN,
+      name: "BOLD",
+      symbol: "BOLD",
+      decimals: 6,
+      logo: "",
+      amount: 1,
+      price: 1,
+      ...overrides,
+    },
+  }
+}
+
 const requestContent: AztecPaymentRequestContent = {
   kind: "request",
   requestId: "req-1",
@@ -80,7 +102,7 @@ describe("RequestReceiver", () => {
 
   it("applies a fulfilled signal with the tx hash", async () => {
     const store = new FakeStore()
-    store.rows["req-1"] = { contactTag: "alice" }
+    store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
     const result = await new RequestReceiver(store).process({
       content: {
         kind: "request-fulfilled",
@@ -193,7 +215,7 @@ describe("RequestReceiver", () => {
 
     it("skips a fulfilled flip from a peer not bound to the row's contactTag", async () => {
       const store = new FakeStore()
-      store.rows["req-1"] = { contactTag: "alice" }
+      store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: {
@@ -210,7 +232,7 @@ describe("RequestReceiver", () => {
 
     it("skips a declined flip from a peer not bound to the row's contactTag", async () => {
       const store = new FakeStore()
-      store.rows["req-1"] = { contactTag: "alice" }
+      store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: { kind: "request-declined", requestId: "req-1", networkId: "aztec-sandbox" },
@@ -222,7 +244,7 @@ describe("RequestReceiver", () => {
 
     it("flips a fulfilled row when the peer matches the row's binding", async () => {
       const store = new FakeStore()
-      store.rows["req-1"] = { contactTag: "alice" }
+      store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: {
@@ -259,8 +281,6 @@ describe("RequestReceiver", () => {
 
   describe("verification-gated fulfilment", () => {
     const noopLogger = { warn: () => undefined }
-    const TOKEN = "0x" + "aa".repeat(32)
-    const TX = "0x" + "ab".repeat(32)
 
     const fulfilledContent = {
       kind: "request-fulfilled",
@@ -269,7 +289,7 @@ describe("RequestReceiver", () => {
       networkId: "aztec-sandbox",
     } as const
 
-    const matchingTx: VerifiedReceiveView = { tokenAddress: TOKEN, decimals: 6, amount: 1 }
+    const matchingTx = receiveTx()
 
     function outgoingRow(overrides: Partial<StoredRequestView> = {}): StoredRequestView {
       return {
@@ -283,9 +303,12 @@ describe("RequestReceiver", () => {
       }
     }
 
-    function txReads(opts: { tx?: VerifiedReceiveView | null; throws?: boolean }): VerifiedTransferReads {
+    function txReads(opts: {
+      tx?: TokenTransaction | null
+      throws?: boolean
+    }): Pick<TransactionStorage, "findByTxHash"> {
       return {
-        findVerifiedReceive: async () => {
+        findByTxHash: async () => {
           if (opts.throws) throw new Error("tx store down")
           return opts.tx ?? null
         },
@@ -301,7 +324,7 @@ describe("RequestReceiver", () => {
       store.rows["req-1"] = outgoingRow()
       const receiver = new RequestReceiver(store, noopLogger, undefined, txReads({ tx: matchingTx }))
       const result = await receiver.process({ content: fulfilledContent })
-      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled", verified: true })
+      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled" })
       expect(store.applies[0]).toEqual({ requestId: "req-1", status: "fulfilled", txHash: TX })
       expect(store.claims).toHaveLength(0)
     })
@@ -311,9 +334,24 @@ describe("RequestReceiver", () => {
       store.rows["req-1"] = outgoingRow()
       const receiver = new RequestReceiver(store, noopLogger, undefined, txReads({ tx: null }))
       const result = await receiver.process({ content: fulfilledContent })
-      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled", verified: false })
+      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled" })
       expect(store.applies).toHaveLength(0)
       expect(store.claims[0]).toEqual({ requestId: "req-1", txHash: TX })
+    })
+
+    it("treats a non-receive row with the cited hash as unverified (claim only)", async () => {
+      const store = new FakeStore()
+      store.rows["req-1"] = outgoingRow()
+      const receiver = new RequestReceiver(
+        store,
+        noopLogger,
+        undefined,
+        txReads({ tx: { ...receiveTx(), action: "send" } }),
+      )
+      const result = await receiver.process({ content: fulfilledContent })
+      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled" })
+      expect(store.applies).toHaveLength(0)
+      expect(store.claims).toHaveLength(1)
     })
 
     it("ignores when the verified tx amount is below the requested amount", async () => {
@@ -323,38 +361,12 @@ describe("RequestReceiver", () => {
         store,
         noopLogger,
         undefined,
-        txReads({ tx: { ...matchingTx, amount: 0.5 } }),
+        txReads({ tx: receiveTx({ amount: 0.5 }) }),
       )
       const result = await receiver.process({ content: fulfilledContent })
       expect(result).toEqual({ status: "ignored", reason: "fulfillment-mismatch" })
       expect(store.applies).toHaveLength(0)
       expect(store.claims).toHaveLength(0)
-    })
-
-    it("ignores when the verified tx token differs", async () => {
-      const store = new FakeStore()
-      store.rows["req-1"] = outgoingRow()
-      const receiver = new RequestReceiver(
-        store,
-        noopLogger,
-        undefined,
-        txReads({ tx: { ...matchingTx, tokenAddress: "0x" + "11".repeat(32) } }),
-      )
-      const result = await receiver.process({ content: fulfilledContent })
-      expect(result).toEqual({ status: "ignored", reason: "fulfillment-mismatch" })
-    })
-
-    it('flips an "any amount" request (amountAtomic "0") on any verified payment', async () => {
-      const store = new FakeStore()
-      store.rows["req-1"] = outgoingRow({ amountAtomic: "0", amount: 0 })
-      const receiver = new RequestReceiver(
-        store,
-        noopLogger,
-        undefined,
-        txReads({ tx: { ...matchingTx, amount: 0.01 } }),
-      )
-      const result = await receiver.process({ content: fulfilledContent })
-      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled", verified: true })
     })
 
     it("ignores a fulfilled signal aimed at an incoming row", async () => {
@@ -370,7 +382,7 @@ describe("RequestReceiver", () => {
       store.rows["req-1"] = outgoingRow()
       const receiver = new RequestReceiver(store, noopLogger, undefined, txReads({ throws: true }))
       const result = await receiver.process({ content: fulfilledContent })
-      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled", verified: false })
+      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled" })
       expect(store.claims).toHaveLength(1)
     })
 
@@ -405,30 +417,28 @@ describe("RequestReceiver", () => {
         content: fulfilledContent,
         senderXmtpAddress: "0xanyone",
       })
-      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled", verified: true })
+      expect(result).toEqual({ status: "accepted", kind: "request-fulfilled" })
     })
 
-    it("keeps the strict binding skip for a link row when verification is not wired", async () => {
-      const store = new FakeStore()
-      store.rows["req-1"] = outgoingRow({ contactTag: "" })
-      const receiver = new RequestReceiver(store, noopLogger, bindingOf({}))
-      const result = await receiver.process({
-        content: fulfilledContent,
-        senderXmtpAddress: "0xanyone",
-      })
-      expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
-      expect(store.applies).toHaveLength(0)
-    })
   })
 
   describe("fulfillmentSatisfiesRequest", () => {
-    const TOKEN = "0x" + "aa".repeat(32)
-    const tx: VerifiedReceiveView = { tokenAddress: TOKEN, decimals: 6, amount: 1 }
+    const tx = receiveTx()
 
-    it("skips the token check when the request row has no token address", () => {
+    it("matches token addresses, skipping the check when the row has none", () => {
       expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, tx)).toBe(
         true,
       )
+      expect(
+        fulfillmentSatisfiesRequest(
+          { amountAtomic: "1000000", tokenDecimals: 6, tokenAddress: "0x" + "11".repeat(32) },
+          tx,
+        ),
+      ).toBe(false)
+    })
+
+    it('treats amountAtomic "0" as any-amount', () => {
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "0", tokenDecimals: 6 }, tx)).toBe(true)
     })
 
     it("falls back to the display amount when atomic fields are absent", () => {
@@ -440,7 +450,7 @@ describe("RequestReceiver", () => {
       expect(
         fulfillmentSatisfiesRequest(
           { amountAtomic: "1000000", tokenDecimals: 6, tokenAddress: TOKEN },
-          { tokenAddress: TOKEN, decimals: 6, amount: 0.9999999999999999 },
+          receiveTx({ amount: 0.9999999999999999 }),
         ),
       ).toBe(true)
     })

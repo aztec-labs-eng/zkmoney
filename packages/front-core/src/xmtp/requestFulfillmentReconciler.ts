@@ -15,7 +15,7 @@ import type { TokenTransaction } from "../types/transactions.js"
 import { fulfillmentSatisfiesRequest } from "./RequestReceiver.js"
 
 export async function reconcileRequestFulfillments(
-  store: RequestStorage,
+  store: Pick<RequestStorage, "list" | "applyStatus">,
   tx: TokenTransaction,
 ): Promise<void> {
   const hash = tx.txHash?.toLowerCase()
@@ -24,21 +24,15 @@ export async function reconcileRequestFulfillments(
   for (const row of all) {
     if (row.direction !== "outgoing" || row.status !== "pending") continue
     if ((row.fulfillmentTxHash ?? "").toLowerCase() !== hash) continue
-    if (
-      !fulfillmentSatisfiesRequest(row, {
-        tokenAddress: tx.token.address,
-        decimals: tx.token.decimals,
-        amount: tx.token.amount,
-      })
-    ) {
-      continue
-    }
+    if (!fulfillmentSatisfiesRequest(row, tx)) continue
     await store.applyStatus(row.id, "fulfilled", tx.txHash)
   }
 }
 
 /** Subscribe; returns the unsubscribe. */
-export function startRequestFulfillmentReconciler(store: RequestStorage): () => void {
+export function startRequestFulfillmentReconciler(
+  store: Pick<RequestStorage, "list" | "applyStatus">,
+): () => void {
   const onTransfer = (tx: TokenTransaction): void => {
     void reconcileRequestFulfillments(store, tx).catch((err) =>
       console.warn("[requestFulfillmentReconciler] reconcile failed:", err),
