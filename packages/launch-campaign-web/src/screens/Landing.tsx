@@ -94,26 +94,26 @@ export function Landing() {
             )}
           </div>
         </div>
+        <div className="lcw-landing__info">
+          <FeatureCallout
+            icon={<img src={iconFeatureX} alt="" width={14} height={14} />}
+            title="Claim your @tag"
+            text="Your X handle becomes your payment address"
+          />
+          <span className="lcw-landing__divider" />
+          <FeatureCallout
+            icon={<img src={iconFeatureAt} alt="" width={14} height={14} />}
+            title="Jump the queue"
+            text="Share your tag or invite friends to move up the waitlist"
+          />
+          <span className="lcw-landing__divider" />
+          <FeatureCallout
+            icon={<img src={iconFeatureLock} alt="" width={14} height={14} />}
+            title="Early access"
+            text="Verify as a past zk.money user to unlock early access"
+          />
+        </div>
       </main>
-      <div className="lcw-landing__info">
-        <FeatureCallout
-          icon={<img src={iconFeatureX} alt="" width={14} height={14} />}
-          title="Claim your @tag"
-          text="Your X handle becomes your payment address"
-        />
-        <span className="lcw-landing__divider" />
-        <FeatureCallout
-          icon={<img src={iconFeatureAt} alt="" width={14} height={14} />}
-          title="Jump the queue"
-          text="Share your tag or invite friends to move up the waitlist"
-        />
-        <span className="lcw-landing__divider" />
-        <FeatureCallout
-          icon={<img src={iconFeatureLock} alt="" width={14} height={14} />}
-          title="Early access"
-          text="Verify as a past zk.money user to unlock early access"
-        />
-      </div>
     </div>
   )
 }
