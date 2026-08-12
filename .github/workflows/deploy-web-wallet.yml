@@ -363,6 +363,11 @@ jobs:
           # Not VITE_-prefixed, so these never reach the browser bundle — only the middleware.
           BASIC_AUTH_USER: ${{ secrets.WEB_WALLET_BASIC_AUTH_USER }}
           BASIC_AUTH_PASS: ${{ secrets.WEB_WALLET_BASIC_AUTH_PASS }}
+          # Analytics ingest proxy: the origin the middleware forwards /svc/analytics to, and the key
+          # it presents there. Both unset leave the proxy off. The key must equal the zkmoney-api
+          # tier's ANALYTICS_INGEST_KEY, and pairs with VITE_ZKMONEY_API_URL=/svc/analytics.
+          ANALYTICS_UPSTREAM: ${{ vars.WEB_WALLET_ANALYTICS_UPSTREAM }}
+          ANALYTICS_INGEST_KEY: ${{ secrets.WEB_WALLET_ANALYTICS_INGEST_KEY }}
           SLOT: ${{ needs.gate.outputs.slot }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: .github/scripts/vercel-build-deploy.sh

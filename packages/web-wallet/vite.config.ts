@@ -41,6 +41,13 @@ const backendProxies = {
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
   },
+  // Analytics ingest, same-origin so local runs take the deployed path, where `middleware.ts`
+  // attaches the ingest key. Local has no key and the service's gate is off without one.
+  "/svc/analytics": {
+    target: process.env.ZKMONEY_API_TARGET ?? "http://localhost:5070",
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/svc\/analytics/, "") || "/",
+  },
 }
 
 // vite-plugin-node-polyfills#81 (still open at 0.28.0): the plugin rewrites node

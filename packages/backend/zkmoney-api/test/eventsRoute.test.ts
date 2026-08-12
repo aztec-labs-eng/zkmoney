@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { createEventsRouter } from "../src/routes/events.js"
+import { EVENTS_GLOBAL_MAX, createEventsRouter } from "../src/routes/events.js"
 import type { Pool } from "../src/db/pool.js"
 
 // Route-level coverage without a live Postgres: a stub pool captures the INSERT.
@@ -65,10 +65,10 @@ describe("POST /events", () => {
     expect(await res.json()).toEqual({ error: "internal error" })
   })
 
-  // Last: the limiter counts every request this file has sent from 127.0.0.1.
-  it("rate limits past the per-IP threshold", async () => {
+  // Last: the limiter is global, so it counts every request this file has already sent.
+  it("rate limits past the global threshold", async () => {
     let last = 0
-    for (let i = 0; i < 125; i++) {
+    for (let i = 0; i <= EVENTS_GLOBAL_MAX; i++) {
       last = (await post({ event: "rate_probe" })).status
     }
     expect(last).toBe(429)

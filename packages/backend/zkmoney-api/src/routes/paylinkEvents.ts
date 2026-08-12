@@ -4,7 +4,6 @@ import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
-import { ipKey } from "./events.js"
 
 /** Closed enums + hex/token grammars only — nothing free-form ever reaches the table. */
 export const PaylinkEventSchema = z.object({
@@ -19,18 +18,11 @@ export const PaylinkEventSchema = z.object({
     .optional(),
 })
 
-const paylinkLimiter = rateLimit({
-  windowMs: 60_000,
-  max: 120,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
-  message: { error: "Too many events" },
-})
+export const PAYLINK_GLOBAL_MAX = 3_000
 
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  max: 3_000,
+  max: PAYLINK_GLOBAL_MAX,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "global",
@@ -41,7 +33,7 @@ const globalLimiter = rateLimit({
 export function createPaylinkEventsRouter(pool: Pool, pepper: string, pepperVersion = 1): Router {
   const router = Router()
 
-  router.post("/", globalLimiter, paylinkLimiter, async (req, res) => {
+  router.post("/", globalLimiter, async (req, res) => {
     const parsed = PaylinkEventSchema.safeParse(req.body)
     if (!parsed.success) {
       // Never log the body — issue paths only.

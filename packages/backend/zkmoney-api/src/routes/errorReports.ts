@@ -3,7 +3,6 @@ import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
-import { ipKey } from "./events.js"
 
 /** Free-text fields are size-capped, not shape-validated: the client sends whatever the error was. */
 export const ErrorReportSchema = z.object({
@@ -17,19 +16,12 @@ export const ErrorReportSchema = z.object({
   app_version: z.string().max(64).optional(),
 })
 
-// A user hitting Report is a rare, deliberate act — anything past a trickle is abuse.
-const reportsLimiter = rateLimit({
-  windowMs: 60_000,
-  max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
-  message: { error: "Too many reports" },
-})
+// A report is a rare, deliberate act, so the whole service's budget for them is small.
+export const REPORTS_GLOBAL_MAX = 100
 
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  max: 100,
+  max: REPORTS_GLOBAL_MAX,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "global",
@@ -39,7 +31,7 @@ const globalLimiter = rateLimit({
 export function createErrorReportsRouter(pool: Pool): Router {
   const router = Router()
 
-  router.post("/", globalLimiter, reportsLimiter, async (req, res) => {
+  router.post("/", globalLimiter, async (req, res) => {
     const parsed = ErrorReportSchema.safeParse(req.body)
     if (!parsed.success) {
       res.status(400).json({ error: "invalid report" })

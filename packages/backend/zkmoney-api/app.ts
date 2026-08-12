@@ -18,6 +18,7 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/inde
 
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { createPool } from "./src/db/pool.js"
+import { requireIngestKey, resolveIngestKey } from "./src/ingestKey.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
@@ -28,17 +29,21 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // Throws before anything is served: pids must never be derived from a weak or absent pepper.
   const pepper = resolveAnalyticsPepper()
   const pepperVersion = resolvePepperVersion()
+  // Absent key = open ingest, the behaviour of every tier that has not seeded one yet.
+  const ingestKey = resolveIngestKey()
+  console.log(`zkmoney-api ingest gate: ${ingestKey ? "on" : "off (unauthenticated ingest)"}`)
 
   const app: Express = express()
-  // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
-  app.set("trust proxy", 1)
+  // No `trust proxy`: limiting is global, so nothing here reads the client address.
   app.use(cors())
   app.use(express.json({ limit: "16kb" }))
 
   const pool = createPool()
-  app.use("/events", createEventsRouter(pool))
-  app.use("/error-reports", createErrorReportsRouter(pool))
-  app.use("/paylink-events", createPaylinkEventsRouter(pool, pepper, pepperVersion))
+  // Per-route rather than app-wide: /health is the ALB's, and it carries no key.
+  const gate = requireIngestKey(ingestKey)
+  app.use("/events", gate, createEventsRouter(pool))
+  app.use("/error-reports", gate, createErrorReportsRouter(pool))
+  app.use("/paylink-events", gate, createPaylinkEventsRouter(pool, pepper, pepperVersion))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {
