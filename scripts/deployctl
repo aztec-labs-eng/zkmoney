@@ -14,16 +14,16 @@ cd "${REPO_ROOT}"
 
 usage() {
   cat <<'EOF'
-Usage: scripts/deployctl <layer> <action> --target <target>
+Usage: scripts/deployctl <layer> <action> --env <env>
 
-  infra deploy      --target staging|prod [--dry-run]   terraform apply of iac/deployment (--dry-run plans only)
-  release plan      --target staging|prod --components infra,backend,contracts
+  infra deploy      --env staging|prod [--dry-run]   terraform apply of iac/deployment (--dry-run plans only)
+  release plan      --env staging|prod --components infra,backend,contracts
                     [--services <csv>] [--contracts <csv>] [--correct-plan]
   contracts deploy      (not wired yet)
   backend build|roll    (not wired yet)
   config reconcile      (not wired yet)
 
-Targets are defined in targets/<target>.json.
+Environments are defined in iac/deployment/envs/<env>.json.
 EOF
 }
 
@@ -33,10 +33,10 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" dry_run=false components="" services="" contracts="" correct_plan=false
+env="" dry_run=false components="" services="" contracts="" correct_plan=false
 while [ $# -gt 0 ]; do
   case "$1" in
-    --target) target="${2:?--target needs a value}"; shift 2 ;;
+    --env) env="${2:?--env needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --components) components="${2:?--components needs a value}"; shift 2 ;;
     --services) services="${2:?--services needs a value}"; shift 2 ;;
@@ -47,18 +47,18 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "${target}" ] || die "--target is required"
-target_file="targets/${target}.json"
-[ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
+[ -n "${env}" ] || die "--env is required"
+env_file="iac/deployment/envs/${env}.json"
+[ -f "${env_file}" ] || die "unknown environment '${env}' (no ${env_file})"
 
 check_aws_account() {
   need jq
   need aws
-  expected_account="$(jq -r .awsAccountId "${target_file}")"
+  expected_account="$(jq -r .awsAccountId "${env_file}")"
   actual_account="$(aws sts get-caller-identity --query Account --output text)" ||
     die "no usable AWS credentials in the ambient chain"
   [ "${actual_account}" = "${expected_account}" ] ||
-    die "credentials belong to account ${actual_account}, not ${target}'s account ${expected_account}"
+    die "credentials belong to account ${actual_account}, not ${env}'s account ${expected_account}"
 }
 
 source_commit() {
@@ -74,15 +74,15 @@ require_clean_tracked_worktree() {
 case "${layer} ${action}" in
   "infra deploy")
     [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}" = false ] ||
-      die "'infra deploy' takes only --target and --dry-run"
+      die "'infra deploy' takes only --env and --dry-run"
     need terraform
     check_aws_account
     if [ "${dry_run}" = true ]; then
-      PLAN_ONLY=true exec .github/scripts/tf-apply.sh "plan-${target}-app"
+      PLAN_ONLY=true exec .github/scripts/tf-apply.sh "plan-${env}-app"
     fi
     need pnpm
     require_clean_tracked_worktree
-    exec .github/scripts/tf-apply.sh "apply-${target}-app"
+    exec .github/scripts/tf-apply.sh "apply-${env}-app"
     ;;
   "release plan")
     [ "${dry_run}" = false ] || die "'release plan' does not take --dry-run"
@@ -90,7 +90,7 @@ case "${layer} ${action}" in
     need pnpm
     check_aws_account
     require_clean_tracked_worktree
-    args=(plan --target "${target}" --source-commit "$(source_commit)" --components "${components}")
+    args=(plan --env "${env}" --source-commit "$(source_commit)" --components "${components}")
     [ -z "${services}" ] || args+=(--services "${services}")
     [ -z "${contracts}" ] || args+=(--contracts "${contracts}")
     [ "${correct_plan}" != true ] || args+=(--correct-plan)

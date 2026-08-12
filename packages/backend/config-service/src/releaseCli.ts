@@ -1,7 +1,7 @@
 import { execFileSync } from "child_process"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
-import { loadTarget, resolveClientSafeInfraFacts, resolveReleaseTable } from "./facts.ts"
+import { loadEnv, resolveClientSafeInfraFacts, resolveReleaseTable } from "./facts.ts"
 import { type ReleaseIdentity, type ReleasePlan, ReleaseStore } from "./releaseRecords.ts"
 
 function csv(value?: string): string[] {
@@ -11,7 +11,7 @@ function csv(value?: string): string[] {
 function parseArgs(argv: string[]) {
   const command = argv.find((arg) => arg !== "--")
   if (!command) throw new Error("release command required: plan | record-infra")
-  let target: string | undefined
+  let env: string | undefined
   let sourceCommit: string | undefined
   let components: string | undefined
   let services: string | undefined
@@ -21,7 +21,7 @@ function parseArgs(argv: string[]) {
   for (let i = start; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === "--") continue
-    if (arg === "--target") target = argv[++i]
+    if (arg === "--env") env = argv[++i]
     else if (arg === "--source-commit") sourceCommit = argv[++i]
     else if (arg === "--components") components = argv[++i]
     else if (arg === "--services") services = argv[++i]
@@ -29,8 +29,8 @@ function parseArgs(argv: string[]) {
     else if (arg === "--correct-plan") correctPlan = true
     else throw new Error(`unknown argument: ${arg}`)
   }
-  if (!target) throw new Error("--target <name> is required")
-  return { command, target, sourceCommit, components, services, contracts, correctPlan }
+  if (!env) throw new Error("--env <name> is required")
+  return { command, env, sourceCommit, components, services, contracts, correctPlan }
 }
 
 function headSha(explicit?: string): string {
@@ -39,19 +39,21 @@ function headSha(explicit?: string): string {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
-  const target = loadTarget(args.target)
-  if (!target.config?.profile) throw new Error(`target ${target.target} has no checked-in config profile`)
-  if (!target.contracts?.network || !["sandbox", "testnet", "mainnet"].includes(target.contracts.network)) {
-    throw new Error(`target ${target.target} has no valid contracts.network`)
+  const env = loadEnv(args.env)
+  if (!env.profile) throw new Error(`environment ${env.env} has no checked-in config profile`)
+  if (!env.network || !["sandbox", "testnet", "mainnet"].includes(env.network)) {
+    throw new Error(`environment ${env.env} has no valid network`)
   }
   const identity: ReleaseIdentity = {
-    target: target.target,
+    // Stored release attribute, not a flag: renaming it changes the record shape, so it stays
+    // `target` until the record schema is revisited.
+    target: env.env,
     sourceCommit: headSha(args.sourceCommit),
-    profileId: target.config.profile,
-    network: target.contracts.network as ReleaseIdentity["network"],
+    profileId: env.profile,
+    network: env.network as ReleaseIdentity["network"],
   }
-  const table = await resolveReleaseTable(target)
-  const store = ReleaseStore.aws(table, target.awsRegion)
+  const table = await resolveReleaseTable(env)
+  const store = ReleaseStore.aws(table, env.awsRegion)
 
   if (args.command === "plan") {
     const components = new Set(csv(args.components))
@@ -78,7 +80,7 @@ async function main() {
   }
 
   if (args.command === "record-infra") {
-    const facts = await resolveClientSafeInfraFacts(target)
+    const facts = await resolveClientSafeInfraFacts(env)
     await store.recordInfra(identity, facts)
     console.log(`release ${identity.sourceCommit}: recorded ${Object.keys(facts).length} client-safe infra facts`)
     return

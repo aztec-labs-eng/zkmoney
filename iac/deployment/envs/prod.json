@@ -1,0 +1,8 @@
+{
+  "env": "prod",
+  "awsAccountId": "478111025638",
+  "awsRegion": "eu-west-2",
+  "ssmPrefix": "/obsidion/prod",
+  "network": "mainnet",
+  "profile": "mainnet"
+}

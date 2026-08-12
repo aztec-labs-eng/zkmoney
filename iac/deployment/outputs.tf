@@ -117,12 +117,12 @@ output "config_service_profiles_base_url" {
   value       = module.backend_tier.config_service_profiles_base_url
 }
 
-output "deployment_releases_table_name" {
-  description = "Commit-scoped deployment release records consumed by deployctl."
-  value       = module.deployment_releases.name
+output "deployments_table_name" {
+  description = "Commit-scoped deployment records consumed by deployctl."
+  value       = module.deployments.name
 }
 
-output "deployment_releases_table_arn" {
-  description = "ARN used to scope deploy-writer IAM to this target's release table."
-  value       = module.deployment_releases.arn
+output "deployments_table_arn" {
+  description = "ARN used to scope deploy-writer IAM to this environment's table."
+  value       = module.deployments.arn
 }

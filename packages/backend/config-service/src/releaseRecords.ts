@@ -28,10 +28,16 @@ export interface BackendReleaseService {
   recordedAt: string
 }
 
-export interface ContractReleaseFacts {
-  l1: Record<string, string>
-  l2: Record<string, string>
-  artifactHashes: Record<string, string>
+/**
+ * One entry per deployed contract, both layers in one map — the shape the published profile uses.
+ * `classId` present means L2; an L1 entry has only an address, and the address widths tell them
+ * apart anyway. A class deployed without a canonical instance (paylink, alphaAccount) carries no
+ * address. `artifactHash` is deploy provenance, not client config.
+ */
+export interface ContractRelease {
+  address?: string
+  classId?: string
+  artifactHash?: string
   recordedAt: string
 }
 
@@ -41,10 +47,12 @@ export interface DeploymentRelease {
   profileId: string
   network: ReleaseIdentity["network"]
   plan?: ReleasePlan
+  // Each component is a plain name-keyed map whose entries stamp their own recordedAt: deploys
+  // land independently, so there is no group-level moment to record.
   components: {
     infra?: { facts: Record<string, string>; recordedAt: string }
-    backend: { services: Record<string, BackendReleaseService> }
-    contracts?: ContractReleaseFacts
+    backend: Record<string, BackendReleaseService>
+    contracts: Record<string, ContractRelease>
   }
   createdAt: string
   updatedAt: string
@@ -86,11 +94,11 @@ function validatePlanAgainstRecord(record: DeploymentRelease, plan: ReleasePlan)
   if (record.components.infra && !plan.infra) {
     throw new Error("release plan must include infra because infra facts are already recorded")
   }
-  const recordedServices = Object.keys(record.components.backend.services)
+  const recordedServices = Object.keys(record.components.backend)
   if (!includesAll(plan.backendServices, recordedServices)) {
     throw new Error(`release plan may not discard recorded backend services: ${recordedServices.join(", ")}`)
   }
-  const recordedContracts = Object.keys(record.components.contracts?.l2 ?? {})
+  const recordedContracts = Object.keys(record.components.contracts)
   if (!includesAll(plan.contracts, recordedContracts)) {
     throw new Error(`release plan may not discard recorded contracts: ${recordedContracts.join(", ")}`)
   }
@@ -123,7 +131,7 @@ export class ReleaseStore {
     const now = this.now().toISOString()
     const initial: DeploymentRelease = {
       ...identity,
-      components: { backend: { services: {} } },
+      components: { backend: {}, contracts: {} },
       createdAt: now,
       updatedAt: now,
     }

@@ -40,5 +40,5 @@ echo "### ✅ \`${ROOT}\`${ENV:+ (${ENV})} applied" >> "${GITHUB_STEP_SUMMARY:-/
 if [ "${ROOT}" = "iac/deployment" ] && [ -n "${ENV}" ]; then
   source_commit="$(git -C "${REPO_ROOT}" rev-parse HEAD)"
   pnpm --dir "${REPO_ROOT}/packages/backend/config-service" release -- \
-    record-infra --target "${ENV}" --source-commit "${source_commit}"
+    record-infra --env "${ENV}" --source-commit "${source_commit}"
 fi

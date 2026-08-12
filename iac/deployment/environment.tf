@@ -23,9 +23,8 @@ data "aws_caller_identity" "current" {
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
 locals {
-  # A local (not inline) because ssm-facts.tf gates the config-service facts on the same
-  # value. Flipping a tier on happens here, in lockstep with that tier's accounts/<tier>
-  # publish policy.
+  # A local (not inline) because the published facts below gate on the same value. Flipping a
+  # tier on happens here, in lockstep with that tier's accounts/<tier> publish policy.
   enable_config_service = false
 }
 
@@ -116,4 +115,41 @@ module "backend_tier" {
   paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
 
   config_service_bucket_name = var.config_service_bucket_name
+}
+
+# One item per source commit. Infra, backend, and contract deploys each update their own subtree,
+# so release identity is (env, sourceCommit) and there is no sort key, TTL, stream, or index.
+module "deployments" {
+  source = "../modules/lib/dynamodb-kv-table"
+
+  name          = "obsidion-${var.environment}-deployments"
+  partition_key = "sourceCommit"
+
+  point_in_time_recovery = var.environment == "prod"
+  deletion_protection    = var.environment == "prod"
+}
+
+# The facts bus. Non-secret outputs published so any consumer with modest IAM — shell, TS, a
+# workstation, a runner — resolves them instead of being fed env vars by a workflow. The subtree is
+# disjoint from the service SecureStrings at /obsidion/<env>/<service>/: a grant on facts must never
+# reach a secret.
+resource "aws_ssm_parameter" "fact" {
+  for_each = merge({
+    "address-registry/bucket"          = module.backend_tier.address_registry_bucket
+    "address-registry/distribution-id" = module.backend_tier.address_registry_distribution_id
+    "address-registry/url"             = module.backend_tier.address_registry_url
+    "deployments/table-name"           = module.deployments.name
+    # Stable service DNS, not the CloudFront domain. Suffix == zone in both tiers.
+    "services/account-service/url" = "https://account.${var.environment == "prod" ? "zk.money" : "staging.zk.money"}"
+    },
+    # Published in the same apply that creates the config-service, never before it.
+    local.enable_config_service ? {
+      "config-service/bucket"            = module.backend_tier.config_service_bucket
+      "config-service/distribution-id"   = module.backend_tier.config_service_distribution_id
+      "config-service/profiles-base-url" = module.backend_tier.config_service_profiles_base_url
+  } : {})
+
+  name  = "/obsidion/${var.environment}/facts/${each.key}"
+  type  = "String"
+  value = each.value
 }

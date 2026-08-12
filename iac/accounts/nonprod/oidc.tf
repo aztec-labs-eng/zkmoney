@@ -25,7 +25,7 @@ data "aws_iam_policy_document" "staging_deploy" {
   # sufficient for conditional creation and component writes; GetItem validates an existing plan.
   statement {
     actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem"]
-    resources = ["arn:aws:dynamodb:${var.aws_region}:*:table/obsidion-staging-deployment-releases"]
+    resources = ["arn:aws:dynamodb:${var.aws_region}:*:table/obsidion-staging-deployments"]
   }
 
   # BatchGetImage + GetDownloadUrlForLayer look read-only but buildx needs them: its post-push
@@ -340,7 +340,7 @@ data "aws_iam_policy_document" "staging_infra" {
     actions = ["dynamodb:*"]
     resources = [
       "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks",
-      "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/obsidion-staging-deployment-releases",
+      "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/obsidion-staging-deployments",
     ]
   }
 
@@ -548,7 +548,7 @@ data "aws_iam_policy_document" "staging_infra_read" {
     actions = ["dynamodb:Describe*", "dynamodb:List*"]
     resources = [
       "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks",
-      "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/obsidion-staging-deployment-releases",
+      "arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/obsidion-staging-deployments",
     ]
   }
 

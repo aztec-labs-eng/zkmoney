@@ -1,9 +1,9 @@
 import type { SSMClient } from "@aws-sdk/client-ssm"
 import { describe, expect, it } from "vitest"
-import { loadTarget, resolveConfigServiceFacts } from "../src/facts.ts"
+import { loadEnv, resolveConfigServiceFacts } from "../src/facts.ts"
 
 const STAGING = {
-  target: "staging",
+  env: "staging",
   awsAccountId: "1",
   awsRegion: "eu-west-2",
   ssmPrefix: "/obsidion/staging",
@@ -22,15 +22,17 @@ function stubSSM(parameters: Record<string, string>) {
   return { requested, client: client as unknown as Pick<SSMClient, "send"> }
 }
 
-describe("loadTarget", () => {
-  it("reads the checked-in target file", () => {
-    const target = loadTarget("staging")
-    expect(target.ssmPrefix).toBe("/obsidion/staging")
-    expect(target.awsRegion).toBe("eu-west-2")
+describe("loadEnv", () => {
+  it("reads the checked-in environment file", () => {
+    const env = loadEnv("staging")
+    expect(env.ssmPrefix).toBe("/obsidion/staging")
+    expect(env.awsRegion).toBe("eu-west-2")
+    expect(env.network).toBe("testnet")
+    expect(env.profile).toBe("staging")
   })
 
-  it("rejects an unknown target", () => {
-    expect(() => loadTarget("nosuch")).toThrow(/unknown target/)
+  it("rejects an unknown environment", () => {
+    expect(() => loadEnv("nosuch")).toThrow(/unknown environment/)
   })
 })
 

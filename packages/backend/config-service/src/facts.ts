@@ -10,48 +10,48 @@ import {
 } from "@aws-sdk/client-ssm"
 
 /**
- * Published deployment facts. `iac/deployment/ssm-facts.tf` writes non-secret infra outputs as SSM
- * parameters under `<ssmPrefix>/facts/`; this is the read side. Target identity comes from the
- * checked-in `targets/<target>.json` shared with `scripts/deployctl`.
+ * Published deployment facts. `iac/deployment/environment.tf` writes non-secret infra outputs as
+ * SSM parameters under `<ssmPrefix>/facts/`; this is the read side. Environment identity comes from
+ * the checked-in `iac/deployment/envs/<env>.json` shared with `scripts/deployctl`.
  */
 
-const TARGETS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../targets")
+const ENVS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../iac/deployment/envs")
 
-export interface DeployTarget {
-  target: string
+export interface DeployEnv {
+  env: string
   awsAccountId: string
   awsRegion: string
   ssmPrefix: string
-  contracts?: { network: string }
-  config?: { profile: string }
+  network?: string
+  profile?: string
 }
 
-export function loadTarget(name: string): DeployTarget {
-  const path = resolve(TARGETS_DIR, `${name}.json`)
+export function loadEnv(name: string): DeployEnv {
+  const path = resolve(ENVS_DIR, `${name}.json`)
   let parsed: unknown
   try {
     parsed = JSON.parse(readFileSync(path, "utf8"))
   } catch {
-    throw new Error(`unknown target ${name} (no readable ${path})`)
+    throw new Error(`unknown environment ${name} (no readable ${path})`)
   }
-  const target = parsed as DeployTarget
-  if (target.target !== name || !target.awsRegion || !target.ssmPrefix) {
-    throw new Error(`malformed target file ${path}`)
+  const env = parsed as DeployEnv
+  if (env.env !== name || !env.awsRegion || !env.ssmPrefix) {
+    throw new Error(`malformed environment file ${path}`)
   }
-  return target
+  return env
 }
 
 export async function resolveReleaseTable(
-  target: DeployTarget,
+  env: DeployEnv,
   client?: Pick<SSMClient, "send">,
 ): Promise<string> {
-  const name = `${target.ssmPrefix}/facts/deployment-releases/table-name`
-  const ssm = client ?? new SSMClient({ region: target.awsRegion })
+  const name = `${env.ssmPrefix}/facts/deployments/table-name`
+  const ssm = client ?? new SSMClient({ region: env.awsRegion })
   const result = await ssm.send(
     new GetParameterCommand({ Name: name }) as Parameters<SSMClient["send"]>[0],
   )
   const value = (result as { Parameter?: { Value?: string } }).Parameter?.Value
-  if (!value) throw new Error(`no deployment release table fact at ${name}`)
+  if (!value) throw new Error(`no deployments table fact at ${name}`)
   return value
 }
 
@@ -59,11 +59,11 @@ const CLIENT_SAFE_FACT_PREFIXES = ["address-registry/", "config-service/", "serv
 
 /** Snapshot only facts that can safely be projected into a public client config profile. */
 export async function resolveClientSafeInfraFacts(
-  target: DeployTarget,
+  env: DeployEnv,
   client?: Pick<SSMClient, "send">,
 ): Promise<Record<string, string>> {
-  const prefix = `${target.ssmPrefix}/facts/`
-  const ssm = client ?? new SSMClient({ region: target.awsRegion })
+  const prefix = `${env.ssmPrefix}/facts/`
+  const ssm = client ?? new SSMClient({ region: env.awsRegion })
   const facts: Record<string, string> = {}
   let nextToken: string | undefined
   do {
@@ -94,12 +94,12 @@ export interface ConfigServiceFacts {
 }
 
 export async function resolveConfigServiceFacts(
-  target: DeployTarget,
+  env: DeployEnv,
   client?: Pick<SSMClient, "send">,
 ): Promise<ConfigServiceFacts> {
-  const prefix = `${target.ssmPrefix}/facts/config-service`
+  const prefix = `${env.ssmPrefix}/facts/config-service`
   const names = [`${prefix}/bucket`, `${prefix}/distribution-id`]
-  const ssm = client ?? new SSMClient({ region: target.awsRegion })
+  const ssm = client ?? new SSMClient({ region: env.awsRegion })
   const result = (await ssm.send(
     new GetParametersCommand({ Names: names }) as Parameters<SSMClient["send"]>[0],
   )) as GetParametersCommandOutput
@@ -108,7 +108,7 @@ export async function resolveConfigServiceFacts(
   const distributionId = values.get(names[1])
   if (!bucket || !distributionId) {
     throw new Error(
-      `no config-service facts under ${prefix} — is enable_config_service on for ${target.target}?`,
+      `no config-service facts under ${prefix} — is enable_config_service on for ${env.env}?`,
     )
   }
   return { bucket, distributionId }
