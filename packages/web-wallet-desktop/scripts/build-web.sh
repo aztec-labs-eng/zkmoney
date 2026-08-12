@@ -62,8 +62,10 @@ fi
 # Bake the network target. Written (and removed again below) rather than passed as
 # shell env so the vite build reads exactly what the deploy workflow would.
 BAKE_KEYS=("${REQUIRED_KEYS[@]}" VITE_APP_VERSION)
-[[ -n "${VITE_ACCOUNT_SERVICE_URL:-}" ]] && BAKE_KEYS+=(VITE_ACCOUNT_SERVICE_URL)
-[[ -n "${VITE_ZKMONEY_API_URL:-}" ]] && BAKE_KEYS+=(VITE_ZKMONEY_API_URL)
+# Optional keys, baked only when set — mirrors deploy-web-wallet.yml's optional block.
+for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID; do
+  [[ -n "${!optional:-}" ]] && BAKE_KEYS+=("$optional")
+done
 : > "$WALLET_DIR/.env.production"
 for key in "${BAKE_KEYS[@]}"; do
   printf '%s=%s\n' "$key" "${!key}" >> "$WALLET_DIR/.env.production"

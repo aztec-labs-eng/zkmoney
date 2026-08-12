@@ -71,7 +71,9 @@ bundle. Like web-wallet itself, the committed defaults are the local-sandbox val
 deployment/packaging pipeline is expected to supply the real tier — for testnet that pipeline must
 also point `config/default.json` at the tier (`hostname` = the passkey RP origin, `proxies` →
 `/svc/enclave` = the oxide TEE ELB from `packages/web-wallet/vercel.json`) before packaging, since
-`default.json` ships inside the app.
+`default.json` ships inside the app. The desktop deliberately ships without Predicate screening — no
+`VITE_PREDICATE_*` baked, no `/svc/predicate` proxy; oxide's relayer enforces its policy at sweep
+time regardless of sender.
 
 ## Configuration
 

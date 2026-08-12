@@ -183,6 +183,7 @@ jobs:
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: ./packages/web-wallet-desktop/scripts/build-web.sh
 
       - name: Upload wallet bundle + registry snapshot
@@ -245,15 +246,17 @@ jobs:
           cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
           const fs = require("fs")
           const vercel = JSON.parse(fs.readFileSync("../web-wallet/vercel.json", "utf8"))
-          const rewrite = (vercel.rewrites || []).find((r) => r.source.startsWith("/svc/enclave"))
-          if (!rewrite) throw new Error("no /svc/enclave rewrite in web-wallet/vercel.json")
-          const enclaveOrigin = new URL(rewrite.destination).origin
+          const rewriteOrigin = (prefix) => {
+            const rewrite = (vercel.rewrites || []).find((r) => r.source.startsWith(prefix))
+            if (!rewrite) throw new Error(`no ${prefix} rewrite in web-wallet/vercel.json`)
+            return new URL(rewrite.destination).origin
+          }
           const configPath = "config/default.json"
           const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
           config.hostname = process.env.WW_RP_ID
           config.localPort = 0
           config.proxies = {
-            "/svc/enclave": enclaveOrigin,
+            "/svc/enclave": rewriteOrigin("/svc/enclave"),
             // Registry reads route through the local proxy so the bundled
             // snapshot can take over when the live registry is unreachable.
             "/svc/registry": new URL(process.env.WW_REGISTRY_URL).origin,
