@@ -3,11 +3,11 @@ title: Mobile Protocol Generations
 ---
 # Mobile Protocol Generations
 
-The mobile app can boot a frozen Aztec v4 stack or the current v5 stack in one React Native bundle. Keeping both generations physically separate is load-bearing: Aztec types, RPC methods, contract artifacts, proving keys, and Noir serialization formats cannot be mixed across generations.
+The mobile app can boot a frozen Aztec v4 stack or the current v5 stack in one React Native bundle. The two generations must stay separate. Do not mix their Aztec types, RPC methods, contract artifacts, proving keys, or Noir serialization formats.
 
 ## Native JSI Rust Trees
 
-Each WASM-replacement package keeps two Rust crates. The unsuffixed tree is frozen at v4.3.0 for compatibility; active v5 work belongs in the `-v5` tree. The committed current-generation native crates are v5.0.1 even when the wider repository has moved to a later Aztec package release.
+Each WASM replacement package has two Rust crates. The tree without a suffix is frozen at v4.3.0. Current v5 work uses the `-v5` tree. The current native crates are v5.0.1, even if the rest of the repository uses a later Aztec package release.
 
 | JSI package | Frozen v4 tree | Current v5 tree |
 | ----------- | -------------- | --------------- |
@@ -15,31 +15,31 @@ Each WASM-replacement package keeps two Rust crates. The unsuffixed tree is froz
 | `acvm_rn_js` | `packages/mobile/noir/acvm_rn_js/native/rust` (4.3.0) | `packages/mobile/noir/acvm_rn_js/native/rust-v5` (5.0.1) |
 | `noirc_abi_rn` | `packages/mobile/noir/noirc_abi_rn/native/rust` (4.3.0) | `packages/mobile/noir/noirc_abi_rn/native/rust-v5` (5.0.1) |
 
-Version bumps and Noir dependency updates must target `Rust-v5` or `rust-v5`. Do not update the frozen unsuffixed crates as part of a v5 migration. The package-specific migration guides are [bb-rn-js.md](bb-rn-js.md), [acvm_rn_js.md](acvm_rn_js.md), and [noirc_abi_rn.md](noirc_abi_rn.md).
+Version bumps and Noir dependency updates must target `Rust-v5` or `rust-v5`. Do not update the frozen v4 crates during a v5 migration. The package-specific migration guides are [bb-rn-js.md](bb-rn-js.md), [acvm_rn_js.md](acvm_rn_js.md), and [noirc_abi_rn.md](noirc_abi_rn.md).
 
 ## Frozen v4 Packages and Wrappers
 
-`packages/mobile/generations/v4/` owns the reproducible v4 dependency snapshot and its generation checks. Its installed package tree is generated from the pinned inputs rather than shared with the current mobile workspace.
+`packages/mobile/generations/v4/` contains the v4 dependency snapshot and its checks. Its installed packages are generated from pinned inputs. They are not shared with the current mobile workspace.
 
-Three source wrappers form the seam between that snapshot and the application:
+The application uses three wrappers for the v4 packages:
 
 | Package | Role |
 | ------- | ---- |
-| `packages/mobile/aztec/foundation-v4/` | Grafts the mobile native crypto implementations onto v4 foundation types and schemas. |
-| `packages/mobile/obsidion/prover-mobile-v4/` | Provides the v4-origin private-kernel prover package boundary. |
-| `packages/mobile/obsidion/sdk-mobile-v4/` | Exposes the frozen v4 wallet, node client, contract service, and services to the boot path. |
+| `packages/mobile/aztec/foundation-v4/` | Uses the mobile native crypto implementations with v4 foundation types and schemas. |
+| `packages/mobile/obsidion/prover-mobile-v4/` | Provides the v4 private-kernel prover package. |
+| `packages/mobile/obsidion/sdk-mobile-v4/` | Exports the frozen v4 wallet, node client, contract service, and other services. |
 
-These are compatibility packages, not alternatives for new v5 code. `packages/mobile/obsidion/l1-contracts-mobile/` is the current mobile wrapper for `@oxide/l1-contracts`; the former `l1-bridge-mobile` wrapper was retired with the legacy bridge stack.
+Use these packages only for v4 compatibility, not for new v5 code. `packages/mobile/obsidion/l1-contracts-mobile/` is the current mobile wrapper for `@oxide/l1-contracts`. The former `l1-bridge-mobile` wrapper was removed with the old L1 bridge code.
 
-## Metro Resolution Boundary
+## Metro Resolution
 
-`packages/mobile/wallet-mobile/metroResolvers/generationV4Resolver.js` keeps imports generation-pure. It activates only for modules originating in `generations/v4`, `foundation-v4`, `prover-mobile-v4`, or `sdk-mobile-v4`, then resolves versioned `@aztec/*`, `@obsidion/*`, and `@oxide/*` imports through the v4 snapshot. Native WASM replacements are redirected to the mobile JSI fork shadow, and the foundation crypto subpaths use the v4 graft.
+`packages/mobile/wallet-mobile/metroResolvers/generationV4Resolver.js` handles imports from `generations/v4`, `foundation-v4`, `prover-mobile-v4`, and `sdk-mobile-v4`. It resolves their `@aztec/*`, `@obsidion/*`, and `@oxide/*` imports from the v4 snapshot. Imports for native WASM replacements use the mobile JSI packages. Foundation crypto imports use `foundation-v4`.
 
-The origin check is transitive: once Metro resolves into the v4 tree, imports made by that module remain in the v4 tree. A missing v4 package must fail loudly rather than silently falling through to a shared v5 copy.
+After Metro resolves a module from the v4 tree, that module's imports also resolve from the v4 tree. If a v4 package is missing, resolution must return an error instead of using a v5 package.
 
-## Boot Boundary
+## Startup
 
-The live generation is selected in `packages/mobile/wallet-mobile/app/_layout.tsx`. A v4 manifest delegates wallet construction to `packages/mobile/wallet-mobile/src/platform/v4BootWallet.ts`; the current generation uses the normal v5 `initializePXE` object arguments:
+`packages/mobile/wallet-mobile/app/_layout.tsx` selects the generation. For v4, it calls `packages/mobile/wallet-mobile/src/platform/v4BootWallet.ts`. For v5, it calls `initializePXE` with object arguments:
 
 ```typescript
 if (canonical?.stack === "v4") {
@@ -61,6 +61,6 @@ if (canonical?.stack === "v4") {
 }
 ```
 
-`createV4BootWallet` lazily loads `@obsidion/sdk-mobile-v4`, creates the v4 node client and wallet, initializes the v4 `ContractService`, and installs v4-aware service and artifact factories for the shared front-end layer. Lazy loading prevents a v5 boot from evaluating the frozen dependency tree.
+`createV4BootWallet` loads `@obsidion/sdk-mobile-v4` only when v4 is selected. It creates the v4 node client and wallet, initializes the v4 `ContractService`, and configures the v4 services and artifacts used by the shared front-end code. The v5 startup path does not load the v4 packages.
 
-When changing this boundary, verify both generation origins in Metro and keep the store namespace generation-prefixed. Never import a frozen v4 runtime package directly into the ordinary v5 boot path.
+When changing this code, test Metro resolution for both generations and keep the generation prefix in the store namespace. Do not import a frozen v4 runtime package into the v5 startup code.

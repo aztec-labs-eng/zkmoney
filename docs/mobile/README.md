@@ -9,7 +9,7 @@ to bring full Aztec privacy features to mobile by replacing WASM-based component
 implementations via JSI.
 
 For build instructions, see [QUICKSTART.md](./QUICKSTART.md). For the frozen v4 and current v5
-runtime split, see [generations.md](generations.md). For running the app against a local
+packages, see [generations.md](generations.md). For running the app against a local
 Oxide-backed sandbox, see [sandbox.md](./sandbox.md).
 
 ---
@@ -161,7 +161,7 @@ These bridge the main workspace and mobile workspace:
 | [`sdk-mobile`](../../packages/mobile/obsidion/sdk-mobile)                       | Re-exports `@obsidion/sdk` with mobile deps        |
 | [`l1-contracts-mobile`](../../packages/mobile/obsidion/l1-contracts-mobile)     | Re-exports `@oxide/l1-contracts` with mobile deps  |
 
-The frozen v4 stack additionally uses `foundation-v4`, `prover-mobile-v4`, and `sdk-mobile-v4` as compatibility wrappers; see [generations.md](generations.md). The former `l1-bridge-mobile` wrapper was retired with the legacy L1 bridge stack and is intentionally absent; `l1-contracts-mobile` is the current mobile L1 ABI wrapper.
+The frozen v4 stack uses `foundation-v4`, `prover-mobile-v4`, and `sdk-mobile-v4`; see [generations.md](generations.md). The old `l1-bridge-mobile` wrapper was removed with the old L1 bridge code. `l1-contracts-mobile` is the current mobile L1 ABI wrapper.
 
 `@obsidion/proving-progress` (the root-workspace package) is consumed via `link:`
 directly from `wallet-mobile` and `aztec-react-native-prover`. It has no
@@ -303,7 +303,7 @@ See [metro-polyfills.md](metro-polyfills.md) for detailed documentation.
 | Document                                                | Description                                |
 | ------------------------------------------------------- | ------------------------------------------ |
 | [QUICKSTART.md](./QUICKSTART.md)                   | Build instructions and setup guide         |
-| [generations.md](generations.md)                   | Frozen v4 and current v5 runtime boundaries |
+| [generations.md](generations.md)                   | Frozen v4 and current v5 packages           |
 | [metro-polyfills.md](metro-polyfills.md) | Metro config, resolvers, and Node.js mocks |
 | [bb-rn-js.md](bb-rn-js.md)                               | bb-rn.js JSI module and upstream diff      |
 | [FOUNDATION.md](FOUNDATION.md)                   | Foundation fork details                    |
