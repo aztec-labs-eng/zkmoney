@@ -3,9 +3,9 @@ title: XMTP Off-chain Messaging
 ---
 # XMTP Off-chain Messaging
 
-The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outside the Aztec protocol. Delivery is best-effort. Four features currently use it:
+The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outside the Aztec protocol. Delivery is best-effort. The messaging system has four parts:
 
-1. **Forward notification discovery** — the wallet resolves a tag through the oxide Registry, then reads the recipient's signed XMTP binding from their account.
+1. **Registry-based recipient discovery** — before sending an XMTP notification, the wallet resolves a tag through the oxide Registry, then reads the recipient's signed XMTP binding from their account.
 2. **Transfer notifications** — after sending a payment, the sender announces its `txHash`. The recipient verifies the corresponding transfer against their PXE before displaying it.
 3. **Payment requests** — XMTP carries `request`, `request-fulfilled`, and `request-declined` lifecycle messages for requests sent to contacts.
 4. **ConnectBack discovery** — a serverless QR/link packet contains the sharer's XMTP handle. The scanner returns a one-time UUID over XMTP so both users can add each other.
@@ -67,9 +67,8 @@ The sharer creates `{name}.zk.money/connect#<base64url-cbor>`. The fragment cont
 The flow is:
 
 1. The sharer records the fresh UUID in local `IssuedConnectStorage` and renders the inline link as a QR.
-2. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, adds the sharer as a contact or pending handshake, and sends the UUID to the packet's XMTP handle.
-3. The scanner sends the UUID as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. If the send fails, the wallet stores it in `PendingConnectBackStorage` and retries on a later foreground/connectivity transition.
-4. The sharer's `ConnectBackReceiver` matches the authenticated DM sender and UUID against its local issued ledger, adds the scanner idempotently, and removes the UUID. There is no server blob to revoke.
+2. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. It sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. If the send fails, the wallet stores it in `PendingConnectBackStorage` and retries on XMTP startup and later foreground transitions.
+3. The sharer's `ConnectBackReceiver` matches the UUID against its local issued ledger and attributes the contact to the authenticated DM sender. It adds the scanner idempotently and removes the UUID. There is no server blob to revoke.
 
 Reverse resolution remains unavailable after the gateway retirement. `packages/mobile/wallet-mobile/src/backend/xmtp/EnsGatewayXmtpClient.ts` is inert and always returns `null`. The sharer therefore stores the scanner as a non-routable `pending-handshake` contact keyed by the XMTP handle. A later Registry-backed L2 add can update the contact. A ConnectBack alone does not establish a verified payment route.
 
@@ -89,11 +88,11 @@ The asserted-token contract emits `TransferEvent` with `MessageDelivery.ONCHAIN_
 
 ### Send and receive
 
-After submitting the Aztec transaction, the wallet resolves the recipient's current signed binding. It uses `TransferBroadcaster` to send the typed message. A missing binding, an unreachable XMTP inbox, or a transport failure does not affect the on-chain transfer.
+During pre-send tag resolution, the wallet resolves the recipient's current signed binding. After `txHash` is available, it uses `TransferBroadcaster` to send the typed message with the resolved XMTP address. A missing binding, an unreachable XMTP inbox, or a transport failure does not affect the on-chain transfer.
 
 `XmtpInboxReceiverDriver` listens to the message stream and runs periodic sweeps. It uses persisted per-conversation cursors and limits verifier work. It sends each transfer message to `TransferReceiver`, which resolves the sender tag through the Registry, checks the transaction receipt, verifies the on-chain event, checks its recipient and sender, and only then stores the incoming transfer.
 
-The XMTP message can arrive before the transaction is mined or before the recipient's PXE has scanned its block. In that case, the receiver writes a pending receive hint and the poller retries verification. The wallet does not show unverified claims as completed transfers.
+The XMTP message can arrive before the transaction is mined or before the recipient's PXE has scanned its block. In that case, the receiver returns a pending receive hint to the driver. The driver stores the hint, and the poller retries verification. The wallet does not show unverified claims as completed transfers.
 
 The repository targets Aztec v5.1.0. `HandshakeRegistry` is the upstream standard contract imported from `@aztec/standard-contracts/handshake-registry` for constrained-delivery flows; it does not provide wallet discovery. Current XMTP transfer notifications use the v2 `txHash` plus the asserted token's on-chain unconstrained event described above.
 
@@ -103,7 +102,7 @@ Payment requests are shipped. A request is off-chain metadata plus a notificatio
 
 ### XMTP codec and lifecycle
 
-`AztecPaymentRequestCodec` is in `packages/sdk/src/xmtp/AztecPaymentRequestCodec.ts`. Its XMTP content type is **`obsidion.xyz/payment-request:1.0`**. The `authorityId` (domain) is `obsidion.xyz`, the type is `payment-request`, the major version is 1, and the minor version is 0. The codec encodes a Zod-validated UTF-8 JSON union keyed by `requestId`:
+`AztecPaymentRequestCodec` is in `packages/sdk/src/xmtp/AztecPaymentRequestCodec.ts`. Its XMTP content type is **`obsidion.xyz/payment-request:1.0`**. The `authorityId` (domain) is `obsidion.xyz`, the type is `payment-request`, the major version is 1, and the minor version is 0. The codec encodes a Zod-validated UTF-8 JSON union discriminated by `kind` and joined by `requestId`:
 
 - `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
 - `request-fulfilled` carries the request id, fulfilment transaction hash, and network.
