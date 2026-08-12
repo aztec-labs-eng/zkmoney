@@ -158,10 +158,10 @@ export function createRequestBindingResolver(
 /** Receiver writes over the front-core `RequestStorage`; same row mapping as mobile's adapter. */
 export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
   return {
-    async findById(requestId: string): Promise<{ contactTag: string } | null> {
-      const row = await store.findById(requestId)
-      return row ? { contactTag: row.contactTag } : null
-    },
+    findById: (requestId: string) => store.findById(requestId),
+
+    recordFulfillmentClaim: (requestId: string, txHash: string) =>
+      store.recordFulfillmentClaim(requestId, txHash),
     async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
       const amount = Number(input.amountAtomic) / 10 ** input.decimals
       const request: PaymentRequest = {
