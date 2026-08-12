@@ -12,8 +12,8 @@ and reuses it**: one sign-in can settle many claims to the same identity, OAuth-
 The catch is that a cached proof can silently go stale — Google/Apple rotate their signing keys, or
 governance delists an OAuth client — and the on-chain `PaylinkEmail.claim` would then **revert** on
 `assert_valid(h_iss, aud_hash, jwk_id, iat)`. That call also enforces a **14-day on-chain freshness
-window** for the proof-bound JWT issue time. Mobile re-validates cached JWK and audience values
-against the same registry before spending a claim transaction; the contract remains authoritative.
+window** from the verified JWT `iat`. Mobile checks cached JWK and audience values against the same
+registry before submitting a claim transaction; the contract performs the final check.
 
 For the contract side of that check see [paylink-contracts.md](paylink-contracts.md) §5. For
 higher level architecture see [paylinks.md](paylinks.md).
@@ -26,14 +26,14 @@ The prover returns, and the cache stores, one bundle per proof (`ZkJwtStorage.Pr
 { proof: string[/* 458 */], vkey: string[/* 115 */], publicInputs: string[/* 7 */], metadata }
 ```
 
-The seven public inputs are the bridge to the contract:
+The contract uses these seven public inputs:
 
 ```
 [ caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss ]
 ```
 
-The claim service passes outputs 1–6 into their matching arguments and maps output 0, `caller`, to
-the contract's `recipient` argument.
+The claim service passes outputs 1–6 to their matching arguments and uses output 0, `caller`, as the
+contract's `recipient` argument.
 
 `pre_email_hash`, the intermediate `sub_hash` used inside `email_hash`, `aud_hash`, and `h_iss` are packed Poseidon2 commitments: the JWT claim bytes are packed little-endian into 31-byte field chunks, the hash arity is fixed by the claim's max length (`iss`: 2 fields, `sub`/`email`: 3 fields, `aud`: 5 fields), and bytes at or beyond the actual claim length are ignored. This is a breaking cache/registry migration: bundles or allowlist rows created before packed hashing are intentionally not reusable.
 
@@ -67,8 +67,8 @@ nonce = poseidon2(noncePreimage, callerAddress)   // PaylinkService.computeNonce
 The provider signs that `nonce` into the ID token; the zkJWT circuit proves the token's `nonce`
 equals `poseidon2(noncePreimage, callerAddress)` and exposes `caller` as a public output. On-chain,
 `PaylinkEmail.claim` verifies that output as `recipient.to_field()` and protects `recipient` with
-`#[authorize_once("recipient", "authwit_nonce")]`. The net effect: **the proof is cryptographically
-bound to the address that signed in, and that address authorizes the payout.** A cached bundle is
+`#[authorize_once("recipient", "authwit_nonce")]`. Therefore, **the proof is cryptographically bound
+to the address that signed in, and that address authorizes the payout.** A cached bundle is
 only ever valid for its `callerAddress`. A leaked proof cannot be used by another account.
 
 ## 3. Where it lives
@@ -83,10 +83,10 @@ The cache is **keyed by `commitment` (`pre_email_hash`)**, holds at most `MAX_CA
 and evicts the oldest by `cachedAt` when full. So a user who has signed in once can hold valid
 proofs for several different email paylinks at the same time.
 
-The constructor checks the adapter brand and throws if it is not encrypted. This is mandatory
-because each bundle persists the user's plaintext email and Aztec address. Mobile primes the cache
-with an MSK-derived encrypted adapter at boot; the web claim surface constructs the same encrypted
-stack with `MskWebCryptoProvider`.
+The constructor calls `EncryptedStorageAdapter.isEncrypted` and throws if the adapter is not
+encrypted because each bundle stores the user's plaintext email and Aztec address. Mobile
+initializes the cache with an MSK-derived encrypted adapter at boot. The web claim code uses an
+`EncryptedStorageAdapter` with `MskWebCryptoProvider`.
 
 ## 4. Reuse validation
 
@@ -151,19 +151,19 @@ entirely. The fresh path proves first, reloads the bundle via `getCachedZkProof`
 `claimZkPayment`.
 - Before either mobile or web starts an expensive fresh proof,
   `assertJwtEmailMatchesCommitment` hashes the ID token's email and compares it with the link's
-  commitment. A wrong account throws `EmailMismatchError` immediately; the circuit still enforces
-  the match authoritatively.
-- The browser surface is `packages/web-wallet/src/features/paylink/emailClaim.ts`. It uses the same
-  encrypted cache and `ZkJwtService`, and otherwise obtains a Google ID token and proves in-browser.
+  commitment. A wrong account throws `EmailMismatchError` immediately; the circuit also checks the
+  match.
+- Web claims use `packages/web-wallet/src/features/paylink/emailClaim.ts`. It uses the same encrypted
+  cache and `ZkJwtService`, obtains a Google ID token, and creates the proof in the browser.
   It passes the plaintext link email as `login_hint` and as mismatch-error context. Apple remains a
   mobile-only path because its email flow requires a server-side `form_post` callback.
 - The component also threads proving progress, in-flight cancel, and crash recovery around these
 calls; those concerns are out of scope here.
 
-The client cache TTL is one week for both `iat` and `cachedAt`, which is intentionally narrower than
-the contract's 14-day maximum. The web surface does not currently inject an allowlist pre-check into
-`ZkJwtService`; a cached web proof still passes the local TTL/address/commitment checks, and the
-on-chain `OidcKeyRegistry` remains the final JWK, audience, and freshness gate.
+The client cache TTL is one week for both `iat` and `cachedAt`, less than the contract's 14-day
+maximum. The web claim code does not currently pass an allowlist checker to `ZkJwtService`; a cached
+web proof still passes the local TTL/address/commitment checks. The on-chain `OidcKeyRegistry` still
+checks the JWK, audience, and freshness.
 
 ## 6. Invalidation triggers at a glance
 
