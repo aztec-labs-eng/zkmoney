@@ -47,8 +47,8 @@ harness context.
   the account's passkey, evaluated under a **fixed salt**. It is **not** a random scalar.
 - Because the address is a pure function of the MSK
   ([`README.md`](./README.md#key-and-address-derivation)), the **same passkey reproduces the same
-  wallet** — anywhere the credential is available and PRF round-trips. The secret rides the
-  passkey's own iCloud sync; there is no separate synced secret.
+  wallet** anywhere the credential is available and PRF round-trips. The synced passkey provides
+  the PRF output; there is no separate synced secret.
 - PRF contextualization is **provider-dependent** on iOS native, so every ceremony sends **two
   salts** and the wallet binds the MSK to the slot a browser would reproduce, chosen by the
   credential's **provider AAGUID**. Unrecognized providers **fail closed** (wallet creation is
@@ -65,17 +65,16 @@ A randomly generated MSK stored only in the device-local iOS Keychain would **li
 that device**: the random secret would exist nowhere else, so a second device could not reconstruct
 it without syncing the raw secret.
 
-Deriving the MSK from the passkey's PRF removes that pin:
+Deriving the MSK from the passkey's PRF avoids that device limit:
 
 - The secret is **regenerable from the credential itself** — at login, after a reinstall, or on a
   new device, re-running the PRF on the same passkey reproduces the same MSK (and therefore the same
   address). No raw-secret sync needed.
-- It **rides the passkey's existing sync.** A synced passkey (iCloud Keychain / GPM) already moves
-  across the user's devices; deriving the MSK from it means the wallet inherits that reach instead
-  of maintaining a second synced blob.
+- It **uses the passkey's existing sync.** A synced passkey (iCloud Keychain / GPM) is already
+  available across the user's devices; deriving the MSK from it avoids a second synced secret.
 
 The cost is that the wallet's identity now depends on a WebAuthn extension whose cross-device
-behavior has sharp edges (provider contextualization, an Apple sync bug) — which is exactly what the
+behavior has limitations (provider contextualization, an Apple sync bug) — which is what the
 `prf-compat` harness was built to measure, and what the rest of this doc covers.
 
 ---
@@ -97,7 +96,7 @@ PRF_output = HMAC-SHA256( CredRandom, contextualized(salt) )
   key-derivation root.
 - One credential, one `CredRandom`, evaluated at as many salts as you like. A single ceremony can
   pass **two** salts (`eval.first`, `eval.second`) and get **both** outputs back from one user
-  gesture — load-bearing for the dual-salt design below.
+  gesture, as required by the dual-salt design below.
 
 > **Absence is not zeros.** An authenticator without PRF support does not fail the ceremony — it
 > succeeds and the PRF result is simply **missing** (`clientExtensionResults.prf` absent). Detect by
@@ -125,9 +124,9 @@ MSK = Fr.fromBufferReduce( PRF(credential, C) )            // reduce 32 PRF byte
 
 The canonical implementation lives in
 [`packages/sdk/src/obsidion/alpha/auth/mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts).
-The mobile app keeps a byte-identical copy in its own module realm at
+The mobile app keeps a byte-identical copy in a separate module at
 [`packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts)
-because the mobile wrapper boundary prevents it from sharing the SDK runtime module. Both copies are
+because the mobile wrapper cannot share the SDK runtime module. Both copies are
 checked against the same parity fixture.
 
 ---
@@ -333,8 +332,8 @@ fallback. **Partly hardware-confirmed:** the combined-_create_ chooser **renders
 (on-device smoke 2026-06-16 — the create sheet shows platform providers + a Security-key/QR option
 via "Save on Other Device"). Still **NOT verified** (needs a physical YubiKey): _completing_ a
 security-key create + the chained PRF assertion. (Note: iOS's platform-create sheet also surfaces
-that escape hatch, so a security-key selection must route through the combined controller,
-`mode:"combined"`, to be classed correctly — a forced-platform create's escape-hatch security key
+that security-key option, so a security-key selection must route through the combined controller,
+`mode:"combined"`, to be classed correctly — a security key selected during a forced-platform create
 fails closed via the AAGUID gate.)
 
 > **AAGUID note:** the empirically-proven YubiKey 5 NFC AAGUID
@@ -367,8 +366,9 @@ client-side delete**.
   existing MSK and ignores the new credential's PRF (`requirePlatformPrf:false`).
 - The wallet **also fails fast** if PRF is somehow absent on a supported OS: it reads the PRF result
   right after create, chains one assertion as a fallback (some authenticators only return PRF on
-  assertion), and treats a still-missing output as fatal ("the wallet master key requires WebAuthn
-  PRF — iOS 18.4+").
+  assertion), and throws `Passkey did not return a PRF output — cannot regenerate the wallet master
+  key (iOS 18+ required)` if the output is still missing (`MobileAlphaAuthService.ts:422-425`). This
+  fallback message still says iOS 18+, but the enforced supported floor is iOS 18.4.
 - A fail-closed `pickPrfSlot` throw, or a missing-PRF throw, leaves an **orphan passkey** for
   `auth.zk.money` in the user's manager. It is harmless, removable by the user (in their password
   manager, or with YubiKey Manager / a FIDO2 tool for a hardware key), and recoverable-from by
@@ -384,7 +384,7 @@ carrying a discriminant `kind`, the provider `aaguid` when one was parsed, and t
 `credentialId` — the last is **diagnostic only and never rendered or logged**.
 `app/onboarding.tsx`'s create catch maps it to kind-specific copy via `providerSteering.messageFor`
 (a pure, tested mapper); the wrapper `resolveCreateError` leaves every non-passkey error untouched
-(a cancelled sheet stays silent; the iOS-floor "iOS 18.4+/26.4+ required" message, account-deploy
+(a cancelled sheet stays silent; iOS floor errors requiring iOS 18.4 or 26.4, account-deploy
 errors, and the tag-claim error pass through verbatim), so only passkey-provider failures are
 re-pointed at the steering copy. This is deliberately **not** a blanket "any error → generic" mapper
 — comprehensive typing at the throw sites (every passkey-internal failure is a `PasskeyCreateError`)
@@ -474,7 +474,7 @@ protects it with **biometry or the device passcode**:
 
 | Concern                                                                                        | File                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical salt, `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation        | Canonical SDK [`mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts); byte-identical mobile realm-local [`mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts), both pinned by [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json)                                                                                      |
+| Canonical salt, `K(x)` contextualize, AAGUID→slot `pickPrfSlot`, decode, MSK derivation        | Canonical SDK [`mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts); byte-identical mobile copy [`mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts), both checked against [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json)                                                                                          |
 | `PrfSlot` shared type                                                                          | [`@obsidion/core` types](../../packages/core/src/types/index.ts)                                                                                                                                                                                                                                                      |
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)                                                                                                                                                                                                                 |
 | Create/recover orchestration, commit-after-verify, MSK cache                                   | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)                                                                                                                                                                                                     |
