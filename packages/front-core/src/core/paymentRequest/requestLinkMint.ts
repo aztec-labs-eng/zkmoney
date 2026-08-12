@@ -1,10 +1,10 @@
 /**
- * requestLinkMint — pure request-link mint: form input → v3 fragment URL + the
- * RequestStorage row + display labels. No React, no native imports; the hook
- * owns Fr.random(), context reads, persistence, and alerts.
+ * Pure request-link minting shared by mobile and web. Platform callers own
+ * request-id generation, wallet/network lookups, persistence, and sharing UI.
  */
-
-import { encodeRequestInline, parseEscrowAmount, type PaymentRequest } from "@obsidion/front-core"
+import { parseEscrowAmount } from "../../utils/escrowAmount"
+import type { PaymentRequest } from "../storages/RequestStorage"
+import { encodeRequestInline } from "./requestInlineCodec"
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 const MS_PER_HOUR = 60 * 60 * 1000
@@ -25,17 +25,16 @@ export function formatExpiryDuration(ms: number): string {
 }
 
 export interface MintRequestLinkArgs {
-  /** 0x-hex 254-bit field minted by the caller (Fr.random().toString()). */
+  /** 0x-hex 254-bit field minted by the platform caller. */
   requestId: string
-  /** Raw registered tag (bare, no @) — non-empty. */
+  /** Raw registered tag (bare, no @). */
   requesterTag: string
-  /** Requester's L2 address. */
   requesterAddress?: string
-  /** Requested token's L2 address. */
   tokenAddress: string
   tokenDecimals: number
+  tokenSymbol: string
   networkId: string
-  /** Raw form text; blank / non-positive mints an "any amount" link. */
+  /** Blank or non-positive input mints an any-amount link. */
   amountInput: string
   noteInput: string
   durationMs: number
@@ -50,9 +49,14 @@ export interface MintedRequestLink {
   expiryLabel: string
 }
 
-export class RequestLinkMintError extends Error {}
+export class RequestLinkMintError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "RequestLinkMintError"
+  }
+}
 
-/** Throws RequestLinkMintError on an unparseable non-empty amount; RequestEncodeError on a bad packet. */
+/** Throws RequestLinkMintError for an unparseable non-empty amount. */
 export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
   let human = 0
   let amountAtomic = "0"
@@ -67,9 +71,9 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
       throw new RequestLinkMintError(`invalid amount: ${args.amountInput}`)
     }
   }
-  const note = args.noteInput?.trim() || undefined
-  const expiresAt = args.now + args.durationMs
 
+  const note = args.noteInput.trim() || undefined
+  const expiresAt = args.now + args.durationMs
   const fragment = encodeRequestInline({
     requestId: args.requestId,
     requesterTag: args.requesterTag,
@@ -77,20 +81,17 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     amountAtomic: BigInt(amountAtomic),
     tokenAddress: args.tokenAddress,
     tokenDecimals: args.tokenDecimals,
-    tokenSymbol: "BOLD",
+    tokenSymbol: args.tokenSymbol,
     note,
     expiresAt,
     networkId: args.networkId,
   })
 
-  // Outgoing `kind:"link"` row keyed by the same requestId — the join key the
-  // fulfilled signal flips. requesterTag/Address are stamped so share re-mints
-  // reproduce the original link even after a tag rename.
   const row: PaymentRequest = {
     id: args.requestId,
     contactTag: "",
     amount: human,
-    asset: "BOLD",
+    asset: args.tokenSymbol,
     direction: "outgoing",
     status: "pending",
     createdAt: args.now,
@@ -110,7 +111,10 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     row,
     amountLabel:
       human > 0
-        ? `$${human.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        ? `$${human.toLocaleString("en-US", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}`
         : "Any amount",
     note,
     expiryLabel: formatExpiryDuration(args.durationMs),
