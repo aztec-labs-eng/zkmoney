@@ -3,19 +3,18 @@ title: TEE Attestation — Operator Runbook
 ---
 # TEE attestation — operator runbook
 
-> **RETIRED / STALE (2026-08-12).** This document describes the deleted bespoke
-> `packages/backend/bridge-relayer` TEE operations stack and must not be used as a current runbook.
-> Use the [vendored oxide overview](../../vendor/oxide/README.md),
+> **RETIRED / STALE (2026-08-12).** This document describes the TEE operations stack from the
+> deleted `packages/backend/bridge-relayer` package. Do not use it as a current runbook. For current
+> behavior and instructions, see the [vendored oxide overview](../../vendor/oxide/README.md),
 > [oxide TEE-enclave docs](../../vendor/oxide/yarn-project/tee-enclave/README.md),
 > [oxide fleet operations docs](../../vendor/oxide/enclave/fleet/README.md), and
-> [DESIGN.md](../../DESIGN.md) as the sources of truth.
+> [DESIGN.md](../../DESIGN.md).
 >
-> **Known rot below:** `bridge-relayer` is deleted; `TEEPortal` is now `OxidePortal`;
+> **Known outdated details:** `bridge-relayer` is deleted; `TEEPortal` is now `OxidePortal`;
 > `registerTee` takes six arguments, including the P-256 enclave encryption key as `(X, Y)`;
 > `setApprovedTeePcr0` is now `approveTeePcr0`; the withdrawal capsule label is
-> `oxideTeeWithdrawalMessageHashesCapsuleKey`; and the shipped manifest default is `staging.json`
-> / `v5`, not `dev.json` / `v4`. Kept for historical reference only; the body is intentionally not
-> refreshed.
+> `oxideTeeWithdrawalMessageHashesCapsuleKey`; and the default manifest is `staging.json` / `v5`,
+> not `dev.json` / `v4`. The body below is unchanged and is only for historical reference.
 
 The bridge depends on a TEE (Trusted Execution Environment) signer for note
 attestation (L2) and exit finalization (L1). Without a registered TEE, the
