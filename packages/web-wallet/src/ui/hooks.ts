@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useLocation } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent } from "../lib/analytics"
+
+/**
+ * History-aware back for ScreenNavBar arrows: pop the browser history when this isn't the first
+ * in-app entry, else go to the screen's structural parent (deep link / refresh / new tab).
+ * react-router's BrowserRouter stamps `idx` (entry depth) into history.state.
+ */
+export function useBack(fallback: string): () => void {
+  const navigate = useNavigate()
+  return useCallback(() => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate(fallback)
+  }, [navigate, fallback])
+}
 
 /**
  * Where to land once entry finishes, carried as router state by whoever sent the visitor to /enter

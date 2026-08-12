@@ -27,7 +27,7 @@ import {
   hasPendingDeposits,
   type SponsoredPaylinkDeps,
 } from "./sponsoredPaylink"
-import { useCopy } from "../../ui/hooks"
+import { useBack, useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 
 type Phase = "amount" | "confirm" | "proving" | "success"
@@ -42,6 +42,7 @@ const STAGES: { key: CreateStage; label: string }[] = [
 /** Create a payment link: amount → confirm (sponsored, fee-free) → prove → share. */
 export function NewLinkScreen() {
   const navigate = useNavigate()
+  const back = useBack("/")
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner } = useAssetContext()
@@ -111,7 +112,7 @@ export function NewLinkScreen() {
         title="New payment link"
         leadingIcon={phase === "success" ? "close" : "back"}
         onLeading={() => {
-          if (phase === "amount" || phase === "success") navigate("/")
+          if (phase === "amount" || phase === "success") back()
           else if (phase === "confirm") setPhase("amount")
         }}
       />
@@ -260,7 +261,7 @@ export function NewLinkScreen() {
             <PrimaryGradientButton
               title="View link"
               buttonStyle="dark"
-              onClick={() => navigate(`/link#${link.fragment}`)}
+              onClick={() => navigate(`/link#${link.fragment}`, { replace: true })}
             />
           </div>
         </>
