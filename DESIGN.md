@@ -1273,7 +1273,7 @@ decode as 6.
   `getNetwork()` to the wrong network: two builds sharing an origin (a web-wallet sandbox run, then
   a testnet one, both on `localhost:5173`) leave the testnet build dialling the sandbox row's
   localhost node and L1 RPC. Deployed origins never showed it — each gets its own storage.
-- **ConfigService** (`core/config/`): observable persisted app settings shared by mobile and web —
+- **LocalConfigStore** (`core/config/`): observable persisted app settings shared by mobile and web —
   `devMode` (no behavioral effect yet), plus the analytics pair `analyticsConsent` (the opt-in gate;
   false sends nothing) and `analyticsAsked` (whether the one-time prompt has been answered, so a
   decline persists rather than re-prompting). One gate covers both event families: the disclosure
@@ -1289,7 +1289,7 @@ decode as 6.
   `watch(prefix, onChange)` capability so another context's writes invalidate the snapshot live
   (web: the browser `storage` event, so a toggle in one tab updates the others). `reset()`
   enumerates known keys and never calls `adapter.clear()`. React binding lives beside the other
-  front-core hooks: `ConfigProvider`/`useConfigService` plus `useConfig`/`useConfigValue`/
+  front-core hooks: `ConfigProvider`/`useLocalConfigStore` plus `useConfig`/`useConfigValue`/
   `useDevMode`. The composition root constructs the one instance and awaits `init()` before first
   render; `init()` never rejects (hydration failures fall back to defaults), so a dead storage
   backend costs the persisted overrides, never boot.
@@ -1443,7 +1443,7 @@ so Metro does not fall through to compiled `dist/` paths.
 **App settings** persist through `SqliteStorageAdapter` (`wallet-mobile/src/platform/adapters/`), a
 generic op-sqlite KV adapter (one row per key) with its own `obsidion_config.sqlite` DB file, kept
 separate from the PXE store so PXE wipes and re-syncs never clear settings. `_layout.tsx`
-constructs the `ConfigService` (§3.3) at module scope, awaits `init()` inside `PXEInitializer`
+constructs the `LocalConfigStore` (§3.3) at module scope, awaits `init()` inside `PXEInitializer`
 before the gated tree renders, and mounts `ConfigProvider` above `ObsidionCoreProvider`. The
 Profile tab's Dev Mode toggle binds to `useDevMode()` through the `NativeProfileTab` bridge. The
 `resetApp` wipe (log out and full reset) clears the config store through the live service
@@ -3220,9 +3220,8 @@ over the script's `0.0.0.0` one and every subsequent L1 call silently lands on a
 P256VERIFY at `0x100` — the stack comes up clean and onboarding then reverts `AA23`.
 `ANVIL_PORT=8546` parks the throwaway anvil elsewhere so the precompile probe stays true for the
 whole run. **A sandbox deploy resolves artifacts locally.** Every `run:deploy` the launcher fires
-exports `USE_HARDCODED_ARTIFACT`; without it `ContractService`
-fetches each artifact by hash from the production registry, which holds no object for a
-locally-built hash and answers with an HTML 404 that surfaces as a JSON parse error. Its "already
+exports `USE_HARDCODED_ARTIFACT`; without it `ContractService` has only the PXE cache left, which is
+cold at deploy time (`run:deploy` wipes `pxe-*` first), so artifact resolution fails outright. Its "already
 deployed" gate keys on `sponsorFPC`, which the deploy persists — a paylink address never reaches the
 registry file, so gating on one re-ran the full deploy on every warm launch and starved the health
 waits that follow. **Generated deploy bindings are pin-stamped.** `deploySandboxOxide.ts` deploys

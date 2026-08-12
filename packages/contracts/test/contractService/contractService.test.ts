@@ -9,8 +9,8 @@
  *      (`fetchAddressesForRegistry` → `getContractAddress`, `getArtifactHashForContract`,
  *      `getL1Addresses`).
  *   2. Resolve contract artifacts from bundled JSON when `useHardcodedArtifact: true`,
- *      so production callers never need the remote artifact registry on the happy path
- *      (`getArtifactForContract`).
+ *      or from the PXE cache. Resolution is local only; exhausting both throws
+ *      (`getArtifactForContract`, `getArtifactForAddress`).
  *
  * Only `registerContractWithName` / `registerContractWithAddress` touch PXE + node.
  * Those paths are already exercised end-to-end by every downstream integration test
@@ -51,6 +51,7 @@ import {
   Network,
 } from "../../src"
 import type { ContractName, FetchFunction } from "../../src/services/types.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -95,7 +96,13 @@ const EXPECTED_DEPLOYED: ContractName[] = [
 // aren't checked into the file).
 const TEST_NETWORK = Network.TESTNET
 
-function buildService(opts: { fetchFunction: FetchFunction; version?: string; network?: Network }) {
+function buildService(opts: {
+  fetchFunction: FetchFunction
+  version?: string
+  network?: Network
+  useHardcodedArtifact?: boolean
+  pxe?: unknown
+}) {
   const storage = new NodeContractServiceStorage(
     opts.version ?? CONTRACT_SERVICE_VERSION,
     opts.network ?? TEST_NETWORK,
@@ -103,10 +110,10 @@ function buildService(opts: { fetchFunction: FetchFunction; version?: string; ne
   return ContractService.getInstance(
     storage,
     undefined,
-    undefined,
+    opts.pxe as never,
     opts.network ?? TEST_NETWORK,
     {
-      useHardcodedArtifact: true,
+      useHardcodedArtifact: opts.useHardcodedArtifact ?? true,
       fetchFunction: opts.fetchFunction,
     },
     DUMMY_URL,
@@ -360,14 +367,75 @@ describe("ContractService", () => {
     expect(artifact.functions.length).toBeGreaterThan(0)
   })
 
+  describe("local resolution is exhaustive — there is no remote fallback", () => {
+    it("names useHardcodedArtifact when the contract name resolved but nothing local had it", async () => {
+      // Sandbox slots are empty in the checked-in registry, so no address resolves
+      // and the PXE step is skipped — this lands on the named-contract branch.
+      const service = buildService({
+        fetchFunction: fileFetch,
+        network: Network.SANDBOX,
+        useHardcodedArtifact: false,
+      })
+
+      await expect(service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)).rejects.toThrow(
+        /useHardcodedArtifact/,
+      )
+    })
+
+    it("does NOT name useHardcodedArtifact when no contract name could be resolved", async () => {
+      // That lever cannot work without a name — the hardcoded branch requires one.
+      const pxe = { getContractInstance: async () => undefined }
+      const service = buildService({ fetchFunction: fileFetch, pxe })
+      await service.fetchAddressesForRegistry()
+
+      const unknown = await AztecAddress.random()
+      await expect(service.getArtifactForAddress(unknown)).rejects.toThrow(
+        /maps to no known contract name/,
+      )
+      await expect(service.getArtifactForAddress(unknown)).rejects.not.toThrow(
+        /useHardcodedArtifact/,
+      )
+    })
+
+    it("propagates a failing instance lookup instead of reporting it as a cache miss", async () => {
+      const pxe = {
+        getContractInstance: async () => {
+          throw new Error("PXE RPC unavailable")
+        },
+      }
+      const service = buildService({ fetchFunction: fileFetch, pxe })
+      await service.fetchAddressesForRegistry()
+
+      await expect(service.getArtifactForAddress(await AztecAddress.random())).rejects.toThrow(
+        /PXE RPC unavailable/,
+      )
+    })
+
+    it("propagates a failing artifact lookup for a known instance", async () => {
+      // Both PXE lookups answer undefined when an entry is merely absent, so a
+      // throw here means a dead store or an undecodable buffer — never a miss.
+      const pxe = {
+        getContractInstance: async () => ({ originalContractClassId: "0xabc" }),
+        getContractArtifact: async () => {
+          throw new Error("artifact buffer corrupt")
+        },
+      }
+      const service = buildService({ fetchFunction: fileFetch, pxe })
+      await service.fetchAddressesForRegistry()
+
+      await expect(service.getArtifactForAddress(await AztecAddress.random())).rejects.toThrow(
+        /artifact buffer corrupt/,
+      )
+    })
+  })
+
   it("returns undefined for a DEFAULT_CONTRACTS entry with no deployment on the active network", async () => {
     // Build with sandbox — sandbox slots are intentionally left empty in
     // the checked-in registry (sandbox is wiped at the start of every CI
     // run). All DEFAULT_CONTRACTS entries have empty `sandbox` addresses,
     // so any of them exercises the "registered name, missing address"
-    // branch. Previously this test used testnet + assertedToken, which
-    // worked only while the testnet slot was unpopulated; the new oxide
-    // testnet deployment populates it.
+    // branch. Sandbox is the right network here because testnet's assertedToken
+    // slot is populated by the oxide deployment.
     const service = buildService({ fetchFunction: fileFetch, network: Network.SANDBOX })
     await service.fetchAddressesForRegistry()
 

@@ -160,7 +160,7 @@ export interface CreateV4ExitRuntimeArgs {
   simulator: unknown
   network: string
   /** Contract-service options routed at the FROZEN band's registries. */
-  contractOptions: { addressRegistryURL?: string; artifactRegistryURL?: string; [k: string]: unknown }
+  contractOptions: { addressRegistryURL?: string; [k: string]: unknown }
   /** The frozen generation's contract-registry slot (e.g. "0.0.2"). */
   contractServiceVersion: string
   /** Stored paylink rows to exit as escrow units (decode-gated by the wiring layer). */

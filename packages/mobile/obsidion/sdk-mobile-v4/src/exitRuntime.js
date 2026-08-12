@@ -353,7 +353,6 @@ export async function createV4ExitRuntime(args) {
     args.network,
     args.contractOptions,
     args.contractOptions?.addressRegistryURL,
-    args.contractOptions?.artifactRegistryURL,
   )
 
   console.log("[v4exit] re-establishing v4 account…")

@@ -36,8 +36,8 @@ AZTEC_VERSION=2.0.3 ./run-tests.sh --exclude-contract-service --use-local-artifa
 ### Available Options
 
 - `--exclude-contract-service`: Skip contract service tests (also skips testnet PXE)
-- `--use-local-artifacts`: Use local contract artifacts instead of remote ones
-- `--use-remote-artifacts`: Use remote contract artifacts (default)
+- `--use-local-artifacts`: Resolve contract artifacts from the bundled set
+- `--use-remote-artifacts`: Resolve contract artifacts from the PXE cache only (default)
 
 ### Debugging Docker Issues
 

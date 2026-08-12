@@ -43,8 +43,8 @@ while [[ $# -gt 0 ]]; do
             echo "Usage: $0 [OPTIONS]"
             echo "Options:"
             echo "  --exclude-contract-service    Skip contract service tests (also skips testnet PXE)"
-            echo "  --use-local-artifacts         Use local contract artifacts instead of remote ones"
-            echo "  --use-remote-artifacts        Use remote contract artifacts (default)"
+            echo "  --use-local-artifacts         Resolve contract artifacts from the bundled set"
+            echo "  --use-remote-artifacts        Resolve contract artifacts from the PXE cache only (default)"
             echo "  --profile                     Enable profiling for tests (default: enabled)"
             echo "  --no-profile                  Disable profiling for tests"
             echo "  -h, --help                    Show this help message"
@@ -80,9 +80,9 @@ if [ "$EXCLUDE_CONTRACT_SERVICE" = true ]; then
     print_warning "Contract service tests will be excluded"
 fi
 if [ "$USE_LOCAL_ARTIFACT" = "true" ]; then
-    print_warning "Using local contract artifacts"
+    print_warning "Resolving artifacts from the bundled set"
 else
-    print_status "Using remote contract artifacts"
+    print_status "Resolving artifacts from the PXE cache only"
 fi
 if [ "$ENABLE_PROFILING" = true ]; then
     print_status "Profiling is ENABLED (gate counts will be logged)"

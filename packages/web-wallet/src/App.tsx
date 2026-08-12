@@ -3,7 +3,7 @@ import {
   AccountProvider,
   AssetProvider,
   ConfigProvider,
-  ConfigService,
+  LocalConfigStore,
   ContactStorage,
   IssuedConnectStorage,
   NameClaimStore,
@@ -73,7 +73,7 @@ function createAppServices() {
   return {
     config,
     storageAdapter,
-    configService: new ConfigService(storageAdapter),
+    configService: new LocalConfigStore(storageAdapter),
     contractServiceStorage: new BrowserContractServiceStorage(config.network),
     // L1 address screening (withdraw recipient, deposit EOA). Unconfigured builds pass everything.
     screener: config.predicate

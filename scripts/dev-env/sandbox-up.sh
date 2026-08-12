@@ -199,8 +199,8 @@ say "obsidion contracts OK"
 # MUST carry the same artifact env as run_deploy above. ClaimFPC's immutable config bakes the
 # whitelisted class ids and selectors, which are read off the artifacts — so a run that resolves
 # artifacts differently builds a materially different config from the one step 4 just deployed, and
-# the fingerprint reports drift that is really a flag mismatch. Without the flag this also has no
-# local artifacts to resolve and falls back to the remote registry.
+# the fingerprint reports drift that is really a flag mismatch. Without the flag there is no
+# artifact source left for a cold PXE, and resolution fails outright.
 say "deploying ClaimFPC"
 (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
   USE_HARDCODED_ARTIFACT=true \
