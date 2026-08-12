@@ -6,6 +6,7 @@ import {
   SIPADepositStore,
   TransactionStorage,
   buildRequestRows,
+  depositAmounts,
   formatDateLabel,
   formatTimeLabel,
   globalEventEmitter,
@@ -89,11 +90,15 @@ function WithdrawalRow({
 
 function DepositRow({ record }: { record: SIPADepositRecord }) {
   const pending = record.phase !== "claimed"
+  const amounts = depositAmounts(record)
+  // Net zero means the L1 amount is not known yet, never a real zero — sub-fee-floor
+  // deposits can't be swept. Show an unknown state instead of "+0".
+  const known = amounts.netAtomic > 0n
   return (
     <ActivityListRow
       counterparty="Deposit"
       timestamp={formatTimestamp(record.endTime ?? record.startTime)}
-      amount={`+${record.amount} ${record.tokenSymbol}`}
+      amount={known ? `+${amounts.netDisplay} ${record.tokenSymbol}` : "Detecting amount…"}
       statusLabel={pending ? "Pending" : undefined}
       avatarIcon="arrow-down-circle"
     />

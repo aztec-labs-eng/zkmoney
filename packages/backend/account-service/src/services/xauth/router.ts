@@ -13,6 +13,7 @@
 import { Router } from "express"
 import { z } from "zod"
 
+import { respondHttpError } from "../../httpError.js"
 import { validateRequest } from "../../middleware/validation.js"
 import type { AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import type { XAuthService } from "./x_auth_service.js"
@@ -41,11 +42,11 @@ export function createXAuthRouter(
     res.json({ service: "xauth", available: true, redirectUri: service.redirectUri })
   })
 
-  router.post("/start", limiters.openXAuthStart, async (_req, res, next) => {
+  router.post("/start", limiters.openXAuthStart, async (_req, res) => {
     try {
       res.json(await service.start())
     } catch (err) {
-      next(err)
+      respondHttpError(res, err, "xauth/start")
     }
   })
 
@@ -53,12 +54,12 @@ export function createXAuthRouter(
     "/session",
     limiters.openXAuthSession,
     validateRequest(SessionSchema),
-    async (req, res, next) => {
+    async (req, res) => {
       try {
         const { code, state, publicKey } = req.body as z.infer<typeof SessionSchema>
         res.json(await service.createSession({ code, state, publicKey }))
       } catch (err) {
-        next(err)
+        respondHttpError(res, err, "xauth/session")
       }
     },
   )

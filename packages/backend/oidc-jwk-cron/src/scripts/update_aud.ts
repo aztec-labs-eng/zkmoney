@@ -8,28 +8,22 @@ import { placeholder } from "./placeholder.js"
 
 async function main(): Promise<void> {
   const aud = process.argv[2] || process.env.AUD
-  const networkId = process.env.NETWORK_ID || "1"
 
-  if (!aud || !networkId) {
-    console.error("Aud and networkId are required")
+  if (!aud) {
+    console.error("Usage: tsx update_aud.ts <AUD>  (or set the AUD environment variable)")
     process.exit(1)
   }
 
-  const { wallet, adminAccount } = await placeholder()
+  const { wallet, adminAccount, contractService, networkId, sendOptions } = await placeholder()
 
-  const registry = new OidcKeyRegistryServer(
-    wallet,
-    adminAccount,
-    networkId,
-  )
+  const registry = new OidcKeyRegistryServer(wallet, adminAccount, networkId, contractService)
 
   try {
-    await registry.addAudToContract(aud)
+    await registry.addAudToContract(aud, sendOptions)
   } catch (error) {
     console.error("Error adding aud to contract:", error)
     process.exit(1)
   }
-  console.log("Aud added to contract")
   process.exit(0)
 }
 

@@ -162,9 +162,11 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
   let service: PaylinkEmailClaimService
 
   // Build the proof shape the email leaf destructures: zkProof.{vkey,proof,public_inputs[6]}.
-  // Each public_input is fed to `Fr.fromHexString` — provide minimal valid hex strings.
+  // Each public_input is fed to `Fr.fromHexString` — provide minimal valid hex strings. The
+  // caller slot (index 0) must be the recipient: the leaf asserts the proof binding.
   function makeStubProof(): any {
     const pi = Array.from({ length: 7 }, (_, i) => `0x${(i + 1).toString(16).padStart(2, "0")}`)
+    pi[0] = recipient.getAddress().toField().toString()
     return {
       zkProof: {
         vkey: "0x01",

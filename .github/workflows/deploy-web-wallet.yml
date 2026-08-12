@@ -341,6 +341,20 @@ jobs:
           # hostname it will not match. Previews cannot onboard anyway — account-service holds ONE
           # X redirect URI.
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          # Predicate L1 address screening. Enabled iff key+hash+chain are all set (env.ts refuses
+          # a partial set); unset leaves screening off — acceptable on every slot except mainnet,
+          # where the build itself refuses. The key ships in the public bundle by design (the
+          # policy verdict is not a secret) — use a rate-limited, easily rotated key. The base URL
+          # is set only when targeting Predicate's staging tier.
+          VITE_PREDICATE_API_KEY: ${{ secrets.WEB_WALLET_PREDICATE_API_KEY }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
+          VITE_PREDICATE_BASE_URL: ${{ vars.WEB_WALLET_PREDICATE_BASE_URL }}
+          # Google OAuth Web client for in-browser email-paylink claims (public — it ships in the
+          # bundle and rides every authorize URL). Unset hides the browser claim path and /link
+          # hands email links off to the app. Baked here rather than left to the Vercel dashboard
+          # so the value is visible in the deploy log and grep-asserted into the built bundle.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Analytics ingest (zkmoney-api). Unset leaves the client a no-op, which is the correct
           # default for any slot without an ingest endpoint.
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}

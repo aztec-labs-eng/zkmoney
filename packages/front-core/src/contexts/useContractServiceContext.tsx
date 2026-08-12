@@ -90,7 +90,6 @@ export const ContractServiceProvider = ({
         network.type as any,
         options,
         options.addressRegistryURL,
-        options.artifactRegistryURL,
       )
 
       logger.log("contract service created: ", newContractService?.getNetwork())

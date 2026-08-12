@@ -13,6 +13,7 @@ import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
   GlassRowCard,
+  GradientToggle,
   Icon,
   PrimaryGradientButton,
   ScreenNavBar,
@@ -26,7 +27,7 @@ import {
   hasPendingDeposits,
   type SponsoredPaylinkDeps,
 } from "./sponsoredPaylink"
-import { useCopy } from "../../ui/hooks"
+import { useBack, useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 
 type Phase = "amount" | "confirm" | "proving" | "success"
@@ -41,6 +42,7 @@ const STAGES: { key: CreateStage; label: string }[] = [
 /** Create a payment link: amount → confirm (sponsored, fee-free) → prove → share. */
 export function NewLinkScreen() {
   const navigate = useNavigate()
+  const back = useBack("/")
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner } = useAssetContext()
@@ -49,17 +51,26 @@ export function NewLinkScreen() {
 
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
+  const [protectEnabled, setProtectEnabled] = useState(false)
+  const [email, setEmail] = useState("")
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  const trimmedEmail = email.trim()
+  // Same shape check as onboarding's EmailStep; the SDK enforces the 64-byte cap at create.
+  const validEmail =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
+    new TextEncoder().encode(trimmedEmail).length <= 64
+  const emailLocked = protectEnabled && !!trimmedEmail
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount, and
   // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
   // after the passkey prompt, and the link never exists.
   const overspent = assetsLoaded && !hasPendingDeposits() && parsed > (boldAsset?.balance ?? 0)
+  const canContinue = validAmount && !overspent && (!protectEnabled || validEmail)
   // The asset layer (tokenService, teeSigner) connects async after mount; the CTA waits for it.
   const ready = !!(
     obsidionWallet &&
@@ -84,7 +95,9 @@ export function NewLinkScreen() {
       }
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals.
-      setLink(await createSponsoredLink(deps, amount, setStage))
+      setLink(
+        await createSponsoredLink(deps, amount, setStage, emailLocked ? trimmedEmail : undefined),
+      )
       setPhase("success")
     } catch (e) {
       showReportableError(e, "paylink:create")
@@ -99,7 +112,7 @@ export function NewLinkScreen() {
         title="New payment link"
         leadingIcon={phase === "success" ? "close" : "back"}
         onLeading={() => {
-          if (phase === "amount" || phase === "success") navigate("/")
+          if (phase === "amount" || phase === "success") back()
           else if (phase === "confirm") setPhase("amount")
         }}
       />
@@ -114,7 +127,7 @@ export function NewLinkScreen() {
               autoFocus
               value={amount}
               onChange={setAmount}
-              onSubmit={() => validAmount && !overspent && setPhase("confirm")}
+              onSubmit={() => canContinue && setPhase("confirm")}
               error={overspent ? `Not enough funds — your balance is $${boldBalance}` : undefined}
             />
             <AmountChipRow
@@ -122,11 +135,42 @@ export function NewLinkScreen() {
               selectedValue={validAmount ? parsed : undefined}
               onSelect={(v) => setAmount(String(v))}
             />
+            <Card radius={16} padding={16}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>Require email to claim</div>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
+                    Only the owner of this email can claim the link
+                  </div>
+                </div>
+                <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
+              </div>
+              {protectEnabled && (
+                <div style={{ marginTop: 12 }}>
+                  <TextField
+                    placeholder="recipient@example.com"
+                    type="email"
+                    inputMode="email"
+                    value={email}
+                    onChange={setEmail}
+                    error={trimmedEmail && !validEmail ? "Enter a valid email address" : undefined}
+                    onSubmit={() => canContinue && setPhase("confirm")}
+                  />
+                </div>
+              )}
+            </Card>
           </div>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title="Continue"
-              isDisabled={!validAmount || overspent}
+              isDisabled={!canContinue}
               onClick={() => setPhase("confirm")}
             />
           </div>
@@ -137,12 +181,16 @@ export function NewLinkScreen() {
         <>
           <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
-              Anyone with the link can claim
+              {emailLocked ? `Only ${trimmedEmail} can claim` : "Anyone with the link can claim"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${parsed.toFixed(2)}</div>
           </div>
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <ConfirmationSheetDetailRow label="Link type" value="Direct" />
+            <ConfirmationSheetDetailRow
+              label="Link type"
+              value={emailLocked ? "Email-locked" : "Direct"}
+            />
+            {emailLocked && <ConfirmationSheetDetailRow label="Locked to" value={trimmedEmail} />}
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
             <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
           </Card>
@@ -174,7 +222,9 @@ export function NewLinkScreen() {
             <DoubleCheckIcon size={40} />
             <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 4px" }}>Link created</h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              ${link.amount} — share it with anyone, they claim it privately.
+              {link.flavor === "email"
+                ? `$${link.amount} — only ${link.email} can claim it, by signing in with that email in the zk.money app.`
+                : `$${link.amount} — share it with anyone, they claim it privately.`}
             </div>
           </div>
           <GlassRowCard>
@@ -211,7 +261,7 @@ export function NewLinkScreen() {
             <PrimaryGradientButton
               title="View link"
               buttonStyle="dark"
-              onClick={() => navigate(`/link#${link.fragment}`)}
+              onClick={() => navigate(`/link#${link.fragment}`, { replace: true })}
             />
           </div>
         </>

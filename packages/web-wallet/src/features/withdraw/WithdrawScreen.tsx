@@ -3,10 +3,12 @@ import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress } from "viem"
 import {
   useAccountContext,
+  useAddressScreening,
   useAssetContext,
   useAztecContext,
   useBalance,
   useContractServiceContext,
+  useScreener,
 } from "@obsidion/front-core"
 import {
   AmountChipRow,
@@ -24,6 +26,7 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { StageProgress } from "../../ui/StageProgress"
+import { useBack } from "../../ui/hooks"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
 type Phase = "form" | "confirm" | "proving" | "success"
@@ -48,6 +51,7 @@ const STAGES: { key: WithdrawStage; label: string }[] = [
  */
 export function WithdrawScreen() {
   const navigate = useNavigate()
+  const back = useBack("/")
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
@@ -63,6 +67,9 @@ export function WithdrawScreen() {
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<WithdrawStage>()
 
+  const screener = useScreener()
+  const { lastScreened, screen } = useAddressScreening(screener)
+
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
@@ -72,6 +79,26 @@ export function WithdrawScreen() {
   const shortRecipient = validRecipient
     ? `${recipient.slice(0, 6)}…${recipient.slice(-4)}`
     : recipient
+
+  // Screen the recipient once it parses as an address; typing and the quick-pick both land here.
+  useEffect(() => {
+    if (!validRecipient) {
+      void screen("")
+      return
+    }
+    const timer = setTimeout(() => void screen(getAddress(recipient)), 300)
+    return () => clearTimeout(timer)
+  }, [recipient, validRecipient, screen])
+
+  // The verdict for the CURRENT field value (a stale one must never clear a new address).
+  const screening =
+    validRecipient && lastScreened?.address === recipient.toLowerCase() ? lastScreened : null
+  const recipientCleared = screening?.status === "compliant"
+
+  useEffect(() => {
+    // Never the address (withdrawFunnel rule) — only that a verdict blocked the flow.
+    if (screening?.status === "blocked") fireEvent("screening_blocked", { flow: "withdraw" })
+  }, [screening?.status, screening?.address])
 
   useEffect(() => {
     fireEvent("withdraw_opened")
@@ -92,6 +119,7 @@ export function WithdrawScreen() {
           account: obsidionAccount,
           tokenService,
           contractService,
+          screener,
         },
         getAddress(recipient),
         amount,
@@ -117,7 +145,7 @@ export function WithdrawScreen() {
         title="Withdraw to Ethereum"
         leadingIcon={phase === "success" ? "close" : "back"}
         onLeading={() => {
-          if (phase === "form" || phase === "success") navigate("/")
+          if (phase === "form" || phase === "success") back()
           else if (phase === "confirm") setPhase("form")
         }}
       />
@@ -132,6 +160,30 @@ export function WithdrawScreen() {
               value={recipient}
               onChange={setRecipient}
             />
+            {validRecipient && !recipientCleared && (
+              <div style={{ fontSize: 13, marginTop: -8 }}>
+                {(!screening || screening.status === "screening") && (
+                  <span style={{ color: "var(--text-secondary)" }}>Checking address…</span>
+                )}
+                {screening?.status === "blocked" && (
+                  <span style={{ color: "var(--accent-red, #e66)" }}>
+                    {screening.reason?.message ?? "This address can't receive withdrawals."}
+                  </span>
+                )}
+                {screening?.status === "error" && (
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    Couldn't verify this address.{" "}
+                    <span
+                      role="button"
+                      onClick={() => void screen(getAddress(recipient))}
+                      style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
+                    >
+                      Retry
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
             {!l1.account && (
               <button type="button" style={rowButtonStyle} onClick={() => void l1.connect()}>
                 <GlassRowCard>
@@ -175,7 +227,7 @@ export function WithdrawScreen() {
               inputMode="decimal"
               value={amount}
               onChange={setAmount}
-              onSubmit={() => validAmount && validRecipient && !overspent && setPhase("confirm")}
+              onSubmit={() => validAmount && recipientCleared && !overspent && setPhase("confirm")}
               error={overspent ? `Not enough funds — your balance is $${boldBalance}` : undefined}
             />
             <AmountChipRow
@@ -187,7 +239,7 @@ export function WithdrawScreen() {
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title="Continue"
-              isDisabled={!validAmount || !validRecipient || overspent}
+              isDisabled={!validAmount || !recipientCleared || overspent}
               onClick={() => setPhase("confirm")}
             />
           </div>

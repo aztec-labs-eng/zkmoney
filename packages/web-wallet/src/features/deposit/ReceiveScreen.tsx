@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import {
+  useAddressScreening,
+  useAztecContext,
+  useContractServiceContext,
+  useScreener,
+} from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
 import {
   AmountChipRow,
@@ -16,11 +21,16 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { useCopy } from "../../ui/hooks"
+import { useBack, useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { useL1Wallet } from "./l1Wallet"
+import {
+  amountExceedsBalance,
+  InsufficientL1BalanceError,
+} from "./l1DepositTokenBalance"
+import { useL1TokenBalance } from "./useL1TokenBalance"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
   resolving: "Deriving your deposit address",
@@ -53,6 +63,7 @@ function friendlyError(e: unknown): string {
  */
 export function ReceiveScreen() {
   const navigate = useNavigate()
+  const back = useBack("/")
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
   const handle = loadWalletIdentity()?.handle
@@ -64,6 +75,8 @@ export function ReceiveScreen() {
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const screener = useScreener()
+  const { lastScreened, screen } = useAddressScreening(screener)
 
   const [deposit, setDeposit] = useState<DepositAddress>()
   const [amount, setAmount] = useState("")
@@ -74,10 +87,33 @@ export function ReceiveScreen() {
   // read, key unlock), so a second click can't buy a second derivation.
   const [generating, setGenerating] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  // Fetched on connect; ceiling for the amount field while typing (skipped when minting).
+  const l1Balance = useL1TokenBalance({
+    account: l1.account,
+    wrongChain: l1.wrongChain,
+  })
   const { copied, copy } = useCopy()
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
+  const overspent =
+    !mint && validAmount && !!l1Balance && amountExceedsBalance(amount, l1Balance)
+  const fundsError = overspent
+    ? `Not enough funds — your wallet holds ${l1Balance.display}`
+    : undefined
+
+  // Screen the depositing EOA on connect/switch — the relayer enforces the same policy at sweep
+  // time, so a blocked sender's deposit would otherwise sit unswept with no surface saying why.
+  useEffect(() => {
+    void screen(l1.account ?? "")
+  }, [l1.account, screen])
+  const senderScreening =
+    l1.account && lastScreened?.address === l1.account.toLowerCase() ? lastScreened : null
+  const senderCleared = senderScreening?.status === "compliant"
+
+  useEffect(() => {
+    if (senderScreening?.status === "blocked") fireEvent("screening_blocked", { flow: "deposit" })
+  }, [senderScreening?.status, senderScreening?.address])
 
   useEffect(() => {
     fireEvent("deposit_sheet_opened")
@@ -153,7 +189,7 @@ export function ReceiveScreen() {
   if (claiming) {
     return (
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <ScreenNavBar title="Add funds" leadingIcon="back" onLeading={() => navigate("/")} />
+        <ScreenNavBar title="Add funds" leadingIcon="back" onLeading={back} />
         <Card>
           <div
             style={{
@@ -190,12 +226,13 @@ export function ReceiveScreen() {
 
   const runDeposit = async () => {
     if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
+    if (!senderCleared || overspent) return
     setPhase("depositing")
     const elapsed = lapTimer()
     try {
       const res = await gateway.deposit(obsidionWallet, contractService, {
         target: deposit,
-        amountDisplay: parsed.toString(),
+        amountDisplay: amount.trim(),
         from: l1.account ?? undefined,
         mint,
         onStage: setStage,
@@ -208,9 +245,11 @@ export function ReceiveScreen() {
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
+      setPhase("form")
+      // Expected shortfall — amount-field gate should catch this; never the reportable modal.
+      if (e instanceof InsufficientL1BalanceError) return
       fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
       showReportableError(e, "deposit:send", { message: friendlyError(e) })
-      setPhase("form")
     }
   }
 
@@ -219,7 +258,7 @@ export function ReceiveScreen() {
       <ScreenNavBar
         title="Add funds"
         leadingIcon={phase === "sent" ? "close" : "back"}
-        onLeading={() => navigate("/")}
+        onLeading={back}
       />
 
       {phase === "depositing" && (
@@ -312,6 +351,31 @@ export function ReceiveScreen() {
                 </div>
               </GlassRowCard>
             )}
+            {l1.account && !senderCleared && (
+              <div style={{ fontSize: 13 }}>
+                {(!senderScreening || senderScreening.status === "screening") && (
+                  <span style={{ color: "var(--text-secondary)" }}>Checking your wallet…</span>
+                )}
+                {senderScreening?.status === "blocked" && (
+                  <span style={{ color: "var(--accent-red, #e66)" }}>
+                    {senderScreening.reason?.message ??
+                      "This wallet can't be used to deposit. Connect a different one."}
+                  </span>
+                )}
+                {senderScreening?.status === "error" && (
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    Couldn't verify your wallet.{" "}
+                    <span
+                      role="button"
+                      onClick={() => void screen(l1.account ?? "")}
+                      style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
+                    >
+                      Retry
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
             {l1.account && l1.wrongChain && (
               <PrimaryGradientButton
                 title={
@@ -330,6 +394,7 @@ export function ReceiveScreen() {
               inputMode="decimal"
               value={amount}
               onChange={setAmount}
+              error={fundsError}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -360,7 +425,9 @@ export function ReceiveScreen() {
             {deposit ? (
               <PrimaryGradientButton
                 title="Deposit"
-                isDisabled={!l1.account || l1.wrongChain || !validAmount}
+                isDisabled={
+                  !l1.account || l1.wrongChain || !validAmount || !senderCleared || overspent
+                }
                 onClick={runDeposit}
               />
             ) : (

@@ -41,7 +41,8 @@ export function EnterAppScreen() {
   const finish = (account: ObsidionAccount, entered: { handle: string; address: string }) => {
     setObsidionAccount(account)
     saveWalletIdentity({ ...entered, claimedAt: Date.now() })
-    navigate(next ?? "/")
+    // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
+    navigate(next ?? "/", { replace: true })
   }
 
   const enter = () =>

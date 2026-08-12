@@ -16,25 +16,38 @@ import {
   Spinner,
   StatusBadge,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
+import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
+import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
 import {
   claimSponsoredLink,
+  creatorRowFor,
   decodeLink,
+  refundSponsoredLink,
   viewLink,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
 
-const CLAIM_STAGES: { key: CreateStage; label: string }[] = [
+type ClaimStage = CreateStage | EmailClaimStage
+
+const CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
   { key: "building", label: "Reconstructing the link's escrow" },
   { key: "signing", label: "Authorizing with your passkey" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
+]
+
+/** Email flavor: Google sign-in + the zkJWT prove come before the claim itself. */
+const EMAIL_CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
+  { key: "signing-in", label: "Signing in with Google" },
+  { key: "proving-jwt", label: "Proving your email — this can take a minute" },
+  ...CLAIM_STAGES,
 ]
 
 /** Payment link detail (/link#fragment): amount, status, sponsored claim. */
@@ -46,18 +59,16 @@ export function LinkViewScreen() {
   const { tokenService, teeSigner } = useAssetContext()
   const { contractService } = useContractServiceContext()
 
-  /** Nullifier status needs only wallet + contracts — runs before passkey unlock. */
-  const viewDeps: ViewLinkDeps | undefined = useMemo(
+  /**
+   * Nullifier status needs only wallet + contracts. Keep account/tokenService OUT of this memo so
+   * unlock does not re-fire the claim check — status should already be known by sign-in time.
+   */
+  const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
       obsidionWallet && contractService
-        ? {
-            wallet: obsidionWallet,
-            contractService,
-            account: obsidionAccount,
-            tokenService: tokenService ?? undefined,
-          }
+        ? { wallet: obsidionWallet, contractService }
         : undefined,
-    [obsidionWallet, contractService, obsidionAccount, tokenService],
+    [obsidionWallet, contractService],
   )
 
   const claimDeps: SponsoredPaylinkDeps | undefined = useMemo(
@@ -76,11 +87,34 @@ export function LinkViewScreen() {
 
   const fragment = location.hash.replace(/^#/, "")
   const [link, setLink] = useState<PaymentLink | null>()
-  const [phase, setPhase] = useState<"view" | "claiming" | "claimed">("view")
-  const [stage, setStage] = useState<CreateStage>()
+  const [phase, setPhase] = useState<"view" | "claiming" | "claimed" | "reclaiming" | "reclaimed">(
+    "view",
+  )
+  const [stage, setStage] = useState<ClaimStage>()
   const [checking, setChecking] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
+  const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
+  const [chainNow, setChainNow] = useState<number>()
   const { copied, copy } = useCopy()
+
+  // Creator-side reclaim: only for an email link this device created, still unclaimed,
+  // and past its claim window (web deposits open immediately, so post-expiry is the
+  // only refund window). The window is defined in CHAIN time — the contract's check
+  // runs against block timestamps — so gate on the chain tip when it's readable and
+  // only fall back to wall clock while it isn't. Reclaiming additionally needs the
+  // creator's account unlocked.
+  const expiredCreatorLink =
+    link?.flavor === "email" &&
+    link.status === "unclaimed" &&
+    !!creatorRow &&
+    !creatorRow.isRefunded &&
+    !creatorRow.isClaimed &&
+    typeof creatorRow.untilClaimable === "number" &&
+    (chainNow ?? Date.now() / 1000) > creatorRow.untilClaimable
+  const reclaimable =
+    expiredCreatorLink &&
+    !!obsidionAccount &&
+    creatorRow?.obsidionAccountAddress === obsidionAccount.getAddress().toString()
 
   useEffect(() => {
     if (!fragment) {
@@ -96,9 +130,16 @@ export function LinkViewScreen() {
       setLink(null)
       return
     }
-    if (viewDeps) {
+    void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
+    if (statusDeps) {
+      void Promise.resolve(statusDeps.wallet.node?.getBlock("latest" as never))
+        .then(
+          (b) =>
+            !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)),
+        )
+        .catch(() => {})
       setChecking(true)
-      viewLink(viewDeps, fragment)
+      viewLink(statusDeps, fragment)
         .then((l) => !cancelled && setLink(l))
         // Transport failures keep the decoded view but tell the user the
         // status is unverified (viewLink only maps note-gone to "claimed").
@@ -115,7 +156,7 @@ export function LinkViewScreen() {
     return () => {
       cancelled = true
     }
-  }, [viewDeps, fragment])
+  }, [statusDeps, fragment])
 
   /**
    * Claiming needs the account key, and /link sits outside the wallet's unlock gate on purpose so a
@@ -147,14 +188,49 @@ export function LinkViewScreen() {
       )
       return
     }
+    const isEmail = link?.flavor === "email"
     setPhase("claiming")
     try {
-      await claimSponsoredLink(claimDeps, fragment, setStage)
+      // Email flavor: Google sign-in (nonce-bound to this account) + the in-browser zkJWT
+      // prove come first; the resulting proof rides the same sponsored claim batch.
+      let zkProof
+      if (isEmail) {
+        const params = decodePaylinkInline(fragment)
+        zkProof = await obtainEmailClaimProof(
+          claimDeps.account.getAddress(),
+          { ...params, email: params.email ?? link?.email },
+          setStage,
+        )
+      }
+      await claimSponsoredLink(claimDeps, fragment, setStage, zkProof)
       setPhase("claimed")
       setLink((l) => (l ? { ...l, status: "claimed" } : l))
     } catch (e) {
-      showReportableError(e, "paylink:claim")
-      fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+      if (e instanceof EmailMismatchError) {
+        showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
+      } else {
+        showReportableError(e, "paylink:claim")
+        fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+      }
+      setPhase("view")
+    }
+  }
+
+  const reclaim = async () => {
+    if (!claimDeps) {
+      showReportableError(
+        new Error("The wallet is still loading — try again in a moment"),
+        "paylink:reclaim",
+      )
+      return
+    }
+    setPhase("reclaiming")
+    try {
+      await refundSponsoredLink(claimDeps, fragment, setStage)
+      setPhase("reclaimed")
+    } catch (e) {
+      showReportableError(e, "paylink:reclaim")
+      fireEvent("action_failed", { action: "paylink:reclaim", code: failureCode(e) })
       setPhase("view")
     }
   }
@@ -174,15 +250,20 @@ export function LinkViewScreen() {
           </div>
         </Card>
       )}
-      {link && phase === "claiming" && (
+      {link && (phase === "claiming" || phase === "reclaiming") && (
         <div style={{ marginTop: 32 }}>
-          <StageProgress stages={CLAIM_STAGES} activeKey={stage} />
+          <StageProgress
+            stages={
+              phase === "claiming" && link.flavor === "email" ? EMAIL_CLAIM_STAGES : CLAIM_STAGES
+            }
+            activeKey={stage}
+          />
         </div>
       )}
-      {link && phase !== "claiming" && (
+      {link && phase !== "claiming" && phase !== "reclaiming" && (
         <>
           <div style={{ textAlign: "center", padding: "32px 0 24px" }}>
-            {(phase === "claimed" || link.status === "claimed") && (
+            {(phase === "claimed" || phase === "reclaimed" || link.status === "claimed") && (
               <div style={{ marginBottom: 12 }}>
                 <DoubleCheckIcon size={40} />
               </div>
@@ -190,17 +271,29 @@ export function LinkViewScreen() {
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
               {phase === "claimed"
                 ? "Claimed to your account"
-                : link.status === "claimed"
-                  ? "This link has already been claimed"
-                  : "This link holds"}
+                : phase === "reclaimed"
+                  ? "Refunded to your account"
+                  : link.status === "claimed"
+                    ? "This link has already been claimed"
+                    : link.flavor === "email"
+                      ? `This link holds — locked to ${link.email ?? "an email"}`
+                      : "This link holds"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
               <StatusBadge
                 label={
-                  checking ? "Checking…" : link.status === "claimed" ? "Claimed" : "Unclaimed"
+                  phase === "reclaimed"
+                    ? "Refunded"
+                    : checking
+                      ? "Checking…"
+                      : link.status === "claimed"
+                        ? "Claimed"
+                        : "Unclaimed"
                 }
-                badgeStyle={link.status === "claimed" ? "pending" : "awaitingClaim"}
+                badgeStyle={
+                  phase === "reclaimed" || link.status === "claimed" ? "pending" : "awaitingClaim"
+                }
               />
             </div>
           </div>
@@ -219,7 +312,7 @@ export function LinkViewScreen() {
               </div>
             </Card>
           )}
-          {link.status === "unclaimed" && (
+          {link.status === "unclaimed" && phase !== "reclaimed" && (
             <GlassRowCard>
               <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                 <Icon name="link" size={18} color="var(--text-secondary)" />
@@ -248,25 +341,66 @@ export function LinkViewScreen() {
               gap: 12,
             }}
           >
-            {link.status !== "unclaimed" ? (
+            {phase === "reclaimed" || link.status !== "unclaimed" ? (
               <PrimaryGradientButton
                 title="Go to wallet"
                 buttonStyle="dark"
                 onClick={() => navigate("/")}
               />
+            ) : link.flavor === "email" && (expiredCreatorLink || !emailClaimAvailable()) ? (
+              <>
+                {/* Expired: the claim window is over, only the creator's reclaim can spend the
+                    escrow. Unexpired but no Google client configured: the zkJWT claim can't run
+                    here — hand off to the app. */}
+                <div
+                  style={{
+                    textAlign: "center",
+                    color: "var(--text-secondary)",
+                    fontSize: 13,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {expiredCreatorLink
+                    ? "This link expired unclaimed — reclaim the funds to your account."
+                    : `Claim this link in the zk.money app on iPhone by signing in with ${
+                        link.email ?? "the locked email"
+                      }.`}
+                </div>
+                {reclaimable ? (
+                  <PrimaryGradientButton
+                    title="Reclaim funds"
+                    // claimDeps materializes after unlock (tokenService/teeSigner); an early
+                    // click would only hit the wallet-still-loading guard.
+                    isDisabled={checking || !claimDeps}
+                    onClick={reclaim}
+                  />
+                ) : expiredCreatorLink && !obsidionAccount ? (
+                  <PrimaryGradientButton
+                    title="Sign in with passkey"
+                    isLoading={signingIn}
+                    onClick={signIn}
+                  />
+                ) : null}
+                <PrimaryGradientButton
+                  title={copied ? "Copied!" : "Copy link"}
+                  buttonStyle={expiredCreatorLink ? "dark" : undefined}
+                  onClick={() => copy(link.url)}
+                />
+              </>
             ) : (
               <>
                 {obsidionAccount ? (
                   <PrimaryGradientButton
-                    title="Claim privately"
-                    isDisabled={checking}
+                    title={
+                      link.flavor === "email" ? "Sign in with Google & claim" : "Claim privately"
+                    }
+                    isDisabled={checking || !claimDeps}
                     onClick={claim}
                   />
                 ) : (
                   <PrimaryGradientButton
                     title="Sign in with passkey"
                     isLoading={signingIn}
-                    isDisabled={checking}
                     onClick={signIn}
                   />
                 )}

@@ -30,6 +30,7 @@ import {
   TransactionStorage,
   TransferReceiver,
   flushPendingConnectBacks,
+  startRequestFulfillmentReconciler,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -44,7 +45,7 @@ import {
 } from "@obsidion/front-core"
 import { ContractService, Network } from "@obsidion/sdk"
 import { NETWORK } from "../../config"
-import { RequestDelivery } from "../../utils/requestStorage"
+import { RequestDelivery, RequestStorage } from "../../utils/requestStorage"
 import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
 import { createRequestAnnounce } from "./RequestDeliveryAdapter"
 import { createRequestStoreWrites } from "./RequestStoreWritesAdapter"
@@ -143,6 +144,10 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     let driverStarted = false
     let appStateSub: { remove: () => void } | null = null
     let unregisterCatchUp: (() => void) | null = null
+
+    // Flip pending request rows whose claimed fulfilment tx verifies later
+    // (driver or hint-poller path). Independent of XMTP readiness.
+    const stopReconciler = startRequestFulfillmentReconciler(RequestStorage)
 
     const ensureDriver = async (): Promise<void> => {
       if (!active) return
@@ -294,10 +299,20 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       }
 
       // ── Payment-request receiver + delivery seam ─────────────────────────
-      // The receiver flips local request rows on incoming announce / fulfilled
-      // / declined messages; the delivery seam reassigns the `RequestDelivery`
-      // stub so an outgoing contact request is actually announced over XMTP.
-      const requestReceiver = new RequestReceiver(createRequestStoreWrites(), receiverLogger)
+      // Binding- and verification-gated — see RequestReceiver. The delivery
+      // seam reassigns the `RequestDelivery` stub so an outgoing contact
+      // request is actually announced over XMTP.
+      const requestReceiver = new RequestReceiver(
+        createRequestStoreWrites(),
+        receiverLogger,
+        {
+          resolveXmtpBinding: async (tag: string) => {
+            const resolution = await resolveTagViaRegistry(tag)
+            return resolution.status === "resolved" ? (resolution.xmtpAddress ?? null) : null
+          },
+        },
+        transactionStorage,
+      )
       const requestBroadcaster = new RequestBroadcaster(createXmtpSenderAdapter(manager))
       RequestDelivery.announce = createRequestAnnounce({
         broadcaster: requestBroadcaster,
@@ -410,6 +425,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       unsubscribe()
       appStateSub?.remove()
       unregisterCatchUp?.()
+      stopReconciler()
       XmtpInboxReceiverDriver.resetInstance()
     }
   }, [tokenService, obsidionAccount, rollupAddress, asyncStorage])

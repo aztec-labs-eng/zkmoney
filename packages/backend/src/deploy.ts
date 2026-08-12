@@ -72,6 +72,7 @@ import {
   DeploymentResult,
   DeploymentSummary,
 } from "./deploy.types.js"
+import { parseGoogleClientIds } from "./googleClientIds.js"
 import {
   DEFAULT_REGISTRY_PATH,
   saveDeploymentProgress,
@@ -798,6 +799,12 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
       "// `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in\n" +
       "// packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.\n" +
       `export const ZKJWT_VKEY_HASH = "${newHash}"\n` +
+      "// The vk itself (base64 of the committed circuits/zkJWT/target/vk/vk bytes): the [Field; 115]\n" +
+      "// PaylinkEmail.claim takes; hashing it must reproduce ZKJWT_VKEY_HASH (sdk getZkJwtVkey asserts).\n" +
+      "// prettier-ignore\n" +
+      `export const ZKJWT_VK_BASE64 = ${JSON.stringify(
+        Buffer.concat(vkFields.map((f) => f.toBuffer())).toString("base64"),
+      )}\n` +
       ZKJWT_VKEY_HASH_END
     const newConstants = before + newSection + after
     if (newConstants === currentConstants) {
@@ -918,18 +925,13 @@ function splitAroundMarkedSection(
   }
 }
 
-interface PaylinkClassIdSnapshot {
-  paylinks: Partial<Record<ContractName, string>>
-  token: string
-}
-
 /**
- * Recompute the paylink + token class IDs from on-disk artifacts and rewrite
- * the marker-bounded auto-gen section in `packages/core/src/constants/index.ts`.
+ * Recompute the paylink class IDs from on-disk artifacts and rewrite the
+ * marker-bounded auto-gen section in `packages/core/src/constants/index.ts`.
  *
- * This is the sole writer of `EXPECTED_PAYLINK_CLASS_IDS` /
- * `EXPECTED_TOKEN_CLASS_ID`. Consumers (PaylinkService.ts, oidc-jwk-cron,
- * mobile) import from `@obsidion/core/constants`.
+ * This is the sole writer of `EXPECTED_PAYLINK_CLASS_IDS`. Consumers
+ * (PaylinkService.ts, oidc-jwk-cron, mobile) import from
+ * `@obsidion/core/constants`.
  *
  * Preservation rule: when a paylink artifact is missing on disk (e.g. the
  * caller compiled only a subset), preserve the existing snapshot value from
@@ -938,7 +940,7 @@ interface PaylinkClassIdSnapshot {
  * left without a class id for that paylink, which would crash consumers at
  * module load.
  */
-async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> {
+async function refreshPaylinkClassIdSnapshot(): Promise<void> {
   const {
     readFileSync: readFs,
     writeFileSync: writeFs,
@@ -956,10 +958,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
     { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
   ]
-  const TOKEN_ARTIFACT = resolve(
-    repoRoot,
-    "packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json",
-  )
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
   const currentSource = readFs(constantsPath, "utf-8")
@@ -974,8 +972,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   // section is hand-written by deploy.ts, so the format is stable enough.
   const extractFromSection = (key: string): string | undefined =>
     section.match(new RegExp(`${key}\\s*:\\s*"(0x[0-9a-fA-F]+)"`))?.[1]
-  const extractTokenFromSection = (): string | undefined =>
-    section.match(/EXPECTED_TOKEN_CLASS_ID\s*=\s*\n?\s*"(0x[0-9a-fA-F]+)"/)?.[1]
 
   // Compute per-paylink class IDs (preserving prior values where artifacts
   // are missing on disk).
@@ -1002,23 +998,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     }
   }
 
-  // Compute token class ID (same preservation rule).
-  let token: string
-  if (existsSync(TOKEN_ARTIFACT)) {
-    const tokenArtifact = loadContractArtifact(JSON.parse(readFs(TOKEN_ARTIFACT, "utf-8")))
-    token = (await getContractClassFromArtifact(tokenArtifact)).id.toString()
-  } else {
-    const prior = extractTokenFromSection()
-    if (!prior) {
-      throw new Error(
-        `refreshPaylinkClassIdSnapshot: oxide_token_contract artifact not found at ${TOKEN_ARTIFACT} ` +
-          `and no prior EXPECTED_TOKEN_CLASS_ID exists. Run a full deploy or recompile.`,
-      )
-    }
-    console.log(`   oxide_token_contract: artifact missing, preserving prior snapshot value`)
-    token = prior
-  }
-
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
   const sortedKeys: ContractName[] = (["paylinkDirect", "paylinkEmail"] as ContractName[]).filter(
@@ -1038,9 +1017,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     "export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {\n" +
     paylinkLines +
     "\n}\n" +
-    "\n" +
-    "export const EXPECTED_TOKEN_CLASS_ID =\n" +
-    `  "${token}"\n` +
     PAYLINK_CLASS_IDS_END
 
   const newSource = before + newSection + after
@@ -1059,8 +1035,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     }
     console.log(`   Refreshed paylink class id snapshot in ${constantsPath}`)
   }
-
-  return { paylinks, token }
 }
 
 /**
@@ -1211,7 +1185,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Network-specific Google client env vars. Three-way so a mainnet deploy
   // doesn't register against the testnet Google client; the generic
   // (unsuffixed) var remains the final fallback for any network.
-  const googleClientId =
+  const googleClientIdEnv =
     options.googleClientId ??
     (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
@@ -1220,16 +1194,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
-  // Mainnet defaults both on so a bare `run:deploy:mainnet` resolves the locally
+  const googleClientIds = parseGoogleClientIds(googleClientIdEnv)
+
+  // Mainnet defaults it on so a bare `run:deploy:mainnet` resolves the locally
   // compiled artifacts with no artifact env to configure. An explicit env value
   // (including "false") always wins; testnet/sandbox keep the explicit opt-in.
-  const artifactDefault = network === Network.MAINNET
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT
     ? process.env.USE_HARDCODED_ARTIFACT === "true"
-    : artifactDefault
-  const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN
-    ? process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
-    : artifactDefault
+    : network === Network.MAINNET
 
   console.log(`\n🚀 Starting deployment to ${network}...`)
   console.log(`   Version: ${version}`)
@@ -1269,7 +1241,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     wallet.node,
     wallet.pxe,
     network,
-    { useHardcodedArtifact, useLocalArtifactForToken },
+    { useHardcodedArtifact },
     "",
   )
 
@@ -2090,7 +2062,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   await deployIfNeeded(
     DEFAULT_CONTRACTS.oidcKeyRegistry,
     async () => {
-      if (!googleClientId) {
+      if (googleClientIds.length === 0) {
         throw new Error("GOOGLE_CLIENT_ID is not set")
       }
 
@@ -2113,7 +2085,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const contract = await registryServer.deployOidcKeyRegistry()
       oidcKeyRegistryAddress = contract.address
 
-      // Batch add all AUDs + JWKs in a single tx
+      // Seed the allowlists; the server chunks the calls to fit the entrypoint's per-tx limit.
       const appleAud = process.env.APPLE_AUD || "xyz.obsidion.mobile"
       console.log("   Adding AUDs and JWKs to the OidcKeyRegistry...")
       const pkr = new PublicKeyRegistry()
@@ -2130,7 +2102,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       )
 
       await registryServer.batchAddAudsAndIssuerJwks(
-        [googleClientId, appleAud],
+        [...googleClientIds, appleAud],
         issuerJwks,
       )
 
@@ -2157,14 +2129,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         )
       }
 
-      const [tokenArtifact, paylinkArtifact, accountArtifact, claimFpcArtifact] = await Promise.all(
-        [
+      const [tokenArtifact, paylinkArtifact, paylinkEmailArtifact, accountArtifact, claimFpcArtifact] =
+        await Promise.all([
           contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
           contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
+          contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail),
           contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
           contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-        ],
-      )
+        ])
 
       return await buildClaimFpcConfig({
         sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
@@ -2180,6 +2152,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         artifacts: {
           token: tokenArtifact,
           paylinkDirect: paylinkArtifact,
+          paylinkEmail: paylinkEmailArtifact,
           account: accountArtifact,
           claimFpc: claimFpcArtifact,
         },

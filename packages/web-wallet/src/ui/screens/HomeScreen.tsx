@@ -5,10 +5,12 @@ import {
   Icon,
   IconCircle,
   PrimaryGradientButton,
+  TextField,
 } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { pastedLinkRoute } from "../../features/paylink/pastedLink"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import {
   useRegistrationEscalated,
@@ -44,6 +46,7 @@ export function HomeScreen() {
   const { boldBalance, boldAsset, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
+  const [pastedLink, setPastedLink] = useState("")
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
   const { entries, hydrated } = useActivityEntries(setDetail)
   useSipaDeposits()
@@ -231,6 +234,23 @@ export function HomeScreen() {
               title="Create payment link"
               buttonStyle="dark"
               onClick={() => navigate("/links/new")}
+            />
+            {/* SPA-routes a pasted link straight to /link# — no reload, PXE stays warm, MSK stays
+                unlocked. Navigates the moment the pasted text decodes as a paylink. */}
+            <TextField
+              placeholder="Paste a link to claim"
+              inputMode="url"
+              value={pastedLink}
+              onChange={(v) => {
+                setPastedLink(v)
+                const route = pastedLinkRoute(v)
+                if (route) navigate(route)
+              }}
+              error={
+                pastedLink.trim() && !pastedLinkRoute(pastedLink)
+                  ? "Not a payment link — check the full URL was copied."
+                  : undefined
+              }
             />
           </div>
         </div>

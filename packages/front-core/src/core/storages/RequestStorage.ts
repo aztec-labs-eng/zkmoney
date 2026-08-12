@@ -164,6 +164,22 @@ export class RequestStorage {
     })
   }
 
+  /**
+   * Remember an unverified fulfilment claim on a still-pending row. Status is
+   * untouched; the verified-transfer reconciler flips it once the on-chain
+   * transfer with this hash is verified.
+   */
+  async recordFulfillmentClaim(id: string, txHash: string): Promise<void> {
+    await this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      if (idx < 0 || all[idx].status !== "pending") return
+      if (all[idx].fulfillmentTxHash === txHash) return
+      all[idx] = { ...all[idx], fulfillmentTxHash: txHash }
+      await this.write(all)
+    })
+  }
+
   async remove(id: string): Promise<void> {
     await this.mutate(async () => {
       const all = await this.read()

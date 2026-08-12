@@ -2,6 +2,8 @@ export type LinkStatus = "unclaimed" | "claimed"
 
 export type CreateStage = "building" | "signing" | "proving" | "submitting"
 
+export type LinkFlavor = "direct" | "email"
+
 export interface PaymentLink {
   id: string
   url: string
@@ -10,5 +12,8 @@ export interface PaymentLink {
   /** Display amount, zkUSD. */
   amount: string
   status: LinkStatus
+  flavor: LinkFlavor
+  /** Email the claim is locked to (email flavor only; display hint from the fragment). */
+  email?: string
   createdAt: number
 }

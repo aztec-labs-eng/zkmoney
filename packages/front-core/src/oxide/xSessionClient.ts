@@ -37,6 +37,18 @@ function toBase64Url(bytes: ArrayBuffer | Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
+/** A server refusal, carrying its machine-readable reason (e.g. "x_account_too_young") for UI copy. */
+export class XSignInError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly reason?: string,
+  ) {
+    super(message)
+    this.name = "XSignInError"
+  }
+}
+
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, {
     method: "POST",
@@ -44,8 +56,12 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     body: JSON.stringify(body ?? {}),
   })
   if (!response.ok) {
-    const detail = (await response.json().catch(() => ({}))) as { error?: unknown }
-    throw new Error(`x sign-in ${response.status}: ${String(detail.error ?? response.statusText)}`)
+    const detail = (await response.json().catch(() => ({}))) as { error?: unknown; reason?: unknown }
+    throw new XSignInError(
+      `x sign-in ${response.status}: ${String(detail.error ?? response.statusText)}`,
+      response.status,
+      typeof detail.reason === "string" ? detail.reason : undefined,
+    )
   }
   return (await response.json()) as T
 }

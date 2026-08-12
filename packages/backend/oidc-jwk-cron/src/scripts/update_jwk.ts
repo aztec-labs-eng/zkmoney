@@ -7,27 +7,15 @@ import { JWKSyncService } from "../services/JWKSyncService.js"
 import { placeholder } from "./placeholder.js"
 
 async function main(): Promise<void> {
-  const networkId = process.env.NETWORK_ID || "1"
+  const { wallet, adminAccount, contractService, networkId, sendOptions } = await placeholder()
 
-  if (!networkId) {
-    console.error("NetworkId is required")
-    console.error("Set NETWORK_ID environment variable")
-    process.exit(1)
-  }
-
-  const { wallet, adminAccount } = await placeholder()
-
-  const registry = new OidcKeyRegistryServer(
-    wallet,
-    adminAccount,
-    networkId,
-  )
+  const registry = new OidcKeyRegistryServer(wallet, adminAccount, networkId, contractService)
 
   const jwkSyncService = new JWKSyncService(registry)
 
   try {
     console.log("Updating JWK IDs from supported OIDC issuers...")
-    await jwkSyncService.syncJwkKeys()
+    await jwkSyncService.syncJwkKeys(sendOptions)
     console.log("JWK IDs updated successfully")
   } catch (error) {
     console.error("Error updating JWK IDs:", error)

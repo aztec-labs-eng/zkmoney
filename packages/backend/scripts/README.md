@@ -85,7 +85,7 @@ Skips the entire pipeline above. Instead:
 3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
 4. Compiles the paylink contracts (email, direct)
 5. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
-   (`EXPECTED_PAYLINK_CLASS_IDS` + `EXPECTED_TOKEN_CLASS_ID`); consumers in the SDK
+   (`EXPECTED_PAYLINK_CLASS_IDS`); consumers in the SDK
    import from there
 
 No wallet, PXE, or node connection needed. Assumes classes are already registered on-chain.
@@ -128,13 +128,12 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `NODE_URL_MAINNET`             | Aztec node URL (mainnet)                                  | For mainnet (or `--nodeUrl`; no default)       |
 | `L1_RPC_URL_MAINNET`           | L1 RPC URL (mainnet)                                      | For mainnet (or `--l1RpcUrl`; no default)      |
 | `L1_RPC_URL_TESTNET`           | L1 RPC URL (testnet)                                      | Optional (falls back to public Sepolia)        |
-| `GOOGLE_CLIENT_ID`             | Google OAuth client ID                                    | For oidcKeyRegistry                            |
-| `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID (sandbox override)                 | Optional                                       |
-| `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID (testnet override)                 | Optional                                       |
-| `GOOGLE_CLIENT_ID_MAINNET`     | Google OAuth client ID (mainnet override)                 | Optional                                       |
+| `GOOGLE_CLIENT_ID`             | Google OAuth client ID(s), comma-separated                | For oidcKeyRegistry                            |
+| `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID(s) (sandbox override)              | Optional                                       |
+| `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID(s) (testnet override)              | Optional                                       |
+| `GOOGLE_CLIENT_ID_MAINNET`     | Google OAuth client ID(s) (mainnet override)              | Optional                                       |
 | `APPLE_AUD`                    | Apple Sign-In audience                                    | Default: xyz.obsidion.mobile                   |
 | `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService                | Default: true on mainnet, else false           |
-| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts                    | Default: true on mainnet, else false           |
 
 ## Examples
 
@@ -267,10 +266,12 @@ pnpm run:deploy -n testnet --version 0.0.2
 
 ### "GOOGLE_CLIENT_ID is not set"
 
-The oidcKeyRegistry deploy requires Google OAuth setup:
+The oidcKeyRegistry deploy requires Google OAuth setup. Google issues one client id per application
+type, so list every client whose id_tokens must claim — the iOS client for mobile, the Web client
+for the web wallet:
 
 ```bash
-export GOOGLE_CLIENT_ID="your-client-id"
+export GOOGLE_CLIENT_ID="<ios-client-id>,<web-client-id>"
 ```
 
 ### "No assertedToken address found in registry"

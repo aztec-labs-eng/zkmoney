@@ -72,7 +72,14 @@ describe("loadConfig — accepted credentials", () => {
     expect(config.xAuth?.clientId).toBe("cid")
     // Sized to outlive one onboarding burst plus a retry, not to persist.
     expect(config.xAuth?.sessionTtlSeconds).toBe(900)
+    // The Sybil price defaults ON; a tier opts out with 0, not in.
+    expect(config.xAuth?.minAccountAgeDays).toBe(365)
     expect(config.ensDomain).toBe("oxidestaging.eth")
+
+    process.env.OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS = "0"
+    expect(loadConfig().xAuth?.minAccountAgeDays).toBe(0)
+    process.env.OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS = "-1"
+    expect(() => loadConfig()).toThrow(/non-negative/)
   })
 
   it("refuses xauth without the wire ENS domain — the binding is minted into the session", () => {

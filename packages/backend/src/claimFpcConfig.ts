@@ -135,6 +135,7 @@ export interface ClaimFpcConfigInputs {
   artifacts: {
     token: ContractArtifact
     paylinkDirect: ContractArtifact
+    paylinkEmail: ContractArtifact
     account: ContractArtifact
     /** The FPC's own artifact — `broadcast_sipa_with_proof` is whitelisted BY_SELF. */
     claimFpc: ContractArtifact
@@ -161,9 +162,10 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 
 /**
  * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
- * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct
- * paylink create/claim pair, the alpha account's setup + intent-authorization entrypoints, and —
- * when SIPA is pinned — the FPC's own `broadcast_sipa_with_proof`.
+ * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
+ * email paylink create/claim pairs plus the email post-expiry refund, the alpha account's setup +
+ * intent-authorization entrypoints, and — when SIPA is pinned — the FPC's own
+ * `broadcast_sipa_with_proof`.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
@@ -191,6 +193,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 
   const accountClassId = (await getContractClassFromArtifact(artifacts.account)).id
   const paylinkClassId = (await getContractClassFromArtifact(artifacts.paylinkDirect)).id
+  const paylinkEmailClassId = (await getContractClassFromArtifact(artifacts.paylinkEmail)).id
   const tokenField = token.toField()
 
   const resolverKey = sipa ? k1PointLimbs(sipa.resolverStealthPublicKey) : null
@@ -198,8 +201,16 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   // The compiled circuit's own `CLAIM_FPC_OVERHEAD_GAS` goes in, so a deploy prices the overhead
   // the artifact it is about to deploy actually charges. Clients pass nothing and get the
   // metering-constant derivation, which this asserts equal to the artifact's number.
-  const { mAuth, mSipa, mSetup, mTransfer, mWithdraw, mPaylinkDeposit, mPaylinkClaim } =
-    deriveClaimFpcGasBudgets(claimFpcOverheadGas())
+  const {
+    mAuth,
+    mSipa,
+    mSetup,
+    mTransfer,
+    mWithdraw,
+    mPaylinkDeposit,
+    mPaylinkClaim,
+    mPaylinkEmailClaim,
+  } = deriveClaimFpcGasBudgets(claimFpcOverheadGas())
 
   const entries = [
     {
@@ -233,6 +244,31 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "claim"),
+      max_fee: pricedFee(mPaylinkClaim),
+    },
+    // Email flavor: deposit (direct-deposit budget — both flavors emit one PaylinkNote + the
+    // funding transfer), the recipient-authorized claim, and the post-expiry sender-authorized
+    // refund. The grace refund is fee-paying only — web links deposit with from_claimable = 0,
+    // so it has no window there. The refund reuses the direct-claim budget (same escrow-note
+    // spend + payout, one timestamp check instead of two + the registry view).
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkEmailClassId,
+      selector: await selectorField(artifacts.paylinkEmail, "deposit"),
+      max_fee: pricedFee(mPaylinkDeposit),
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkEmailClassId,
+      // Own budget: same structural spend as the direct claim plus the OidcKeyRegistry
+      // `assert_valid` view (a third enqueued public call with its own AVM residual).
+      selector: await selectorField(artifacts.paylinkEmail, "claim"),
+      max_fee: pricedFee(mPaylinkEmailClaim),
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkEmailClassId,
+      selector: await selectorField(artifacts.paylinkEmail, "refund_post_claim"),
       max_fee: pricedFee(mPaylinkClaim),
     },
     {

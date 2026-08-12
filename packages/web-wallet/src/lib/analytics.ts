@@ -6,6 +6,7 @@ export type AnalyticsEvent =
   | DEPOSIT_EVENT
   | WITHDRAW_EVENT
   | TX_TIMING_EVENT
+  | SCREENING_EVENT
 
 export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
 
@@ -27,6 +28,9 @@ export type ONBOARDING_EVENT =
 
 /** Screen-action failures, reported by useAsyncAction for any named action. */
 export type ACTION_EVENT = "action_failed"
+
+/** A Predicate verdict blocked a flow (`flow` prop only — never the address). */
+export type SCREENING_EVENT = "screening_blocked"
 
 /**
  * Contact-send funnel (ULT-497): one event per settled transfer, confirm-to-mine duration plus the

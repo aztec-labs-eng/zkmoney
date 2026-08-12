@@ -2,7 +2,8 @@
  * X sign-in: mints the session credential the browser gate consumes.
  *
  *   start()          — generate PKCE + state, stash the verifier server-side, return the authorize URL.
- *   createSession()  — redeem the code, identify the X account, bind the client's P-256 public key.
+ *   createSession()  — redeem the code, identify the X account, enforce the account-age floor,
+ *                      bind the client's P-256 public key.
  *
  * The client generates a NON-EXTRACTABLE key pair and sends only the public JWK, so the credential
  * cannot be exfiltrated from the browser even by script running on the origin. The service never
@@ -17,7 +18,7 @@ import { subjectForXUser } from "../../gating/xSessionCredential.js"
 import { boundNameDigest, composeWireNameHash } from "../domain/wireNameHash.js"
 import type { IdentityHasher } from "../../stores/identityHash.js"
 import type { PgXSessionStore } from "../../stores/PgXSessionStore.js"
-import type { XApi } from "./x_api.js"
+import type { XApi, XIdentity } from "./x_api.js"
 
 const X_AUTHORIZE_URL = "https://x.com/i/oauth2/authorize"
 /** `users.read` alone; `tweet.read` is required alongside it for the token to be issued at all. */
@@ -30,6 +31,8 @@ export interface XAuthServiceConfig {
   sessionTtlSeconds: number
   /** How long an unredeemed authorize round trip stays valid. */
   handshakeTtlSeconds: number
+  /** Minimum X account age to mint a session — what makes the Sybil anchor cost something. 0 disables. */
+  minAccountAgeDays: number
 }
 
 /** P-256 public JWK, as the browser's `exportKey("jwk")` produces it. */
@@ -96,18 +99,37 @@ export class XAuthService {
     const codeVerifier = await this.sessions.takeHandshake(p.state)
     if (!codeVerifier) throw new HttpError(400, "unknown or expired sign-in state")
 
-    let subject: string
-    let handle: string
+    let identity: XIdentity
     try {
       const { accessToken } = await this.api.exchangeCode(p.code, codeVerifier)
-      const identity = await this.api.identify(accessToken)
-      subject = subjectForXUser(identity.id)
-      // Lowercased once here; every consumer (the /domain/sign binding, the client's tag) reads
-      // the canonical form. X handles are [A-Za-z0-9_], so lowercasing is the whole normalization.
-      handle = identity.handle.toLowerCase()
+      identity = await this.api.identify(accessToken)
     } catch (err) {
       console.error("[xauth] code exchange failed:", err)
       throw new HttpError(401, "X sign-in failed")
+    }
+    const subject = subjectForXUser(identity.id)
+    // Lowercased once here; every consumer (the /domain/sign binding, the client's tag) reads
+    // the canonical form. X handles are [A-Za-z0-9_], so lowercasing is the whole normalization.
+    const handle = identity.handle.toLowerCase()
+
+    // Age floor on the Sybil anchor: fresh X accounts are free to mint, aged ones are not. The age
+    // is compared in memory and never stored. No created_at fails CLOSED — an unverifiable age must
+    // not pass the gate — but under its own reason so an X API change is diagnosable server-side.
+    const minAgeMs = this.config.minAccountAgeDays * 86_400_000
+    if (minAgeMs > 0) {
+      if (identity.createdAtMs === undefined) {
+        console.error("[xauth] /users/me carried no usable created_at; refusing sign-in")
+        throw new HttpError(403, "could not verify the age of this X account", {
+          details: { reason: "x_account_age_unknown" },
+        })
+      }
+      if (Date.now() - identity.createdAtMs < minAgeMs) {
+        throw new HttpError(
+          403,
+          `this X account is too new to sign up — accounts must be at least ${this.config.minAccountAgeDays} days old`,
+          { details: { reason: "x_account_too_young" } },
+        )
+      }
     }
 
     const sessionId = randomBytes(32).toString("base64url")

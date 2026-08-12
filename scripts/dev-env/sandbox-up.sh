@@ -162,7 +162,7 @@ REGISTRY_JSON="$BACKEND_DIR/address-registry/deployed-contracts.json"
 DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 run_deploy() {
   (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
-    USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
+    USE_HARDCODED_ARTIFACT=true \
     GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
     pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION")
 }
@@ -199,11 +199,11 @@ say "obsidion contracts OK"
 # MUST carry the same artifact env as run_deploy above. ClaimFPC's immutable config bakes the
 # whitelisted class ids and selectors, which are read off the artifacts — so a run that resolves
 # artifacts differently builds a materially different config from the one step 4 just deployed, and
-# the fingerprint reports drift that is really a flag mismatch. Without the flags this also has no
-# local artifacts to resolve and falls back to the remote registry.
+# the fingerprint reports drift that is really a flag mismatch. Without the flag there is no
+# artifact source left for a cold PXE, and resolution fails outright.
 say "deploying ClaimFPC"
 (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
-  USE_HARDCODED_ARTIFACT=true USE_LOCAL_ARTIFACT_FOR_TOKEN=true \
+  USE_HARDCODED_ARTIFACT=true \
   pnpm sandbox:deploy-claim-fpc) > "$LOG_DIR/claim-fpc.log" 2>&1 || {
   echo "ClaimFPC deploy failed (see $LOG_DIR/claim-fpc.log)"; exit 1; }
 say "ClaimFPC OK"
