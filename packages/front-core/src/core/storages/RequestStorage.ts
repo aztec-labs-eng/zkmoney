@@ -37,7 +37,10 @@ export interface PaymentRequest {
   tokenDecimals?: number
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
-  /** Hash of the L2 send that fulfilled this request. */
+  /** Hash of the L2 send that fulfilled this request. On a `pending` row this
+   * is an UNVERIFIED claim from a `request-fulfilled` signal — the row only
+   * flips to `fulfilled` once a verified incoming transfer with this hash
+   * lands (`RequestReceiver` / `requestFulfillmentReconciler`). */
   fulfillmentTxHash?: string
   /** Aztec network the request targets. */
   networkId?: string
@@ -161,6 +164,22 @@ export class RequestStorage {
       all[idx] = { ...all[idx], status, ...(txHash ? { fulfillmentTxHash: txHash } : {}) }
       await this.write(all)
       return { applied: true }
+    })
+  }
+
+  /**
+   * Remember an unverified fulfilment claim on a still-pending row. Status is
+   * untouched; the verified-transfer reconciler flips it once the on-chain
+   * transfer with this hash is verified.
+   */
+  async recordFulfillmentClaim(id: string, txHash: string): Promise<void> {
+    await this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      if (idx < 0 || all[idx].status !== "pending") return
+      if (all[idx].fulfillmentTxHash === txHash) return
+      all[idx] = { ...all[idx], fulfillmentTxHash: txHash }
+      await this.write(all)
     })
   }
 

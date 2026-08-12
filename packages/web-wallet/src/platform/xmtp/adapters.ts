@@ -24,10 +24,12 @@ import {
   type RequestStoreWrites,
   type RequestTagBindingResolver,
   type RequestTerminalStatus,
+  type StoredRequestView,
   type TransactionStorage,
   type TransactionStoreWrites,
   type TransferEventClaimsEnvelope,
   type VerifiedTransferEvent,
+  type VerifiedTransferReads,
 } from "@obsidion/front-core"
 import { resolveTagForCommit, verifyTag } from "../../features/contacts/registryResolution"
 import { requestsWriteLock } from "../storage/contactsLock"
@@ -129,6 +131,27 @@ export function createContactsByL2(contacts: {
   }
 }
 
+/**
+ * Verified-receive lookup for the request receiver's fulfilment gate: a
+ * `request-fulfilled` signal only flips a row once the cited tx exists as a
+ * verified `action:"receive"` row matching the request.
+ */
+export function createVerifiedTransferReads(
+  store: Pick<TransactionStorage, "findByTxHash">,
+): VerifiedTransferReads {
+  return {
+    async findVerifiedReceive(txHash: string) {
+      const tx = await store.findByTxHash(txHash)
+      if (!tx || tx.action !== "receive") return null
+      return {
+        tokenAddress: tx.token.address,
+        decimals: tx.token.decimals,
+        amount: tx.token.amount,
+      }
+    },
+  }
+}
+
 /** Receiver writes over the web `TransactionStorage` singleton (idempotent by txHash in-store). */
 export function createTransactionStoreWrites(
   store: Pick<TransactionStorage, "findByTxHash" | "addIncomingTokenTransaction">,
@@ -158,10 +181,22 @@ export function createRequestBindingResolver(
 /** Receiver writes over the front-core `RequestStorage`; same row mapping as mobile's adapter. */
 export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
   return {
-    async findById(requestId: string): Promise<{ contactTag: string } | null> {
+    async findById(requestId: string): Promise<StoredRequestView | null> {
       const row = await store.findById(requestId)
-      return row ? { contactTag: row.contactTag } : null
+      return row
+        ? {
+            contactTag: row.contactTag,
+            direction: row.direction,
+            amount: row.amount,
+            amountAtomic: row.amountAtomic,
+            tokenDecimals: row.tokenDecimals,
+            tokenAddress: row.tokenAddress,
+          }
+        : null
     },
+
+    recordFulfillmentClaim: (requestId: string, txHash: string) =>
+      store.recordFulfillmentClaim(requestId, txHash),
     async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
       const amount = Number(input.amountAtomic) / 10 ** input.decimals
       const request: PaymentRequest = {

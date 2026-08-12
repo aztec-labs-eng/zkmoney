@@ -26,6 +26,10 @@ export type {
 
 const store = new FrontCoreRequestStorage(asyncStorageAdapter)
 
+/** The underlying front-core store instance — for consumers that need the
+ * class surface itself (e.g. `startRequestFulfillmentReconciler`). */
+export const requestStorageInstance = store
+
 // Change listeners — UI hooks subscribe so lists react to XMTP arrivals and
 // status flips without polling. Notified after every successful write.
 export function subscribeToRequestChanges(listener: () => void): () => void {
@@ -57,6 +61,10 @@ export const RequestStorage = {
    */
   applyStatus: (id: string, status: RequestStatus, txHash?: string): Promise<{ applied: boolean }> =>
     store.applyStatus(id, status, txHash),
+
+  /** Remember an unverified fulfilment claim on a pending row (status untouched). */
+  recordFulfillmentClaim: (id: string, txHash: string): Promise<void> =>
+    store.recordFulfillmentClaim(id, txHash),
 
   async setStatus(id: string, status: RequestStatus): Promise<void> {
     await store.applyStatus(id, status)

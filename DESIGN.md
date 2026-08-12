@@ -716,14 +716,29 @@ link (`?openRequest`) and a stored incoming request (`?openRequestId`, from the 
 / activity rows); its Send drives `usePaymentFlow` (arming the confirm gate on open, re-arming if a
 proving cancel returns to review), and its Decline flips the stored row via `useDeclineRequest` (or,
 for a link with no local row, resolves the requester and signals directly) before showing the
-declined step. When a fulfilling send confirms, the payer signals `request-fulfilled` back and the
-requester's row flips `pending → fulfilled` (chat bubble → Received); a decline signals
-`request-declined` (→ Declined). The confirming send also **auto-adds the requester as a contact**
+declined step. When a fulfilling send confirms, the payer signals `request-fulfilled` back; on the
+requester's side that signal is **binding- and verification-gated, never trusted alone**. Sender
+binding (`RequestTagBindingResolver`, wired on web via `verifyTag` and on mobile via
+`resolveTagViaRegistry`): the DM peer must own the Registry's published XMTP binding for the tag it
+claims — the wire `requesterTag` on an announce, the stored row's `contactTag` on a flip — with a
+mismatch skipped and a resolver transport failure deferred. Fulfilment verification
+(`VerifiedTransferReads` + the store's `findById`/`recordFulfillmentClaim`): the receiver looks the
+cited tx hash up among verified `action:"receive"` rows (written only after the transfer verifier
+proved the on-chain `TransferEvent`) and flips the row `pending → fulfilled` (chat bubble →
+Received) only when the verified transfer's token + amount satisfy the request; if the transfer
+hasn't verified yet, the signal merely records the claimed hash on the still-pending row and
+`requestFulfillmentReconciler` (`packages/front-core/src/xmtp/requestFulfillmentReconciler.ts`,
+subscribed to `globalEventEmitter.incomingTransfer`, which fires from both the driver and the
+pending-hint-poller ingest paths) completes the join when it lands. Verification also lets an
+unbindable link row (`contactTag: ""`) accept fulfilment from any peer — the on-chain check
+replaces the binding there — and only ever applies to `direction:"outgoing"` rows (the payer flips
+their own incoming row locally). A decline signals `request-declined` (→ Declined); declines have
+no on-chain backstop, so they stay strictly binding-gated. The confirming send also **auto-adds the requester as a contact**
 (`PaymentLandingScreen` stages `packet.requesterTag` when the link is armed, and on send
 confirmation resolves it via `resolveTagViaRegistry` + writes it to `ContactStorage`, mirroring the
 QR-scan handoff add) — the requester tag always rides in the request packet, so a request link's
 sender is always known. The escrow `/claim#` link carries no creator tag, so a claim has no sender
-to auto-add. **Single-fulfilment:** the first `request-fulfilled` for a link's `requestId` closes
+to auto-add. **Single-fulfilment:** the first _verified_ fulfilment for a link's `requestId` closes
 the one row under a monotonic status guard; later payers still transfer on-chain but aren't linked
 to the closed request. "Any amount" links store amount 0 and fulfil on the first payment. No backend
 and no new contract — the `paylinkStorage` API host stays untouched. (Out of scope for now: L1
