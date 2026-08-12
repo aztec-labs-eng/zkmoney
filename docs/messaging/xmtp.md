@@ -3,26 +3,20 @@ title: XMTP Off-chain Messaging
 ---
 # XMTP Off-chain Messaging
 
-The wallet uses [XMTP](https://xmtp.org) for peer-to-peer messaging outside the
-Aztec protocol. It does two jobs today:
+The wallet uses [XMTP](https://xmtp.org) for best-effort peer-to-peer delivery outside the Aztec protocol. Four paths are shipped:
 
-1. **Discovery** — sender discovery (a placeholder until the handshake contract
-   lands), giving a form of non-interactive sender discovery.
-2. **Transfer notifications** — when you send a payment, you send the recipient an
-   "I just paid you" message over XMTP carrying the `txHash` so they can discover
-   and verify the incoming transfer against their PXE.
+1. **Forward notification discovery** — a tag resolves through the oxide Registry to an account whose signed XMTP binding supplies the recipient inbox address.
+2. **Transfer notifications** — after sending a payment, the sender announces its `txHash`; the recipient verifies the corresponding transfer against their PXE before displaying it.
+3. **Payment requests** — request, fulfilled, and declined lifecycle messages travel over XMTP for contact requests.
+4. **ConnectBack discovery** — a serverless QR/link packet gives the scanner the sharer's XMTP handle, and the scanner returns a one-time UUID over XMTP so both sides can add each other.
 
-**Future usage:** group chats, payment requests.
+XMTP is notification and coordination transport, not the source of truth for payments or identity. Transfer and request-fulfilment claims are checked against verified Aztec state, and tag claims are checked against the Registry where a forward binding exists.
 
-> Source of truth: `packages/sdk/src/xmtp/*` (codec, types),
-> `packages/front-core/src/xmtp/*` (client manager, message processing), and
-> `packages/cli/xmtp-bot/` (CLI). Mirrors the canonical "XMTP Spec" in the
-> ZKPassport Notion workspace.
+> Source of truth: `packages/sdk/src/xmtp/*` (identity, bindings, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag and binding reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/mobile/wallet-mobile/src/backend/xmtp/*` (React Native client and adapters).
 
 ## Identity derivation
 
-Each XMTP identity is a secp256k1 keypair deterministically derived from the
-user's Aztec secret:
+Each XMTP identity is a secp256k1 keypair deterministically derived from the user's Aztec secret:
 
 ```
 scalar     = sha256("OBSIDION_XMTP_SIGNING:" || secretBytes32) mod n
@@ -30,75 +24,97 @@ privateKey = scalar
 address    = keccak256(uncompressed_pubkey[1:])[-20:]   // EIP-55 checksummed
 ```
 
-Signing is local (`signEip191`). **Leaking the master secret key leaks this key
-too.**
+Signing is local through `signEip191`. Leaking the master secret leaks the XMTP key too.
 
-## Client lifecycle
+## Client ownership and lifecycle
 
-`XmtpClientManager` is a singleton with a single in-flight init promise. Messages
-are stored in encrypted async storage, managed by the XMTP React Native SDK.
+The concrete `XmtpClientManager` implementation lives at `packages/mobile/wallet-mobile/src/backend/xmtp/XmtpClientManager.ts`. It is a singleton with one shared in-flight initialization promise. A cold start uses `Client.create`; a warm start uses `Client.build` with the cached `xmtp.v2.inboxId`.
 
-## Registration
+Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` port in `packages/front-core/src/xmtp/types.ts` and the `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. The mobile manager satisfies that port structurally, while its sender and receiver mounts adapt the React Native XMTP SDK to front-core orchestration.
 
-The XMTP identity is bound to the user's tag in our backend DB (this binding is
-expected to change), committed to and derived during first onboarding of the app.
+The SDK's local message database is encrypted with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain; the key itself is not persisted. The inbox id is cached in AsyncStorage. The deterministic identity can be recreated from the master secret, but local history and installation state are separate and must not be treated as recovered merely because the identity is recoverable.
 
-## Storage, persistence & backup
+## Signed per-account binding
 
-The XMTP SDK provides an encrypted SQL database (256-bit AES) keyed by a
-`dbEncryptionKey`. Message bodies, the conversation list, and consent state all
-live in that DB.
+The retired `ens-gateway` no longer registers or resolves XMTP identities. Onboarding instead publishes a signed binding into the user's own L1 `OxideAccount` KV store as the trailing `setData` call in the sponsored signup batch.
 
-- **Identity** is recoverable on a fresh device / install because it is
-  deterministically derived from the master secret.
-- **Message history** is *not* — a fresh install starts with a fresh DB and needs
-  to be synced. XMTP provides
-  [Archive-Based Backups](https://docs.xmtp.org/chat-apps/list-stream-sync/archive-backups)
-  that can be pointed at iCloud etc.
+The slot is `XMTP_KV_KEY = keccak256("OBSIDION_XMTP_BINDING")`, pinned in `@obsidion/core/oxide`. The v1 value is a fixed 86-byte envelope:
 
-## Finding other users
+```
+version      1 byte
+xmtpAddress 20 bytes
+signature   65 bytes (EIP-191 r || s || v)
+```
 
-The gateway owns the tag → identity mapping; today this is the ens-gateway. In the
-future this can be an L1 ↔ L2 smart contract.
+The deterministic XMTP EOA signs:
 
-## Transfers & discovering incoming txs
+```
+OBSIDION_XMTP_BINDING:<version>:<chainId>:<lowercase OxideAccount address>
+```
 
-The sender uses XMTP to tell the recipient about a transfer; the recipient
-**verifies the claim against the chain before trusting it**.
+`buildXmtpBinding` constructs the envelope. `readXmtpBinding` reads `OxideAccount.getData` and accepts it only when the recovered signer equals the packed XMTP address. Naming the account and chain in the signed message prevents a foreign inbox substitution and cross-account or cross-chain replay.
 
-### The message
+For forward discovery, `RegistryTagResolver` resolves the tag to the oxide Registry `User` record and then reads that account's XMTP slot. An absent, malformed, unverifiable, or temporarily unreadable binding degrades only `xmtpAddress` to `null`; the tag and L2 address can still resolve. Existing accounts that predate this publish step are not forward-discoverable by tag for XMTP notification delivery until they publish a binding.
 
-One custom content type carries everything:
+This binding is forward-only: tag → account → XMTP address. It does not provide XMTP address → tag reverse resolution. It is also public account data; `DataChanged` logs retain the history of overwritten values.
+
+## ConnectBack QR/link discovery
+
+ConnectBack is the shipped contact-discovery flow. It is fully serverless: there is no gateway upload, encrypted blob, lookup endpoint, or server-side revocation.
+
+The sharer creates `{name}.zk.money/connect#<base64url-cbor>`. The fragment contains the complete packet and is decoded locally by `packages/front-core/src/core/handshake/handshakeInlineCodec.ts`. The integer-keyed CBOR packet includes a format/chain version, `kind: "handshake"`, the sharer's XMTP handle, a fresh UUID, and optional L1 stealth address, L2 address, and mint time. The tag in `{name}` is used for a Registry cross-check; the name-less `zk.money/connect#…` form is accepted as a lower-trust, non-discoverable form. Decode fails closed on malformed or unknown data.
+
+The flow is:
+
+1. The sharer records the fresh UUID in local `IssuedConnectStorage` and renders the inline link as a QR.
+2. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, adds the sharer as a contact or pending handshake, and sends the UUID to the packet's XMTP handle.
+3. The UUID travels as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. A failed send is persisted in `PendingConnectBackStorage` and retried on a later foreground/connectivity transition.
+4. The sharer's `ConnectBackReceiver` matches the authenticated DM sender and UUID against its local issued ledger, adds the scanner idempotently, and removes the UUID. There is no server blob to revoke.
+
+Reverse resolution remains intentionally unavailable after the gateway retirement: `packages/mobile/wallet-mobile/src/backend/xmtp/EnsGatewayXmtpClient.ts` is inert and always returns `null`. Consequently, the sharer normally stores the scanner as a non-routable `pending-handshake` contact keyed by the XMTP handle until a later Registry-backed L2 add can enrich it. A ConnectBack alone must not be treated as a verified payment route.
+
+Because the inline packet is unencrypted and cannot be revoked, anyone who sees a packet containing an L2 address learns that address permanently. The fragment is not sent in the HTTP request, but it can still be copied, logged by clients, or shared by its recipient.
+
+## Transfer notifications and incoming discovery
+
+The sender uses XMTP to announce a transfer; the recipient verifies the claim against the chain before trusting it.
+
+### Wire format
 
 - **Content type:** `obsidion.xyz/aztec-send-transfer:2.0`
-- **Codec:** `packages/sdk/src/xmtp/AztecSendTransferCodec.ts` (UTF-8 JSON,
-  Zod-validated on both encode and decode)
-- **Payload** (`AztecSendTransferContent`): `senderTag`, `token`, `amount`
-  (stringified bigint), `decimals`, `networkId`, optional `tokenSymbol` / `memo`,
-  and a required **`txHash`** — the hash of the on-chain tx that emitted the
-  transfer. The asserted-token contract emits the `TransferEvent` with
-  `MessageDelivery.ONCHAIN_UNCONSTRAINED`, so the recipient discovers it through
-  normal PXE block sync (scoped by `txHash`) and verifies it against the payload
-  via `TokenService.verifyTransferClaims` — there is no offchain ciphertext envelope.
+- **Codec:** `packages/sdk/src/xmtp/AztecSendTransferCodec.ts`; UTF-8 JSON, Zod-validated on encode and decode.
+- **Payload:** `senderTag`, token address, base-unit `amount`, `decimals`, `networkId`, required `txHash`, and optional `tokenSymbol` and `memo`.
 
-### Send side
+The asserted-token contract emits `TransferEvent` with `MessageDelivery.ONCHAIN_UNCONSTRAINED`. The recipient discovers the event through normal PXE block sync, scopes verification by `txHash`, and checks the decoded event against the notification claims with `TokenService.verifyTransferClaims`. No off-chain event ciphertext is carried in the XMTP payload.
 
-After the Aztec tx is sent to the network, the wallet sends this information to
-the recipient over XMTP.
+### Send and receive
 
-### Receive side
+After the Aztec transaction is submitted, the wallet resolves the recipient's current signed binding and hands the typed message to `TransferBroadcaster` for best-effort delivery. A missing binding, an unreachable XMTP inbox, or a transport failure does not affect the on-chain transfer.
 
-Receipt is **stream-fed**: `XmtpInboxReceiverDriver` subscribes to the message
-stream as a fast-path "this conversation changed" signal, backed by a
-per-conversation cursor + verifier budget and a periodic full sweep so nothing is
-missed. Every received message flows through a message processor
-(`TransferReceiver`) that verifies the on-chain `TransferEvent` is genuine before
-the transfer is trusted.
+On receipt, `XmtpInboxReceiverDriver` combines a message-stream fast path with persisted per-conversation cursors, bounded verifier work, and periodic sweeps. It dispatches the message to `TransferReceiver`, which resolves the sender tag through the Registry, probes the receipt, verifies the on-chain event, checks its recipient and sender, and only then stores the incoming transfer.
 
-### Pending-tx tracking
+The XMTP message can arrive before the transaction is mined or before the recipient's PXE has scanned its block. In that case the receiver writes a pending receive hint and the poller retries verification; unverified claims are never surfaced as completed transfers.
 
-Because the sender broadcasts *before* the tx confirms, the recipient routinely
-receives a message whose `txHash` isn't on-chain yet. These land in a dedicated
-holding area instead of being dropped; the chain is checked for their status, and
-they are only surfaced in the UI once confirmed. (The utility of this decreases
-once pipelining is introduced in v5.)
+The repository targets Aztec v5.1.0. `HandshakeRegistry` is the upstream standard contract imported from `@aztec/standard-contracts/handshake-registry` for constrained-delivery flows; it does not provide wallet discovery. Current XMTP transfer notifications use the v2 `txHash` plus the asserted token's on-chain unconstrained event described above.
+
+## Payment requests
+
+Payment requests are shipped. A request is off-chain metadata plus a notification; fulfilling it performs an ordinary L2 send, with no escrow and no request contract.
+
+### XMTP codec and lifecycle
+
+`AztecPaymentRequestCodec` lives at `packages/sdk/src/xmtp/AztecPaymentRequestCodec.ts`. Its XMTP content type is **`obsidion.xyz/payment-request:1.0`**: `authorityId` (domain) `obsidion.xyz`, type `payment-request`, major version 1, minor version 0. It encodes a Zod-validated UTF-8 JSON union keyed by `requestId`:
+
+- `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
+- `request-fulfilled` carries the request id, fulfilment transaction hash, and network.
+- `request-declined` carries the request id and network.
+
+Fallback text is deliberately generic (`Payment request`, `Request paid`, or `Request declined`) so clients without the codec do not receive request details through fallback rendering.
+
+### Delivery and verification
+
+Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. On mobile, `packages/mobile/wallet-mobile/src/backend/xmtp/RequestDeliveryAdapter.ts` is the concrete seam behind `RequestDelivery.announce`: it resolves the contact's current `xmtpAddress` through `RegistryTagResolver`, builds the announcement, and sends it through `RequestBroadcaster`. Delivery is best-effort and a local outgoing row remains stored when resolution or delivery fails. Shareable link requests have no fixed contact, so this adapter skips them; their request data travels inline in the `/request#<fragment>` link instead.
+
+Inbound lifecycle messages are dispatched by `XmtpInboxReceiverDriver` to front-core's `RequestReceiver`. A request announcement is accepted only when the authenticated XMTP peer matches the claimed requester's signed Registry binding. Declined signals are similarly binding-gated against the stored contact.
+
+A `request-fulfilled` signal is never sufficient proof of payment. `RequestReceiver` looks up the cited hash among verified incoming transfers and requires the token and amount to satisfy the outgoing request. If the transfer has not verified yet, it stores only the claimed hash; `requestFulfillmentReconciler` completes the join when the verified receive later arrives. Link requests without a fixed contact can rely on this on-chain verification in place of a sender binding.
