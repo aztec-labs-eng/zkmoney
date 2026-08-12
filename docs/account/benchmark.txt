@@ -1,5 +1,6 @@
-
-
+> **Historical only:** this is a stale modular-era benchmark. It profiles the external
+> `EcdsaK256Module` and pre-v5 kernels, not the current inline v5 account. Do not use these figures
+> as current performance data; re-benchmarking is still required.
 
 ### entrypoint
 
