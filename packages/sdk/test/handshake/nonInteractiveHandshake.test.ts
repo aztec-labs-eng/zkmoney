@@ -1,11 +1,11 @@
 /**
  * Non-interactive send-to-new-user on the production AssertedToken.
  *
- * AssertedToken uses `ONCHAIN_UNCONSTRAINED` delivery. The TEE-attested operation batch appends
- * `publish_da`. A fresh recipient whose keys exist only on a second PXE discovers a fresh sender's
- * first transfer and event through PXE sync alone. No recipient transaction, offchain message, or
- * `registerSender` is needed. The recipient then sends tokens back in their first sponsored
- * transaction, and the sender discovers the return the same way.
+ * AssertedToken delivers its notes and `TransferEvent` with `onchain_constrained`. The TEE-attested
+ * operation batch appends `publish_da`. A fresh recipient whose keys exist only on a second PXE
+ * discovers a fresh sender's first transfer and event through PXE sync alone. No recipient
+ * transaction, offchain message, or `registerSender` is needed. The recipient then sends tokens
+ * back in their first sponsored transaction, and the sender discovers the return the same way.
  *
  * Requires a live sandbox (`aztec start --local-network`, which includes Anvil for the L1
  * portal + TEE stack). Bring-up shape: see assertedTokenBringUp.ts.
