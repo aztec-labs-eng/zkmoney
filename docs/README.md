@@ -6,7 +6,7 @@ title: zk.money Documentation Index
 
 Read [`DESIGN.md`](../DESIGN.md) first. It is the authoritative system design for the wallet, protocols, package architecture, backend services, CI, infrastructure, and release model. For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
 
-This index covers every tracked human-authored document in `docs/`: the 36 Markdown files other than this index plus the non-Markdown account benchmark. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards.
+This index covers every tracked human-authored document in `docs/`: the 36 Markdown files other than this index plus the non-Markdown account benchmark. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
 
 Lifecycle labels:
 
@@ -46,7 +46,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`fees/fpc.md`](fees/fpc.md) | ObsidionFPC App-Attest sponsorship and ClaimFPC NameClaim subscriptions, quotas, and immutable Merkle policies. Also covers sponsored paylinks, withdrawals, transfers, and SIPA, and distinguishes the L1 onboarding paymaster from the development-only SponsorFPC. |
+| `current` | [`fees/fpc.md`](fees/fpc.md) | ObsidionFPC App-Attest sponsorship and ClaimFPC NameClaim subscriptions, quotas, and immutable Merkle policies. Also covers proof-gated SIPA self-broadcast sponsorship and distinguishes the L1 onboarding paymaster from the development-only SponsorFPC. |
 
 ## Paylinks and messaging
 
