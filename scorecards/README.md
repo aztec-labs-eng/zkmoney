@@ -34,15 +34,13 @@ again.
 - Account service ([scorecard](account-service-scorecard.md)) — the L1
   [ERC-4337](glossary.md#erc-4337-account-abstraction) onboarding operator and its three signer
   roles
-- Web wallet ([scorecard](web-wallet-scorecard.md)) — the browser wallet (in development; not
-  merged)
+- Web wallet ([scorecard](web-wallet-scorecard.md)) — the merged browser wallet
 - Mobile app ([scorecard](mobile-app-scorecard.md)) — the iOS app, on-device PXE, native proving,
   the App Store release path
 - Wallet contracts ([scorecard](wallet-contracts-scorecard.md)) — zk.money's own L2 Noir set plus
   the L1 contracts we deploy ourselves
-- Backend services ([scorecard](backend-services-scorecard.md)) — email-registry (with the
-  [JWK](glossary.md#jwk-and-jwks) cron), address-registry, and config-service, its planned
-  replacement
+- Backend services ([scorecard](backend-services-scorecard.md)) — address-registry, config-service,
+  and the separate [OIDC JWK](glossary.md#jwk-and-jwks) cron worker (`oidc-jwk-cron`)
 
 Each card defines its own scope under **Component Description** and **Interfaces**.
 
@@ -95,22 +93,9 @@ Four themes cut across every card:
    versioning. Because the mechanisms exist, these checks are cheap to turn green and expensive to
    leave red.
 
-3. **Prod does not exist yet.** `iac/envs/prod/app` is written but not applied. The launch (decision
-   2026-07-28) contains account-service and `email-registry` with its
-   [JWK](glossary.md#jwk-and-jwks) cron; the `fees` service and the paylink store are removed from
-   the product entirely. The `email-registry` prod path is still
-   commented out of the workflow and the prod root, so the decided topology has no pipeline yet.
-   Several cards therefore score CI/CD against a pipeline that has run zero times.
+3. **Prod does not exist yet.** The production infrastructure is written but not applied. The initial production runtime topology enables account-service only, with the static address registry alongside it; `oidc-jwk-cron`, `zkmoney-api`, the paylink store, and config-service are disabled, and the production deploy workflow builds and rolls only account-service. Several cards therefore score CI/CD against a pipeline that has run zero times.
 
-4. **The launch decisions have user-visible consequences.** Email paylinks are in the launch, so
-   the key-publishing cron must run from day one: without it, nothing republishes Apple's and
-   Google's login-token signing keys on-chain, the stored set goes stale, and email paylinks stop
-   being claimable (DESIGN.md §2.6). Its transactions pay through `PasswordFPC`, deployed and
-   funded with bridged [fee juice](glossary.md#fee-juice) at launch. `sponsorFPC` stays off mainnet
-   — its unconditional sponsorship makes it drainable, and its reserve would be real money — so
-   `recoverSigningKey` is disabled, because its recovery transaction pays its fee through that
-   contract. Neither is a bug. Both are decisions whose downstream cost is easier to see on a card
-   than in a runbook.
+4. **The deferred JWK cron has user-visible consequences.** `oidc-jwk-cron` is a standalone worker rather than part of an HTTP service. When enabled it republishes Apple's and Google's login-token signing keys on-chain so email paylinks remain claimable (DESIGN.md §2.6), and its transactions fail closed unless a deployed and funded `PasswordFPC` can pay their fees. Because the cron is deferred from the initial production topology, PasswordFPC is not an initial-launch dependency; enabling the cron requires provisioning both together. `sponsorFPC` stays off mainnet — its unconditional sponsorship makes it drainable, and its reserve would be real money — so `recoverSigningKey` is disabled because its recovery transaction pays through that contract. These are deployment decisions whose downstream cost is easier to see on a card than in a runbook.
 
 Three claims from the calls do not match the code. The cards record the code:
 
