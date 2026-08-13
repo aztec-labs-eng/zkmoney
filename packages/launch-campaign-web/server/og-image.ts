@@ -155,13 +155,6 @@ export interface OgImageDeps {
 /** Null when the store (S3, or local disk in dev) or xAI is unconfigured (overridable per piece
  * for tests). */
 export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): OgImageService | null {
-  const storeDesc = deps.store
-    ? "injected"
-    : env.bucket && env.region
-      ? `s3 bucket ${env.bucket}`
-      : env.localDir
-        ? `local dir ${env.localDir}`
-        : null
   const store =
     deps.store ??
     (env.bucket && env.region
@@ -175,7 +168,6 @@ export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): O
     debugLog("og cards disabled: %s", !store ? "no image store configured" : "no XAI_API_KEY")
     return null
   }
-  debugLog("og card service ready (store: %s)", storeDesc)
   return {
     async ensure(handle) {
       const key = ogImageKey(handle)
