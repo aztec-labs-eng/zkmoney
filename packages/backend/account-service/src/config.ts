@@ -291,8 +291,10 @@ function assertTestModeAllowed(chainId: bigint, isTestMode: boolean, chainIdIsEx
 
 /**
  * The five values a config profile supplies. Present = profile mode, which is selected by
- * CONFIG_PROFILE_URL being set (see app.ts). The matching env vars are then IGNORED, not merged: a
- * half-profile half-env config is exactly the ambiguity profile mode exists to delete.
+ * CONFIG_PROFILE_URL being set (see app.ts). Four of the matching env vars are then IGNORED, not
+ * merged: a half-profile half-env config is exactly the ambiguity profile mode exists to delete.
+ * `OXIDE_ACCOUNT_L1_RPC_URL` is the deliberate exception and still wins — see the note at its read
+ * site; a keyed endpoint is a credential a public document cannot carry.
  */
 export interface ProfileSuppliedConfig {
   chainId: bigint
