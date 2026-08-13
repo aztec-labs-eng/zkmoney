@@ -40,22 +40,20 @@ export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Pr
 export interface ContractServiceOptions {
   useHardcodedArtifact: boolean
   fetchFunction?: FetchFunction
-  /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
-  addressRegistryURL?: string
   /**
-   * Where contract addresses come from. Omitted → the address registry over HTTP.
+   * Where contract addresses come from.
    * `"profile"` → the `config` snapshot below, whose one writer is `applyConfig`, so the
-   * address mutators throw. `"local-ledger"` → storage alone, written by the caller, with no
-   * registry fetch (the deploy scripts, whose local registry file is the source of truth).
+   * address mutators throw. `"local-ledger"` → storage alone, written by the caller
+   * (the deploy scripts, whose local ledger file is the source of truth).
    * Independent of the oxide overlay — disable that with `oxideEnvProfile: null`.
    */
-  source?: "profile" | "local-ledger"
+  source: "profile" | "local-ledger"
   /** The address snapshot backing `source: "profile"`. Required there, ignored elsewhere. */
   config?: ContractServiceConfig
   /**
    * Oxide env-registry profile override. An explicit profile forces it; `null`
    * disables the oxide overlay entirely; omitted → the `config` snapshot's own
-   * `oxide` pointer in profile mode, else `OXIDE_ENV_PROFILES[network]`.
+   * `oxide` pointer in profile mode, else the per-network default.
    */
   oxideEnvProfile?: OxideEnvProfile | null
   /**
@@ -64,7 +62,7 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
-  /** Called after L1 addresses are fetched from registry (token, portal, factory) */
+  /** Called after L1 addresses are loaded (token, portal, factory) */
   onL1AddressesLoaded?: (addresses: {
     token: string
     portal: string

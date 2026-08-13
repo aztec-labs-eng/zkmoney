@@ -107,9 +107,7 @@ export const setupTest = async (): Promise<TestSetupResult> => {
     Network.SANDBOX,
     {
       useHardcodedArtifact: isLocalArtifact,
-      // Sandbox tests run no address-registry backend, so the addresses this file writes are
-      // the whole truth. (useHardcodedArtifact above only affects artifact loading; it does
-      // NOT short-circuit the registry HTTP fetch on getContractAddress paths.)
+      // The addresses this file writes into storage are the whole truth.
       source: "local-ledger",
       oxideEnvProfile: null,
     },
