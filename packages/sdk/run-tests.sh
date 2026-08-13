@@ -241,7 +241,6 @@ check_requirements() {
     # Check and clear ports that might be in use
     check_port 8080
     check_port 8081
-    check_port 8082
     check_port 3456  # Auto-shielder port
     
     print_success "All requirements met"
@@ -269,7 +268,7 @@ docker ps -q --filter "publish=8080" 2>/dev/null | xargs -r docker stop 2>/dev/n
 docker stop $(docker ps -q --filter "ancestor=aztecprotocol/aztec" 2>/dev/null) 2>/dev/null || true
 
 # Kill any remaining processes on the ports we need
-for port in 3456 8080 8081 8082; do
+for port in 3456 8080 8081; do
     pids=$(lsof -ti :"$port" 2>/dev/null || true)
     if [ -n "$pids" ]; then
         echo "$pids" | xargs kill -9 2>/dev/null || true

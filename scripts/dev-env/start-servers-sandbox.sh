@@ -28,8 +28,8 @@ for arg in "$@"; do
 done
 
 # Contract version slot. Defaulted below once node is resolved, to CONTRACT_SERVICE_VERSION — the
-# key address-registry serves at /addresses/latest.json and every ContractService stamps locally, so a
-# slot deployed under anything else is invisible to the wallet. Override for a one-off.
+# ledger key every ContractService stamps locally, so a slot deployed under anything else is
+# invisible to the wallet. Override for a one-off.
 CONTRACT_VERSION="${CONTRACT_VERSION:-}"
 
 # Dual-rollup harness modes (packages/sdk/test/migration/harness). This tree's Aztec pin can't speak to
@@ -130,6 +130,14 @@ SDK_DIST="$BACKEND_DIR/../sdk/dist/index.js"
 if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
   echo "Building @obsidion/sdk (missing compiled contracts/sdk dist)..."
   (cd "$BACKEND_DIR" && "${PNPM[@]}" build:sdk)
+  echo ""
+fi
+
+# The profile generator and config-service import the compiled @obsidion/config-service leaf.
+CONFIG_LEAF_DIST="$REPO_ROOT/packages/config-service/dist/index.js"
+if [ ! -f "$CONFIG_LEAF_DIST" ]; then
+  echo "Building @obsidion/config-service (missing compiled leaf dist)..."
+  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:config-service)
   echo ""
 fi
 
@@ -235,9 +243,11 @@ sleep 2
 
 # Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
 # GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
+# config-service is deliberately UNOFFSET: one document server on the base band, serving the
+# profile and oxide manifest this tree just generated (each band lives in its own tree).
 PORT_OFFSET="${PORT_OFFSET:-0}"
 ACCOUNT_PORT=$((5060 + PORT_OFFSET))
-ADDR_PORT=$((8082 + PORT_OFFSET))
+CONFIG_PORT=8083
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
 ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
 ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
@@ -256,7 +266,7 @@ done
 
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
-echo "  Address Registry    → localhost:$ADDR_PORT"
+echo "  Config Service      → localhost:$CONFIG_PORT"
 echo "  Account Service     → localhost:$ACCOUNT_PORT"
 echo "  Resolver Service    → localhost:$RESOLVER_PORT"
 if [ "$WITH_ENCLAVE" = "1" ]; then
@@ -266,20 +276,37 @@ echo ""
 
 # Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
 # harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+for port in $ACCOUNT_PORT $CONFIG_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
 sleep 1
 
-# 3. Start address registry first — other services fetch L1 addresses from it
-(cd "$BACKEND_DIR/address-registry" && \
-  PORT=$ADDR_PORT \
-  ADDRESS_REGISTRY_LATEST_VERSION="$CONTRACT_VERSION" \
-  OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-sandbox.json}" \
-  "${PNPM[@]}" exec tsx serve.ts) &
-PID_ADDR=$!
-sleep 2
+# 3. Sandbox config profile + config-service first — the document server profile-mode clients boot
+# from, and the manifest authority. It must be serving /oxide/sandbox.json before any manifest
+# consumer starts: the relayer's run.sh fetches it once with no retry.
+CONFIG_DIR="$BACKEND_DIR/config-service"
+PROFILE_DIR="$CONFIG_DIR/generated"
+echo "Generating sandbox config profile..."
+(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox)
+(cd "$CONFIG_DIR" && \
+  PORT=$CONFIG_PORT \
+  CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \
+  OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-$MANIFEST_PATH}" \
+  "${PNPM[@]}" start) &
+PID_CONFIG=$!
+for _ in $(seq 1 30); do
+  if curl -sf "http://localhost:$CONFIG_PORT/profiles/sandbox.json" >/dev/null 2>&1 \
+    && curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.json" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+if ! curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.json" >/dev/null 2>&1; then
+  echo "config-service is not serving the sandbox profile + oxide manifest on :$CONFIG_PORT"
+  kill $PID_CONFIG 2>/dev/null || true
+  exit 1
+fi
 
 # 4. Start all other services in background
 (cd "$BACKEND_DIR/account-service" && \
@@ -319,7 +346,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
   wait_enclave || {
-    kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+    kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
     exit 1
   }
 
@@ -335,12 +362,12 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
     wait_enclave || {
-      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     }
     if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
-      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     fi
   fi
@@ -356,7 +383,7 @@ PID_RELAYER=$!
 
 echo ""
 echo "All services started ($NETWORK)"
-echo "  Address Registry  PID: $PID_ADDR"
+echo "  Config Service    PID: $PID_CONFIG"
 echo "  Account Service   PID: $PID_ACCOUNT"
 echo "  Resolver Service  PID: $PID_RESOLVER"
 if [ -n "$PID_ENCLAVE" ]; then
@@ -368,5 +395,5 @@ echo "Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait

@@ -18,7 +18,7 @@ import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
 } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS, SERVICE_PORTS } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
@@ -1064,7 +1064,12 @@ deployment and only writes config from those supplied addresses.`)
         NETWORK: "sandbox",
         AZTEC_NODE_URL: aztecNodeUrl,
         L1_RPC_URL: l1RpcUrl,
-        OXIDE_ENV_REGISTRY_URL: `${hostUrl}:${port(8082)}/oxide/sandbox.json`,
+        // config-service serves the manifest on the base band only; offset-band runs
+        // override with an explicit OXIDE_ENV_REGISTRY_URL.
+        OXIDE_ENV_REGISTRY_URL: env(
+          "OXIDE_ENV_REGISTRY_URL",
+          `${hostUrl}:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
+        ),
         OXIDE_VERSION: version,
         // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly and
         // reads the subsidy-manager live from this same manifest (as --deposit-subsidy-manager, plus
@@ -1124,7 +1129,10 @@ deployment and only writes config from those supplied addresses.`)
   }
 
   console.log(`Wrote oxide sandbox manifest: ${manifestPath}`)
-  console.log(`Manifest URL: ${hostUrl}:${port(8082)}/oxide/sandbox.json`)
+  console.log(
+    `Manifest URL (once config-service serves it): ` +
+      `${hostUrl}:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
+  )
   console.log(`Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local`)
 }
 

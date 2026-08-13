@@ -84,7 +84,7 @@ pnpm --prefix packages/backend sandbox:fund-sponsor-fpc
 
 This bridges + claims fee-juice into the already-deployed `sponsorFPC`, paid via the canonical `SponsoredFPC` (free/unlimited in sandbox) — takes a few seconds. If you deploy with `--includes sponsorFPC` (or any subset that redeploys it) after this, re-run the funding step; a fresh `sponsorFPC` address always starts at zero.
 
-Re-run the full deploy whenever Anvil/Aztec restarts — each contract's own staleness check (`node.getContract` against its recorded address) detects a dead registry entry from a prior chain and deploys fresh automatically, without needing `--force` (which `sponsorFPC` specifically ignores; see the script's own comment on limited per-sandbox fee-juice supply — this is also why funding is a separate step rather than baked into deploy). `address-registry` re-reads `deployed-contracts.json` from disk on every request, so a fresh deploy takes effect immediately with no service restart — the addresses are fetched by the app at runtime, not baked into the JS bundle, so a plain retry (no rebuild) picks them up.
+Re-run the full deploy whenever Anvil/Aztec restarts — each contract's own staleness check (`node.getContract` against its recorded address) detects a dead registry entry from a prior chain and deploys fresh automatically, without needing `--force` (which `sponsorFPC` specifically ignores; see the script's own comment on limited per-sandbox fee-juice supply — this is also why funding is a separate step rather than baked into deploy). The app reads addresses from the sandbox config profile, which is generated from `deployed-contracts.json` — after a fresh deploy, regenerate it (`pnpm --prefix packages/backend/config-service generate:sandbox`, or just re-run the launcher, which does it every run); config-service re-reads the document per request, so no service restart or app rebuild is needed beyond that.
 
 ## Start Backend Services
 
@@ -96,7 +96,7 @@ scripts/dev-env/start-servers-sandbox.sh
 
 The launcher starts:
 
-- `address-registry` on `8082`
+- `config-service` on `8083` (the generated sandbox profile + the oxide manifest at `/oxide/sandbox.json`)
 - `account-service` on `5060`
 - `resolver-service` on `5070` (the CCIP deposit-address gateway + SIPA watcher)
 - `oxide-relayer` (sweeps funded SIPAs into the portal; deposits-only by default)
@@ -120,9 +120,9 @@ Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build
 Smoke the local endpoints:
 
 ```sh
-curl -s http://localhost:8082/health
-curl -s http://localhost:8082/addresses/latest.json
-curl -s http://localhost:8082/oxide/sandbox.json
+curl -s http://localhost:8083/health
+curl -s http://localhost:8083/profiles/sandbox.json
+curl -s http://localhost:8083/oxide/sandbox.json
 curl -s http://localhost:5010/health
 curl -s http://localhost:5060/health
 curl -s http://localhost:5070/health
@@ -138,7 +138,7 @@ address, mint local L1 sandbox tokens and transfer them to that SIPA from the ba
 pnpm --prefix packages/backend oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 ```
 
-The helper reads `address-registry/sandbox.json` or `http://localhost:8082/oxide/sandbox.json`,
+The helper reads `address-registry/sandbox.json` (pass `--manifestPath` for another band's file),
 uses the local `TestERC20`, checks the configured SIPA deposit-fee floor, mints to the local
 token-owner EOA, and transfers to the SIPA address. `resolver-service` and `oxide-relayer` (started
 by the launcher above) discover and sweep it automatically — no enclave needed for deposits.
@@ -159,13 +159,13 @@ EXPO_PUBLIC_NETWORK=sandbox
 EXPO_PUBLIC_NODE_URL_SANDBOX=http://localhost:8080
 EXPO_PUBLIC_L1_RPC_URL_SANDBOX=http://localhost:8545
 
-EXPO_PUBLIC_ADDRESS_REGISTRY_URL=http://localhost:8082/addresses/latest.json
+EXPO_PUBLIC_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json
+EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID=sandbox
 EXPO_PUBLIC_ACCOUNT_SERVICE_URL=http://localhost:5060
 EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true
 
+# `local` dials config-service's /oxide/sandbox.json; no manifest URL needed.
 EXPO_PUBLIC_OXIDE_ENV=local
-EXPO_PUBLIC_OXIDE_VERSION=v4
-EXPO_PUBLIC_OXIDE_MANIFEST_URL=http://localhost:8082/oxide/sandbox.json
 EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true
 
 EXPO_PUBLIC_USE_SPONSOR_FPC=true
@@ -209,7 +209,7 @@ Native proving is representative only in a Release build. The sandbox manifest r
 All of the following are confirmed working end-to-end on-device, in this order:
 
 - Aztec node returns `node_getNodeInfo`.
-- `address-registry` serves `/oxide/sandbox.json`.
+- `config-service` serves `/profiles/sandbox.json` and `/oxide/sandbox.json`.
 - Mobile boots with `EXPO_PUBLIC_NETWORK=sandbox`.
 - Account onboarding reaches local `account-service` and completes (needs the account-service signup quota raised for repeat runs — see Troubleshooting).
 - Tag claim/registration succeeds against the local Oxide `Registry`.
@@ -224,7 +224,7 @@ All of the following are confirmed working end-to-end on-device, in this order:
 
 If the app cannot reach local services on a device, rerun
 `packages/mobile/wallet-mobile/scripts/set-device-ip.sh`, verify `EXPO_PUBLIC_DEV_MACHINE_IP`, and
-re-fetch `http://<LAN-IP>:8082/oxide/sandbox.json` from the device network. If only L1 RPC fails,
+re-fetch `http://<LAN-IP>:8083/oxide/sandbox.json` from the device network. If only L1 RPC fails,
 check `http://<LAN-IP>:8545`; Anvil must be bound to `0.0.0.0` or forwarded with `socat`.
 
 If `pnpm oxide:sandbox:deploy` fails during account-service configuration, restart Anvil and Aztec from a clean state and rerun the deploy script.

@@ -146,7 +146,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * defaults, the account-service port is the one written into its generated .env.sandbox (so a
  * PORT_OFFSET band rides along), zkmoney-api is the 5090 sandbox-up.sh starts it on (5070 belongs
  * to resolver-service here), the paylink origin is the one PaylinkService composes links against,
- * and the oxide manifest is served by the address registry.
+ * and the oxide manifest is config-service's own `/oxide/sandbox.json` route (serve.ts reads it
+ * from OXIDE_SANDBOX_MANIFEST_PATH).
  */
 export function sandboxEndpoints(
   env: NodeJS.ProcessEnv = process.env,
@@ -161,7 +162,7 @@ export function sandboxEndpoints(
     accountServiceUrl: `http://localhost:${port ?? SERVICE_PORTS.accountService}`,
     zkmoneyApiUrl: "http://localhost:5090",
     paylinkDomain: env.PAYLINK_DOMAIN || "https://paylink.zk.money",
-    oxideManifestUrl: `http://localhost:${SERVICE_PORTS.addressRegistry}/oxide/sandbox.json`,
+    oxideManifestUrl: `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
   }
 }
 

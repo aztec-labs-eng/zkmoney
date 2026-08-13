@@ -109,7 +109,7 @@ const ENDPOINTS: SandboxEndpoints = {
   accountServiceUrl: "http://localhost:5060",
   zkmoneyApiUrl: "http://localhost:5090",
   paylinkDomain: "https://paylink.zk.money",
-  oxideManifestUrl: "http://localhost:8082/oxide/sandbox.json",
+  oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
 }
 
 function build(overrides: Partial<Parameters<typeof buildSandboxProfile>[0]> = {}) {
@@ -299,7 +299,7 @@ describe("sandbox endpoints", () => {
       accountServiceUrl: "http://localhost:5160",
       zkmoneyApiUrl: "http://localhost:5090",
       paylinkDomain: "https://paylink.zk.money",
-      oxideManifestUrl: "http://localhost:8082/oxide/sandbox.json",
+      oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
     })
     expect(sandboxEndpoints({}, join(dir, "absent")).accountServiceUrl).toBe(
       "http://localhost:5060",

@@ -17,8 +17,10 @@ const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, "../../..")
 const DEFAULT_CONSTANTS = resolve(REPO_ROOT, "packages/core/src/constants/index.ts")
+// v4 = the frozen worktree's own manifest server; v5 = this tree's config-service
+// (base band only — the launcher never serves documents on an offset port).
 const DEFAULT_V4_URL = "http://localhost:8082/oxide/sandbox.json"
-const DEFAULT_V5_URL = "http://localhost:8182/oxide/sandbox.json"
+const DEFAULT_V5_URL = "http://localhost:8083/oxide/sandbox.json"
 const DEFAULT_V4_PATH = resolve(
   REPO_ROOT,
   "../obsidion-wallet-migration-v4/packages/backend/address-registry/sandbox.json",
@@ -31,8 +33,9 @@ function printHelp(): void {
   console.log(`Usage:
   pnpm oxide:sandbox:pin-generations
 
-Reads the v4 (:8082) and v5 (:8182) oxide manifests and rewrites portalAddress + erc20Address
-(+ rollup version) on the matching GENERATIONS entries in packages/core/src/constants/index.ts.
+Reads the v4 (:8082, the frozen worktree's server) and v5 (:8083, this tree's config-service —
+base band only) oxide manifests and rewrites portalAddress + erc20Address (+ rollup version) on
+the matching GENERATIONS entries in packages/core/src/constants/index.ts.
 
 Options:
   --constants <path>   GENERATIONS source file (default: packages/core/src/constants/index.ts)
