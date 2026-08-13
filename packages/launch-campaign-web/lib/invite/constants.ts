@@ -49,7 +49,7 @@ export const OG_TEMPLATE_PATH = "lib/invite/og-template.png"
 /** Prompt sent to the xAI image edit API; "{handle}" is replaced with the user's X handle. */
 export const OG_IMAGE_PROMPT =
   "Edit the attached zk.money invitation card template. Keep the layout, background, colors and " +
-  "branding exactly as they are. Render the payment tag \"{handle}.zk.money\" prominently in the " +
+  "branding exactly as they are. Render the payment tag \"{handle}\" prominently in bold in the " +
   "card's central tag area, in the same clean sans-serif style as the template. Do not add any " +
   "other text, logos or decorations. The result must be a crisp 1200x630 social share card."
 

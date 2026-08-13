@@ -168,19 +168,29 @@ export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): O
     debugLog("og cards disabled: %s", !store ? "no image store configured" : "no XAI_API_KEY")
     return null
   }
+  // The client polls while a card generates, and every poll re-ensures; collapsing concurrent
+  // ensures of one key into one task keeps that from fanning out duplicate xAI calls.
+  const inFlight = new Map<string, Promise<string>>()
   return {
-    async ensure(handle) {
+    ensure(handle) {
       const key = ogImageKey(handle)
-      if (await store.exists(key)) {
-        debugLog("og card %s already stored, reusing", key)
+      const running = inFlight.get(key)
+      if (running) return running
+      const task = (async () => {
+        if (await store.exists(key)) {
+          debugLog("og card %s already stored, reusing", key)
+          return key
+        }
+        debugLog("og card %s not stored yet, generating for @%s", key, handle)
+        const started = Date.now()
+        const image = await generate(handle)
+        await store.put(key, image, "image/png")
+        debugLog("og card %s stored (%d bytes, %dms total)", key, image.length, Date.now() - started)
         return key
-      }
-      debugLog("og card %s not stored yet, generating for @%s", key, handle)
-      const started = Date.now()
-      const image = await generate(handle)
-      await store.put(key, image, "image/png")
-      debugLog("og card %s stored (%d bytes, %dms total)", key, image.length, Date.now() - started)
-      return key
+      })()
+      inFlight.set(key, task)
+      void task.catch(() => {}).finally(() => inFlight.delete(key))
+      return task
     },
     publicUrl: (key) => store.publicUrl(key),
   }

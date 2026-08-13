@@ -2,7 +2,7 @@ import { Backdrop, GradientButton, UserHeader, XGlyph } from "../components/Chro
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
-import { displayInviteUrl, useInviteUrl } from "../invites"
+import { displayInviteUrl, useInviteUrl, useOgCardUrl } from "../invites"
 import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
@@ -17,6 +17,7 @@ export function Verified() {
   const { user, arriveAtQueue } = useApp()
   const stats = useQueueStats()
   const shareUrl = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
+  const ogCardUrl = useOgCardUrl()
   if (!user) return null
 
   const onShare = () => {
@@ -41,7 +42,7 @@ export function Verified() {
           </p>
         </div>
         <div className="lcw-verified__card">
-          <ShareCard user={user} link={displayInviteUrl(shareUrl)} />
+          <ShareCard user={user} link={displayInviteUrl(shareUrl)} ogImageUrl={ogCardUrl} />
           <p className="lcw-verified__jump">Jump the queue by sharing your @tag on X</p>
         </div>
         <div className="lcw-verified__actions">

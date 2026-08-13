@@ -3,7 +3,7 @@
 // gesture). When the backend is unreachable (front-end-only dev) callers fall back to the mock
 // referral link.
 
-import { useEffect, useReducer } from "react"
+import { useEffect, useReducer, useState } from "react"
 import {
   INVITE_CODE_RE,
   INVITE_COOKIE_MAX_AGE_SECONDS,
@@ -39,6 +39,49 @@ export function prefetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
     }
   })()
   return pending
+}
+
+/** Drops the cache and refetches; used while waiting out the server-side card generation. */
+export function refreshInviteLinks(): Promise<InviteLinkInfo[] | null> {
+  cached = null
+  pending = null
+  return prefetchInviteLinks()
+}
+
+const cachedOgCardUrl = () => cached?.find((link) => link.ogImageUrl)?.ogImageUrl ?? null
+
+/**
+ * URL of the user's generated OG card, null while it doesn't exist. Generation runs server-side
+ * for ~10s after sign-up, so this polls the links for up to a minute before settling on null
+ * (callers keep their fallback rendering then).
+ */
+export function useOgCardUrl(): string | null {
+  const [url, setUrl] = useState<string | null>(cachedOgCardUrl)
+  useEffect(() => {
+    if (url) return
+    let cancelled = false
+    const apply = (links: InviteLinkInfo[] | null): boolean => {
+      const hit = links?.find((link) => link.ogImageUrl)?.ogImageUrl ?? null
+      if (hit && !cancelled) setUrl(hit)
+      return hit !== null
+    }
+    void prefetchInviteLinks().then(apply)
+    let attempts = 0
+    const timer = setInterval(() => {
+      if (++attempts > 12) {
+        clearInterval(timer)
+        return
+      }
+      void refreshInviteLinks().then((links) => {
+        if (apply(links)) clearInterval(timer)
+      })
+    }, 5000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [url])
+  return url
 }
 
 /** Cached share URL for a source type, falling back to the mock link. */

@@ -69,6 +69,28 @@ describe("createOgImageService", () => {
     expect(generate).toHaveBeenCalledTimes(1)
   })
 
+  it("collapses concurrent ensures of one handle into a single generation", async () => {
+    const store = memoryStore()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const generate = vi.fn(async () => {
+      await gate
+      return new Uint8Array([7])
+    })
+    const service = createOgImageService(OG_ENV, { store, generate })!
+
+    const [a, b] = [service.ensure("goosetavo"), service.ensure("goosetavo")]
+    release()
+    expect(await a).toBe(await b)
+    expect(generate).toHaveBeenCalledTimes(1)
+
+    // A later ensure hits the stored card, not the in-flight map.
+    await service.ensure("goosetavo")
+    expect(generate).toHaveBeenCalledTimes(1)
+  })
+
   it("generates once per handle and reuses the stored card afterwards", async () => {
     const store = memoryStore()
     const generate = vi.fn(async () => new Uint8Array([1, 2, 3]))
@@ -99,7 +121,7 @@ describe("generateCardImage", () => {
         response_format: string
       }
       expect(body.model).toBe("grok-imagine-image-2.0")
-      expect(body.prompt).toContain("honktheg00se.zk.money")
+      expect(body.prompt).toContain('"honktheg00se"')
       expect(body.prompt).not.toContain("{handle}")
       expect(body.image.type).toBe("image_url")
       expect(body.image.url).toMatch(/^data:image\/png;base64,iVBOR/)
