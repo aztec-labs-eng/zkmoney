@@ -2,8 +2,9 @@ import { DatabaseSync } from "node:sqlite"
 import { getMigrations } from "better-auth/db/migration"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
 import { authSchemaOptions } from "../server/auth"
-import type { Db } from "../server/db"
+import { dbGet, type Db } from "../server/db"
 import { dropAllTables, migrate } from "../server/migrate"
 
 const ALL_MIGRATIONS = [
@@ -30,12 +31,39 @@ async function expectSchemaComplete(database: pg.Pool | DatabaseSync) {
   expect(toBeAdded).toHaveLength(0)
 }
 
+// Every table the app owns beyond better-auth's; querying one that a migration failed to create
+// throws, so a fresh-start run through ALL_MIGRATIONS is checked table by table.
+const APP_TABLES = [
+  "eligibility_claim",
+  "reward_action_type",
+  "reward_action",
+  "invite_link",
+  "invite_link_visit",
+  "invite_referral",
+  "push_subscription",
+  "push_notification",
+]
+
+async function expectAppSchema(db: Db) {
+  for (const table of APP_TABLES) {
+    const row = await dbGet<{ n: number | string }>(db, `select count(*) as "n" from "${table}"`)
+    expect(row, table).not.toBeNull()
+  }
+  // The reward catalogue seed landed, matching the constants the code awards against.
+  const seeded = await dbGet<{ n: number | string }>(
+    db,
+    `select count(*) as "n" from "reward_action_type"`,
+  )
+  expect(Number(seeded!.n)).toBe(REWARD_ACTION_TYPES.length)
+}
+
 describe("sqlite migrations", () => {
-  it("creates the full better-auth schema and is idempotent", async () => {
+  it("runs every migration from a fresh database and is idempotent", async () => {
     const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
     const ran = await migrate(db)
     expect(ran).toEqual(ALL_MIGRATIONS)
     await expectSchemaComplete(db.database)
+    await expectAppSchema(db)
     expect(await migrate(db)).toEqual([])
   })
 
@@ -62,7 +90,9 @@ describe("sqlite migrations", () => {
   })
 })
 
-// Postgres variant needs a live disposable database; opt in with e.g.
+// Postgres variant needs a live disposable database (CI provides one via the
+// ci-launch-campaign.yml service container, so a broken Postgres migration
+// fails CI); locally opt in with e.g.
 //   TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/postgres pnpm test
 const pgUrl = process.env.TEST_DATABASE_URL
 describe.skipIf(!pgUrl)("postgres migrations", () => {
@@ -79,11 +109,12 @@ describe.skipIf(!pgUrl)("postgres migrations", () => {
     await pool.end()
   })
 
-  it("creates the full better-auth schema and is idempotent", async () => {
+  it("runs every migration from a fresh database and is idempotent", async () => {
     const db: Db = { kind: "postgres", pool: pool! }
     const ran = await migrate(db)
     expect(ran).toEqual(ALL_MIGRATIONS)
     await expectSchemaComplete(pool!)
+    await expectAppSchema(db)
     expect(await migrate(db)).toEqual([])
   })
 })

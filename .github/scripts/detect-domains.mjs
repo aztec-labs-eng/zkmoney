@@ -152,6 +152,10 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
+    // Self-contained (no @obsidion workspace deps); its tests carry their own fresh-start
+    // migration coverage for both SQL dialects (ci-launch-campaign.yml).
+    launch_campaign: all || any("packages/launch-campaign-web/"),
+
     // One per terraform root+env. ci-infra.yml and deploy-infra.yml carry a job per flag, named
     // so tf-root.sh can derive the path (and environment flag) from the job id. The two app
     // flags both key on the joint iac/deployment root — one flagged root, two tiers.
