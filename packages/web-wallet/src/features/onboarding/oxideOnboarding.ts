@@ -11,7 +11,7 @@
  * sandbox and the e2e keep using a synthetic keyId and never open a popup.
  */
 import { Fr } from "@aztec/aztec.js/fields"
-import { createPublicClient, keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
+import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import {
   AccountServiceClient,
@@ -23,10 +23,7 @@ import {
   matchWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
-  fetchSignupResolver,
-  oxideEnvFromTuple,
   pubkeyToR1KeyArg,
-  resolveTagViaRegistry,
   startOxideRegistrationSession,
   type NameClaimResponse,
   type OxideRegistrationStage,
@@ -41,9 +38,10 @@ import type {
   RecoverPasskeyResult,
 } from "@obsidion/sdk"
 import { ALIVE_TIMEOUT_MS, clearRelay, msSinceAlive, readResult, X_RELAY_KEYS } from "./xAuthRelay"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { resolveTagForCommit } from "../contacts/registryResolution"
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -87,10 +85,6 @@ function ensureKeyId(): string {
 
 function bigintTo32(value: bigint): Uint8Array {
   return toBytes(toHex(value, { size: 32 }))
-}
-
-function l1Client(config: WebWalletConfig) {
-  return createPublicClient({ transport: l1Transport(config) })
 }
 
 function pubkeyHexFrom(x: Buffer, y: Buffer): string {
@@ -249,16 +243,8 @@ export async function signInWithX(
   return { handle: credential.handle, credential }
 }
 
-export async function getClaimStatus(
-  handle: string,
-  config: WebWalletConfig,
-): Promise<ClaimStatus> {
-  const resolution = await resolveTagViaRegistry(handle, {
-    publicClient: l1Client(config),
-    ...config.oxideProfile,
-    network: config.network,
-    chainId: config.l1ChainId,
-  })
+export async function getClaimStatus(handle: string): Promise<ClaimStatus> {
+  const resolution = await resolveTagForCommit(handle)
   // Unclaimed names are reserved for whoever typed them; a claimed one (incl. a
   // stale-rollup record) routes to /enter, where the passkey proves ownership.
   return resolution.status === "notFound" ? "reserved" : "claimed"
@@ -324,15 +310,7 @@ export async function claimTag(
   credential?: XSessionCredential,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<ClaimTagOutcome> {
-  const tuple = await getOxideTuple(config)
-  const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
-  const publicClient = l1Client(config)
-  const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
-  const env = oxideEnvFromTuple(tuple, {
-    resolver,
-    l1ChainId: config.l1ChainId,
-    accountFactory,
-  })
+  const { env, publicClient } = await oxideEnvFor(config)
   const deps = {
     tag: handle,
     env,
@@ -459,7 +437,7 @@ export async function enterWithPasskey(
   const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
   const registry = requireTupleField(tuple, "registry") as Hex
   const ensDomain = requireTupleField(tuple, "ensDomain")
-  const l1 = createOxideL1Reader(l1Client(config))
+  const l1 = createOxideL1Reader(l1PublicClient(config))
 
   const recovered = await getAuthService().recoverPasskey(undefined, {
     // Single-assertion pubkey recovery: the candidate matching the r1 key

@@ -8,14 +8,11 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   ContractService,
-  loadClaimFpcPolicy,
   nextOperationId,
-  type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import {
   getActiveNetworkId,
   RequestBroadcaster,
@@ -32,7 +29,7 @@ import {
   getXmtpUiState,
   xmtpUnavailableMessage,
 } from "../../platform/xmtp/xmtpLifecycle"
-import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
@@ -42,27 +39,6 @@ export interface ContactPayDeps {
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
-}
-
-/** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
-async function sponsorContext(deps: ContactPayDeps): Promise<ClaimSponsorContext> {
-  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  ])
-  if (!fpcAddress) throw new Error("No ClaimFPC on this network — sends unavailable")
-  return {
-    fpcAddress,
-    fpcArtifact,
-    policy,
-    subscribe: await subscribeContext({
-      wallet: deps.wallet,
-      account: deps.account,
-      config: getConfig(),
-      fpcAddress,
-      fpcArtifact,
-    }),
-  }
 }
 
 /**
@@ -97,7 +73,7 @@ export async function sendToContact(
   onStage("resolving")
   const resolved = await resolveContact(args.tag)
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
-    sponsorContext(deps),
+    claimSponsorContext(deps),
     deps.tokenService.fetchTokenInformation(),
     deps.account.makeSpendMetadataResolver(),
   ])

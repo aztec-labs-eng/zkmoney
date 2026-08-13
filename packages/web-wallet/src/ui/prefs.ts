@@ -1,26 +1,17 @@
 import { useSyncExternalStore } from "react"
+import { createExternalState } from "../lib/externalState"
 
 const HIDE_BALANCES_KEY = "webwallet.hide-balances"
-const listeners = new Set<() => void>()
 
-function emit() {
-  listeners.forEach((l) => l())
-}
-
-function loadHideBalances(): boolean {
-  return localStorage.getItem(HIDE_BALANCES_KEY) === "true"
-}
+const hideBalances = createExternalState(localStorage.getItem(HIDE_BALANCES_KEY) === "true")
 
 function saveHideBalances(hidden: boolean): void {
   localStorage.setItem(HIDE_BALANCES_KEY, String(hidden))
-  emit()
+  hideBalances.set(hidden)
 }
 
 /** Hide-balances preference, shared live between Home and Settings. */
 export function useHideBalances(): [boolean, (hidden: boolean) => void] {
-  const hidden = useSyncExternalStore((cb) => {
-    listeners.add(cb)
-    return () => listeners.delete(cb)
-  }, loadHideBalances)
+  const hidden = useSyncExternalStore(hideBalances.subscribe, hideBalances.get)
   return [hidden, saveHideBalances]
 }

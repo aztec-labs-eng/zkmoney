@@ -89,28 +89,33 @@ export function sessionId(): string {
   return id
 }
 
+/** Fire-and-forget POST; keepalive survives page unload. Analytics must never break the app. */
+function postJson(path: string, body: Record<string, unknown>): void {
+  try {
+    void fetch(`${analyticsUrl}${path}`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => {})
+  } catch {
+    // Never let analytics break the app.
+  }
+}
+
 /**
- * Fire-and-forget POST to the self-hosted zkmoney-api events table; keepalive survives page unload.
+ * Fire-and-forget POST to the self-hosted zkmoney-api events table.
  * Explicit allowlisted events only — no autocapture, no identify.
  */
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   if (!analyticsEnabled()) return
-  try {
-    void fetch(`${analyticsUrl}/events`, {
-      method: "POST",
-      keepalive: true,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        event,
-        session_id: sessionId(),
-        platform: "web",
-        app_version: appVersion,
-        props,
-      }),
-    }).catch(() => {})
-  } catch {
-    // Analytics must never break the app.
-  }
+  postJson("/events", {
+    event,
+    session_id: sessionId(),
+    platform: "web",
+    app_version: appVersion,
+    props,
+  })
 }
 
 /** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
@@ -162,16 +167,7 @@ export interface PaylinkEvent {
  */
 export function firePaylinkEvent(event: PaylinkEvent) {
   if (!analyticsEnabled()) return
-  try {
-    void fetch(`${analyticsUrl}/paylink-events`, {
-      method: "POST",
-      keepalive: true,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...event, app_version: appVersion }),
-    }).catch(() => {})
-  } catch {
-    // Analytics must never break the app.
-  }
+  postJson("/paylink-events", { ...event, app_version: appVersion })
 }
 
 /** ms since the last call, or since creation: one call reads elapsed time, repeated calls lap a pipeline. */
