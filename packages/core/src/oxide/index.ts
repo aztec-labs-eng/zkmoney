@@ -18,7 +18,7 @@
 // same manifest fetch because they are not part of the enclave↔portal↔pcr0
 // attestation triple.
 
-import { OXIDE_ENV_PROFILES, type Network } from "../constants/index.js"
+import type { Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
 /**
@@ -42,26 +42,20 @@ export class OxideManifestValidationError extends Error {}
 
 /**
  * Resolve which oxide env profile (if any) applies. Single source of truth
- * for the precedence, shared by ContractService and wallet-mobile's release
- * guard so the guard inspects the exact URL the runtime will fetch:
- *
- *   1. explicit override: a profile forces it; `null` disables. Callers that
- *      own their own address ledger (the deploy scripts) pass `null` — an
- *      overlay there would report addresses absent from the local registry
- *      file and the deploy would skip contracts that aren't on-chain.
- *   2. default: `OXIDE_ENV_PROFILES[network]` — only testnet has a baked
- *      default. Sandbox and mainnet get their profile from the override arm
- *      (step 1): sandbox via the local-smoke selector, mainnet env-supplied
- *      (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B).
+ * shared by ContractService and wallet-mobile's release guard so the guard
+ * inspects the exact URL the runtime will fetch. A profile forces it; `null`
+ * disables; nothing supplied resolves nothing — there is no baked default,
+ * the pointer comes from the config profile's version or an explicit
+ * selector. Callers that own their own address ledger (the deploy scripts)
+ * pass `null` — an overlay there would report addresses absent from the
+ * local ledger file and the deploy would skip contracts that aren't
+ * on-chain.
  */
 export function resolveOxideEnvProfile(
   network: Network | undefined,
   override: OxideEnvProfile | null | undefined,
 ): OxideEnvProfile | null {
-  if (override === null) return null
-  if (override) return override
-  if (!network) return null
-  return OXIDE_ENV_PROFILES[network] ?? null
+  return override ?? null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

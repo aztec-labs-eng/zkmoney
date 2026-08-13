@@ -53,7 +53,7 @@ export interface ContractServiceOptions {
   /**
    * Oxide env-registry profile override. An explicit profile forces it; `null`
    * disables the oxide overlay entirely; omitted → the `config` snapshot's own
-   * `oxide` pointer in profile mode, else the per-network default.
+   * `oxide` pointer in profile mode, else no overlay.
    */
   oxideEnvProfile?: OxideEnvProfile | null
   /**
