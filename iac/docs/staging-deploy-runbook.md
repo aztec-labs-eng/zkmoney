@@ -536,6 +536,29 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    `WEB_WALLET_ZKMONEY_API_URL=https://zkmoney.staging.zk.money`; the next
    web-wallet deploy from `next` bakes it in. Unset, the wallet's analytics
    client is a silent no-op by design.
+7. **Close the ingest** — the three routes are world-writable until a key is
+   seeded on both sides. The order matters: the wallet must carry the key
+   before the service starts demanding it, or the gate 401s a wallet still
+   posting direct.
+   1. Seed the SSM shell terraform created (32+ chars; `REPLACE` reads as
+      unset, so the gate stays off until this lands):
+      ```sh
+      aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
+        --name /obsidion/staging/zkmoney-api/ANALYTICS_INGEST_KEY \
+        --value "$(openssl rand -hex 32)"
+      ```
+   2. Set the same value as the `WEB_WALLET_ANALYTICS_INGEST_KEY` repo secret,
+      set `WEB_WALLET_ANALYTICS_UPSTREAM=https://zkmoney.staging.zk.money`, and
+      change `WEB_WALLET_ZKMONEY_API_URL` from that absolute host to
+      `/svc/analytics`. All three land in one wallet deploy —
+      `vercel-build-deploy.sh` fails the build if the URL is flipped without
+      the other two.
+   3. Deploy the wallet, then confirm a beacon still stores rows: POST to
+      `https://<slot>/svc/analytics/events` and check `events` grew. At this
+      point the wallet proxies but the service still accepts anonymous writes.
+   4. Roll `zkmoney-api` so the image reads the key. Its boot log prints
+      `ingest gate: on`. Re-POST direct to `zkmoney.staging.zk.money/events`
+      and confirm a 401, then re-POST through the wallet and confirm a 204.
 
 ## Viewing logs
 
