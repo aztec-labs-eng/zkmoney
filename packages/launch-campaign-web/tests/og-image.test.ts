@@ -3,13 +3,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { OG_IMAGE_WIDTH, XAI_IMAGE_EDIT_URL, ogImageKey } from "../lib/invite/constants"
-import type { OgImageEnv } from "../server/env"
+import type { OgImageEnv } from "../src/api/env"
 import {
   createOgImageService,
   generateCardImage,
   loadOgTemplate,
   type OgObjectStore,
-} from "../server/og-image"
+} from "../src/api/og-image"
 
 afterEach(() => vi.unstubAllGlobals())
 

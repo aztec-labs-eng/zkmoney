@@ -1,10 +1,27 @@
+import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
-import { defineConfig } from "vite"
+import { defineConfig, type PluginOption } from "vite"
 
-// Local dev runs through `pnpm dev` (vercel dev), which serves the emulated
-// middleware.ts (basic-auth gate) in front of this dev server.
+// Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
+// served in-process by @hono/vite-dev-server on the same origin. Port 3000 is load-bearing: the
+// X OAuth app registers http://localhost:3000/api/auth/callback/twitter.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    devServer({
+      entry: "src/api/dev.ts",
+      // The plugin handles every non-excluded request, so exclude-by-inversion: only /api and
+      // /invite/:code reach the backend and everything else stays with Vite. This keeps dev
+      // behavior identical to production routing (unknown /api paths get the API's JSON 404,
+      // never the SPA).
+      exclude: [/^(?!\/(api(\/|\?|$)|invite\/))/],
+      // The invite landing page HTML needs no Vite client injection (it instantly redirects).
+      injectClientScript: false,
+      // The monorepo holds several vite instances (sdk pins its own); the plugin's Plugin type
+      // can resolve against a sibling instance, so pin it to this package's.
+    }) as PluginOption,
+  ],
+  server: { port: 3000, strictPort: true },
   // The eligibility prover worker (lib/eligibility/prover/worker.ts) pulls bb.js + noir_js, which
   // code-split; only the "es" worker format supports that.
   worker: { format: "es" },

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
-import { awardReward, listRewardActions, totalPoints } from "../server/rewards"
+import { awardReward, listRewardActions, totalPoints } from "../src/api/rewards"
 import { createTestBackend, mockXOAuth, signInWithMockedX, type TestBackend } from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())

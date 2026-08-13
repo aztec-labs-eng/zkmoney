@@ -8,8 +8,8 @@ import { randomUUID } from "node:crypto"
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
-} from "../lib/eligibility/constants"
-import type { RewardActionTypeId } from "../lib/rewards/constants"
+} from "../../lib/eligibility/constants"
+import type { RewardActionTypeId } from "../../lib/rewards/constants"
 import { dbAll, dbRun, type Db } from "./db"
 
 export interface RewardAward {

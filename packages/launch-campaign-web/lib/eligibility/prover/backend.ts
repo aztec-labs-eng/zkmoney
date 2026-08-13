@@ -9,7 +9,10 @@ let backend: Promise<UltraHonkBackend> | null = null
 
 export function getBackend(): Promise<UltraHonkBackend> {
   if (!backend) {
-    backend = Barretenberg.new({ threads: 1 }).then(
+    // BB_WASM_PATH points bb.js at its wasm when the module layout can't (the bundled Lambda,
+    // src/api/aws/context.ts sets it); browsers have no process and always use the default.
+    const wasmPath = typeof process !== "undefined" ? process.env?.BB_WASM_PATH : undefined
+    backend = Barretenberg.new({ threads: 1, wasmPath }).then(
       (api) => new UltraHonkBackend(circuit.bytecode, api),
     )
   }

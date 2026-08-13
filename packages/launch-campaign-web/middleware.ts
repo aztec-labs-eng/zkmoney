@@ -1,30 +1,29 @@
-// Vercel Edge Middleware: gates the whole site behind HTTP basic auth when
-// BASIC_AUTH_USER is set, and routes the dedicated invite domain
-// (invite.zk.money/<code>) into the invite landing page. Returning undefined
-// lets the request through.
+// Vercel Edge Middleware: gates the whole site behind HTTP basic auth when BASIC_AUTH_USER is
+// set, and routes the dedicated invite domain (invite.zk.money/<code>) to the AWS-hosted invite
+// landing page. Returning undefined lets the request through. The API app applies the same
+// basic-auth check itself (src/api/app.ts), so direct hits on the API domain are covered too.
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./lib/basicAuth.js"
 import { INVITE_CODE_RE } from "./lib/invite/constants.js"
 
 export const config = {
-  // Skip Vite's dev-server internals (module graph, HMR client, pre-bundled
-  // deps): under `vercel dev` every matched request pays a middleware
-  // invocation (~0.6s), and a dev page load is dozens of module requests.
-  // These paths don't exist in production builds, where everything real
-  // (including /assets) stays behind the gate.
-  matcher: ["/((?!src/|@vite/|@react-refresh|@fs/|@id/|node_modules/).*)"],
+  // Assets and API paths still pay the basic-auth gate in production; nothing here needs the
+  // dev-server exclusions of old (local dev runs plain vite, without this middleware).
+  matcher: ["/(.*)"],
 }
 
 /**
  * When INVITE_LINK_BASE_URL is a bare domain (https://invite.zk.money) and this request is for
- * <that domain>/<code>, rewrite it straight to the invite-visit function route. The path flavor
- * (a base URL ending in /invite, used in dev) needs no middleware: the vercel.json
- * /invite/:code rewrite covers it on the app origin.
+ * <that domain>/<code>, rewrite it straight to the AWS API's invite landing page
+ * (CAMPAIGN_API_ORIGIN, the same origin the vercel.ts rewrites target). The path flavor (a base
+ * URL ending in /invite, used in dev) needs no middleware: the vercel.ts /invite/:code rewrite
+ * covers it on the app origin.
  */
 export function inviteDomainRewrite(
   request: Request,
   inviteBaseUrl = process.env.INVITE_LINK_BASE_URL,
+  apiOrigin = process.env.CAMPAIGN_API_ORIGIN,
 ): Response | undefined {
-  if (!inviteBaseUrl) return undefined
+  if (!inviteBaseUrl || !apiOrigin) return undefined
   let base: URL
   try {
     base = new URL(inviteBaseUrl)
@@ -36,8 +35,8 @@ export function inviteDomainRewrite(
   if (url.host !== base.host) return undefined
   const code = url.pathname.slice(1)
   if (!INVITE_CODE_RE.test(code)) return undefined
-  const dest = new URL(`/api/index?apiPath=${encodeURIComponent(`invite-visit/${code}`)}`, url)
-  return new Response(null, { headers: { "x-middleware-rewrite": dest.toString() } })
+  const dest = `${apiOrigin.replace(/\/$/, "")}/invite/${code}`
+  return new Response(null, { headers: { "x-middleware-rewrite": dest } })
 }
 
 export default function middleware(request: Request): Response | undefined {

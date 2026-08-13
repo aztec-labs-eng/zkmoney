@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Db } from "../server/db"
+import type { Db } from "../src/api/db"
 import {
   createNotifications,
   listSubscriptionsForUsers,
   resolveUsers,
   type PushSender,
-} from "../server/push"
+} from "../src/api/push"
 import {
   dispatchNotifications,
   processQueueOnce,
   processSqsRecords,
   type PushQueue,
-} from "../server/push-dispatch"
+} from "../src/api/push-dispatch"
 import { createTestBackend, mockXOAuth, signInWithMockedX, type TestBackend } from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())

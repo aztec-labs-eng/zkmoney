@@ -15,6 +15,6 @@
     "jsx": "react-jsx",
     "types": ["node"]
   },
-  "include": ["src", "lib", "server", "api", "scripts", "tests", "middleware.ts", "vite.config.ts", "nitro.config.ts"],
+  "include": ["src", "lib", "scripts", "tests", "middleware.ts", "vite.config.ts", "vercel.ts"],
   "exclude": ["node_modules", "dist"]
 }

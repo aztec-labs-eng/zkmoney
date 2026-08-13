@@ -1,14 +1,16 @@
 import { DatabaseSync } from "node:sqlite"
-import { toWebHandler } from "h3"
 import { vi } from "vitest"
-import { createApiApp } from "../server/app"
-import { createAuth, type CampaignContext } from "../server/auth"
-import type { Db } from "../server/db"
-import { handleSignUp } from "../server/invites"
-import { migrate } from "../server/migrate"
-import type { OgImageService } from "../server/og-image"
+import { createApiApp } from "../src/api/app"
+import { createAuth, type CampaignContext } from "../src/api/auth"
+import { createLocalCrypto } from "../src/api/crypto"
+import type { Db } from "../src/api/db"
+import { createInlineBackgroundTasks, handleSignUp } from "../src/api/invites"
+import { migrate } from "../src/api/migrate"
+import type { OgImageService } from "../src/api/og-image"
 
 export const TEST_SECRET = "test-secret-test-secret-test-secret-1234"
+
+export const testCrypto = createLocalCrypto(TEST_SECRET)
 
 export interface TestBackend {
   handler: (req: Request) => Promise<Response>
@@ -24,21 +26,25 @@ export async function createTestBackend(
   const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
   await migrate(db)
   const og = options.og ?? null
+  const background = createInlineBackgroundTasks(db, og)
   const auth = createAuth({
     db,
     baseURL,
     secret: TEST_SECRET,
     x: { clientId: "test-x-client-id", clientSecret: "test-x-client-secret" },
-    onUserCreated: (user, headers) => handleSignUp(db, og, user, headers),
+    crypto: testCrypto,
+    onUserCreated: (user, headers) => handleSignUp(db, background, user, headers),
   })
   const campaign: Partial<CampaignContext> = {
     siteUrl: baseURL,
     inviteBaseUrl: `${baseURL}/invite`,
     og,
+    background,
     ...options.campaign,
   }
+  const app = createApiApp(auth, db, campaign)
   return {
-    handler: toWebHandler(createApiApp(auth, db, campaign)),
+    handler: async (req) => app.fetch(req),
     db: db as TestBackend["db"],
     baseURL,
   }

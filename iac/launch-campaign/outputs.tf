@@ -32,3 +32,28 @@ output "push_lambda_name" {
   description = "The serverless queue consumer; set its env (DATABASE_URL, VAPID_*) out-of-band via update-function-configuration."
   value       = aws_lambda_function.push_worker.function_name
 }
+
+output "api_endpoint" {
+  description = "The HTTP API's execute-api endpoint; serves the backend even without the custom domain (smoke tests, dev)."
+  value       = aws_apigatewayv2_api.api.api_endpoint
+}
+
+output "api_custom_domain_target" {
+  description = "Point the api_domain DNS CNAME here; set CAMPAIGN_API_ORIGIN on the Vercel project to https://<api_domain>."
+  value       = var.api_domain != null ? aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].target_domain_name : null
+}
+
+output "api_secret_name" {
+  description = "Fill this Secrets Manager secret with the API's JSON env (see api.tf) before the first invoke."
+  value       = aws_secretsmanager_secret.api.name
+}
+
+output "api_kms_key_arn" {
+  description = "The rotated CMK the API encrypts OAuth tokens with (CAMPAIGN_KMS_KEY_ID is set on the function automatically)."
+  value       = aws_kms_key.api_crypto.arn
+}
+
+output "api_lambda_name" {
+  description = "The API Lambda; config comes from the secret + TF-set env, nothing out-of-band."
+  value       = aws_lambda_function.api.function_name
+}

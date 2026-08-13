@@ -7,10 +7,10 @@
 // endpoint (api.zk.money/campaign/push) will reuse the same domain functions for console/
 // automation-triggered broadcasts.
 import { parseArgs } from "node:util"
-import { closeDb, createDb } from "../server/db"
-import { loadDbEnv, loadPushEnv } from "../server/env"
-import { createNotifications, listSubscriptionsForUsers, resolveUsers } from "../server/push"
-import { dispatchNotifications } from "../server/push-dispatch"
+import { closeDb, createDb } from "../src/api/db"
+import { loadDbEnv, loadPushEnv } from "../src/api/env"
+import { createNotifications, listSubscriptionsForUsers, resolveUsers } from "../src/api/push"
+import { dispatchNotifications } from "../src/api/push-dispatch"
 
 for (const file of [".env", ".env.local"]) {
   try {

@@ -1,7 +1,7 @@
 import { Pool as NeonPool } from "@neondatabase/serverless"
 import pg from "pg"
 import { describe, expect, it } from "vitest"
-import { closeDb, createDb, isNeonUrl } from "../server/db"
+import { closeDb, createDb, isNeonUrl } from "../src/api/db"
 
 describe("postgres driver selection", () => {
   it("detects Neon URLs by hostname", () => {

@@ -1,7 +1,7 @@
-// Server-only environment validation. Never import from src/ (the Vite client
-// bundle); secrets live in unprefixed vars that Vite never exposes.
+// Server-only environment validation. Never import from client code (anything the src/main.tsx
+// graph reaches); secrets live in unprefixed vars that Vite never exposes.
 
-import { XAI_IMAGE_MODEL_DEFAULT } from "../lib/invite/constants"
+import { XAI_IMAGE_MODEL_DEFAULT } from "../../lib/invite/constants"
 
 export interface DbEnv {
   /** PostgreSQL connection string; unset selects SQLite. */
@@ -39,7 +39,7 @@ export interface PushEnv {
 }
 
 export interface ServerEnv {
-  /** True when running on Vercel (any environment). */
+  /** True when running in AWS Lambda (any environment); the runtime sets the marker itself. */
   deployed: boolean
   baseURL: string
   authSecret: string
@@ -78,7 +78,7 @@ export function loadPushEnv(env: NodeJS.ProcessEnv = process.env): PushEnv {
 }
 
 export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
-  const deployed = env.VERCEL === "1"
+  const deployed = Boolean(env.AWS_LAMBDA_FUNCTION_NAME?.trim())
   const problems: string[] = []
   const required = (name: string): string => {
     const value = env[name]?.trim()
@@ -93,7 +93,7 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   const xClientId = required("X_CLIENT_ID")
   const xClientSecret = required("X_CLIENT_SECRET")
 
-  // Local default is the `vercel dev` origin.
+  // Local default is the vite dev server origin.
   const baseURL = env.BETTER_AUTH_URL?.trim() || (deployed ? "" : "http://localhost:3000")
   if (!baseURL) {
     problems.push("BETTER_AUTH_URL is required in deployed environments")

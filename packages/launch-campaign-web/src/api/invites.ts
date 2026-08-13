@@ -1,7 +1,7 @@
 // Invite links: opaque 7-char codes owned by a user (or by us, user_id null, for bot-issued
 // links), one per source type, both pointing at the owner's OG card. Visits are tracked and drop
 // the code into a cookie; the sign-up hook reads that cookie to attribute the referral and award
-// the inviter. Pure domain module: no h3/auth imports (auth.ts calls into it from its hooks).
+// the inviter. Pure domain module: no HTTP/auth imports (auth.ts calls into it from its hooks).
 
 import { randomBytes, randomUUID } from "node:crypto"
 import {
@@ -11,7 +11,7 @@ import {
   INVITE_LINK_SOURCE_TYPE,
   INVITE_LINK_SOURCE_TYPES,
   type InviteLinkSourceType,
-} from "../lib/invite/constants"
+} from "../../lib/invite/constants"
 import { dbGet, dbAll, dbRun, type Db } from "./db"
 import { debugLog } from "./log"
 import type { OgImageService } from "./og-image"
@@ -167,44 +167,52 @@ export async function attributeSignUp(
   }
 }
 
-/** Fire-and-forget for the OG generation kicked off during a request: on Vercel the platform
- * keeps the function alive via waitUntil; elsewhere the promise just runs. */
-export function scheduleBackground(promise: Promise<unknown>): void {
-  void promise.catch((error) => console.error("background task failed:", error))
-  void import("@vercel/functions")
-    .then(({ waitUntil }) => waitUntil(promise.catch(() => {})))
-    .catch(() => {})
+/** Off-request work kicked off during a request. Resolves once the work is HANDED OFF (not
+ * done): the in-process runner floats the promise and resolves immediately; the Lambda runner
+ * (src/api/aws/background.ts) resolves after dispatching an async self-invocation, since a
+ * floated promise would be frozen the moment the response returns. */
+export interface BackgroundTasks {
+  /** Generates (or reuses) the handle's OG card and stamps its key on the user's links. */
+  ensureOgImage(user: SignedUpUser): Promise<void>
 }
 
-/** Generates (or reuses) the handle's OG card and stamps its key on the user's links. */
-export function ensureOgImageInBackground(
+/** The actual OG-card work; runners call this, requests never await it. */
+export async function ensureOgImageNow(
   db: Db,
   og: OgImageService | null,
   user: SignedUpUser,
-): void {
+): Promise<void> {
   if (!og || !user.handle) return
   const handle = user.handle
-  debugLog("scheduling og card generation for @%s (user %s)", handle, user.id)
-  scheduleBackground(
-    og.ensure(handle).then(async (key) => {
-      await setInviteLinksOgKey(db, user.id, key)
-      debugLog("og card %s stamped on user %s invite links", key, user.id)
-    }),
-  )
+  debugLog("generating og card for @%s (user %s)", handle, user.id)
+  const key = await og.ensure(handle)
+  await setInviteLinksOgKey(db, user.id, key)
+  debugLog("og card %s stamped on user %s invite links", key, user.id)
+}
+
+/** In-process runner for dev, tests, and CLIs: float the promise, log failures. */
+export function createInlineBackgroundTasks(db: Db, og: OgImageService | null): BackgroundTasks {
+  return {
+    async ensureOgImage(user) {
+      void ensureOgImageNow(db, og, user).catch((error) =>
+        console.error("background task failed:", error),
+      )
+    },
+  }
 }
 
 /**
  * Everything that happens when a user row is first created: referral attribution from the invite
- * cookie, their own two invite links, and the OG card generation (async; sign-in never waits on
- * xAI/S3).
+ * cookie, their own two invite links, and the OG card generation (off-request; sign-in never
+ * waits on xAI/S3).
  */
 export async function handleSignUp(
   db: Db,
-  og: OgImageService | null,
+  background: BackgroundTasks,
   user: SignedUpUser,
   requestHeaders: Headers | null,
 ): Promise<void> {
   await attributeSignUp(db, user, inviteCodeFromCookieHeader(requestHeaders?.get("cookie") ?? null))
   await ensureInviteLinks(db, user.id)
-  ensureOgImageInBackground(db, og, user)
+  await background.ensureOgImage(user)
 }

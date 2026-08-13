@@ -3,9 +3,9 @@ import { getMigrations } from "better-auth/db/migration"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
-import { authSchemaOptions } from "../server/auth"
-import { dbGet, type Db } from "../server/db"
-import { dropAllTables, migrate } from "../server/migrate"
+import { authSchemaOptions } from "../src/api/auth"
+import { dbGet, type Db } from "../src/api/db"
+import { dropAllTables, migrate } from "../src/api/migrate"
 
 const ALL_MIGRATIONS = [
   "0001_init.sql",

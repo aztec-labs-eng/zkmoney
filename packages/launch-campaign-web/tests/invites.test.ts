@@ -9,8 +9,8 @@ import {
   INVITE_LINK_SOURCE_TYPE,
 } from "../lib/invite/constants"
 import { inviteDomainRewrite } from "../middleware"
-import { generateInviteCode } from "../server/invites"
-import { createOgImageService, type OgImageService } from "../server/og-image"
+import { generateInviteCode } from "../src/api/invites"
+import { createOgImageService, type OgImageService } from "../src/api/og-image"
 import {
   createTestBackend,
   mockXOAuth,
@@ -327,30 +327,47 @@ describe("dev disk store", () => {
 
 describe("invite domain middleware rewrite", () => {
   const request = (url: string) => new Request(url)
+  const API_ORIGIN = "https://api.campaign.zk.money"
 
-  it("rewrites <invite-domain>/<code> to the invite-visit function route", () => {
+  it("rewrites <invite-domain>/<code> to the AWS invite landing page", () => {
     const res = inviteDomainRewrite(
       request("https://invite.zk.money/k7mv2xq"),
       "https://invite.zk.money",
+      API_ORIGIN,
     )
     expect(res?.headers.get("x-middleware-rewrite")).toBe(
-      "https://invite.zk.money/api/index?apiPath=invite-visit%2Fk7mv2xq",
+      "https://api.campaign.zk.money/invite/k7mv2xq",
     )
   })
 
   it("leaves other hosts, path-flavor bases, and non-codes alone", () => {
     expect(
-      inviteDomainRewrite(request("https://zk.money/k7mv2xq"), "https://invite.zk.money"),
+      inviteDomainRewrite(request("https://zk.money/k7mv2xq"), "https://invite.zk.money", API_ORIGIN),
     ).toBeUndefined()
     expect(
       inviteDomainRewrite(
         request("http://localhost:3000/k7mv2xq"),
         "http://localhost:3000/invite",
+        API_ORIGIN,
       ),
     ).toBeUndefined()
     expect(
-      inviteDomainRewrite(request("https://invite.zk.money/about"), "https://invite.zk.money"),
+      inviteDomainRewrite(
+        request("https://invite.zk.money/about"),
+        "https://invite.zk.money",
+        API_ORIGIN,
+      ),
     ).toBeUndefined()
-    expect(inviteDomainRewrite(request("https://invite.zk.money/k7mv2xq"), undefined)).toBeUndefined()
+    expect(
+      inviteDomainRewrite(request("https://invite.zk.money/k7mv2xq"), undefined, API_ORIGIN),
+    ).toBeUndefined()
+    // Without the API origin there is nowhere to rewrite to; let the request through.
+    expect(
+      inviteDomainRewrite(
+        request("https://invite.zk.money/k7mv2xq"),
+        "https://invite.zk.money",
+        undefined,
+      ),
+    ).toBeUndefined()
   })
 })

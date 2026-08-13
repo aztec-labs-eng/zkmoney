@@ -1,48 +1,83 @@
 # iac/launch-campaign
 
-Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`; the site itself runs on Vercel): the S3 bucket + writer IAM user for invite-link OG card images, and the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts.
+Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`; Vercel hosts only the static front end): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, and the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts.
 
 One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned (fill in the dev account id in `variables.tf` once that account exists).
 
 ## Apply
 
-Run with the target account's credentials and that account's state bucket:
+Build the Lambda bundles first (local artifacts, not committed):
+
+```shell
+cd packages/launch-campaign-web
+pnpm build:api-lambda    # dist-lambda/api-lambda.zip  -> api.tf
+pnpm build:push-lambda   # dist-lambda/push-lambda.zip -> lambda.tf
+```
+
+Then run with the target account's credentials and that account's state bucket:
 
 ```shell
 cd iac/launch-campaign
 terraform init \
   -backend-config=bucket=<tfstate-bucket-in-that-account> \
   -backend-config=key=iac/envs/<env>/launch-campaign/terraform.tfstate
-terraform apply -var environment=<env>
+terraform apply -var environment=<env> \
+  -var api_domain=<api.campaign.zk.money-flavor domain> \
+  -var api_certificate_arn=<ACM cert ARN covering it>
 ```
+
+The two `api_*` variables enable the API's custom domain (the origin the Vercel rewrite targets); the certificate is requested and DNS-validated out-of-band, like access keys. Omitting both still creates the API on its execute-api endpoint (`api_endpoint` output) for smoke tests. Redeploying API code is rebuilding the zip and re-applying: the source hash triggers the function update.
 
 Switching environments means re-running `init` against the other backend (or using per-env `TF_DATA_DIR`s, like the deployment root does).
 
 ## What it creates
 
+- `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
-- `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires).
+- `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires). The deployed API writes with its Lambda role instead; the user is for writers outside AWS.
 - `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for the broadcast CLI and the dev drain.
-- `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Build the bundle before applying: `cd packages/launch-campaign-web && pnpm build:push-lambda`. Its env (`DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) is set out-of-band via `aws lambda update-function-configuration` so no secret enters TF state (`ignore_changes` keeps applies from wiping it).
+- `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its env (`DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) is set out-of-band via `aws lambda update-function-configuration` so no secret enters TF state (`ignore_changes` keeps applies from wiping it).
+
+## The API secret
+
+The API Lambda reads all static configuration and secrets from the `launch-campaign-api-<env>` secret as one JSON document, merged into its process env on cold start; nothing is set out-of-band on the function itself (Terraform sets only `CAMPAIGN_SECRETS_ARN` and `CAMPAIGN_KMS_KEY_ID`). Fill it before the first invoke:
+
+```shell
+aws secretsmanager put-secret-value \
+  --secret-id launch-campaign-api-<env> --secret-string file://secrets.json
+```
+
+Keys (see `packages/launch-campaign-web/.env.example` for semantics): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `DATABASE_URL`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `OG_IMAGE_BUCKET`, `OG_IMAGE_S3_REGION`, `OG_IMAGE_PUBLIC_BASE_URL`, `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (env validation requires the pair together; the API itself serves only the public key), `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` (omit what an environment doesn't use; the `OG_IMAGE_S3_ACCESS_KEY_*` pair stays out, the Lambda role covers S3).
 
 ## Wiring into Vercel
 
-Access keys are deliberately not managed here (they would land in TF state). Create one out-of-band and set it on the Vercel project:
+Vercel only needs what the front-end build and the edge middleware read:
+
+| Env var                 | Value                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `CAMPAIGN_API_ORIGIN`   | `https://<api_domain>` (DNS CNAME -> `api_custom_domain_target` output)            |
+| `INVITE_LINK_BASE_URL`  | the invite domain (middleware); also goes in the API secret                        |
+| `BASIC_AUTH_USER/_PASS` | the gate (middleware); also goes in the API secret so direct API hits are covered |
+
+## Access keys for out-of-AWS writers
+
+Access keys are deliberately not managed here (they would land in TF state). Create one out-of-band where needed:
 
 ```shell
 aws iam create-access-key --user-name launch-campaign-og-writer-<env>
+aws iam create-access-key --user-name launch-campaign-push-<env>
 ```
 
-| Env var                        | Value                                          |
-| ------------------------------ | ---------------------------------------------- |
-| `OG_IMAGE_BUCKET`              | `bucket_name` output                           |
-| `OG_IMAGE_S3_REGION`           | `bucket_region` output                         |
-| `OG_IMAGE_S3_ACCESS_KEY_ID`    | from `create-access-key`                       |
-| `OG_IMAGE_S3_SECRET_ACCESS_KEY`| from `create-access-key`                       |
-| `OG_IMAGE_PUBLIC_BASE_URL`     | optional; only to front the bucket (CloudFront) |
-| `PUSH_SQS_QUEUE_URL`           | `push_queue_url` output                        |
-| `PUSH_SQS_REGION`              | `bucket_region` output                         |
-| `PUSH_SQS_ACCESS_KEY_ID`       | from `create-access-key` on `push_user_name`   |
-| `PUSH_SQS_SECRET_ACCESS_KEY`   | from `create-access-key` on `push_user_name`   |
+| Env var                         | Value                                           |
+| ------------------------------- | ----------------------------------------------- |
+| `OG_IMAGE_BUCKET`               | `bucket_name` output                            |
+| `OG_IMAGE_S3_REGION`            | `bucket_region` output                          |
+| `OG_IMAGE_S3_ACCESS_KEY_ID`     | from `create-access-key`                        |
+| `OG_IMAGE_S3_SECRET_ACCESS_KEY` | from `create-access-key`                        |
+| `OG_IMAGE_PUBLIC_BASE_URL`      | optional; only to front the bucket (CloudFront) |
+| `PUSH_SQS_QUEUE_URL`            | `push_queue_url` output                         |
+| `PUSH_SQS_REGION`               | `bucket_region` output                          |
+| `PUSH_SQS_ACCESS_KEY_ID`        | from `create-access-key` on `push_user_name`    |
+| `PUSH_SQS_SECRET_ACCESS_KEY`    | from `create-access-key` on `push_user_name`    |
 
-The `PUSH_SQS_*` set feeds the broadcast CLI and worker (`pnpm push:broadcast` / `pnpm push:worker`), wherever those run, not just Vercel.
+The `PUSH_SQS_*` set feeds the broadcast CLI and worker (`pnpm push:broadcast` / `pnpm push:worker`), wherever those run.

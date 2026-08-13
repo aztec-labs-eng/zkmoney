@@ -12,7 +12,7 @@ import {
   OG_TEMPLATE_PATH,
   XAI_IMAGE_EDIT_URL,
   ogImageKey,
-} from "../lib/invite/constants"
+} from "../../lib/invite/constants"
 import type { OgImageEnv } from "./env"
 import { debugLog } from "./log"
 
@@ -84,15 +84,19 @@ export function createFsStore(dir: string): OgObjectStore {
   }
 }
 
-// The template ships beside the code; candidates cover the source layout (tests, `vercel dev`,
-// import.meta-relative) and the deployed bundle (cwd-relative with and without the monorepo
-// package prefix).
+// The template ships beside the code; candidates cover the source layout (tests, the vite dev
+// server, import.meta-relative) and the Lambda bundle (cwd-relative: the build script copies the
+// template to <bundle>/lib/invite, and import.meta may not survive bundling, hence the guard).
 export async function loadOgTemplate(): Promise<Uint8Array> {
   const candidates = [
-    fileURLToPath(new URL("../lib/invite/og-template.png", import.meta.url)),
     join(process.cwd(), OG_TEMPLATE_PATH),
     join(process.cwd(), "packages/launch-campaign-web", OG_TEMPLATE_PATH),
   ]
+  try {
+    candidates.unshift(fileURLToPath(new URL("../../lib/invite/og-template.png", import.meta.url)))
+  } catch {
+    // bundled runtime without import.meta.url; the cwd candidates cover it
+  }
   for (const path of candidates) {
     try {
       const template = await readFile(path)

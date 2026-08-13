@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { loadServerEnv } from "../server/env"
+import { loadServerEnv } from "../src/api/env"
 
 const valid = {
   BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-1234",
@@ -74,7 +74,7 @@ describe("loadServerEnv", () => {
     expect(env.og.localDir).toBeUndefined()
     const deployed = loadServerEnv({
       ...valid,
-      VERCEL: "1",
+      AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
     })
@@ -93,13 +93,13 @@ describe("loadServerEnv", () => {
     )
   })
 
-  it("requires DATABASE_URL and an https BETTER_AUTH_URL on Vercel", () => {
+  it("requires DATABASE_URL and an https BETTER_AUTH_URL in deployed environments", () => {
     expect(() =>
-      loadServerEnv({ ...valid, VERCEL: "1", BETTER_AUTH_URL: "http://campaign.zk.money" }),
+      loadServerEnv({ ...valid, AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test", BETTER_AUTH_URL: "http://campaign.zk.money" }),
     ).toThrowError(/DATABASE_URL.*required|https/s)
     const env = loadServerEnv({
       ...valid,
-      VERCEL: "1",
+      AWS_LAMBDA_FUNCTION_NAME: "launch-campaign-api-test",
       BETTER_AUTH_URL: "https://campaign.zk.money",
       DATABASE_URL: "postgresql://user:pass@host/db",
     })

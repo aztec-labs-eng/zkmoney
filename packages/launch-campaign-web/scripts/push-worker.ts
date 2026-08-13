@@ -3,9 +3,9 @@
 // counterpart of the serverless consumer (the Lambda behind the SQS event source mapping,
 // iac/launch-campaign/lambda.tf) for when dev opts into the SQS path; staging/production deliver
 // through the Lambda, so nothing polls and nothing runs long anywhere.
-import { closeDb, createDb } from "../server/db"
-import { loadDbEnv, loadPushEnv } from "../server/env"
-import { processQueueOnce } from "../server/push-dispatch"
+import { closeDb, createDb } from "../src/api/db"
+import { loadDbEnv, loadPushEnv } from "../src/api/env"
+import { processQueueOnce } from "../src/api/push-dispatch"
 
 for (const file of [".env", ".env.local"]) {
   try {

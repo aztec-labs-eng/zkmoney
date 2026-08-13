@@ -1,14 +1,12 @@
-// Deployed-runtime routing: every /api path must land in the backend (Nitro
-// API 404 for unknown routes), never in the Vite SPA. The simulated suite
-// drives the real Vercel entry (api/index.ts) over HTTP, in both URL shapes
-// the platform can produce: the original URL, and the /api/index rewrite
-// destination that restoreOriginalUrl has to undo. The live suite runs the
-// same expectations against an actual deployment:
+// Deployed-runtime routing: every /api path must land in the backend (the API's JSON 404 for
+// unknown routes), never in the Vite SPA. The simulated suite drives the real Lambda entry
+// (src/api/lambda.ts) with API Gateway HTTP API payload v2 events, the exact shape the $default
+// route delivers, so the hono/aws-lambda translation (path, query string, cookies) is what's
+// under test. The live suite runs the same expectations against an actual deployment through the
+// Vercel rewrite:
 //   DEPLOYED_URL=https://... [DEPLOYED_BASIC_AUTH=user:pass] pnpm test
-import { createServer, type Server } from "node:http"
-import type { AddressInfo } from "node:net"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import handler, { restoreOriginalUrl } from "../api/index"
+import { handler } from "../src/api/lambda"
 import { TEST_SECRET } from "./helpers"
 
 function expectBackendResponse(res: Response, body: string): void {
@@ -66,84 +64,91 @@ function runRoutingExpectations(request: (path: string, init?: RequestInit) => P
   })
 }
 
-describe("deployed runtime (simulated Vercel launcher)", () => {
-  let server: Server
-  let base: string
+interface LambdaResult {
+  statusCode: number
+  headers: Record<string, string>
+  cookies?: string[]
+  body?: string
+  isBase64Encoded?: boolean
+}
 
-  beforeAll(async () => {
+/** An API Gateway HTTP API payload v2 event, as the $default route hands it to the Lambda. */
+function eventV2(
+  path: string,
+  init: { method?: string; body?: string; headers?: Record<string, string> } = {},
+) {
+  const url = new URL(path, "https://lcw-test.example")
+  const method = init.method ?? "GET"
+  return {
+    version: "2.0",
+    routeKey: "$default",
+    rawPath: url.pathname,
+    rawQueryString: url.search.slice(1),
+    headers: { host: url.host, ...init.headers },
+    requestContext: {
+      accountId: "000000000000",
+      apiId: "lcw-test",
+      domainName: url.host,
+      domainPrefix: "lcw-test",
+      http: {
+        method,
+        path: url.pathname,
+        protocol: "HTTP/1.1",
+        sourceIp: "203.0.113.5",
+        userAgent: "vitest",
+      },
+      requestId: "test-request",
+      routeKey: "$default",
+      stage: "$default",
+      time: "",
+      timeEpoch: 0,
+    },
+    body: init.body ?? null,
+    isBase64Encoded: false,
+  }
+}
+
+describe("deployed runtime (simulated API Gateway -> Lambda)", () => {
+  beforeAll(() => {
     vi.stubEnv("BETTER_AUTH_SECRET", TEST_SECRET)
     vi.stubEnv("X_CLIENT_ID", "test-x-client-id")
     vi.stubEnv("X_CLIENT_SECRET", "test-x-client-secret")
     vi.stubEnv("SQLITE_PATH", ":memory:")
     vi.stubEnv("DATABASE_URL", "")
-    vi.stubEnv("VERCEL", "")
-    server = createServer((req, res) => {
-      void handler(req, res)
-    })
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", "")
+    vi.stubEnv("CAMPAIGN_SECRETS_ARN", "")
+    vi.stubEnv("CAMPAIGN_KMS_KEY_ID", "")
   })
 
-  afterAll(async () => {
+  afterAll(() => {
     vi.unstubAllEnvs()
-    await new Promise((resolve) => server.close(resolve))
   })
 
-  describe("original URLs", () => {
-    runRoutingExpectations((path, init) => fetch(`${base}${path}`, init))
-  })
+  async function request(path: string, init: RequestInit = {}): Promise<Response> {
+    const result = (await handler(
+      eventV2(path, {
+        method: init.method ?? undefined,
+        body: typeof init.body === "string" ? init.body : undefined,
+        headers: init.headers as Record<string, string> | undefined,
+      }),
+    )) as LambdaResult
+    const body =
+      result.isBase64Encoded && result.body
+        ? Buffer.from(result.body, "base64")
+        : (result.body ?? "")
+    const headers = new Headers(result.headers)
+    for (const cookie of result.cookies ?? []) headers.append("set-cookie", cookie)
+    return new Response(body, { status: result.statusCode, headers })
+  }
 
-  describe("rewrite-destination URLs (/api/index?apiPath=...)", () => {
-    runRoutingExpectations((path, init) => {
-      const url = new URL(`${base}${path}`)
-      // Mirror vercel.json: /invite/:code rewrites to apiPath=invite-visit/:code.
-      url.searchParams.set(
-        "apiPath",
-        url.pathname.startsWith("/invite/")
-          ? url.pathname.replace(/^\/invite\//, "invite-visit/")
-          : url.pathname.replace(/^\/api\/?/, ""),
-      )
-      url.pathname = "/api/index"
-      return fetch(url, init)
+  runRoutingExpectations(request)
+
+  it("a background self-invocation event takes the task branch, not the HTTP adapter", async () => {
+    const result = await handler({
+      lcwTask: "lcw.ensure-og-image",
+      user: { id: "user-1", handle: null },
     })
-  })
-
-  it("restores the path from x-now-route-matches when the query param is absent", async () => {
-    const viaNamed = await fetch(`${base}/api/index`, {
-      headers: { "x-now-route-matches": "apiPath=auth%2Fget-session" },
-    })
-    expect(viaNamed.status).toBe(200)
-    expect(await viaNamed.json()).toBeNull()
-    const viaIndexed = await fetch(`${base}/api/index`, {
-      headers: { "x-now-route-matches": "1=invites%2Ftest-token" },
-    })
-    expect(viaIndexed.status).toBe(404)
-    expect(await viaIndexed.text()).toContain("Unknown invite")
-  })
-
-  it("a literal /api/index request without match info falls through to the API 404", async () => {
-    const res = await fetch(`${base}/api/index`)
-    expect(res.status).toBe(404)
-  })
-})
-
-describe("restoreOriginalUrl", () => {
-  it("rebuilds pathname and keeps the remaining query string", () => {
-    const req = { url: "/api/index?state=abc&code=def&apiPath=auth%2Fcallback%2Ftwitter", headers: {} }
-    restoreOriginalUrl(req)
-    expect(req.url).toBe("/api/auth/callback/twitter?state=abc&code=def")
-  })
-
-  it("leaves original URLs untouched", () => {
-    for (const url of [
-      "/api/auth/get-session",
-      "/api/invites/test-token?foo=bar",
-      "/api/me",
-    ]) {
-      const req = { url, headers: {} }
-      restoreOriginalUrl(req)
-      expect(req.url).toBe(url)
-    }
+    expect(result).toEqual({ ok: true })
   })
 })
 

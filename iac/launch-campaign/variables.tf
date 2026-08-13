@@ -26,6 +26,18 @@ variable "bucket_name" {
   default     = null
 }
 
+variable "api_domain" {
+  description = "Custom domain for the campaign API (e.g. api.campaign.zk.money); the Vercel rewrite targets it. Null skips the API Gateway domain resources (the execute-api endpoint still works for smoke tests)."
+  type        = string
+  default     = null
+}
+
+variable "api_certificate_arn" {
+  description = "ACM certificate (same region) covering api_domain, requested and DNS-validated out-of-band. Required with api_domain (the domain resource's precondition enforces the pairing)."
+  type        = string
+  default     = null
+}
+
 variable "expected_account_ids" {
   description = "Per-environment account interlock; a null entry skips the check. Staging/prod default to the existing Obsidion accounts; record the dev account id here once it exists."
   type        = map(string)

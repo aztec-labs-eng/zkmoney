@@ -1,10 +1,15 @@
 import { betterAuth } from "better-auth"
 import { APIError } from "better-auth/api"
-import { createError, type H3Event } from "h3"
+import type { CryptoAdapter } from "./crypto"
 import type { Db } from "./db"
 import { createDb } from "./db"
-import { loadServerEnv } from "./env"
-import { handleSignUp, type SignedUpUser } from "./invites"
+import { loadServerEnv, type ServerEnv } from "./env"
+import {
+  createInlineBackgroundTasks,
+  handleSignUp,
+  type BackgroundTasks,
+  type SignedUpUser,
+} from "./invites"
 import { migrate } from "./migrate"
 import { createOgImageService, type OgImageService } from "./og-image"
 import { awardReward } from "./rewards"
@@ -14,6 +19,8 @@ export interface AuthConfig {
   baseURL: string
   secret: string
   x: { clientId: string; clientSecret: string }
+  /** Encrypts the X OAuth tokens before they hit the account table (KMS deployed, AES locally). */
+  crypto: CryptoAdapter
   /** Runs after a first sign-up creates the user row (invite attribution, invite links, OG
    * card). Failures are logged and never block the sign-up. */
   onUserCreated?: (user: SignedUpUser, requestHeaders: Headers | null) => Promise<void>
@@ -129,6 +136,20 @@ export const authSchemaOptions = {
   },
 } as const
 
+async function encryptOAuthTokens<T extends { accessToken?: unknown; refreshToken?: unknown }>(
+  crypto: CryptoAdapter,
+  account: T,
+): Promise<T> {
+  const out = { ...account }
+  for (const key of ["accessToken", "refreshToken"] as const) {
+    const value = out[key]
+    if (typeof value === "string" && value) {
+      out[key] = (await crypto.encrypt(value)) as T[typeof key]
+    }
+  }
+  return out
+}
+
 const X_USER_FIELDS = [
   "profile_image_url",
   "verified",
@@ -238,6 +259,17 @@ export function createAuth(config: AuthConfig) {
       },
     },
     databaseHooks: {
+      account: {
+        // Tokens are written on account creation and refreshed on every repeat sign-in; both
+        // paths pass through here so only ciphertext reaches the database. Readers (none today;
+        // the share-verification job will be the first) must decrypt with the same adapter.
+        create: {
+          before: async (account) => ({ data: await encryptOAuthTokens(config.crypto, account) }),
+        },
+        update: {
+          before: async (account) => ({ data: await encryptOAuthTokens(config.crypto, account) }),
+        },
+      },
       user: {
         create: {
           // Post-sign-up work (invite attribution, invite links, OG card) must
@@ -302,6 +334,8 @@ export interface CampaignContext {
   ogImagesDir: string | null
   /** VAPID public key handed to browsers for PushManager.subscribe; null = push disabled. */
   pushPublicKey: string | null
+  /** Off-request work (OG card generation): in-process locally, async self-invoke on Lambda. */
+  background: BackgroundTasks
 }
 
 export interface ServerContext {
@@ -310,52 +344,38 @@ export interface ServerContext {
   campaign: CampaignContext
 }
 
-let contextPromise: Promise<ServerContext> | undefined
-
-// Lazy singleton from process env, used by the serverless entry (and by
-// `vercel dev`, which emulates it). SQLite (local dev) auto-migrates on
-// first use; Postgres (deployed) is migrated explicitly via `pnpm db:migrate`.
-export function getServerContext(): Promise<ServerContext> {
-  return (contextPromise ??= (async () => {
-    const env = loadServerEnv()
-    const db = await createDb(env.db)
-    if (db.kind === "sqlite") await migrate(db)
-    const og = createOgImageService(env.og)
-    const auth = createAuth({
-      db,
-      baseURL: env.baseURL,
-      secret: env.authSecret,
-      x: { clientId: env.xClientId, clientSecret: env.xClientSecret },
-      onUserCreated: (user, headers) => handleSignUp(db, og, user, headers),
-    })
-    const campaign: CampaignContext = {
-      siteUrl: env.baseURL,
-      inviteBaseUrl: env.inviteBaseUrl,
-      inviteCookieDomain: env.inviteCookieDomain,
-      og,
-      ogImagesDir: env.og.localDir ?? null,
-      pushPublicKey: env.push.vapidPublicKey ?? null,
-    }
-    return { auth, db, campaign }
-  })())
+/** Runtime-specific pieces each entry injects: the dev server passes the local AES adapter and
+ * keeps the default in-process background runner; the Lambda entry passes KMS and self-invoke. */
+export interface ServerContextDeps {
+  crypto: (env: ServerEnv) => CryptoAdapter
+  background?: (db: Db, og: OgImageService | null) => BackgroundTasks
 }
 
-// Handlers read the app-scoped auth instance injected by createApiApp.
-export function useAuth(event: H3Event): Auth {
-  const auth = event.context.auth as Auth | undefined
-  if (!auth) throw createError({ statusCode: 500, statusMessage: "auth not initialized" })
-  return auth
-}
-
-export function useCampaign(event: H3Event): CampaignContext {
-  const campaign = event.context.campaign as CampaignContext | undefined
-  if (!campaign) throw createError({ statusCode: 500, statusMessage: "campaign not initialized" })
-  return campaign
-}
-
-/** The signed-in user's id, or a 401. */
-export async function requireUserId(event: H3Event): Promise<string> {
-  const session = await useAuth(event).api.getSession({ headers: event.headers })
-  if (!session) throw createError({ statusCode: 401, statusMessage: "Unauthorized" })
-  return session.user.id
+// Builds the full backend from process env. Each entry caches the promise across requests (and
+// warm Lambda invocations). SQLite (local dev) auto-migrates on first use; Postgres (deployed)
+// is migrated explicitly via `pnpm db:migrate`.
+export async function createServerContext(deps: ServerContextDeps): Promise<ServerContext> {
+  const env = loadServerEnv()
+  const db = await createDb(env.db)
+  if (db.kind === "sqlite") await migrate(db)
+  const og = createOgImageService(env.og)
+  const background = (deps.background ?? createInlineBackgroundTasks)(db, og)
+  const auth = createAuth({
+    db,
+    baseURL: env.baseURL,
+    secret: env.authSecret,
+    x: { clientId: env.xClientId, clientSecret: env.xClientSecret },
+    crypto: deps.crypto(env),
+    onUserCreated: (user, headers) => handleSignUp(db, background, user, headers),
+  })
+  const campaign: CampaignContext = {
+    siteUrl: env.baseURL,
+    inviteBaseUrl: env.inviteBaseUrl,
+    inviteCookieDomain: env.inviteCookieDomain,
+    og,
+    ogImagesDir: env.og.localDir ?? null,
+    pushPublicKey: env.push.vapidPublicKey ?? null,
+    background,
+  }
+  return { auth, db, campaign }
 }
