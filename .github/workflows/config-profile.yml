@@ -1,0 +1,76 @@
+# Dispatch-only, and deliberately so. `reconcile` publishes a new version from a completed release;
+# `promote` moves canonical, which is what every consumer without a baked version pin follows on its
+# next boot. Neither is a side effect of a deploy: promotion is a decision, and this workflow is where
+# the environment gate and the audit trail for it live.
+#
+# All logic is in the package CLI behind scripts/deployctl — this file wires credentials and arguments.
+
+name: Config profile
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: "Environment whose profile to act on"
+        required: true
+        type: choice
+        options: [staging]
+        default: staging
+      action:
+        description: "reconcile = publish this commit's release as a new version; promote = move canonical"
+        required: true
+        type: choice
+        options: [reconcile, promote]
+        default: reconcile
+      version:
+        description: "Version to promote to (promote only, e.g. v6)"
+        required: false
+        type: string
+      plan:
+        description: "Print what would change and write nothing"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  # One writer at a time. The store is conditional-write safe, but a queued second run is clearer
+  # than a lost race retried three times.
+  group: config-profile-${{ inputs.env }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+
+jobs:
+  config:
+    name: ${{ inputs.action }} ${{ inputs.env }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter @obsidion/config-service...
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: ${{ inputs.action }}
+        env:
+          ENV_NAME: ${{ inputs.env }}
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+          PLAN: ${{ inputs.plan }}
+        run: |
+          args=(config "${ACTION}" --env "${ENV_NAME}")
+          [ -z "${VERSION}" ] || args+=(--version "${VERSION}")
+          [ "${PLAN}" != true ] || args+=(--plan)
+          ./scripts/deployctl "${args[@]}"

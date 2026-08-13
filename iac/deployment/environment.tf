@@ -26,7 +26,9 @@ locals {
   # Locals (not inline) because the published facts below gate on the same values — a fact and the
   # service it describes cannot drift. Flipping config-service on happens here, in lockstep with
   # that tier's accounts/<tier> publish policy.
-  enable_config_service = false
+  # Staging on (2026-08-13): reconcile publishes into this store. Prod stays off until
+  # profiles/mainnet.json exists — an environment with no profile cannot reconcile.
+  enable_config_service = var.environment == "prod" ? false : true
   enable_zkmoney_api    = var.environment == "prod" ? false : true
 }
 

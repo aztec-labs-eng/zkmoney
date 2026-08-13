@@ -28,7 +28,8 @@ pnpm start                     # dev server (localhost:8083): /health, /profiles
 pnpm validate [paths…]         # strict-validate profile documents (defaults to profiles/)
 pnpm test                      # vitest suite (schema rules, real server boot, client, publish plan)
 pnpm publish:profile -- --profile profiles/staging.json --bucket <b> [--distribution <id>] [--dry-run] [--no-stamp]
-pnpm reconcile -- --env staging --table <t> --bucket <b> [--distribution <id>] [--source-commit <sha>] [--plan] [--keep 5]
+pnpm config reconcile -- --env staging --table <t> --bucket <b> [--distribution <id>] [--plan] [--keep 5]
+pnpm config promote   -- --env staging --version v6 --bucket <b> [--distribution <id>] [--plan]
 ```
 
 `CONFIG_SERVICE_PROFILES_DIR` points the dev server at generated documents (sandbox launchers); `CONFIG_SERVICE_BUCKET` / `CONFIG_SERVICE_DISTRIBUTION_ID` are the publish defaults. Bucket and distribution are always explicit inputs — there is deliberately no environment-name switch in this package.
@@ -46,8 +47,14 @@ version is thirty-odd fields of addresses and URLs that would otherwise be copie
 by hand.
 
 It never touches `canonical`. A published version is fetchable, not live: a build that pins
-`version` can exercise it for real before anyone decides to make it the default. Moving `canonical`
-is `promote`, which is a separate, deliberate, human-run step and never automation.
+`version` can exercise it for real before anyone decides to make it the default.
+
+`pnpm config promote -- --version v6` is the cutover, and the only thing it changes is `canonical`.
+Every consumer without a baked version pin resolves `canonical` on its next boot, so this one field
+decides what the wallets run — which is why it is a deliberate human action, never automation, and why
+rolling back is the same command pointing at the version that was live before. Promotion also lets the
+retirement window close over the version it moved off: the old canonical was kept only because it was
+canonical.
 
 Two rules the store enforces so this is safe to run from CI:
 

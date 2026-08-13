@@ -21,7 +21,8 @@ Usage: scripts/deployctl <layer> <action> --env <env>
                     [--services <csv>] [--contracts <csv>] [--correct-plan]
   backend deploy    --env staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --env staging|prod [--contracts <csv>] [--dry-run] [--force]
-  config reconcile      (not wired yet)
+  config reconcile  --env staging|prod [--plan] [--keep <n>]   publish this commit's release as a version
+  config promote    --env staging|prod --version <v> [--plan]  move canonical: the cutover
 
 Environments are defined in iac/deployment/envs/<env>.json.
 EOF
@@ -33,7 +34,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-env="" dry_run=false components="" services="" contracts="" correct_plan=false build_only=false roll_only=false force=false
+env="" dry_run=false components="" services="" contracts="" correct_plan=false build_only=false roll_only=false force=false plan=false version="" keep=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) env="${2:?--env needs a value}"; shift 2 ;;
@@ -45,6 +46,9 @@ while [ $# -gt 0 ]; do
     --build-only) build_only=true; shift ;;
     --roll-only) roll_only=true; shift ;;
     --force) force=true; shift ;;
+    --plan) plan=true; shift ;;
+    --version) version="${2:?--version needs a value}"; shift 2 ;;
+    --keep) keep="${2:?--keep needs a value}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -75,6 +79,12 @@ deployments_table() {
   .github/scripts/read-ssm-facts.sh "${env}" deployments/table-name
 }
 
+# The profile store, published by the deployment root once the tier's config-service exists.
+config_store() {
+  need aws
+  .github/scripts/read-ssm-facts.sh "${env}" config-service/bucket config-service/distribution-id
+}
+
 require_clean_tracked_worktree() {
   git diff --quiet && git diff --cached --quiet ||
     die "tracked worktree changes present; check out and deploy the exact commit you intend to release"
@@ -82,7 +92,8 @@ require_clean_tracked_worktree() {
 
 case "${layer} ${action}" in
   "infra deploy")
-    [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}${build_only}${roll_only}${force}" = falsefalsefalsefalse ] ||
+    [ -z "${components}${services}${contracts}${version}${keep}" ] &&
+      [ "${correct_plan}${build_only}${roll_only}${force}${plan}" = falsefalsefalsefalsefalse ] ||
       die "'infra deploy' takes only --env and --dry-run"
     need terraform
     check_aws_account
@@ -94,8 +105,8 @@ case "${layer} ${action}" in
     exec .github/scripts/tf-apply.sh "apply-${env}-app"
     ;;
   "release plan")
-    [ "${dry_run}${build_only}${roll_only}${force}" = falsefalsefalsefalse ] ||
-      die "'release plan' takes no deploy flags"
+    [ "${dry_run}${build_only}${roll_only}${force}${plan}" = falsefalsefalsefalsefalse ] &&
+      [ -z "${version}${keep}" ] || die "'release plan' takes no deploy flags"
     [ -n "${components}" ] || die "--components is required"
     need pnpm
     check_aws_account
@@ -107,7 +118,8 @@ case "${layer} ${action}" in
     exec pnpm --dir packages/backend/config-service release -- "${args[@]}"
     ;;
   "backend deploy")
-    [ "${dry_run}${correct_plan}${force}" = falsefalsefalse ] && [ -z "${components}${contracts}" ] ||
+    [ "${dry_run}${correct_plan}${force}${plan}" = falsefalsefalsefalse ] &&
+      [ -z "${components}${contracts}${version}${keep}" ] ||
       die "'backend deploy' takes only --env, --services, --build-only, and --roll-only"
     [ "${build_only}${roll_only}" != truetrue ] || die "--build-only and --roll-only are mutually exclusive"
     need pnpm
@@ -123,7 +135,8 @@ case "${layer} ${action}" in
     fi
     ;;
   "contracts deploy")
-    [ "${correct_plan}${build_only}${roll_only}${force}" = falsefalsefalsefalse ] && [ -z "${components}${services}" ] ||
+    [ "${correct_plan}${build_only}${roll_only}${plan}" = falsefalsefalsefalse ] &&
+      [ -z "${components}${services}${version}${keep}" ] ||
       die "'contracts deploy' takes only --env, --contracts, --dry-run, and --force"
     need pnpm
     check_aws_account
@@ -135,11 +148,29 @@ case "${layer} ${action}" in
     [ "${force}" != true ] || args+=(--force)
     exec .github/scripts/contracts-deploy.sh "${args[@]}"
     ;;
-  "config reconcile")
+  "config reconcile"|"config promote")
     [ "${dry_run}${correct_plan}${build_only}${roll_only}${force}" = falsefalsefalsefalsefalse ] &&
       [ -z "${components}${services}${contracts}" ] ||
-      die "'${layer} ${action}' does not take these arguments"
-    die "'${layer} ${action}' is not wired yet"
+      die "'${layer} ${action}' takes only --env, --plan, --keep, and (promote) --version"
+    # Argument shape first: a bad invocation should fail without needing credentials.
+    if [ "${action}" = reconcile ]; then
+      [ -z "${version}" ] || die "'config reconcile' allocates the version; it does not take --version"
+    else
+      [ -n "${version}" ] || die "--version is required"
+    fi
+    need pnpm
+    check_aws_account
+    { read -r bucket; read -r distribution; } < <(config_store)
+    args=("${action}" --env "${env}" --bucket "${bucket}" --distribution "${distribution}")
+    if [ "${action}" = reconcile ]; then
+      require_clean_tracked_worktree
+      args+=(--table "$(deployments_table)" --source-commit "$(source_commit)")
+    else
+      args+=(--version "${version}")
+    fi
+    [ "${plan}" != true ] || args+=(--plan)
+    [ -z "${keep}" ] || args+=(--keep "${keep}")
+    exec pnpm --dir packages/backend/config-service config -- "${args[@]}"
     ;;
   *)
     usage >&2

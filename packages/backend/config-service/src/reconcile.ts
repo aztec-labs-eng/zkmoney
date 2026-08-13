@@ -126,7 +126,11 @@ function composeVersion(profile: ConfigProfile, release: DeploymentRelease, dige
  * consumer is currently booting from would break every client that has not restarted. Non-numeric
  * ids are left alone: they are deliberate names, not an allocation sequence.
  */
-function retire(versions: Record<string, ConfigVersion>, canonical: string, keep: number): string[] {
+export function retireVersions(
+  versions: Record<string, ConfigVersion>,
+  canonical: string,
+  keep: number = DEFAULT_KEEP_VERSIONS,
+): string[] {
   const ordered = Object.keys(versions)
     .map((id) => ({ id, ordinal: Number(/^v(\d+)$/.exec(id)?.[1] ?? NaN) }))
     .filter((entry) => Number.isFinite(entry.ordinal))
@@ -157,7 +161,7 @@ export function reconcileProfile(options: ReconcileOptions): ReconcileResult {
 
   const versionId = nextVersionId(profile)
   const versions = { ...structuredClone(profile.versions), [versionId]: composeVersion(profile, release, digest) }
-  const retired = retire(versions, profile.canonical, options.keep ?? DEFAULT_KEEP_VERSIONS)
+  const retired = retireVersions(versions, profile.canonical, options.keep)
   const next = parseConfigProfile({
     ...profile,
     publishedAt: (options.now?.() ?? new Date()).toISOString(),

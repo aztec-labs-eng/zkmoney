@@ -10,7 +10,7 @@
     "dev": "tsx watch src/serve.ts",
     "validate": "tsx src/validate.ts",
     "release": "tsx src/releaseCli.ts",
-    "reconcile": "tsx src/reconcileCli.ts",
+    "config": "tsx src/configCli.ts",
     "publish:profile": "tsx src/publish.ts",
     "pretest": "pnpm --filter @obsidion/core build",
     "test": "vitest run"
