@@ -14,7 +14,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Alert, Share } from "react-native"
 import { Fr } from "@aztec/aztec.js/fields"
-import { ContractService } from "@obsidion/sdk"
 import {
   mintRequestLink,
   paylinkLandingBaseUrl,
@@ -26,6 +25,7 @@ import { Network } from "@obsidion/core/constants"
 import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import { FORCE_TEST_EXPIRY_OPTION, PAYLINK_TEST_EXPIRY_SECONDS } from "../config"
 import { pendingTagShareWarning } from "../onboarding/registrationPendingCopy"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { RequestStorage } from "../utils/requestStorage"
 import { TOKEN_DECIMALS } from "../wallet/config"
 import { logger } from "@/utils/logger"
@@ -100,9 +100,7 @@ export function useReceiveMoneyLink({
 
       let tokenAddress: string | undefined
       try {
-        tokenAddress = (
-          await ContractService.getInstance().getContractAddress("assertedToken")
-        )?.toString()
+        tokenAddress = (await loadOxideManifestTuple()).l2Token
       } catch (err) {
         logger.warn("[ReceiveMoneyLink] token address lookup failed:", err)
       }

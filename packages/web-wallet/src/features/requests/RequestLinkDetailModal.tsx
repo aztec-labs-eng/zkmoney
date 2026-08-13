@@ -1,8 +1,4 @@
-import {
-  buildRequestShareUrl,
-  paylinkLandingBaseUrl,
-  type PaymentRequest,
-} from "@obsidion/front-core"
+import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   GlassRowCard,
@@ -11,8 +7,7 @@ import {
   StatusBadge,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
-import { useRequestLinkSharing } from "./useRequestLinkSharing"
+import { useCopy } from "../../ui/hooks"
 
 function formatAmount(request: PaymentRequest): string {
   return request.amount > 0 ? `$${request.amount.toFixed(2)} ${request.asset}` : "Any amount"
@@ -28,12 +23,8 @@ export function RequestLinkDetailModal({
   requesterTag: string
   onClose: () => void
 }) {
-  const url = buildRequestShareUrl(
-    request,
-    requesterTag,
-    paylinkLandingBaseUrl(getConfig().network),
-  )
-  const { copied, copy, share } = useRequestLinkSharing(url ?? undefined)
+  const url = buildRequestShareUrl(request, requesterTag, location.origin)
+  const { copied, copy } = useCopy()
 
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
@@ -78,7 +69,7 @@ export function RequestLinkDetailModal({
               className="zkm-btn-reset zkm-pressable"
               style={{ width: "100%", display: "block", textAlign: "inherit", marginTop: 16 }}
               aria-label="Copy request link"
-              onClick={() => void copy()}
+              onClick={() => void copy(url)}
             >
               <GlassRowCard>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -100,11 +91,20 @@ export function RequestLinkDetailModal({
               </GlassRowCard>
             </button>
             <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
-              <PrimaryGradientButton title="Share link" onClick={() => void share()} />
+              <PrimaryGradientButton
+                title="Share link"
+                onClick={() => {
+                  if (typeof navigator.share === "function") {
+                    void navigator.share({ url }).catch(() => {})
+                  } else {
+                    void copy(url)
+                  }
+                }}
+              />
               <PrimaryGradientButton
                 title={copied ? "Copied!" : "Copy link"}
                 buttonStyle="dark"
-                onClick={() => void copy()}
+                onClick={() => void copy(url)}
               />
             </div>
           </>
