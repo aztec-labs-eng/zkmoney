@@ -27,7 +27,7 @@ import {
 } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { computeArtifactHash } from "@aztec/stdlib/contract"
+import { computeArtifactHash, getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 import { SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import {
@@ -835,7 +835,6 @@ async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileRe
   const { resolve } = await import("path")
   const { execSync } = await import("child_process")
   const { loadContractArtifact } = await import("@aztec/stdlib/abi")
-  const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
   const { fileURLToPath } = await import("url")
   const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
@@ -950,7 +949,6 @@ async function refreshPaylinkClassIdSnapshot(): Promise<void> {
   } = await import("fs")
   const { resolve } = await import("path")
   const { loadContractArtifact } = await import("@aztec/stdlib/abi")
-  const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
   const { fileURLToPath } = await import("url")
   const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
@@ -1100,6 +1098,18 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
  *   adminSecretKey: Fr.fromString("0x..."),
  * })
  */
+/**
+ * The two facts a deploy learns about the code it just deployed, from the one artifact it used:
+ * the drift hash and the class id a wallet verifies instances against. Computed together so a record
+ * can never carry one without the other.
+ */
+async function deployedCode(artifact: Parameters<typeof computeArtifactHash>[0]) {
+  return {
+    artifactHash: (await computeArtifactHash(artifact)).toString(),
+    classId: (await getContractClassFromArtifact(artifact)).id.toString(),
+  }
+}
+
 export async function deployContracts(options: DeployOptions): Promise<DeploymentSummary> {
   // Early return: recompile paylinks offline (no wallet/PXE/on-chain)
   if (options.recompilePaylinks) {
@@ -1332,8 +1342,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   console.log(`   Admin account: ${adminAddress.toString()}`)
 
   // Save admin account to registry
-  const adminArtifactHash = (await computeArtifactHash(SchnorrAccountContractArtifact)).toString()
-  saveDeploymentProgress("adminAccount", adminAddress.toString(), adminArtifactHash, options)
+  const adminCode = await deployedCode(SchnorrAccountContractArtifact)
+  saveDeploymentProgress("adminAccount", adminAddress.toString(), adminCode, options)
 
   // If our sponsorFPC was previously deployed (registry has it), hydrate it on
   // the wallet so downstream `getDefaultSendOptions` returns
@@ -1488,12 +1498,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const sponsorFPCArtifact = await contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.sponsorFPC,
         )
-        const artifactHash = (await computeArtifactHash(sponsorFPCArtifact)).toString()
+        const sponsorCode = await deployedCode(sponsorFPCArtifact)
+        const artifactHash = sponsorCode.artifactHash
 
         saveDeploymentProgress(
           DEFAULT_CONTRACTS.sponsorFPC,
           ourFPC.address.toString(),
-          artifactHash,
+          sponsorCode,
           options,
         )
 
@@ -1517,11 +1528,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             const sponsorFPCArtifact = await contractService.getArtifactForContract(
               DEFAULT_CONTRACTS.sponsorFPC,
             )
-            const artifactHash = (await computeArtifactHash(sponsorFPCArtifact)).toString()
             saveDeploymentProgress(
               DEFAULT_CONTRACTS.sponsorFPC,
               partialAddr.toString(),
-              artifactHash,
+              await deployedCode(sponsorFPCArtifact),
               options,
             )
             wallet.setOwnSponsorFPCAddress(partialAddr)
@@ -1662,9 +1672,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     const obsidionFPCArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.obsidionFPC,
     )
-    const currentObsidionFPCArtifactHash = (
-      await computeArtifactHash(obsidionFPCArtifact)
-    ).toString()
+    const obsidionFPCCode = await deployedCode(obsidionFPCArtifact)
+    const currentObsidionFPCArtifactHash = obsidionFPCCode.artifactHash
     const savedObsidionFPCArtifactHash = getSavedArtifactHash(
       DEFAULT_CONTRACTS.obsidionFPC,
       options,
@@ -1747,7 +1756,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         saveDeploymentProgress(
           DEFAULT_CONTRACTS.obsidionFPC,
           obsidionFPC.address.toString(),
-          currentObsidionFPCArtifactHash,
+          obsidionFPCCode,
           options,
         )
 
@@ -1816,9 +1825,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     const passwordFPCArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.passwordFPC,
     )
-    const currentPasswordFPCArtifactHash = (
-      await computeArtifactHash(passwordFPCArtifact)
-    ).toString()
+    const passwordFPCCode = await deployedCode(passwordFPCArtifact)
+    const currentPasswordFPCArtifactHash = passwordFPCCode.artifactHash
     const savedPasswordFPCArtifactHash = getSavedArtifactHash(
       DEFAULT_CONTRACTS.passwordFPC,
       options,
@@ -1901,7 +1909,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         saveDeploymentProgress(
           DEFAULT_CONTRACTS.passwordFPC,
           passwordFPC.address.toString(),
-          currentPasswordFPCArtifactHash,
+          passwordFPCCode,
           options,
         )
 
@@ -2030,13 +2038,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       logStep(opts.step, `Deploying ${contractName}...`)
       const { address } = await deployFn()
       const artifact = await getArtifact()
-      const artifactHash = (await computeArtifactHash(artifact)).toString()
+      const code = await deployedCode(artifact)
+      const artifactHash = code.artifactHash
       configHash ??= opts?.configHash ? await opts.configHash() : undefined
 
       saveDeploymentProgress(
         contractName,
         address.toString(),
-        artifactHash,
+        code,
         options,
         configHash,
         opts.metadata ? await opts.metadata() : undefined,
@@ -2419,11 +2428,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           { sendOptions: tokenSendOptions },
         )
         bridgeAddress = bridge.address
-        const bridgeArtifactHash = (await computeArtifactHash(bridgeArtifact)).toString()
+        const bridgeCode = await deployedCode(bridgeArtifact)
+        const bridgeArtifactHash = bridgeCode.artifactHash
         saveDeploymentProgress(
           "assertedToken",
           bridge.address.toString(),
-          bridgeArtifactHash,
+          bridgeCode,
           options,
         )
         results.push({
@@ -2453,13 +2463,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     const tokenArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.assertedToken,
     )
-    const artifactHash = (await computeArtifactHash(tokenArtifact)).toString()
+    const tokenCode = await deployedCode(tokenArtifact)
+    const artifactHash = tokenCode.artifactHash
 
     if (options.tokenAddresses.assertedToken) {
       saveDeploymentProgress(
         "assertedToken",
         options.tokenAddresses.assertedToken,
-        artifactHash,
+        tokenCode,
         options,
       )
     }

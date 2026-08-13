@@ -47,6 +47,16 @@ function checkpointRegistryToS3(registryPath: string, version: string): void {
 }
 
 /**
+ * What a deploy observed about the code it deployed. Both are derived from the same artifact, so they
+ * travel together: `artifactHash` detects drift, and `classId` is what a wallet verifies an instance
+ * against — an address recorded without one cannot be published to a client.
+ */
+export interface DeployedCode {
+  artifactHash?: string
+  classId?: string
+}
+
+/**
  * Persist one contract's deploy result. Written per contract so a crashed run keeps whatever
  * already deployed. A record that arrives with no artifact hash stays drift-blind until a
  * `--force` redeploy, since only a real deploy stamps one.
@@ -54,7 +64,7 @@ function checkpointRegistryToS3(registryPath: string, version: string): void {
 export function saveDeploymentProgress(
   contractName: string,
   address: string,
-  artifactHash: string | undefined,
+  code: DeployedCode | undefined,
   options: DeployOptions,
   configHash?: string,
   metadata?: Record<string, unknown>,
@@ -87,6 +97,10 @@ export function saveDeploymentProgress(
     existingRecord.artifactHashByNetwork && typeof existingRecord.artifactHashByNetwork === "object"
       ? (existingRecord.artifactHashByNetwork as Record<string, string>)
       : {}
+  const existingClassIds =
+    existingRecord.classIdByNetwork && typeof existingRecord.classIdByNetwork === "object"
+      ? (existingRecord.classIdByNetwork as Record<string, string>)
+      : {}
   const existingPolicyManifest =
     existingRecord.policyManifest && typeof existingRecord.policyManifest === "object"
       ? (existingRecord.policyManifest as Record<string, unknown>)
@@ -113,10 +127,21 @@ export function saveDeploymentProgress(
       [options.network]: address,
     },
     // Stamped only by a real deploy — a skip is no evidence the live instance matches.
-    ...(artifactHash
+    ...(code?.artifactHash
       ? {
-          artifactHash,
-          artifactHashByNetwork: { ...existingArtifactHashes, [options.network]: artifactHash },
+          artifactHash: code.artifactHash,
+          artifactHashByNetwork: {
+            ...existingArtifactHashes,
+            [options.network]: code.artifactHash,
+          },
+        }
+      : {}),
+    // Network-scoped for the same reason the artifact hash is: one network can be a code version
+    // ahead of another, and a class id from the wrong network describes the wrong code.
+    ...(code?.classId
+      ? {
+          classId: code.classId,
+          classIdByNetwork: { ...existingClassIds, [options.network]: code.classId },
         }
       : {}),
     // Only contracts with a deploy-time-immutable config carry one; omitting the key entirely
@@ -171,6 +196,23 @@ export function getSavedArtifactHash(
     // A legacy record has only the flat hash, which may be another network's. Honoring it keeps
     // drift detection alive there; that network gets its own stamp on its next real deploy.
     return entry?.artifactHashByNetwork?.[options.network] || entry?.artifactHash || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The class id recorded for this network at the last real deploy. */
+export function getSavedClassId(contractName: string, options: DeployOptions): string | undefined {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+  try {
+    if (!existsSync(registryPath)) return undefined
+    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
+    const entry = registry[options.version]?.[contractName] as
+      | { classId?: string; classIdByNetwork?: Partial<Record<NetworkType, string>> }
+      | undefined
+    // Unlike the artifact hash, a legacy flat value is NOT honored across networks: publishing
+    // another network's class id would tell a wallet to verify against code this network never ran.
+    return entry?.classIdByNetwork?.[options.network] || undefined
   } catch {
     return undefined
   }

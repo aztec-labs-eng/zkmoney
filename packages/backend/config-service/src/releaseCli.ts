@@ -1,6 +1,7 @@
 import { execFileSync } from "child_process"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
+import { readContractLedger } from "./contractLedger.ts"
 import { loadEnv } from "./envs.ts"
 import { type ReleaseIdentity, type ReleasePlan, ReleaseStore } from "./releaseRecords.ts"
 
@@ -29,7 +30,9 @@ export function parseFacts(pairs: string[]): Record<string, string> {
 function parseArgs(argv: string[]) {
   const command = argv.find((arg) => arg !== "--")
   if (!command) {
-    throw new Error("release command required: plan | record-infra | record-backend | check-backend")
+    throw new Error(
+      "release command required: plan | record-infra | record-backend | check-backend | record-contracts",
+    )
   }
   let env: string | undefined
   let table: string | undefined
@@ -39,6 +42,8 @@ function parseArgs(argv: string[]) {
   let contracts: string | undefined
   let correctPlan = false
   let service: string | undefined
+  let ledger: string | undefined
+  let version: string | undefined
   let imageTag: string | undefined
   let imageDigest: string | undefined
   const facts: string[] = []
@@ -54,6 +59,8 @@ function parseArgs(argv: string[]) {
     else if (arg === "--contracts") contracts = argv[++i]
     else if (arg === "--fact") facts.push(argv[++i])
     else if (arg === "--service") service = argv[++i]
+    else if (arg === "--ledger") ledger = argv[++i]
+    else if (arg === "--version") version = argv[++i]
     else if (arg === "--image-tag") imageTag = argv[++i]
     else if (arg === "--image-digest") imageDigest = argv[++i]
     else if (arg === "--correct-plan") correctPlan = true
@@ -76,6 +83,8 @@ function parseArgs(argv: string[]) {
     service,
     imageTag,
     imageDigest,
+    ledger,
+    version,
   }
 }
 
@@ -149,6 +158,17 @@ async function main() {
       imageDigest: args.imageDigest,
     })
     console.log(`release ${identity.sourceCommit}: recorded ${args.service} as ${args.imageTag}`)
+    return
+  }
+
+  if (args.command === "record-contracts") {
+    if (!args.ledger || !args.version) throw new Error("record-contracts needs --ledger and --version")
+    const selected = csv(args.contracts)
+    const facts = readContractLedger(args.ledger, args.version, identity.network, selected)
+    await store.recordContracts(identity, facts)
+    console.log(
+      `release ${identity.sourceCommit}: recorded ${Object.keys(facts).length} contracts from ${args.version}`,
+    )
     return
   }
 

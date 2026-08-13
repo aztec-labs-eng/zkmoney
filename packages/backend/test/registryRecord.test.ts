@@ -11,6 +11,7 @@ import { Network } from "@obsidion/core/constants"
 import {
   getSavedArtifactHash,
   getSavedConfigHash,
+  getSavedClassId,
   saveDeploymentProgress,
   savedMetadataMatches,
 } from "../src/registryRecord.js"
@@ -82,8 +83,8 @@ describe("registry record", () => {
   })
 
   it("keeps the other network's address, configHash and artifactHash when a second network deploys", () => {
-    saveDeploymentProgress(NAME, ADDR(1), "a-sandbox", opts(Network.SANDBOX), "s")
-    saveDeploymentProgress(NAME, ADDR(2), "a-testnet", opts(Network.TESTNET), "t")
+    saveDeploymentProgress(NAME, ADDR(1), { artifactHash: "a-sandbox" }, opts(Network.SANDBOX), "s")
+    saveDeploymentProgress(NAME, ADDR(2), { artifactHash: "a-testnet" }, opts(Network.TESTNET), "t")
 
     expect(getSavedConfigHash(NAME, opts(Network.SANDBOX))).toBe("s")
     expect(getSavedConfigHash(NAME, opts(Network.TESTNET))).toBe("t")
@@ -95,7 +96,7 @@ describe("registry record", () => {
   })
 
   it("leaves both recorded hashes alone when a save carries no artifact hash", () => {
-    saveDeploymentProgress(NAME, ADDR(1), "a-sandbox", opts(Network.SANDBOX))
+    saveDeploymentProgress(NAME, ADDR(1), { artifactHash: "a-sandbox" }, opts(Network.SANDBOX))
     saveDeploymentProgress(NAME, ADDR(1), undefined, opts(Network.SANDBOX))
 
     expect(read().artifactHash).toBe("a-sandbox")
@@ -108,7 +109,7 @@ describe("registry record", () => {
     // A flat manifest can't be attributed to a network, so it must not read as current.
     expect(savedMetadataMatches(NAME, opts(Network.SANDBOX), metadata)).toBe(false)
 
-    saveDeploymentProgress(NAME, ADDR(1), "a1", opts(Network.SANDBOX), undefined, metadata)
+    saveDeploymentProgress(NAME, ADDR(1), { artifactHash: "a1" }, opts(Network.SANDBOX), undefined, metadata)
     expect(savedMetadataMatches(NAME, opts(Network.SANDBOX), metadata)).toBe(true)
     // The flat keys are replaced, not merged alongside the network key — a merge still satisfies
     // savedMetadataMatches, so only the written shape pins this.
@@ -116,10 +117,10 @@ describe("registry record", () => {
   })
 
   it("keeps the other network's policy manifest when a second network deploys", () => {
-    saveDeploymentProgress(NAME, ADDR(1), "a1", opts(Network.SANDBOX), undefined, {
+    saveDeploymentProgress(NAME, ADDR(1), { artifactHash: "a1" }, opts(Network.SANDBOX), undefined, {
       policyManifest: MANIFEST_A,
     })
-    saveDeploymentProgress(NAME, ADDR(2), "a2", opts(Network.TESTNET), undefined, {
+    saveDeploymentProgress(NAME, ADDR(2), { artifactHash: "a2" }, opts(Network.TESTNET), undefined, {
       policyManifest: MANIFEST_B,
     })
     expect(savedMetadataMatches(NAME, opts(Network.SANDBOX), { policyManifest: MANIFEST_A })).toBe(
@@ -131,7 +132,7 @@ describe("registry record", () => {
   })
 
   it("reports a mismatch when the manifest moved or belongs to another network", () => {
-    saveDeploymentProgress(NAME, ADDR(1), "a1", opts(Network.SANDBOX), undefined, {
+    saveDeploymentProgress(NAME, ADDR(1), { artifactHash: "a1" }, opts(Network.SANDBOX), undefined, {
       policyManifest: MANIFEST_A,
     })
     expect(savedMetadataMatches(NAME, opts(Network.SANDBOX), { policyManifest: MANIFEST_B })).toBe(
@@ -140,5 +141,23 @@ describe("registry record", () => {
     expect(savedMetadataMatches(NAME, opts(Network.TESTNET), { policyManifest: MANIFEST_A })).toBe(
       false,
     )
+  })
+
+
+  it("records the class id per network, and never lends one network's to another", () => {
+    saveDeploymentProgress(NAME, ADDR(1), { artifactHash: "a", classId: "c-sandbox" }, opts(Network.SANDBOX))
+    saveDeploymentProgress(NAME, ADDR(2), { artifactHash: "a", classId: "c-testnet" }, opts(Network.TESTNET))
+
+    expect(getSavedClassId(NAME, opts(Network.SANDBOX))).toBe("c-sandbox")
+    expect(getSavedClassId(NAME, opts(Network.TESTNET))).toBe("c-testnet")
+    // A record that predates class ids has none for any network — publishing another network's
+    // would tell a wallet to verify against code this one never ran.
+    expect(getSavedClassId(NAME, opts(Network.MAINNET))).toBeUndefined()
+  })
+
+  it("leaves a recorded class id alone when a later save carries none", () => {
+    saveDeploymentProgress(NAME, ADDR(1), { artifactHash: "a", classId: "c1" }, opts(Network.SANDBOX))
+    saveDeploymentProgress(NAME, ADDR(1), undefined, opts(Network.SANDBOX))
+    expect(getSavedClassId(NAME, opts(Network.SANDBOX))).toBe("c1")
   })
 })

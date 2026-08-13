@@ -70,7 +70,11 @@ function overlayServiceUrls(version: ConfigVersion, release: DeploymentRelease):
  * `meta` runs the other way — it is consumer-owned config with no other home (the ClaimFPC policy
  * manifest), so a redeploy of the same contract must not silently drop it.
  */
-function projectContract(result: ContractRelease, previous?: ConfigContractEntry): ConfigContractEntry {
+function projectContract(
+  name: string,
+  result: ContractRelease,
+  previous?: ConfigContractEntry,
+): ConfigContractEntry {
   if (result.classId) {
     const meta = previous && isL2ContractEntry(previous) ? previous.meta : undefined
     return {
@@ -79,7 +83,18 @@ function projectContract(result: ContractRelease, previous?: ConfigContractEntry
       ...(meta ? { meta } : {}),
     }
   }
-  if (!result.address) throw new Error("contract release has neither an address nor a classId")
+  if (!result.address) throw new Error(`contract release ${name} has neither an address nor a classId`)
+  /**
+   * An L2 entry the wallet cannot verify is worse than no entry: it would carry a new address under
+   * the class id the previous deployment had. Refuse by name rather than inheriting a class that may
+   * no longer describe the code at that address — the deploy has to record the class id it deployed.
+   */
+  if (previous && isL2ContractEntry(previous)) {
+    throw new Error(
+      `${name} was deployed to a new address with no class id recorded; the previous version's class ` +
+        `id may not describe it. Record the class id at deploy time, or the profile cannot be verified.`,
+    )
+  }
   return { address: result.address }
 }
 
@@ -93,7 +108,7 @@ function composeVersion(profile: ConfigProfile, release: DeploymentRelease, dige
       contracts: {
         ...version.contracts,
         ...Object.fromEntries(
-          deployed.map(([name, result]) => [name, projectContract(result, version.contracts[name])]),
+          deployed.map(([name, result]) => [name, projectContract(name, result, version.contracts[name])]),
         ),
       },
     }

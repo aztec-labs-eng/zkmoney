@@ -343,6 +343,33 @@ export class ReleaseStore {
     )
   }
 
+  /**
+   * Contract results, one entry per contract, each in its own subtree. A contracts deploy is
+   * per-contract and resumable — a crashed run keeps whatever already landed — so recording follows
+   * the same grain rather than replacing the whole map.
+   */
+  async recordContracts(
+    identity: ReleaseIdentity,
+    contracts: Record<string, Omit<ContractRelease, "recordedAt">>,
+  ): Promise<void> {
+    const record = await this.ensure(identity)
+    if (!record.plan) throw new Error(`release ${identity.sourceCommit} has no declared plan`)
+    const unplanned = Object.keys(contracts).filter((name) => !record.plan!.contracts.includes(name))
+    if (unplanned.length > 0) {
+      throw new Error(
+        `not in the plan for ${identity.sourceCommit}: ${unplanned.join(", ")} (planned: ${
+          record.plan.contracts.join(", ") || "none"
+        })`,
+      )
+    }
+    const recordedAt = this.now().toISOString()
+    for (const [name, result] of Object.entries(contracts)) {
+      await this.update(identity, "components.contracts.#name = :result", { ":result": { ...result, recordedAt } }, {
+        "#name": name,
+      })
+    }
+  }
+
   /** Pre-flight for a roll: fail before touching ECS if these services were never planned. */
   async assertBackendPlanned(identity: ReleaseIdentity, services: string[]): Promise<void> {
     const record = await this.get(identity.sourceCommit)
