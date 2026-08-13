@@ -36,7 +36,7 @@ The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` der
 
 ## Signed per-account binding
 
-The retired `ens-gateway` no longer registers or resolves XMTP identities. During onboarding, the sponsored signup batch writes a signed binding to the user's own L1 `OxideAccount` KV store in its final `setData` call.
+During onboarding, the sponsored signup batch writes a signed binding to the user's own L1 `OxideAccount` KV store in its final `setData` call.
 
 The slot is `XMTP_KV_KEY = keccak256("OBSIDION_XMTP_BINDING")`, pinned in `@obsidion/core/oxide`. The v1 value is a fixed 86-byte envelope:
 
@@ -60,7 +60,7 @@ This binding is forward-only: tag → account → XMTP address. It does not prov
 
 ## ConnectBack QR/link discovery
 
-ConnectBack provides contact discovery. It is fully serverless: there is no gateway upload, encrypted blob, lookup endpoint, or server-side revocation.
+ConnectBack provides contact discovery. It is fully serverless: there is no server upload, encrypted blob, lookup endpoint, or server-side revocation.
 
 See [DESIGN.md §2.7](../../DESIGN.md#27-qr--link-contact-handshake-serverless-mode-1) for the full protocol design.
 
@@ -72,7 +72,7 @@ The flow is:
 2. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. It sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. If the send fails, the wallet stores it in `PendingConnectBackStorage` and retries on XMTP startup and later foreground transitions.
 3. The sharer's `ConnectBackReceiver` matches the UUID against its local issued ledger and attributes the contact to the authenticated DM sender. It adds the scanner idempotently and removes the UUID. There is no server blob to revoke.
 
-Reverse resolution remains unavailable after the gateway retirement. `packages/mobile/wallet-mobile/src/backend/xmtp/EnsGatewayXmtpClient.ts` is inert and always returns `null`. The sharer therefore stores the scanner as a non-routable `pending-handshake` contact keyed by the XMTP handle. A later Registry-backed L2 add can update the contact. A ConnectBack alone does not establish a verified payment route.
+The wallet cannot reverse-resolve an XMTP address to a tag or L2 address. The sharer therefore stores the scanner as a non-routable `pending-handshake` contact keyed by the XMTP handle. A later Registry-backed L2 add can update the contact. A ConnectBack alone does not establish a verified payment route.
 
 The inline packet is unencrypted and cannot be revoked. Anyone who sees a packet containing an L2 address learns that address permanently. The fragment is not sent in the HTTP request, but clients can still copy or log it, and recipients can share it.
 
