@@ -21,8 +21,6 @@ import { usdBalance } from "../format"
 import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
-import type { ActivityRowView } from "./activityView"
-import { TxDetailModal } from "./TxDetailModal"
 import { useActivityEntries } from "./useActivityEntries"
 
 /**
@@ -42,8 +40,7 @@ export function HomeScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
   const [pastedLink, setPastedLink] = useState("")
-  const [detail, setDetail] = useState<ActivityRowView | null>(null)
-  const { entries, hydrated } = useActivityEntries(setDetail)
+  const { entries, hydrated, detailModals } = useActivityEntries()
   useSipaDeposits()
 
   return (
@@ -252,7 +249,7 @@ export function HomeScreen() {
       </div>
 
       {picker && <PickRecipientModal mode={picker} onClose={() => setPicker(null)} />}
-      {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+      {detailModals}
     </>
   )
 }

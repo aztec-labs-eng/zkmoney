@@ -4,6 +4,7 @@ import { useContactsDirectory } from "@obsidion/front-core"
 import {
   ContactRow,
   Icon,
+  PrimaryGradientButton,
   SearchResultRow,
   Toast,
   TopNavIconButton,
@@ -59,6 +60,37 @@ export function PickRecipientModal({
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-16)" }}>
+          {mode === "request" && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                padding: 16,
+                borderRadius: "var(--radius-16)",
+                background: "var(--surface-card)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Icon name="link" size={18} color="var(--accent-cyan)" />
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>Share a request link</div>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
+                    Anyone with the link can pay you.
+                  </div>
+                </div>
+              </div>
+              <PrimaryGradientButton
+                title="Create request link"
+                buttonStyle="dark"
+                onClick={() => {
+                  onClose()
+                  navigate("/requests/new")
+                }}
+              />
+            </div>
+          )}
+
           <div
             style={{
               display: "flex",

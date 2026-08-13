@@ -8,9 +8,8 @@ import {
 } from "@obsidion/front-core"
 import {
   Card,
+  CopyableLinkRow,
   DoubleCheckIcon,
-  GlassRowCard,
-  Icon,
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
@@ -290,24 +289,7 @@ export function LinkViewScreen() {
             </Card>
           )}
           {link.status === "unclaimed" && phase !== "reclaimed" && (
-            <GlassRowCard>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                <Icon name="link" size={18} color="var(--text-secondary)" />
-                <span
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    fontSize: 13,
-                  }}
-                >
-                  {link.url}
-                </span>
-                <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
-              </div>
-            </GlassRowCard>
+            <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
           )}
           <div
             style={{

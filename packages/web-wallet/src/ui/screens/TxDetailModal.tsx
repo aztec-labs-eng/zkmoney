@@ -14,8 +14,7 @@ import {
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
-  GlassRowCard,
-  Icon,
+  CopyableLinkRow,
   PrimaryGradientButton,
   StatusBadge,
   TopNavIconButton,
@@ -127,34 +126,13 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
                 />
               }
             />
-            <div style={{ marginTop: 16 }}>
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable"
-                style={{ width: "100%", display: "block", textAlign: "inherit" }}
-                aria-label="Copy payment link"
-                onClick={() => void copy(row.paylink!)}
-              >
-                <GlassRowCard>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                    <Icon name="link" size={18} color="var(--text-secondary)" />
-                    <span
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        fontSize: 13,
-                      }}
-                    >
-                      {row.paylink}
-                    </span>
-                    <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
-                  </div>
-                </GlassRowCard>
-              </button>
-            </div>
+            <CopyableLinkRow
+              url={row.paylink}
+              copied={copied}
+              ariaLabel="Copy payment link"
+              style={{ marginTop: 16 }}
+              onCopy={() => void copy(row.paylink!)}
+            />
             <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
               <PrimaryGradientButton
                 title={copied ? "Copied!" : "Copy link"}

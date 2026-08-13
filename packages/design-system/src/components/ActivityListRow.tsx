@@ -28,19 +28,22 @@ export interface ActivityListRowProps {
   avatarIcon?: string
   /** Action buttons under the row (e.g. Claim / Share). */
   actions?: TransactionRowAction[]
+  /** Optional interaction for the informational top area; action buttons remain separate. */
+  onClick?: () => void
+  ariaLabel?: string
   className?: string
 }
 
 const STATUS_STYLE: Record<string, StatusBadgeStyle> = {
-  Failed: "failed",
-  Expired: "failed",
-  Cancelled: "cancelled",
-  Refunded: "cancelled",
-  Replaced: "replaced",
+  "Failed": "failed",
+  "Expired": "failed",
+  "Cancelled": "cancelled",
+  "Refunded": "cancelled",
+  "Replaced": "replaced",
   "Owes you": "request",
   "You owe": "request",
-  Pending: "pending",
-  Unclaimed: "awaitingClaim",
+  "Pending": "pending",
+  "Unclaimed": "awaitingClaim",
 }
 
 /**
@@ -56,6 +59,8 @@ export function ActivityListRow({
   avatar,
   avatarIcon,
   actions = [],
+  onClick,
+  ariaLabel,
   className,
 }: ActivityListRowProps) {
   const credit = amount.trim().startsWith("+")
@@ -69,31 +74,52 @@ export function ActivityListRow({
     ) : (
       <GradientInitialAvatar name={counterparty} size={44} />
     ))
+  const top = (
+    <>
+      {avatarNode}
+      <div className="zkm-activity-row__who">
+        <div className="zkm-activity-row__name-line">
+          <span className="zkm-activity-row__name">{counterparty}</span>
+          {counterpartyBadge && (
+            <span className="zkm-activity-row__name-badge">{counterpartyBadge}</span>
+          )}
+        </div>
+        <span className="zkm-activity-row__time">{timestamp}</span>
+      </div>
+      <div className="zkm-activity-row__right">
+        <span
+          className="zkm-activity-row__amount"
+          style={credit ? { color: "var(--accent-green)" } : undefined}
+        >
+          {amount}
+        </span>
+        {statusLabel && badgeStyle && <StatusBadge label={statusLabel} badgeStyle={badgeStyle} />}
+      </div>
+    </>
+  )
   return (
     <div className={["zkm-activity-row", className].filter(Boolean).join(" ")}>
-      <div className="zkm-activity-row__top">
-        {avatarNode}
-        <div className="zkm-activity-row__who">
-          <div className="zkm-activity-row__name-line">
-            <span className="zkm-activity-row__name">{counterparty}</span>
-            {counterpartyBadge && <span className="zkm-activity-row__name-badge">{counterpartyBadge}</span>}
-          </div>
-          <span className="zkm-activity-row__time">{timestamp}</span>
-        </div>
-        <div className="zkm-activity-row__right">
-          <span className="zkm-activity-row__amount" style={credit ? { color: "var(--accent-green)" } : undefined}>
-            {amount}
-          </span>
-          {statusLabel && badgeStyle && <StatusBadge label={statusLabel} badgeStyle={badgeStyle} />}
-        </div>
-      </div>
+      {onClick ? (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-activity-row__top"
+          aria-label={ariaLabel}
+          onClick={onClick}
+        >
+          {top}
+        </button>
+      ) : (
+        <div className="zkm-activity-row__top">{top}</div>
+      )}
       {actions.length > 0 && (
         <div className="zkm-activity-row__actions">
           {actions.map((a) => (
             <button
               key={a.title}
               type="button"
-              className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--${a.actionStyle ?? "neutral"}`}
+              className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--${
+                a.actionStyle ?? "neutral"
+              }`}
               onClick={a.onClick}
             >
               {a.icon && <Icon name={a.icon} size={16} />}

@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { formatUnits } from "viem"
-import { decodeRequestInline } from "@obsidion/front-core"
+import { buildRequestShareUrl, decodeRequestInline } from "@obsidion/front-core"
 
-import {
-  buildRequestShareUrl,
-  formatRequestDateLabel,
-  transformPaymentRequests,
-} from "../../src/utils/requestRows"
+import { formatRequestDateLabel, transformPaymentRequests } from "../../src/utils/requestRows"
 import type { PaymentRequest } from "../../src/utils/requestStorage"
 
 const NOW = 1_800_000_000_000
+const FIELD_ID = `0x${"0a".repeat(32)}`
+const TOKEN_ADDRESS = `0x${"1b".repeat(32)}`
+const REQUESTER_ADDRESS = `0x${"2c".repeat(32)}`
 
 function req(overrides: Partial<PaymentRequest>): PaymentRequest {
   return {
@@ -107,49 +106,75 @@ describe("transformPaymentRequests", () => {
 })
 
 describe("buildRequestShareUrl", () => {
-  it("re-mints a decodable /request# fragment from a stored link row", () => {
-    const stored = req({
-      id: "req-link",
+  function linkRow(overrides: Partial<PaymentRequest>): PaymentRequest {
+    return req({
+      id: FIELD_ID,
       direction: "outgoing",
       kind: "link",
       contactTag: "",
+      tokenAddress: TOKEN_ADDRESS,
+      networkId: "0xrollup",
+      ...overrides,
+    })
+  }
+
+  it("re-mints a decodable /request# fragment from a stored link row", () => {
+    const stored = linkRow({
       amount: 12.5,
       amountAtomic: "12500000",
       note: "Pizza dinner",
       expiresAt: NOW + 7 * 86_400_000,
-      networkId: "0xrollup",
+      requesterAddress: REQUESTER_ADDRESS,
     })
-    const url = buildRequestShareUrl(stored, "honktheg00se")
+    const url = buildRequestShareUrl(stored, "honktheg00se", "https://paylink.zk.money")
     expect(url).toMatch(/^https:\/\/paylink\.zk\.money\/request#/)
     const packet = decodeRequestInline(url!.split("#")[1])
-    expect(packet.requestId).toBe("req-link")
+    expect(packet.requestId).toBe(FIELD_ID)
     expect(packet.requesterTag).toBe("honktheg00se")
+    expect(packet.tokenAddress).toBe(TOKEN_ADDRESS)
+    expect(packet.requesterAddress).toBe(REQUESTER_ADDRESS)
     expect(packet.amountAtomic).toBe(12500000n)
     expect(packet.note).toBe("Pizza dinner")
     expect(packet.networkId).toBe("0xrollup")
-    // Legacy row (no stored decimals) → omitted, decoder treats as 6.
+    // Row without stored decimals → omitted, decoder treats as 6.
     expect(packet.tokenDecimals).toBeUndefined()
   })
 
+  it("prefers the mint-time requesterTag over the current tag (tag-rename drift)", () => {
+    const url = buildRequestShareUrl(
+      linkRow({ requesterTag: "original" }),
+      "renamed",
+      "https://paylink.zk.money",
+    )
+    const packet = decodeRequestInline(url!.split("#")[1])
+    expect(packet.requesterTag).toBe("original")
+  })
+
   it("carries the stored tokenDecimals so a re-shared link stays self-describing", () => {
-    const stored = req({
-      id: "req-link-18",
-      direction: "outgoing",
-      kind: "link",
-      contactTag: "",
+    const stored = linkRow({
       amount: 5,
       amountAtomic: "5000000000000000000",
       tokenDecimals: 18,
-      networkId: "0xrollup",
     })
-    const url = buildRequestShareUrl(stored, "honktheg00se")
+    const url = buildRequestShareUrl(stored, "honktheg00se", "https://paylink.zk.money")
     const packet = decodeRequestInline(url!.split("#")[1])
     expect(packet.tokenDecimals).toBe(18)
     expect(packet.amountAtomic).toBe(5_000_000_000_000_000_000n)
   })
 
-  it("returns null when networkId is missing", () => {
-    expect(buildRequestShareUrl(req({ kind: "link", networkId: undefined }), "x")).toBeNull()
+  it("returns null when networkId or tokenAddress is missing", () => {
+    expect(
+      buildRequestShareUrl(linkRow({ networkId: undefined }), "x", "https://paylink.zk.money"),
+    ).toBeNull()
+    expect(
+      buildRequestShareUrl(linkRow({ tokenAddress: undefined }), "x", "https://paylink.zk.money"),
+    ).toBeNull()
+  })
+
+  it("returns null for a legacy row whose id the v3 encoder can't represent", () => {
+    expect(
+      buildRequestShareUrl(linkRow({ id: "req-legacy-abc" }), "x", "https://paylink.zk.money"),
+    ).toBeNull()
   })
 })
 
@@ -159,13 +184,21 @@ describe("buildRequestShareUrl", () => {
 // decimals, and a legacy link at 6 via the `?? 6` fallback. Both must recover $5.
 describe("request-link decode → human amount", () => {
   function decodeLink(overrides: Partial<PaymentRequest>) {
-    const stored = req({ kind: "link", contactTag: "", networkId: "0xrollup", ...overrides })
-    return decodeRequestInline(buildRequestShareUrl(stored, "honktheg00se")!.split("#")[1])
+    const stored = req({
+      id: FIELD_ID,
+      kind: "link",
+      contactTag: "",
+      tokenAddress: TOKEN_ADDRESS,
+      networkId: "0xrollup",
+      ...overrides,
+    })
+    return decodeRequestInline(
+      buildRequestShareUrl(stored, "honktheg00se", "https://paylink.zk.money")!.split("#")[1],
+    )
   }
 
   it("decodes a modern 18-dp link at its stamped decimals", () => {
     const packet = decodeLink({
-      id: "req-modern",
       amount: 5,
       amountAtomic: "5000000000000000000",
       tokenDecimals: 18,
@@ -174,9 +207,8 @@ describe("request-link decode → human amount", () => {
     expect(formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)).toBe("5")
   })
 
-  it("decodes a legacy link (no tokenDecimals) at 6-dp via the fallback", () => {
+  it("decodes a no-decimals link at 6-dp via the fallback", () => {
     const packet = decodeLink({
-      id: "req-legacy",
       amount: 5,
       amountAtomic: "5000000",
       tokenDecimals: undefined,
@@ -191,6 +223,8 @@ describe("formatRequestDateLabel", () => {
     expect(formatRequestDateLabel(NOW - 3_600_000, NOW)).toMatch(/^Today, \d{2}:\d{2}$/)
   })
   it("uses 'D MMM, HH:mm' otherwise", () => {
-    expect(formatRequestDateLabel(NOW - 3 * 86_400_000, NOW)).toMatch(/^\d{1,2} \w{3}, \d{2}:\d{2}$/)
+    expect(formatRequestDateLabel(NOW - 3 * 86_400_000, NOW)).toMatch(
+      /^\d{1,2} \w{3}, \d{2}:\d{2}$/,
+    )
   })
 })

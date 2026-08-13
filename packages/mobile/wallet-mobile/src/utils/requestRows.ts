@@ -4,7 +4,7 @@
  * requests (every field the fragment needs is persisted on the row, so no URL is stored).
  */
 
-import { buildRequestRows, encodeRequestInline } from "@obsidion/front-core"
+import { buildRequestRows } from "@obsidion/front-core"
 
 import type { NativeHomeTransactionDTO } from "../../modules/native-ui"
 import { avatarColorsForTag } from "./avatarColors"
@@ -44,25 +44,6 @@ export function transformPaymentRequests(
       actions: ACTIONS[row.kind],
     }),
   )
-}
-
-/** Rebuild the shareable link for a stored outgoing `kind:"link"` row. */
-export function buildRequestShareUrl(request: PaymentRequest, requesterTag: string): string | null {
-  if (!request.networkId) return null
-  const fragment = encodeRequestInline({
-    requestId: request.id,
-    requesterTag,
-    amountAtomic: BigInt(request.amountAtomic ?? "0"),
-    tokenSymbol: request.asset,
-    // Omit when the stored row has no decimals: a legacy (pre-v2) row's
-    // amountAtomic is 6-dp, and the decoder falls back to 6 dp only while the
-    // field stays absent. Never force-stamp 18 here.
-    ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
-    ...(request.note !== undefined && { note: request.note }),
-    ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
-    networkId: request.networkId,
-  })
-  return `https://paylink.zk.money/request#${fragment}`
 }
 
 /** "Today, 14:32" for same-day, otherwise "27 Feb, 18:00" — the request-sheet Date row. */

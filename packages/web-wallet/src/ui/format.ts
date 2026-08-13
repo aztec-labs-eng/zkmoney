@@ -17,6 +17,11 @@ export function usdBalance(balance: string): string {
   return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
+/** Request-link face: grouped dollars, or "Any amount" when the row carries no fixed amount. */
+export function requestAmountLabel(amount: number): string {
+  return amount > 0 ? usdBalance(String(amount)) : "Any amount"
+}
+
 /** One timestamp shape for every activity row, over front-core's date/time labels. */
 export function rowTimestamp(ms: number): string {
   return `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`

@@ -36,6 +36,16 @@ export {
 export { buildRequestRows } from "../../../../front-core/src/utils/requestRows"
 export type { RequestRowView } from "../../../../front-core/src/utils/requestRows"
 export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+export {
+  buildRequestShareUrl,
+  formatExpiryDuration,
+  mintRequestLink,
+  RequestLinkMintError,
+} from "../../../../front-core/src/core/paymentRequest/requestLinkMint"
+export type {
+  MintedRequestLink,
+  MintRequestLinkArgs,
+} from "../../../../front-core/src/core/paymentRequest/requestLinkMint"
 
 // Serverless connect-back retry outbox (pure storage + flusher).
 export {

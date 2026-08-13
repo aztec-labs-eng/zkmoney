@@ -26,11 +26,14 @@ import {
   declineRequestById,
   remindRequestById,
 } from "../../features/contacts/requestActions"
+import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
 import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
+import { TxDetailModal } from "./TxDetailModal"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -96,13 +99,14 @@ function bridgeItemTime(item: BridgeActivityItem): number {
 }
 
 /** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
-function RequestRow({
+export function RequestRow({
   row,
   reminded,
   onDecline,
   onSend,
   onCancel,
   onRemind,
+  onOpen,
 }: {
   row: RequestRowView
   reminded: boolean
@@ -110,6 +114,7 @@ function RequestRow({
   onSend: (row: RequestRowView) => void
   onCancel: (id: string) => void
   onRemind: (id: string) => void
+  onOpen?: () => void
 }) {
   const actions =
     row.kind === "incoming"
@@ -127,7 +132,7 @@ function RequestRow({
           },
         ]
       : [{ title: "Cancel", onClick: () => onCancel(row.id) }]
-  return (
+  const content = (
     <ActivityListRow
       counterparty={row.counterparty}
       counterpartyBadge="Requested"
@@ -145,8 +150,11 @@ function RequestRow({
         ) : undefined
       }
       actions={actions}
+      onClick={onOpen}
+      ariaLabel={onOpen ? "Open request link details" : undefined}
     />
   )
+  return content
 }
 
 export interface ActivityEntry {
@@ -160,6 +168,7 @@ export interface ActivityEntriesState {
   entries: ActivityEntry[]
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
+  detailModals: ReactNode
 }
 
 /**
@@ -170,12 +179,10 @@ export interface ActivityEntriesState {
  * empty state: until every persisted source has been read back, an empty feed
  * means "still loading", not "no activity".
  *
- * `onRowDetail` makes the L2 transaction rows tappable — the caller owns the
- * detail modal (mobile's row-tap → TxDetail sheet).
+ * `TxDetailModal` and `RequestLinkDetailModal` live here so Home and Activity share one open/close
+ * path instead of duplicating the state plumbing.
  */
-export function useActivityEntries(
-  onRowDetail: (row: ActivityRowView) => void,
-): ActivityEntriesState {
+export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
@@ -190,6 +197,8 @@ export function useActivityEntries(
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
+  const [detail, setDetail] = useState<ActivityRowView | null>(null)
+  const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -245,6 +254,10 @@ export function useActivityEntries(
     [transactions, directory.contacts],
   )
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
+  const requestsById = useMemo(
+    () => new Map(requests.map((request) => [request.id, request])),
+    [requests],
+  )
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
@@ -260,6 +273,14 @@ export function useActivityEntries(
           onSend={onSend}
           onCancel={onCancel}
           onRemind={onRemind}
+          onOpen={
+            row.kind === "outgoingLink"
+              ? () => {
+                  const request = requestsById.get(row.id)
+                  if (request) setRequestLinkDetail(request)
+                }
+              : undefined
+          }
         />
       ),
     })),
@@ -273,7 +294,7 @@ export function useActivityEntries(
           type="button"
           className="zkm-btn-reset zkm-pressable"
           style={{ width: "100%", display: "block", textAlign: "inherit" }}
-          onClick={() => onRowDetail(row)}
+          onClick={() => setDetail(row)}
         >
           <ActivityListRow
             counterparty={row.counterparty}
@@ -329,5 +350,17 @@ export function useActivityEntries(
   return {
     entries,
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
+    detailModals: (
+      <>
+        {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+        {requestLinkDetail && (
+          <RequestLinkDetailModal
+            request={requestLinkDetail}
+            requesterTag={loadWalletIdentity()?.handle ?? ""}
+            onClose={() => setRequestLinkDetail(null)}
+          />
+        )}
+      </>
+    ),
   }
 }
