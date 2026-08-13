@@ -60,6 +60,11 @@ if [ "${ROOT}" = "iac/deployment" ] && [ -n "${ENV}" ]; then
   # published service URLs is a broken apply rather than a no-op.
   [ ${#facts[@]} -gt 0 ] || { echo "no service facts published under ${services_path}" >&2; exit 1; }
 
+  # Declaring precedes recording: a release holding infra facts whose plan does not include infra is
+  # one `assertReleaseComplete` refuses outright, so recording without declaring would produce a
+  # release that can never be reconciled.
+  "${HERE}/declare-plan.sh" "${ENV}" "${source_commit}" --components infra
+
   pnpm --dir "${REPO_ROOT}/packages/backend/config-service" release -- \
     record-infra --env "${ENV}" --table "${table}" --source-commit "${source_commit}" "${facts[@]}"
 fi

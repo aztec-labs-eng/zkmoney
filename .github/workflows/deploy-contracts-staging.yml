@@ -111,6 +111,17 @@ jobs:
           aws-region: us-east-1
           role-duration-seconds: 7200
 
+      # Declare the plan first: `contract-selection` inside the deploy refuses to run without one,
+      # and failing here is failing before any secret is read or any contract is touched. An empty
+      # `includes` plans every deployable contract in the catalog.
+      - name: Declare the contracts release plan
+        env:
+          INCLUDES: ${{ inputs.includes }}
+        run: |
+          args=(staging "${GITHUB_SHA}" --components contracts)
+          [ -z "${INCLUDES}" ] || args+=(--contracts "${INCLUDES}")
+          .github/scripts/declare-plan.sh "${args[@]}"
+
       # One call: resolve the slot, load the deploy secrets from SSM, restore the slot checkpoint,
       # deploy, persist, record the results against this commit, publish the ledger and invalidate.
       # The same command a workstation runs.

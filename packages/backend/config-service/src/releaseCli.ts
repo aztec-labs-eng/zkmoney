@@ -1,6 +1,7 @@
 import { execFileSync } from "child_process"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
+import { DEPLOYABLE_PROFILE_CONTRACTS, profileContractSpec } from "@obsidion/core/constants"
 import { readContractLedger } from "./contractLedger.ts"
 import { loadEnv } from "./envs.ts"
 import { type ReleaseIdentity, type ReleasePlan, ReleaseStore } from "./releaseRecords.ts"
@@ -89,6 +90,57 @@ function parseArgs(argv: string[]) {
   }
 }
 
+const RELEASE_COMPONENTS = ["infra", "backend", "contracts"] as const
+
+/**
+ * Turn the dispatched component selection into a plan, refusing anything a deploy could never
+ * satisfy. Pure and exported so the rules are testable without a store: this is the gate that keeps a
+ * plan honest, and component workflows declare their slices with `--correct-plan`, which may add — so
+ * a name that slips through here widens the plan to something no deploy will ever record, and the
+ * release simply never completes.
+ */
+export function buildReleasePlan(
+  components?: string,
+  services?: string,
+  contracts?: string,
+): ReleasePlan {
+  const selected = new Set(csv(components))
+  for (const component of selected) {
+    if (!RELEASE_COMPONENTS.includes(component as (typeof RELEASE_COMPONENTS)[number])) {
+      throw new Error(`unknown release component ${component}`)
+    }
+  }
+  if (selected.size === 0) throw new Error("--components must name infra, backend, and/or contracts")
+
+  // An unnamed contracts component plans everything a deploy can produce.
+  const requested = csv(contracts)
+  const plannedContracts = selected.has("contracts")
+    ? requested.length > 0
+      ? requested
+      : [...DEPLOYABLE_PROFILE_CONTRACTS]
+    : []
+
+  const unknown = plannedContracts.filter((name) => !profileContractSpec(name))
+  if (unknown.length > 0) {
+    throw new Error(
+      `not profile contracts: ${unknown.join(", ")} (known: ${DEPLOYABLE_PROFILE_CONTRACTS.join(", ")})`,
+    )
+  }
+  // `accountFactory` is the case: deployed by the operator runbook, so no release records it.
+  const standing = plannedContracts.filter((name) => profileContractSpec(name)?.standing)
+  if (standing.length > 0) {
+    throw new Error(
+      `${standing.join(", ")} is a standing environment fact that no deploy produces, so it cannot be planned`,
+    )
+  }
+
+  const backendServices = selected.has("backend") ? csv(services) : []
+  if (selected.has("backend") && backendServices.length === 0) {
+    throw new Error("--services is required when the backend component is planned")
+  }
+  return { infra: selected.has("infra"), backendServices, contracts: plannedContracts }
+}
+
 function headSha(explicit?: string): string {
   return explicit ?? execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim()
 }
@@ -111,24 +163,7 @@ async function main() {
   const store = ReleaseStore.aws(args.table, env.awsRegion)
 
   if (args.command === "plan") {
-    const components = new Set(csv(args.components))
-    for (const component of components) {
-      if (!new Set(["infra", "backend", "contracts"]).has(component)) {
-        throw new Error(`unknown release component ${component}`)
-      }
-    }
-    if (components.size === 0) throw new Error("--components must name infra, backend, and/or contracts")
-    const plan: ReleasePlan = {
-      infra: components.has("infra"),
-      backendServices: components.has("backend") ? csv(args.services) : [],
-      contracts: components.has("contracts") ? csv(args.contracts) : [],
-    }
-    if (components.has("backend") && plan.backendServices.length === 0) {
-      throw new Error("--services is required when the backend component is planned")
-    }
-    if (components.has("contracts") && plan.contracts.length === 0) {
-      throw new Error("--contracts is required when the contracts component is planned")
-    }
+    const plan = buildReleasePlan(args.components, args.services, args.contracts)
     const result = await store.declarePlan(identity, plan, args.correctPlan)
     console.log(`release ${identity.sourceCommit}: plan ${result}`)
     return

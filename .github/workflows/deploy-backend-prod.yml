@@ -73,6 +73,16 @@ jobs:
           REQUESTED: ${{ inputs.services }}
         run: .github/scripts/resolve-backend-matrix.sh
 
+      # Declare the plan before anything is built. `check-backend` refuses a roll without one, so a
+      # missing declaration would otherwise surface after the images are pushed rather than here.
+      - name: Declare the backend release plan
+        env:
+          SERVICES: ${{ steps.services.outputs.matrix }}
+        run: |
+          .github/scripts/declare-plan.sh prod "$(git rev-parse HEAD)" \
+            --components backend \
+            --services "$(jq -r '[.[].name] | join(",")' <<<"${SERVICES}")"
+
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
   # packages/contracts/src/services/utils.ts statically imports the compiled
   # circuit JSON, so every image needs src/artifacts/target — and only `aztec`
