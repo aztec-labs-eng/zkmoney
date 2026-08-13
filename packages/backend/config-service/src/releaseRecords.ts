@@ -166,11 +166,36 @@ export class ReleaseStore {
     return existing
   }
 
-  private identityCondition(identity: ReleaseIdentity) {
-    return {
-      ConditionExpression: "#target = :target AND profileId = :profileId AND #network = :network",
-      ExpressionAttributeNames: { "#target": "target", "#network": "network" },
-    }
+  /**
+   * Every component write is the same conditional update: touch one subtree, stamp updatedAt, and
+   * fail if the stored identity has moved under us. Names are aliased because `target`, `network`,
+   * and `plan` are DynamoDB reserved words.
+   */
+  private async update(
+    identity: ReleaseIdentity,
+    setExpression: string,
+    values: Record<string, unknown>,
+    names: Record<string, string> = {},
+  ): Promise<void> {
+    await this.client.send(
+      new UpdateItemCommand({
+        TableName: this.tableName,
+        Key: marshall({ sourceCommit: identity.sourceCommit }),
+        UpdateExpression: `SET ${setExpression}, updatedAt = :updatedAt`,
+        ConditionExpression: "#target = :target AND profileId = :profileId AND #network = :network",
+        ExpressionAttributeNames: { "#target": "target", "#network": "network", ...names },
+        ExpressionAttributeValues: marshall(
+          {
+            ":target": identity.target,
+            ":profileId": identity.profileId,
+            ":network": identity.network,
+            ":updatedAt": this.now().toISOString(),
+            ...values,
+          },
+          { removeUndefinedValues: true },
+        ),
+      }),
+    )
   }
 
   async declarePlan(
@@ -192,46 +217,15 @@ export class ReleaseStore {
         throw new Error("--correct-plan may add components but may not remove anything from the existing plan")
       }
     }
-    const now = this.now().toISOString()
-    const condition = this.identityCondition(identity)
-    await this.client.send(
-      new UpdateItemCommand({
-        TableName: this.tableName,
-        Key: marshall({ sourceCommit: identity.sourceCommit }),
-        UpdateExpression: "SET #plan = :plan, updatedAt = :updatedAt",
-        ...condition,
-        ExpressionAttributeNames: { ...condition.ExpressionAttributeNames, "#plan": "plan" },
-        ExpressionAttributeValues: marshall({
-          ":target": identity.target,
-          ":profileId": identity.profileId,
-          ":network": identity.network,
-          ":plan": plan,
-          ":updatedAt": now,
-        }),
-      }),
-    )
+    await this.update(identity, "#plan = :plan", { ":plan": plan }, { "#plan": "plan" })
     return record.plan ? "corrected" : "created"
   }
 
   async recordInfra(identity: ReleaseIdentity, facts: Record<string, string>): Promise<void> {
     await this.ensure(identity)
-    const now = this.now().toISOString()
-    const condition = this.identityCondition(identity)
-    await this.client.send(
-      new UpdateItemCommand({
-        TableName: this.tableName,
-        Key: marshall({ sourceCommit: identity.sourceCommit }),
-        UpdateExpression: "SET components.infra = :infra, updatedAt = :updatedAt",
-        ...condition,
-        ExpressionAttributeValues: marshall({
-          ":target": identity.target,
-          ":profileId": identity.profileId,
-          ":network": identity.network,
-          ":infra": { facts, recordedAt: now },
-          ":updatedAt": now,
-        }),
-      }),
-    )
+    await this.update(identity, "components.infra = :infra", {
+      ":infra": { facts, recordedAt: this.now().toISOString() },
+    })
   }
 }
 

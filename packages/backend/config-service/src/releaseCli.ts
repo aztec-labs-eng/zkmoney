@@ -1,7 +1,7 @@
 import { execFileSync } from "child_process"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
-import { loadEnv, resolveClientSafeInfraFacts, resolveReleaseTable } from "./facts.ts"
+import { loadEnv, resolveClientSafeInfraFacts } from "./facts.ts"
 import { type ReleaseIdentity, type ReleasePlan, ReleaseStore } from "./releaseRecords.ts"
 
 function csv(value?: string): string[] {
@@ -12,6 +12,7 @@ function parseArgs(argv: string[]) {
   const command = argv.find((arg) => arg !== "--")
   if (!command) throw new Error("release command required: plan | record-infra")
   let env: string | undefined
+  let table: string | undefined
   let sourceCommit: string | undefined
   let components: string | undefined
   let services: string | undefined
@@ -22,6 +23,7 @@ function parseArgs(argv: string[]) {
     const arg = argv[i]
     if (arg === "--") continue
     if (arg === "--env") env = argv[++i]
+    else if (arg === "--table") table = argv[++i]
     else if (arg === "--source-commit") sourceCommit = argv[++i]
     else if (arg === "--components") components = argv[++i]
     else if (arg === "--services") services = argv[++i]
@@ -30,7 +32,10 @@ function parseArgs(argv: string[]) {
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!env) throw new Error("--env <name> is required")
-  return { command, env, sourceCommit, components, services, contracts, correctPlan }
+  // Resolved by the caller from the facts bus (.github/scripts/ssm-fact.sh): one parameter read is
+  // shell's job, not a reason for this process to hold SSM credentials.
+  if (!table) throw new Error("--table <name> is required")
+  return { command, env, table, sourceCommit, components, services, contracts, correctPlan }
 }
 
 function headSha(explicit?: string): string {
@@ -52,8 +57,7 @@ async function main() {
     profileId: env.profile,
     network: env.network as ReleaseIdentity["network"],
   }
-  const table = await resolveReleaseTable(env)
-  const store = ReleaseStore.aws(table, env.awsRegion)
+  const store = ReleaseStore.aws(args.table, env.awsRegion)
 
   if (args.command === "plan") {
     const components = new Set(csv(args.components))

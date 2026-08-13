@@ -1,18 +1,13 @@
 import { readFileSync } from "fs"
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
-import {
-  GetParameterCommand,
-  GetParametersCommand,
-  GetParametersByPathCommand,
-  type GetParametersCommandOutput,
-  SSMClient,
-} from "@aws-sdk/client-ssm"
+import { GetParametersByPathCommand, SSMClient } from "@aws-sdk/client-ssm"
 
 /**
  * Published deployment facts. `iac/deployment/environment.tf` writes non-secret infra outputs as
- * SSM parameters under `<ssmPrefix>/facts/`; this is the read side. Environment identity comes from
- * the checked-in `iac/deployment/envs/<env>.json` shared with `scripts/deployctl`.
+ * SSM parameters under `<ssmPrefix>/facts/`; this is the read side, and only for the case shell
+ * cannot serve: projecting the whole subtree into a document. Reading a single fact is one
+ * `aws ssm get-parameter` — `.github/scripts/ssm-fact.sh`, which is how callers get the table name.
  */
 
 const ENVS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../iac/deployment/envs")
@@ -39,20 +34,6 @@ export function loadEnv(name: string): DeployEnv {
     throw new Error(`malformed environment file ${path}`)
   }
   return env
-}
-
-export async function resolveReleaseTable(
-  env: DeployEnv,
-  client?: Pick<SSMClient, "send">,
-): Promise<string> {
-  const name = `${env.ssmPrefix}/facts/deployments/table-name`
-  const ssm = client ?? new SSMClient({ region: env.awsRegion })
-  const result = await ssm.send(
-    new GetParameterCommand({ Name: name }) as Parameters<SSMClient["send"]>[0],
-  )
-  const value = (result as { Parameter?: { Value?: string } }).Parameter?.Value
-  if (!value) throw new Error(`no deployments table fact at ${name}`)
-  return value
 }
 
 const CLIENT_SAFE_FACT_PREFIXES = ["address-registry/", "config-service/", "services/"]
@@ -86,30 +67,4 @@ export async function resolveClientSafeInfraFacts(
     nextToken = page.NextToken
   } while (nextToken)
   return Object.fromEntries(Object.entries(facts).sort(([a], [b]) => a.localeCompare(b)))
-}
-
-export interface ConfigServiceFacts {
-  bucket: string
-  distributionId: string
-}
-
-export async function resolveConfigServiceFacts(
-  env: DeployEnv,
-  client?: Pick<SSMClient, "send">,
-): Promise<ConfigServiceFacts> {
-  const prefix = `${env.ssmPrefix}/facts/config-service`
-  const names = [`${prefix}/bucket`, `${prefix}/distribution-id`]
-  const ssm = client ?? new SSMClient({ region: env.awsRegion })
-  const result = (await ssm.send(
-    new GetParametersCommand({ Names: names }) as Parameters<SSMClient["send"]>[0],
-  )) as GetParametersCommandOutput
-  const values = new Map(result.Parameters?.map((p) => [p.Name, p.Value]) ?? [])
-  const bucket = values.get(names[0])
-  const distributionId = values.get(names[1])
-  if (!bucket || !distributionId) {
-    throw new Error(
-      `no config-service facts under ${prefix} — is enable_config_service on for ${env.env}?`,
-    )
-  }
-  return { bucket, distributionId }
 }

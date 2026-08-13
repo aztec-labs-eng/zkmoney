@@ -1,6 +1,6 @@
 import type { SSMClient } from "@aws-sdk/client-ssm"
 import { describe, expect, it } from "vitest"
-import { loadEnv, resolveConfigServiceFacts } from "../src/facts.ts"
+import { loadEnv, resolveClientSafeInfraFacts } from "../src/facts.ts"
 
 const STAGING = {
   env: "staging",
@@ -9,17 +9,21 @@ const STAGING = {
   ssmPrefix: "/obsidion/staging",
 }
 
-function stubSSM(parameters: Record<string, string>) {
-  const requested: string[][] = []
+/** Two pages, so the pagination loop is exercised rather than assumed. */
+function stubSSM(pages: Array<Record<string, string>>) {
+  const paths: string[] = []
+  let call = 0
   const client = {
-    send: async (command: { input: { Names?: string[] } }) => {
-      requested.push(command.input.Names ?? [])
+    send: async (command: { input: { Path?: string } }) => {
+      paths.push(command.input.Path ?? "")
+      const page = pages[call++] ?? {}
       return {
-        Parameters: Object.entries(parameters).map(([Name, Value]) => ({ Name, Value })),
+        Parameters: Object.entries(page).map(([Name, Value]) => ({ Name, Value })),
+        NextToken: call < pages.length ? `page-${call}` : undefined,
       }
     },
   }
-  return { requested, client: client as unknown as Pick<SSMClient, "send"> }
+  return { paths, client: client as unknown as Pick<SSMClient, "send"> }
 }
 
 describe("loadEnv", () => {
@@ -36,24 +40,26 @@ describe("loadEnv", () => {
   })
 })
 
-describe("resolveConfigServiceFacts", () => {
-  it("resolves bucket + distribution from the facts subtree", async () => {
-    const { client, requested } = stubSSM({
-      "/obsidion/staging/facts/config-service/bucket": "b",
-      "/obsidion/staging/facts/config-service/distribution-id": "D1",
-    })
-    const facts = await resolveConfigServiceFacts(STAGING, client)
-    expect(facts).toEqual({ bucket: "b", distributionId: "D1" })
-    expect(requested[0]).toEqual([
-      "/obsidion/staging/facts/config-service/bucket",
-      "/obsidion/staging/facts/config-service/distribution-id",
+describe("resolveClientSafeInfraFacts", () => {
+  it("strips the prefix, keeps client-safe keys, and sorts", async () => {
+    const { client, paths } = stubSSM([
+      {
+        "/obsidion/staging/facts/services/account-service/url": "https://account",
+        "/obsidion/staging/facts/address-registry/bucket": "reg",
+      },
+      {
+        "/obsidion/staging/facts/config-service/bucket": "cfg",
+        // Not client-safe: the table name is deploy plumbing, not client config.
+        "/obsidion/staging/facts/deployments/table-name": "obsidion-staging-deployments",
+      },
     ])
-  })
-
-  it("fails loudly when the facts are not published", async () => {
-    const { client } = stubSSM({ "/obsidion/staging/facts/config-service/bucket": "b" })
-    await expect(resolveConfigServiceFacts(STAGING, client)).rejects.toThrow(
-      /enable_config_service/,
-    )
+    const facts = await resolveClientSafeInfraFacts(STAGING, client)
+    expect(Object.keys(facts)).toEqual([
+      "address-registry/bucket",
+      "config-service/bucket",
+      "services/account-service/url",
+    ])
+    expect(facts["config-service/bucket"]).toBe("cfg")
+    expect(paths).toEqual(["/obsidion/staging/facts/", "/obsidion/staging/facts/"])
   })
 })

@@ -66,6 +66,12 @@ source_commit() {
   git rev-parse HEAD
 }
 
+# The facts bus is plain SSM strings; reading one needs the CLI, not a TS entrypoint.
+deployments_table() {
+  need aws
+  .github/scripts/ssm-fact.sh "${env}" deployments/table-name
+}
+
 require_clean_tracked_worktree() {
   git diff --quiet && git diff --cached --quiet ||
     die "tracked worktree changes present; check out and deploy the exact commit you intend to release"
@@ -90,7 +96,7 @@ case "${layer} ${action}" in
     need pnpm
     check_aws_account
     require_clean_tracked_worktree
-    args=(plan --env "${env}" --source-commit "$(source_commit)" --components "${components}")
+    args=(plan --env "${env}" --table "$(deployments_table)" --source-commit "$(source_commit)" --components "${components}")
     [ -z "${services}" ] || args+=(--services "${services}")
     [ -z "${contracts}" ] || args+=(--contracts "${contracts}")
     [ "${correct_plan}" != true ] || args+=(--correct-plan)
