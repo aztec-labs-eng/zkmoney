@@ -55,7 +55,9 @@ module "zkmoney_api_cloudfront" {
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
-  forward_headers = ["Host", "Authorization", "Origin", "User-Agent"]
+  # x-ingest-key is attached by the wallet edge proxy. The origin-request policy is a whitelist,
+  # so omitting it here strips the credential before Express can apply the ingest gate.
+  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "x-ingest-key"]
 
   origin_custom_headers = local.origin_verify_headers
 
