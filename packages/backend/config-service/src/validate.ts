@@ -1,12 +1,21 @@
 import { statSync } from "fs"
 import { fileURLToPath } from "url"
 import { resolve } from "path"
-import { DEFAULT_PROFILES_DIR, ProfileLoadError, loadProfileFile, loadProfilesDir } from "./profiles.ts"
+import {
+  DEFAULT_PROFILES_DIR,
+  type LoadedProfile,
+  ProfileLoadError,
+  loadProfileFile,
+  loadProfilesDir,
+} from "./profiles.ts"
 
 /**
  * `pnpm validate [paths…]`; no args validates the package profiles/ directory. CI and the publish
  * path both run through this — one implementation of the rules.
  */
+
+const describeProfile = ({ profile, path }: LoadedProfile): string =>
+  `${path} (${profile.profileId}, versions=${Object.keys(profile.versions).join(",")})`
 
 export function validatePaths(paths: string[]): { ok: string[]; errors: ProfileLoadError[] } {
   const ok: string[] = []
@@ -14,12 +23,9 @@ export function validatePaths(paths: string[]): { ok: string[]; errors: ProfileL
   for (const p of paths) {
     try {
       if (statSync(p).isDirectory()) {
-        for (const { profile, path } of loadProfilesDir(p).values()) {
-          ok.push(`${path} (${profile.profileId}, canonical=${profile.canonical})`)
-        }
+        for (const loaded of loadProfilesDir(p).values()) ok.push(describeProfile(loaded))
       } else {
-        const { profile, path } = loadProfileFile(p)
-        ok.push(`${path} (${profile.profileId}, canonical=${profile.canonical})`)
+        ok.push(describeProfile(loadProfileFile(p)))
       }
     } catch (e) {
       if (e instanceof ProfileLoadError) errors.push(e)

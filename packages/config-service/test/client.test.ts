@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.js"
-import { stagingDoc } from "./fixture.js"
+import { stagingDoc, withVersions } from "./fixture.js"
 
-const PROFILE_URL = "https://config.example/profiles/staging.json"
+const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
 /** Stub fetch serving one JSON document — the fetchImpl seam exists for exactly this. */
 function fetchDoc(doc: unknown): typeof fetch {
@@ -23,20 +23,29 @@ async function errorCode(promise: Promise<unknown>): Promise<string> {
 describe("fetchConfigProfile", () => {
   it("fetches + validates a profile and resolves versions", async () => {
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(stagingDoc()) })
-    expect(profile.profileId).toBe("staging")
+    expect(profile.profileId).toBe("staging-v5")
     expect(profile.network).toBe("testnet")
 
-    expect(resolveVersion(profile).versionId).toBe(profile.canonical)
-    const other = Object.keys(profile.versions).find((v) => v !== profile.canonical)!
-    expect(resolveVersion(profile, other).versionId).toBe(other)
-    expect(() => resolveVersion(profile, "no-such-version")).toThrow(ConfigProfileError)
+    expect(resolveVersion(profile).versionId).toBe("v2")
+    // A pin holds while the document grows underneath it — the point of the override.
+    expect(resolveVersion(profile, "v1").versionId).toBe("v1")
+    expect(() => resolveVersion(profile, "v3")).toThrow(ConfigProfileError)
     // An override must not reach the prototype chain and hand back `Object` as a version.
     expect(() => resolveVersion(profile, "constructor")).toThrow(ConfigProfileError)
   })
 
+  it("resolves the highest version, ordered numerically rather than as text", async () => {
+    const profile = await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: fetchDoc(withVersions("v2", "v10", "v9")),
+    })
+    // Lexicographic ordering would pick v9 here, and would keep picking it past v100.
+    expect(resolveVersion(profile).versionId).toBe("v10")
+    expect(resolveVersion(profile, "v2").versionId).toBe("v2")
+  })
+
   it("a malformed document is fatal, not degraded", async () => {
     const doc = stagingDoc()
-    delete doc.versions[doc.canonical].l1RpcUrl
+    delete doc.versions.v2.l1RpcUrl
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
       "INVALID_PROFILE",
     )

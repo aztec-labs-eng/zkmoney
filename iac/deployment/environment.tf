@@ -111,6 +111,7 @@ module "backend_tier" {
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
   # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
-  # able to catch a tier pointed at the wrong profile.
-  config_expected_profile_id = var.environment == "prod" ? "mainnet" : "staging"
+  # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
+  # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
+  config_expected_profile_id = var.environment == "prod" ? "mainnet-v5" : "staging-v5"
 }
