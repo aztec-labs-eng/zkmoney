@@ -6,7 +6,7 @@ title: Stealth Bridge Spec
 > **RETIRED (2026-07-03).** This document describes the decommissioned
 > CREATE2 stealth / ens-gateway architecture. The packages it covers are
 > deleted from this branch — see [DECOMMISSIONED.md](./DECOMMISSIONED.md) for the
-> drain-gate record and code-recovery pointers. The deployed legacy
+> pre-deletion record and commits containing the removed code. The deployed legacy
 > instances keep serving legacy-branch builds (owner scope). Kept for
 > historical reference only.
 
@@ -15,11 +15,11 @@ contract trio (`ObsidionStealthResolver`, `StealthDepositFactory`,
 `StealthDeposit`), the ENS-resolution path inside `ens-gateway`, and the
 deposit + withdrawal flows inside `bridge-relayer`.
 
-This is the maintenance-handover document. It describes current behaviour,
-flags the places where current behaviour deviates from target, and surfaces
-the non-obvious invariants a maintainer needs to keep intact.
+This document is a maintenance reference. It describes the implementation,
+identifies differences from the target design, and lists the invariants that
+maintenance changes must preserve.
 
-Source-of-truth code lives at:
+The relevant implementation was located at:
 
 | Area | Path |
 | --- | --- |
@@ -33,7 +33,7 @@ Out of scope: L2↔L2 transfer flows, the L2-only gateway endpoints
 `depositStatus`, `attestKey`), and `EnrollmentPortal.sol` (now removed).
 
 The gateway's tag system is **partially** in scope: the
-`(taggingPublicKey, l2Address, rollupId)` triple is the anchor that
+`(taggingPublicKey, l2Address, rollupId)` triple is the record that
 every CCIP-Read resolution reads from, and the `l2Address` it returns
 is hashed into the on-chain `stealthTag` — so the binding itself, and
 the mutations that can change which `l2Address` a future resolution
@@ -41,11 +41,11 @@ returns (`registerTag`, `updateTag`, `registerL2Address`), are in
 scope. UI-facing tag features that don't affect what the resolver
 returns are out of scope.
 
-`ObsidionTokenPortal`'s stealth-relevant surface is covered in §2.4;
+`ObsidionTokenPortal`'s stealth-relevant interface is covered in §2.4;
 its registry-mismatch auto-pause and `adminOverride` governance logic
 is summarised at the level needed for operators here and specified in
 full by a separate L1 portal spec. The L2 `ObsidionTokenBridge` Noir
-contract is covered in §2.5 to the extent it touches the L1↔L2
+contract is covered in §2.5 for the L1↔L2
 boundary (`claim_private`, `exit_to_l1_private`, and the matching
 content/recipient/tag hashes); admin and view paths are in-scope only
 insofar as they affect those flows.
@@ -56,7 +56,7 @@ insofar as they affect those flows.
 
 The system gives an Aztec user a static ENS name (e.g. `alice.zk.obsidion.eth`)
 that resolves to a **fresh, unlinkable L1 address every query**. ERC20 sent
-to that address ends up as private balance on Aztec L2.
+to that address becomes private balance on Aztec L2.
 
 Components:
 
@@ -77,7 +77,7 @@ Components:
    trust: liveness + privacy        trust: liveness only
 ```
 
-| Component | Trusted for | NOT trusted for |
+| Component | Trusted for | Not trusted for |
 | --- | --- | --- |
 | L1 contracts | Custody, math correctness | n/a |
 | L2 bridge | Math correctness (stealth-tag verification, message consumption / emission), one-time `set_token` config | n/a — no funds reside on the bridge itself |
@@ -147,17 +147,17 @@ the gateway, and calls `resolveWithProof(response, extraData)`.
    ```
 4. Apply EIP-191 personal-sign prefix (`"\x19Ethereum Signed Message:\n32"`)
    and `ECDSA.recover` against `sig`. Reject if recovered != `signer`.
-5. Return `abi.encode(depositAddress)` so the ENS client gets it back via
+5. Return `abi.encode(depositAddress)` to the ENS client via
    the `addr(bytes32)` resolution path.
 
-#### Admin surface
+#### Admin functions
 
 | Function | Effect |
 | --- | --- |
-| `setSigner(address)` | Rotate the gateway-signer key. Old responses signed by the previous key become invalid the moment this is mined. |
+| `setSigner(address)` | Rotate the gateway-signer key. Old responses signed by the previous key become invalid when this transaction is included. |
 | `setGatewayURLs(string[])` | Move clients to a new gateway. Must contain at least one URL. |
 | `setMaxResponseAge(uint256)` | Stored but **not consulted** by `resolveWithProof`; expiry is enforced via the per-response `expires` timestamp written by the gateway, not via `maxResponseAge`. See §9. |
-| `transferAdmin(address)` | Hand off admin. |
+| `transferAdmin(address)` | Change the admin address. |
 
 #### Key invariants
 
@@ -213,7 +213,7 @@ revert is the trigger for the relayer's "already deployed" recovery path
 
 `packages/l1-bridge/contracts/StealthDeposit.sol`
 
-A single-shot contract whose entire happy path is in its constructor.
+The constructor performs the contract's one successful operation.
 
 ```solidity
 constructor(bytes32 _recipientHash, address _refundAddress, address _token, address _portal) {
@@ -238,7 +238,7 @@ In a single transaction:
    message via the inbox.
 
 After the constructor, the contract has zero ERC20 balance and the only
-state it carries forward is `refundAddress`.
+state retained is `refundAddress`.
 
 #### Recovery
 
@@ -251,7 +251,7 @@ Two functions, both gated on `msg.sender == refundAddress`:
 
 There is no recovery for the **intended** token after the constructor
 ran — by then it is already in the portal and en route to L2. If the
-matching L2 claim never lands, recovery is at the portal/L2 layer, not
+matching L2 claim is never included, recovery is at the portal/L2 layer, not
 here.
 
 #### refundAddress invariant
@@ -259,19 +259,19 @@ here.
 `refundAddress` is **not** a contract-owned recovery wallet. It is a
 deterministic per-deposit address derived from the user's
 `refundBasePrivateKey` (see §3.3). Only the user can sign for it. This
-keeps the protocol non-custodial — the relayer/operator cannot drain a
-stuck deposit.
+keeps the protocol non-custodial: the relayer or operator cannot take funds
+from a deposit that cannot complete.
 
-### 2.4 ObsidionTokenPortal (stealth-relevant surface)
+### 2.4 ObsidionTokenPortal (stealth-relevant interface)
 
 `packages/l1-bridge/contracts/ObsidionTokenPortal.sol`
 
-The portal is the L1 endpoint for both legs of the bridge. The stealth
+The portal is the L1 endpoint for both bridge directions. The stealth
 deposit flow specifically depends on three properties of this portal that
-a vanilla Aztec `TokenPortal` does not provide:
+a standard Aztec `TokenPortal` does not provide:
 
 1. `depositToAztec` accepts a `bytes32 recipientHash` (a hash) instead of
-   an `AztecAddress` (a recipient). This is what lets us bake the stealth
+   an `AztecAddress` (a recipient). This allows the implementation to include the stealth
    tag into the L1→L2 message.
 2. `CONSTANT_SECRET_HASH` is hard-coded — the secret part of Aztec's
    L1→L2 message scheme is unused. Security comes from `contentHash` +
@@ -294,12 +294,12 @@ Called by the `StealthDeposit` constructor (§2.3). Steps:
    no longer matches the cached one and `adminOverride == false`, set
    `paused = true`, emit `Paused`, and **return early with `(0, 0)`**
    (does *not* revert — the pause state write must persist).
-   - For the stealth flow this means a deploying `StealthDeposit` whose
-     constructor hits a mid-flight pause: the deploy succeeds, the
+   - For the stealth flow this means a `StealthDeposit` whose constructor encounters a pause during
+     deployment. The deployment succeeds, the
      constructor's `forceApprove` succeeds, the `depositToAztec` call
      returns `(0,0)` instead of bridging, and the user's tokens stay
      pulled into the portal-allowance state but **never reach the inbox**.
-     This is a stuck deposit; recovery requires the refund-address path
+     The deposit cannot complete automatically. Recovery requires the refund-address path
      (§2.3) and direct portal interaction by an operator.
 3. Compute `contentHash = sha256ToField(selector("claim(bytes32,uint256)")
    || recipientHash || amount)` — 68-byte preimage.
@@ -364,8 +364,8 @@ relayer, and L2 bridge.
 | `paused = true` (auto, on registry mismatch) | Blocked (early-return) | Blocked (early-return) | Admin: `unpause()` (sticks with old rollup, sets `adminOverride`) **or** `unpauseAndConfigureNewRollupAddresses(newL2Bridge)` (accepts new rollup, clears override). |
 | `adminOverride = true` | Allowed against the *old* cached rollup | Allowed against the *old* cached rollup | Admin: `unpauseAndConfigureNewRollupAddresses(...)`. Permissionless `pause()` is blocked while override is active. |
 
-For the stealth flow, the operationally important fact is: **a paused
-portal silently no-ops on `depositToAztec`**. The relayer will not
+For the stealth flow, a paused portal **returns from `depositToAztec`
+without processing the deposit or reporting an error**. The relayer will not
 receive a `DepositToAztec` event, the parser will fail, and the sweep
 job will mark `failed`. Reconcile and retry won't help until the portal
 is unpaused. Watch the `Paused` event on this portal in monitoring.
@@ -393,7 +393,7 @@ is initialized post-deploy via `set_token` (admin-only, one-time) — this
 break in the constructor is required because the token contract must be
 deployed with the bridge as its minter, creating a circular dependency.
 
-`l1_chain_id` is baked into `Config`; **it must equal the portal's
+`l1_chain_id` is stored in `Config`; **it must equal the portal's
 `block.chainid`** at deployment time. If they diverge, every claim's
 recomputed `recipient_hash` will mismatch the L1 portal's and consumption
 silently fails.
@@ -404,10 +404,9 @@ Called by the relayer (`L2Claimer.claimPrivate`) once the L1→L2 message
 is consumable. Steps:
 
 1. `expected_tag = compute_stealth_tag(shared_secret, recipient)`
-2. `assert(expected_tag == stealth_tag, "invalid stealth proof")` —
-   this is the gate. Whoever calls `claim_private` must already know
+2. `assert(expected_tag == stealth_tag, "invalid stealth proof")`. Whoever calls `claim_private` must already know
    `(shared_secret, stealth_tag, recipient)` such that the derivation
-   reproduces. The relayer learns these from the gateway; the user can
+   reproduces. The relayer receives these from the gateway; the user can
    independently re-derive them from their spending key + the deposit's
    ephemeral public key.
 3. `recipient_hash = compute_stealth_recipient_hash(config.portal,
@@ -464,8 +463,8 @@ Steps:
 
 The L1 finalisation is described in §5.2. The relayer's `L1Withdrawer`
 hard-codes `withCaller = false`, matching the `caller_on_l1 = 0x0`
-committed here. Changing one without the other silently produces a
-content-hash mismatch on L1 and the withdrawal sticks unconsumable
+committed here. Changing one without the other produces a
+content-hash mismatch on L1 and prevents consumption of the withdrawal
 in the outbox.
 
 #### Cross-chain hashes (where computed)
@@ -483,7 +482,7 @@ Every layout in §6 is implemented in this contract too. The references:
 This is one of the four implementations the maintenance rule in §6.5
 applies to.
 
-#### Admin / view / test surface
+#### Admin, view, and test functions
 
 - `set_token(new_token)` — admin-only, one-time. Required after
   deploying token with bridge-as-minter. The bridge is unusable until
@@ -515,23 +514,22 @@ applies to.
 
 `packages/backend/ens-gateway/`
 
-The gateway is more than a CCIP-Read server: it also manages **L2 tags**
-(human-readable usernames on Aztec). The tag system is in scope to the
-extent it determines what the CCIP-Read resolver returns — which is
-"all of it that touches the `(taggingPublicKey, l2Address, rollupId)`
-binding". UI-only tag endpoints (`lookupTag`, `resolveL2`,
+The gateway is a CCIP-Read server and also manages **L2 tags**
+(human-readable usernames on Aztec). The tag system is in scope where it
+determines what the CCIP-Read resolver returns, specifically the
+`(taggingPublicKey, l2Address, rollupId)` binding. UI-only tag endpoints (`lookupTag`, `resolveL2`,
 `resolveOwner`, `depositAddress`, `depositStatus`, `attestKey`) are
 out of scope.
 
 **Why the tag system is on the resolution path.** Stealth resolution
-fans out from a single store lookup — `userStore.resolveTag(username,
+starts with one store lookup: `userStore.resolveTag(username,
 rollupId)` — that returns the L2 address along with the stealth
 public-key bundle. The L2 address is then hashed into `stealthTag`
-(§3.3) and ends up bound on-chain inside `recipientHash`. A different
+(§3.3) and included on-chain inside `recipientHash`. A different
 `l2Address` produces a different `stealthTag`, a different
 `recipientHash`, and a different CREATE2 deposit address. So the
-identity of the L2 address at query time is part of the stealth
-contract — every mutation that can change it has correctness
+identity of the L2 address at query time is part of the stealth-address
+derivation. Every mutation that can change it has correctness
 implications for in-flight deposits (§3.9).
 
 ### 3.1 Components
@@ -550,9 +548,9 @@ implications for in-flight deposits (§3.9).
 
 Registration creates the `(taggingPublicKey, tag, l2Address, rollupId)`
 binding plus the stealth-key bundle. The tagging key is the durable
-account identity — tags can rename and L2 addresses can rebind to it,
-but the tagging key is the constant the gateway uses to anchor every
-record. For the stealth flow, the load-bearing data created here is:
+account identity. Tags can be renamed and L2 addresses can be rebound to it,
+but the tagging key is the identifier the gateway uses for every
+record. Registration creates the following data required by the stealth flow:
 
 - `(tag, rollupId) → l2Address` — what the resolver looks up.
 - `(tag, rollupId) → spendingPublicKey` — used in ECDH for the per-deposit
@@ -635,7 +633,7 @@ viewingKeyNode  = HDKey.fromMasterSeed(viewingPrivateKeyBytes).derive("m/5564'/0
 viewingKeyNodeXpriv = viewingKeyNode.privateExtendedKey
 ```
 
-Where `n` is the secp256k1 curve order. `5564'` is a nod to EIP-5564.
+Where `n` is the secp256k1 curve order. `5564'` matches EIP-5564.
 
 The wallet sends `(spendingPublicKey, viewingKeyNodeXpriv, refundBasePublicKey)`
 to the gateway. The wallet keeps every private key.
@@ -775,8 +773,8 @@ fundingTxHash, fundingFromAddress, fundingAmount
 ```
 
 `fundingTxHash`/`fundingFromAddress`/`fundingAmount` are captured by
-`SweepPoller.captureFundingDetails` *before* the sweep fires. Once the
-constructor sweeps the balance, the funds are gone and the sender cannot
+`SweepPoller.captureFundingDetails` *before* the sweep transaction. Once the
+constructor sweeps the balance, the funds are no longer at the address and the sender cannot
 be recovered from a state read.
 
 ### 3.8 SweepPoller
@@ -799,36 +797,36 @@ Every `sweepPollInterval` ms:
    c. On success: status → `sweeping`, `sweepJobId` recorded.
       On HTTP failure: status → `pending` (retry next tick).
 
-The funding-log scan walks back in 10-block chunks (Alchemy free-tier
+The funding-log scan checks earlier blocks in 10-block chunks (Alchemy free-tier
 bound) up to 15 chunks ≈ 30 minutes on Sepolia. It is best-effort;
 failure logs but does not block the sweep.
 
-#### `tickReconcile()` — orphan recovery
+#### `tickReconcile()` — recovery after a relayer restart
 
-The relayer's job queue is in-memory. A relayer restart silently drops
-every in-flight `jobId`. Without this loop, deposits stuck in
-`sweeping` would never complete.
+The relayer's job queue is in memory. A relayer restart loses every in-flight
+`jobId`. Without this loop, deposit records would remain in `sweeping` and
+never complete.
 
 For each record in `sweeping`:
 
-1. If no `sweepJobId`, skip — `tick()` will redrive.
+1. If no `sweepJobId`, skip. `tick()` will retry the sweep.
 2. `GET {relayerUrl}/sweep/{sweepJobId}`:
    - `404` → relayer forgot the job. Mark `lost`.
    - `200 done` → sweep succeeded. Promote local status to `swept`.
-     **This branch is load-bearing**: without it the `sweeping → swept`
+     **This branch must write the successful state**: without it the `sweeping → swept`
      transition is never written and the stale-timer below incorrectly
-     resets a successfully-completed deposit (an actual bug that bit
-     production — see comment in `SweepPoller.tickReconcile`).
+     resets a successfully completed deposit. This previously caused a production defect; see the
+     comment in `SweepPoller.tickReconcile`.
    - `200 failed` → reset for retry immediately, dispatch a new sweep.
    - `200 pending|running` → leave alone, ignore stale timer.
-   - `5xx`/network error → fall through to stale-timer.
+   - `5xx`/network error → continue to the stale-time check.
 3. Stale-timer: if `lost` or
    `Date.now() - statusUpdatedAt > sweepStaleAfterMs`, call
    `store.resetForRetry(depositAddress)`:
    - `retried` → reset `sweepJobId`, status → `pending`, retries++,
      and **immediately re-dispatch** (do not wait for the next `tick()`,
      because by now the funds may already have been swept on-chain and
-     `tick()`'s balance check would never refire).
+     `tick()`'s balance check would not trigger again).
    - `exhausted` → terminal `failed`.
 
 The relayer's `BridgeService.processDeposit` detects the "already
@@ -890,7 +888,7 @@ on-chain. Recovery is always available to the user via the wallet's
 recovery flow: the wallet retains the keys needed to access the old
 L2 address, and a recovery flow is part of the design (no permanent
 loss-of-funds risk). What changes is that the user is responsible for
-moving funds via that recovery path rather than seeing them land at
+moving funds through that recovery path rather than receiving them at
 the new L2 address automatically.
 
 **Operational requirements** (target spec):
@@ -899,14 +897,14 @@ the new L2 address automatically.
   warn about any pending stealth records the gateway is tracking for
   the user. Today there is no such guard on either the wallet or
   gateway side.
-- The wallet must surface a "deposit at old L2 address" notification
-  + recovery affordance for any pending record that resolves after
+- The wallet must show a "deposit at old L2 address" notification
+  and a recovery action for any pending record that resolves after
   the rebind, so the user knows where to look.
-- The gateway's record list (per user) is the canonical source of
-  truth for "what's pending"; expose this so the wallet's pre-rebind
+- The gateway's per-user record list determines which deposits are pending.
+  Expose this list so the wallet's pre-rebind
   check is reliable.
 
-#### What the resolver does *not* honour
+#### Unsupported resolver behavior
 
 The resolver is intentionally minimal:
 
@@ -917,9 +915,8 @@ The resolver is intentionally minimal:
 - "Active" vs "retired" status — a non-existent or retired tag is
   indistinguishable to the CCIP-Read client.
 
-These are deliberate: anything more is non-trivial to encode inside
-the EIP-3668 response shape, and the wallet (which has full context)
-is the right layer to handle name changes.
+These limits are intentional because the EIP-3668 response does not encode the additional state.
+The wallet has the required context to handle name changes.
 
 ---
 
@@ -931,7 +928,7 @@ The relayer is invoked by the gateway over HTTP, runs a bounded-concurrency
 job queue, and persists every job to Postgres so it can resume after a
 restart.
 
-### 4.1 HTTP surface
+### 4.1 HTTP API
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -980,7 +977,7 @@ phase:  "sweeping" | "claiming" | "mining"   (subdivides "running")
   transitions persist `result` or `error`.
 
 `recoverIncompleteJobs` runs at startup: every job with status
-`pending`/`running` is resurrected (running → pending, then re-enqueued
+`pending`/`running` is restored (running → pending, then re-enqueued
 with the same worker function). The job record already exists in Postgres,
 so we only repopulate the in-memory map.
 
@@ -995,8 +992,8 @@ nothing on L1.
 
 1. `factory.deploy(salt, recipientHash, refundAddress, token, portal)`,
    wrapped in `withTimeout(WRITE_CONTRACT_TIMEOUT_MS=60s)` and a separate
-   `WAIT_FOR_RECEIPT_TIMEOUT_MS=5min` wait. Either timeout surfaces as a
-   normal job failure rather than a hung worker.
+   `WAIT_FOR_RECEIPT_TIMEOUT_MS=5min` wait. Either timeout produces a
+   normal job failure instead of leaving the worker incomplete.
 2. Parse the `DepositToAztec` event from the receipt's logs to extract
    `(amount, messageLeafIndex, messageKey)`.
 3. Return `{ depositAddress, amount, recipientHash, messageLeafIndex,
@@ -1020,7 +1017,7 @@ and:
 
 The lookback bound (default 100k blocks ≈ 2 weeks on Sepolia) is the worst
 case the relayer is willing to scan. Past that, the deposit is
-operationally dead and needs a human.
+not recoverable automatically and requires an operator.
 
 #### 4.3.3 Phase `claiming` — L2 claim
 
@@ -1041,7 +1038,7 @@ operationally dead and needs a human.
    ```
 2. `waitForMessageConsumable(messageHash)`:
    - Sandbox: send 2 empty L2 txs per loop iteration to advance epochs,
-     poll `isL1ToL2MessageReady`, bail at `timeoutSeconds`.
+     poll `isL1ToL2MessageReady`, and stop at `timeoutSeconds`.
    - Production: poll every 10s up to `timeoutSeconds` (default 300).
 3. Call `bridge.claim_private(recipient, amount, sharedSecretFr,
    stealthTagFr, nonce, messageLeafIndex)`.
@@ -1061,10 +1058,9 @@ operationally dead and needs a human.
 #### 4.3.4 Already-claimed recovery
 
 If `claim_private` errors with the L1→L2 message already nullified, this
-means a prior attempt's claim landed on L2 before the relayer recorded the
-result — i.e. both chains are already done. Treat this as success:
-`BridgeService.processDeposit` swallows the error, sets
-`claimAlreadyNullified = true`, and surfaces a `done` job with
+means a prior attempt's claim was included on L2 before the relayer recorded the result. Both chain
+operations are complete. Treat this as success: `BridgeService.processDeposit` handles the error,
+sets `claimAlreadyNullified = true`, and returns a `done` job with
 `claimReceipt = undefined`. Re-claiming is impossible by design (Aztec
 nullifiers are single-use), so the only correct behaviour is to stop.
 
@@ -1073,7 +1069,7 @@ nullifiers are single-use), so the only correct behaviour is to stop.
 `createSweepWorker` accepts an `onPhase(phase, partialResult?)` callback.
 It writes phase + partial result (e.g. `sweepTxHash` after L1 confirmation
 but before the L2 claim) to both the in-memory job and Postgres so the
-gateway / mobile UI can render fine-grained status.
+gateway and mobile UI can render phase-specific status.
 
 ### 4.4 Sweep job result
 
@@ -1099,7 +1095,7 @@ This flow does **not** use stealth addresses — the L1 recipient is
 explicit. It is included here because it shares the relayer's job
 infrastructure and the portal's `withdraw(...)` entry point.
 
-### 5.1 HTTP surface
+### 5.1 HTTP API
 
 `POST /withdraw` body:
 
@@ -1124,8 +1120,8 @@ infrastructure and the portal's `withdraw(...)` entry point.
    where two POSTs arrive simultaneously: the loser receives `23505`
    (`PG_UNIQUE_VIOLATION`), re-reads, and returns the winner's id.
 
-This protects against retries, the resume-on-startup fan-out, and "second
-device clicked the button" cases.
+This protects against retries, startup resumption of multiple jobs, and duplicate submissions from
+a second device.
 
 ### 5.2 Withdraw worker (`createWithdrawWorker` → `BridgeService.withdrawFromL1` → `L1Withdrawer.withdrawToL1`)
 
@@ -1148,7 +1144,7 @@ device clicked the button" cases.
    - If already consumed:
      - Best-effort scan `outbox.MessageConsumed` events back ~10k blocks
        for the prior tx hash; return it if found.
-     - Else throw `AlreadyConsumedError` so the worker surfaces `done`
+     - Else throw `AlreadyConsumedError` so the worker reports `done`
        without an `l1TxHash` (the user's funds did arrive on L1; only the
        Etherscan link is missing).
    - Else simulate, write, and `waitForTransactionReceipt` with a
@@ -1170,11 +1166,11 @@ device clicked the button" cases.
 
 ## 6. Cross-Chain Hash Invariants
 
-Three hashes have to agree byte-for-byte across L1 (`ObsidionTokenPortal`,
+Three hashes must match byte-for-byte across L1 (`ObsidionTokenPortal`,
 `packages/l1-bridge/src/hash.ts`), gateway (`StealthAddressService` via the
-same `hash.ts`), and L2 (`ObsidionTokenBridge` Noir contract). Drift = the
-L2 claim silently fails to verify, funds bridged on L1 with no claimable
-counterpart on L2.
+same `hash.ts`), and L2 (`ObsidionTokenBridge` Noir contract). If the implementations differ, the
+L2 claim fails verification after funds have been deposited on L1, with no claimable counterpart
+on L2.
 
 ### 6.1 `recipientHash` (stealth flavour)
 
@@ -1197,11 +1193,9 @@ recipientHash = sha256ToField(
 ### 6.2 `stealthTag`
 
 Computed by the gateway when generating; recomputed on L2 from the
-`(sharedSecret, recipient)` pair the relayer forwards. The L2 contract's
-verification step is essentially "does
-`compute_stealth_tag(sharedSecret, recipient)` equal the `stealthTag` baked
-into `recipientHash`?" — that's what proves the deposit is for the
-declared recipient.
+`(sharedSecret, recipient)` pair the relayer forwards. The L2 contract verifies that
+`compute_stealth_tag(sharedSecret, recipient)` equals the `stealthTag` included
+in `recipientHash`. This proves that the deposit is for the declared recipient.
 
 ```
 stealthTag = sha256ToField(
@@ -1252,8 +1246,8 @@ side parameterises this.
 
 ### 6.5 Maintenance rule
 
-If you change any of these layouts (length, ordering, domain magic, hash
-function), you must change **all four implementations in lockstep**:
+If you change any of these layouts (length, ordering, domain constant, hash
+function), you must change **all four implementations in the same change**:
 
 - `packages/l1-bridge/contracts/ObsidionTokenPortal.sol` (Solidity, both
   claim and withdraw content hashes)
@@ -1265,8 +1259,8 @@ function), you must change **all four implementations in lockstep**:
 - Any other Noir contract that recomputes the stealth tag / recipient
   hash for paylink-flavoured deposits
 
-There is no shared source of truth for these constants — the spec lives in
-the comments. Treat any PR that touches one without the others as a defect.
+Comments in each implementation define these constants; there is no shared generated definition.
+A pull request that changes only some implementations is defective.
 
 ---
 
@@ -1277,7 +1271,7 @@ the comments. Treat any PR that touches one without the others as a defect.
 | Actor | Can | Cannot |
 | --- | --- | --- |
 | **L1 contracts** | Custody until the constructor sweep; emit deterministic L1→L2 messages. | Refund the intended token (only the refund-address path covers wrong-token-sent). |
-| **Gateway** | Mint deposit addresses, link a (tag → l2Address) pair, observe every deposit's recipient and amount, refuse to serve. | Steal funds. The factory is permissionless; anyone with the params can deploy and sweep. |
+| **Gateway** | Compute deposit addresses, link a (tag → l2Address) pair, observe every deposit's recipient and amount, refuse to serve. | Steal funds. The factory is permissionless; anyone with the parameters can deploy and sweep. |
 | **Relayer** | Pay L1 gas, choose when to claim, claim with the params it received. | Steal funds. The L2 claim binds amount + recipient + stealth tag inside `contentHash`; the relayer can't redirect or re-amount. |
 | **External observer** | See L1 deposits to one-time CREATE2 addresses; link multiple deposits if the gateway is leaking nonces. | Link two deposits to the same L2 recipient without breaking the gateway's data store or ECDH. |
 
@@ -1298,7 +1292,7 @@ the spending key never leaves the wallet.
 
 Both gateway and relayer are trust-for-liveness only. If both go offline:
 
-- New deposit addresses cannot be minted (resolution fails).
+- New deposit addresses cannot be computed because resolution fails.
 - Existing pending deposits cannot be swept by the relayer.
 - Anyone with the saved sweep params can call `factory.deploy(...)`
   themselves and complete the L1 leg; anyone with `(sharedSecret,
@@ -1317,16 +1311,16 @@ self-recovery flow is `scanStealthDeposits` in
 
 - **Resolver signer key**: a single ECDSA key signs every gateway response.
   Compromise = attacker can redirect deposits to addresses they control.
-  Mitigations: rotate via `setSigner`; bound exposure via the
+  Mitigations: rotate via `setSigner`; limit exposure with the
   per-response `expires` timestamp (not via `maxResponseAge`, which is
   unenforced — see §9).
 - **Resolver admin**: can rotate signer, gateway URLs, max age, and admin.
   No timelock. Treat as production-critical; consider a multisig.
-- **Relayer key**: pays L1 gas. Compromise = attacker can drain the
+- **Relayer key**: pays L1 gas. Compromise = attacker can spend the
   relayer's L1 balance via dummy sweeps (every `factory.deploy` costs
   gas). Does not give access to user funds.
-- **Postgres**: gateway `IUserStore` is the only place
-  `viewingKeyNodeXpriv` lives outside the wallet. Encrypt at rest;
+- **Postgres**: gateway `IUserStore` is the only place where
+  `viewingKeyNodeXpriv` is stored outside the wallet. Encrypt at rest;
   restrict RPC and snapshot access. A read-only DB compromise leaks
   past+future deposit linkability for affected users.
 
@@ -1342,10 +1336,10 @@ self-recovery flow is `scanStealthDeposits` in
 4. ENS registry: own the parent name (e.g. `zk.obsidion.eth`),
    `setResolver` to the resolver address. Wildcards under it resolve via
    ENSIP-10 — no per-user registry entries.
-5. Stand up Postgres for both gateway and relayer; run their migrations.
-6. Boot the relayer with `factoryAddress`, `portalAddress`, `tokenAddress`,
+5. Start PostgreSQL for both gateway and relayer; run their migrations.
+6. Start the relayer with `factoryAddress`, `portalAddress`, `tokenAddress`,
    `l2BridgeAddress`, `relayerPrivateKey`, RPC endpoints.
-7. Boot the gateway with `factoryAddress`, `portalAddress`, `tokenAddress`,
+7. Start the gateway with `factoryAddress`, `portalAddress`, `tokenAddress`,
    `signerPrivateKey` (matching the resolver's `signer`),
    `resolverAddress`, `relayerUrl`, `responseTtl`,
    `sweepPollInterval`, `sweepReconcileInterval`, `sweepStaleAfterMs`.
@@ -1359,7 +1353,7 @@ self-recovery flow is `scanStealthDeposits` in
 | --- | --- | --- |
 | `sweepPollInterval` | gateway | How often `tick()` checks balances. |
 | `sweepReconcileInterval` | gateway | How often `tickReconcile()` checks relayer health. |
-| `sweepStaleAfterMs` | gateway | When a `sweeping` job is presumed stuck. |
+| `sweepStaleAfterMs` | gateway | When a `sweeping` job is considered stale. |
 | `responseTtl` | gateway | Lifetime of the signed CCIP-Read response. |
 | `MAX_CLAIM_ATTEMPTS`, `PER_ATTEMPT_TIMEOUT_MS`, `MIN_FEE_FLOOR` | relayer | L2 claim retry policy. |
 | `CLAIM_TIMEOUT_MS` | relayer | Outer timeout for the whole L2 claim phase. |
@@ -1371,16 +1365,16 @@ self-recovery flow is `scanStealthDeposits` in
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
 | Sweep job marks `failed` immediately after `factory.deploy` succeeds, no `DepositToAztec` parsed | Portal auto-paused on registry mismatch — `depositToAztec` returned `(0,0)` without emitting. | Check `paused`/`adminOverride` on the portal. Resolve via `unpause()` or `unpauseAndConfigureNewRollupAddresses(...)` per §2.4; affected `StealthDeposit` contracts may be recoverable via refund address. |
-| Withdrawals stuck at the L1 leg with no portal tx | Same — portal auto-paused. | Same. `withdraw` early-returns silently when paused. |
+| Withdrawal does not progress to an L1 portal transaction | The portal paused itself. | Check and update the portal as described in the previous row. `withdraw` returns early without an error when paused. |
 | Resolver `OffchainLookup` revert reaches client but client gets HTTP error from gateway | Gateway down, or DNS pointing at wrong gateway URL. | Check `gatewayURLs` on the resolver; check gateway health endpoint. |
 | Gateway returns `404 user not found` | User registered without stealth keys (one of the four optional fields missing). | Re-register with the full stealth-key bundle. |
-| Stuck `pending` records | SweepPoller down, or relayer URL misconfigured. | Restart the gateway; check `relayerUrl`. |
-| Stuck `sweeping` records | Relayer crashed before recording job completion. | `tickReconcile` should redrive after `sweepStaleAfterMs`. If retries are exhausted, the record will mark `failed` — investigate manually before re-issuing. |
-| `factory.deploy` reverts ("already deployed") on what looks like a fresh sweep | Prior attempt completed the sweep on-chain. | Expected. `BridgeService.processDeposit` recovers the historical event. If recovery fails, the lookback window is too short for the deposit's age — increase `logScanLookbackBlocks` and re-run. |
-| L2 claim hangs in `claiming` for > `CLAIM_TIMEOUT_MS` | L1→L2 message not yet consumable, or L2 fees too low. | Check `node.getCurrentMinFees()` against `MIN_FEE_FLOOR`. The retry loop bumps fees `2^attempt` — manual escalation past `MAX_CLAIM_ATTEMPTS` is a code change. |
-| L2 claim returns `MessageAlreadyNullifiedError` | Prior claim landed in a previous run. | Treated as success automatically; job marked `done` with `claimAlreadyNullified=true`. |
-| Withdrawal stuck on `waitForProvenBlock` | Production proven-block waits routinely take 20–40 min. | Wait. Only investigate if past `timeoutSeconds`. |
-| Withdrawal returns `done` with `txHash=undefined` | `AlreadyConsumedError` recovery — prior attempt succeeded. | Funds did arrive on L1; the Etherscan link is gone. Verify recipient balance manually. |
+| Records remain `pending` | SweepPoller is not running, or the relayer URL is misconfigured. | Restart the gateway; check `relayerUrl`. |
+| Records remain `sweeping` | The relayer stopped before recording job completion. | `tickReconcile` should retry after `sweepStaleAfterMs`. If retries are exhausted, the record will be marked `failed`. Investigate manually before starting another attempt. |
+| `factory.deploy` reverts ("already deployed") on a new sweep attempt | A prior attempt completed the sweep on-chain. | Expected. `BridgeService.processDeposit` recovers the historical event. If recovery fails, the lookback window is too short for the deposit's age. Increase `logScanLookbackBlocks` and run it again. |
+| L2 claim remains in `claiming` for longer than `CLAIM_TIMEOUT_MS` | The L1→L2 message is not yet consumable, or L2 fees are too low. | Check `node.getCurrentMinFees()` against `MIN_FEE_FLOOR`. The retry loop increases fees by `2^attempt`. Increasing `MAX_CLAIM_ATTEMPTS` requires a code change. |
+| L2 claim returns `MessageAlreadyNullifiedError` | A previous run included the claim. | Treated as success automatically; job marked `done` with `claimAlreadyNullified=true`. |
+| Withdrawal remains on `waitForProvenBlock` | Production proven-block waits routinely take 20–40 min. | Wait. Investigate only after `timeoutSeconds`. |
+| Withdrawal returns `done` with `txHash=undefined` | `AlreadyConsumedError` recovery; a prior attempt succeeded. | Funds arrived on L1, but the Etherscan link is unavailable. Verify the recipient balance manually. |
 
 ### 8.4 Signer key rotation
 
@@ -1391,7 +1385,7 @@ self-recovery flow is `scanStealthDeposits` in
 5. Resume.
 
 There is **no overlap window**: any in-flight CCIP-Read response signed by
-the old key fails verification the moment the on-chain rotation lands.
+the old key fails verification as soon as the on-chain rotation is included.
 The TTL on responses bounds the user-visible failure window to
 `responseTtl` seconds.
 
@@ -1402,7 +1396,7 @@ startup. Any change to `StealthDeposit.sol` (or its dependencies, or
 solc version) changes the init-code hash, which changes every CREATE2
 address. Procedure:
 
-1. Ship the contract change.
+1. Deploy the contract change.
 2. Mark every `pending` stealth record as `failed` (they point at
    addresses that cannot be deployed).
 3. Restart gateway and relayer with the new artifact.
@@ -1412,10 +1406,10 @@ This is a known gap (§9).
 
 ---
 
-## 9. Known Gaps & Drift From Target
+## 9. Known differences from the target
 
-These are documented as currently shipping; the target spec keeps the
-same shape but cleans them up.
+These differences exist in the deployed implementation. The target keeps the same structure and
+resolves them.
 
 ### Resolver
 
@@ -1425,11 +1419,11 @@ same shape but cleans them up.
   setter, or change verification to additionally clamp
   `expires - block.timestamp <= maxResponseAge` so on-chain governance
   has a hard upper bound regardless of what the gateway signs.
-- **No event emitted on signature failure.** Hard to debug without
-  re-running off-chain. Consider an indexed event on the unhappy paths.
+- **No event emitted on signature failure.** Diagnosis requires running the operation off-chain
+  again. Consider an indexed event for failures.
 - **No per-token / per-portal scoping.** Today the resolver returns a
-  single deposit address; the gateway picks the token. If we want
-  per-asset addresses or multiple portals, the response shape needs to
+  single deposit address; the gateway configuration determines the token. To support
+  per-asset addresses or multiple portals, the response shape must
   carry the (token, portal) pair and `StealthDepositFactory.deploy`
   must accept them — already does. The protocol-level question is
   whether the wildcard resolver should branch on the inner call data's
@@ -1439,15 +1433,15 @@ same shape but cleans them up.
 
 - **`drip_to_private` is shipped unconditionally.** The function mints
   arbitrary amounts to any caller's private balance with no L1 message.
-  Required for sandbox bring-up, but it is currently in the same source
+  Required to start the sandbox, but it is currently in the same source
   file as the production claim path with no `cfg`-style gating. Either
   feature-flag at compile time or move it to a dedicated test bridge.
 - **`set_token` has no second-call lock except `PublicImmutable.initialize`'s
-  one-shot semantics.** Treat the post-deploy boot sequence (deploy
+  single-initialization semantics.** Treat the post-deployment initialization sequence (deploy
   bridge → deploy token with bridge-as-minter → admin calls `set_token`)
   as part of the deployment runbook (§8.1). Document the failure mode:
   if `set_token` is never called, every claim reverts in `mint_to_private`
-  with no clear surface error.
+  without a clear reported error.
 - **`l1_chain_id` and `portal` are immutable.** A chain rename or portal
   redeployment requires a new bridge contract. There is no migration
   path on the L2 side, only the L1 portal's
@@ -1455,7 +1449,7 @@ same shape but cleans them up.
 - **No event on claim.** The L2 claim is observable via the token's
   `Mint` event but there is no bridge-level event capturing
   `(stealth_tag, nonce, recipient_hash)`. Hard to correlate L2 receipts
-  with L1 deposits forensically.
+  with L1 deposits during incident analysis.
 
 ### StealthDeposit / Factory
 
@@ -1469,22 +1463,22 @@ same shape but cleans them up.
   off-chain address with on-chain computeAddress"), and
   `packages/backend/ens-gateway/test/e2e-anvil.test.ts` ("gateway
   deposit address matches factory.computeAddress()") — where they
-  serve as the on-chain reference oracle that the off-chain
+  serve as the on-chain reference that the off-chain
   prediction is asserted against. Decision required: either keep
-  them as a self-documenting on-chain spec / drift-detector for the
+  them as an on-chain specification and mismatch test for the
   off-chain bytecode, or remove them to shrink the factory and
   rewrite the equivalence tests around `deploy(...) → returned
   address`. Bytecode cost of keeping them is small (pure view
   functions, no storage); the value lost on removal is the cheap
-  `eth_call`-based drift check against §8.5 / §9 "Bytecode coupling".
+  `eth_call`-based comparison against §8.5 and §9 "Bytecode coupling".
 - **No allowlist of callable portals.** `StealthDeposit` accepts any
-  `_portal` argument. The factory is the authoritative deployer, so a
+  `_portal` argument. The factory is the only deployer, so a
   griefer cannot deploy a malicious-portal version at the same address
   (the salt + initcode + factory triple pins the bytecode), but a
   misconfigured gateway could direct deposits at the wrong portal. Add
   a portal allowlist on the factory or hard-code the portal in the
   factory's `deploy` function.
-- **`recover` allows any token, any amount.** Intentional for stuck
+- **`recover` allows any token, any amount.** This is intentional for deposits that cannot complete,
   deposits, but means a mistakenly-sent NFT or a future yield-bearing
   token rebase pre-deploy can be drained by the refund address. This
   is by design; document in user-facing copy that the deposit address
@@ -1495,27 +1489,26 @@ same shape but cleans them up.
 - **`registerL2Address` has no in-flight-deposit guard.** A user (or
   client) can rebind the `(taggingPublicKey, rollupId) → l2Address`
   while pending stealth records are still tracked against the old L2
-  address. New resolutions land at the new address; pending
+  address. New resolutions use the new address; pending
   resolutions claim to the old one. Not a loss-of-funds risk
   (recovery via the wallet's recovery flow is always available — the
   wallet retains the keys needed to access the old L2 address), but
-  it is a UX cliff: the user has to know to look at the old wallet
-  for those deposits and run recovery there. Target: gateway exposes
-  a "pending records for this tagging key" query; wallet pre-flights
-  every L2-address rebind against it; UI prompts the user to
-  drain-or-acknowledge before proceeding. See §3.9.
+  the user must open the old wallet to find those deposits and run recovery. Target: gateway exposes
+  a "pending records for this tagging key" query; wallet checks
+  every L2-address rebind against it; the UI prompts the user to
+  process or acknowledge pending deposits before proceeding. See §3.9.
 - **`updateTag` retires the old tag with no client-side redirect on
   the resolver path.** Queries for the old name 404 instead of
   resolving via the successor pointer. Intentional today (the
   resolver is intentionally minimal); the wallet handles tag
-  successors. Document this clearly in client SDKs.
+  successors. Document this in client SDKs.
 - **Stealth fields are optional on the user record.** Target: enforce
   all-four-or-none at write time, not at resolve time. Today a partial
-  write would let `/register-tag` succeed but `/resolve` 404 forever.
+  write would let `/register-tag` succeed while `/resolve` continues returning 404.
 - **`StealthAddressService.generate` returns more than the route uses.**
-  `TODO` in code: narrow to `{ depositAddress }` once the test surface is
+  `TODO` in code: narrow to `{ depositAddress }` once the test-only return data is
   reduced.
-- **`SweepPoller` is single-tenant in-process.** Fine while one gateway
+- **`SweepPoller` is single-tenant in-process.** This is safe while one gateway
   instance runs. If we run multiple, the `tick()` loops will
   double-dispatch to the relayer; the relayer's idempotency relies on
   the deposit-address state being unique per (recipientHash, refund,
@@ -1533,11 +1526,11 @@ same shape but cleans them up.
 - **Job state is partially in-memory.** `JobQueue.jobs` and
   `JobQueue.queue` are not persisted; only the `IRelayerStore` row is.
   `recoverIncompleteJobs` rebuilds the in-memory structures correctly
-  on startup, but during a run the in-memory copy can drift from
+  on startup, but during a run the in-memory copy can differ from
   Postgres if a write succeeds and the in-memory mutation throws (or
   vice-versa). Today the order is "store first, memory second" so
   write failures are observable, but the memory write is not in a
-  transaction. Consider a single source of truth.
+  transaction. Consider using one state store.
 - **No relayer-side history persistence beyond active jobs.** `done`
   jobs accumulate in `IRelayerStore` indefinitely. Pruning policy not
   defined.
@@ -1549,19 +1542,19 @@ same shape but cleans them up.
 
 - **Constants are duplicated across three languages** (Solidity, TS,
   Noir). A single canonical layout file generated at build time would
-  eliminate the "did you change all four?" footgun.
+  prevent changes to only some implementations.
 
 ### Bytecode coupling
 
-- **Re-deploying `StealthDeposit` strands every `pending` record.**
-  Document an automated "freeze + drain + redeploy + replay" procedure;
+- **Re-deploying `StealthDeposit` makes every `pending` record undeployable.**
+  Document an automated procedure to pause new deposits, process pending deposits, redeploy, and replay;
   add a SQL migration template for marking stale records `failed`.
 
 ---
 
 ## 10. Sequence Diagrams
 
-### 10.1 Deposit (happy path)
+### 10.1 Successful deposit sequence
 
 ```mermaid
 sequenceDiagram
@@ -1621,7 +1614,7 @@ sequenceDiagram
     G->>DB: UPDATE stealth_address (status=swept)
 ```
 
-### 10.2 Withdrawal (happy path)
+### 10.2 Successful withdrawal sequence
 
 ```mermaid
 sequenceDiagram

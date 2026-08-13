@@ -4,18 +4,18 @@ title: CREATE2 stealth / ens-gateway decommission record
 
 # CREATE2 stealth / ens-gateway decommission record
 
-The bespoke tag + stealth-deposit stack was removed from this branch on 2026-07-03. SIPA (see
+The custom tag and stealth-deposit implementation was removed from this branch on 2026-07-03. SIPA (see
 DESIGN.md §3.4.4) is the only deposit flow, and tag resolution reads the oxide Registry. The custom
-withdrawal stack was also retired. Current withdrawals are oxide-native: oxide's hosted relayer
+withdrawal implementation was also retired. Current withdrawals are Oxide-native: Oxide's hosted relayer
 finalizes L2→L1 exits through the Atlatl Pool (see DESIGN.md §2.4.2).
 
-## Drain gate (pre-deletion checklist)
+## Pre-deletion check
 
-Confirmed by the owner on 2026-07-03, before any deletion landed: **no device receiving the cutover
-build holds a non-terminal legacy deposit or an in-flight withdrawal.** Persisted terminal legacy
-records simply stop rendering; nothing needed migration or drainage.
+The owner confirmed on 2026-07-03, before deletion, that **no device receiving the cutover build
+contained a non-terminal legacy deposit or a pending withdrawal.** Persisted terminal legacy
+records stop rendering. No migration or balance transfer was required.
 
-## What still runs (owner scope — untouched by this branch)
+## Deployed systems retained outside this branch
 
 - The DEPLOYED dev/staging ens-gateway, bridge-relayer, and their Postgres data keep serving
   legacy-branch builds indefinitely.
@@ -24,7 +24,7 @@ records simply stop rendering; nothing needed migration or drainage.
   historical addresses.
 - All iac/ (terraform) for the above is intentionally unchanged.
 
-## Code-recovery pointers
+## Commits containing the removed code
 
 Each deletion commit's parent holds the last full copy of what it removed:
 

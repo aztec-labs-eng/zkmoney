@@ -42,7 +42,7 @@ At boot, `setupSipaDiscovery` reads resolver records from the Registry, chooses 
 
 ## `SIPABroadcaster` is notification-only
 
-`SIPABroadcaster.broadcast_sipa` creates a private note for the recipient and emits the discovery log. In the current wallet artifact the note carries `shared_secret_salt` and `resweepable`; those values let the recipient derive the same recipient commitment, recovery key, and counterfactual L1 address offline.
+`SIPABroadcaster.broadcast_sipa` creates a private note for the recipient and emits the discovery log. In the current wallet artifact the note contains `shared_secret_salt` and `resweepable`; those values let the recipient derive the same recipient commitment, recovery key, and counterfactual L1 address offline.
 
 The broadcaster does not hold, transfer, approve, sweep, or bridge ERC-20s. A successful broadcast therefore does not mean the deposit is funded or bridged. Conversely, funding can arrive before the recipient's PXE discovers the note; the funds remain on the counterfactual L1 address until a processor sweeps them or the recovery path moves them out.
 
@@ -66,7 +66,7 @@ The persisted phase meanings are exact:
 | `pendingClaim` | A `Sweep(index, netAmount)` and matching Portal `Deposit` event were found, but the resulting L1→L2 message is not settled yet. | Sweep log, inbox index, message key, and an unready settlement read. |
 | `claimed` | `store_deposit` succeeded in the recipient's PXE and the net amount is balance-visible. This is terminal unless an explicit reorg demotion returns it to `pendingClaim` for another claim attempt. | Successful utility simulation for the settled inbox index, or reconciliation showing that deposit already stored. |
 | `failed` | The deposit ended before it became sweep/claim-recoverable, currently used for a reverted self-initiated funding transaction. This is terminal. | Definitive funding receipt failure. Transient discovery, RPC, settlement, or claim errors are retried instead. |
-| `recoverable` | Tokens remain at the SIPA but the normal sweep cannot proceed, notably because the balance is at or below the flat fee floor. `recoverERC20` is the exit. | Positive L1 balance with `balance <= fee`, or another condition that requires recovery. |
+| `recoverable` | Tokens remain at the SIPA but the normal sweep cannot proceed, for example because the balance is at or below the flat fee floor. `recoverERC20` is the exit. | Positive L1 balance with `balance <= fee`, or another condition that requires recovery. |
 | `recovered` | `recoverERC20` confirmed and moved the SIPA's entire token balance to the selected L1 target. This is terminal. | Successful L1 recovery receipt. |
 
 The phases are ordered, but a record may skip some phases. Third-party records start at `broadcast`. Self-initiated receipt and discovery callbacks can race. The two funding receipt handlers write `funded` only while the current phase is `resolved` or `funding`; they ignore a late receipt after sync advances the record. A processor may also sweep before the recipient's next sync, so the recipient may first observe `pendingClaim` or `claimed`.
@@ -77,7 +77,7 @@ The phases are ordered, but a record may skip some phases. Third-party records s
 
 The SIPA's configured `DepositFeeStore` supplies a flat fee in raw token units at sweep time. At the committed Oxide pin, `Pool.relayedDeposit` requires the gross balance to be strictly greater than that fee, forwards `gross - fee` to the Portal, and pays the fee to the processor; any configured subsidy is separate. UI and records therefore use the gross amount before a sweep is known and the net amount once the `Sweep` event is available.
 
-If the balance is equal to or below the fee, the Pool rejects the sweep and the wallet marks the record `recoverable` instead of retrying forever. Recovery also handles other unsweepable conditions, such as a deposit that cannot pass the deployed transaction cap. The recipient derives the SIPA recovery private key from its stealth private scalar plus the note secret, verifies that it maps to the SIPA's committed recovery address, and signs the EIP-191 digest over `(SIPA address, chain id, target, token, nonce)`. The SIPA checks the signer, consumes the nonce once, and transfers its entire token balance to `target`. Any EOA may submit that signed `recoverERC20` call; the submitter only pays gas and cannot redirect the signed target.
+If the balance is equal to or below the fee, the Pool rejects the sweep and the wallet marks the record `recoverable` instead of retrying indefinitely. Recovery also handles other unsweepable conditions, such as a deposit that cannot pass the deployed transaction cap. The recipient derives the SIPA recovery private key from its stealth private scalar plus the note secret, verifies that it maps to the SIPA's committed recovery address, and signs the EIP-191 digest over `(SIPA address, chain id, target, token, nonce)`. The SIPA checks the signer, consumes the nonce once, and transfers its entire token balance to `target`. Any EOA may submit that signed `recoverERC20` call; the submitter only pays gas and cannot redirect the signed target.
 
 ## Permissionless processing and self-sweep
 

@@ -6,7 +6,7 @@ title: "ENS Resolution on Sepolia: Architecture & Integration Guide"
 > **RETIRED (2026-07-03).** This document describes the decommissioned
 > CREATE2 stealth / ens-gateway architecture. The packages it covers are
 > deleted from this branch — see [DECOMMISSIONED.md](./DECOMMISSIONED.md) for the
-> drain-gate record and code-recovery pointers. The deployed legacy
+> pre-deletion record and commits containing the removed code. The deployed legacy
 > instances keep serving legacy-branch builds (owner scope). Kept for
 > historical reference only.
 
@@ -16,7 +16,7 @@ This document explains how ENS name resolution works end-to-end for the zk.money
 on Sepolia, what contracts are involved, and how to integrate resolution into frontend
 and mobile clients.
 
-## Do I Need to Deploy My Own ENS Registry?
+## ENS registry requirement
 
 **No.** The canonical ENS Registry is already deployed on Sepolia at:
 
@@ -27,14 +27,14 @@ and mobile clients.
 This is the same address on mainnet, Sepolia, and all other networks. It is maintained by
 the ENS team. You register your `.test` domain through this existing registry.
 
-What you **do** deploy:
+Deploy these components:
 
 | Contract | Purpose | Deployed by |
 |----------|---------|-------------|
 | `ObsidionStealthResolver` | Custom ENSIP-10 resolver with CCIP-Read | ENS deploy script |
 | L1 bridge contracts | MockERC20, Portal, Factory | Bridge deploy script |
 
-What you **don't** deploy:
+Do not deploy these components:
 
 | Contract | Why |
 |----------|-----|
@@ -42,7 +42,7 @@ What you **don't** deploy:
 | TestRegistrar | Already on Sepolia, manages `.test` TLD |
 | UniversalResolver | Not needed — clients call your resolver directly |
 
-## How the Domain Hierarchy Works
+## Domain hierarchy
 
 After running the Sepolia deploy scripts, the ENS registry looks like this:
 
@@ -52,18 +52,18 @@ ENS Registry (0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e)
 ├── .test                      ← owned by TestRegistrar (pre-existing)
 │   └── obsidion.test          ← owned by your deployer (registered via TestRegistrar)
 │       └── zk.obsidion.test   ← owned by your deployer, resolver = ObsidionStealthResolver
-│           ├── alice.zk.obsidion.test   ← NOT in registry (resolved dynamically)
-│           ├── bob.zk.obsidion.test     ← NOT in registry (resolved dynamically)
+│           ├── alice.zk.obsidion.test   ← not in registry (resolved dynamically)
+│           ├── bob.zk.obsidion.test     ← not in registry (resolved dynamically)
 │           └── *.zk.obsidion.test       ← any name, resolved by ENSIP-10 wildcard
 ```
 
-Key point: **individual usernames (alice, bob) are NOT registered in the ENS registry**.
+Individual usernames such as `alice` and `bob` are not registered in the ENS registry.
 The resolver is set on `zk.obsidion.test`, and it handles all subdomains dynamically
-via ENSIP-10 wildcard resolution. The gateway server decides what addresses to return.
+via ENSIP-10 wildcard resolution. The gateway server returns addresses from its records.
 
 ## Connecting the Domain to the Resolver
 
-The deploy script does this automatically, but here is what happens:
+The deploy script performs these steps:
 
 ```
 1. registry.setSubnodeOwner(namehash("obsidion.test"), labelhash("zk"), deployer)
@@ -76,9 +76,9 @@ The deploy script does this automatically, but here is what happens:
 After this, any ENS-aware client querying `*.zk.obsidion.test` will be directed to your
 resolver contract, which triggers the CCIP-Read flow to your gateway server.
 
-## The Full Resolution Flow
+## Resolution sequence
 
-When a client resolves `alice.zk.obsidion.test`, here is what happens step by step:
+When a client resolves `alice.zk.obsidion.test`, these steps run:
 
 ```
 ┌─────────┐    ┌──────────────┐    ┌───────────────────────┐    ┌─────────────┐
@@ -117,10 +117,10 @@ When a client resolves `alice.zk.obsidion.test`, here is what happens step by st
      │                                           │                       │
 ```
 
-**Steps 1-4 are handled automatically by viem.** The client just calls `readContract()`
-and gets back the stealth deposit address. No manual CCIP-Read code needed.
+**Viem handles steps 1–4.** The client calls `readContract()`, and viem returns the stealth deposit
+address. The client does not need separate CCIP-Read code.
 
-## What Contract Does the Frontend Call?
+## Contract called by the frontend
 
 The frontend calls `ObsidionStealthResolver.resolve()`. Viem handles the rest.
 
@@ -213,7 +213,7 @@ The **mobile app currently uses L2 tags** for the payment flow (via `TagService.
 L1 stealth resolution via ENS is for the deposit/bridging flow where external wallets send
 funds to a stealth address on L1.
 
-## Should I Pass the ENS Name or Address in Deeplinks?
+## Deep-link input
 
 **Pass the tag/username, not the address.** Here is why:
 
@@ -226,10 +226,10 @@ funds to a stealth address on L1.
 ### For L1 stealth deposits (ENS-based):
 - Pass the **ENS name** (e.g., `alice.zk.obsidion.test`)
 - The app resolves it to a fresh stealth deposit address at deposit time
-- Each resolution produces a **different address** (that is the whole point of
-  stealth addresses), so caching/passing a resolved address would defeat the purpose
+- Each resolution produces a **different address** because stealth addresses are intended for
+  single use. Caching or passing a resolved address would allow reuse and reduce privacy.
 
-### Why not pass the raw address?
+### Reason to pass the ENS name
 1. **Stealth addresses are single-use** — a resolved L1 stealth address should only be
    used once. If you deeplink with a resolved address, it could be reused accidentally.
 2. **L2 addresses can change** — if a user retires their tag and creates a new one,
@@ -267,7 +267,7 @@ The `{sender}` and `{data}` placeholders are filled in by the client library aut
 
 `.test` domains on Sepolia expire after **4 weeks**. After expiry:
 - ENS resolution will stop working
-- Re-register by running `pnpm deploy:sepolia` again (or just the registration part)
+- Re-register by running `pnpm deploy:sepolia` again or by running only the registration step
 - The resolver contract remains deployed, only the ENS name mapping needs renewal
 
 ## Summary

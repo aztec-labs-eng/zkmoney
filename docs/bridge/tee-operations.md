@@ -3,7 +3,7 @@ title: TEE Attestation — Operator Runbook
 ---
 # TEE attestation — operator runbook
 
-> **RETIRED / STALE (2026-07-03).** This document describes the TEE operations stack from the
+> **RETIRED / STALE (2026-07-03).** This document describes the TEE operations implementation from the
 > deleted `packages/backend/bridge-relayer` package. Do not use it as a current runbook. For current
 > behavior and instructions, see the [vendored oxide overview](../../vendor/oxide/README.md),
 > [oxide TEE-enclave docs](../../vendor/oxide/yarn-project/tee-enclave/README.md),
@@ -19,7 +19,7 @@ title: TEE Attestation — Operator Runbook
 
 The bridge depends on a TEE (Trusted Execution Environment) signer for note
 attestation (L2) and exit finalization (L1). Without a registered TEE, the
-oxide `AssertedTokenContract` silently drops every claim/transfer note during
+oxide `AssertedTokenContract` discards every claim or transfer note without reporting an error during
 PXE discovery, and `TEEPortal.withdraw` reverts with `UnregisteredTEE`.
 
 This document covers signer onboarding, key rotation, the four DA-capsule tags
@@ -51,9 +51,9 @@ The relayer also emits a deprecation warning if the legacy `TEE_GRUMPKIN_SK`
 env var is still set (it's a no-op since `38f4ee0`); remove it from your
 `.env` / secret store on next deploy.
 
-Generate the key once (deterministic openssl) and feed via the same secret
-injection path as `RELAYER_PRIVATE_KEY`. There's no on-disk persistence —
-restart re-loads from env.
+Generate the key once with deterministic OpenSSL and provide it through the same secret-management
+mechanism as `RELAYER_PRIVATE_KEY`. The key is not stored on disk. Each restart loads it from the
+environment.
 
 ### Production / testnet (`TEE_BACKEND=remote`)
 
@@ -63,21 +63,20 @@ For testnet against the oxide-managed enclave, set instead:
 
 The enclave URL is no longer an env var: it is resolved at runtime from
 oxide's env-registry manifest (`https://d1162cdsa8f9md.cloudfront.net/dev.json`,
-pinned stream `v4`) via `OxideEnvRegistryClient` — the enclave IP rolls on
-every oxide redeploy, so a baked URL goes stale by design. The manifest
+pinned stream `v4`) via `OxideEnvRegistryClient`. The enclave IP changes on each Oxide deployment,
+so a static URL becomes outdated. The manifest
 profile defaults from `OXIDE_ENV_PROFILES` in `@obsidion/core/constants` and
 can be overridden per deployment with `OXIDE_ENV_REGISTRY_URL` +
 `OXIDE_VERSION` (both or neither).
 
-Do NOT set `TEE_SECP_SK` alongside `remote` mode — the relayer rejects mixed
+Do not set `TEE_SECP_SK` alongside `remote` mode. The relayer rejects mixed
 signals (the enclave provides its own identity via attestation). Setting
 `TEE_GRUMPKIN_SK` only emits a deprecation warning (it's no longer a signing
 key in either path).
 
-### Registration choreography
+### Registration sequence
 
-After the keys are loaded and the L2 bridge is deployed, run the relayer's
-`registerTeeSigner` choreography from
+After the keys are loaded and the L2 bridge is deployed, run `registerTeeSigner` from
 [packages/backend/bridge-relayer/src/tee/registerTeeSigner.ts](../../packages/backend/bridge-relayer/src/tee/registerTeeSigner.ts):
 
 1. `NitroValidator.decodeAttestationTbs(fixture.attestationCose)` → splits the
@@ -91,7 +90,7 @@ After the keys are loaded and the L2 bridge is deployed, run the relayer's
 4. Wait for the L1→L2 message to be consumable (poll via
    `isL1ToL2MessageReady`).
 5. `bridge.consume_signer_registration(xHi, xLo, yHi, yLo, leafIndex)` from
-   the relayer L2 account — flips `approved_signers[poseidon2(xHi, xLo, yHi,
+   the relayer L2 account — sets `approved_signers[poseidon2(xHi, xLo, yHi,
    yLo)] = true` at storage slot 4. **5 args**: secp coords split into
    `(hi, lo)` 128-bit field halves via `splitSecpCoord` from
    `@oxide/oxide-lib/types.js`.
@@ -102,22 +101,22 @@ runs this end-to-end against `aztec start --local-network`.
 
 ### Sandbox / tests (`LocalTEESignerClient.ephemeral`)
 
-Fresh in-memory key per process. Re-registration is automatic on every boot.
-Use only for sandbox / vitest. `ephemeral` is synchronous now —
+Each process uses a new in-memory key and registers it at startup.
+Use only for sandbox and Vitest. `ephemeral` is synchronous now;
 `LocalTeeSigner.random` no longer returns a promise.
 
 ## 2. Key rotation
 
 There is **no `removeTee` function in the vendored `TEEPortal`** — once a
 key is approved on L2 via `consume_signer_registration`, it stays approved
-forever. A revocation path may be added later; until then:
+permanently. A revocation path may be added later; until then:
 
-- Rolling forward: generate a fresh `TEE_SECP_SK`, run `registerTeeSigner`
+- To rotate the key, generate a new `TEE_SECP_SK` and run `registerTeeSigner`
   against the new key. The old key remains approved but unused; new
   claim/transfer/withdraw operations attest with the new key.
 - A *compromised* key cannot be revoked at the protocol level. Treat the
-  attesting signer as a hard-security boundary; consider the deploy frozen
-  and migrate to a fresh portal.
+  attesting signer as a security-critical component. Stop using the deployment and migrate to a
+  new portal.
 
 ## 3. DA capsule tags
 
@@ -139,7 +138,7 @@ Withdrawal-signature capsules use
 carry a `K1NoteSignature` as `(sLo, sHi, rLo, rHi)` — the secp ECDSA's
 `s` and `r` halves split into 128-bit field-bounded pairs. (Pre-`38f4ee0` this
 was a `GrumpkinPoseidonSignature` shape with `(sLo, sHi, eLo, eHi)`; the `e`
-challenge scalar is gone with schnorr.)
+challenge scalar was removed with the switch from Schnorr.)
 
 ## 4. Sandbox vs testnet attestation
 
@@ -153,15 +152,14 @@ challenge scalar is gone with schnorr.)
 
 The choice of attestation path is enforced by which deploy variant runs:
 `deployBridgeContractsWithRealNitro` deploys `TestCertManager` for both
-sandbox and testnet, just with a different fixture lifetime. Production
-swap requires deploying the real `CertManager` instead — that lands when
-the production AWS Nitro path is wired.
+sandbox and testnet with different fixture lifetimes. Production
+requires deploying the real `CertManager`. That production AWS Nitro path is not implemented.
 
 ## 5. Incident response
 
 If `signTokenOperation` rejects start appearing in relayer logs:
 
-- Confirm `TEE_SECP_SK` (local mode) hasn't drifted across replicas, or — in
+- Confirm that `TEE_SECP_SK` (local mode) is identical across replicas, or, in
   remote mode — that all replicas resolve the same manifest profile
   (`OXIDE_ENV_REGISTRY_URL`/`OXIDE_VERSION` overrides, else the
   `OXIDE_ENV_PROFILES` constant) and therefore the same enclave tuple. All
@@ -174,6 +172,6 @@ If `signTokenOperation` rejects start appearing in relayer logs:
   `@oxide/oxide-client/signer_approval.js` for the canonical lookup.
 - Confirm the attestation `pcr0` is still in the portal's allowlist
   (`portal.read.$approvedPcr0(hashPcr0(pcr0))`).
-- For sandbox flakiness: ensure `aztec start --local-network` is on a fresh
+- For intermittent sandbox failures, ensure `aztec start --local-network` uses a new
   state (stale L1→L2 messages from prior runs can confuse the
   membership-witness lookup).
