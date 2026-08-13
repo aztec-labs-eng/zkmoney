@@ -1333,6 +1333,16 @@ button {
   opacity: 0.5;
 }
 
+/* Form fields lock while their submission is in flight. */
+.lcw-field__raw:disabled {
+  opacity: 0.55;
+}
+
+.lcw-close:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
 .lcw-field__input:focus-within:not(.lcw-field__input--error):not(.lcw-field__input--claimed) {
   border-color: #4a4a4a;
 }

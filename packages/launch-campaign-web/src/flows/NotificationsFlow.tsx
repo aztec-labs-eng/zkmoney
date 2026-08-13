@@ -78,7 +78,7 @@ export function NotificationsFlow() {
         <div className="lcw-notif">
           <img className="lcw-notif__art" src={envelope} alt="" />
           <div className="lcw-notif__email-title">
-            <BackButton onClick={() => setStep("main")} />
+            <BackButton onClick={() => setStep("main")} disabled={saving} />
             <h2>Add your email</h2>
           </div>
           <div className="lcw-field">
@@ -90,6 +90,7 @@ export function NotificationsFlow() {
                 placeholder="you@email.com"
                 autoFocus
                 value={email}
+                disabled={saving}
                 onChange={(e) => {
                   setEmail(e.target.value)
                   setError(null)
