@@ -17,9 +17,8 @@ usage() {
 Usage: scripts/deployctl <layer> <action> --target <target>
 
   infra deploy      --target staging|prod [--dry-run]   terraform apply of iac/deployment (--dry-run plans only)
+  backend deploy        (not wired yet)
   contracts deploy      (not wired yet)
-  backend build|roll    (not wired yet)
-  config reconcile      (not wired yet)
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -64,7 +63,7 @@ case "${layer} ${action}" in
     fi
     exec .github/scripts/tf-apply.sh "apply-${target}-app"
     ;;
-  "contracts deploy"|"backend build"|"backend roll"|"config reconcile")
+  "backend deploy"|"contracts deploy")
     [ "${dry_run}" = false ] || die "'${layer} ${action}' does not take --dry-run"
     die "'${layer} ${action}' is not wired yet"
     ;;
