@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   isRegistrationEscalated,
   useAccountContext,
@@ -83,11 +83,14 @@ const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boole
  */
 export function OnboardingScreen() {
   const { handle: routeHandle } = useParams()
+  const { pathname } = useLocation()
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { createAccount, setObsidionAccount } = useAccountContext()
   const next = useNextRoute()
+  // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
+  const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
   // is unconfirmed either way, and this step is where web offers the retry, the status check, and
@@ -157,8 +160,7 @@ export function OnboardingScreen() {
       setHandle(session.handle)
       const status = await getClaimStatus(session.handle, config)
       fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
-      if (status === "claimed")
-        navigate(`/enter?handle=${encodeURIComponent(session.handle)}`, { replace: true })
+      if (status === "claimed") go(`/enter?handle=${encodeURIComponent(session.handle)}`)
       else setStep("passkey")
     }, "signin")
 
@@ -234,15 +236,15 @@ export function OnboardingScreen() {
     })
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
-    navigate("/", { replace: true })
+    go(next ?? "/")
   }
 
-  /** Terminal steering: clear the route pin so the landing tag input is editable. */
+  /** Drop a `/claim/:handle` pin so the landing tag input is editable. */
   const steerToLanding = () => {
     setPendingReason(undefined)
     setRetryStage("signin")
     setStep("landing")
-    navigate("/claim", { replace: true })
+    if (pathname.startsWith("/claim")) go("/claim")
   }
 
   /**
@@ -257,7 +259,7 @@ export function OnboardingScreen() {
     pinned: PendingRegistrationRecord,
   ): boolean => {
     if (outcome === "needs_recovery") {
-      navigate("/enter", { replace: true })
+      go("/enter")
       return true
     }
     if (outcome === "taken" || outcome === "failed") {
@@ -278,7 +280,7 @@ export function OnboardingScreen() {
     if (latest?.phase === "confirmed") {
       setPendingReason(undefined)
       const identity = loadWalletIdentity()
-      navigate(identity && identity.handle === latest.tag ? "/" : "/enter", { replace: true })
+      go(identity && identity.handle === latest.tag ? (next ?? "/") : "/enter")
       return true
     }
     return false
@@ -441,11 +443,11 @@ export function OnboardingScreen() {
     }
     const timer = setTimeout(() => {
       const identity = loadWalletIdentity()
-      if (identity && identity.handle === record.tag) navigate("/", { replace: true })
-      else navigate("/enter", { replace: true })
+      if (identity && identity.handle === record.tag) go(next ?? "/")
+      else go("/enter")
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [step, record, navigate])
+  }, [step, record, navigate, next])
 
   // Coarse clock behind the urgency copy and the feedback line's relative timestamp.
   useEffect(() => {
@@ -476,7 +478,7 @@ export function OnboardingScreen() {
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
-    navigate(next ?? "/", { replace: true })
+    go(next ?? "/")
   }
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
@@ -546,7 +548,7 @@ export function OnboardingScreen() {
           handle={routeHandle}
           busy={busy}
           onSignIn={signIn}
-          onEnter={() => navigate("/enter", { state: { next }, replace: true })}
+          onEnter={() => go("/enter")}
           onCancel={() => signInAbort.current?.abort()}
         />
       )}

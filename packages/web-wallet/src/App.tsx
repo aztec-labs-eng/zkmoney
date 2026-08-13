@@ -241,10 +241,14 @@ export function App() {
               {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
               <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
               <Route element={<AppShell />}>
-                {/* Payment-request link entry. Outside AccountGate on purpose: an
-                    accountless visitor gets the pay-QR + signup surface with zero
-                    PXE boot; a local identity hands off into the send flow. */}
-                <Route path="request" element={<RequestLandingScreen />} />
+                {/* Payment-request link entry. The page itself sits outside AccountGate so
+                    the SIPA pay-QR paints before PXE is up; the accountless right pane
+                    nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
+                <Route path="request" element={<RequestLandingScreen />}>
+                  <Route element={<AccountGate />}>
+                    <Route index element={<OnboardingScreen />} />
+                  </Route>
+                </Route>
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>
                   {/* Onboarding needs only useAccount — kept out of the asset layer. */}

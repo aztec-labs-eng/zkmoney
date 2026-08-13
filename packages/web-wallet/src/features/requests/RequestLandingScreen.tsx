@@ -1,17 +1,18 @@
 /**
  * `/request#<fragment>` — the payer's entry to a payment-request link.
- * Mounted OUTSIDE AccountGate: a visitor with no account pays zero PXE boot.
+ * The page sits outside AccountGate so the SIPA QR paints before PXE is up;
+ * the accountless right pane nests the existing claim wizard behind that gate.
  *
  * With a local identity the packet validates (legacy links tolerated) and the
  * flow hands off to the existing contact send screen with the request in
  * router state. Without one it renders the accountless surface: a SIPA
- * deposit-QR payment panel (left) beside the signup card (right) — pay the
- * requester from any L1 wallet, or sign up and pay privately over L2. The
- * requester is NOT notified of an L1 payment (no XMTP without an account; a
+ * deposit-QR payment panel (left) beside the existing claim wizard (right) —
+ * pay the requester from any L1 wallet, or sign up and pay privately over L2.
+ * The requester is NOT notified of an L1 payment (no XMTP without an account; a
  * SIPA sweep is not an L2 transfer event) — the money still arrives.
  */
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useLocation, useNavigate } from "react-router-dom"
+import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { decodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
@@ -24,6 +25,7 @@ import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { resolveAccountlessRequest, type AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
+import { sandboxCcipRequest } from "./sandboxCcip"
 
 const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
   expired: "This payment request has expired.",
@@ -66,7 +68,7 @@ export function RequestLandingScreen() {
   return hasIdentity ? (
     <SignedInRequest packet={packet} />
   ) : (
-    <AccountlessRequest packet={packet} fragment={fragment} />
+    <AccountlessRequest packet={packet} />
   )
 }
 
@@ -138,9 +140,8 @@ type PanelState =
   | { kind: "resolved"; result: AccountlessResolveResult }
   | { kind: "error"; message: string; retryable: boolean }
 
-/** No-account surface: SIPA deposit QR panel (left) + signup card (right). */
-function AccountlessRequest({ packet, fragment }: { packet: RequestInlinePacket; fragment: string }) {
-  const navigate = useNavigate()
+/** No-account surface: SIPA deposit QR panel (left) + the /claim wizard (right). */
+function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   const { copied, copy } = useCopy()
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
@@ -172,6 +173,7 @@ function AccountlessRequest({ packet, fragment }: { packet: RequestInlinePacket;
         const publicClient = createPublicClient({
           chain: config.l1Chain,
           transport: l1Transport(config),
+          ...(config.network === "sandbox" ? { ccipRead: { request: sandboxCcipRequest } } : {}),
         }) as PublicClient
         const result = await resolveAccountlessRequest(packet, {
           tuple,
@@ -194,7 +196,6 @@ function AccountlessRequest({ packet, fragment }: { packet: RequestInlinePacket;
     }
   }, [packet, attempt])
 
-  const next = `/request#${fragment}`
   const feeDisplay = (fee: bigint) => `${formatUnits(fee, decimals)} ${symbol}`
 
   return (
@@ -295,29 +296,9 @@ function AccountlessRequest({ packet, fragment }: { packet: RequestInlinePacket;
       </div>
 
       <div className="ww-onboard__pane">
-        <div className="ww-onboard-card" style={{ justifyContent: "center", gap: 16 }}>
-          <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0 }}>Pay privately with zk.money</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: 14, margin: 0 }}>
-            Create an account to pay this request privately on Aztec — no gas, no public trail —
-            and keep a wallet the next request opens straight into.
-          </p>
-          <PrimaryGradientButton
-            title="Create an account"
-            onClick={() => navigate("/claim", { state: { next } })}
-          />
-          <button
-            onClick={() => navigate("/enter", { state: { next } })}
-            style={{
-              background: "none",
-              border: "none",
-              color: "var(--text-secondary)",
-              cursor: "pointer",
-              fontSize: 14,
-              textDecoration: "underline",
-            }}
-          >
-            Already have an account? Enter with your passkey
-          </button>
+        <AuroraBackground style={{ position: "absolute", inset: 0 }} />
+        <div className="ww-onboard-card">
+          <Outlet />
         </div>
       </div>
     </div>
