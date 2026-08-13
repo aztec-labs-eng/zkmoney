@@ -3,12 +3,10 @@
  * data sources onto the shared `buildChatMessages`, and maps chat roles onto bubble presentation.
  * UI-free so vitest covers it without DOM.
  */
-import { Network } from "@obsidion/sdk"
 import {
   buildChatMessages,
   contactRowFromEntry,
   isPaymentContactEntry,
-  l2ExplorerTxEffectsBase,
   type ChatMessage,
   type ChatMessageRole,
   type Contact,
@@ -34,12 +32,6 @@ export function selectedContactOf(entry: Contact): SelectedContact {
   }
   const tag = entry.tag ?? entry.name
   return { id: tag, name: entry.name, tag, addressKind: "aztec-l2" }
-}
-
-/** L2 explorer tx-effects link builder over the shared network mapping. */
-export function l2TxUrlFor(network: Network, nodeUrl: string): (txHash: string) => string {
-  const base = l2ExplorerTxEffectsBase(network, nodeUrl)
-  return (txHash) => `${base}${txHash}`
 }
 
 /** The web data sources the contact chat merges. Paylink rows arrive through `transactions`. */

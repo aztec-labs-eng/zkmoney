@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/sdk"
+import { l2TxUrl } from "../src/lib/explorer"
 import type { Contact, PaymentRequest, SIPADepositRecord, Transaction } from "@obsidion/front-core"
 import {
   bubbleViewOf,
   buildContactChat,
-  l2TxUrlFor,
+
   selectedContactOf,
 } from "../src/features/contacts/contactChat"
 
@@ -103,18 +104,18 @@ describe("selectedContactOf", () => {
   })
 })
 
-describe("l2TxUrlFor", () => {
+describe("l2TxUrl", () => {
   it("uses the public explorers for mainnet and testnet", () => {
-    expect(l2TxUrlFor(Network.MAINNET, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.MAINNET, "http://localhost:8080", "0xabc")).toBe(
       "https://aztecscan.xyz/tx-effects/0xabc",
     )
-    expect(l2TxUrlFor(Network.TESTNET, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.TESTNET, "http://localhost:8080", "0xabc")).toBe(
       "https://testnet.aztecscan.xyz/tx-effects/0xabc",
     )
   })
 
   it("routes sandbox at the local node", () => {
-    expect(l2TxUrlFor(Network.SANDBOX, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.SANDBOX, "http://localhost:8080", "0xabc")).toBe(
       "http://localhost:8080/tx-effects/0xabc",
     )
   })

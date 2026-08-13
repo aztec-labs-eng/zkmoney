@@ -6,7 +6,7 @@ import {
   useCachedRecords,
 } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { fireEvent } from "../../lib/analytics"
 import { getSipaDepositGateway } from "./sipaGateway"
 
@@ -66,7 +66,7 @@ export function useSipaDeposits(): void {
   const { tokenService, loadAssets } = useAssetContext()
   const gateway = getSipaDepositGateway()
 
-  const store = useMemo(() => SIPADepositStore.get(new WebStorageAdapter()), [])
+  const store = useMemo(() => SIPADepositStore.get(webStorage), [])
   const { records } = useCachedRecords(store)
 
   // Per-mount, so a StrictMode re-run reuses the same reporter and re-reports nothing.

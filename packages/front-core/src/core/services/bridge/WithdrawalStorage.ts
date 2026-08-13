@@ -31,6 +31,11 @@ const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
+/** Fresh `wdraw_*` key for a record created at Confirm — the prefix is this store's keying contract. */
+export function newWithdrawalLocalId(): string {
+  return `wdraw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+}
+
 type UpdatedListener = (record: WithdrawalRecord) => void
 type ListChangedListener = (records: WithdrawalRecord[]) => void
 

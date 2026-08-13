@@ -22,7 +22,7 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { l2TxUrlFor } from "../../features/contacts/contactChat"
+import { l2TxUrl } from "../../lib/explorer"
 import { viewLink } from "../../features/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { useCopy } from "../hooks"
@@ -62,7 +62,7 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
   }, [deps, fragment, row.paylinkStatus])
 
   const config = getConfig()
-  const explorerUrl = row.txHash ? l2TxUrlFor(config.network, config.nodeUrl)(row.txHash) : null
+  const explorerUrl = row.txHash ? l2TxUrl(config.network, config.nodeUrl, row.txHash) : null
 
   return (
     <div className="ww-modal-overlay" onClick={onClose}>

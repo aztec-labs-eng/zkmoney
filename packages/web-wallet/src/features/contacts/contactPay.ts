@@ -14,6 +14,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  RequestStorage,
   getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
@@ -22,8 +23,7 @@ import {
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { getRequestStorage } from "../../platform/xmtp/adapters"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
   getXmtpSender,
   getXmtpUiState,
@@ -115,7 +115,7 @@ export async function sendToContact(
   }
 
   const bold = resolveAssetConstants(getConfig().network).BOLD
-  await TransactionStorage.get(new WebStorageAdapter()).addTokenTransaction(
+  await TransactionStorage.get(webStorage).addTokenTransaction(
     "send",
     {
       address: token.address,
@@ -163,7 +163,7 @@ export async function requestFromContact(
     )
   }
 
-  await getRequestStorage(new WebStorageAdapter()).add({
+  await RequestStorage.get().add({
     id: requestId,
     contactTag: args.tag,
     amount: Number(args.amountDisplay),

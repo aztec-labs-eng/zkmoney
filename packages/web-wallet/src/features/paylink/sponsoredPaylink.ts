@@ -35,7 +35,7 @@ import {
   TxLifecycleService,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
@@ -147,7 +147,7 @@ export async function startPaylinkRow(
   amountHuman: number,
   opts?: { flavor?: LinkFlavor; to?: string },
 ): Promise<string> {
-  TransactionStorage.get(new WebStorageAdapter())
+  TransactionStorage.get(webStorage)
   const lifecycle = TxLifecycleService.getInstance()
   const queueId = await lifecycle.startTrackingTx(action, 240_000, svc)
   const token = await deps.tokenService.fetchTokenInformation()
@@ -218,7 +218,7 @@ export async function markCreateRowClaimed(
   account: string,
 ): Promise<void> {
   try {
-    await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
+    await TransactionStorage.get(webStorage).updateTransaction(
       createRowMatcher(secret, flavor, account),
       (tx) => {
         const ptx = tx as PaylinkTransaction
@@ -238,7 +238,7 @@ async function markCreateRowRefunded(
   account: string,
 ): Promise<void> {
   try {
-    await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
+    await TransactionStorage.get(webStorage).updateTransaction(
       createRowMatcher(secret, flavor, account),
       (tx) => {
         const ptx = tx as PaylinkTransaction
@@ -260,7 +260,7 @@ export async function creatorRowFor(fragment: string): Promise<PaylinkTransactio
     const params = decodePaylinkInline(fragment)
     const flavor: LinkFlavor =
       params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-    const rows = await TransactionStorage.get(new WebStorageAdapter()).getTransactions()
+    const rows = await TransactionStorage.get(webStorage).getTransactions()
     const row = rows.find(createRowMatcher(params.secret.toString(), flavor)) as
       | PaylinkTransaction
       | undefined

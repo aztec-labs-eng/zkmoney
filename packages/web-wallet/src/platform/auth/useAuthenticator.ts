@@ -1,6 +1,6 @@
 import type { UseAuthenticator } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { WebStorageAdapter } from "../storage/WebStorageAdapter"
+import { webStorage } from "../storage/WebStorageAdapter"
 import { WebAlphaAuthService } from "./WebAlphaAuthService"
 
 let singleton: WebAlphaAuthService | undefined
@@ -10,7 +10,7 @@ export function getAuthService(): WebAlphaAuthService {
   if (!singleton) {
     const config = getConfig()
     singleton = new WebAlphaAuthService({
-      storage: new WebStorageAdapter(),
+      storage: webStorage,
       rpId: config.rpId,
       rpName: config.rpName,
     })

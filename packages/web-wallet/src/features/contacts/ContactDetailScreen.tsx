@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
   TransactionStorage,
+  RequestStorage,
   getActiveNetworkId,
   globalEventEmitter,
   resolveAssetConstants,
@@ -27,8 +28,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { useBack } from "../../ui/hooks"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { getRequestStorage } from "../../platform/xmtp/adapters"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
@@ -36,7 +36,8 @@ import {
   subscribeXmtpInboxState,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { ChatBubble } from "./ChatBubble"
-import { buildContactChat, l2TxUrlFor, selectedContactOf } from "./contactChat"
+import { l2TxUrl } from "../../lib/explorer"
+import { buildContactChat, selectedContactOf } from "./contactChat"
 import { addressKindLabel, findContactEntry, removeIdentityOf } from "./contactsView"
 import { declineRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
@@ -75,15 +76,15 @@ export function ContactDetailScreen() {
   useEffect(() => {
     if (!entry) return
     let cancelled = false
-    const storage = new WebStorageAdapter()
+    const storage = webStorage
     const config = getConfig()
-    const txUrl = l2TxUrlFor(config.network, config.nodeUrl)
+    const txUrl = (txHash: string) => l2TxUrl(config.network, config.nodeUrl, txHash)
     const rebuild = async () => {
       const [transactions, requests] = await Promise.all([
         TransactionStorage.get(storage)
           .getTransactions()
           .catch(() => []),
-        getRequestStorage(storage)
+        RequestStorage.get()
           .list()
           .catch(() => []),
       ])
@@ -94,7 +95,7 @@ export function ContactDetailScreen() {
     void rebuild()
     const onUpdate = () => void rebuild()
     globalEventEmitter.onTransactionsUpdated(onUpdate)
-    const unsubRequests = getRequestStorage(storage).subscribe(onUpdate)
+    const unsubRequests = RequestStorage.get().subscribe(onUpdate)
     const unsubSipa = getSipaDepositGateway().subscribe(onUpdate)
     return () => {
       cancelled = true
@@ -124,7 +125,7 @@ export function ContactDetailScreen() {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
       }
-      await getRequestStorage(new WebStorageAdapter()).add(row)
+      await RequestStorage.get().add(row)
       setRequesting(false)
       setRequestAmount("")
       const broadcaster = getRequestBroadcaster()

@@ -16,9 +16,11 @@ import {
   IssuedConnectStorage,
   PendingConnectBackStorage,
   RequestReceiver,
+  RequestStorage,
   TransactionStorage,
   TransferReceiver,
   XmtpInboxReceiverDriver,
+  createTagForwardResolver,
   flushPendingConnectBacks,
   getActiveNetworkId,
   startRequestFulfillmentReconciler,
@@ -26,18 +28,16 @@ import {
   useAztecContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
+import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
-import { WebStorageAdapter } from "../storage/WebStorageAdapter"
+import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createContactsByL2,
   createNodeAdapter,
   createRequestBindingResolver,
   createRequestStoreWrites,
-  createTagForwardResolver,
-  createTransactionStoreWrites,
   createTransferVerifier,
-  getRequestStorage,
   type TransferVerifierServices,
 } from "./adapters"
 import { WebXmtpClient } from "./WebXmtpClient"
@@ -62,7 +62,7 @@ async function createLeaderClient(
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
-  const storage = new WebStorageAdapter()
+  const storage = webStorage
   const client = await WebXmtpClient.create({
     msk,
     dbEncryptionKey,
@@ -122,23 +122,25 @@ async function mountReceivePipeline(
   // the driver only processes allowed/unknown conversations.
   const receiver = new TransferReceiver(
     createTransferVerifier(services),
-    createTagForwardResolver(),
+    // Always the Registry with a fresh manifest — the contact cache never vouches for a sender.
+    createTagForwardResolver(resolveTagForCommit),
     createContactsByL2(contactStorage),
-    createTransactionStoreWrites(TransactionStorage.get(storage)),
+    // TransactionStorage satisfies the receiver's write port directly.
+    TransactionStorage.get(storage),
     createNodeAdapter(() => services().wallet),
     receiverLogger,
   )
 
   // Binding- and verification-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(getRequestStorage(storage)),
+    createRequestStoreWrites(RequestStorage.get()),
     receiverLogger,
     createRequestBindingResolver(),
     TransactionStorage.get(storage),
   )
 
   // Flip pending request rows whose claimed fulfilment tx verifies later.
-  const stopReconciler = startRequestFulfillmentReconciler(getRequestStorage(storage))
+  const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get())
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,

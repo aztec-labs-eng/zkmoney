@@ -5,6 +5,7 @@ import {
   ActivityFeed,
   SIPADepositStore,
   TransactionStorage,
+  RequestStorage,
   buildRequestRows,
   depositAmounts,
   globalEventEmitter,
@@ -27,14 +28,13 @@ import {
 } from "../../features/contacts/requestActions"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { getRequestStorage } from "../../platform/xmtp/adapters"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
 import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
-  return ActivityFeed.get(SIPADepositStore.get(new WebStorageAdapter()), getWithdrawalStore())
+  return ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore())
 }
 
 const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
@@ -182,7 +182,7 @@ export function useActivityEntries(
   const { checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const feed = useMemo(getActivityFeed, [])
   const { hydrated: depositsHydrated } = useCachedRecords(
-    useMemo(() => SIPADepositStore.get(new WebStorageAdapter()), []),
+    useMemo(() => SIPADepositStore.get(webStorage), []),
   )
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -194,7 +194,7 @@ export function useActivityEntries(
   useEffect(() => feed.onChanged(setItems), [feed])
 
   useEffect(() => {
-    const storage = new WebStorageAdapter()
+    const storage = webStorage
     const load = () =>
       TransactionStorage.get(storage)
         .getTransactions()
@@ -208,7 +208,7 @@ export function useActivityEntries(
   }, [])
 
   useEffect(() => {
-    const store = getRequestStorage(new WebStorageAdapter())
+    const store = RequestStorage.get()
     const load = () =>
       store
         .list()

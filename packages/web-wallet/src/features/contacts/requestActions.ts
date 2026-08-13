@@ -3,10 +3,8 @@
  * singletons. Mirrors mobile's useRequestRowActions dispatch: decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { getActiveNetworkId, resolveAssetConstants } from "@obsidion/front-core"
+import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
@@ -18,7 +16,7 @@ export async function resolveXmtpAddress(tag: string): Promise<string | null> {
 
 export async function declineRequestById(id: string): Promise<boolean> {
   return declineIncomingRequest(id, {
-    store: getRequestStorage(new WebStorageAdapter()),
+    store: RequestStorage.get(),
     broadcaster: getRequestBroadcaster(),
     resolveXmtpAddress,
     // The rollup address published at boot — the wire value peers compare on receive.
@@ -27,14 +25,14 @@ export async function declineRequestById(id: string): Promise<boolean> {
 }
 
 export async function cancelRequestById(id: string): Promise<boolean> {
-  const { applied } = await getRequestStorage(new WebStorageAdapter()).applyStatus(id, "cancelled")
+  const { applied } = await RequestStorage.get().applyStatus(id, "cancelled")
   return applied
 }
 
 /** Payer side after a fulfilling send lands: flip the local row and signal the requester. */
 export async function fulfillRequestById(id: string, txHash: string): Promise<boolean> {
   return fulfillRequest(id, txHash, {
-    store: getRequestStorage(new WebStorageAdapter()),
+    store: RequestStorage.get(),
     broadcaster: getRequestBroadcaster(),
     resolveXmtpAddress,
     networkId: getActiveNetworkId()!,
@@ -43,7 +41,7 @@ export async function fulfillRequestById(id: string, txHash: string): Promise<bo
 
 /** Re-announce a stored outgoing request over XMTP. `tokenAddress` comes from the asset context. */
 export async function remindRequestById(id: string, tokenAddress?: string): Promise<boolean> {
-  const target = await getRequestStorage(new WebStorageAdapter()).findById(id)
+  const target = await RequestStorage.get().findById(id)
   const broadcaster = getRequestBroadcaster()
   const requesterTag = loadWalletIdentity()?.handle
   if (!target || !broadcaster || !requesterTag || !tokenAddress) return false

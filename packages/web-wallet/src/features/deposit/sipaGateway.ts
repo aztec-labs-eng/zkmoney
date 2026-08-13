@@ -74,7 +74,7 @@ import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
@@ -228,7 +228,7 @@ export function getSipaDepositGateway(): SipaDepositGateway {
 
 class RealSipaDepositGateway implements SipaDepositGateway {
   private readonly config = getConfig()
-  private readonly store = SIPADepositStore.get(new WebStorageAdapter())
+  private readonly store = SIPADepositStore.get(webStorage)
   private readonly publicClient = l1PublicClient(this.config)
 
   // Caches bound to the wallet instance — a re-booted PXE gets fresh ones.

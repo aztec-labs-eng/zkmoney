@@ -20,7 +20,7 @@ import {
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { signInWithGoogleIdToken } from "./googleAuth"
 import { WebZkJwtProver } from "./zkJwtProver"
 
@@ -31,7 +31,7 @@ function zkJwtService(): ZkJwtService {
     prover: new WebZkJwtProver(),
     storage: new ZkJwtStorage(
       new EncryptedStorageAdapter(
-        new WebStorageAdapter(),
+        webStorage,
         new MskWebCryptoProvider(getAuthService()),
       ),
     ),
