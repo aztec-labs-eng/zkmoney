@@ -108,7 +108,7 @@ Simulator vs device is auto-detected via `expo-device` (`Device.isDevice`).
 - **SwiftUI screens** hosted via Expo Modules (NativeUI)
 - **SQLite** for PXE key-value store (replaces LMDB)
 - **iOS Keychain** for master secret key storage (SecureKeys)
-- **Fee payment**: App Attest ZK sponsor (device) or simple SponsorFPC (simulator)
+- **Fee payment**: App Attest ZK sponsor (device) or SponsorFPC (simulator)
 
 ### Alpha Account Contract
 
@@ -132,7 +132,7 @@ cd packages/backend/address-registry && pnpm start   # Address registry (localho
 cd packages/backend/oidc-jwk-cron && pnpm start      # OidcKeyRegistry JWK sync cron (no port)
 ```
 
-For local testnet wiring of all services together, see
+For local testnet service setup, see
 `packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh`.
 
 ## Testnet Deployment

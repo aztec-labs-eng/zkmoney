@@ -8,7 +8,7 @@ stricter than many local previewers, so follow these rules to avoid “Unable to
 
 ---
 
-## Core rules (do these every time)
+## Required rules
 
 - **Use the exact fence + header**:
 
@@ -20,12 +20,11 @@ sequenceDiagram
 ```
 
 - **One arrow statement per line**: keep `A->>B: ...` on a single line (no wrapping).
-- **Prefer simple ASCII in message text**: treat the text after `:` as “unsafe” if it contains
-  special tokens.
+- **Prefer simple ASCII in message text**: avoid special tokens in the text after `:`.
 
 ---
 
-## “Known-bad” tokens in GitHub/Gist (avoid in message text)
+## Tokens that cause parser errors in GitHub and Gist
 
 These have repeatedly caused parse errors in GitHub/Gist Mermaid:
 
@@ -41,7 +40,7 @@ If you must express something like `r||s`, write it as `r,s` or `r and s`.
 
 ## Branching (`alt/else/opt`) guidance
 
-GitHub’s Mermaid parser can be fragile with nested branching.
+GitHub's Mermaid parser can fail on nested branching.
 
 - **Avoid nested `alt`/`else` blocks**.
 - **Avoid multiple `alt` blocks inside another `alt`** (common source of “got NEWLINE” errors).
@@ -64,7 +63,7 @@ GitHub’s Mermaid parser can be fragile with nested branching.
 
 ## Recommended patterns
 
-### Pattern A: Linear flow with conditional notes (most robust)
+### Pattern A: Linear flow with conditional notes (recommended)
 
 ```mermaid
 sequenceDiagram
@@ -94,11 +93,10 @@ sequenceDiagram
 
 ---
 
-## Pre-flight checklist (before committing a diagram)
+## Checklist before committing a diagram
 
 - **Fence** is exactly ```mermaid and starts with `sequenceDiagram`.
 - **No `||`**, **no `;`**, no `ok / x` style slashes in message text.
 - **No nested branching**; if branching exists, every block has a matching `end`.
 - **Participant aliases** contain no parentheses.
 - **Lines are not wrapped** by your formatter/editor.
-
