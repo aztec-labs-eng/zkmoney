@@ -1,27 +1,29 @@
 ---
 title: Deposit From EVM L2s (Arbitrum/Base)
 ---
-# Deposit From EVM L2s (Arbitrum/Base): Auto-Sweep → Bridge to L1 → Aztec
+# Deposit from EVM L2s (Arbitrum/Base): relayed transfer to L1 and Aztec
 
 This document proposes an extension to the Obsidion relayer infrastructure that allows users to
-deposit from **EVM L2s** (starting with **Arbitrum** and **Base**) with the same “CEX-style” UX:
+deposit from **EVM L2s**, starting with **Arbitrum** and **Base**, through the same address used for
+exchange withdrawals:
 
 - **User action**: send tokens to their **Obsidion deposit address** (same address on L1 + EVM L2s)
 - **Relayers**: sponsor gas and automate bridging **L2 → L1 → Aztec**
 
-The key enabler is **EIP-7702** (where available): the relayer can execute from the user’s deposit EOA
+This design requires **EIP-7702** or an equivalent mechanism. The relayer can execute through the user's deposit EOA
 without the user holding native gas on that chain.
 
 ---
 
-## Why this is compelling
+## Benefits
 
 - **One deposit address, many sources**:
   - Centralized exchanges (withdraw to the address)
   - On-ramps / wallets
   - Other EVM chains and L2s (send to the same address)
-- **No “bridge UI” required**: users don’t need to initiate bridging; they just send funds.
-- **Composable**: once funds arrive on L1, the existing Obsidion flow handles L1→Aztec.
+- **Automatic bridging**: the wallet performs bridging after the user sends funds.
+- **Existing L1-to-Aztec flow**: after funds arrive on L1, the existing Obsidion flow deposits them
+  on Aztec.
 
 ---
 
@@ -35,7 +37,8 @@ lets a third party execute as the user’s EOA).
 - **Initial targets**: Arbitrum + Base (largest EVM L2s; EIP-7702 activity is visible on public
   explorers as “authorizations” / 7702 tx data).
 - **OP Stack**: expected to support in a future network upgrade; treat as “planned”.
-- **Non-EVM L2s** (e.g. Starknet-style address schemes): out of scope for “same address everywhere”.
+- **Non-EVM L2s** (for example, Starknet-style address schemes): out of scope because they do not
+  use the same EOA address.
 
 ### Addresses
 
@@ -72,7 +75,7 @@ flowchart LR
   end
 ```
 
-**Important property**: the L2 policy should be designed so that **funds can only be bridged to
+**Required property**: the L2 policy must ensure that **funds can only be bridged to
 `address(this)` on L1** (i.e. the same deposit EOA address), preventing the relayer from redirecting
 the destination.
 
@@ -92,14 +95,14 @@ the destination.
 ### Failure / censorship properties
 
 - If the L2 relayer is offline or censoring, **funds remain in the user’s deposit EOA** on that L2.
-  The user can always self-recover by sending gas and bridging manually (or switching relayers).
+  The user can recover them by supplying gas and bridging manually or by switching relayers.
 
 ### Risks introduced by generalized routers
 
-Routers that support swaps + arbitrary execution can accidentally become “send-anywhere” primitives.
-If you integrate them, it’s safest to:
+Routers that support swaps and arbitrary execution can permit an arbitrary recipient address. To
+reduce this risk:
 
-- prefer **direct bridge contracts** or **narrow adapters** over generic “do everything” routers
+- prefer **direct bridge contracts** or **narrow adapters** over routers that support arbitrary execution
 - hardcode (or strongly validate) the **destination chain** (L1) and **receiver** (`address(this)`)
 - enforce conservative **max fee / min received** rules to prevent griefing via extreme slippage/fees
 
@@ -108,7 +111,7 @@ If you integrate them, it’s safest to:
 ## Onboarding / setup on an EVM L2
 
 Unlike the L1→Aztec flow, L2→L1 bridging does **not** require storing a `recipientHash` (because the
-L1 receiver is simply the same deposit EOA address). That means the L2 setup can be simpler.
+L1 receiver is the same deposit EOA address). The L2 setup therefore requires fewer values.
 
 At minimum, the user needs to authorize EIP-7702 delegation for the deposit EOA on that L2.
 
@@ -138,8 +141,7 @@ single “all chains” authorization, to limit replay surface.
 
 ## Deposit flow (end-to-end): L2 → L1 → Aztec
 
-This is the main UX: user sends tokens on an EVM L2 to their deposit address; everything else is
-automatic.
+The user sends tokens on an EVM L2 to the deposit address. Relayers perform the remaining steps.
 
 ```mermaid
 sequenceDiagram
@@ -177,8 +179,8 @@ sequenceDiagram
 
 ## L2 policy contract responsibilities (conceptual)
 
-The L2 policy is a **shared singleton** that runs “inside” the user’s EOA via EIP-7702 delegation.
-It should be intentionally less flexible than typical AA wallets.
+The L2 policy is a **shared singleton** that executes through EIP-7702 delegation from the user's
+EOA. It should expose fewer operations than a general account-abstraction wallet.
 
 Suggested responsibilities:
 
@@ -198,7 +200,7 @@ Suggested responsibilities:
 
 - **Economics**:
   - the relayer pays gas on the L2 and on L1 (for the final sweep), but bridge protocols may also
-    charge fees; enforce minimums to avoid subsidizing dust.
+    charge fees; enforce minimums to avoid paying fees for deposits below the configured minimum.
 - **Monitoring & retries**:
   - L2 relayer should track a “bridge started → bridge finalized” state machine and retry safely.
 - **Multi-chain**:
@@ -208,7 +210,5 @@ Suggested responsibilities:
 
 ## Summary
 
-With EIP-7702 available on a given EVM L2, Obsidion can extend “send to deposit address” UX to that
-chain:
-
-**L2 deposit EOA** (same address) → **sponsored L2 sweep + bridge-to-L1** → **existing L1 sweep-to-Aztec**.
+With EIP-7702 or an equivalent mechanism, the relayer moves tokens from the EVM L2 deposit address
+to the same address on L1, then uses the existing L1-to-Aztec deposit flow.

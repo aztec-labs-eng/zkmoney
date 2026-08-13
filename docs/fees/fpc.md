@@ -81,7 +81,7 @@ ClaimFPC has exactly two sponsorship entrypoints:
 1. `subscribe_with_name_claim` verifies eligibility, creates the account's subscription note, pays for the first batch, and dispatches it.
 2. `sponsor` consumes an existing subscription use, pays for a later batch, and dispatches it.
 
-The SDK builds those payloads in [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L419), and the web wallet decides whether the current ClaimFPC instance needs a subscription in [`accountSetup.ts`](../../packages/web-wallet/src/features/onboarding/accountSetup.ts#L71).
+The SDK builds those payloads in [`claimSponsoredCall.ts`](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L419), and the web wallet checks whether the current ClaimFPC instance needs a subscription in [`accountSetup.ts`](../../packages/web-wallet/src/features/onboarding/accountSetup.ts#L71).
 
 ### 2.1 `subscribe_with_name_claim`
 
@@ -89,13 +89,13 @@ The first entrypoint verifies two signatures. The configured domain owner must h
 
 ### 2.2 General `sponsor` batches
 
-After subscription, `sponsor` is the general fee-sponsorship entrypoint. It accepts up to four private calls, consumes one subscription use for the transaction, applies the batch's policy-derived fee ceiling, sets a one-hour expiration, becomes the fee payer, and dispatches the calls in order. A batch consumes one quota use regardless of how many allowed calls it carries. Public calls, an empty primary call, a non-top-level invocation, a missing subscription, an invalid policy witness, or an excessive declared fee are rejected. See [`sponsor`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L199), [entrypoint preamble and dispatch](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L339), and [SDK batch construction](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L380).
+After subscription, `sponsor` is the general fee-sponsorship entrypoint. It accepts up to four private calls, consumes one subscription use for the transaction, applies the batch's policy-derived fee ceiling, sets a one-hour expiration, becomes the fee payer, and dispatches the calls in order. A batch consumes one quota use regardless of how many allowed calls it contains. Public calls, an empty primary call, a non-top-level invocation, a missing subscription, an invalid policy witness, or an excessive declared fee are rejected. See [`sponsor`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L199), [entrypoint preamble and dispatch](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L339), and [SDK batch construction](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts#L380).
 
 ### 2.3 Per-account quota and refill
 
 Production deployment config sets `max_daily_tx` to **100** and `refill_period` to **86,400 seconds**. The initial `subscribe_with_name_claim` transaction consumes the first use, so its inserted note starts with 99 remaining uses. Every later `sponsor` transaction pops the account's note and either decrements it or, if it is exhausted and at least one refill period has elapsed since `refilled_at`, refills it to 99 after consuming the current transaction. If uses remain, elapsed time alone does not reset the note; the existing allowance continues to decrement. See [production ClaimFPC constants](../../packages/backend/src/claimFpcConfig.ts#L60), [first-use insertion](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L176), and [`refresh_subscription_note`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/notes.nr#L17).
 
-Each deployed ClaimFPC instance stores an account's quota in its subscription note. `has_subscription` distinguishes an absent note from an exhausted note, while `get_subscription_uses` reports zero for either case; clients must not try to subscribe again merely because remaining uses are zero. See [ClaimFPC subscription utilities](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L415).
+Each deployed ClaimFPC instance stores an account's quota in its subscription note. `has_subscription` distinguishes an absent note from an exhausted note, while `get_subscription_uses` reports zero for either case; clients must not try to subscribe again only because remaining uses are zero. See [ClaimFPC subscription utilities](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L415).
 
 ### 2.4 Immutable 64-leaf sponsorable-call policy
 

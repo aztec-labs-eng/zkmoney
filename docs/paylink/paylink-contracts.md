@@ -3,15 +3,15 @@ title: Paylink Contracts
 ---
 # Paylink Contracts
 
-The on-chain half of a paylink: a freshly-deployed **escrow contract on Aztec L2** that holds funds
-in a single private note until a recipient proves they satisfy the link's claim condition. This doc
+The on-chain paylink implementation is a new **escrow contract on Aztec L2** that holds funds in a
+single private note until a recipient proves they satisfy the link's claim condition. This document
 covers both flavour contracts and the shared library they are built on.
 
-For the end-to-end product view (link format, client-side storage, refund UX) see
+For the complete paylink flow (link format, client-side storage, and refund UI), see
 [paylinks.md](paylinks.md). For how the email flavour's zkJWT proof is generated, cached, and
 reused on-device, see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
 
-> Source of truth: the Noir contracts under `packages/contracts/contracts/paylink/` and the shared
+> Implementation: the Noir contracts under `packages/contracts/contracts/paylink/` and the shared
 > library `packages/contracts/contracts/libs/paylink_note/src/lib.nr`.
 
 ## 1. Summary
@@ -61,7 +61,7 @@ bytes 24..32  until_claimable (u64, unix seconds)
 ```
 
 `pack_data(amount, from, until)` / `unpack_data(field)` are the inverse pair;
-`test_pack_unpack_timestamp_like_values` pins the round-trip.
+`test_pack_unpack_timestamp_like_values` tests the round-trip.
 
 ## 3. Shared lifecycle primitives
 
@@ -78,11 +78,11 @@ Both contracts use these functions from `paylink_note`:
 Two consequences:
 
 - **One note, one nullifier.** Because `_get_note` is used by _both_ claim and refund and the note
-  lives at a fixed storage slot, the nullifier is deterministic per escrow. The first successful
+  is stored at a fixed storage slot, the nullifier is deterministic per escrow. The first successful
   claim **or** refund consumes it; any second call fails with a duplicate-nullifier error. This is
-  the escrow guarantee (no double-claim, no claim-then-refund) and the signal the app uses to derive
-  claim status (see §7). A side-effect of this is that anyone with the paylink information can see
-  if the paylink has been "spent". But does not know if its a refund or claim operation.
+  prevents a second claim or a claim followed by a refund. The app also uses the nullifier to derive
+  claim status (see §7). Anyone with the paylink information can see whether the paylink has been
+  consumed, but cannot determine whether a claim or refund consumed it.
 - **Refunds are sender-gated.** `execute_refund` recomputes `Poseidon2([sender], 1)` from the sender
   argument and asserts it equals the stored `sender_hash`, so only the original creator can reclaim.
 

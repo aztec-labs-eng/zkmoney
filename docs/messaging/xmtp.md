@@ -7,12 +7,12 @@ The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outsid
 
 1. **Registry-based recipient discovery** — before sending an XMTP notification, the wallet resolves a tag through the oxide Registry, then reads the recipient's signed XMTP binding from their account.
 2. **Transfer notifications** — after sending a payment, the sender announces its `txHash`. The recipient verifies the corresponding transfer against their PXE before displaying it.
-3. **Payment requests** — XMTP carries `request`, `request-fulfilled`, and `request-declined` lifecycle messages for requests sent to contacts.
+3. **Payment requests** — XMTP transmits `request`, `request-fulfilled`, and `request-declined` lifecycle messages for requests sent to contacts.
 4. **ConnectBack discovery** — a serverless QR/link packet contains the sharer's XMTP handle. The scanner returns a one-time UUID over XMTP so both users can add each other.
 
 XMTP only transports these messages. It does not prove payments or identity. The wallet checks transfer and request-fulfilment claims against verified Aztec state. When a forward binding exists, it checks tag claims against the Registry.
 
-> Source of truth: `packages/sdk/src/xmtp/*` (identity, bindings, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag and binding reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/mobile/wallet-mobile/src/backend/xmtp/*` (React Native client and adapters).
+> Relevant implementations: `packages/sdk/src/xmtp/*` (identity, bindings, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag and binding reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/mobile/wallet-mobile/src/backend/xmtp/*` (React Native client and adapters).
 
 ## Identity derivation
 
@@ -28,9 +28,9 @@ The wallet signs locally with `signEip191`. Anyone with the master secret can al
 
 ## Client ownership and lifecycle
 
-The mobile `XmtpClientManager` implementation is in `packages/mobile/wallet-mobile/src/backend/xmtp/XmtpClientManager.ts`. It is a singleton with one initialization promise shared by concurrent callers. A cold start uses `Client.create`; a warm start uses `Client.build` with the cached `xmtp.v2.inboxId`.
+The mobile `XmtpClientManager` implementation is in `packages/mobile/wallet-mobile/src/backend/xmtp/XmtpClientManager.ts`. It is a singleton with one initialization promise shared by concurrent callers. The first initialization uses `Client.create`. Later initializations use `Client.build` with the cached `xmtp.v2.inboxId`.
 
-Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. The mobile manager implements this interface structurally. Its sender and receiver adapters connect the React Native XMTP SDK to the front-core code.
+Front-core does not implement the client. It defines the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. The mobile manager implements this interface structurally. Its sender and receiver adapters connect the React Native XMTP SDK to the front-core code.
 
 The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain. It does not persist this key. It caches the inbox id in AsyncStorage. The master secret can recreate the identity, but it does not restore local message history or installation state.
 
@@ -106,9 +106,9 @@ Payment requests are shipped. A request is off-chain metadata plus a notificatio
 
 `AztecPaymentRequestCodec` is in `packages/sdk/src/xmtp/AztecPaymentRequestCodec.ts`. Its XMTP content type is **`obsidion.xyz/payment-request:1.0`**. The `authorityId` (domain) is `obsidion.xyz`, the type is `payment-request`, the major version is 1, and the minor version is 0. The codec encodes a Zod-validated UTF-8 JSON union discriminated by `kind` and joined by `requestId`:
 
-- `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
-- `request-fulfilled` carries the request id, fulfilment transaction hash, and network.
-- `request-declined` carries the request id and network.
+- `request` contains the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
+- `request-fulfilled` contains the request id, fulfilment transaction hash, and network.
+- `request-declined` contains the request id and network.
 
 Fallback text is generic: `Payment request`, `Request paid`, or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
 

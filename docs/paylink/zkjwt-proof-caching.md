@@ -7,10 +7,11 @@ Claiming an **email paylink** means proving — in zero knowledge — that you s
 the link was bound to. That proof is an UltraHonk proof of a standalone
 **[zkJWT circuit](../../packages/contracts/circuits/zkJWT)** (RSA + SHA-256 + JSON parse over the
 Google/Apple ID token), and it is expensive to generate on a phone. So the app **caches the proof
-and reuses it**: one sign-in can settle many claims to the same identity, OAuth-free.
+and reuses it**. One sign-in can provide a reusable proof for several claims to the same identity
+without another OAuth request.
 
-The catch is that a cached proof can silently go stale — Google/Apple rotate their signing keys, or
-governance delists an OAuth client — and the on-chain `PaylinkEmail.claim` would then **revert** on
+A cached proof can become invalid when Google or Apple rotates a signing key or governance removes
+an OAuth client. The on-chain `PaylinkEmail.claim` then **reverts** on
 `assert_valid(h_iss, aud_hash, jwk_id, iat)`. That call also enforces a **14-day on-chain freshness
 window** from the verified JWT `iat`. Mobile checks cached JWK and audience values against the same
 registry before submitting a claim transaction; the contract performs the final check.
@@ -71,7 +72,7 @@ equals `poseidon2(noncePreimage, callerAddress)` and exposes `caller` as a publi
 to the address that signed in, and that address authorizes the payout.** A cached bundle is
 only ever valid for its `callerAddress`. A leaked proof cannot be used by another account.
 
-## 3. Where it lives
+## 3. Storage
 
 `ZkJwtStorage` persists through an `EncryptedStorageAdapter` over an `IStorageAdapter` (AsyncStorage
 on mobile, localStorage on web):
@@ -90,11 +91,11 @@ initializes the cache with an MSK-derived encrypted adapter at boot. The web cla
 
 ## 4. Reuse validation
 
-`getCachedZkProof(caller, commitment)` is the gate the claim path goes through. It loads the bundle
+`getCachedZkProof(caller, commitment)` is the validation method used by the claim path. It loads the bundle
 for that commitment, rejects it if `metadata.callerAddress` differs, then runs `classifyBundle`,
 which returns one of three verdicts:
 
-- **valid** → hand the proof to the claim path.
+- **valid** → return the proof to the claim path.
 - **invalid** → evict the bundle and fall back to OAuth + a fresh proof.
 - **transient error** → keep the bundle, return nothing for now, retry next time.
 
@@ -107,16 +108,17 @@ which returns one of three verdicts:
    `Promise.allSettled`:
    - either resolves `false` → invalid (the signing key or OAuth client is no longer allowlisted; an
      on-chain claim would revert).
-   - either rejects (RPC hiccup) → transient error; the bundle is retained so a flaky node does not
-     wipe a good cache.
+   - either rejects with a temporary RPC error → transient error; the bundle is retained so a
+     temporary node error does not remove a valid cached proof.
 
-`pruneExpiredProofs()` applies the same `classifyBundle` across every cached bundle (ignoring caller) to garbage-collect durably-invalid entries.
+`pruneExpiredProofs()` applies the same `classifyBundle` to every cached bundle, ignoring the caller,
+and removes entries that are permanently invalid.
 
 ## 5. The claim flow in the apps
 
-`ClaimPaylinkNative` ties it together. On paste it parses the link and asks for a cached proof; if
-one is valid the user gets a one-tap claim with no OAuth at all, otherwise sign-in produces a fresh
-proof that is itself cached for next time.
+`ClaimPaylinkNative` uses these services. When the user pastes a link, it parses the link and requests
+a cached proof. A valid proof allows a claim without another OAuth request. Otherwise, sign-in
+produces a new proof that is cached for later claims.
 
 ```mermaid
 sequenceDiagram
@@ -145,7 +147,7 @@ sequenceDiagram
 
 
 - `matchProofForPaylink` only returns a proof for `paylinkEmail` links that carry a `commitment`;
-older links without one fall straight through to the OAuth path.
+older links without one use the OAuth path.
 - The cached path (`onClaimCached`) calls `claimZkPayment` with the stored bundle and skips OAuth
 entirely. The fresh path proves first, reloads the bundle via `getCachedZkProof`, then calls
 `claimZkPayment`.
@@ -158,15 +160,15 @@ entirely. The fresh path proves first, reloads the bundle via `getCachedZkProof`
   `ZkJwtService`. It obtains a Google ID token and creates the proof in the browser. It passes the
   plaintext link email as `login_hint` and as mismatch-error context. Apple is a
   mobile-only path because its email flow requires a server-side `form_post` callback.
-- The component also threads proving progress, in-flight cancel, and crash recovery around these
-calls; those concerns are out of scope here.
+- The component also handles proving progress, cancellation during processing, and crash recovery
+  for these calls. Those concerns are out of scope here.
 
 The client cache TTL is one week for both `iat` and `cachedAt`, less than the contract's 14-day
 maximum. The web claim code does not pass an allowlist checker to `ZkJwtService`; a cached
 web proof passes the local TTL/address/commitment checks. The on-chain `OidcKeyRegistry` checks the
 JWK, audience, and freshness.
 
-## 6. Invalidation triggers at a glance
+## 6. Invalidation conditions
 
 
 | Trigger                                  | Detected by                  | Result          |
@@ -191,9 +193,9 @@ JWK, audience, and freshness.
 | Cache storage        | `packages/front-core/src/core/services/zkJwt/ZkJwtStorage.ts`                 |
 | Prover interface     | `packages/front-core/src/core/services/zkJwt/IZkJwtProver.ts`                 |
 | Registry-check iface | `packages/front-core/src/core/services/zkJwt/IZkJwtRegistryCheck.ts`          |
-| Mobile wiring        | `packages/mobile/wallet-mobile/src/platform/zkJwt/createZkJwtService.ts`      |
+| Mobile integration   | `packages/mobile/wallet-mobile/src/platform/zkJwt/createZkJwtService.ts`      |
 | On-device prover     | `packages/mobile/wallet-mobile/src/platform/zkJwt/MobileZkJwtProver.ts`       |
 | Claim UI + flow      | `packages/mobile/wallet-mobile/src/components/ClaimPaylinkNative.tsx`         |
-| Web claim surface    | `packages/web-wallet/src/features/paylink/emailClaim.ts`                       |
+| Web claim implementation | `packages/web-wallet/src/features/paylink/emailClaim.ts`                   |
 | Registry allowlist   | `packages/sdk/src/services/OidcKeyRegistryService.ts`                         |
 | Email claim service  | `packages/sdk/src/services/paylink/claimServices/PaylinkEmailClaimService.ts` |

@@ -5,21 +5,21 @@ title: Payment Links
 # Payment Links
 
 A payment link (or paylink) is a shareable URL that lets a recipient discover an escrow contract on
-Aztec and claim its funds if they satisfy the escrow's condition. The link carries the full
-reconstruction payload inline (no backend); the funds live in a freshly-deployed per-link escrow
-contract on L2.
+Aztec and claim its funds if they satisfy the escrow's condition. The link contains the full
+reconstruction payload inline without a backend. A new per-link escrow contract on L2 stores the
+funds.
 
 > See: `packages/sdk/src/services/PaylinkService.ts` + `packages/sdk/src/services/paylink/*` and the
 > Noir contracts under `packages/contracts/contracts/paylink/*`.
 >
-> **Deep dives:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain escrow, claim, and
+> **Detailed references:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain escrow, claim, and
 > refund mechanics; [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md) — how the email zkJWT proof
-> is cached and reuse-validated on-device (its standalone circuit lives under
+> is cached and reuse-validated on-device (its standalone circuit is under
 > `packages/contracts/circuits/zkJWT`).
 
 ## 1. Flavours
 
-There are **two**. Both share the same shape and lifecycle; they differ only in how the recipient
+There are **two**. Both use the same structure and lifecycle; they differ only in how the recipient
 proves they are allowed to claim.
 
 | Flavour         | Contract        | Identity bound | Claim proof                        | Registry                |
@@ -77,7 +77,7 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   `(day, n)` nonce, under separate frozen domain separators (`deriveDeterministicPaylinkKeys`).
   `n` is the first free slot that day, probed via the candidate address's initialization nullifier
   and the local PXE; two devices racing the same slot revert on the duplicate init nullifier and
-  the retry lands on `n + 1`. Creation requires a master secret (or bring-your-own `paylinkKeys`).
+  the retry uses `n + 1`. Creation requires a master secret or caller-supplied `paylinkKeys`.
 - An **auth witness** built for the selected token authorizes the funding transfer (`sender →
   escrow`). `deposit` performs the private-to-private transfer internally
   (`OxideToken::at(token_address).transfer(sender, paylink, amount, 0)`), and nullifies the sender's
@@ -96,12 +96,12 @@ The URL fragment contains the reconstruction payload; there is no backend.
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
   `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey, email?}`,
   base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The link is a
-  bearer secret, so an encryption layer added no protection. `taggingPublicKey` is written
-  unconditionally and carries just the master tagging public key, since the other master public
+  bearer secret, so an encryption layer would add no protection. `taggingPublicKey` is written
+  unconditionally and contains only the master tagging public key, since the other master public
   keys are reconstructed from `secret`. For an email link, `email` is also plaintext in the
   fragment (integer key `9`) so the claim UI can show which account to use. Anyone with the link can
   read that email. The on-chain commitment, not this display value, enforces who can claim.
-- **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
+- **Fragment-only** — the URL **fragment** (`#…`) contains the payload and is never sent to a
   host, keeping it out of request logs and `Referer` headers.
 - **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,
   oversized, or out-of-range input throws a single opaque error.
@@ -137,7 +137,7 @@ Claim status is derived from the paylink note's nullifier: read the deposit tx's
 derive the app nullifier, silo it, and query the nullifier tree — present ⇒ consumed by claim or
 refund.
 
-Per-flavour claim orchestration lives in
+Per-flavour claim logic is implemented in
 `paylink/claimServices/Paylink{Direct,Email}ClaimService.ts`, with shared submit
 helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
 
@@ -148,9 +148,9 @@ helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
   compatible.
 - **A creator can recover from the master secret alone.** `PaylinkService.recoverPaylinks` scans
   the `(day, n)` grid, probes each candidate address's private initialization nullifier (public
-  tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
+  tree data), reads the deposit `txHash` from the matching block's transaction effects, and returns everything
   `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
-  landed have random secrets and are refundable only from the local paylink row or link.
+  was implemented have random secrets and are refundable only from the local paylink row or link.
 
 ## 8. Key files
 
