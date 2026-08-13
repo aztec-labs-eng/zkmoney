@@ -33,8 +33,14 @@ export {
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
 // Shared payment-request feed projection (pure transform, no runtime deps).
-export { buildRequestRows } from "../../../../front-core/src/utils/requestRows"
-export type { RequestRowView } from "../../../../front-core/src/utils/requestRows"
+export { buildRequestRows, buildPaidLinkRows } from "../../../../front-core/src/utils/requestRows"
+export {
+  isRequestLinkedSipaDeposit,
+  paidLinkFulfillmentHashes,
+  payerForPaidLink,
+  withoutPaidLinkReceives,
+} from "../../../../front-core/src/utils/requestRows"
+export type { RequestRowView, PaidLinkPayer } from "../../../../front-core/src/utils/requestRows"
 export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 export {
   buildRequestShareUrl,

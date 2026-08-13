@@ -29,6 +29,9 @@ import {
   isZeroAddress,
   normalizeTag,
   depositAmounts,
+  isRequestLinkedSipaDeposit,
+  paidLinkFulfillmentHashes,
+  withoutPaidLinkReceives,
 } from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
 import {
@@ -72,7 +75,7 @@ import { useRequestResult } from "../../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../../src/hooks/useMinuteTick"
-import { transformPaymentRequests } from "../../src/utils/requestRows"
+import { isPaidLinkFeedRow, paidLinkDetailFields, transformPaymentRequests } from "../../src/utils/requestRows"
 import { logger } from "@/utils/logger"
 
 /**
@@ -765,7 +768,7 @@ function buildTxDetailDTO(
   const isPaylinkShare = tx.kind === "outgoingLink" && tx.paylink !== undefined
   return {
     id: tx.id,
-    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
+    kind: isPaidLinkFeedRow(tx) ? "paidRequestLink" : isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
@@ -1291,15 +1294,23 @@ export default function ActivityTab() {
     // threshold (e.g. CANCEL_VISIBLE_THRESHOLD_MS) is crossed within one
     // refresh window of becoming eligible. No dedicated interval needed.
     const now = Date.now()
+    const paidHashes = paidLinkFulfillmentHashes(paymentRequests.requests)
+    const sipaTimeByAddress = new Map<string, number>()
+    for (const record of sipaDeposits) {
+      sipaTimeByAddress.set(record.sipaAddress.toLowerCase(), record.endTime ?? record.startTime)
+    }
     return [
-      ...transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
-      ...transformTransactions(transactions, resolveTag, {
+      ...transformPaymentRequests(paymentRequests.requests, { now: nowTick, sipaTimeByAddress }),
+      ...transformTransactions(withoutPaidLinkReceives(transactions, paidHashes), resolveTag, {
         pendingTxHashes,
         pendingRecordsByHash,
         now,
         resolveContactAvatar,
       }),
-      ...transformSipaDeposits(sipaDeposits, resolveContactAvatar),
+      ...transformSipaDeposits(
+        sipaDeposits.filter((record) => !isRequestLinkedSipaDeposit(record, paymentRequests.requests)),
+        resolveContactAvatar,
+      ),
       ...transformWithdrawals(withdrawals, resolveContactAvatar),
     ]
   }, [
@@ -1379,6 +1390,17 @@ export default function ActivityTab() {
         contactsDirectoryForTx,
       )
     }
+    if (selectedTx.kind === "paidRequestLink") {
+      const request = paymentRequests.findById(selectedTx.id)
+      const live = mergedTransactions.find((t) => t.id === selectedTx.id)
+      if (!request || !live) return selectedTx
+      const fields = paidLinkDetailFields(request, transactions, contactsDirectoryForTx)
+      return enrichTxDetailWithContact(
+        { ...buildTxDetailDTO(live, selectedTx.remediation), ...fields },
+        fields.contactAddress,
+        contactsDirectoryForTx,
+      )
+    }
     const live = mergedTransactions.find((t) => {
       if (selectedTx.operationId && t.operationId === selectedTx.operationId) return true
       if (selectedTx.queueId && t.queueId === selectedTx.queueId) return true
@@ -1391,7 +1413,7 @@ export default function ActivityTab() {
       undefined,
       contactsDirectoryForTx,
     )
-  }, [selectedTx, mergedTransactions, sipaDeposits, withdrawals, contactsDirectoryForTx])
+  }, [selectedTx, mergedTransactions, sipaDeposits, withdrawals, contactsDirectoryForTx, paymentRequests, transactions])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -1432,7 +1454,22 @@ export default function ActivityTab() {
       const id = event.nativeEvent.id
       // A normal row tap opens the read-only sheet — never auto-present cancel.
       setAutoPresentCancel(false)
-      if (paymentRequests.findById(id)) return // request rows act via their buttons only
+      const request = paymentRequests.findById(id)
+      if (request) {
+        if (request.kind === "link" && request.status === "fulfilled") {
+          const row = mergedTransactions.find((t) => t.id === id)
+          if (!row) return
+          const fields = paidLinkDetailFields(request, transactions, contactsDirectoryForTx)
+          setSelectedTx(
+            enrichTxDetailWithContact(
+              { ...buildTxDetailDTO(row), ...fields },
+              fields.contactAddress,
+              contactsDirectoryForTx,
+            ),
+          )
+        }
+        return
+      }
 
       const sipaDeposit = sipaDeposits.find((r) => r.sipaAddress.toLowerCase() === id.toLowerCase())
       if (sipaDeposit) {
@@ -1463,7 +1500,7 @@ export default function ActivityTab() {
         setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
     },
-    [sipaDeposits, withdrawals, mergedTransactions, contactsDirectoryForTx, paymentRequests.findById],
+    [sipaDeposits, withdrawals, mergedTransactions, contactsDirectoryForTx, paymentRequests.findById, transactions],
   )
 
   // Card-level Cancel: open the transfer row's detail sheet with the cancel

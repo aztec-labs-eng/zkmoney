@@ -1,14 +1,20 @@
 /**
  * Native-DTO decoration over front-core's shared payment-request feed projection
- * (`buildRequestRows` — admission, labels, amounts), plus the share-URL re-mint for outgoing link
+ * (`buildRequestRows` / `buildPaidLinkRows`), plus the share-URL re-mint for outgoing link
  * requests (every field the fragment needs is persisted on the row, so no URL is stored).
  */
 
-import { buildRequestRows } from "@obsidion/front-core"
+import {
+  buildPaidLinkRows,
+  buildRequestRows,
+  payerForPaidLink,
+  type PaymentRequest,
+  type Transaction,
+  type TxContactDirectory,
+} from "@obsidion/front-core"
 
 import type { NativeHomeTransactionDTO } from "../../modules/native-ui"
 import { avatarColorsForTag } from "./avatarColors"
-import type { PaymentRequest } from "./requestStorage"
 
 const ACTIONS: Record<string, NativeHomeTransactionDTO["actions"]> = {
   incoming: [
@@ -27,9 +33,9 @@ const ACTIONS: Record<string, NativeHomeTransactionDTO["actions"]> = {
 
 export function transformPaymentRequests(
   requests: PaymentRequest[],
-  opts: { now: number },
+  opts: { now: number; sipaTimeByAddress?: ReadonlyMap<string, number> },
 ): NativeHomeTransactionDTO[] {
-  return buildRequestRows(requests, opts.now).map(
+  const pending = buildRequestRows(requests, opts.now).map(
     (row): NativeHomeTransactionDTO => ({
       id: row.id,
       timestampMs: row.timestampMs,
@@ -44,6 +50,37 @@ export function transformPaymentRequests(
       actions: ACTIONS[row.kind],
     }),
   )
+  const paid = buildPaidLinkRows(requests, opts.sipaTimeByAddress ?? new Map()).map(
+    (row): NativeHomeTransactionDTO => ({
+      id: row.id,
+      timestampMs: row.timestampMs,
+      pending: false,
+      counterparty: row.counterparty,
+      amountFormatted: row.amount,
+      kind: "outgoingRequest",
+      phaseLabel: "Paid",
+      avatar: { type: "linkGlyph" },
+      txHash: row.fulfillmentTxHash,
+    }),
+  )
+  return [...pending, ...paid]
+}
+
+export function isPaidLinkFeedRow(row: NativeHomeTransactionDTO): boolean {
+  return row.kind === "outgoingRequest" && row.pending === false && row.phaseLabel === "Paid"
+}
+
+export function paidLinkDetailFields(
+  request: PaymentRequest,
+  transactions: Transaction[],
+  directory: TxContactDirectory,
+): { kind: "paidRequestLink"; counterparty: string; contactAddress?: string } {
+  const payer = payerForPaidLink(request, transactions, directory)
+  return {
+    kind: "paidRequestLink",
+    counterparty: payer?.displayName ?? "Requested via link",
+    contactAddress: payer?.contact?.address,
+  }
 }
 
 /** "Today, 14:32" for same-day, otherwise "27 Feb, 18:00" — the request-sheet Date row. */

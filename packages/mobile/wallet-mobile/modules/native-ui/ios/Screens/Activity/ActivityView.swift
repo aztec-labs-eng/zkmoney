@@ -44,13 +44,14 @@ struct ActivityView: View {
         case .pending:
             // Unsettled / actionable: in-flight rows, an unclaimed paylink (its
             // create tx is terminal so `pending` is false — match the
-            // "Unclaimed" phaseLabel instead), or a money request.
+            // "Unclaimed" phaseLabel instead), or a pending money request.
+            // Fulfilled request links (`phaseLabel == "Paid"`) are settled.
             return tx.pending || tx.phaseLabel == "Unclaimed" || tx.kind == .incomingRequest
-                || tx.kind == .outgoingRequest
+                || (tx.kind == .outgoingRequest && tx.pending)
         // Deposits are incoming, withdrawals outgoing — they fold into the
         // Received / Sent facets (the dedicated bridge filters were dropped
         // to match the 3-chip Figma).
-        case .received: return tx.kind == .received || tx.kind == .deposit
+        case .received: return tx.kind == .received || tx.kind == .deposit || tx.phaseLabel == "Paid"
         case .sent: return tx.kind == .sent || tx.kind == .withdraw
         // Money requests between contacts. Link-shared requests carry the
         // chain-link glyph and live under `.links`, so exclude them here.

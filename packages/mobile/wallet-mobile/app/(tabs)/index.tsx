@@ -21,6 +21,9 @@ import {
   type Contact,
   WithdrawalStorage,
   type WithdrawalRecord,
+  isRequestLinkedSipaDeposit,
+  paidLinkFulfillmentHashes,
+  withoutPaidLinkReceives,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import {
@@ -77,7 +80,7 @@ import { useRequestResult } from "../../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../../src/hooks/useMinuteTick"
-import { transformPaymentRequests } from "../../src/utils/requestRows"
+import { isPaidLinkFeedRow, paidLinkDetailFields, transformPaymentRequests } from "../../src/utils/requestRows"
 import { logger } from "@/utils/logger"
 
 registerBridgeNotificationTargets()
@@ -134,6 +137,8 @@ function HomeWithAccount() {
   const { totalBalanceUsd } = useBalance()
   const { loadAssets, assetsLoading, tokenService } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
+  const paymentRequests = usePaymentRequests()
+  const nowTick = useMinuteTick()
   const {
     setSheetVisible,
     setTabBarHidden,
@@ -318,8 +323,14 @@ function HomeWithAccount() {
   )
 
   const sipaRows = useMemo(
-    () => transformSipaDeposits(depositFlow.sipaRecords, resolveContactAvatar),
-    [depositFlow.sipaRecords, resolveContactAvatar],
+    () =>
+      transformSipaDeposits(
+        depositFlow.sipaRecords.filter(
+          (record) => !isRequestLinkedSipaDeposit(record, paymentRequests.requests),
+        ),
+        resolveContactAvatar,
+      ),
+    [depositFlow.sipaRecords, resolveContactAvatar, paymentRequests.requests],
   )
 
   const withdrawalRows = useMemo(
@@ -334,18 +345,34 @@ function HomeWithAccount() {
     [l1WalletContacts, depositFlow.sipaRecords],
   )
 
-  const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
-    () => [
-      ...transformTransactions(transactions, resolveTag, {
+  const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(() => {
+    const paidHashes = paidLinkFulfillmentHashes(paymentRequests.requests)
+    const sipaTimeByAddress = new Map<string, number>()
+    for (const record of depositFlow.sipaRecords) {
+      sipaTimeByAddress.set(record.sipaAddress.toLowerCase(), record.endTime ?? record.startTime)
+    }
+    return [
+      ...transformPaymentRequests(paymentRequests.requests, { now: nowTick, sipaTimeByAddress }).filter(
+        (row) => !row.pending,
+      ),
+      ...transformTransactions(withoutPaidLinkReceives(transactions, paidHashes), resolveTag, {
         pendingTxHashes: new Set(),
         now: Date.now(),
         resolveContactAvatar,
       }),
       ...sipaRows,
       ...withdrawalRows,
-    ],
-    [transactions, sipaRows, withdrawalRows, resolveTag, resolveContactAvatar],
-  )
+    ]
+  }, [
+    transactions,
+    sipaRows,
+    withdrawalRows,
+    resolveTag,
+    resolveContactAvatar,
+    paymentRequests.requests,
+    nowTick,
+    depositFlow.sipaRecords,
+  ])
 
   const homeTransactionsJson = useMemo(
     () =>
@@ -354,11 +381,6 @@ function HomeWithAccount() {
       ),
     [mergedTransactions],
   )
-
-  const paymentRequests = usePaymentRequests()
-  // Minute tick so a request crossing `expiresAt` drops out of the rows/card
-  // without a storage change to trigger a recompute.
-  const nowTick = useMinuteTick()
 
   const requestRows = useMemo(
     () => transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
@@ -545,7 +567,23 @@ function HomeWithAccount() {
   const handleHomeTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      if (paymentRequests.findById(id)) return // request rows act via their buttons only
+      const request = paymentRequests.findById(id)
+      if (request) {
+        if (request.kind === "link" && request.status === "fulfilled") {
+          const row = mergedTransactions.find((t) => t.id === id)
+          if (!row) return
+          const fields = paidLinkDetailFields(request, transactions, contactsDirectoryForTx)
+          dispatchTopOverlay({
+            type: "TX_DETAIL_SELECT",
+            tx: enrichTxDetailWithContact(
+              { ...buildTxDetailDTO(row), ...fields },
+              fields.contactAddress,
+              contactsDirectoryForTx,
+            ),
+          })
+        }
+        return
+      }
       const sipaRecord = depositFlow.sipaRecords.find(
         (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
@@ -574,7 +612,7 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, depositFlow, withdrawals, contactsDirectoryForTx, paymentRequests.findById],
+    [mergedTransactions, depositFlow, withdrawals, contactsDirectoryForTx, paymentRequests.findById, transactions],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -724,6 +762,17 @@ function HomeWithAccount() {
         contactsDirectoryForTx,
       )
     }
+    if (sel.kind === "paidRequestLink") {
+      const request = paymentRequests.findById(sel.id)
+      const live = mergedTransactions.find((t) => t.id === sel.id)
+      if (!request || !live) return sel
+      const fields = paidLinkDetailFields(request, transactions, contactsDirectoryForTx)
+      return enrichTxDetailWithContact(
+        { ...buildTxDetailDTO(live), ...fields },
+        fields.contactAddress,
+        contactsDirectoryForTx,
+      )
+    }
     const live = mergedTransactions.find((t) => {
       if (sel.operationId && t.operationId === sel.operationId) return true
       if (sel.queueId && t.queueId === sel.queueId) return true
@@ -738,6 +787,8 @@ function HomeWithAccount() {
     depositFlow.sipaRecords,
     withdrawals,
     contactsDirectoryForTx,
+    paymentRequests,
+    transactions,
   ])
 
   const selectedTxJson = useMemo(
@@ -1110,7 +1161,7 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
   const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   return {
     id: tx.id,
-    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
+    kind: isPaidLinkFeedRow(tx) ? "paidRequestLink" : isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
