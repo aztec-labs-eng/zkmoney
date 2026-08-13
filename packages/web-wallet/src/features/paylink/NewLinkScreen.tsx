@@ -34,7 +34,6 @@ type Phase = "amount" | "confirm" | "proving" | "success"
 
 const STAGES: { key: CreateStage; label: string }[] = [
   { key: "building", label: "Building your payment link" },
-  { key: "signing", label: "Authorizing with your passkey" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]

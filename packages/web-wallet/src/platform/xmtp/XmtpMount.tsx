@@ -20,6 +20,7 @@ import {
   TransferReceiver,
   XmtpInboxReceiverDriver,
   flushPendingConnectBacks,
+  getActiveNetworkId,
   startRequestFulfillmentReconciler,
   useAssetContext,
   useAztecContext,
@@ -145,7 +146,8 @@ async function mountReceivePipeline(
     currentAccount: async () => {
       const identity = loadWalletIdentity()
       if (!identity) return null
-      return { tag: identity.handle, l2Address: identity.address, rollupId: config.network }
+      // rollupId is the rollup address published at boot; the driver stamps received rows with it.
+      return { tag: identity.handle, l2Address: identity.address, rollupId: getActiveNetworkId()! }
     },
     asyncStorage: storage,
     // A block-not-yet-available transfer holds its conversation cursor and re-verifies each

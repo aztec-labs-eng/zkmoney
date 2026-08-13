@@ -4,6 +4,7 @@ import {
   ContactStorage,
   RequestBroadcaster,
   TransactionStorage,
+  getActiveNetworkId,
   globalEventEmitter,
   resolveAssetConstants,
   useAssetContext,
@@ -135,7 +136,8 @@ export function ContactDetailScreen() {
         broadcaster: new RequestBroadcaster(sender),
         resolveXmtpAddress,
         requesterTag,
-        networkId: config.network,
+        // The rollup address published at boot — the wire value peers compare on receive.
+        networkId: getActiveNetworkId()!,
         token: { address: tokenAddress, symbol: bold.symbol, decimals: bold.decimals },
       })
     } finally {

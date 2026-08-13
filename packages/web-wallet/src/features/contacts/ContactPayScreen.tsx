@@ -20,6 +20,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack } from "../../ui/hooks"
@@ -166,6 +167,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           else if (phase === "confirm") setPhase("amount")
         }}
       />
+      {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
+      {!isSend && <MessagingBanner />}
 
       {entry === null && !request && (
         <Card style={{ marginTop: 24 }}>

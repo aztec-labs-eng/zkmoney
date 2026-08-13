@@ -17,6 +17,7 @@ import {
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import {
+  getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
   TransferBroadcaster,
@@ -26,7 +27,11 @@ import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { getXmtpSender, getXmtpUiState } from "../../platform/xmtp/xmtpLifecycle"
+import {
+  getXmtpSender,
+  getXmtpUiState,
+  xmtpUnavailableMessage,
+} from "../../platform/xmtp/xmtpLifecycle"
 import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import { resolveTagForCommit } from "./registryResolution"
 
@@ -60,8 +65,12 @@ async function sponsorContext(deps: ContactPayDeps): Promise<ClaimSponsorContext
   }
 }
 
+/**
+ * The rollup address front-core published at boot — the wire value mobile compares on receive
+ * (`packet.networkId !== rollupAddress` drops the packet). Every pay surface mounts post-boot.
+ */
 function networkId(): string {
-  return `aztec-${getConfig().network}`
+  return getActiveNetworkId()!
 }
 
 async function resolveContact(tag: string) {
@@ -155,14 +164,7 @@ export async function requestFromContact(
 ): Promise<void> {
   const xmtp = getXmtpSender()
   if (!xmtp) {
-    const state = getXmtpUiState()
-    throw new Error(
-      state === "another-tab"
-        ? "Messaging is active in another zk.money tab — request from that tab, or close it and retry here"
-        : state === "unsupported"
-        ? "This browser can't run messaging, so requests are unavailable"
-        : "Messaging is still starting up — try again in a moment",
-    )
+    throw new Error(xmtpUnavailableMessage(getXmtpUiState()))
   }
   const resolved = await resolveContact(args.tag)
   const token = await deps.tokenService.fetchTokenInformation()

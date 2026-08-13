@@ -1,6 +1,6 @@
 export type LinkStatus = "unclaimed" | "claimed"
 
-export type CreateStage = "building" | "signing" | "proving" | "submitting"
+export type CreateStage = "building" | "proving" | "submitting"
 
 export type LinkFlavor = "direct" | "email"
 
