@@ -38,8 +38,8 @@ if [ -z "${L1_RPC_URL_TESTNET:-}" ]; then
 fi
 
 # The document every profile-mode consumer here boots from (config-service below).
-CONFIG_PROFILE_URL="http://localhost:8083/profiles/staging.json"
-CONFIG_EXPECTED_PROFILE_ID="staging"
+CONFIG_PROFILE_URL="http://localhost:8083/profiles/staging-v5.json"
+CONFIG_EXPECTED_PROFILE_ID="staging-v5"
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
@@ -58,7 +58,7 @@ echo "Ensuring DB tables exist..."
 
 echo ""
 echo "Starting services..."
-echo "  Config Service     → localhost:8083 (committed profiles/staging.json)"
+echo "  Config Service     → localhost:8083 (committed profiles/staging-v5.json)"
 echo "  OIDC JWK cron      → hourly OidcKeyRegistry sync (no port)"
 echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
@@ -70,7 +70,7 @@ done
 
 sleep 1
 
-# 3. Config service — serves the committed profiles/staging.json, so a device
+# 3. Config service — serves the committed profiles/staging-v5.json, so a device
 # build can boot in profile mode against the same document staging publishes.
 # The leaf's package entry points at gitignored dist/, so build before serving: a clean checkout
 # has none, and after a leaf edit the server would otherwise run code the checkout no longer has.
@@ -87,7 +87,7 @@ for _ in $(seq 1 20); do
   sleep 1
 done
 curl -sf -m 3 "$CONFIG_PROFILE_URL" >/dev/null 2>&1 || {
-  echo "config-service did not serve profiles/staging.json on 8083"
+  echo "config-service did not serve profiles/staging-v5.json on 8083"
   kill $PID_CONFIG 2>/dev/null
   exit 1; }
 

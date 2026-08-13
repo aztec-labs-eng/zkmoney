@@ -172,6 +172,30 @@ function resolvePredicateConfig(
   }
 }
 
+/**
+ * Runtime endpoint overrides injected by a host page: the desktop launcher writes
+ * `window.__ZKMONEY_ENDPOINTS__` into index.html ahead of the module scripts, so a
+ * packaged desktop bundle can be repointed without a rebuild. Nothing injects the
+ * global on the hosted deployment, so every value falls through to the baked env.
+ * Only the keys named here are honored — an injected object cannot touch the RP ID
+ * or any other config.
+ */
+export type RuntimeEndpoints = Partial<Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl">>
+
+const RUNTIME_ENDPOINT_KEYS = ["nodeUrl", "l1RpcUrl"] as const
+
+function runtimeEndpoints(): RuntimeEndpoints {
+  const raw = (globalThis as { __ZKMONEY_ENDPOINTS__?: unknown }).__ZKMONEY_ENDPOINTS__
+  if (!raw || typeof raw !== "object") return {}
+  const source = raw as Record<string, unknown>
+  const picked: RuntimeEndpoints = {}
+  for (const key of RUNTIME_ENDPOINT_KEYS) {
+    const value = source[key]
+    if (typeof value === "string" && value.length > 0) picked[key] = value
+  }
+  return picked
+}
+
 /** Fail fast on unknown values — a typo'd network must never fall through to a default. */
 export function resolveNetwork(env: Record<string, string | undefined>): Network {
   const rawNetwork = env.VITE_NETWORK ?? "sandbox"
@@ -184,19 +208,20 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
 
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
+  runtime: RuntimeEndpoints = runtimeEndpoints(),
 ): WebWalletConfig {
   const network = resolveNetwork(env)
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
-    nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
+    nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
     oxideProfile: resolveOxideProfile(env, network),
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
     rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
     rpName: env.VITE_PASSKEY_RP_NAME ?? "zk.money",
-    l1RpcUrl: env.VITE_L1_RPC_URL ?? "http://localhost:8545",
+    l1RpcUrl: runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL ?? "http://localhost:8545",
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",

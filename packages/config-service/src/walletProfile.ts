@@ -1,5 +1,5 @@
-// Wallet-side profile boot: fetch, verify identity, resolve the canonical version, compare the
-// bundled zkJWT vkey hash.
+// Wallet-side profile boot: fetch, verify identity, resolve the live (highest) version, compare
+// the bundled zkJWT vkey hash.
 //
 // Side-effect-free by design — every input is injected, so both composition roots share one
 // implementation of the checks and neither reaches into the leaf's internals.
@@ -52,9 +52,9 @@ export interface ResolveWalletProfileInput {
   /** The bundled `ZKJWT_VKEY_HASH`. Omit to skip skew detection. */
   expectedZkJwtVkeyHash?: string
   /**
-   * The rollup this build's runtime speaks, as a decimal string. The canonical pointer is a
-   * one-field edit that moves every client at once, so a version naming a different rollup must
-   * not be adopted by a binary compiled against another one.
+   * The rollup this build's runtime speaks, as a decimal string. An appended version moves every
+   * client at once, so a document scoped to a different rollup must not be adopted by a binary
+   * compiled against another one.
    */
   expectedRollupVersion?: string
   fetchImpl?: typeof fetch
@@ -71,7 +71,7 @@ export interface WalletProfileBoot {
   nodeUrl: string
   /**
    * The served hash differs from the bundled one. Detection only — boot proceeds, and only the
-   * canonical version is compared, so a frozen version without `vkeys` is never a source of skew.
+   * resolved version is compared, so an older version without `vkeys` is never a source of skew.
    */
   zkJwtVkeySkew: boolean
 }
@@ -114,19 +114,20 @@ export async function resolveWalletProfile(
     throw new ProfileNetworkMismatchError(profile.network, input.network, profile.profileId)
   }
 
-  const { versionId, version } = resolveVersion(profile)
-
   // The toolchain, PXE store and protocol client are compiled in; only the document moves. A
-  // version for another rollup would be adopted by a runtime that cannot speak it, so refuse
-  // rather than mix a new version with an old binary.
-  if (input.expectedRollupVersion && version.rollupVersion !== input.expectedRollupVersion) {
+  // document scoped to another rollup would be adopted by a runtime that cannot speak it, so
+  // refuse rather than mix a new deployment with an old binary. Checked before version resolution:
+  // the rollup is a property of the whole document, not of the version picked from it.
+  if (input.expectedRollupVersion && profile.shared.rollupVersion !== input.expectedRollupVersion) {
     throw new WalletProfileError(
       "UNSUPPORTED_VERSION",
-      `profile "${profile.profileId}" makes version "${versionId}" canonical, which runs rollup ` +
-        `${version.rollupVersion}; this build speaks ${input.expectedRollupVersion}. An app ` +
-        "update is required before this version can be adopted.",
+      `profile "${profile.profileId}" is scoped to rollup ${profile.shared.rollupVersion}; this ` +
+        `build speaks ${input.expectedRollupVersion}. An app update is required before this ` +
+        "profile can be adopted.",
     )
   }
+
+  const { versionId, version } = resolveVersion(profile)
 
   return {
     profile,

@@ -35,14 +35,13 @@ function sandboxProfile(overrides: Json = {}): Json {
     network: "sandbox",
     publishedAt: "2026-08-12T00:00:00Z",
     expiresAt: "2126-08-12T00:00:00Z",
-    canonical: "v5",
     shared: {
       l1ChainId: 31337,
       xmtpEnv: "local",
+      rollupVersion: "1",
     },
     versions: {
-      v5: {
-        rollupVersion: "1",
+      v1: {
         nodeUrl: "http://profile-node.test",
         l1RpcUrl: "http://profile-l1.test",
         accountServiceUrl: "http://localhost:5060",
@@ -66,14 +65,13 @@ function testnetProfile(): Json {
     profileId: "staging",
     network: "testnet",
     publishedAt: "2026-08-12T00:00:00Z",
-    canonical: "v5",
     shared: {
       l1ChainId: 11155111,
       xmtpEnv: "dev",
+      rollupVersion: "1",
     },
     versions: {
-      v5: {
-        rollupVersion: "1",
+      v1: {
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",

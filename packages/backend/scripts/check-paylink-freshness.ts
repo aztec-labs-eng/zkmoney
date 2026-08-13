@@ -8,7 +8,7 @@
  *   B. (--oxide-manifest) The registry's assertedToken testnet address
  *      matches `l2Token` for the pinned stream in the live oxide manifest.
  *      The manifest pointer (URL + stack key) is resolved from the committed
- *      staging profile's canonical version.
+ *      staging profile's live version.
  *
  * No paylink address is baked into bytecode — the token, OIDC key registry,
  * and zkJWT vkey hash are all per-deposit note bindings read at claim — so a
@@ -148,30 +148,38 @@ export async function checkVkeyHash(args: {
   return drifts
 }
 
-/** Check B's manifest pointer: `versions[canonical].oxide` in the committed
+/** Check B's manifest pointer: the live version's `oxide` block in the committed
  *  staging profile. Read as plain JSON (this script does not depend on
- *  @obsidion/config-service), so the shape is guarded here — a malformed
- *  committed profile is a loud DriftError, not an incidental TypeError. */
+ *  @obsidion/config-service), so both the live-version rule and the shape are
+ *  reimplemented here — a malformed committed profile is a loud DriftError, not
+ *  an incidental TypeError. Ids are `v<n>` and the highest is live, ordered by
+ *  the numeric suffix like the leaf's own resolver (lexicographic would rank
+ *  `v9` above `v10`). */
 export function resolveStagingOxidePointer(profileDoc: any): {
   manifestUrl: string
   stack: string
 } {
-  const canonical = profileDoc?.canonical
-  if (typeof canonical !== "string" || canonical.length === 0) {
-    throw new DriftError("staging profile has no `canonical` version pointer")
+  const versions = profileDoc?.versions
+  if (!versions || typeof versions !== "object") {
+    throw new DriftError("staging profile carries no `versions` map")
   }
-  const version = profileDoc?.versions?.[canonical]
+  let liveId: string | undefined
+  for (const id of Object.keys(versions)) {
+    if (liveId === undefined || Number(id.slice(1)) > Number(liveId.slice(1))) liveId = id
+  }
+  if (!liveId) {
+    throw new DriftError("staging profile carries no versions")
+  }
+  const version = versions[liveId]
   if (!version || typeof version !== "object") {
-    throw new DriftError(`staging profile versions has no "${canonical}" entry`)
+    throw new DriftError(`staging profile versions["${liveId}"] is not an object`)
   }
   const { manifestUrl, stack } = version.oxide ?? {}
   if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
-    throw new DriftError(
-      `staging profile versions["${canonical}"].oxide.manifestUrl is missing or empty`,
-    )
+    throw new DriftError(`staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`)
   }
   if (typeof stack !== "string" || stack.length === 0) {
-    throw new DriftError(`staging profile versions["${canonical}"].oxide.stack is missing or empty`)
+    throw new DriftError(`staging profile versions["${liveId}"].oxide.stack is missing or empty`)
   }
   return { manifestUrl, stack }
 }
@@ -264,7 +272,7 @@ async function main(): Promise<void> {
   if (oxideManifestMode) {
     const profileDoc = JSON.parse(
       readFileSync(
-        resolve(repoRoot, "packages/backend/config-service/profiles/staging.json"),
+        resolve(repoRoot, "packages/backend/config-service/profiles/staging-v5.json"),
         "utf-8",
       ),
     )

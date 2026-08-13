@@ -39,14 +39,14 @@ export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
 export const DEFAULT_ARTIFACT_DIR = join(REPO_ROOT, "packages/contracts/src/artifacts/target")
 
 export const SANDBOX_PROFILE_ID = "sandbox"
-/** The wallet generation this version describes — not the oxide manifest's own `versions` key. */
-export const SANDBOX_VERSION_ID = "v5"
+/** Our deployment counter; a regenerated sandbox always starts over, so it is always v1. */
+export const SANDBOX_VERSION_ID = "v1"
 const LIFESPAN_MS = 24 * 60 * 60 * 1000
 
 interface ContractSpec {
   /**
    * Registry record supplying the deployed address. Absent for class-only contracts: paylinks are
-   * deployed per link and alphaAccount per user, so neither has a canonical instance.
+   * deployed per link and alphaAccount per user, so neither has a single deployed instance.
    */
   registryKey?: string
   /** Compiled artifact, relative to the contracts target dir. */
@@ -208,8 +208,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   if (!tuple.accountFactory) {
     throw new Error(`sandbox oxide manifest has no shared.accountFactory (stack "${stack}")`)
   }
-  // Informational in the tuple (absent becomes ""), load-bearing here: it names the rollup the version
-  // describes. Blame the manifest rather than letting the schema reject the document it produced.
+  // Informational in the tuple (absent becomes ""), load-bearing here: it names the rollup the
+  // document is scoped to. Blame the manifest rather than letting the schema reject the document it
+  // produced.
   if (!/^\d+$/.test(tuple.rollupVersion)) {
     throw new Error(
       `sandbox oxide manifest has no numeric rollupVersion (stack "${stack}", got ` +
@@ -265,16 +266,15 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     network: Network.SANDBOX,
     publishedAt: new Date(publishedAt).toISOString(),
     expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString(),
-    canonical: SANDBOX_VERSION_ID,
     shared: {
       l1ChainId: NETWORK_L1_CHAIN_IDS.sandbox,
       // Nothing in the sandbox stack runs an XMTP node, and both wallets default every build to
       // "dev" — serving "local" would point messaging at an address no launcher binds.
       xmtpEnv: "dev",
+      rollupVersion: tuple.rollupVersion,
     },
     versions: {
       [SANDBOX_VERSION_ID]: {
-        rollupVersion: tuple.rollupVersion,
         nodeUrl: input.endpoints.nodeUrl,
         l1RpcUrl: input.endpoints.l1RpcUrl,
         accountServiceUrl: input.endpoints.accountServiceUrl,

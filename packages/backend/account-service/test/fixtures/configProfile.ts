@@ -1,6 +1,6 @@
 /**
- * A staging-shaped config profile, post-reshape: `versions`, `shared` reduced to `{l1ChainId,
- * xmtpEnv}`, contract entries an L1/L2 union.
+ * A staging-shaped config profile: `versions` counted v1/v2/… with the highest live, `shared` =
+ * `{l1ChainId, xmtpEnv, rollupVersion}`, contract entries an L1/L2 union.
  *
  * `accountFactory` here is deliberately NOT the manifest's — the two really are different addresses
  * on staging, and the tests that matter most turn on which one gets picked.
@@ -20,14 +20,17 @@ export function configProfile(
 ) {
   return {
     schemaVersion: "1",
-    profileId: "staging",
+    profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-01T10:00:00.000Z",
-    canonical: "v5",
-    shared: { l1ChainId: 11155111, xmtpEnv: "dev", ...overrides.shared },
+    shared: {
+      l1ChainId: 11155111,
+      xmtpEnv: "dev",
+      rollupVersion: "4127419662",
+      ...overrides.shared,
+    },
     versions: {
-      v5: {
-        rollupVersion: "4127419662",
+      v2: {
         nodeUrl: "https://node.staging.example",
         l1RpcUrl: "https://sepolia.staging.example/rpc",
         accountServiceUrl: "https://account.staging.example",

@@ -22,11 +22,9 @@ const PROFILE_DOC = {
   profileId: "sandbox",
   network: "sandbox",
   publishedAt: "2026-08-01T10:00:00.000Z",
-  canonical: "v5",
-  shared: { l1ChainId: 31337, xmtpEnv: "local" },
+  shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
   versions: {
-    v5: {
-      rollupVersion: "1",
+    v1: {
       nodeUrl: "http://localhost:8080",
       l1RpcUrl: "http://localhost:8545",
       accountServiceUrl: "http://localhost:5060",

@@ -41,11 +41,9 @@ const profile = {
   profileId: "sandbox",
   network: "sandbox",
   publishedAt: "2026-08-01T10:00:00.000Z",
-  canonical: "v5",
-  shared: { l1ChainId: 31337, xmtpEnv: "local" },
+  shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
   versions: {
-    v5: {
-      rollupVersion: "1",
+    v1: {
       nodeUrl: "http://localhost:8080",
       l1RpcUrl: "http://localhost:8545",
       accountServiceUrl: "http://localhost:5060",
@@ -115,7 +113,7 @@ describe("CLI flags reach the resolved config", () => {
 })
 
 describe("the oxide pointer is profile identity, not an override", () => {
-  test("a stale dotenv manifest URL cannot move the pointer", async () => {
+  test("OXIDE_MANIFEST_URL and _VERSION cannot move the pointer in profile mode", async () => {
     // The bot auto-loads .env from five locations, so an env var here is not "explicit" in any
     // useful sense — and moving the pointer silently is the split the single-pointer rule exists to
     // prevent. To point elsewhere on sandbox, edit the sandbox profile.

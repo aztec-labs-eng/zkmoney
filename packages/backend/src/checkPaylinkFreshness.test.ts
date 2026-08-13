@@ -51,40 +51,48 @@ describe("sameAddress / assertHexAddress", () => {
 
 describe("resolveStagingOxidePointer (Check B pointer source)", () => {
   const doc = {
-    canonical: "v5",
     versions: {
-      v5: { oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
+      v1: { oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
+      v2: { oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
     },
   }
 
-  it("resolves manifestUrl + stack from the canonical version", () => {
+  it("resolves manifestUrl + stack from the live (highest) version", () => {
     expect(resolveStagingOxidePointer(doc)).toEqual({
       manifestUrl: "https://manifests.test/staging.json",
       stack: "v5",
     })
   })
 
+  it("orders version ids numerically, so v10 outranks v9", () => {
+    expect(
+      resolveStagingOxidePointer({
+        versions: {
+          v9: { oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
+          v10: { oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
+        },
+      }).manifestUrl,
+    ).toBe("https://manifests.test/ten.json")
+  })
+
   it("raises DriftError on a malformed profile, never an incidental TypeError", () => {
     expect(() => resolveStagingOxidePointer({})).toThrow(DriftError)
-    expect(() => resolveStagingOxidePointer({ canonical: "" })).toThrow(DriftError)
-    expect(() => resolveStagingOxidePointer({ canonical: "v9", versions: {} })).toThrow(DriftError)
+    expect(() => resolveStagingOxidePointer({ versions: {} })).toThrow(DriftError)
     expect(() =>
       resolveStagingOxidePointer({
-        canonical: "v5",
-        versions: { v5: { oxide: { manifestUrl: "", stack: "v5" } } },
+        versions: { v1: { oxide: { manifestUrl: "", stack: "v5" } } },
       }),
     ).toThrow(DriftError)
     expect(() =>
       resolveStagingOxidePointer({
-        canonical: "v5",
-        versions: { v5: { oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } } },
+        versions: { v1: { oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } } },
       }),
     ).toThrow(DriftError)
   })
 
   it("resolves the committed staging profile", () => {
     const committed = JSON.parse(
-      readFileSync(new URL("../config-service/profiles/staging.json", import.meta.url), "utf-8"),
+      readFileSync(new URL("../config-service/profiles/staging-v5.json", import.meta.url), "utf-8"),
     )
     const pointer = resolveStagingOxidePointer(committed)
     expect(pointer.manifestUrl).toMatch(/^https:\/\//)

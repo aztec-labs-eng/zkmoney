@@ -8,18 +8,37 @@ const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 export function stagingDoc(): any {
   return {
     schemaVersion: "1",
-    profileId: "staging",
+    profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-11T00:00:00.000Z",
-    canonical: "v5",
     shared: {
       l1ChainId: 11155111,
       xmtpEnv: "dev",
+      rollupVersion: "1821665230",
     },
     versions: {
-      v5: {
+      // An earlier deployment, predating claimFpc and carrying no oxide pin — key sets and
+      // optional fields differ per version by design.
+      v1: {
+        gitSha: "b".repeat(40),
+        nodeUrl: "https://v1-node.example",
+        l1RpcUrl: "https://v1-l1.example",
+        accountServiceUrl: "https://v1-account.example",
+        zkmoneyApiUrl: "https://v1-api.example",
+        paylinkDomain: "https://v1-paylink.example",
+        oxide: { manifestUrl: "https://manifest.example/staging.json", stack: "v5" },
+        contracts: {
+          accountFactory: { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" },
+          adminAccount: { address: F32(11), classId: F32(111) },
+          alphaAccount: { address: F32(12), classId: F32(112) },
+          oidcKeyRegistry: { address: F32(13), classId: F32(113) },
+          sponsorFPC: { address: F32(14), classId: F32(114) },
+        },
+        vkeys: { zkJwtVkeyHash: F32(210) },
+      },
+      // The live deployment: highest id wins resolution.
+      v2: {
         gitSha: "a".repeat(40),
-        rollupVersion: "1821665230",
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
@@ -47,25 +66,14 @@ export function stagingDoc(): any {
         },
         vkeys: { zkJwtVkeyHash: F32(200) },
       },
-      // A frozen version, predating claimFpc — key sets differ per version by design.
-      v4: {
-        gitSha: "b".repeat(40),
-        rollupVersion: "1500000000",
-        nodeUrl: "https://v4-node.example",
-        l1RpcUrl: "https://v4-l1.example",
-        accountServiceUrl: "https://v4-account.example",
-        zkmoneyApiUrl: "https://v4-api.example",
-        paylinkDomain: "https://v4-paylink.example",
-        oxide: { manifestUrl: "https://manifest.example/staging.json", stack: "v4" },
-        contracts: {
-          accountFactory: { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" },
-          adminAccount: { address: F32(11), classId: F32(111) },
-          alphaAccount: { address: F32(12), classId: F32(112) },
-          oidcKeyRegistry: { address: F32(13), classId: F32(113) },
-          sponsorFPC: { address: F32(14), classId: F32(114) },
-        },
-        vkeys: { zkJwtVkeyHash: F32(210) },
-      },
     },
   }
+}
+
+/** The live version's body under caller-chosen ids, for rules about how versions relate. */
+export function withVersions(...ids: string[]): any {
+  const doc = stagingDoc()
+  const seed = doc.versions.v2
+  doc.versions = Object.fromEntries(ids.map((id) => [id, JSON.parse(JSON.stringify(seed))]))
+  return doc
 }

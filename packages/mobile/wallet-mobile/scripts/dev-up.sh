@@ -215,7 +215,7 @@ backend_ready() {
     curl -sf -m 2 http://localhost:8083/profiles/sandbox.json >/dev/null 2>&1 || return 1
     curl -sf -m 2 http://localhost:8083/oxide/sandbox.json >/dev/null 2>&1
   else
-    curl -sf -m 2 http://localhost:8083/profiles/staging.json >/dev/null 2>&1
+    curl -sf -m 2 http://localhost:8083/profiles/staging-v5.json >/dev/null 2>&1
   fi
 }
 
@@ -270,8 +270,8 @@ apply_env_profile() {
     set_env_var EXPO_PUBLIC_USE_SPONSOR_FPC true
     set_env_var EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE true
   else
-    set_env_var EXPO_PUBLIC_CONFIG_PROFILE_URL "http://localhost:8083/profiles/staging.json"
-    set_env_var EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID staging
+    set_env_var EXPO_PUBLIC_CONFIG_PROFILE_URL "http://localhost:8083/profiles/staging-v5.json"
+    set_env_var EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID staging-v5
     # Sandbox-only selectors off: staging/unset lets the profile's version supply the oxide pointer.
     set_env_var EXPO_PUBLIC_OXIDE_ENV ""
     set_env_var EXPO_PUBLIC_OXIDE_MANIFEST_URL ""
