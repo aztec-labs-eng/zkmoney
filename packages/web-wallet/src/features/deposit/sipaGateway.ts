@@ -194,19 +194,15 @@ export interface SipaDepositGateway {
    * broadcast to land first so the relayer will sweep it. `from` pins the sending account to the
    * app's selection. The deposit lands in the L2 balance automatically via the sync loop.
    */
-  deposit(
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    params: {
-      target: DepositAddress
-      amountDisplay: string
-      from?: Hex
-      mint?: boolean
-      onStage?: (stage: DepositStage) => void
-      /** Desktop bridge only: receives the helper page's URL for display. */
-      onBrowserSubmit?: (submitUrl: string) => void
-    },
-  ): Promise<{ txHash: Hex; address: Address; name: string }>
+  deposit(params: {
+    target: DepositAddress
+    amountDisplay: string
+    from?: Hex
+    mint?: boolean
+    onStage?: (stage: DepositStage) => void
+    /** Desktop bridge only: receives the helper page's URL for display. */
+    onBrowserSubmit?: (submitUrl: string) => void
+  }): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
   /** Token display metadata (read once off L1). */
@@ -601,18 +597,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
   }
 
-  async deposit(
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    params: {
-      target: DepositAddress
-      amountDisplay: string
-      from?: Hex
-      mint?: boolean
-      onStage?: (stage: DepositStage) => void
-      onBrowserSubmit?: (submitUrl: string) => void
-    },
-  ): Promise<{ txHash: Hex; address: Address; name: string }> {
+  async deposit(params: {
+    target: DepositAddress
+    amountDisplay: string
+    from?: Hex
+    mint?: boolean
+    onStage?: (stage: DepositStage) => void
+    onBrowserSubmit?: (submitUrl: string) => void
+  }): Promise<{ txHash: Hex; address: Address; name: string }> {
     const onStage = params.onStage ?? (() => {})
     // Funds the address the caller is already showing. Deriving one here would send to an address
     // the user never saw — and, since each derivation is single-use, burn a second proof.

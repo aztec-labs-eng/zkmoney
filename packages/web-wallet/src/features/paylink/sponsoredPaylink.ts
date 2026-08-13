@@ -284,14 +284,9 @@ async function markCreateRowRefunded(
 
 /**
  * This device's create row for a link, keyed by the fragment's secret + flavor — presence marks
- * the viewer as the creator; `untilClaimable`/`isRefunded` gate the Reclaim CTA.
+ * the viewer as the creator; the full row feeds front-core's `paylinkRefundEligibility`.
  */
-export async function creatorRowFor(
-  fragment: string,
-): Promise<Pick<
-  PaylinkTransaction,
-  "untilClaimable" | "isClaimed" | "isRefunded" | "obsidionAccountAddress"
-> | null> {
+export async function creatorRowFor(fragment: string): Promise<PaylinkTransaction | null> {
   try {
     const params = decodePaylinkInline(fragment)
     const flavor: LinkFlavor =

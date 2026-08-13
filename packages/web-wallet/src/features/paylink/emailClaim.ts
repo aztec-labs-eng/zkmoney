@@ -74,26 +74,12 @@ export async function obtainEmailClaimProof(
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, claimerAddress.toBigInt())
   const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email)
-  try {
-    // The claims the registry + circuit check: aud must be in the registry allowlist, iss/jwk
-    // must match its seeded keys, email must hash to the link's commitment, iat must be fresh.
-    const claims = JSON.parse(atob(jwt.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")))
-    console.debug("[emailClaim] id_token claims", {
-      iss: claims.iss,
-      aud: claims.aud,
-      email: claims.email,
-      email_verified: claims.email_verified,
-      iat: claims.iat,
-      nonce: claims.nonce,
-      kid: JSON.parse(atob(jwt.split(".")[0]!)).kid,
-    })
-  } catch {
-    console.debug("[emailClaim] could not decode id_token for logging")
-  }
 
   // Wrong-account guard: catches a commitment mismatch before the expensive prove.
   assertJwtEmailMatchesCommitment(jwt, "google", params.commitment!, params.email)
 
+  // The claims the registry + circuit check: aud must be in the registry allowlist, iss/jwk
+  // must match its seeded keys, email must hash to the link's commitment, iat must be fresh.
   onStage?.("proving-jwt")
   await new Promise<void>((resolve, reject) => {
     svc.proveInBackground(jwt, "google", preimage, caller, {

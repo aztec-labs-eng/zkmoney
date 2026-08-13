@@ -12,6 +12,17 @@ import type { IXmtpSender } from "@obsidion/front-core"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
 
+/** User-facing prose per unusable messaging state. The banner renders these; send paths throw them. */
+export const XMTP_STATE_COPY: Partial<Record<XmtpUiState, string>> = {
+  "another-tab": "Wallet open in another tab — messaging paused here",
+  unsupported: "Messaging isn't supported in this browser — contacts still work",
+  error: "Messaging couldn't start — it will retry when you return to this tab",
+}
+
+export function xmtpUnavailableMessage(state: XmtpUiState): string {
+  return XMTP_STATE_COPY[state] ?? "Messaging is still starting up — try again in a moment"
+}
+
 const XMTP_LOCK_NAME = "xmtp-client"
 
 /** Bound on leader client construction; on expiry the tab lands on "error" and frees the lock. */

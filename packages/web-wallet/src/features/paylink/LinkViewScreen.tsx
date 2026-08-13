@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
+  paylinkRefundEligibility,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -38,7 +39,6 @@ type ClaimStage = CreateStage | EmailClaimStage
 
 const CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
   { key: "building", label: "Reconstructing the link's escrow" },
-  { key: "signing", label: "Authorizing with your passkey" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
@@ -97,20 +97,17 @@ export function LinkViewScreen() {
   const [chainNow, setChainNow] = useState<number>()
   const { copied, copy } = useCopy()
 
-  // Creator-side reclaim: only for an email link this device created, still unclaimed,
-  // and past its claim window (web deposits open immediately, so post-expiry is the
-  // only refund window). The window is defined in CHAIN time — the contract's check
-  // runs against block timestamps — so gate on the chain tip when it's readable and
-  // only fall back to wall clock while it isn't. Reclaiming additionally needs the
-  // creator's account unlocked.
+  // Creator-side reclaim, gated by front-core's shared refund eligibility (unclaimed,
+  // unrefunded, not migrated or from a failed create, refund material intact, outside the
+  // claim window — web deposits open immediately, so post-expiry is the only refund window).
+  // The window is defined in CHAIN time — the contract's check runs against block
+  // timestamps — so gate on the chain tip when it's readable and only fall back to wall
+  // clock while it isn't. Reclaiming additionally needs the creator's account unlocked.
   const expiredCreatorLink =
     link?.flavor === "email" &&
     link.status === "unclaimed" &&
     !!creatorRow &&
-    !creatorRow.isRefunded &&
-    !creatorRow.isClaimed &&
-    typeof creatorRow.untilClaimable === "number" &&
-    (chainNow ?? Date.now() / 1000) > creatorRow.untilClaimable
+    paylinkRefundEligibility(creatorRow, chainNow ?? Date.now() / 1000).eligible
   const reclaimable =
     expiredCreatorLink &&
     !!obsidionAccount &&

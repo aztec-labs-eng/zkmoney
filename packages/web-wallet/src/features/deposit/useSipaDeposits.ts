@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import {
   SIPADepositStore,
   useAssetContext,
@@ -14,15 +14,6 @@ import { getSipaDepositGateway } from "./sipaGateway"
 const SYNC_INTERVAL_MS = 12_000
 /** Cadence once every known SIPA is settled or long-idle (`SipaDepositSyncResult.active === 0`). */
 const IDLE_SYNC_INTERVAL_MS = 60_000
-
-export interface SipaDepositsState {
-  records: SIPADepositRecord[]
-  /** True once the last-known records were read back from storage. */
-  hydrated: boolean
-  syncing: boolean
-  /** Force a discovery/claim pass now. */
-  refresh: () => void
-}
 
 /**
  * Records that just reached the terminal `claimed` phase (balance-visible), against `seen` —
@@ -50,8 +41,7 @@ export function newlyClaimedRecords(
  * history whenever it shows up. A claimed record with no `endTime` is treated as history, since a
  * duplicate funnel entry costs more than a missing one.
  *
- * ponytail: in-memory dedupe. A reload re-derives everything from `since`, so it can't
- * double-count; persist `seen` only if a sweep ever needs to survive one.
+ * In-memory dedupe: a reload re-derives everything from `since`, so it can't double-count.
  */
 export function createClaimSweepReporter(
   since: number = Date.now(),
@@ -71,15 +61,13 @@ export function createClaimSweepReporter(
  * unlocked key), so a refreshed session starts crediting deposits as soon as
  * it unlocks.
  */
-export function useSipaDeposits(): SipaDepositsState {
+export function useSipaDeposits(): void {
   const { obsidionWallet } = useAztecContext()
   const { tokenService, loadAssets } = useAssetContext()
   const gateway = getSipaDepositGateway()
 
   const store = useMemo(() => SIPADepositStore.get(new WebStorageAdapter()), [])
-  const { records, hydrated } = useCachedRecords(store)
-  const [syncing, setSyncing] = useState(false)
-  const [tick, setTick] = useState(0)
+  const { records } = useCachedRecords(store)
 
   // Per-mount, so a StrictMode re-run reuses the same reporter and re-reports nothing.
   const reportSweeps = useRef<ReturnType<typeof createClaimSweepReporter> | null>(null)
@@ -99,7 +87,6 @@ export function useSipaDeposits(): SipaDepositsState {
     let timer: ReturnType<typeof setTimeout>
 
     const runOnce = async () => {
-      setSyncing(true)
       // Fast unless a pass reports nothing in flight. A locked or failed pass reports
       // nothing at all, so it stays fast.
       let nextDelay = SYNC_INTERVAL_MS
@@ -132,7 +119,6 @@ export function useSipaDeposits(): SipaDepositsState {
         nextDelay = SYNC_INTERVAL_MS
       } finally {
         if (!cancelled) {
-          setSyncing(false)
           timer = setTimeout(runOnce, nextDelay)
         }
       }
@@ -143,11 +129,6 @@ export function useSipaDeposits(): SipaDepositsState {
       cancelled = true
       clearTimeout(timer)
     }
-    // `tick` re-arms the loop immediately on a manual refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadAssets is not identity-stable; the loop keys on wallet/tokenService/tick
-  }, [gateway, obsidionWallet, tokenService, tick])
-
-  const refresh = useCallback(() => setTick((t) => t + 1), [])
-
-  return { records, hydrated, syncing, refresh }
+    // loadAssets is not identity-stable; the loop keys on wallet/tokenService.
+  }, [gateway, obsidionWallet, tokenService])
 }

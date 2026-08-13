@@ -229,13 +229,13 @@ export function ReceiveScreen() {
   }
 
   const runDeposit = async () => {
-    if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
+    if (!handle || !validAmount || !deposit) return
     if (!bridgeMode && (!senderCleared || overspent)) return
     setPhase("depositing")
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
     try {
-      const res = await gateway.deposit(obsidionWallet, contractService, {
+      const res = await gateway.deposit({
         target: deposit,
         amountDisplay: amount.trim(),
         from: l1.account ?? undefined,

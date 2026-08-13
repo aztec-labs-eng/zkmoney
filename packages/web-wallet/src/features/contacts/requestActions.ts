@@ -3,7 +3,7 @@
  * singletons. Mirrors mobile's useRequestRowActions dispatch: decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { RequestBroadcaster, resolveAssetConstants } from "@obsidion/front-core"
+import { getActiveNetworkId, RequestBroadcaster, resolveAssetConstants } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
@@ -22,7 +22,8 @@ export async function declineRequestById(id: string): Promise<boolean> {
     store: getRequestStorage(new WebStorageAdapter()),
     broadcaster: sender ? new RequestBroadcaster(sender) : null,
     resolveXmtpAddress,
-    networkId: getConfig().network,
+    // The rollup address published at boot — the wire value peers compare on receive.
+    networkId: getActiveNetworkId()!,
   })
 }
 
@@ -38,7 +39,7 @@ export async function fulfillRequestById(id: string, txHash: string): Promise<bo
     store: getRequestStorage(new WebStorageAdapter()),
     broadcaster: sender ? new RequestBroadcaster(sender) : null,
     resolveXmtpAddress,
-    networkId: getConfig().network,
+    networkId: getActiveNetworkId()!,
   })
 }
 
@@ -54,7 +55,7 @@ export async function remindRequestById(id: string, tokenAddress?: string): Prom
     broadcaster: new RequestBroadcaster(sender),
     resolveXmtpAddress,
     requesterTag,
-    networkId: config.network,
+    networkId: getActiveNetworkId()!,
     token: { address: tokenAddress, symbol: bold.symbol, decimals: bold.decimals },
   })
   return true
