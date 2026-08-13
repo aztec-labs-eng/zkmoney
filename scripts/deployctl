@@ -20,7 +20,7 @@ Usage: scripts/deployctl <layer> <action> --env <env>
   release plan      --env staging|prod --components infra,backend,contracts
                     [--services <csv>] [--contracts <csv>] [--correct-plan]
   backend deploy    --env staging|prod [--services <csv>] [--build-only|--roll-only]
-  contracts deploy      (not wired yet)
+  contracts deploy  --env staging|prod [--contracts <csv>] [--dry-run] [--force]
   config reconcile      (not wired yet)
 
 Environments are defined in iac/deployment/envs/<env>.json.
@@ -33,7 +33,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-env="" dry_run=false components="" services="" contracts="" correct_plan=false build_only=false roll_only=false
+env="" dry_run=false components="" services="" contracts="" correct_plan=false build_only=false roll_only=false force=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) env="${2:?--env needs a value}"; shift 2 ;;
@@ -44,6 +44,7 @@ while [ $# -gt 0 ]; do
     --correct-plan) correct_plan=true; shift ;;
     --build-only) build_only=true; shift ;;
     --roll-only) roll_only=true; shift ;;
+    --force) force=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -81,7 +82,7 @@ require_clean_tracked_worktree() {
 
 case "${layer} ${action}" in
   "infra deploy")
-    [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}${build_only}${roll_only}" = falsefalsefalse ] ||
+    [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}${build_only}${roll_only}${force}" = falsefalsefalsefalse ] ||
       die "'infra deploy' takes only --env and --dry-run"
     need terraform
     check_aws_account
@@ -93,7 +94,7 @@ case "${layer} ${action}" in
     exec .github/scripts/tf-apply.sh "apply-${env}-app"
     ;;
   "release plan")
-    [ "${dry_run}${build_only}${roll_only}" = falsefalsefalse ] ||
+    [ "${dry_run}${build_only}${roll_only}${force}" = falsefalsefalsefalse ] ||
       die "'release plan' takes no deploy flags"
     [ -n "${components}" ] || die "--components is required"
     need pnpm
@@ -106,7 +107,7 @@ case "${layer} ${action}" in
     exec pnpm --dir packages/backend/config-service release -- "${args[@]}"
     ;;
   "backend deploy")
-    [ "${dry_run}${correct_plan}" = falsefalse ] && [ -z "${components}${contracts}" ] ||
+    [ "${dry_run}${correct_plan}${force}" = falsefalsefalse ] && [ -z "${components}${contracts}" ] ||
       die "'backend deploy' takes only --env, --services, --build-only, and --roll-only"
     [ "${build_only}${roll_only}" != truetrue ] || die "--build-only and --roll-only are mutually exclusive"
     need pnpm
@@ -121,8 +122,21 @@ case "${layer} ${action}" in
       .github/scripts/backend-roll.sh "${env}" "${commit}" "${services}"
     fi
     ;;
-  "contracts deploy"|"config reconcile")
-    [ "${dry_run}${correct_plan}${build_only}${roll_only}" = falsefalsefalsefalse ] &&
+  "contracts deploy")
+    [ "${correct_plan}${build_only}${roll_only}${force}" = falsefalsefalsefalse ] && [ -z "${components}${services}" ] ||
+      die "'contracts deploy' takes only --env, --contracts, --dry-run, and --force"
+    need pnpm
+    check_aws_account
+    # A dry run resolves and prints without deploying, so it may run from a dirty tree.
+    if [ "${dry_run}" != true ]; then require_clean_tracked_worktree; fi
+    args=("${env}" "$(source_commit)")
+    [ -z "${contracts}" ] || args+=(--contracts "${contracts}")
+    [ "${dry_run}" != true ] || args+=(--dry-run)
+    [ "${force}" != true ] || args+=(--force)
+    exec .github/scripts/contracts-deploy.sh "${args[@]}"
+    ;;
+  "config reconcile")
+    [ "${dry_run}${correct_plan}${build_only}${roll_only}${force}" = falsefalsefalsefalsefalse ] &&
       [ -z "${components}${services}${contracts}" ] ||
       die "'${layer} ${action}' does not take these arguments"
     die "'${layer} ${action}' is not wired yet"

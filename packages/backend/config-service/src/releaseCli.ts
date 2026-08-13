@@ -31,7 +31,8 @@ function parseArgs(argv: string[]) {
   const command = argv.find((arg) => arg !== "--")
   if (!command) {
     throw new Error(
-      "release command required: plan | record-infra | record-backend | check-backend | record-contracts",
+      "release command required: plan | record-infra | record-backend | check-backend | " +
+        "contract-selection | record-contracts",
     )
   }
   let env: string | undefined
@@ -158,6 +159,25 @@ async function main() {
       imageDigest: args.imageDigest,
     })
     console.log(`release ${identity.sourceCommit}: recorded ${args.service} as ${args.imageTag}`)
+    return
+  }
+
+  if (args.command === "contract-selection") {
+    // What to deploy: an explicit selection, else whatever the plan declared. Printed bare so the
+    // deploy script can pass it straight to --includes.
+    const requested = csv(args.contracts)
+    const release = await store.get(identity.sourceCommit)
+    if (!release?.plan) throw new Error(`release ${identity.sourceCommit} has no declared plan`)
+    const selected = requested.length > 0 ? requested : release.plan.contracts
+    const unplanned = selected.filter((contract) => !release.plan!.contracts.includes(contract))
+    if (unplanned.length > 0) {
+      throw new Error(
+        `not in the plan for ${identity.sourceCommit}: ${unplanned.join(", ")} (planned: ${
+          release.plan.contracts.join(", ") || "none"
+        })`,
+      )
+    }
+    process.stdout.write(selected.join(","))
     return
   }
 
