@@ -3,7 +3,8 @@
 // canonical validator with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
 //   - the address-registry `sync-from-oxide` patcher
-//   - the standalone web-faucet Vercel function
+//   - front-core's loadOxideManifestTuple (wallet-side fetch seam)
+//   - account-service's own loader (backend-side; cannot take front-core's weight)
 //
 // The manifest's `versions.<pinned>.current` block carries the ATOMIC tuple:
 // attestation couples `enclaveUrl` ↔ `portal` ↔ `pcr0` (the enclave is verified
