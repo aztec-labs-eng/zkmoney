@@ -38,20 +38,20 @@ and used transitively through the PXE.
 
 ---
 
-## What differs from upstream
+## Differences from upstream
 
 Upstream provides (at least) two execution strategies:
 
 - **WASM simulator** (`WASMSimulator`): decodes base64 bytecode and runs `executeCircuit()` via WASM
   (see `acvm_wasm.ts`).
-- **Native (Node) simulator**: shells out to an ACVM binary and parses witness TOML (see `acvm_native.ts`).
+- **Native (Node) simulator**: runs an ACVM subprocess and parses witness TOML (see `acvm_native.ts`).
 
 Mobile replaces both with:
 
 - **JSI-native ACVM**: calls `executeProtocolCircuit`, `beginExecuteUserCircuit`, `resumeExecuteUserCircuit`
   directly over JSI (no filesystem, no subprocess, no WASM init).
 - **Protocol bytecode caching** by `artifact.name` to avoid repeated base64 decoding.
-- **Binary witness fast-path**: retains `witnessBinary` alongside the decoded `Map<number, Fr>`, enabling
+- **Binary witness optimization**: retains `witnessBinary` alongside the decoded `Map<number, Fr>`, enabling
   downstream fast ABI decode and avoiding repeated hex→binary conversions.
 
 ---
@@ -80,7 +80,7 @@ WASM on mobile due to:
 
 - no WASM initialization/bridge overhead
 - zero-copy JSI transfers of bytecode and witnesses
-- avoiding repeated base64 decode and avoiding hex-string hot paths where possible
+- reducing repeated base64 decoding and hex-string conversion
 
 ---
 

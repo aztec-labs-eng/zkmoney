@@ -170,14 +170,14 @@ aztec-sqlite-store/
 
 ---
 
-## Why Not a Fork?
+## Reason this is a standalone package
 
 This package is standalone rather than a fork because:
 
 1. **Interface-based**: Implements `AztecAsyncKVStore` interface, doesn't modify upstream code
 2. **Different backend**: Uses OP-SQLite instead of LMDB/IndexedDB
 3. **Injection pattern**: Passed to PXE via options, not hardcoded
-4. **Clean separation**: No dependencies on `@aztec/kv-store` internals
+4. **No internal dependency**: Does not depend on `@aztec/kv-store` internals
 
 ---
 

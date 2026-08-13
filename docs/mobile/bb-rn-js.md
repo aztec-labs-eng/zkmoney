@@ -10,9 +10,9 @@ implementation with native Rust code.
 
 ## Overview
 
-`bb-rn.js` is a purpose-built fork of `@aztec/bb.js` for React Native mobile applications. It
+`bb-rn.js` is a React Native fork of `@aztec/bb.js`. It
 replaces WASM-based cryptography with **native Rust code via JSI (JavaScript Interface)**, providing
-zero-copy data transfers and significantly better performance on mobile devices.
+zero-copy data transfers and native execution on mobile devices.
 
 ### Architecture
 
@@ -39,12 +39,12 @@ C++ Barretenberg
 `BarretenbergSync` is re-exported as a **mostly fail-loud shim** (`src/barretenberg/index.ts`).
 Two methods are real: `bn254FrSqrt` / `bn254FqSqrt` are pure-JS Tonelli-Shanks
 (`src/barretenberg/sync_sqrt.ts`, RN-free and Node-testable) because upstream foundation's
-`Fr/Fq.sqrt` drive them synchronously during tagged-log sync (grumpkin point y-recovery — grumpkin's
+`Fr/Fq.sqrt` calls them synchronously during tagged-log synchronization (Grumpkin point y-recovery; Grumpkin's
 base field is BN254 Fr). Everything else throws a clear error rather than leaving the import
 `undefined`; the notable dormant caller is stdlib `ChonkProof.fromCompressedBytes`, a path
 unreachable on-device (the native prover emits uncompressed proofs). If a compressed ChonkProof ever
 must be decompressed on-device, add a synchronous native `chonkDecompressProof` binding (Rust-v5
-crate + BBRN nitro spec) and back the shim with it.
+crate and BBRN Nitro specification) and use it to implement the shim.
 
 ---
 
@@ -144,16 +144,17 @@ bb-rn.js/
 
 ## Relationship to upstream `@aztec/bb.js`
 
-Upstream `@aztec/bb.js` is a WASM-based implementation used in browser/Node environments. On mobile,
-we cannot rely on WASM performance/compatibility, and we also want to avoid repeated bridge crossings.
+Upstream `@aztec/bb.js` is a WASM-based implementation used in browser and Node environments. On
+mobile, WASM has insufficient performance and compatibility, and repeated calls across the
+JavaScript/native boundary add overhead.
 
-### Architecture Shift
+### Architecture difference
 
 The upstream direction is toward a backend model that can route requests across different runtimes
 (WASM, workers, native IPC). Our mobile implementation follows the same **high-level contract** (prove
 client IVC / Chonk) but replaces the backend with **direct JSI calls** into native Rust.
 
-### Why We're Not Migrating to 3.0.0 Architecture
+### Version 3.0.0 migration status
 
 Our JSI-based architecture is more efficient for mobile:
 
@@ -173,13 +174,13 @@ const [proof, vk] = await api.acirProveAztecClient(rawStepsMsgpack)
 ```
 
 The single native call internally performs: decompress bytecode, serialize witnesses, run the full
-chonk loop (start/load/accumulate/prove), and verify the proof locally (as a sanity check) -- matching
+Chonk loop (start/load/accumulate/prove), and verify the proof locally to validate the result. This matches
 the upstream `AztecClientBackend.prove()` contract.
 
 Benefits:
 
 1. **No msgpack overhead**: JSI provides direct native access
-2. **Fewer bridge crossings**: Single call minimizes JSI overhead
+2. **Fewer JSI calls**: A single call reduces JSI overhead
 3. **Native witness processing**: Decompression and parsing happen in native Rust (~4s saved)
 4. **Simpler deployment**: No external `bb` binary or IPC setup needed
 5. **Built-in verification**: Proof is verified before returning, catching errors early
@@ -219,12 +220,12 @@ changed by a v5 bump. See [generations.md](generations.md).
 
 ### 1. Resolve the exact Noir commit
 
-> **CRITICAL: Always use the exact submodule commit hash, never a Noir git tag.**
+> **Use the exact submodule commit hash, not a Noir git tag.**
 >
-> The Aztec monorepo pins noir via a git submodule. The submodule commit often contains
-> post-release changes (e.g. serialization format changes) that are NOT in the corresponding
-> Noir release tag. Using the tag instead of the commit will cause silent incompatibilities —
-> for example, the `v1.0.0-beta.18` tag still uses bincode serialization, but the pinned
+> The Aztec monorepo pins Noir through a Git submodule. The submodule commit can contain changes,
+> including serialization changes, that are not in the corresponding Noir release tag. Using the
+> tag can select an incompatible serialization format. For example, the `v1.0.0-beta.18` tag still
+> uses bincode serialization, but the pinned
 > submodule commit (also labeled beta.18) switched to msgpack-only. The `bb` postprocessor
 > writes artifacts in the submodule's format, so the mobile ACVM must match it exactly.
 
@@ -234,7 +235,7 @@ cd /path/to/aztec-packages
 git ls-tree v<TARGET_VERSION> noir/noir-repo
 # Output: 160000 commit <NOIR_COMMIT_HASH>    noir/noir-repo
 
-# Verify which noir release it corresponds to (informational only — do NOT use this tag)
+# Verify which noir release it corresponds to (informational only; do not use this tag)
 git show <NOIR_COMMIT_HASH>:.release-please-manifest.json
 # e.g. { ".": "1.0.0-beta.18" }
 ```
@@ -258,7 +259,8 @@ acvm = { git = "...", rev = "<NOIR_COMMIT_HASH>" }
 ### 3. Pin transitive dependencies if needed
 
 After changing the noir rev, some transitive crates may resolve to incompatible versions.
-The most common offender is `keccak` — the stable release removes `f1600()` which noir needs.
+`keccak` is the most common incompatible dependency. Its stable release removes `f1600()`, which
+Noir requires.
 
 **Check noir's own `Cargo.lock`** at the target commit:
 
@@ -324,7 +326,7 @@ npx expo run:ios --device      # rebuild app with new native modules
 ```
 
 This catches serialization regressions, API changes, and native implementation bugs that would
-otherwise only surface at runtime during proving or transaction flows.
+otherwise appear only at runtime during proving or transaction processing.
 
 ### 9. Verify
 
@@ -339,7 +341,7 @@ otherwise only surface at runtime during proving or transaction flows.
 | Component       | Version                                    | Notes                           |
 | --------------- | ------------------------------------------ | ------------------------------- |
 | Aztec SDK       | v5.0.1                    | Tag in aztec-packages           |
-| Noir commit     | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.1, NOT the tag  |
+| Noir commit     | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.1, not the tag  |
 | Noir label      | 1.0.0-beta.22                              | Informational only              |
 | barretenberg-rs | 5.0.1                     | Must match SDK version          |
 | bbrn crate      | 5.0.1                                      | Follows SDK version             |

@@ -34,11 +34,11 @@ diverge (or be stubbed) to avoid Node-only dependencies and RN bundler issues.
 | `log/gcloud-*`       | Google Cloud pino config                            | Stubbed (empty export)                                        | pino not available on mobile                                  |
 | `log/libp2p_logger`  | Uses `pino.child()`                                 | Rewritten to use the mobile `createLogger` factory                          | No pino on mobile                                             |
 | `testing/*`          | Jest utilities with `pretty-format`, `util.inspect` | Stubbed out                                                   | Prevents bundler errors from Node dependencies                |
-| `json-rpc/client/fetch.ts` | Reads `responseJson.error.message` unguarded on non-OK responses | Optional-chain + JSON-stringified fallback for missing `error.message` | Hosted RPC providers / CDNs return non-conformant JSON-RPC error bodies; unguarded read throws `TypeError: Cannot read property 'message' of undefined`, swallowing the real HTTP status. Mobile-only because the local Docker setup never produced these response shapes. |
+| `json-rpc/client/fetch.ts` | Reads `responseJson.error.message` unguarded on non-OK responses | Optional-chain + JSON-stringified fallback for missing `error.message` | Hosted RPC providers and CDNs return non-conformant JSON-RPC error bodies. The unguarded read throws `TypeError: Cannot read property 'message' of undefined` and hides the original HTTP status. Mobile-only because the local Docker setup never produced these response structures. |
 
 ---
 
-## Why crypto/* and curves/* Forks Are Necessary
+## Crypto and curve forks
 
 As of v4.1.0, upstream switched from `BarretenbergSync` (sync WASM) to `Barretenberg` (async WASM).
 Both upstream and mobile are now fully async, but the forks remain necessary because:
@@ -119,7 +119,7 @@ public async poseidon2Hash(input: Fieldable[]): Promise<Fr> {
   Upstream throws `TypeError: Cannot read property 'message' of undefined` when the
   remote returns a non-conformant body (common with hosted RPC providers / CDN edges);
   mobile fork uses `responseJson?.error?.message ?? JSON.stringify(responseJson)` so
-  the real HTTP status surfaces to the retry layer instead of a cryptic type error.
+  the retry layer receives the original HTTP status instead of an unrelated `TypeError`.
 
 ---
 

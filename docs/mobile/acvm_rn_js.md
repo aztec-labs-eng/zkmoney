@@ -201,7 +201,7 @@ changed by a v5 bump. See [generations.md](generations.md).
 ### 1. Resolve the exact Noir commit
 
 See [BBJS.md § Resolve the exact Noir commit](bb-rn-js.md#1-resolve-the-exact-noir-commit) for
-the full process. **Always use the exact submodule commit hash, never a Noir git tag** — the tag
+the full process. **Use the exact submodule commit hash, not a Noir git tag** because the tag
 and the submodule can point to different commits with incompatible serialization formats.
 
 ### 2. Update `Cargo.toml`
@@ -269,6 +269,6 @@ pnpm build:native   # builds ios_sim + ios + creates XCFramework
 | Component      | Version                                    | Notes                          |
 | -------------- | ------------------------------------------ | ------------------------------ |
 | Aztec SDK      | v5.0.1                    | Tag in aztec-packages          |
-| Noir commit    | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.1, NOT the tag |
+| Noir commit    | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.1, not the tag |
 | Noir label     | 1.0.0-beta.22                              | Informational only             |
 | acvmrn crate   | 5.0.1                                      | Follows SDK version            |

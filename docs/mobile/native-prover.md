@@ -65,7 +65,7 @@ class BBRNPrivateKernelProver implements PrivateKernelProver {
 
 ## Architecture
 
-The prover uses a single monolithic native call for proof generation:
+The prover uses one native call for proof generation:
 
 ```typescript
 async createChonkProof(executionSteps: PrivateExecutionStep[]) {
@@ -86,8 +86,8 @@ async createChonkProof(executionSteps: PrivateExecutionStep[]) {
 }
 ```
 
-This approach minimizes JSI bridge crossings and moves expensive operations (gzip decompression, hex
-parsing) to native Rust code.
+This approach reduces JSI calls and performs gzip decompression and hexadecimal parsing in native
+Rust code.
 
 ### Differences from upstream `@aztec/bb-prover`
 
@@ -100,18 +100,19 @@ Upstream `@aztec/bb-prover` creates a `AztecClientBackend` (WASM/Node) and prove
 Mobile diverges for React Native constraints and performance:
 
 - **Single JSI call** (`acirProveAztecClient`) instead of multiple backend calls.
-- **Native bytecode decompression and witness processing** in Rust, avoiding JS `pako` hot paths.
+- **Native bytecode decompression and witness processing** in Rust, reducing repeated JavaScript
+  `pako` processing.
 - **`msgpackr` buffer offset safety**: `prepareStepsForNative` copies the packed payload into a fresh `Uint8Array`
   so the bridge never sees a non-zero `byteOffset`.
 
-### Phase 1 Optimization: witnessBinary threading
+### Phase 1 optimization: passing `witnessBinary`
 
 The native ACVM simulator (`ACVMRNSimulator`) already produces a compact binary witness
 (`witnessBinary`) alongside the `WitnessMap`. Previously, `generateCircuitOutput` discarded it and
 `prepareStepsForNative` re-serialized the Map via `witnessMapToBytes()`.
 
-Now `generateCircuitOutput` stashes `witnessBinary` as a hidden property (`__witnessBinary`) on the
-WitnessMap object. It flows through the PXE into `PrivateExecutionStep.witness` without upstream
+Now `generateCircuitOutput` stores `witnessBinary` in a non-enumerable property (`__witnessBinary`)
+on the `WitnessMap` object. The PXE passes it to `PrivateExecutionStep.witness` without upstream
 type changes. `prepareStepsForNative` picks it up and skips `witnessMapToBytes` when present,
 falling back for steps that don't have it (e.g. user circuit steps).
 
@@ -142,10 +143,10 @@ The `src/noir-protocol-circuits-types/` directory contains code copied and adapt
    from upstream, with only import paths adjusted. Must be re-synced on each version bump to pick
    up field renames and structural changes.
 
-This directory is a required checkpoint during every Aztec version bump. Do not assume it is still
-compatible just because TypeScript builds or the obvious imports resolve. Upstream frequently ships
-field renames, shape changes, and execution wrapper updates here, and missing one of those updates
-can cause subtle runtime encoding/decoding failures in the prover flow.
+Review this directory during every Aztec version update. A successful TypeScript build and resolved
+imports do not prove compatibility. Upstream frequently changes field names, data structures, and
+execution wrappers here. Missing one of those changes can cause runtime encoding or decoding
+failures in the prover.
 
 ### Upgrade procedure
 
@@ -160,9 +161,9 @@ mandatory review step, not an optional cleanup task.
 3. Diff `execution/client.ts` against upstream `execution/client.ts` for any new fields or renamed
    properties in the `mapped` objects. Apply changes manually, preserving the async `abiEncode` /
    `abiDecode` wrappers.
-4. If upstream changed any conversion logic, generated types, or execution mapping code, update our
-   internalized files in the same bump PR and call it out explicitly in the bump notes / review
-   summary so it does not get skipped.
+4. If upstream changed any conversion logic, generated types, or execution mapping code, update the
+   local copies in the same version-update PR and document the change in the update notes and review
+   summary so reviewers verify it.
 
 ---
 
@@ -201,11 +202,11 @@ aztec-react-native-prover/
 
 ---
 
-## Why Not a Fork?
+## Reason this is a standalone package
 
 This package is standalone rather than a fork because:
 
 1. **Interface-based**: Implements `PrivateKernelProver` interface, doesn't modify upstream code
 2. **Injection pattern**: Passed to PXE via options, not hardcoded
-3. **Clean separation**: No dependencies on `@aztec/bb-prover` internals
+3. **No internal dependency**: Does not depend on `@aztec/bb-prover` internals
 4. **Easier maintenance**: Upstream changes to `@aztec/bb-prover` don't affect us

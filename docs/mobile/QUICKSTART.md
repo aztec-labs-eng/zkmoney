@@ -3,8 +3,7 @@ title: "Quick Start: Building the zk.money Mobile Wallet"
 ---
 # Quick Start Guide: Building zk.money Mobile Wallet
 
-This guide will walk you through building the zk.money mobile wallet from scratch and running it on
-your iPhone.
+This guide explains how to build the zk.money mobile wallet and run it on an iPhone.
 
 ---
 
@@ -61,7 +60,7 @@ git checkout next
 
 ### Step 2: Automated Setup (Recommended)
 
-**⚡️ Quick Start:** Run the automated setup script that handles everything:
+**Automated setup:** Run the setup script:
 
 ```bash
 # From root of obsidion-wallet/
@@ -69,7 +68,7 @@ cd packages/mobile
 pnpm setup
 ```
 
-**What this does:**
+**The command performs these steps:**
 
 1. Installs workspace dependencies (root + mobile)
 2. Downloads CRS files (BN254 & Grumpkin)
@@ -77,12 +76,12 @@ pnpm setup
 4. Builds TypeScript packages (all Aztec + Obsidion packages)
 5. Installs CocoaPods dependencies
 
-**⏱️ Expected time:**
+**Expected time:**
 
 - **First build:** 15-25 minutes total
 - **Subsequent builds:** 5-10 minutes (with sccache)
 
-**✅ After this completes, skip to Step 7 (Configure Xcode).**
+**After this completes, continue at Step 7 (Configure Xcode).**
 
 ---
 
@@ -104,7 +103,7 @@ cd packages/mobile
 pnpm install
 ```
 
-**⏱️ Expected time:** 1-2 minutes total
+**Expected time:** 1-2 minutes total
 
 **Note:** The root workspace packages (`@obsidion/sdk` and `@obsidion/front-core`) will be built
 automatically by `build:all` in Step 6, so no separate build step is needed here.
@@ -123,12 +122,12 @@ cd scripts
 cd ..
 ```
 
-**What this does:**
+**The command performs these steps:**
 
 - Downloads BN254 CRS (~67 MB) and both Grumpkin CRS point sets (~4 MB each; v2 for the current bb, v1 for the frozen v4 generation)
 - Saves them as `bn254.local`, `grumpkin.local` (v2) and `grumpkin-v1.local` in `wallet-mobile/ios/`
 
-**⏱️ Expected time:** 1-2 minutes (depending on network)
+**Expected time:** 1-2 minutes, depending on the network
 
 ---
 
@@ -141,18 +140,18 @@ Build all three JSI modules that expose native Rust cryptography to JavaScript:
 pnpm build:native
 ```
 
-**What this does:**
+**The command performs these steps:**
 
 - Builds `bb-rn.js` (Barretenberg for iOS device + simulator)
 - Builds `acvm_rn_js` (ACVM for iOS device + simulator)
 - Builds `noirc_abi_rn` (Noir ABI for iOS device + simulator)
 
-**⏱️ Expected time:**
+**Expected time:**
 
-- **First build:** 10-20 minutes (compiling Barretenberg + ACVM from scratch)
+- **First build:** 10-20 minutes (compiling Barretenberg and ACVM without an existing build cache)
 - **Subsequent builds:** 3-5 minutes (with sccache)
 
-**What's happening:**
+**Build outputs:**
 
 - Compiles Rust crates → XCFrameworks
 - Creates static libraries for iOS Simulator (ARM64) and Device (ARM64)
@@ -173,7 +172,7 @@ pnpm build:all
 cd ../..
 ```
 
-**What this does** (in order):
+**The command performs these steps, in order:**
 
 - Builds `@obsidion/proving-progress` (event-emitter package consumed by SDK + UI)
 - Builds `bb-rn.js` JS facade (Barretenberg JSI bindings)
@@ -182,10 +181,10 @@ cd ../..
 - Builds root workspace `@obsidion/sdk` (chains transitively: `@obsidion/core` →
   `@obsidion/contracts` → vendored oxide L1 artifacts → `@obsidion/sdk`)
 - Builds `@obsidion/front-core` (the front-core script in `wallet-mobile/package.json` is named
-  `build:core` — note this is NOT the leaf `@obsidion/core` package)
+  `build:core` — this is not the leaf `@obsidion/core` package)
 - Builds `@obsidion/react-native-keys` (secure master-key storage)
 
-**⏱️ Expected time:** 3-5 minutes
+**Expected time:** 3-5 minutes
 
 </details>
 
@@ -215,9 +214,9 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
    - `grumpkin.local`
    - `grumpkin-v1.local`
 
-5. **IMPORTANT**: In the file dialog:
-   - ✅ **Check** "Add to targets: walletmobile"
-   - ❌ **Uncheck** "Copy items if needed" (use reference, don't duplicate)
+5. In the file dialog:
+   - **Check** "Add to targets: walletmobile"
+   - **Uncheck** "Copy items if needed" (use a reference; do not duplicate the files)
 
 6. Click **"Add"**
 
@@ -239,7 +238,7 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
    - **Team:** Select your Apple Developer Team
    - **Bundle Identifier:** Verify it is `xyz.obsidion.mobile` (the Google OAuth client and app
      associations are configured for this identifier)
-   - **Automatically manage signing:** ✅ Enabled
+   - **Automatically manage signing:** Enabled
 
 #### 7.5 Verify Deployment Target
 
@@ -254,7 +253,7 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 Requires running `pnpm start --reset-cache` (Step 9) for the JS bundle.
 
 **Release mode**: JS bundle is pre-compiled into the app binary. No Metro needed, but no hot reload.
-Proving is significantly faster (~3-5x) due to compiler optimizations.
+Compiler optimizations make proving approximately 3–5 times faster.
 
 To switch:
 
@@ -275,8 +274,8 @@ demoing.
 2. Click **Product → Build** (⌘B) to verify everything compiles
 3. Click **Product → Run** (⌘R) to install and launch on your device
 
-**⏱️ First build:** 10-15 minutes (compiling React Native + dependencies)  
-**⏱️ Subsequent builds:** 1-3 minutes (incremental)
+**First build:** 10-15 minutes (compiling React Native and dependencies)
+**Subsequent builds:** 1-3 minutes (incremental)
 
 #### Option B: Build from Command Line
 
@@ -364,7 +363,7 @@ Once the app launches on your device:
 
 - Verify you built native modules in **release mode** (not debug)
 - Verify Xcode scheme is set to **Release** (see Step 7.6)
-- Check that native modules are actually being used (not falling back to WASM)
+- Check that the app uses native modules instead of WASM
 
 **Deposit/balance fails on a physical device with `Network request failed` or
 `balanceOf returned no data ("0x")` pointing at `http://<DEV_MACHINE_IP>:8545`**
@@ -389,11 +388,11 @@ flow is the first thing that makes the *device* call L1 directly, via viem
   socat TCP-LISTEN:8545,bind=10.0.0.x,fork,reuseaddr TCP:127.0.0.1:8545 &
   ```
 
-  Re-run it after a Mac/terminal restart (it survives an Anvil restart — it just
+  Re-run it after a Mac or terminal restart (it survives an Anvil restart because it
   forwards to whatever is on `127.0.0.1:8545`). Verify with:
 
   ```bash
-  # should return the SAME block number as 127.0.0.1:8545
+  # should return the same block number as 127.0.0.1:8545
   curl -s -X POST http://10.0.0.x:8545 -H 'Content-Type: application/json' \
     -d '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}'
   ```
@@ -405,7 +404,7 @@ flow is the first thing that makes the *device* call L1 directly, via viem
 
 ## Development Workflow
 
-After initial setup, your daily workflow is:
+After initial setup, use these commands for regular development:
 
 ```bash
 # 1. Pull latest changes
@@ -435,9 +434,9 @@ pnpm build:native
 
 ## Summary
 
-You should now have the zk.money mobile wallet running on your iPhone! The app runs a full Private
-Execution Environment (PXE) on-device with native zero-knowledge proof generation.
+The zk.money mobile wallet should now run on the selected iPhone. The app runs a full Private
+Execution Environment (PXE) on the device with native zero-knowledge proof generation.
 
 For more details about the architecture, see [README.md](./README.md).
 
-For questions or issues, reach out to the team.
+Report unresolved issues to the project team.

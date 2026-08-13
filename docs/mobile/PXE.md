@@ -10,18 +10,18 @@ Last verified: `v4.3.0`.
 
 ---
 
-## How proving-progress works without a fork
+## Proving-progress integration
 
 The fork used to wrap `proveTx()` and the kernel prover with `provingProgress.emit*` calls plus
-`[Perf][ProveTx]` timestamps. After the OBS-608 refactor those emits live in the components we
-already inject around PXE, so PXE itself stays untouched.
+`[Perf][ProveTx]` timestamps. After the OBS-608 refactor, the injected components emit those events,
+so PXE does not require modifications.
 
 | Stage        | Emitter                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `simulating` | `proveTxWithProgress` (called from `ObsidionWallet.sendTx`, `ServiceBase`, `PaylinkService`, `useAccount`) emits `start`. The matching `complete` fires from the prover when `generateInitOutput` is entered.                                                                                                                                                                   |
+| `simulating` | `proveTxWithProgress` (called from `ObsidionWallet.sendTx`, `ServiceBase`, `PaylinkService`, `useAccount`) emits `start`. The prover emits the matching `complete` when `generateInitOutput` is entered.                                                                                                                                                                          |
 | `witgen`     | `BBRNPrivateKernelProver.generateInitOutput` emits `start`; `BBRNPrivateKernelProver.createChonkProof` emits `complete` at entry.                                                                                                                                                                                                                                               |
 | `proving`    | `BBRNPrivateKernelProver.createChonkProof` emits `start` at entry and `complete` at return (one pair per kernel iteration).                                                                                                                                                                                                                                                     |
-| `mining`     | `ObsidionWallet.sendTx`, `ProvenTx.send`, and `useAccount` emit `start` immediately before `aztecNode.sendTx` and the matching `complete` after their own `waitForTx`. UI consumers no longer need to emit `mining` complete themselves. Error paths emit `provingProgress.emitReset()` so a failed send doesn't strand mining state. |
+| `mining`     | `ObsidionWallet.sendTx`, `ProvenTx.send`, and `useAccount` emit `start` immediately before `aztecNode.sendTx` and the matching `complete` after their own `waitForTx`. UI consumers no longer need to emit `mining` complete themselves. Error paths emit `provingProgress.emitReset()` so a failed send clears the mining state. |
 
 The `ProvingStage` const + type union is exposed from `@obsidion/proving-progress` so consumers
 reference `ProvingStage.Simulating | Witgen | Proving | Mining` instead of bare strings.
@@ -61,12 +61,12 @@ mobile-specific implementations.
 1. Bump the `@aztec/pxe` version pin everywhere (`pnpm bump` runs the script that does this).
 2. Run `pnpm install` and rebuild the SDK and front-core.
 3. Smoke test the mobile app — the proving-progress toast should still display the same stages in
-   the same order. If a stage regresses, the cause is almost certainly a change inside the injected
+   the same order. If a stage is missing or appears in the wrong order, check for a change in the injected
    component (`@obsidion/aztec-react-native-prover` or `ObsidionWallet.sendTx`), not PXE.
 
-If upstream introduces an internal phase that does not flow through the injected
+If upstream introduces an internal phase that does not call the injected
 prover/simulator/wallet, that phase will not be observable from outside PXE. In that case the only
-options are: live with reduced granularity, ask upstream to expose a hook, or reintroduce a narrow
+options are: accept reduced granularity, ask upstream to expose a hook, or reintroduce a narrow
 patch on a per-symbol basis.
 
 ---
@@ -76,8 +76,7 @@ patch on a per-symbol basis.
 - `packages/proving-progress/` — root-workspace package `@obsidion/proving-progress` (event
   emitter + `ProvingStage` const). Mobile consumers (`wallet-mobile`, `aztec-react-native-prover`)
   depend on it via `link:` because the package has no environment-specific transitive deps; a
-  wrapper would only complicate symlink resolution under nested workspace topology without buying
-  anything.
+  wrapper would complicate symlink resolution in the nested workspace without providing a benefit.
 
 UI components (`ProvingProgressToast`, `TransactionCompletionModal`, `ClaimPaylinkNative`,
 `SendFundsLinkNative`, `useWithdrawFlow`, `index.tsx`) all import from `@obsidion/proving-progress`.

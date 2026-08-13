@@ -3,10 +3,9 @@ title: Mobile Aztec Packages
 ---
 # Mobile Aztec Packages
 
-This is the documentation hub for the mobile-adapted versions of Aztec protocol packages (located
-in `packages/mobile/`), which enable the zk.money wallet to run natively on iOS devices. The goal is
-to bring full Aztec privacy features to mobile by replacing WASM-based components with native
-implementations via JSI.
+This index covers the mobile versions of the Aztec protocol packages in `packages/mobile/`. These
+packages replace WASM components with native implementations through JSI so the zk.money wallet can
+run on iOS.
 
 For build instructions, see [QUICKSTART.md](./QUICKSTART.md). For the frozen v4 and current v5
 packages, see [generations.md](generations.md). For running the app against a local
@@ -14,38 +13,32 @@ Oxide-backed sandbox, see [sandbox.md](./sandbox.md).
 
 ---
 
-## Architecture Overview
+## Architecture
 
-The core challenge of bringing Aztec to mobile is **WASM elimination**. The Aztec stack relies
-heavily on WebAssembly for cryptographic operations, but WASM execution in React Native is either
-unsupported or prohibitively slow. Three critical packages—`@aztec/noir-acvm_js`,
-`@aztec/noir-noirc_abi`, and `@aztec/bb.js`—ship with WASM binaries that power circuit execution,
-ABI encoding, and zero-knowledge proving respectively.
+WASM does not run reliably or efficiently in React Native. Three packages use WASM:
+`@aztec/noir-acvm_js` for circuit execution, `@aztec/noir-noirc_abi` for ABI encoding, and
+`@aztec/bb.js` for zero-knowledge proving.
 
-Among these, `@aztec/bb.js` (Barretenberg) is the most performance-critical. It handles all proving
-operations: generating client IVC proofs for private kernel circuits, computing cryptographic
-primitives like Poseidon hashes and Pedersen commitments, and performing elliptic curve operations
-on BN254 and Grumpkin curves. Running these operations through a WASM interpreter would make proving
-times impractical for mobile users—what takes seconds natively could take minutes or timeout
-entirely.
+Among these, `@aztec/bb.js` (Barretenberg) performs the most expensive operations. It generates
+client IVC proofs for private kernel circuits, computes cryptographic
+primitives like Poseidon hashes and Pedersen commitments, and performs elliptic curve operations
+on BN254 and Grumpkin curves. A WASM interpreter can increase these operations from seconds to
+minutes or cause them to time out on mobile.
 
-Our solution replaces WASM with **native Rust implementations exposed via JSI (JavaScript
-Interface)**. JSI enables zero-copy data transfer between JavaScript and native code, eliminating
-the serialization overhead that would otherwise bottleneck cryptographic operations. For `bb.js`, we
-created `bb-rn.js`, which bridges to a native Rust layer built on top of `barretenberg-rs` and its
-FFI backend for the underlying Barretenberg C++ library. For the Noir packages, we leverage the
-existing Rust implementations from `noir-lang` (`acvm` and `noirc_abi`) and expose them through
-`acvm_rn_js` and `noirc_abi_rn`.
+The mobile packages replace WASM with **native Rust implementations exposed through JSI (JavaScript
+Interface)**. JSI transfers data between JavaScript and native code without serialization.
+`bb-rn.js` calls a native Rust layer that uses `barretenberg-rs` and its FFI backend for the
+Barretenberg C++ library. `acvm_rn_js` and `noirc_abi_rn` expose the existing `acvm` and `noirc_abi`
+Rust implementations from `noir-lang`.
 
-Beyond WASM replacement, we also developed a **mobile-compatible key-value store** implementing
+The mobile workspace also includes a **mobile-compatible key-value store** that implements
 Aztec's `AztecAsyncKVStore` interface. The upstream PXE uses LMDB for persistence, which isn't
-available on mobile. Our `aztec-sqlite-store` package provides an equivalent implementation backed
+available on mobile. The `aztec-sqlite-store` package provides an equivalent implementation backed
 by SQLite (via `op-sqlite`), enabling the PXE to persist notes, nullifiers, and synchronization
 state on-device.
 
-The result is a fully native Aztec proving stack that runs entirely on-device, maintaining the same
-privacy guarantees as the web wallet while achieving performance suitable for mobile interaction
-patterns.
+The prover, simulator, and persistence store run on the device. The implementation retains the
+protocol's privacy properties without using WASM or LMDB.
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────┐
@@ -96,7 +89,7 @@ serialization is still incomplete.
 
 ## Package Overview
 
-### Why Fork vs Standalone?
+### Fork and standalone package criteria
 
 Not all packages require forking. We use these criteria to decide:
 
@@ -114,7 +107,7 @@ Not all packages require forking. We use these criteria to decide:
 | ---------------- | ----- | ---------------------------------------------- | ----------------------------------------- |
 | `foundation`     | Yes   | JSI async crypto, mobile logging               | [FOUNDATION.md](FOUNDATION.md)     |
 | `bb.js`          | Yes   | Not injectable, uses WASM                      | [bb-rn-js.md](bb-rn-js.md)                 |
-| `pxe`            | No    | Consumed straight from upstream npm; emits live in injected components | [PXE.md](./PXE.md) |
+| `pxe`            | No    | Consumed directly from upstream npm; injected components emit proving-progress events | [PXE.md](./PXE.md) |
 | `simulator`      | No    | Implements `CircuitSimulator` interface        | [circuit-simulator.md](circuit-simulator.md)       |
 | `prover`         | No    | Implements `PrivateKernelProver` interface     | [native-prover.md](native-prover.md)             |
 | `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [sqlite-store.md](sqlite-store.md)               |
@@ -147,13 +140,13 @@ These implement upstream interfaces without forking—injected into PXE at runti
 | ---------------------------------- | ------------------- | ------------------------------------- |
 | [`foundation`](../../packages/mobile/aztec/foundation) | `@aztec/foundation` | [FOUNDATION.md](FOUNDATION.md) |
 
-`@aztec/pxe` is consumed straight from upstream npm; proving-progress emits live in
+`@aztec/pxe` is consumed directly from upstream npm; injected components emit proving-progress events in
 `@obsidion/aztec-react-native-prover`, `ObsidionWallet.sendTx`, and `ProvenTx.send`. See
 [PXE.md](./PXE.md) for the externalization rationale.
 
 ### Wrapper Packages
 
-These bridge the main workspace and mobile workspace:
+These packages connect the main workspace and mobile workspace:
 
 | Package                                                     | Purpose                                            |
 | ----------------------------------------------------------- | -------------------------------------------------- |
@@ -169,7 +162,7 @@ environment-specific transitive deps, so a mobile wrapper isn't needed.
 
 ---
 
-## How It Works
+## PXE initialization
 
 The current v5 PXE initialization selects the configured generation toolchain and uses a generation-prefixed store directory:
 
@@ -280,7 +273,7 @@ while shared Obsidion packages resolve to mobile wrappers:
 
 ## Metro Bundler & Polyfills
 
-The Metro configuration is complex due to:
+The Metro configuration handles:
 
 1. **Nested pnpm workspace**: Requires careful resolution across mobile and root workspaces
 2. **Aztec incompatibilities**: Many packages use Node.js APIs (`fs`, `crypto`, `net`) not available

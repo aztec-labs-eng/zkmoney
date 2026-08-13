@@ -6,9 +6,9 @@ title: Metro Configuration & Polyfills
 This document explains the Metro bundler configuration, custom resolvers, and polyfills required to
 run Aztec packages on React Native.
 
-## Why This Complexity?
+## Configuration requirements
 
-Two factors make our Metro setup non-trivial:
+Two factors require custom Metro configuration:
 
 1. **Nested pnpm workspace monorepo**: `packages/mobile/` is a separate pnpm workspace within the
    main Obsidion wallet monorepo, requiring careful resolution of dependencies across workspaces.
@@ -72,7 +72,7 @@ config.resolver.alias = {
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
   "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
 
-  // @obsidion/core leaf-package subpaths -> source (no mobile fork; just bypass dist/)
+  // @obsidion/core leaf-package subpaths -> source (no mobile fork; bypass dist/)
   "@obsidion/core/types": path.resolve(__dirname, "../../core/src/types/index.ts"),
   "@obsidion/core/constants": path.resolve(__dirname, "../../core/src/constants/index.ts"),
 }
@@ -83,8 +83,8 @@ config.resolver.alias = {
 - `ethers/utils`: ethers v6 changed its export structure
 - `react`/`react-native`: Prevents duplicate React instances from different node_modules
 - `@obsidion/front-core`, `@obsidion/sdk`: Routes to mobile-specific wrapper packages that use our Aztec forks
-- `@obsidion/contracts`, `@obsidion/*-impl`: Source-aliased to bypass `dist/` resolution; ensures Metro reads TS source, not compiled output, so live edits in the root workspace flow through to mobile bundles
-- `@obsidion/core/types`, `@obsidion/core/constants`: Source-aliased the same way. The leaf core package has no mobile-specific fork (no native runtime, types and pure constants only), so we don't override at the package level — but we do need to bypass the `package.json` exports map that would otherwise route the subpaths through `dist/`. The custom resolver in `metroResolvers/index.js` mirrors these entries and runs first; the alias here is a safety net.
+- `@obsidion/contracts`, `@obsidion/*-impl`: Source aliases bypass `dist/` resolution. Metro reads TypeScript source instead of compiled output and includes root-workspace source edits in mobile bundles.
+- `@obsidion/core/types`, `@obsidion/core/constants`: Source aliases serve the same purpose. The leaf core package has no mobile-specific fork because it contains only types and constants with no native runtime, so it is not overridden at the package level. The aliases bypass the `package.json` exports map that would otherwise resolve the subpaths through `dist/`. The custom resolver in `metroResolvers/index.js` defines the same entries and runs first; these aliases provide fallback resolution.
 
 ### 2. Node.js Polyfills (extraNodeModules)
 
@@ -123,7 +123,7 @@ config.resolver.extraNodeModules = {
 **Why?**
 
 - Aztec packages import Node.js modules that don't exist in React Native
-- Some need actual polyfills (`buffer`, `process`), others just need empty mocks (`fs`, `net`)
+- Some need actual polyfills (`buffer`, `process`); others need only empty mocks (`fs`, `net`)
 
 ### 3. Block List
 
@@ -151,7 +151,7 @@ config.resolver.blockList = exclusionList([
   "../aztec/foundation/node_modules",
   // ...etc
 
-  // Block test files and helpers - vitest-only, must not land in the RN bundle
+  // Block test files and helpers - vitest-only, must not be included in the RN bundle
   /.*\.test\.tsx?$/,
   /.*\/__test-helpers__\/.*/,
 ])
@@ -160,8 +160,8 @@ config.resolver.blockList = exclusionList([
 **Why?**
 
 - Prevents Metro from bundling irrelevant packages (`backend/`)
-- Prevents wrong `@aztec/*` versions from leaking in via nested `node_modules`
-- Forces Metro to use the source files we aliased above instead of falling through to compiled `dist/`
+- Prevents Metro from resolving unintended `@aztec/*` versions from nested `node_modules`
+- Forces Metro to use the source files aliased above instead of resolving compiled `dist/` files
 - Keeps Vitest-only `.test.ts(x)` / `__test-helpers__` paths out of the RN bundle
 
 ### 4. Watch Folders
@@ -218,7 +218,7 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
 
 **Why?**
 
-- Enables resolution of modern `package.json` exports fields
+- Enables resolution of `package.json` exports fields
 - Prioritizes React Native and browser conditions over Node.js
 
 ---
@@ -234,11 +234,11 @@ The custom resolver handles cases that `extraNodeModules` can't:
    `StubSchnorrAccount` / `StubEcdsaAccount` JSON resolved directly from the root `.pnpm` store
 3. **@reown/\* packages** → Forced to pre-built CommonJS (`lib/commonjs/`) instead of raw
    TypeScript source, to avoid a Babel ESM→CJS getter-only `default` assignment crash
-4. **@obsidion packages and subpaths** → Redirect to mobile wrapper packages or root-workspace source. The exact-match table in `obsidionPackages` covers `@obsidion/front-core`, `@obsidion/sdk`, `@obsidion/contracts`, `@obsidion/front-core-impl`, `@obsidion/sdk-impl`, plus the leaf-package subpaths `@obsidion/core/types` and `@obsidion/core/constants`. Custom resolver runs **before** the metro.config.js alias map, so this table is the authoritative source for these specifiers — keep it in sync if a new wrapper or leaf subpath gets added.
+4. **@obsidion packages and subpaths** → Redirect to mobile wrapper packages or root-workspace source. The exact-match table in `obsidionPackages` covers `@obsidion/front-core`, `@obsidion/sdk`, `@obsidion/contracts`, `@obsidion/front-core-impl`, `@obsidion/sdk-impl`, plus the leaf-package subpaths `@obsidion/core/types` and `@obsidion/core/constants`. The custom resolver runs **before** the `metro.config.js` alias map, so this table defines resolution for these specifiers. Update it when adding a wrapper or leaf subpath.
 5. **Crypto / KZG / HPKE / oxide special-cases** → `@crate-crypto/node-eth-kzg` (per-arch
    `.node` binaries → mock), `@hpke/common` and `@hpke/dhkem-x25519` (routed to their ESM
-   `mod.js` entries to dodge UMD wrappers Metro can't trace), `@hpke/core` (swapped for a
-   pure-JS X25519 shim), and `@oxide/tee-attestation` Node-only subpaths (`fixtures/*`,
+   `mod.js` entries to avoid UMD wrappers that Metro cannot trace), `@hpke/core` (resolved to a
+   pure-JavaScript X25519 implementation), and `@oxide/tee-attestation` Node-only subpaths (`fixtures/*`,
    `nitro_attestation/verify_nitro_attestation`) → mock
 6. **Node.js built-in subpaths** → `fs/promises`, `stream/promises`, `util/types`,
    `svelte/store` (early interception); `@aztec/bb-prover/*` → native-prover mock
@@ -253,10 +253,10 @@ The custom resolver handles cases that `extraNodeModules` can't:
 11. **TypeScript path aliases** → `src/*` in front-core/sdk
 12. **Default resolver** → With `.pnpm` store fallback
 
-This is the high-level order; `metroResolvers/index.js` is the authoritative source for the
+This is the high-level order. `metroResolvers/index.js` defines the
 exact set of special-cased specifiers and their conditions.
 
-### Why Custom Resolver for Certain Modules?
+### Reason for the custom resolver
 
 Some modules need custom resolver handling instead of `extraNodeModules`:
 
@@ -284,7 +284,7 @@ if (moduleName === "svelte/store") {
 1. **`fs/promises`**: Metro treats this as a Node.js built-in, not a package
 2. **`util/types`**: Release builds resolve `@aztec/native` from root workspace's `.pnpm` store
    where mobile's `extraNodeModules` doesn't apply
-3. **`svelte/store`**: Must intercept early to prevent Metro from diving into svelte internals
+3. **`svelte/store`**: Must be intercepted early to prevent Metro from resolving Svelte internal modules
 
 ### @aztec Workspace Subpath Resolution
 
@@ -423,7 +423,7 @@ Runtime polyfills that must be loaded before any other code:
 import "./polyfills"
 ```
 
-### What It Provides
+### Provided polyfills
 
 | Polyfill                          | Why Needed                                                              |
 | --------------------------------- | ----------------------------------------------------------------------- |
@@ -440,8 +440,8 @@ import "./polyfills"
 | `FinalizationRegistry`            | Used by Aztec SDK for cleanup (no-op in RN)                             |
 | `process.env`                     | Environment variables from expo-constants                               |
 | `performance.now()`               | Timing API                                                              |
-| Circular-dependency warning silencing | Drops `console.warn` for Aztec require-cycle noise                 |
-| AbortError suppression            | Drops `console.error` + LogBox noise for user-initiated cancel aborts   |
+| Circular-dependency warning filtering | Filters `console.warn` for Aztec require-cycle warnings             |
+| AbortError suppression            | Filters `console.error` and LogBox warnings for user-initiated cancel aborts |
 
 ### WeakRef/FinalizationRegistry
 
@@ -471,9 +471,9 @@ global.FinalizationRegistry = class FinalizationRegistry<T> {
 }
 ```
 
-### Circular Dependency Warning Silencing
+### Circular dependency warning filtering
 
-Aztec packages have many circular dependencies that produce noisy warnings:
+Aztec packages have many circular dependencies that produce repeated warnings:
 
 ```typescript
 const silenceCircularWarnings = () => {
