@@ -1,14 +1,13 @@
+import { readFileSync } from "fs"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { CONTRACT_SERVICE_VERSION } from "../../core/src/constants/index.js"
 import {
   DriftError,
-  PAYLINK_ARTIFACTS,
   assertHexAddress,
-  checkArtifactClassIds,
   checkManifestToken,
   checkVkeyHash,
-  noArtifactsBuilt,
+  resolveStagingOxidePointer,
   sameAddress,
 } from "../scripts/check-paylink-freshness.js"
 
@@ -50,50 +49,74 @@ describe("sameAddress / assertHexAddress", () => {
   })
 })
 
-describe("checkArtifactClassIds (Check C)", () => {
-  // Real artifact loading is exercised by the integration run in CI (the
-  // script executes against the committed tree). These tests cover the
-  // drift/absence paths with the artifact loader short-circuited by absence.
-  it("reports a missing artifact as drift, not a skip", async () => {
-    const drifts = await checkArtifactClassIds({
-      artifactJsonByKey: { paylinkEmail: undefined },
-      expected: { paylinkEmail: "0x01" },
+describe("resolveStagingOxidePointer (Check B pointer source)", () => {
+  const doc = {
+    versions: {
+      v1: { oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
+      v2: { oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
+    },
+  }
+
+  it("resolves manifestUrl + stack from the live (highest) version", () => {
+    expect(resolveStagingOxidePointer(doc)).toEqual({
+      manifestUrl: "https://manifests.test/staging.json",
+      stack: "v5",
     })
-    expect(drifts.some((d) => d.message.includes("paylink_email") && d.check === "C")).toBe(true)
   })
 
-  it("reports every absent artifact — every flavor enumerated, none silently skipped", async () => {
-    const artifactJsonByKey: Record<string, unknown> = {}
-    for (const { key } of PAYLINK_ARTIFACTS) {
-      artifactJsonByKey[key] = undefined
-    }
-    const drifts = await checkArtifactClassIds({ artifactJsonByKey, expected: {} })
-    expect(drifts).toHaveLength(PAYLINK_ARTIFACTS.length)
-  })
-
-  it("reports a missing constants key as drift when the artifact IS present", async () => {
-    // Truthy artifact stub: the constants-key check fires before any artifact
-    // loading, so the stub never reaches loadContractArtifact.
-    const artifactJsonByKey: Record<string, unknown> = { paylinkEmail: {} }
-    const drifts = await checkArtifactClassIds({ artifactJsonByKey, expected: {} })
+  it("orders version ids numerically, so v10 outranks v9", () => {
     expect(
-      drifts.some((d) => d.message.includes("no entry for paylinkEmail") && d.check === "C"),
-    ).toBe(true)
+      resolveStagingOxidePointer({
+        versions: {
+          v9: { oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
+          v10: { oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
+        },
+      }).manifestUrl,
+    ).toBe("https://manifests.test/ten.json")
   })
 
-  it("noArtifactsBuilt distinguishes clean checkout (skip C) from partial builds (drift)", () => {
-    const none: Record<string, unknown> = {}
-    for (const { key } of PAYLINK_ARTIFACTS) {
-      none[key] = undefined
+  it("rejects version ids the schema would reject, rather than ranking them", () => {
+    for (const bad of ["v0", "v01", "v10000", "garbage", "V1", "v"]) {
+      expect(() =>
+        resolveStagingOxidePointer({
+          versions: { [bad]: { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+        }),
+      ).toThrow(DriftError)
     }
-    expect(noArtifactsBuilt(none)).toBe(true)
-    // One artifact present → NOT a clean checkout; the missing ones must
-    // surface as drift via checkArtifactClassIds, never as a skip.
-    expect(noArtifactsBuilt({ ...none, paylinkEmail: {} })).toBe(false)
+    // One malformed key alongside valid ones is still malformed — it may be the live one.
+    expect(() =>
+      resolveStagingOxidePointer({
+        versions: {
+          v1: { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
+          v01: { oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
+        },
+      }),
+    ).toThrow(DriftError)
+    expect(() => resolveStagingOxidePointer({ versions: [] })).toThrow(DriftError)
   })
 
-  it("covers every paylink flavor by enumeration", () => {
-    expect(PAYLINK_ARTIFACTS.map((p) => p.key).sort()).toEqual(["paylinkDirect", "paylinkEmail"])
+  it("raises DriftError on a malformed profile, never an incidental TypeError", () => {
+    expect(() => resolveStagingOxidePointer({})).toThrow(DriftError)
+    expect(() => resolveStagingOxidePointer({ versions: {} })).toThrow(DriftError)
+    expect(() =>
+      resolveStagingOxidePointer({
+        versions: { v1: { oxide: { manifestUrl: "", stack: "v5" } } },
+      }),
+    ).toThrow(DriftError)
+    expect(() =>
+      resolveStagingOxidePointer({
+        versions: { v1: { oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } } },
+      }),
+    ).toThrow(DriftError)
+  })
+
+  it("resolves the committed staging profile", () => {
+    const committed = JSON.parse(
+      readFileSync(new URL("../config-service/profiles/staging-v5.json", import.meta.url), "utf-8"),
+    )
+    const pointer = resolveStagingOxidePointer(committed)
+    expect(pointer.manifestUrl).toMatch(/^https:\/\//)
+    expect(pointer.stack.length).toBeGreaterThan(0)
   })
 })
 

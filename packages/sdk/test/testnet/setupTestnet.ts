@@ -3,33 +3,38 @@
  *
  * Mirrors the sandbox `setupTest` but targets the public Aztec testnet
  * (URL pinned in `@obsidion/core/constants`) and pays fees via Obsidion's
- * own `sponsorFPC` (resolved through the address-registry server) so the
- * test account does NOT need pre-funded fee juice. We deliberately do
- * NOT use the upstream Aztec `SponsoredFPC` — that's a separate FPC with
- * its own balance/allowlist semantics.
+ * own `sponsorFPC` — seeded from the repo's deployed-contracts.json ledger
+ * (the deploy tooling's source of truth) — so the test account does NOT
+ * need pre-funded fee juice. We deliberately do NOT use the upstream Aztec
+ * `SponsoredFPC` — that's a separate FPC with its own balance/allowlist
+ * semantics.
  *
  * Default behavior:
- *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`
- *     (https://v4.testnet.rpc.aztec-labs.com).
+ *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`.
  *   - Generates a fresh K256 signing key + secret key per process via
  *     `Fr.random()` — no operator setup.
- *   - Resolves Obsidion's `sponsorFPC` via the local address-registry
- *     (http://localhost:8082/addresses) and registers it in PXE so the
+ *   - Seeds Obsidion's `sponsorFPC` (and the token/passwordFPC records the
+ *     TEE path needs) from the ledger and registers them in PXE so the
  *     fee call decodes against the right contract class.
  *   - The account is auto-deployed via the sponsor FPC + entrypoint_setup
  *     on its first tx.
  *
- * Pre-req: run the address-registry server locally first:
- *   pnpm --prefix packages/backend/address-registry start
+ * Required env:
+ *   OXIDE_MANIFEST_URL, OXIDE_VERSION — the oxide manifest pointer; the
+ *     token overlay and the TEE signer resolve through it.
  *
  * Optional env:
  *   TESTNET_NODE_URL_OVERRIDE        — point at a fork / staging.
- *   TESTNET_ADDRESS_REGISTRY_URL     — override the registry endpoint.
+ *   TESTNET_REGISTRY_PATH            — override the ledger file path.
+ *   OXIDE_EXPECTED_GIT_SHA           — same-sha drift pin for the manifest.
+ *   TESTNET_L1_RPC_URL               — L1 JSON-RPC for the TEE binding.
  *   TESTNET_SKIP=1                   — skip every testnet suite.
  */
+import { readFileSync } from "fs"
+import { resolve as resolvePath } from "path"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
-import { type AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   deriveMasterIncomingViewingSecretKey,
@@ -37,7 +42,7 @@ import {
 } from "@aztec/stdlib/keys"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { DomainSeparator } from "@aztec/constants"
-import { TESTNET_NODE_URL, SERVICE_PORTS, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { TESTNET_NODE_URL, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 
 import {
   CONTRACT_SERVICE_VERSION,
@@ -133,11 +138,20 @@ const TESTNET_FEE_MULTIPLIER = 2n
 
 export async function setupTestnet(options?: SetupTestnetOptions): Promise<TestnetSetupResult> {
   const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_NODE_URL
-  const addressRegistryURL =
-    process.env.TESTNET_ADDRESS_REGISTRY_URL ??
-    `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
+  const ledgerPath =
+    process.env.TESTNET_REGISTRY_PATH ??
+    resolvePath(__dirname, "../../../backend/address-registry/deployed-contracts.json")
+  const oxideManifestUrl = process.env.OXIDE_MANIFEST_URL
+  const oxideVersion = process.env.OXIDE_VERSION
+  if (!oxideManifestUrl || !oxideVersion) {
+    throw new Error(
+      "[setupTestnet] OXIDE_MANIFEST_URL and OXIDE_VERSION are required — the token overlay and " +
+        "the TEE signer resolve through the oxide manifest pointer.",
+    )
+  }
   console.log(`[setupTestnet] node: ${nodeUrl}`)
-  console.log(`[setupTestnet] address registry: ${addressRegistryURL}`)
+  console.log(`[setupTestnet] ledger: ${ledgerPath}`)
+  console.log(`[setupTestnet] oxide manifest: ${oxideManifestUrl} (${oxideVersion})`)
 
   const node = createAztecNodeClient(nodeUrl)
   // PXE MUST run with `proverEnabled: true` for testnet — the node's
@@ -161,15 +175,31 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // We do this by attaching the override AFTER the sponsorFPC address
   // is resolved (further down in this function).
 
-  // ContractService must be initialized BEFORE createObsidionAccount.
-  // Point the registry URL at the local address-registry server so we
-  // resolve the Obsidion sponsorFPC deployment (rather than the upstream
-  // Aztec SponsoredFPC, which is a different contract).
+  // ContractService must be initialized BEFORE createObsidionAccount. The
+  // harness owns its address ledger: the deployed contracts are seeded from
+  // deployed-contracts.json's testnet slots below, so we resolve the Obsidion
+  // sponsorFPC deployment (rather than the upstream Aztec SponsoredFPC, which
+  // is a different contract).
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
+  const ledger = JSON.parse(readFileSync(ledgerPath, "utf-8")) as Record<
+    string,
+    Record<string, { address?: Record<string, string> }>
+  >
+  const slot = ledger[CONTRACT_SERVICE_VERSION] ?? {}
+  for (const name of [
+    DEFAULT_CONTRACTS.sponsorFPC,
+    DEFAULT_CONTRACTS.assertedToken,
+    DEFAULT_CONTRACTS.passwordFPC,
+  ]) {
+    const address = slot[name]?.address?.testnet
+    if (typeof address === "string" && address.length > 0) {
+      await storage.setContractAddress(name, AztecAddress.fromStringUnsafe(address))
+    }
+  }
   // useHardcodedArtifact: ObsidionWalletTest pulls ObsidionAccountAlphaTest
-  // (a TEST-only artifact) which is not registered on the testnet address
-  // registry. Use the bundled local artifact instead.
+  // (a TEST-only artifact) which the deployed slots do not describe. Use the
+  // bundled local artifact instead.
   const contractService = ContractService.getInstance(
     storage,
     wallet.node,
@@ -177,19 +207,21 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     Network.TESTNET,
     {
       useHardcodedArtifact: true,
+      source: "local-ledger",
+      oxideEnvProfile: {
+        manifestUrl: oxideManifestUrl,
+        version: oxideVersion,
+        expectedGitSha: process.env.OXIDE_EXPECTED_GIT_SHA || undefined,
+      },
     },
-    addressRegistryURL,
   )
 
-  // Resolve the Obsidion sponsorFPC address from the registry, then
-  // register the contract instance + artifact in PXE so fee-method calls
-  // decode against the right contract class.
+  // Register the sponsorFPC contract instance + artifact in PXE so fee-method
+  // calls decode against the right contract class.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
   const sponsorFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (!sponsorFpcAddress) {
-    throw new Error(
-      `[setupTestnet] sponsorFPC not found in address registry at ${addressRegistryURL}`,
-    )
+    throw new Error(`[setupTestnet] sponsorFPC has no testnet address in the ledger ${ledgerPath}`)
   }
   console.log(`[setupTestnet] sponsorFPC: ${sponsorFpcAddress.toString()}`)
 
@@ -377,7 +409,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
         "[setupTestnet] attachTeeSigner: oxide manifest tuple unavailable after initialize()",
       )
     }
-    const l1RpcUrl = process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET
+    const l1RpcUrl = process.env.TESTNET_L1_RPC_URL ?? process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET
     if (!l1RpcUrl) {
       throw new Error(
         "[setupTestnet] attachTeeSigner needs TESTNET_L1_RPC_URL (L1 JSON-RPC for the testnet binding)",

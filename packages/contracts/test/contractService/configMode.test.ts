@@ -2,15 +2,15 @@
  * ContractService config-snapshot mode — unit tests.
  *
  * Profile mode answers every address read from a snapshot the composition root hands in, so the
- * things worth pinning are the ones a registry-backed instance gets for free:
+ * things worth pinning are:
  *   - all reads are network-free, and the three address views (name lookup, enumeration, reverse
  *     lookup) agree even for oxide-owned contracts the snapshot deliberately omits
- *   - registry-shaped accessors degrade honestly: metadata from the snapshot, L1 down to the
+ *   - the shared accessors degrade honestly: metadata from the snapshot, L1 down to the
  *     factory, artifact hashes gone
  *   - the snapshot has exactly one writer, so the address mutators throw and the blanket cache
  *     clears cannot erase it
  *   - applyConfig is serialized and swaps last, so a failure leaves the previous config in force
- *   - `source` and the oxide overlay are independent knobs
+ *   - `source` is required and the oxide overlay is an independent knob
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
@@ -167,13 +167,6 @@ describe("ContractService profile mode — reads", () => {
     ).rejects.toThrow(/maps to no known contract name/)
   })
 
-  it("makes fetchAddressesForRegistry a no-op", async () => {
-    const { service } = makeService(makeConfig())
-    await expect(service.fetchAddressesForRegistry()).resolves.toBeUndefined()
-    expect((await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString()).toBe(
-      SPONSOR,
-    )
-  })
 })
 
 describe("ContractService profile mode — the snapshot has one writer", () => {
@@ -220,16 +213,13 @@ describe("ContractService.getConfiguredClassId", () => {
     )
   })
 
-  it("states nothing in registry mode, where no document states a class", () => {
+  it("states nothing in local-ledger mode, where no document states a class", () => {
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
-    const service = ContractService.getInstance(
-      storage,
-      undefined,
-      undefined,
-      Network.TESTNET,
-      { useHardcodedArtifact: true, fetchFunction: noFetch },
-      "https://registry.example/addresses/latest.json",
-    )
+    const service = ContractService.getInstance(storage, undefined, undefined, Network.TESTNET, {
+      useHardcodedArtifact: true,
+      fetchFunction: noFetch,
+      source: "local-ledger",
+    })
 
     expect(service.getConfiguredClassId(DEFAULT_CONTRACTS.paylinkDirect)).toBeUndefined()
   })
@@ -264,33 +254,29 @@ describe("ContractService profile mode — construction guards", () => {
     ).toThrow(/network "mainnet"/)
   })
 
-  it("rejects an empty-string registry URL through either spelling", () => {
+  it("rejects construction without a source, naming both", () => {
+    // JS callers get the runtime guard; TS callers already fail to compile.
     expect(() =>
       ContractService.getInstance(
         new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET),
         undefined,
         undefined,
         Network.TESTNET,
-        { useHardcodedArtifact: true },
-        "",
+        { useHardcodedArtifact: true } as never,
       ),
-    ).toThrow(/source: "local-ledger"/)
-
-    ContractService.resetInstance()
-    expect(() =>
-      ContractService.getInstance(
-        new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET),
-        undefined,
-        undefined,
-        Network.TESTNET,
-        { useHardcodedArtifact: true, addressRegistryURL: "" },
-      ),
-    ).toThrow(/source: "local-ledger"/)
+    ).toThrow(/"profile".*"local-ledger"/s)
   })
 
-  it("rejects an empty registry URL through the setter too", () => {
-    const { service } = makeService(makeConfig())
-    expect(() => service.setAddressRegistryURL("")).toThrow(/source: "local-ledger"/)
+  it("answers a local-ledger address miss with undefined and no fetch", async () => {
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
+    const service = ContractService.getInstance(storage, undefined, undefined, Network.TESTNET, {
+      useHardcodedArtifact: true,
+      fetchFunction: noFetch,
+      source: "local-ledger",
+      oxideEnvProfile: null,
+    })
+
+    expect(await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)).toBeUndefined()
   })
 })
 

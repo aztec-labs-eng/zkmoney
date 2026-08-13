@@ -3,17 +3,22 @@ import { Network } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { loadConfig } from "../src/config/env"
 
-const testnetEnv = {
-  VITE_NETWORK: "testnet",
-  // testnet has a shipped OXIDE_ENV_PROFILES entry; no overrides needed.
+// Profile boot seeds these from the version's pointer before `loadConfig` runs; tests supply them
+// the same way.
+const oxideEnv = {
+  VITE_OXIDE_MANIFEST_URL: "https://example.test/staging.json",
+  VITE_OXIDE_VERSION: "v5",
 }
+
+const sandboxEnv = { ...oxideEnv }
+const testnetEnv = { VITE_NETWORK: "testnet", ...oxideEnv }
 
 describe("loadConfig", () => {
   it("defaults to sandbox with the local stack", () => {
-    const config = loadConfig({})
+    const config = loadConfig(sandboxEnv)
     expect(config.network).toBe(Network.SANDBOX)
     expect(config.nodeUrl).toBe("http://localhost:8080")
-    expect(config.oxideProfile.manifestUrl).toBe("http://localhost:8082/oxide/sandbox.json")
+    expect(config.oxideProfile.manifestUrl).toBe("https://example.test/staging.json")
     expect(config.l1ChainId).toBe(31337)
     expect(config.l1Chain.id).toBe(31337)
   })
@@ -22,16 +27,21 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ VITE_NETWORK: "stagenet" })).toThrow(/Unknown VITE_NETWORK/)
   })
 
+  it("throws without the oxide pointer", () => {
+    expect(() => loadConfig({ VITE_NETWORK: "testnet" })).toThrow(/No oxide manifest pointer/)
+  })
+
   describe("accountServiceTestMode fails closed", () => {
     it("defaults ON only for sandbox", () => {
-      expect(loadConfig({}).accountServiceTestMode).toBe(true)
+      expect(loadConfig(sandboxEnv).accountServiceTestMode).toBe(true)
       expect(loadConfig(testnetEnv).accountServiceTestMode).toBe(false)
     })
 
     it("honors an explicit flag on sandbox/testnet", () => {
-      expect(loadConfig({ VITE_ACCOUNT_SERVICE_TEST_MODE: "false" }).accountServiceTestMode).toBe(
-        false,
-      )
+      expect(
+        loadConfig({ ...sandboxEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "false" })
+          .accountServiceTestMode,
+      ).toBe(false)
       expect(
         loadConfig({ ...testnetEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "true" })
           .accountServiceTestMode,
@@ -40,7 +50,7 @@ describe("loadConfig", () => {
 
     it("refuses the bypass on mainnet", () => {
       expect(() =>
-        loadConfig({ VITE_NETWORK: "mainnet", VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
+        loadConfig({ ...oxideEnv, VITE_NETWORK: "mainnet", VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
       ).toThrow(/mainnet/)
     })
   })
@@ -53,7 +63,7 @@ describe("loadConfig", () => {
     }
 
     it("is off when unset", () => {
-      expect(loadConfig({}).predicate).toBeUndefined()
+      expect(loadConfig(sandboxEnv).predicate).toBeUndefined()
       expect(loadConfig(testnetEnv).predicate).toBeUndefined()
     })
 
@@ -77,10 +87,12 @@ describe("loadConfig", () => {
     })
 
     it("rejects a partial credential pair", () => {
-      expect(() => loadConfig({ VITE_PREDICATE_API_KEY: "key" })).toThrow(/Partial Predicate/)
-      expect(() => loadConfig({ ...complete, VITE_PREDICATE_CHAIN: undefined })).toThrow(
+      expect(() => loadConfig({ ...sandboxEnv, VITE_PREDICATE_API_KEY: "key" })).toThrow(
         /Partial Predicate/,
       )
+      expect(() =>
+        loadConfig({ ...sandboxEnv, ...complete, VITE_PREDICATE_CHAIN: undefined }),
+      ).toThrow(/Partial Predicate/)
     })
 
     it("chain/baseUrl alone (committed env file, credentials elsewhere) stay inert", () => {
@@ -93,7 +105,7 @@ describe("loadConfig", () => {
     })
 
     it("mainnet refuses to build unscreened", () => {
-      // Mainnet has no baked oxide profile; supply one so the predicate check is what fires.
+      // No build bakes an oxide pointer; supply one so the predicate check is what fires.
       const mainnetEnv = {
         VITE_NETWORK: "mainnet",
         VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
@@ -104,7 +116,7 @@ describe("loadConfig", () => {
     })
   })
 
-  it("VITE_OXIDE_* overrides the baked profile", () => {
+  it("resolves the oxide pointer from VITE_OXIDE_*", () => {
     const config = loadConfig({
       VITE_OXIDE_MANIFEST_URL: "https://example.test/manifest.json",
       VITE_OXIDE_VERSION: "v9",

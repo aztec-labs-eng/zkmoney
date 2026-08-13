@@ -14,7 +14,7 @@ import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profil
 
 export interface ConfigServiceOptions {
   profilesDir?: string
-  /** Same escape hatch as address-registry's serve.ts; route path kept identical for the eventual conversion. */
+  /** Path to the generated sandbox oxide manifest, served verbatim at `/oxide/sandbox.json`. */
   oxideSandboxManifestPath?: string
 }
 

@@ -72,9 +72,9 @@ async function stopEverything() {
   }
 }
 
-function readSnapshotMeta(snapshotDir) {
+function readBuildMeta() {
   try {
-    return JSON.parse(fs.readFileSync(path.join(snapshotDir, "meta.json"), "utf8"))
+    return JSON.parse(fs.readFileSync(packagedResource("build-meta.json"), "utf8"))
   } catch {
     return null
   }
@@ -144,10 +144,7 @@ async function start() {
   }
   applyEndpointOverrides()
 
-  const snapshotDir = packagedResource("registry-snapshot")
-  const hasSnapshot = fs.existsSync(path.join(snapshotDir, "latest.json"))
-  const snapshotMeta = hasSnapshot ? readSnapshotMeta(snapshotDir) : null
-  const registryProxyTarget = config.proxies["/svc/registry"]
+  const buildMeta = readBuildMeta()
 
   const tls = loadOrCreateCertificate({
     hostname: config.hostname,
@@ -172,11 +169,6 @@ async function start() {
         injected[key] = endpointState.endpoints[key]
       }
     }
-    // Registry reads route through the local proxy so the bundled snapshot can
-    // take over when the live registry is down.
-    if (registryProxyTarget && hasSnapshot) {
-      injected.addressRegistryUrl = `${walletOrigin()}/svc/registry/addresses/latest.json`
-    }
     return injected
   }
 
@@ -187,13 +179,10 @@ async function start() {
         token: settingsToken,
         endpoints: endpointState.endpoints,
         sources: endpointState.sources,
-        registry: {
-          proxyTarget: registryProxyTarget ?? "(no registry proxy configured)",
-          snapshot: snapshotMeta ?? (hasSnapshot ? { fetchedAt: "unknown date" } : null),
-        },
+        build: buildMeta,
         defaults: {
-          l1RpcUrl: snapshotMeta?.bakedL1RpcUrl,
-          nodeUrl: snapshotMeta?.bakedNodeUrl,
+          l1RpcUrl: buildMeta?.bakedL1RpcUrl,
+          nodeUrl: buildMeta?.bakedNodeUrl,
           enclaveUrl: config.proxies["/svc/enclave"],
         },
         probeFailure,
@@ -239,7 +228,6 @@ async function start() {
       submitUrl: (id) => `http://127.0.0.1:${l1SubmitPort}/submit/${id}`,
       openSubmitPage: (id) => shell.openExternal(`http://127.0.0.1:${l1SubmitPort}/submit/${id}`),
     },
-    registrySnapshotDir: hasSnapshot ? snapshotDir : null,
     settings,
     // Inside the asar when packaged; fs reads through Electron's asar shim.
     launcherAssets: {
@@ -263,8 +251,8 @@ async function start() {
   localPort = await listenOnLoopback(localServer, config.localPort)
 
   // The launcher can only probe an L1 endpoint it knows: a user override, or the
-  // baked URL recorded in the snapshot meta at bundle time. Neither known → skip.
-  const probeUrl = endpointState.endpoints.l1RpcUrl ?? snapshotMeta?.bakedL1RpcUrl
+  // baked URL recorded in the build meta at bundle time. Neither known → skip.
+  const probeUrl = endpointState.endpoints.l1RpcUrl ?? buildMeta?.bakedL1RpcUrl
   if (probeUrl && !(await probeL1Rpc(probeUrl))) {
     probeFailure = {
       url: probeUrl,

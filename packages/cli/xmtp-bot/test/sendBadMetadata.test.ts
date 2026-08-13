@@ -18,10 +18,38 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const PROFILE_DOC = {
+  schemaVersion: "1",
+  profileId: "sandbox",
+  network: "sandbox",
+  publishedAt: "2026-08-01T10:00:00.000Z",
+  shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
+  versions: {
+    v1: {
+      nodeUrl: "http://localhost:8080",
+      l1RpcUrl: "http://localhost:8545",
+      accountServiceUrl: "http://localhost:5060",
+      zkmoneyApiUrl: "http://localhost:5070",
+      paylinkDomain: "http://localhost:3000",
+      oxide: { manifestUrl: "http://localhost:8083/oxide/sandbox.json", stack: "v5" },
+      contracts: { accountFactory: { address: `0x${"a".repeat(40)}` } },
+    },
+  },
+}
+
+/** Injected fetch for the profile alone — the global-fetch stubs below stay observable. */
+const profileFetch = (async () =>
+  new Response(JSON.stringify(PROFILE_DOC), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  })) as unknown as typeof fetch
+
 async function makeConfig() {
   return await resolveConfig({
     home,
-    ensGatewayUrl: "http://test.local:8082",
+    configProfileUrl: "https://config.example/profiles/sandbox.json",
+    fetchImpl: profileFetch,
+    ensGatewayUrl: "http://test.local:8099",
     aztecNodeUrl: "http://test.local:8080",
     xmtpEnv: "dev",
     network: "sandbox",

@@ -13,14 +13,7 @@ import {
 } from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import {
-  ADDRESS_REGISTRY_URL,
-  DEFAULT_CONTRACTS,
-  DEFAULT_CONTRACTS_NAME,
-  isNetworkScoped,
-  Network,
-  SERVICE_PORTS,
-} from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
 import type {
   ContractServiceConfig,
   ContractServiceOptions,
@@ -34,18 +27,6 @@ import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient, resolveOxideEnvProfile } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
-
-/**
- * An empty registry URL is never a request to disable the registry — `source` expresses that.
- * It reads as one, though, so the refusal names the option instead of failing later at `fetch("")`.
- */
-function rejectEmptyRegistryURL(caller: string): never {
-  throw new Error(
-    `${caller}: addressRegistryURL: "" does not disable the address registry. Pass ` +
-      'source: "local-ledger" to answer addresses from a caller-written ledger (with ' +
-      "oxideEnvProfile: null to turn the oxide overlay off with it), or supply a real URL.",
-  )
-}
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object") Object.values(value).forEach(deepFreeze)
@@ -86,13 +67,10 @@ export class ContractService {
   private pxe: PXE
   private network: Network
   private storage: IContractServiceStorage
-  private addressRegistryURL: string
-  /** One refetch per boot when a known contract misses the cached address map. */
-  private missRefetchDone = false
   private options: ContractServiceOptions
   private fetch: FetchFunction
-  /** Where addresses come from: the address registry, a config snapshot, or the caller's ledger. */
-  private readonly source: "registry" | "profile" | "local-ledger"
+  /** Where addresses come from: a config snapshot, or the caller's ledger. */
+  private readonly source: "profile" | "local-ledger"
   // Profile mode's truth. `config` and its derived address map swap together, last, in
   // applyConfig — a reader between them would see a snapshot that disagrees with its own map.
   private config: ContractServiceConfig | null = null
@@ -102,44 +80,38 @@ export class ContractService {
   // Oxide env-registry overlay: profile resolved at construction; client is
   // lazy (construction never fetches) and owns the applied tuple. Reads
   // overlay oxide-owned values at READ TIME — storage always keeps raw
-  // registry values, so resetInstance()/manifest-down launches can never
-  // serve persisted-but-stale oxide data as registry truth.
+  // ledger values, so resetInstance()/manifest-down launches can never
+  // serve persisted-but-stale oxide data as source truth.
   private oxideProfile: OxideEnvProfile | null = null
   private oxideClient: OxideEnvRegistryClient | null = null
   // Singleton instance
   private static instance: ContractService | null = null
 
   /**
-   * Get the singleton instance of ContractService
+   * Get or create the singleton instance.
    *
    * @param storage - Storage implementation (required)
    * @param node - Aztec node instance
    * @param pxe - PXE instance
    * @param network - Network (testnet, sandbox, mainnet)
-   * @param options - Contract service options (includes artifact/address config and fetch function)
-   * @param addressRegistryURL - URL for the address registry
+   * @param options - Contract service options; `source` picks where addresses come from
+   *
+   * Callers that never touch L2 contracts can omit `storage`, `node`, and `pxe` — methods that
+   * need them throw at call time.
    *
    * @example
-   * // Browser/Node.js (uses global fetch)
+   * // Profile mode (both wallets, backend services)
    * const service = ContractService.getInstance(storage, node, pxe, network, {
-   *   useHardcodedArtifact: false,
+   *   source: "profile",
+   *   config: snapshot,
    * })
    *
    * @example
-   * // React Native with custom fetch and hardcoded artifacts
-   * import { fetch } from 'react-native-fetch-api'
+   * // Local-ledger mode (deploy tooling, test harnesses)
    * const service = ContractService.getInstance(storage, node, pxe, network, {
+   *   source: "local-ledger",
    *   useHardcodedArtifact: true,
-   *   fetchFunction: fetch,
    * })
-   */
-  /**
-   * Get or create the singleton instance.
-   *
-   * For lightweight use (e.g. fetching L1 addresses from the registry),
-   * only `network` is required — `storage`, `node`, and `pxe` can be
-   * omitted. Methods that interact with L2 contracts will throw at call
-   * time if these deps are missing.
    */
   public static getInstance(
     storage?: IContractServiceStorage,
@@ -147,38 +119,18 @@ export class ContractService {
     pxe?: PXE,
     network?: Network,
     options?: ContractServiceOptions,
-    addressRegistryURL?: string,
   ): ContractService {
     if (ContractService.instance) {
       return ContractService.instance
     }
 
-    // First call creates the singleton — callers that only need L1 addresses
+    // First call creates the singleton — callers that never touch L2 contracts
     // can omit storage/node/pxe. Full L2 callers must provide all three.
     if (!storage && !network) {
       throw new Error("First call to getInstance requires at least storage or network parameter")
     }
 
-    // A runtime guard, not a lint: an app that resolves its registry URL from an env var with a
-    // `?? ""` fallback can produce the empty string without any source literal to grep for.
-    if (addressRegistryURL === "") rejectEmptyRegistryURL("getInstance")
-    if (options?.addressRegistryURL === "") rejectEmptyRegistryURL("getInstance")
-
-    const resolvedAddressRegistryURL =
-      addressRegistryURL !== undefined
-        ? addressRegistryURL
-        : network === Network.SANDBOX
-        ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
-        : ADDRESS_REGISTRY_URL
-
-    ContractService.instance = new ContractService(
-      storage,
-      node,
-      pxe,
-      network,
-      resolvedAddressRegistryURL,
-      options,
-    )
+    ContractService.instance = new ContractService(storage, node, pxe, network, options)
     console.log("ContractService instance created")
     return ContractService.instance
   }
@@ -213,20 +165,23 @@ export class ContractService {
     node: AztecNode | undefined,
     pxe: PXE | undefined,
     network: Network = Network.TESTNET,
-    addressRegistryURL: string,
     options?: ContractServiceOptions,
   ) {
     this.storage = storage!
     this.node = node!
     this.pxe = pxe!
     this.network = network
-    this.addressRegistryURL = addressRegistryURL
-    this.options = options || {
-      useHardcodedArtifact: false,
+    // A runtime guard for JS callers — the type already requires `source`.
+    if (options?.source !== "profile" && options?.source !== "local-ledger") {
+      throw new Error(
+        'ContractServiceOptions.source is required: "profile" (a config snapshot supplies ' +
+          'addresses) or "local-ledger" (the caller writes them into storage).',
+      )
     }
+    this.options = options
     // Use provided fetch function or default to global fetch
     this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
-    this.source = this.options.source ?? "registry"
+    this.source = this.options.source
 
     if (this.source === "profile") {
       const config = this.options.config
@@ -334,8 +289,7 @@ export class ContractService {
   /**
    * A contract's address and metadata from one config generation. Read separately they can
    * straddle an `applyConfig` and pair one config's policy manifest with another's address — a
-   * policy that parses cleanly and belongs to a different deployment. Metadata is read first
-   * because in registry mode that fetch is what populates the address.
+   * policy that parses cleanly and belongs to a different deployment.
    */
   public async getContractRecord(contract: ContractName): Promise<{
     address: AztecAddress | undefined
@@ -453,7 +407,7 @@ export class ContractService {
    * AND portal from ONE getCurrentTuple() snapshot. On mainnet the client
    * enforces the strict prod manifest schema + fatal same-sha gitSha
    * (requireProdSchema) so a wrong manifest fails closed rather than degrading
-   * to empty registry rows with real funds.
+   * to empty address rows with real funds.
    */
   public getOxideClient(): OxideEnvRegistryClient | null {
     if (!this.oxideProfile) return null
@@ -498,17 +452,8 @@ export class ContractService {
     return this.network
   }
 
-  public getAddressRegistryURL(): string {
-    return this.addressRegistryURL
-  }
-
   public async getVersion(): Promise<string> {
     return await this.storage.getLocalVersion()
-  }
-
-  public setAddressRegistryURL(url: string): void {
-    if (url === "") rejectEmptyRegistryURL("setAddressRegistryURL")
-    this.addressRegistryURL = url
   }
 
   public async setVersion(version: string): Promise<void> {
@@ -564,127 +509,14 @@ export class ContractService {
     this.fetch = fetchFunction
   }
 
-  private fetchAddressPromise: Promise<void> | null = null
-  private registryData: Record<string, any> | null = null
-
-  // S3+CloudFront layout (per backend-dossier-alpha §A.4): when ADDRESS_REGISTRY_URL
-  // ends in `/latest.json` the URL is a pointer `{ version: "x.y.z" }`, and the actual
-  // registry payload lives next to it at `<base>/<version>.json`. Any other URL shape
-  // (legacy Express endpoint, or a direct pin to `<base>/<version>.json`) is fetched
-  // unchanged — both paths return the same whole-map JSON shape downstream.
-  private async resolveRegistryFetchUrl(url: string): Promise<string> {
-    if (!url.endsWith("/latest.json")) return url
-
-    const response = await this.fetch(url)
-    if (!response.ok) {
-      throw new Error(`Failed to fetch registry pointer: ${response.statusText}`)
-    }
-    const ptr = (await response.json()) as { version?: unknown }
-    if (typeof ptr?.version !== "string" || ptr.version.length === 0) {
-      throw new Error(
-        `Malformed registry pointer at ${url}: expected { version: string }, got ${JSON.stringify(
-          ptr,
-        )}`,
-      )
-    }
-    const base = url.slice(0, -"/latest.json".length)
-    return `${base}/${ptr.version}.json`
-  }
-
-  /**
-   * Fetch registry data from the Obsidion registry or use hardcoded addresses.
-   *
-   * @deprecated Only `source: "registry"` fetches; the other sources own their addresses and
-   * get a no-op. The address getters load on demand, so no caller needs to prime them.
-   */
-  public async fetchAddressesForRegistry(): Promise<void> {
-    // Fetching under any other source would pull addresses from a chain version the caller did
-    // not choose: the deploy scripts would then "skip" contracts that aren't actually on-chain,
-    // and profile mode would mix registry rows into a snapshot.
-    if (this.source !== "registry") {
-      console.log(`fetchAddressesForRegistry skipped: addresses come from the ${this.source}`)
-      return
-    }
-
-    if (this.fetchAddressPromise) {
-      return await this.fetchAddressPromise
-    }
-
-    console.log(`fetchAddressesForRegistry...`)
-
-    // Create and store the promise to prevent duplicate fetches
-    this.fetchAddressPromise = (async () => {
-      try {
-        const resolvedUrl = await this.resolveRegistryFetchUrl(this.addressRegistryURL)
-        const response = await this.fetch(resolvedUrl)
-
-        if (!response.ok) {
-          throw new Error(`Failed to fetch registry: ${response.statusText}`)
-        }
-
-        const data = await response.json()
-        this.registryData = data
-        const contractsData = data[await this.storage.getLocalVersion()]
-        // console.log("contractsData: ", contractsData)
-        if (!contractsData) {
-          // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
-          console.log(
-            `No data found for version ${await this.storage.getLocalVersion()} in registry`,
-          )
-          return
-        }
-
-        // Set the contract addresses into map
-        for (const contract of DEFAULT_CONTRACTS_NAME) {
-          const contractData = contractsData[contract]
-          if (!contractData) continue
-
-          if (!contractData) {
-            console.log(`No data found for contract ${contract} in registry`)
-            continue
-          }
-
-          // address is a nested object in the registry
-          const rawAddress = contractData.address?.[this.network]
-          // console.log("rawAddress: ", rawAddress, "for", contract, "on network", this.network)
-          if (rawAddress && typeof rawAddress === "string") {
-            try {
-              const address = AztecAddress.fromStringUnsafe(rawAddress)
-              await this.storage.setContractAddress(contract, address)
-            } catch (error) {
-              console.error(`Error parsing address for ${contract}:`, error)
-            }
-          }
-
-          // Prefer this network's stamp; the flat field carries whichever network deployed last.
-          const artifactHash =
-            contractData.artifactHashByNetwork?.[this.network] ?? contractData.artifactHash
-          if (artifactHash) {
-            await this.storage.setArtifactHashCache(contract, artifactHash)
-          }
-        }
-      } catch (error) {
-        console.error("Error fetching contract registry:", error)
-        // Clear the promise on error so it can be retried
-        this.fetchAddressPromise = null
-        throw error
-      } finally {
-        // Clear the promise after completion (success or failure)
-        this.fetchAddressPromise = null
-      }
-    })()
-
-    return await this.fetchAddressPromise
-  }
-
   /**
    * Get L1 contract addresses (token, portal, factory, resolver) for the current network.
    * `token`/`portal` are oxide-owned: when an oxide tuple resolves they come
-   * from the manifest (read-time overlay). `factory`/`resolver` are
-   * obsidion-owned, absent from the manifest, and always come from the
-   * registry. No tuple (sandbox / manifest down with no cache) → raw registry
-   * values, whole-source — except mainnet, which fails closed when those raw
-   * values are the empty placeholders (no valid deployment to boot against).
+   * from the manifest (read-time overlay). `factory` is obsidion-owned, absent
+   * from the manifest, and comes from the config snapshot. No tuple (manifest
+   * down with no cache) → the raw pre-overlay values, whole-source — except
+   * mainnet, which fails closed when those raw values are the empty
+   * placeholders (no valid deployment to boot against).
    */
   public async getL1Addresses(): Promise<{
     token: string
@@ -698,7 +530,7 @@ export class ContractService {
     }))
     if (!tuple) {
       if (this.network === Network.MAINNET) {
-        // No oxide tuple and the registry values are the empty/zero placeholders →
+        // No oxide tuple and the raw values are the empty/zero placeholders →
         // refuse to boot flows against them (all-zero is truthy, so a plain regex
         // would let it through).
         requireNonZeroL1Address(l1.token, "mainnet L1 token")
@@ -715,7 +547,7 @@ export class ContractService {
   }
 
   /**
-   * Pre-overlay L1 addresses, straight from the registry JSON — the
+   * Pre-overlay L1 addresses, straight from the config snapshot — the
    * comparison anchor for reconciliation/roll detection. Most callers want
    * getL1Addresses() instead.
    */
@@ -731,54 +563,21 @@ export class ContractService {
     if (this.config) {
       return { token: "", portal: "", factory: this.config.l1.factory, resolver: "" }
     }
-    if (!this.registryData) {
-      await this.fetchAddressesForRegistry()
-    }
-    // L1 addresses are versioned (registry[version].l1Addresses[network]) so v4/v5 coexist; fall
-    // back to the legacy top-level slot for pre-versioning registry files.
-    const version = await this.storage.getLocalVersion()
-    const l1 =
-      (this.registryData as any)?.[version]?.l1Addresses?.[this.network] ??
-      this.registryData?.l1Addresses?.[this.network]
-    if (!l1) {
-      throw new Error(
-        `No L1 addresses found for network "${this.network}" (version "${version}") in registry`,
-      )
-    }
-    return {
-      token: l1.token,
-      portal: l1.portal,
-      factory: l1.factory,
-      resolver: l1.resolver,
-    }
+    throw new Error(
+      `No L1 addresses found for network "${this.network}" — a local ledger states none`,
+    )
   }
 
   /**
-   * Public, versioned metadata attached to a registry contract record. Address/artifact loading
-   * remains typed above; this narrow escape hatch lets higher layers parse contract-specific
-   * immutable data (for example ClaimFPC's public policy manifest) without making contracts depend
-   * on sdk types.
+   * Public, versioned metadata attached to a contract record (for example ClaimFPC's public
+   * policy manifest). Served from the config snapshot; a local ledger states none. Address and
+   * artifact loading remain typed above — this narrow escape hatch lets higher layers parse
+   * contract-specific immutable data without making contracts depend on sdk types.
    */
   public async getRegistryContractMetadata(
     contract: ContractName,
   ): Promise<Record<string, unknown> | undefined> {
-    // Snapshot meta is already per-version, so it needs none of the network-scoping below.
-    if (this.config) return this.config.contracts[contract]?.meta
-    if (!this.registryData) await this.fetchAddressesForRegistry()
-    const version = await this.storage.getLocalVersion()
-    const metadata = this.registryData?.[version]?.[contract]
-    if (!metadata || typeof metadata !== "object") return undefined
-
-    // Frozen for the same reason the config snapshot's meta is: ClaimFPC caches its parsed policy
-    // under the manifest object's identity, so a caller mutating this in place would leave that
-    // cache serving a policy the record no longer states. Nothing here writes to it.
-    const record = deepFreeze(metadata as Record<string, unknown>)
-    const manifests = record.policyManifest
-    if (!manifests || typeof manifests !== "object") return record
-
-    const manifestRecord = manifests as Record<string, unknown>
-    if (!isNetworkScoped(manifestRecord)) return record
-    return deepFreeze({ ...record, policyManifest: manifestRecord[this.network] })
+    return this.config?.contracts[contract]?.meta
   }
 
   /**
@@ -812,54 +611,25 @@ export class ContractService {
     await this.storage.setContractAddress(name, address)
   }
 
-  private async loadContractsIfNeeded(): Promise<void> {
-    if (this.source !== "registry") return
-    const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
-    const hasContract = DEFAULT_CONTRACTS_NAME.filter(
-      (contract) => contract !== DEFAULT_CONTRACTS.paylinkEmail,
-    ).every(async (contract) => await this.storage.getContractAddress(contract))
-
-    if (!hasAnyContractAddress || !hasContract) {
-      // console.log(`Contract address map is empty, loading addresses first...`)
-      await this.fetchAddressesForRegistry()
-    }
-  }
-
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
     if (this.config) {
       return (await this.configAddressMap()).get(contract)
     }
 
-    await this.loadContractsIfNeeded()
-
     // Oxide-owned contracts (assertedToken/BOLD → manifest l2Token) are
-    // overlaid at read time; storage keeps the raw registry value (it is the
+    // overlaid at read time; storage keeps the raw ledger value (it is the
     // pre-overlay comparison anchor — see getRegistryContractAddress).
     const overlay = await this.oxideOverlayAddress(contract)
     if (overlay) {
       return overlay
     }
 
-    // Try to use cached data first
-    const contractAddress = await this.storage.getContractAddress(contract)
-    if (contractAddress) {
-      return contractAddress
-    }
-
-    // Miss with a non-empty map: the stored map may predate a contract added to
-    // the registry later (loadContractsIfNeeded fetches only when the map is
-    // EMPTY). Refetch once per boot, then retry.
-    if (!this.missRefetchDone) {
-      this.missRefetchDone = true
-      await this.fetchAddressesForRegistry()
-      return (await this.storage.getContractAddress(contract)) ?? undefined
-    }
-
-    return undefined
+    // A local ledger holds exactly what the caller wrote — a miss has nothing to refetch.
+    return (await this.storage.getContractAddress(contract)) ?? undefined
   }
 
   /**
-   * Pre-overlay contract address, straight from storage (raw registry
+   * Pre-overlay contract address, straight from storage (raw ledger
    * values) — the comparison anchor for reconciliation and the
    * patch-version-bump check. Most callers want getContractAddress() instead.
    */
@@ -867,7 +637,6 @@ export class ContractService {
     contract: ContractName,
   ): Promise<AztecAddress | undefined> {
     if (this.config) return this.configAddresses.get(contract)
-    await this.loadContractsIfNeeded()
     return (await this.storage.getContractAddress(contract)) ?? undefined
   }
 
@@ -1092,24 +861,11 @@ export class ContractService {
   }
 
   public async getArtifactHashForContract(contract: ContractName): Promise<string | undefined> {
-    // Artifact hashes are a registry-document field with no profile counterpart — a snapshot
-    // identifies a deployment by classId instead.
+    // Artifact hashes are deploy-tooling bookkeeping with no profile counterpart — a snapshot
+    // identifies a deployment by classId instead. Local-ledger callers seed the cache themselves.
     if (this.config) return undefined
-
     const artifactHashCache = await this.storage.getArtifactHashCache()
-    const hasAnyArtifactHash = artifactHashCache.size > 0
-    const hasArtifactHash = artifactHashCache.has(contract)
-    if (!hasAnyArtifactHash || !hasArtifactHash) {
-      await this.fetchAddressesForRegistry()
-    }
-
-    const updatedCache = await this.storage.getArtifactHashCache()
-    const cachedArtifactHash = updatedCache.get(contract)
-    if (cachedArtifactHash) {
-      // console.log(`Using cached artifact hash for ${contract}`)
-      return cachedArtifactHash
-    }
-    return undefined
+    return artifactHashCache.get(contract) ?? undefined
   }
 
   /**

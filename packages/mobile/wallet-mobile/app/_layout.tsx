@@ -82,9 +82,7 @@ import {
   IS_TEST_ACCOUNT,
   NETWORK,
   ENABLE_MAINNET,
-  PROFILE_MODE,
   USE_HARDCODED_ARTIFACT,
-  ADDRESS_REGISTRY_URL,
   NODE_URL,
   NODE_URL_EXPLICIT,
   L1_RPC_URL,
@@ -123,19 +121,13 @@ providePendingRegistrationAdapter(asyncStorageAdapter)
 void pendingRegistrationStore().load()
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
+// Shared by the profile options below and the v4-restore boot args (`createV4BootWallet`, whose
+// frozen service carries its own defaults for anything absent here).
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
-  // An unset EXPO_PUBLIC_ADDRESS_REGISTRY_URL means "use the default
-  // registry" — pass undefined so ContractService resolves its per-network
-  // default. NEVER pass "" from mobile: the empty string is the deploy
-  // script's local-source-of-truth sentinel and would disable both the
-  // registry fetch and the oxide manifest overlay.
-  addressRegistryURL: ADDRESS_REGISTRY_URL || undefined,
-  // The oxide manifest profile selected by EXPO_PUBLIC_OXIDE_ENV (config.ts).
-  // `undefined` for staging/unset → ContractService resolves the per-network
-  // default; the dev profile for EXPO_PUBLIC_OXIDE_ENV=dev. Same exported value
-  // the config.ts release guards inspect, so guard and runtime fetch can never
-  // diverge (origin D3).
+  // The oxide pointer selected by EXPO_PUBLIC_OXIDE_ENV (config.ts); `undefined` for
+  // staging/unset, where the profile's version supplies it at boot. Same exported value the
+  // config.ts release guards inspect, so guard and runtime fetch can never diverge.
   oxideEnvProfile: OXIDE_ENV_OVERRIDE,
   // Hardcoded-artifact generation seam: on a v4-canonical device the on-chain
   // classes are the v4 compilation, so registration uses the vendored v4 set.
@@ -158,27 +150,20 @@ function profileContractServiceOptions(boot: MobileProfileBoot): ContractService
 }
 
 /** The in-flight boot, so a doubled mount joins it rather than issuing a second fetch. */
-let bootAttempt: Promise<MobileProfileBoot | null> | undefined
+let bootAttempt: Promise<MobileProfileBoot> | undefined
 
 /**
  * Resolves the config profile BEFORE the provider tree exists. `ObsidionCoreProvider` takes
  * `contractServiceOptions` and `networkConfig` as its own props and builds the service on its first
  * render (adopting an existing one thereafter), so options arriving on a later render never reach
- * it — the profile has to be in hand before it mounts. Registry mode renders children on the
- * first tick, so the unset-URL path is untouched.
+ * it — the profile has to be in hand before it mounts.
  */
-function ProfileBootGate({
-  children,
-}: {
-  children: (boot: MobileProfileBoot | null) => React.ReactNode
-}) {
+function ProfileBootGate({ children }: { children: (boot: MobileProfileBoot) => React.ReactNode }) {
   const [boot, setBoot] = useState<MobileProfileBoot | null>(null)
-  const [resolved, setResolved] = useState(!PROFILE_MODE)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    if (!PROFILE_MODE) return
     let cancelled = false
     setError(null)
     // One request per attempt, mirroring web's boot gate: a doubled mount joins the in-flight
@@ -189,9 +174,8 @@ function ProfileBootGate({
         // Past this check the result is the one being mounted, so it is also the one that owns the
         // oxide accessor — an abandoned attempt must not leave its pointer installed.
         if (cancelled) return
-        if (next) setOxideEnvProfile(next.oxideProfile)
+        setOxideEnvProfile(next.oxideProfile)
         setBoot(next)
-        setResolved(true)
       })
       .catch((err: unknown) => {
         logger.error("[_layout.tsx] config profile boot failed:", err)
@@ -202,9 +186,9 @@ function ProfileBootGate({
     }
   }, [attempt])
 
-  // No PXE, no node client: a failed profile must not start a wallet against whatever defaults
-  // happen to be compiled in.
-  if (!resolved) {
+  // No PXE, no node client: a failed or missing profile must not start a wallet against whatever
+  // defaults happen to be compiled in.
+  if (!boot) {
     return (
       <NativeBootLoadingView
         style={styles.bootLoading}
@@ -955,15 +939,13 @@ export default function RootLayout() {
                 // A hand-set env var wins, then the version, then the baked default — the precedence
                 // every other override has. `NODE_URL` alone cannot express it: the default is
                 // folded in, so it is always truthy on testnet and sandbox.
-                nodeUrl: (NODE_URL_EXPLICIT ? NODE_URL : (boot?.nodeUrl ?? NODE_URL)) || undefined,
+                nodeUrl: (NODE_URL_EXPLICIT ? NODE_URL : boot.nodeUrl) || undefined,
                 l1RpcUrl: L1_RPC_URL || undefined,
                 enableMainnet: ENABLE_MAINNET,
               }}
               storageAdapter={asyncStorageAdapter}
               contractServiceStorage={contractServiceStorage}
-              contractServiceOptions={
-                boot ? profileContractServiceOptions(boot) : contractServiceOptions
-              }
+              contractServiceOptions={profileContractServiceOptions(boot)}
               isTestAccount={IS_TEST_ACCOUNT}
             >
               <PXEInitializer>

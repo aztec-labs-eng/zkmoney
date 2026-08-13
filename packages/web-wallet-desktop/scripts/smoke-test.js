@@ -112,7 +112,6 @@ async function main() {
     assert.equal(committed.localPort, 5173)
     assert.ok(committed.proxies["/svc/enclave"])
     assert.ok(committed.proxies["/svc/account"])
-    assert.ok(committed.proxies["/svc/registry"])
 
     // endpoints: save/load round-trip, validation, env precedence, reset-to-empty
     const endpointsFile = path.join(temporaryDirectory, "endpoints.json")
@@ -147,7 +146,7 @@ async function main() {
       token: "tok",
       endpoints: { l1RpcUrl: "https://user.example/<script>" },
       sources: { l1RpcUrl: "file" },
-      registry: { proxyTarget: "https://addresses.example", snapshot: { fetchedAt: "2026-08-10" } },
+      build: { builtAt: "2026-08-10T00:00:00.000Z" },
       defaults: {
         l1RpcUrl: "https://baked.example/rpc",
         nodeUrl: "https://node.example",
@@ -161,17 +160,13 @@ async function main() {
     assert.match(page, /https:\/\/node\.example \(default\)/)
     assert.match(page, /http:\/\/enclave\.example \(default\)/)
     assert.match(page, /Reset all to defaults/)
-    assert.match(
-      page,
-      /addresses\.example<\/code> \(fallback to bundled backup from Aug 10, 2026 if unreachable\)/,
-    )
+    assert.match(page, /<td>Bundle built<\/td><td>Aug 10, 2026<\/td>/)
     assert.doesNotMatch(page, /user\.example\/<script>/)
     assert.doesNotMatch(page, /environment variable is set and overrides/)
     const pageEnv = renderSettingsPage({
       token: "tok",
       endpoints: { l1RpcUrl: "https://env.example/rpc", enclaveUrl: "http://e.example" },
       sources: { l1RpcUrl: "env", enclaveUrl: "env" },
-      registry: { proxyTarget: "https://addresses.example", snapshot: null },
     })
     assert.match(pageEnv, /OBSIDION_L1_RPC_URL<\/code> environment variable is set and overrides/)
     assert.match(pageEnv, /OBSIDION_ENCLAVE_TARGET<\/code> environment variable is set/)
@@ -180,7 +175,6 @@ async function main() {
       token: "tok",
       endpoints: {},
       sources: { l1RpcUrl: "file" },
-      registry: { proxyTarget: "https://addresses.example", snapshot: null },
       probeFailure: { url: "https://dead.example/rpc", source: "your saved override" },
     })
     assert.match(
@@ -222,12 +216,8 @@ async function main() {
     })
     assert.ok(certificateMatchesHostname(regenerated.certPem, "wallet.zk.money"))
 
-    // server — registry proxy points at a dead port so the snapshot fallback engages
+    // server
     const fake = await startFakeUpstream()
-    const snapshotDir = path.join(temporaryDirectory, "registry-snapshot")
-    fs.mkdirSync(snapshotDir, { recursive: true })
-    fs.writeFileSync(path.join(snapshotDir, "latest.json"), JSON.stringify({ version: "0.0.3" }))
-    fs.writeFileSync(path.join(snapshotDir, "0.0.3.json"), JSON.stringify({ snapshot: true }))
     const l1Bridge = createL1SubmitBridge()
     const openedSubmitPages = []
     const savedEndpoints = []
@@ -251,11 +241,9 @@ async function main() {
       spaFallback: true,
       proxies: {
         "/svc/enclave": `http://127.0.0.1:${fake.port}`,
-        "/svc/registry": "http://127.0.0.1:9",
       },
       injectEndpoints: () => ({ l1RpcUrl: "https://override.example/rpc" }),
       injectBridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
-      registrySnapshotDir: snapshotDir,
       settings,
       l1Submit: {
         create: (body) => l1Bridge.create(body),
@@ -342,17 +330,6 @@ async function main() {
     const settingsGetOnly = await request(port, hostname, "/desktop-settings/save")
     assert.equal(settingsGetOnly.statusCode, 405)
 
-    // registry fallback: dead upstream → bundled snapshot, marked as such
-    const snapshotLatest = await request(port, hostname, "/svc/registry/addresses/latest.json")
-    assert.equal(snapshotLatest.statusCode, 200)
-    assert.equal(snapshotLatest.headers["x-zkmoney-registry-fallback"], "snapshot")
-    assert.equal(JSON.parse(snapshotLatest.body).version, "0.0.3")
-    const snapshotVersioned = await request(port, hostname, "/svc/registry/addresses/0.0.3.json")
-    assert.equal(JSON.parse(snapshotVersioned.body).snapshot, true)
-    const snapshotMiss = await request(port, hostname, "/svc/registry/addresses/nope.json")
-    assert.equal(snapshotMiss.statusCode, 502)
-    const snapshotBadPath = await request(port, hostname, "/svc/registry/other")
-    assert.equal(snapshotBadPath.statusCode, 502)
 
     const nested = await request(port, hostname, "/contacts/someone/send")
     assert.equal(nested.statusCode, 200)
@@ -391,21 +368,6 @@ async function main() {
     assert.equal(fake.seen[0].host, `127.0.0.1:${fake.port}`)
     assert.equal(JSON.parse(fake.seen[0].body).method, "ping")
 
-    // registry passthrough: healthy upstream is used, no fallback marker
-    const liveRegistryServer = createLocalHttpsServer({
-      hostname,
-      webRoot,
-      certPem: tls.certPem,
-      keyPem: tls.keyPem,
-      proxies: { "/svc/registry": `http://127.0.0.1:${fake.port}` },
-      registrySnapshotDir: snapshotDir,
-    })
-    const livePort = await listenOnLoopback(liveRegistryServer)
-    const liveRegistry = await request(livePort, hostname, "/svc/registry/addresses/latest.json")
-    assert.equal(liveRegistry.statusCode, 200)
-    assert.equal(liveRegistry.headers["x-zkmoney-registry-fallback"], undefined)
-    assert.equal(JSON.parse(liveRegistry.body).ok, true)
-    await new Promise((resolve) => liveRegistryServer.close(resolve))
 
     // L1 submit bridge: validation, lifecycle, wallet-origin routes, helper listener
     const validTx = {

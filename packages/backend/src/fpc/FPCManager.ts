@@ -111,6 +111,7 @@ export class FPCManager {
       wallet.pxe,
       Network.SANDBOX,
       {
+        source: "local-ledger",
         useHardcodedArtifact: isLocalArtifact,
       },
     )

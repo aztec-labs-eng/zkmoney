@@ -840,9 +840,9 @@ async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileRe
   const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
   // Compile contracts and collect class IDs.
-  // Map contract dir → the camelCase key used in EXPECTED_PAYLINK_CLASS_IDS.
-  // Enumerated rather than derived so an unmapped dir throws below instead of
-  // silently producing a key that matches nothing.
+  // Map contract dir → its camelCase ContractName key. Enumerated rather than
+  // derived so an unmapped dir throws below instead of silently producing a
+  // key that matches nothing.
   const CONTRACT_DIR_TO_NAME: Record<string, string> = {
     paylink_email: "paylinkEmail",
     paylink_direct: "paylinkDirect",
@@ -860,7 +860,7 @@ async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileRe
     if (!contractName) {
       throw new Error(
         `compilePaylinks: unknown contract dir "${contractDir}". ` +
-          `Add it to CONTRACT_DIR_TO_NAME to map it to the EXPECTED_PAYLINK_CLASS_IDS key.`,
+          `Add it to CONTRACT_DIR_TO_NAME to map it to its ContractName key.`,
       )
     }
     const pascalName = contractName[0].toUpperCase() + contractName.slice(1)
@@ -878,9 +878,6 @@ async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileRe
 
   return { classIds }
 }
-
-const PAYLINK_CLASS_IDS_BEGIN = "// ── BEGIN AUTO-GEN: contract class ids ──"
-const PAYLINK_CLASS_IDS_END = "// ── END AUTO-GEN: contract class ids ──"
 
 const ZKJWT_VKEY_HASH_BEGIN = "// ── BEGIN AUTO-GEN: zkjwt vkey hash ──"
 const ZKJWT_VKEY_HASH_END = "// ── END AUTO-GEN: zkjwt vkey hash ──"
@@ -926,118 +923,6 @@ function splitAroundMarkedSection(
 }
 
 /**
- * Recompute the paylink class IDs from on-disk artifacts and rewrite the
- * marker-bounded auto-gen section in `packages/core/src/constants/index.ts`.
- *
- * This is the sole writer of `EXPECTED_PAYLINK_CLASS_IDS`. Consumers
- * (PaylinkService.ts, oidc-jwk-cron, mobile) import from
- * `@obsidion/core/constants`.
- *
- * Preservation rule: when a paylink artifact is missing on disk (e.g. the
- * caller compiled only a subset), preserve the existing snapshot value from
- * the current `index.ts`. Throw only when both the artifact AND the prior
- * snapshot are missing — that combination means a fresh checkout has been
- * left without a class id for that paylink, which would crash consumers at
- * module load.
- */
-async function refreshPaylinkClassIdSnapshot(): Promise<void> {
-  const {
-    readFileSync: readFs,
-    writeFileSync: writeFs,
-    renameSync,
-    unlinkSync,
-    existsSync,
-  } = await import("fs")
-  const { resolve } = await import("path")
-  const { loadContractArtifact } = await import("@aztec/stdlib/abi")
-  const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
-  const { fileURLToPath } = await import("url")
-  const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
-
-  const PAYLINK_DIRS: Array<{ dir: string; pascal: string; key: ContractName }> = [
-    { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
-    { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
-  ]
-  const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
-
-  const currentSource = readFs(constantsPath, "utf-8")
-  const { before, section, after } = splitAroundMarkedSection(
-    currentSource,
-    PAYLINK_CLASS_IDS_BEGIN,
-    PAYLINK_CLASS_IDS_END,
-  )
-
-  // Prior snapshot, used as a fallback when an artifact is missing on disk.
-  // Use a permissive regex to extract values rather than parsing TS — the
-  // section is hand-written by deploy.ts, so the format is stable enough.
-  const extractFromSection = (key: string): string | undefined =>
-    section.match(new RegExp(`${key}\\s*:\\s*"(0x[0-9a-fA-F]+)"`))?.[1]
-
-  // Compute per-paylink class IDs (preserving prior values where artifacts
-  // are missing on disk).
-  const paylinks: Partial<Record<ContractName, string>> = {}
-  for (const { dir, pascal, key } of PAYLINK_DIRS) {
-    const artifactPath = resolve(
-      repoRoot,
-      `packages/contracts/src/artifacts/target/${dir}/${dir}-${pascal}.json`,
-    )
-    if (existsSync(artifactPath)) {
-      const artifact = loadContractArtifact(JSON.parse(readFs(artifactPath, "utf-8")))
-      const classId = (await getContractClassFromArtifact(artifact)).id.toString()
-      paylinks[key] = classId
-    } else {
-      const prior = extractFromSection(key)
-      if (!prior) {
-        throw new Error(
-          `refreshPaylinkClassIdSnapshot: artifact for ${dir} not found at ${artifactPath} ` +
-            `and no prior snapshot value exists for ${key}. Run a full deploy or recompile.`,
-        )
-      }
-      console.log(`   ${dir}: artifact missing, preserving prior snapshot value`)
-      paylinks[key] = prior
-    }
-  }
-
-  // Generate new section. Sort paylink keys alphabetically (matching the
-  // initial layout) so reordering doesn't churn the diff.
-  const sortedKeys: ContractName[] = (["paylinkDirect", "paylinkEmail"] as ContractName[]).filter(
-    (k) => paylinks[k] !== undefined,
-  )
-  const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
-  const newSection =
-    PAYLINK_CLASS_IDS_BEGIN +
-    "\n" +
-    "// AUTO-GENERATED by packages/backend/src/deploy.ts. Do NOT add imports or\n" +
-    "// runtime computation inside this section — the regenerator rewrites it\n" +
-    "// verbatim and only inert literals survive. Refresh via\n" +
-    "// `pnpm tsx packages/backend/scripts/deploy.ts --network testnet\n" +
-    "// --version <v> --recompilePaylinks` (class ids change only when the\n" +
-    "// paylink Noir source changes).\n" +
-    "\n" +
-    "export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {\n" +
-    paylinkLines +
-    "\n}\n" +
-    PAYLINK_CLASS_IDS_END
-
-  const newSource = before + newSection + after
-  if (newSource === currentSource) {
-    console.log(`   Paylink class id snapshot unchanged; no rewrite needed.`)
-  } else {
-    const tmpPath = `${constantsPath}.tmp-${process.pid}`
-    try {
-      writeFs(tmpPath, newSource)
-      renameSync(tmpPath, constantsPath)
-    } catch (err) {
-      try {
-        unlinkSync(tmpPath)
-      } catch {}
-      throw err
-    }
-    console.log(`   Refreshed paylink class id snapshot in ${constantsPath}`)
-  }
-}
-
-/**
  * Recompile all paylink contracts offline. No registry, wallet, PXE, or
  * on-chain transactions needed — class ids are a pure function of the Noir
  * source, so a token/registry redeploy never changes them.
@@ -1052,13 +937,9 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   //      committed vk. Not baked into bytecode, but the email deposit sources
   //      its vkey_hash from the constant, so it must stay fresh (Check D).
   //   2. compilePaylinks(allPaylinks) — compile and read back class ids.
-  //   3. refreshPaylinkClassIdSnapshot() — write the auto-gen section in core.
-  // Skipping step 3 means consumers (mobile, oidc-jwk-cron) keep asserting
-  // against the prior class-id snapshot.
   await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct"]
   const { classIds } = await compilePaylinks(allPaylinks)
-  await refreshPaylinkClassIdSnapshot()
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
   console.log(`   Classes are assumed to already be registered on-chain.`)
@@ -2592,10 +2473,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // ─────────────────────────────────────────────────────────────
   // H. Paylink contracts: refresh VKEY_HASH (if paylink_email),
-  //    compile selected paylinks, regenerate the @obsidion/core
-  //    auto-gen snapshot. The snapshot regen runs even when
-  //    only a subset is recompiled — refreshPaylinkClassIdSnapshot
-  //    preserves prior values for paylinks not in this set.
+  //    then compile the selected paylinks and read back class ids.
   // ─────────────────────────────────────────────────────────────
 
   // Respect includes/excludes for paylink contracts (camelCase names in DEFAULT_CONTRACTS)
@@ -2638,12 +2516,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
       }
 
-      // Keep @obsidion/core/constants in sync. Without this, partial deploys
-      // that compile paylinks but don't trigger the USDC/oidcKeyRegistry
-      // auto-refresh hook leave the snapshot stale.
-      await refreshPaylinkClassIdSnapshot()
-
-      console.log("   ✅ Paylink compile + snapshot refresh complete")
+      console.log("   ✅ Paylink compile complete")
     } catch (error) {
       console.warn(
         `   ⚠️  Paylink compile failed: ${error instanceof Error ? error.message : error}`,

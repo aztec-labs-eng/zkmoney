@@ -2,10 +2,9 @@
  * ContractServiceProvider × profile mode — provider-MOUNTED tests.
  *
  * Two jobs:
- *   1. Characterize the registry-mode behaviours the other context tests leave open — the patch
- *      bump's registry fetch and its address-driven contents, and the first-tuple anchor with
- *      nothing stored — so "registry mode is unchanged" is tested rather than asserted.
- *   2. Cover every profile-mode disposition: construction with no registry URL, the cross-boot
+ *   1. Pin the version-bump dispositions the other context tests leave open — the major/minor
+ *      catalog and storage-clear paths, and the first-tuple anchor with nothing stored.
+ *   2. Cover every profile-mode disposition: the cross-boot
  *      reconciliation and the record it writes, the confirm path that must not call
  *      removeContract, the adopted-instance carve-out, and the boot failure that must reach the
  *      error boundary instead of becoming an unhandled rejection.
@@ -20,7 +19,6 @@ import { render, waitFor, act } from "@testing-library/react"
 
 const {
   CANONICAL,
-  REGISTRY_URL,
   ADDR,
   refs,
   env,
@@ -40,7 +38,6 @@ const {
   fetchMock,
 } = vi.hoisted(() => {
   const CANONICAL = "2.5.5"
-  const REGISTRY_URL = "https://registry.invalid/addresses"
   // Leading zero nibble keeps every fixture below the BN254 field modulus.
   const address = (nibble: string) => `0x0${nibble.repeat(63)}`
   const ADDR = {
@@ -132,8 +129,6 @@ const {
       getNetwork: () => env.network,
       getVersion: async () => env.storedVersion,
       setVersion: setVersionMock,
-      getFetchFunction: () => fetchMock,
-      getAddressRegistryURL: () => REGISTRY_URL,
       getL1Addresses: getL1AddressesMock,
       registerContractWithName: registerContractMock,
       // Profile mode identifies a deployment by classId, so registry artifact hashes are absent.
@@ -191,7 +186,6 @@ const {
 
   return {
     CANONICAL,
-    REGISTRY_URL,
     ADDR,
     refs,
     env,
@@ -380,34 +374,17 @@ beforeEach(() => {
   })
 })
 
-describe("registry mode (characterization — the fence profile mode must not move)", () => {
-  it("patch bump fetches the registry and lists the contracts whose address moved", async () => {
+describe("non-profile construction", () => {
+  it("patch bump has no reconciliation source — no dialog, no fetch, nothing recorded", async () => {
     env.storedVersion = "2.5.4"
     env.registryMap.set(DEFAULT_CONTRACTS.paylinkDirect, ADDR.paylinkDirect)
     env.registryMap.set(DEFAULT_CONTRACTS.oidcKeyRegistry, ADDR.oidcKeyRegistry)
-    fetchMock.mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            [CANONICAL]: {
-              [DEFAULT_CONTRACTS.paylinkDirect]: {
-                address: { testnet: ADDR.movedPaylinkDirect },
-              },
-              [DEFAULT_CONTRACTS.oidcKeyRegistry]: { address: { testnet: ADDR.oidcKeyRegistry } },
-            },
-          }),
-        ),
-    )
 
     const { probe } = boot({ useHardcodedArtifact: true })
 
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(fetchMock).toHaveBeenCalledWith(REGISTRY_URL)
-    expect(probe.current.resetConfirmation.type).toBe("patch")
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.paylinkDirect,
-    ])
-    // Registry mode records nothing: the persisted address map is its own anchor.
+    await settle()
+    expect(probe.current.resetConfirmation.isOpen).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(recordWrites()).toHaveLength(0)
   })
 
@@ -606,8 +583,6 @@ describe("profile-boot reconciliation", () => {
       setVersion: setVersionMock,
       getContractAddress: async () => refs.toAddress!(ADDR.sponsorFPC),
       registerContractWithName: registerContractMock,
-      getFetchFunction: () => fetchMock,
-      getAddressRegistryURL: () => REGISTRY_URL,
     }
 
     const { probe } = boot(profileOptions(snapshotContracts()))
@@ -722,7 +697,7 @@ describe("profile-mode reset confirmation", () => {
 })
 
 describe("profile mode version bumps", () => {
-  it("major behaves as in registry mode: whole catalog, no fetch", async () => {
+  it("major clears the whole catalog, without fetching", async () => {
     env.storedVersion = "1.5.5"
     const { probe } = boot(profileOptions(snapshotContracts()))
 
@@ -738,7 +713,7 @@ describe("profile mode version bumps", () => {
     expect(setVersionMock).toHaveBeenCalledWith(CANONICAL)
   })
 
-  it("minor behaves as in registry mode: storage clear, no fetch", async () => {
+  it("minor clears storage, without fetching", async () => {
     env.storedVersion = "2.4.5"
     const { probe } = boot(profileOptions(snapshotContracts()))
 

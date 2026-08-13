@@ -34,7 +34,7 @@ import {
   resolverSelectionPolicy,
   selectManifestSipaResolver,
 } from "@obsidion/sdk"
-import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
+import { Network } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -352,7 +352,7 @@ export async function resolveClaimFpcSipaPins(
  * The oxide tuple for a deploy target. `deployContracts` runs ContractService with the oxide
  * overlay deliberately disabled (the local registry file is its source of truth), so the manifest
  * is loaded here rather than through `getOxideClient()`. Sandbox reads the file
- * `deploySandboxOxide.ts` just wrote; other networks fetch the shipped profile.
+ * `deploySandboxOxide.ts` just wrote; other networks take the env pair.
  */
 export async function loadOxideTupleForDeploy(
   network: Network,
@@ -365,16 +365,14 @@ export async function loadOxideTupleForDeploy(
     return extractOxideEnvTuple(manifest, version).tuple
   }
 
-  const profile = OXIDE_ENV_PROFILES[network]
-  const manifestUrl = override ?? profile?.manifestUrl
-  const version = process.env.OXIDE_VERSION ?? profile?.version
-  if (!manifestUrl || !version) {
+  const version = process.env.OXIDE_VERSION
+  if (!override || !version) {
     throw new Error(
-      `no oxide manifest profile for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_VERSION`,
+      `no oxide manifest pointer for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_VERSION`,
     )
   }
-  const response = await fetch(manifestUrl)
-  if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
+  const response = await fetch(override)
+  if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${override})`)
   return extractOxideEnvTuple(await response.json(), version).tuple
 }
 

@@ -1,30 +1,22 @@
 /**
- * Paylink freshness drift guard. Checks over the paylink compile pipeline
- * (Noir source → compiled artifacts → core constants → address registry →
- * live oxide manifest):
+ * Paylink freshness drift guard. Checks over the paylink pipeline
+ * (core constants → committed vk / address registry → live oxide manifest):
  *
- *   C. Class ids recomputed from the locally built paylink artifacts match
- *      EXPECTED_PAYLINK_CLASS_IDS in @obsidion/core/constants. Artifacts
- *      under packages/contracts/src/artifacts/target/ are BUILD OUTPUTS
- *      (gitignored), so C is meaningful only where a contracts build has
- *      run — locally, or right after a recompile. In a clean checkout with
- *      zero artifacts, C is skipped with a loud notice; PARTIAL artifact
- *      presence is still drift (a half-built target dir is never right).
  *   D. ZKJWT_VKEY_HASH constant matches the Poseidon2 hash of the committed
  *      zkJWT verification key (the email deposit binds vkey_hash from this
  *      constant). Both sides are committed, so D runs in a clean checkout.
  *   B. (--oxide-manifest) The registry's assertedToken testnet address
  *      matches `l2Token` for the pinned stream in the live oxide manifest.
+ *      The manifest pointer (URL + stack key) is resolved from the committed
+ *      staging profile's live version.
  *
  * No paylink address is baked into bytecode — the token, OIDC key registry,
  * and zkJWT vkey hash are all per-deposit note bindings read at claim — so a
  * token redeploy never moves a paylink class id and there is no hardcoded
  * Noir address to check.
  *
- * Default mode runs C + D (repo-internal, deterministic). In a clean CI
- * checkout C self-skips, leaving D as the enforceable repo-internal
- * invariant; B is enforced by the scheduled `--oxide-manifest` job (network
- * fetch).
+ * Default mode runs D (repo-internal, deterministic). B is enforced by the
+ * scheduled `--oxide-manifest` job (network fetch).
  *
  * Run from packages/backend:
  *   pnpm exec tsx scripts/check-paylink-freshness.ts [--oxide-manifest]
@@ -32,17 +24,13 @@
 import { readFileSync, existsSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath, pathToFileURL } from "url"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
 // Core constants is a leaf module (type-only @aztec imports), so importing
 // the TS source directly works under tsx without building any package —
 // required in CI, where no workspace dist/ exists after a bare install.
 import {
   CONTRACT_SERVICE_VERSION,
-  EXPECTED_PAYLINK_CLASS_IDS,
   Network,
-  OXIDE_ENV_PROFILES,
   ZKJWT_VKEY_HASH,
   ZKJWT_VK_BASE64,
 } from "../../core/src/constants/index.js"
@@ -59,15 +47,10 @@ const RECOMPILE_FIX =
 const MANIFEST_FIX =
   "1. cd packages/backend/address-registry && pnpm sync\n" + "  2. Commit the updated registry."
 
-/** Mirrors the table in deploy.ts (CONTRACT_DIR_TO_NAME /
- *  refreshPaylinkClassIdSnapshot). Enumerated in full on purpose — deriving the
- *  names from the dirs is how casing bugs get in. */
-export const PAYLINK_ARTIFACTS: Array<{ dir: string; pascal: string; key: string }> = [
-  { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" },
-  { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" },
-]
-
 export class DriftError extends Error {}
+
+/** Mirrors the `versionId` grammar in @obsidion/config-service's schema. */
+const VERSION_ID = /^v[1-9][0-9]{0,3}$/
 
 /** Reject malformed values BEFORE any comparison — a malformed value is its
  *  own loud failure, never a comparison input. Strict 64-nibble form, matching
@@ -108,62 +91,13 @@ interface Drift {
   fix: string
 }
 
-/** True when no artifact was found at all (clean checkout — build outputs
- *  are gitignored). Check C is skipped in that case; anything between
- *  zero and all-four present is drift, handled by checkArtifactClassIds. */
-export function noArtifactsBuilt(artifactJsonByKey: Record<string, unknown | undefined>): boolean {
-  return PAYLINK_ARTIFACTS.every(({ key }) => artifactJsonByKey[key] === undefined)
-}
-
-/** Check C: class ids recomputed from locally built artifacts vs the
- *  constants snapshot. Missing artifact (when any exist) or missing
- *  constants key is drift, not skip. */
-export async function checkArtifactClassIds(args: {
-  artifactJsonByKey: Record<string, unknown | undefined>
-  expected: Record<string, string | undefined>
-}): Promise<Drift[]> {
-  const drifts: Drift[] = []
-  for (const { dir, key } of PAYLINK_ARTIFACTS) {
-    const artifactJson = args.artifactJsonByKey[key]
-    if (artifactJson === undefined) {
-      drifts.push({
-        check: "C",
-        message: `Committed artifact for ${dir} is missing`,
-        fix: RECOMPILE_FIX,
-      })
-      continue
-    }
-    const expected = args.expected[key]
-    if (!expected) {
-      drifts.push({
-        check: "C",
-        message: `EXPECTED_PAYLINK_CLASS_IDS has no entry for ${key}`,
-        fix: RECOMPILE_FIX,
-      })
-      continue
-    }
-    const artifact = loadContractArtifact(artifactJson as any)
-    const contractClass = await getContractClassFromArtifact(artifact)
-    const computed = contractClass.id.toString()
-    if (!sameAddress(computed, assertHexAddress(expected, `EXPECTED_PAYLINK_CLASS_IDS.${key}`))) {
-      drifts.push({
-        check: "C",
-        message: `${key}: committed artifact computes class id ${computed} but EXPECTED_PAYLINK_CLASS_IDS says ${expected}`,
-        fix: RECOMPILE_FIX,
-      })
-    }
-  }
-  return drifts
-}
-
 /** Check D: ZKJWT_VKEY_HASH constant vs the Poseidon2 hash of the committed
- *  zkJWT verification key. The vkey hash used to be a baked global in
- *  paylink_email (caught by Check C via the class id); it is a
- *  per-deposit note binding sourced from this constant, so it no longer moves
- *  any class id. A zkJWT circuit change that regenerates the vk without
- *  refreshing the constant strands every email-paylink deposit on a stale key (claim fails). Both
- *  the constant and circuits/zkJWT/target/vk/vk are committed, so — unlike Check C — this runs in a
- *  clean CI checkout.
+ *  zkJWT verification key. The vkey hash is a per-deposit note binding
+ *  sourced from this constant (never baked into paylink bytecode), so a
+ *  zkJWT circuit change that regenerates the vk without refreshing the
+ *  constant strands every email-paylink deposit on a stale key (claim
+ *  fails). Both the constant and circuits/zkJWT/target/vk/vk are committed,
+ *  so this runs in a clean CI checkout.
  *
  *  Mirrors deploy.ts `refreshZkJwtVkeyHash`: the vk file is the raw
  *  concatenation of 32-byte big-endian field elements (the same array bb
@@ -215,6 +149,49 @@ export async function checkVkeyHash(args: {
     })
   }
   return drifts
+}
+
+/** Check B's manifest pointer: the live version's `oxide` block in the committed
+ *  staging profile. Read as plain JSON (this script does not depend on
+ *  @obsidion/config-service), so both the live-version rule and the shape are
+ *  reimplemented here — a malformed committed profile is a loud DriftError, not
+ *  an incidental TypeError. Ids are `v<n>` and the highest is live, ordered by
+ *  the numeric suffix like the leaf's own resolver (lexicographic would rank
+ *  `v9` above `v10`). */
+export function resolveStagingOxidePointer(profileDoc: any): {
+  manifestUrl: string
+  stack: string
+} {
+  const versions = profileDoc?.versions
+  if (!versions || typeof versions !== "object" || Array.isArray(versions)) {
+    throw new DriftError("staging profile carries no `versions` map")
+  }
+  const ids = Object.keys(versions)
+  if (ids.length === 0) {
+    throw new DriftError("staging profile carries no versions")
+  }
+  // Same id grammar the schema enforces. Leading zeros are refused there so the numeric suffix is
+  // a total order; accepting `v01` here would rank it against `v1` as an equal.
+  const malformed = ids.filter((id) => !VERSION_ID.test(id))
+  if (malformed.length > 0) {
+    throw new DriftError(`staging profile has malformed version ids: ${malformed.join(", ")}`)
+  }
+  let liveId = ids[0]!
+  for (const id of ids) {
+    if (Number(id.slice(1)) > Number(liveId.slice(1))) liveId = id
+  }
+  const version = versions[liveId]
+  if (!version || typeof version !== "object") {
+    throw new DriftError(`staging profile versions["${liveId}"] is not an object`)
+  }
+  const { manifestUrl, stack } = version.oxide ?? {}
+  if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
+    throw new DriftError(`staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`)
+  }
+  if (typeof stack !== "string" || stack.length === 0) {
+    throw new DriftError(`staging profile versions["${liveId}"].oxide.stack is missing or empty`)
+  }
+  return { manifestUrl, stack }
 }
 
 /** Check B: registry assertedToken vs the live oxide manifest's `l2Token`
@@ -303,19 +280,42 @@ async function main(): Promise<void> {
   )
 
   if (oxideManifestMode) {
-    const profile = OXIDE_ENV_PROFILES[Network.TESTNET]
-    if (!profile) {
-      throw new DriftError("OXIDE_ENV_PROFILES has no testnet entry — nothing to check against")
+    // A rollup migration is a NEW document (staging-v6.json), not a new version inside this one,
+    // so the caller names the current one. No default: a stale default is exactly the failure
+    // this guards against — it would sit green against a retired deployment forever.
+    const profileId = process.env.STAGING_PROFILE_ID
+    if (!profileId) {
+      throw new DriftError(
+        "STAGING_PROFILE_ID is required — name the staging profile document to check " +
+          "(the same id the deployed wallets pin, e.g. staging-v5)",
+      )
     }
+    const profilePath = resolve(
+      repoRoot,
+      `packages/backend/config-service/profiles/${profileId}.json`,
+    )
+    if (!existsSync(profilePath)) {
+      throw new DriftError(
+        `no committed profile at ${profilePath} — set STAGING_PROFILE_ID to the current staging document`,
+      )
+    }
+    const profileDoc = JSON.parse(readFileSync(profilePath, "utf-8"))
+    if (profileDoc?.profileId !== profileId) {
+      throw new DriftError(
+        `profile ${profileId}.json declares profileId "${profileDoc?.profileId}" — the committed ` +
+          "document and its filename disagree",
+      )
+    }
+    const pointer = resolveStagingOxidePointer(profileDoc)
     // Retry transient fetch failures so an infra blip reads as "manifest
     // unreachable", not a drift-shaped red that trains people to ignore B.
-    const manifest = await fetchManifestWithRetry(profile.manifestUrl)
-    report(checkManifestToken({ manifest, stream: profile.version, registry }))
+    const manifest = await fetchManifestWithRetry(pointer.manifestUrl)
+    report(checkManifestToken({ manifest, stream: pointer.stack, registry }))
     return
   }
 
-  // The zkJWT vk is committed (unlike the gitignored paylink artifacts), so a
-  // missing file is a broken checkout — a loud error, never a skip.
+  // The zkJWT vk is committed, so a missing file is a broken checkout — a
+  // loud error, never a skip.
   const vkPath = resolve(repoRoot, "packages/contracts/circuits/zkJWT/target/vk/vk")
   if (!existsSync(vkPath)) {
     throw new DriftError(
@@ -325,36 +325,7 @@ async function main(): Promise<void> {
   }
   const vkBuffer = readFileSync(vkPath)
 
-  const artifactJsonByKey: Record<string, unknown | undefined> = {}
-  for (const { dir, pascal, key } of PAYLINK_ARTIFACTS) {
-    const path = resolve(
-      repoRoot,
-      `packages/contracts/src/artifacts/target/${dir}/${dir}-${pascal}.json`,
-    )
-    artifactJsonByKey[key] = existsSync(path) ? JSON.parse(readFileSync(path, "utf-8")) : undefined
-  }
-
-  const drifts = [
-    ...(await checkVkeyHash({ vkBuffer, expected: ZKJWT_VKEY_HASH, vkBase64: ZKJWT_VK_BASE64 })),
-  ]
-  if (noArtifactsBuilt(artifactJsonByKey)) {
-    // Build outputs are gitignored — a clean checkout (CI) legitimately has
-    // none. Loud notice, never a silent skip; Check D above and Check B in
-    // the scheduled job remain the CI-enforceable invariants.
-    console.log(
-      "ℹ️  Check C skipped: no paylink artifacts built in this checkout " +
-        "(packages/contracts/src/artifacts/target/ is a gitignored build output). " +
-        "Run `pnpm build-contracts` locally for full coverage.",
-    )
-  } else {
-    drifts.push(
-      ...(await checkArtifactClassIds({
-        artifactJsonByKey,
-        expected: EXPECTED_PAYLINK_CLASS_IDS as Record<string, string | undefined>,
-      })),
-    )
-  }
-  report(drifts)
+  report(await checkVkeyHash({ vkBuffer, expected: ZKJWT_VKEY_HASH, vkBase64: ZKJWT_VK_BASE64 }))
 }
 
 // Only run as a CLI — the test file imports the helpers above.

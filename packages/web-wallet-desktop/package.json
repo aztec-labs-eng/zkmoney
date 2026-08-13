@@ -42,8 +42,8 @@
         "to": "web"
       },
       {
-        "from": "registry-snapshot",
-        "to": "registry-snapshot"
+        "from": "build-meta.json",
+        "to": "build-meta.json"
       }
     ],
     "mac": {

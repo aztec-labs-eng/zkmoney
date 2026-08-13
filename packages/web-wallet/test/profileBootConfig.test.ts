@@ -1,11 +1,12 @@
 // @vitest-environment node
 /**
- * The boot bridge: `VITE_CONFIG_PROFILE_URL` picks between profile mode and the address-registry
- * boot, and the config it seeds is what every synchronous `getConfig()` consumer reads.
+ * The boot path: `VITE_CONFIG_PROFILE_URL` names the profile that supplies the endpoints and the
+ * contract snapshot, and the config it seeds is what every synchronous `getConfig()` consumer
+ * reads.
  */
 import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { getConfig, loadConfig, resolveBootConfig } from "../src/config/env"
+import { getConfig, resolveBootConfig } from "../src/config/env"
 import { analyticsUrl } from "../src/lib/analytics"
 
 const PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
@@ -87,35 +88,32 @@ function serve(document: unknown, status = 200) {
   })) as unknown as typeof fetch
 }
 
-function boot(env: Record<string, string | undefined>, fetchImpl: typeof fetch) {
-  return resolveBootConfig({ env, fetchImpl })
+function boot(
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch,
+  runtime?: { nodeUrl?: string; l1RpcUrl?: string },
+) {
+  return resolveBootConfig({ env, fetchImpl, ...(runtime ? { runtime } : {}) })
 }
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("registry mode", () => {
-  it("seeds today's config and options, and never fetches", async () => {
+describe("a missing profile URL", () => {
+  it("is fatal before anything is fetched", async () => {
     const fetchImpl = serve(sandboxProfile())
-    const result = await boot({}, fetchImpl)
 
-    expect(result.config).toEqual(loadConfig({}))
-    expect(result.contractServiceOptions).toEqual({
-      useHardcodedArtifact: true,
-      addressRegistryURL: "http://localhost:8082/addresses/latest.json",
-      oxideEnvProfile: { manifestUrl: "http://localhost:8082/oxide/sandbox.json", version: "v4" },
-    })
-    expect(result.zkJwtVkeySkew).toBe(false)
-    expect(getConfig()).toBe(result.config)
+    await expect(boot({}, fetchImpl)).rejects.toThrow(/VITE_CONFIG_PROFILE_URL/)
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it("an expected profile id alone stays inert — unsetting the URL is the revert", async () => {
+  it("an expected profile id alone enables nothing", async () => {
     const fetchImpl = serve(sandboxProfile())
-    const result = await boot({ VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox" }, fetchImpl)
 
-    expect(result.contractServiceOptions.source).toBeUndefined()
+    await expect(boot({ VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox" }, fetchImpl)).rejects.toThrow(
+      /VITE_CONFIG_PROFILE_URL/,
+    )
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 })
@@ -134,8 +132,6 @@ describe("profile mode", () => {
     expect(result.contractServiceOptions.config?.contracts.paylinkDirect).toEqual({
       classId: F32(106),
     })
-    // The registry is not a source in profile mode.
-    expect(result.contractServiceOptions.addressRegistryURL).toBeUndefined()
   })
 
   it("an explicitly-set VITE_* still wins over the profile", async () => {
@@ -261,7 +257,6 @@ describe("a deployed bundle's empty-string env", () => {
     VITE_NODE_URL: "",
     VITE_L1_RPC_URL: "",
     VITE_ACCOUNT_SERVICE_URL: "",
-    VITE_REGISTRY_URL: "",
     VITE_OXIDE_MANIFEST_URL: "",
     VITE_OXIDE_VERSION: "",
   }
@@ -285,8 +280,7 @@ describe("a deployed bundle's empty-string env", () => {
 })
 
 describe("degradations", () => {
-  it("a profile for another network boots the registry path with a warning", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  it("a profile for another network is fatal", async () => {
     const profile = sandboxProfile() as Record<string, any>
     profile.network = "testnet"
     profile.shared.l1ChainId = 11155111
@@ -301,14 +295,28 @@ describe("degradations", () => {
       oxide: { ...profile.versions.v1.oxide, manifestUrl: "https://manifest.example/staging.json" },
     }
 
-    const result = await boot(PROFILE_ENV, serve(profile))
+    await expect(boot(PROFILE_ENV, serve(profile))).rejects.toThrow(/is for network "testnet"/)
+  })
 
-    expect(result.contractServiceOptions).toEqual({
-      useHardcodedArtifact: true,
-      addressRegistryURL: "http://localhost:8082/addresses/latest.json",
-      oxideEnvProfile: { manifestUrl: "http://localhost:8082/oxide/sandbox.json", version: "v4" },
+  // The desktop launcher injects the user's saved endpoints into the page. Profile boot is
+  // mandatory, so a merge that let the profile win would make that settings screen inert.
+  it("a host-injected endpoint outranks the profile's", async () => {
+    const result = await boot(PROFILE_ENV, serve(sandboxProfile()), {
+      nodeUrl: "http://desktop-node.test",
+      l1RpcUrl: "http://desktop-l1.test",
     })
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('is for network "testnet"'))
+
+    expect(result.config.nodeUrl).toBe("http://desktop-node.test")
+    expect(result.config.l1RpcUrl).toBe("http://desktop-l1.test")
+  })
+
+  it("the profile supplies the endpoints no host override names", async () => {
+    const result = await boot(PROFILE_ENV, serve(sandboxProfile()), {
+      nodeUrl: "http://desktop-node.test",
+    })
+
+    expect(result.config.nodeUrl).toBe("http://desktop-node.test")
+    expect(result.config.l1RpcUrl).toBe("http://profile-l1.test")
   })
 
   it("vkey skew is reported and boot proceeds", async () => {

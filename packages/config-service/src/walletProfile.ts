@@ -26,9 +26,9 @@ export class WalletProfileError extends Error {
 }
 
 /**
- * The one failure a root may recover from: the right document for the wrong session. The profile
- * has nothing to say about a network it does not describe, so booting the registry path is the
- * honest answer. Every other failure is fatal — a torn-down or wrong-identity profile must not boot.
+ * The right document for the wrong session. The profile has nothing to say about a network it
+ * does not describe; like every other failure here it is fatal — the profile is the only address
+ * source, so a wrong-network document must not boot.
  */
 export class ProfileNetworkMismatchError extends WalletProfileError {
   constructor(
@@ -99,10 +99,10 @@ export async function resolveWalletProfile(
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   })
 
-  // Two mixup axes, two checks. `profileId` asks "is this the document this build was built
-  // against" — the URL is untrusted config and cannot vouch for itself, while the expected id is
-  // baked in and can. It runs FIRST so a wrong document is always fatal: only the narrower
-  // network question is allowed to degrade to registry mode.
+  // Two mixup axes, two checks, both fatal. `profileId` asks "is this the document this build
+  // was built against" — the URL is untrusted config and cannot vouch for itself, while the
+  // expected id is baked in and can. It runs FIRST so a wrong document is named as such before
+  // the narrower network question.
   if (profile.profileId !== expectedProfileId) {
     throw new WalletProfileError(
       "IDENTITY_MISMATCH",

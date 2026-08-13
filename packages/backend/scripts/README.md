@@ -80,15 +80,12 @@ always means a bug, never a silent skip.
 
 Skips the entire pipeline above. Instead:
 
-1. Reads the assertedToken address from the registry for the target network
-2. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` from the current zkJWT circuit
-3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
-4. Compiles the paylink contracts (email, direct)
-5. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
-   (`EXPECTED_PAYLINK_CLASS_IDS`); consumers in the SDK
-   import from there
+1. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` (and the committed vk) from the
+   current zkJWT circuit
+2. Compiles the paylink contracts (email, direct) and prints their class ids
 
-No wallet, PXE, or node connection needed. Assumes classes are already registered on-chain.
+No registry, wallet, PXE, or node connection needed. Assumes classes are already registered
+on-chain.
 
 ## Options
 

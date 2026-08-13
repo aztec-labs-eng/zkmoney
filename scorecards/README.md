@@ -40,9 +40,9 @@ again.
   the App Store release path
 - Wallet contracts ([scorecard](wallet-contracts-scorecard.md)) — zk.money's own L2 Noir set plus
   the L1 contracts we deploy ourselves
-- Backend services ([scorecard](backend-services-scorecard.md)) — email-registry (with the
-  [JWK](glossary.md#jwk-and-jwks) cron), address-registry, and config-service, its planned
-  replacement
+- Backend services ([scorecard](backend-services-scorecard.md)) — config-service (the profile
+  documents every wallet and service boots from), the [JWK](glossary.md#jwk-and-jwks) cron, and
+  account-service
 
 Each card defines its own scope under **Component Description** and **Interfaces**.
 

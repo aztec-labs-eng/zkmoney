@@ -52,10 +52,11 @@ npm run build:web
 # SKIP_MONOREPO_BUILD=1 npm run build:web     # fast path when front-core is already built
 
 # For a real tier, override the target via shell env (shell wins over desktop.env),
-# e.g. testnet — the same six values deploy-web-wallet.yml bakes; the two RPC URLs
+# e.g. testnet — the same values deploy-web-wallet.yml bakes (account-service is optional); the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
-  VITE_REGISTRY_URL=https://addresses.staging.zk.money \
+  VITE_CONFIG_PROFILE_URL=https://config.staging.zk.money/profiles/staging-v5.json \
+  VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
   VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
   VITE_PASSKEY_RP_ID=zkmoney-web-wallet.vercel.app \
   npm run build:web
@@ -111,7 +112,7 @@ it ever does, the web-root file wins. `assets/Sen-VariableFont.ttf` (copied from
 renders in the design system's Sen face; its styles mirror the `@obsidion/web-ds` tokens (kept in
 sync by hand — the page is standalone HTML).
 
-## Outage resilience (endpoint overrides + registry snapshot)
+## Outage resilience (endpoint overrides)
 
 The app is meant to keep working when zk.money's hosting is down, so the endpoints it depends on
 degrade in two ways:
@@ -122,8 +123,8 @@ degrade in two ways:
   the served `index.html` as `window.__ZKMONEY_ENDPOINTS__`, which web-wallet's `env.ts` reads ahead
   of the baked env — so a packaged app retargets with no rebuild; the enclave value retargets the
   `/svc/enclave` proxy live (transport only — the TEE must still pass attestation). Only
-  non-trust-anchor endpoints are exposed: the registry and oxide-manifest URLs stay non-editable
-  until those documents are signed. A "Reset all to defaults" button clears every override. Users
+  non-trust-anchor endpoints are exposed: the config-profile and oxide-manifest URLs stay
+  non-editable until those documents are signed. A "Reset all to defaults" button clears every override. Users
   edit them on the **settings page** at `/desktop-settings`: served by the local server (part of
   this package, not the wallet bundle, so it works even when the wallet can't boot). Reachable four
   ways — the app opens it automatically when the startup probe finds the effective L1 RPC
@@ -134,13 +135,13 @@ degrade in two ways:
   per-boot token so wallet-origin scripts can't rewrite endpoints. Endpoints are read at wallet
   launch, so "Save & relaunch wallet" restarts the Chrome window to apply them; "Reset all to
   defaults" only clears the form fields — nothing changes until Save & relaunch.
-- **Address registry — bundled snapshot fallback, no user action.** `build-web.sh` snapshots the
-  registry document into `registry-snapshot/` at bundle time, wallet registry reads are routed
-  through the local `/svc/registry` proxy, and when the live registry is unreachable (network error
-  or 5xx) the proxy serves the snapshot instead (marked with an
-  `X-Zkmoney-Registry-Fallback: snapshot` response header). Contract addresses roll rarely, so a
-  build-time snapshot stays valid; `meta.json` records when and where it was fetched, and the
-  settings page displays it.
+- **Config profile — no fallback, and this bounds the whole story.** The wallet resolves its
+  contract addresses from the config profile named by the baked `VITE_CONFIG_PROFILE_URL` on every
+  launch, and a document it cannot fetch or validate is a fatal, retryable boot error by design —
+  serving a stale one would boot the wallet against addresses the deployment has moved off. So the
+  app survives a zk.money *hosting* outage, not a config-CDN or general network outage.
+  `build-meta.json` records when the bundle was built and which endpoints it baked; the settings
+  page displays it.
 
 Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working
@@ -215,5 +216,5 @@ Azure Trusted Signing skeleton for when the service is procured.
 ## Follow-ups
 
 Windows code signing (Azure Trusted Signing); auto-update via electron-updater (viable for macOS
-once signing secrets are configured); `wallet.zk.money` migration once the web wallet itself moves
-(U9); Windows registry App-Paths Chrome lookup.
+once signing secrets are configured); `wallet.zk.money` migration once the web wallet itself
+moves; Windows registry App-Paths Chrome lookup.

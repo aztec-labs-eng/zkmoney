@@ -74,8 +74,6 @@ const {
     setVersion: setVersionMock,
     getVersion: vi.fn(async () => "0.0.1"),
     getNetwork: () => "testnet",
-    getFetchFunction: () => async () => new Response("{}"),
-    getAddressRegistryURL: () => "https://registry.invalid/addresses",
   }
   return {
     fakeOxideClient,

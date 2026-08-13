@@ -17,7 +17,7 @@ BASIC_AUTH_USER="${BASIC_AUTH_USER:-}"
 BASIC_AUTH_PASS="${BASIC_AUTH_PASS:-}"
 
 : > "${APP}/.env.production"
-for key in VITE_NETWORK VITE_NODE_URL VITE_REGISTRY_URL VITE_ACCOUNT_SERVICE_URL \
+for key in VITE_NETWORK VITE_NODE_URL VITE_ACCOUNT_SERVICE_URL \
            VITE_L1_RPC_URL VITE_PASSKEY_RP_ID VITE_ZKMONEY_API_URL VITE_APP_VERSION \
            VITE_CONFIG_PROFILE_URL VITE_CONFIG_EXPECTED_PROFILE_ID \
            VITE_PREDICATE_API_KEY VITE_PREDICATE_VERIFICATION_HASH VITE_PREDICATE_CHAIN \
@@ -50,7 +50,7 @@ if [ "${SLOT}" = "production" ]; then PROD="--prod"; fi
 # shellcheck disable=SC2086  # PROD is one optional flag, deliberately unquoted
 vercel build ${PROD} --token="${VERCEL_TOKEN}" --cwd "${APP}" || exit 1
 
-# Without the network target the bundle still builds and boots against localhost defaults.
+# Without the profile pair the bundle still builds, then refuses to boot — hence the grep below.
 # Both endpoints are checked because a Vercel project env var of the same name outranks the
 # .env.production written above (vercel build puts the pulled env in process.env, which
 # Vite's loadEnv prefers) and would replace one while the other still looks right.

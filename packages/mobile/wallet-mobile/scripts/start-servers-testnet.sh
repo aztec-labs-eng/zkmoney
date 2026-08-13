@@ -36,11 +36,10 @@ if [ -z "${L1_RPC_URL_TESTNET:-}" ]; then
   echo "Do not use the Aztec node URL here; AZTEC_NODE_URL is already $AZTEC_NODE_URL."
   exit 1
 fi
-# Point every service at the *local* address registry below (port 8082)
-# instead of the default public registry.obsidion.xyz/addresses, whose
-# 0.1.0/oidcKeyRegistry entry is stale (0x1c44...) versus this checkout's
-# packages/backend/address-registry/deployed-contracts.json (0x1759...).
-ADDRESS_REGISTRY_URL="http://localhost:8082"
+
+# The document every profile-mode consumer here boots from (config-service below).
+CONFIG_PROFILE_URL="http://localhost:8083/profiles/staging-v5.json"
+CONFIG_EXPECTED_PROFILE_ID="staging-v5"
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
@@ -59,33 +58,24 @@ echo "Ensuring DB tables exist..."
 
 echo ""
 echo "Starting services..."
-echo "  Address Registry    → localhost:8082"
 echo "  Config Service     → localhost:8083 (committed profiles/staging-v5.json)"
 echo "  OIDC JWK cron      → hourly OidcKeyRegistry sync (no port)"
 echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5060 8082 8083; do
+for port in 5060 8083; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
 sleep 1
 
-# 3. Start address registry first — other services fetch addresses from it
-(cd "$BACKEND_DIR/address-registry" && \
-  PORT=8082 npx tsx serve.ts) &
-PID_ADDR=$!
-sleep 2
-
-# 3b. Config service — serves the committed profiles/staging-v5.json, so a device
+# 3. Config service — serves the committed profiles/staging-v5.json, so a device
 # build can boot in profile mode against the same document staging publishes.
 # The leaf's package entry points at gitignored dist/, so build before serving: a clean checkout
 # has none, and after a leaf edit the server would otherwise run code the checkout no longer has.
 (cd "$BACKEND_DIR" && pnpm build:config-service) || {
   echo "@obsidion/config-service build failed"
-  # The cleanup trap is installed further down, so take the registry with us.
-  kill $PID_ADDR 2>/dev/null
   exit 1; }
 (cd "$BACKEND_DIR/config-service" && \
   PORT=8083 npx tsx src/serve.ts) &
@@ -93,13 +83,12 @@ PID_CONFIG=$!
 # Probe the document itself, not just the port: a server that exits during boot would otherwise
 # leave the launcher reporting every service started.
 for _ in $(seq 1 20); do
-  curl -sf -m 3 http://localhost:8083/profiles/staging-v5.json >/dev/null 2>&1 && break
+  curl -sf -m 3 "$CONFIG_PROFILE_URL" >/dev/null 2>&1 && break
   sleep 1
 done
-curl -sf -m 3 http://localhost:8083/profiles/staging-v5.json >/dev/null 2>&1 || {
+curl -sf -m 3 "$CONFIG_PROFILE_URL" >/dev/null 2>&1 || {
   echo "config-service did not serve profiles/staging-v5.json on 8083"
-  # Everything started so far, not just this one: the cleanup trap is installed further down.
-  kill $PID_CONFIG $PID_ADDR 2>/dev/null
+  kill $PID_CONFIG 2>/dev/null
   exit 1; }
 
 # Account service (oxide name-claim signer + a1 gasless stack). Opt-in: it needs an
@@ -124,22 +113,22 @@ else
   echo "  (account-service skipped — set OXIDE_ACCOUNT_REGISTRY to enable)"
 fi
 
-# 4. Start the OIDC JWK sync cron in background
+# 4. Start the OIDC JWK sync cron in background (boots from the profile served above)
 (cd "$BACKEND_DIR/oidc-jwk-cron" && \
   NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
-  ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
+  CONFIG_PROFILE_URL=$CONFIG_PROFILE_URL \
+  CONFIG_EXPECTED_PROFILE_ID=$CONFIG_EXPECTED_PROFILE_ID \
   npx tsx jwk-cron.ts) &
 PID_JWK_CRON=$!
 
 echo ""
 echo "All services started ($NETWORK)"
-echo "  Address Registry PID: $PID_ADDR"
 echo "  Config Service   PID: $PID_CONFIG"
 echo "  OIDC JWK cron    PID: $PID_JWK_CRON"
 [ -n "$PID_ACCOUNT" ] && echo "  Account Service  PID: $PID_ACCOUNT"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_JWK_CRON $PID_ADDR $PID_CONFIG $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_JWK_CRON $PID_CONFIG $PID_ACCOUNT 2>/dev/null; exit" SIGINT SIGTERM
 wait

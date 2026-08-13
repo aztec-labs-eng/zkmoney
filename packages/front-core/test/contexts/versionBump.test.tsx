@@ -1,11 +1,13 @@
 /**
  * ContractServiceProvider x version-bump dispatch - provider-MOUNTED branch matrix.
  *
- * Drives each VersionBump branch by fixing the bundled version (canonical = 2.5.5)
+ * The mocked no-arg getInstance() makes every case an ADOPTED instance (the v4-restore boot's
+ * shape). Drives each VersionBump branch by fixing the bundled version (canonical = 2.5.5)
  * and varying the stored version returned by getVersion, then asserts what the
  * provider evicts and whether it commits the new version:
  *   - major     -> confirm evicts the WHOLE catalog, then bumps
- *   - patch     -> confirm evicts EVERY changed contract (not a hardcoded subset), then bumps
+ *   - patch     -> skipped on an adopted instance (immutable frozen documents; nothing to
+ *                  reconcile) — no dialog, no fetch, no eviction, no bump
  *   - downgrade -> refuses to boot (surfaces a fatal error); no eviction, no bump
  *   - none      -> no dialog, no eviction, no bump
  *
@@ -18,14 +20,13 @@ import { render, waitFor, act } from "@testing-library/react"
 
 const CANONICAL = "2.5.5"
 
-const { fakeService, removeContractMock, setVersionMock, balanceClearMock, tokenClearMock, getVersionMock, fetchMock } =
+const { fakeService, removeContractMock, setVersionMock, balanceClearMock, tokenClearMock, getVersionMock } =
   vi.hoisted(() => {
     const removeContractMock = vi.fn(async () => {})
     const setVersionMock = vi.fn(async () => {})
     const balanceClearMock = vi.fn(async () => {})
     const tokenClearMock = vi.fn(async () => {})
     const getVersionMock = vi.fn(async () => "2.5.5")
-    const fetchMock = vi.fn(async () => new Response("{}"))
     const benignOxideClient = {
       getCurrentTuple: () => null,
       subscribe: () => () => {},
@@ -38,13 +39,10 @@ const { fakeService, removeContractMock, setVersionMock, balanceClearMock, token
       removeContract: removeContractMock,
       setVersion: setVersionMock,
       getNetwork: () => "testnet",
-      getFetchFunction: () => fetchMock,
-      getAddressRegistryURL: () => "https://registry.invalid/addresses",
       getRegistryContractAddress: vi.fn(async () => null),
-      getArtifactHashForContract: vi.fn(async () => "old"),
       getL1Addresses: vi.fn(async () => ({})),
     }
-    return { fakeService, removeContractMock, setVersionMock, balanceClearMock, tokenClearMock, getVersionMock, fetchMock }
+    return { fakeService, removeContractMock, setVersionMock, balanceClearMock, tokenClearMock, getVersionMock }
   })
 
 vi.mock("@obsidion/sdk", async () => {
@@ -87,7 +85,7 @@ vi.mock("../../src/contexts/useStorageContext", () => {
   return { useStorageContext: () => value }
 })
 
-import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS_NAME } from "@obsidion/sdk"
 import {
   ContractServiceProvider,
   useContractServiceContext,
@@ -129,7 +127,6 @@ function mount() {
 beforeEach(() => {
   vi.clearAllMocks()
   getVersionMock.mockResolvedValue(CANONICAL)
-  fetchMock.mockResolvedValue(new Response("{}"))
 })
 
 describe("version-bump dispatch", () => {
@@ -150,35 +147,17 @@ describe("version-bump dispatch", () => {
     expect(setVersionMock).toHaveBeenCalledTimes(1)
   })
 
-  it("patch: confirm evicts EVERY changed contract, not a hardcoded subset", async () => {
+  it("patch: an adopted instance skips reconciliation — no dialog, no eviction, no bump", async () => {
     getVersionMock.mockResolvedValue("2.5.4") // patch (index 2 differs)
-    // Two changed contracts, neither of which the old handler special-cased
-    // (it only ever removed oidcKeyRegistry + assertedToken). Flagged via an
-    // artifactHash mismatch so no address plumbing is needed.
-    fetchMock.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          [CANONICAL]: {
-            [DEFAULT_CONTRACTS.sponsorFPC]: { artifactHash: "new" },
-            [DEFAULT_CONTRACTS.paylinkEmail]: { artifactHash: "new" },
-          },
-        }),
-      ),
-    )
     const { probe } = mount()
-    await waitFor(() => {
-      expect(probe.current.resetConfirmation.isOpen).toBe(true)
-      expect(probe.current.resetConfirmation.type).toBe("patch")
-    })
+    // give the effects a tick to settle
     await act(async () => {
-      await probe.current.handleResetConfirm()
+      await new Promise((r) => setTimeout(r, 0))
     })
-    expect(removeContractMock).toHaveBeenCalledWith(DEFAULT_CONTRACTS.sponsorFPC)
-    expect(removeContractMock).toHaveBeenCalledWith(DEFAULT_CONTRACTS.paylinkEmail)
-    expect(removeContractMock).toHaveBeenCalledTimes(2)
-    // No token contract changed -> balance/token caches untouched.
+    expect(probe.current.resetConfirmation.isOpen).toBe(false)
+    expect(removeContractMock).not.toHaveBeenCalled()
     expect(balanceClearMock).not.toHaveBeenCalled()
-    expect(setVersionMock).toHaveBeenCalledTimes(1)
+    expect(setVersionMock).not.toHaveBeenCalled()
   })
 
   it("downgrade: refuses to boot - no eviction, no version write", async () => {

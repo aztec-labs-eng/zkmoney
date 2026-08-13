@@ -88,6 +88,7 @@ export async function setupFeesTestHarness(
     wallet.pxe,
     Network.SANDBOX,
     {
+      source: "local-ledger",
       useHardcodedArtifact: isLocalArtifact,
     },
   )

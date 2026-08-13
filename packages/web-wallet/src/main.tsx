@@ -1,7 +1,7 @@
 import React from "react"
 import ReactDOM from "react-dom/client"
 import { App } from "./App"
-import { resolveBootConfig, resolveRegistryBootConfig, type WebBootConfig } from "./config/env"
+import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
@@ -44,16 +44,11 @@ let bootAttempt: Promise<WebBootConfig> | undefined
  * retry rather than mounting on defaults.
  */
 function BootGate() {
-  // Registry mode resolves without touching the network, so it mounts on the first commit exactly
-  // as it did before the gate existed — no splash frame, no extra tick, and a config throw still
-  // reaches the boundary above rather than this screen. Unsetting the URL reverts the boot
-  // sequence too, not just the values.
-  const [boot, setBoot] = React.useState<WebBootConfig | undefined>(resolveRegistryBootConfig)
+  const [boot, setBoot] = React.useState<WebBootConfig>()
   const [error, setError] = React.useState<Error>()
   const [attempt, setAttempt] = React.useState(0)
 
   React.useEffect(() => {
-    if (boot && attempt === 0) return
     let live = true
     void (bootAttempt ??= resolveBootConfig()).then(
       (resolved) => live && setBoot(resolved),

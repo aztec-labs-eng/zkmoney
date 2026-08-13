@@ -22,7 +22,6 @@ import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
-import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
@@ -709,10 +708,10 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Hold a derived escrow instance to the class the deployment states. The instance class comes
-   * from the bundled artifact, so this compares what the deployment states against what this
-   * binary compiles. Which types are asserted stays keyed on the baked map, so a profile listing
-   * other contracts never widens the check; what a supported type is asserted AGAINST is the served
-   * class id when a config states one.
+   * from the bundled artifact, so this compares what the served config states against what this
+   * binary compiles. `getConfiguredClassId` throws when the document omits the entry — a profile
+   * cannot skip the check by leaving it out; only a local-ledger service (the deploy tooling,
+   * which states no class ids) skips.
    *
    * Every path that derives an escrow instance to fund must call this. A creation path that skips
    * it can fund a counterfactual address of the old class after the deployment rolls, and the link
@@ -720,18 +719,13 @@ export class PaylinkService extends ServiceBase {
    * the funds are unreachable.
    */
   private assertEscrowClass(escrowtype: ContractName, instance: { currentContractClassId: Fr }) {
-    const bakedClassId = EXPECTED_PAYLINK_CLASS_IDS[escrowtype]
-    if (!bakedClassId) return
-    const actualClassId = instance.currentContractClassId.toString()
     const servedClassId = this.contractService.getConfiguredClassId(escrowtype)
-    // The profile schema accepts mixed-case hex, so a served id is compared canonically. The
-    // baked constant is compared exactly.
-    const matches = servedClassId
-      ? actualClassId.toLowerCase() === servedClassId.toLowerCase()
-      : actualClassId === bakedClassId
+    if (!servedClassId) return
+    const actualClassId = instance.currentContractClassId.toString()
+    // The profile schema accepts mixed-case hex, so the served id is compared canonically.
     assert(
-      matches,
-      `Unexpected class ID for ${escrowtype}: got ${actualClassId}, expected ${servedClassId ?? bakedClassId}`,
+      actualClassId.toLowerCase() === servedClassId.toLowerCase(),
+      `Unexpected class ID for ${escrowtype}: got ${actualClassId}, expected ${servedClassId}`,
     )
   }
 

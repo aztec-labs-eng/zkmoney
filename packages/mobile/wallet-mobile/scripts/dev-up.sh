@@ -22,9 +22,6 @@ SIMULATORS=1
 SIMULATORS_SET=0
 WITH_ENCLAVE=1
 FORCE_DEPLOY=0
-# The slot the sandbox launcher deploys into and address-registry serves as latest — read the
-# constant so the readiness poll below can't wait on a version nothing writes.
-OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$(cd "$REPO_ROOT/packages/backend" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 
 usage() {
   cat <<'EOF'
@@ -207,15 +204,19 @@ wait_for_metro() {
   return 1
 }
 
-# Sandbox backend readiness: the oxide manifest is served AND the Obsidion
-# sponsorFPC sandbox slot is filled — i.e. the launcher finished any first-run
-# deploys and the services are answering.
+# Backend readiness = config-service serves the SELECTED network's profile
+# document (a raw port check would adopt a listener serving the wrong
+# directory — the sandbox and testnet launchers both bind 8083). On sandbox
+# the profile is generated only after the launcher finishes any first-run
+# deploys, and the oxide manifest route must answer too, so this doubles as
+# the deploys-finished signal.
 backend_ready() {
-  curl -sf -m 2 http://localhost:8082/oxide/sandbox.json >/dev/null 2>&1 || return 1
-  local addr
-  addr="$(curl -sf -m 2 "http://localhost:8082/addresses/${OBSIDION_VERSION}.json" 2>/dev/null \
-    | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s)['${OBSIDION_VERSION}']?.sponsorFPC?.address?.sandbox??'')}catch{}})" 2>/dev/null)"
-  [[ -n "$addr" ]]
+  if [[ "$NETWORK" == "sandbox" ]]; then
+    curl -sf -m 2 http://localhost:8083/profiles/sandbox.json >/dev/null 2>&1 || return 1
+    curl -sf -m 2 http://localhost:8083/oxide/sandbox.json >/dev/null 2>&1
+  else
+    curl -sf -m 2 http://localhost:8083/profiles/staging-v5.json >/dev/null 2>&1
+  fi
 }
 
 wait_for_backend() {
@@ -243,29 +244,40 @@ set_env_var() {
   fi
 }
 
-# Point .env at the local sandbox stack. EXPO_PUBLIC_* is baked into the JS
+# Point .env at the selected network's stack. EXPO_PUBLIC_* is baked into the JS
 # bundle at build time, so this must run before Metro and the iOS build. A
-# non-sandbox profile is backed up to .env.bak first (repeated sandbox runs
-# don't clobber the backup).
-apply_sandbox_env_profile() {
+# different-network profile is backed up to .env.bak first (repeated same-network
+# runs don't clobber the backup). Sandbox-only values are reset when writing the
+# testnet pair so a sandbox leftover can't leak into a testnet build.
+apply_env_profile() {
   local env_file="$WALLET_MOBILE_DIR/.env"
   [[ -f "$env_file" ]] || fail "Expected $env_file to exist (copy .env.example first)."
   local current
   current="$(grep '^EXPO_PUBLIC_NETWORK=' "$env_file" | head -1 | cut -d= -f2 || true)"
-  if [[ "$current" != "sandbox" ]]; then
+  if [[ "$current" != "$NETWORK" ]]; then
     cp "$env_file" "$env_file.bak"
     log "Previous .env profile (EXPO_PUBLIC_NETWORK=${current:-unset}) backed up to .env.bak"
   fi
-  set_env_var EXPO_PUBLIC_NETWORK sandbox
-  set_env_var EXPO_PUBLIC_OXIDE_ENV local
-  set_env_var EXPO_PUBLIC_OXIDE_MANIFEST_URL ""            # defaults to localhost:8082/oxide/sandbox.json
-  set_env_var EXPO_PUBLIC_PAYLINK_STORAGE_URL ""
-  set_env_var EXPO_PUBLIC_ADDRESS_REGISTRY_URL "http://localhost:8082/addresses/latest.json"
-  set_env_var EXPO_PUBLIC_ACCOUNT_SERVICE_URL "http://localhost:5060"
-  set_env_var EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE true
-  set_env_var EXPO_PUBLIC_USE_SPONSOR_FPC true
-  set_env_var EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE true
-  log "Applied sandbox profile to .env"
+  set_env_var EXPO_PUBLIC_NETWORK "$NETWORK"
+  if [[ "$NETWORK" == "sandbox" ]]; then
+    set_env_var EXPO_PUBLIC_CONFIG_PROFILE_URL "http://localhost:8083/profiles/sandbox.json"
+    set_env_var EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID sandbox
+    set_env_var EXPO_PUBLIC_OXIDE_ENV local
+    set_env_var EXPO_PUBLIC_OXIDE_MANIFEST_URL ""          # `local` dials config-service's manifest route
+    set_env_var EXPO_PUBLIC_PAYLINK_STORAGE_URL ""
+    set_env_var EXPO_PUBLIC_ACCOUNT_SERVICE_URL "http://localhost:5060"
+    set_env_var EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE true
+    set_env_var EXPO_PUBLIC_USE_SPONSOR_FPC true
+    set_env_var EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE true
+  else
+    set_env_var EXPO_PUBLIC_CONFIG_PROFILE_URL "http://localhost:8083/profiles/staging-v5.json"
+    set_env_var EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID staging-v5
+    # Sandbox-only selectors off: staging/unset lets the profile's version supply the oxide pointer.
+    set_env_var EXPO_PUBLIC_OXIDE_ENV ""
+    set_env_var EXPO_PUBLIC_OXIDE_MANIFEST_URL ""
+    set_env_var EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE false
+  fi
+  log "Applied $NETWORK profile to .env"
 }
 
 # ── Pre-flight ───────────────────────────────────────────────────────────────
@@ -307,12 +319,8 @@ fi
 # ── 1. Prepare .env ──────────────────────────────────────────────────────────
 # Must happen before Metro starts and before `expo run:ios` reads .env, since
 # both bake EXPO_PUBLIC_* values into their bundles at startup.
-if [[ "$NETWORK" == "sandbox" ]]; then
-  step "1  Applying sandbox profile + device IP to .env"
-  apply_sandbox_env_profile
-else
-  step "1  Setting device IP in .env"
-fi
+step "1  Applying $NETWORK profile + device IP to .env"
+apply_env_profile
 "$SET_IP_SCRIPT"
 
 # ── 2. (sandbox only) Boot anvil + aztec, wait for readiness ─────────────────
@@ -387,37 +395,33 @@ if [[ "$NETWORK" == "sandbox" ]]; then
 fi
 
 # ── 3. Backend servers ───────────────────────────────────────────────────────
-# `start-servers-*.sh` boots address-registry first (port 8082) and every
-# other service depends on it, so port 8082 is the canonical "backend stack
-# is up" signal. Skip the spawn if it's already listening. For a clean
-# restart the user can close the existing backend window manually.
+# The reuse signal is the SELECTED network's profile document answering on 8083 —
+# not a raw port check, which would adopt the other launcher's config-service
+# serving the wrong directory. For a clean restart the user can close the
+# existing backend window manually.
 SERVERS_CMD="$SERVERS_SCRIPT"
 if [[ "$NETWORK" == "sandbox" ]]; then
   [[ "$WITH_ENCLAVE" == "1" ]] && SERVERS_CMD+=" --with-enclave"
   [[ "$FORCE_DEPLOY" == "1" ]] && SERVERS_CMD+=" --force-deploy"
 fi
-if port_in_use 8082; then
-  step "3  Backend servers already running (port 8082 in use) — skipping spawn"
-  if [[ "$NETWORK" == "sandbox" ]]; then
-    warn "Make sure that backend was started for sandbox — close its window and re-run if it was a testnet run."
-  fi
+if backend_ready; then
+  step "3  Backend servers already running ($NETWORK profile answering on 8083) — skipping spawn"
   if [[ "$FORCE_DEPLOY" == "1" ]]; then
     warn "--force-deploy has no effect on an already-running backend — close its window and re-run."
   fi
 else
+  if port_in_use 8083; then
+    warn "Port 8083 is serving something other than the $NETWORK profile — close the other backend window (the sandbox and testnet launchers both bind it) and re-run if the spawn below fails."
+  fi
   step "3  Starting backend servers in a new Terminal window ($NETWORK)"
   spawn_terminal "[obsidion] backend ($NETWORK)" "$WALLET_MOBILE_DIR" "$SERVERS_CMD"
-  if [[ "$NETWORK" != "sandbox" ]]; then
-    log "Giving address-registry a moment to come up..."
-    sleep 3
-  fi
 fi
 
-# On sandbox, wait until the launcher has finished any first-run deploys (oxide
-# stack + Obsidion contracts — Noir compiles + proving, several minutes cold)
-# before building the app, so it doesn't boot against a half-deployed backend.
-if [[ "$NETWORK" == "sandbox" ]] && ! backend_ready; then
-  log "Waiting for backend readiness (manifest + sponsorFPC ${OBSIDION_VERSION}; first run deploys contracts, up to 30min)..."
+# Wait until the profile document answers before building the app, so it doesn't
+# boot against a half-deployed backend. On sandbox the first run deploys the
+# oxide stack + Obsidion contracts (Noir compiles + proving — several minutes cold).
+if ! backend_ready; then
+  log "Waiting for backend readiness (the $NETWORK profile on 8083; a first sandbox run deploys contracts, up to 30min)..."
   if wait_for_backend 1800; then
     printf '\n'
     log "Backend is ready."
