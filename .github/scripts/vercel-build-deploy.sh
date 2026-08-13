@@ -4,7 +4,7 @@
 #
 # --archive=tgz because dist is ~80 MB over ~100 files: one tarball beats per-file upload.
 #
-# Usage: SLOT=production|preview VERCEL_TOKEN=… VITE_*=… BASIC_AUTH_*=… vercel-build-deploy.sh
+# Usage: SLOT=production|preview VERCEL_TOKEN=… VITE_*=… BASIC_AUTH_*=… ANALYTICS_*=… vercel-build-deploy.sh
 
 set -uo pipefail
 
