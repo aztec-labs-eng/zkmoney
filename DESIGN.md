@@ -883,7 +883,7 @@ contact-add path.
 
 ### 3.1 Six-layer model
 
-The CLAUDE.md spells this out canonically; the short rule is:
+CLAUDE.md defines this model. The short rule is:
 
 ```
 core → contracts → sdk → front-core → wallet-mobile/src
@@ -891,27 +891,27 @@ core → contracts → sdk → front-core → wallet-mobile/src
                                    │    └── platform/ (iOS-specific adapters)
                                    └── web-wallet/src
                                         └── platform/ (browser adapters)
-backend/* depend on sdk and contracts; not on front-core or the app surfaces.
+backend/* depend on sdk and contracts; not on front-core or the apps.
 ```
 
-A new piece of code lands in the deepest layer that fits:
+A new piece of code belongs in the lowest numbered layer that fits:
 
 - Pure types/constants with no runtime → **core**.
-- Touches `.nr` / artifact codegen / `ContractService` → **contracts**.
+- Uses `.nr` / artifact codegen / `ContractService` → **contracts**.
 - Calls `contract.methods.X()` → **sdk** (note: node RPC alone is _not_ sdk).
 - Persists state, talks HTTP, transforms data without contract calls → **front-core**.
 - Imports `react-native`, `expo*`, JSI bindings, mounts SwiftUI → **wallet-mobile**.
-- Browser-only (WebAuthn ceremonies, localStorage/OPFS, vite/DOM glue) → **web-wallet**; its
+- Browser-only (WebAuthn operations, localStorage/OPFS, Vite/DOM integration code) → **web-wallet**; its
   `src/platform/` mirrors mobile's adapter pattern (storage adapter, auth service, contract-service
   storage) over the same front-core seams, and nothing imports from it.
 
-`@obsidion/core` is the lever that lets backend services typecheck without first building Noir
+`@obsidion/core` lets backend services typecheck without first building Noir
 artifacts. It has zero workspace deps and pulls `@aztec/*` through `peerDependencies` only. It also
-carries the sandbox local-config schema (`LocalConfig`, `LOCAL_CONFIG_DEFAULTS`,
-`CONFIG_STORAGE_KEY_PREFIX`, §3.3): the schema sits in core so future remote-config values
+exports the sandbox local-config schema (`LocalConfig`, `LOCAL_CONFIG_DEFAULTS`,
+`CONFIG_STORAGE_KEY_PREFIX`, §3.3): the schema is defined in core so future remote-config values
 (endpoints, contract addresses) stay readable from sdk-layer code that cannot import front-core.
 
-**Artifact loading is lazy and registration is guarded.** Contract artifacts are multi-MB JSON blobs, so `@obsidion/contracts` never loads them eagerly: `getHardcodedArtifact` and the standalone getters (`getSimulatedAlphaAccountArtifact`, `getSipaBroadcasterArtifact` — both async, promise-cached per process) dynamic-import a per-artifact WRAPPER module from `src/artifacts/lazy/`, and each wrapper holds the `import ... with { type: "json" }` STATIC import of its JSON. The indirection is load-bearing, not style: Node's ESM requires the attribute on JSON imports, but bundlers (Vite/rolldown) rewrite only plain dynamic imports — a dynamic import carrying attributes inside a prebuilt dist is left verbatim, so the browser fetches the raw relative path and 404s at runtime while every Node context (unit tests, sdk integration, backend) keeps passing against the filesystem. Never put import attributes on a dynamic import that a bundler must rewrite. Under Vite each wrapper becomes its own lazily-fetched chunk (the web entry chunk carries zero artifacts); under Metro the wrapper inlines but still parses on first use. The same discipline applies to the upstream `@aztec/noir-contracts.js` artifacts (`SponsoredFPC`, `FeeJuice` are dynamic-imported at their sdk call sites) and to web-wallet's `sipa_user_resolution` circuit (lazy `getSipaResolutionCircuit`). On the registration side, `pxe.registerContractClass` recomputes the full contract class (artifact hash + per-function VK hashing, tens of ms) on every call before its dedup cache can hit, so `registerContractInPXE` checks the PXE for the instance's class id first and skips the class (or the whole call) when already registered; `ensureContractRegisteredInPXE` adds an instance-presence pre-check that also skips the node round-trip and the artifact load — the per-transaction FPC registrations (`registerSponsorFpc`, contact-send's sponsor rail, paylink escrow class) are no-ops after their first use. Callers register through these helpers or `ContractService.registerContractWithName`; direct `wallet.registerContract`/`pxe.registerContractClass` calls on hot paths re-pay the class recompute and are the anti-pattern.
+**Artifact loading is lazy and registration is guarded.** Contract artifacts are multi-megabyte JSON files, so `@obsidion/contracts` does not load them eagerly. `getHardcodedArtifact` and the standalone getters (`getSimulatedAlphaAccountArtifact` and `getSipaBroadcasterArtifact`, both async and promise-cached per process) dynamically import a wrapper for each artifact from `src/artifacts/lazy/`. Each wrapper contains the static `import ... with { type: "json" }` import for its JSON file. This indirection is required because Node ESM requires the attribute on JSON imports, but bundlers such as Vite and Rolldown rewrite only plain dynamic imports. If a dynamic import in a prebuilt distribution includes attributes, the bundler leaves it unchanged. The browser then fetches the raw relative path and receives a 404, while Node unit tests, sdk integration tests, and backend code still pass against the filesystem. Do not put import attributes on a dynamic import that a bundler must rewrite. Under Vite, each wrapper becomes a separate lazy chunk and the web entry chunk includes no artifacts. Under Metro, the wrapper is inlined but is still parsed only on first use. The same rule applies to the upstream `@aztec/noir-contracts.js` artifacts (`SponsoredFPC` and `FeeJuice` are dynamically imported at their sdk call sites) and to the web wallet's `sipa_user_resolution` circuit through lazy `getSipaResolutionCircuit`. For registration, `pxe.registerContractClass` recomputes the full contract class, including the artifact hash and each function's VK hash, on every call before its deduplication cache can be used. `registerContractInPXE` therefore checks the PXE for the instance's class id first and skips class registration or the whole call when it is already registered. `ensureContractRegisteredInPXE` also checks for the instance first, avoiding the node request and artifact load. Per-transaction FPC registrations such as `registerSponsorFpc`, the contact-send sponsor path, and the paylink escrow class do nothing after their first use. Callers use these helpers or `ContractService.registerContractWithName`. Do not call `wallet.registerContract` or `pxe.registerContractClass` directly on frequently used paths because doing so repeats the class computation.
 
 ### 3.2 SDK — direct contract callers
 
@@ -919,22 +919,22 @@ carries the sandbox local-config schema (`LocalConfig`, `LOCAL_CONFIG_DEFAULTS`,
 
 | Class                                                   | Calls                                                                                                                                                                   |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ObsidionAccount`, `ObsidionAccountContractManager`     | Account state orchestration.                                                                                                                                            |
-| `ObsidionAccountEntrypoint` (`obsidion/alpha/account/`) | Builds `TxExecutionRequest`, signs via `authProvider.getSignature()`, drives `entrypoint_contract.methods.execute`. Supports `isSetup`, `cancellable`, intent variants. |
+| `ObsidionAccount`, `ObsidionAccountContractManager`     | Account state management.                                                                                                                                            |
+| `ObsidionAccountEntrypoint` (`obsidion/alpha/account/`) | Builds `TxExecutionRequest`, signs via `authProvider.getSignature()`, and calls `entrypoint_contract.methods.execute`. Supports `isSetup`, `cancellable`, intent variants. |
 | `ProvenTx`, `proveTxWithProgress`                       | Wraps proving with `proving-progress` event emission.                                                                                                                   |
 | `TokenService`                                          | `transfer`, mint, event extraction; the ClaimFPC-sponsored `sendTokenSponsored`; L2 bridge side (`exitToL1Private`/withdraw + the ClaimFPC-sponsored `exitToL1PrivateSponsored`, `deployBridge`). |
-| `PaylinkService`                                        | Per-flavor `EmailPaylinkProcessor`, `DirectPaylinkProcessor`; `sync_notes` (direct) wraps PaylinkDirect `sync_note()` for PXE note discovery.                           |
-| `ClientFeeService`                                      | Quotes + wires `AppAttestFeePaymentMethod` / `ZKAppAttestFeePaymentMethod`.                                                                                             |
+| `PaylinkService`                                        | `EmailPaylinkProcessor` and `DirectPaylinkProcessor`; `sync_notes` (direct) wraps PaylinkDirect `sync_note()` for PXE note discovery.                                  |
+| `ClientFeeService`                                      | Quotes and configures `AppAttestFeePaymentMethod` / `ZKAppAttestFeePaymentMethod`.                                                                                      |
 | `OidcKeyRegistryService`                                | `OidcKeyRegistry` JWKS/aud checks — issuer-scoped `is_valid_jwk(h_iss, jwk_id)`, `is_aud_allowed` (pre-validate cached zkJWT proofs before reuse).                      |
 
-Every `waitForTx` call site (`ObsidionWallet.sendTx`, `ProvenTx.send`, `ServiceBase`) merges the wallet instance's `defaultWaitOpts` under caller opts. On the product `ObsidionWallet` that is `DEFAULT_WAIT_OPTS` (`utils/constants.ts`, `waitForStatus: PROPOSED`), so tx waits resolve as soon as the tx lands in a proposed L2 block instead of aztec.js' CHECKPOINTED default — PROPOSED is already an included tier for the wallet (front-core `INCLUDED_TIERS`), and the reorg monitor owns tier upgrades/rollbacks from there. `ObsidionWalletTest` and `ObsidionWalletBackend` override it to `{}` (CHECKPOINTED): sandbox integration tests and deploy tooling send their L1 writes from the same anvil account #0 the local-network sequencer publishes checkpoints from, and only checkpointed waits keep those writes out of the publisher's in-flight nonce window. Callers can still pass an explicit `waitForStatus` either way.
+Every `waitForTx` call site (`ObsidionWallet.sendTx`, `ProvenTx.send`, and `ServiceBase`) merges the wallet instance's `defaultWaitOpts` with the caller options. The product `ObsidionWallet` uses `DEFAULT_WAIT_OPTS` (`utils/constants.ts`, `waitForStatus: PROPOSED`), so transaction waits resolve when the transaction is included in a proposed L2 block instead of using aztec.js' CHECKPOINTED default. PROPOSED is already an included tier for the wallet (front-core `INCLUDED_TIERS`), and the reorg monitor handles later tier upgrades and rollbacks. `ObsidionWalletTest` and `ObsidionWalletBackend` override the value with `{}` and use CHECKPOINTED. Sandbox integration tests and deployment tools send their L1 writes from the same Anvil account 0 that the local-network sequencer uses to publish checkpoints. Waiting for CHECKPOINTED keeps those writes out of the publisher's in-flight nonce window. Callers can still pass an explicit `waitForStatus`.
 
 `registryUserResolver` (`readUserByNameHash`) is the forward tag-resolution read primitive: it
 composes the Registry's `userByNameHash` (nameHash → account address) and `getUser` (account → User
 struct) into the recipient's on-chain record, returning `null` only for an unregistered name (a
 zero-address read) and letting any RPC/transport failure throw. front-core's `RegistryTagResolver`
 (§3.3) wraps it; the resolved `sipaStealthPublicKey` is the recipient's secp256k1 SIPA deposit key
-(`K1Point` x‖y), NOT the legacy Aztec `masterTaggingPublicKey`.
+(`K1Point` x‖y), not the legacy Aztec `masterTaggingPublicKey`.
 
 `obsidion/alpha/auth/mskPrf.ts` is the canonical PRF→MSK derivation module: the frozen v1 salt
 (`SHA-256("obsidion.wallet.msk.prf.salt.v1")`), the WebAuthn-L3 contextualization `K(x)`, the
@@ -953,15 +953,15 @@ local sandbox uses the same schema via `address-registry`'s `/oxide/sandbox.json
 schema is v3 (`shared.accountRegistry`, `current.depositSubsidyManager`); the wallet's validator
 also accepts v2 (`shared.registry`, `current.subsidyManager`) so hosted envs that haven't rolled to
 a v3-publishing cut keep resolving, while the vendored relayer accepts v3 only. The wallet resolves
-oxide-owned addresses from the selected manifest at runtime instead of from baked-in constants, so
-it auto-tracks deployment rolls and can point at a local oxide stack without code edits. The
+oxide-owned addresses from the selected manifest at runtime instead of from compiled constants, so
+it follows deployment updates and can use a local oxide deployment without code edits. The
 canonical validator is `extractOxideEnvTuple` in the aztec-free leaf `@obsidion/core/oxide`;
 `OXIDE_ENV_PROFILES` / `resolveOxideEnvProfile` plus the mobile
-`EXPO_PUBLIC_OXIDE_ENV=local|sandbox` override is the single source of truth for which manifest
+`EXPO_PUBLIC_OXIDE_ENV=local|sandbox` override selects which manifest
 URL + pinned version the runtime fetches (the mobile release guards inspect that same URL — §3.4,
 §5.5).
 
-Two blocks carry the values:
+Two blocks contain the values:
 
 ```jsonc
 {
@@ -1000,25 +1000,25 @@ Two blocks carry the values:
 ```
 
 - **Atomic triple — `enclaveUrl ↔ portal ↔ pcr0`.** Attestation couples the enclave to its on-chain
-  portal binding, so these three are read ONLY from `current` and never mixed across manifest
+  portal binding, so these three are read only from `current` and never mixed across manifest
   instances; `history[]` entries point at enclaves that die within hours. `enclaveUrl` addresses a
-  fleet, not one host: the router behind it hands out any healthy peer, each with its own portal
+  fleet, not one host: the router selects any healthy peer, each with its own portal
   binding under the same approved `pcr0`, and `FleetSigner` verifies whichever one it pins (§5.5).
 - **Shared block.** `dev.json` relocated the deployment-wide `token` (required) / `certManager` /
   `nitroValidator` (optional) into a top-level `shared` block (sibling of `versions`); they are
   sourced `shared ?? current`, where the `current` fallback covers `staging.json`'s flat layout.
   Taking them from `shared` within one fetch is safe — they are not part of the attestation triple.
-  The same block also carries the optional account-abstraction + ENS addresses `accountRegistry`
+  The same block also includes the optional account-abstraction + ENS addresses `accountRegistry`
   (`registry` in v2) / `accountFactory` / `paymaster` / `entryPoint` / `ensDomain` (present on
   `dev.json`, absent on `staging.json`), sourced the same `shared ?? current` way and consumed by
-  the a1 gasless-onboarding path (§3.4), plus the optional SIPA stealth-deposit surface
+  the a1 gasless-onboarding path (§3.4), plus the optional SIPA stealth-deposit fields
   `sipaFactory` / `depositFeeStore` / `resolverProofVerifier` / `resolverGatewayUrl` (same
   sourcing), consumed by the wallet's integration of oxide's SIPA deposit pipeline.
 - **Deployment-coupled SIPA values.** The optional `pool` / `depositSubsidyManager`
   (`subsidyManager` in v2) / `withdrawalSubsidyManager` (deposit and withdrawal subsidies draw from
   distinct manager contracts; the sandbox manifest publishes both) / `l2SipaBroadcaster` — plus the
-  additive `relayerAddress` (oxide's hosted-relayer EOA, carried in `current`) — roll with every
-  redeploy, so — like the attestation triple — they are read from `current` only; a stray `shared`
+  additive `relayerAddress` (oxide's hosted-relayer EOA, stored in `current`) — roll with every
+  redeploy, so — like the attestation triple — they are read from `current` only; a `shared`
   copy is ignored.
 - **Mainnet prod schema (fail-closed).** On `Network.MAINNET`, `extractOxideEnvTuple` requires the
   manifest fields the live app reads directly — a numeric `rollupVersion`, **non-zero** `registry` /
@@ -1027,12 +1027,12 @@ Two blocks carry the values:
   optional/absent-tolerant on testnet. `accountFactory` / `entryPoint` / `ensDomain` are **not**
   required: prod.json leaves them zero/empty by design, so the app hardcodes `entryPoint` (the
   canonical ERC-4337 singleton) and `ensDomain` (`zk.money`) and reads the self-deployed factory
-  from the registry (§5.3). The gate rejects zero/malformed values (not just absence) for every
-  required address field — a placeholder can no longer pass and blow up mid-flow — and the same
+  from the registry (§5.3). The gate rejects absent, zero, and malformed values for every
+  required address field, so a placeholder cannot pass validation and then fail during the flow. The same
   non-zero check guards the `ContractService` no-tuple fallback and the account-service operator
-  config. A partial or wrong-sha mainnet manifest is fatal at the parser (the shared chokepoint
-  every consumer routes through), not a mid-flow surprise after boot. Mainnet supplies its profile
-  via env (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B — §3.4) rather than a baked `OXIDE_ENV_PROFILES`
+  config. A partial mainnet manifest or one with the wrong SHA fails in the shared parser used by
+  every consumer, before startup completes. Mainnet supplies its profile
+  through environment variables (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B — §3.4) rather than a predefined `OXIDE_ENV_PROFILES`
   default; `resolverProofVerifier` stays excluded (no live consumer). See §5.7.
 
 Consumers of the canonical parser:
@@ -1058,14 +1058,14 @@ Consumers of the canonical parser:
   slots for older readers.
 
 **Token decimals are 18 on every network, not a manifest field.** The manifest supplies the token
-address; its decimal base comes from `tokenDecimalsForNetwork` (`@obsidion/core`), which resolves 18
-for every network — every environment runs an 18-dec stablecoin (upstream `TestERC20` on
-sandbox/testnet, Liquity BOLD on mainnet) — and is threaded through both amount parsing and display.
-The resolver and its fail-loud guard are retained so a future token with different decimals stays a
-single-entry change. The `web-faucet` additionally reads the live `decimals()` on-chain before
-scaling each mint. Fixed raw-integer amounts carried alongside the token (e.g. the `OxidePortal`
+address. Its decimal base comes from `tokenDecimalsForNetwork` (`@obsidion/core`), which returns 18
+for every network. Every environment uses an 18-decimal stablecoin: upstream `TestERC20` on
+sandbox and testnet, and Liquity BOLD on mainnet. This value is passed to amount parsing and display.
+The resolver and its validation remain so a future token with different decimals requires one
+change. The `web-faucet` also reads the current `decimals()` value on-chain before
+scaling each mint. Fixed raw-integer amounts provided with the token (e.g. the `OxidePortal`
 Caps) are in that same base, so a stale 6-dec assumption on an 18-dec token would mis-scale them by
-10¹². Shareable request links (`encodeRequestInline`) carry the decimal exponent they were minted
+10¹². Shareable request links (`encodeRequestInline`) include the decimal exponent they were created
 with, so a link stays self-describing across a decimals change; pre-v2 links without the field
 decode as 6.
 
@@ -1077,17 +1077,17 @@ decode as 6.
   `BalanceStorage`, `TokenStorage`, `TokenPriceStorage`, `ContactStorage`, `SIPADepositStore`,
   `WithdrawalStorage` (which also owns `newWithdrawalLocalId`, the `wdraw_*` record-key generator),
   `TxRaceStorage`, `PendingTxStore`, `RequestStorage` (the `IStorageAdapter`-backed payment-request
-  store, carrying the same `static get(storage?, lock?)` singleton convention as its siblings —
-  web seeds it at app boot; mobile still reaches it via a thin wrapper in
+  store, using the same `static get(storage?, lock?)` singleton convention as its siblings —
+  web initializes it at app startup; mobile still reaches it through a wrapper in
   `wallet-mobile/src/utils/requestStorage.ts` over the AsyncStorage adapter, and also
   imports the `PaymentRequest` type family from here). `EncryptedStorageAdapter` wraps any adapter
-  with derived-key encryption. `IStorageAdapter` carries an optional `subscribe(key, cb)`
-  seam for cross-context write notification, and `ContactStorage.get` accepts an optional injected
+  with derived-key encryption. `IStorageAdapter` has an optional `subscribe(key, cb)`
+  callback for cross-context write notifications, and `ContactStorage.get` accepts an optional injected
   `StorageLock`: with a lock, every read-modify-write runs inside it and re-reads the persisted
   book first, and `subscribe` events invalidate the in-memory cache — web supplies a
   `navigator.locks` mutex plus a `storage`-event subscription so two tabs' contact writes never
-  clobber each other; mobile supplies neither and writes run directly on the cached book. (The legacy `DepositStorage` died with the stealth-deposit
-  decommission; `WithdrawalStorage` is back — rebuilt on the shared `RecordStorage` kernel — with L1
+  overwrite each other; mobile supplies neither and writes run directly on the cached book. (The legacy `DepositStorage` was removed with the stealth-deposit
+  decommission; `WithdrawalStorage` has been restored using the shared `RecordStorage` base for L1
   withdrawal finalization, §2.4.2.)
 - **NetworkStorage** is special: it calls `createAztecNodeClient` to validate a node URL via RPC.
   That is node RPC, not contract interaction, so it stays here. Its `activeNetwork` config is the
@@ -1102,7 +1102,7 @@ decode as 6.
   false sends nothing) and `analyticsAsked` (whether the one-time prompt has been answered, so a
   decline persists rather than re-prompting). One gate covers both event families: the disclosure
   copy (`ANALYTICS_CONSENT_COPY` / `ANALYTICS_SETTINGS_COPY`, exported from the wallet's analytics
-  module so the modal and the Settings caption cannot drift) names the paylink funnel's amount
+  module so the modal and the Settings caption cannot differ) names the paylink analytics amount
   ranges, since bucketed amounts would otherwise contradict a promise never to send amounts. Both are booleans because a key's stored value is
   validated against `typeof LOCAL_CONFIG_DEFAULTS[key]`. One JSON-encoded entry per setting under
   `obsidion_config:<key>`; a missing, malformed, or type-mismatched entry resolves to
@@ -1112,24 +1112,24 @@ decode as 6.
   [LocalConfigStore implementation](packages/front-core/src/core/config/LocalConfigStore.ts)). The adapter interface gains an optional
   `watch(prefix, onChange)` capability so another context's writes invalidate the snapshot live
   (web: the browser `storage` event, so a toggle in one tab updates the others). `reset()`
-  enumerates known keys and never calls `adapter.clear()`. React binding lives beside the other
+  enumerates known keys and never calls `adapter.clear()`. The React binding is defined with the other
   front-core hooks: `ConfigProvider`/`useLocalConfigStore` plus `useConfig`/`useConfigValue`/
   `useDevMode`. The composition root constructs the one instance and awaits `init()` before first
   render; `init()` never rejects (hydration failures fall back to defaults), so a dead storage
-  backend costs the persisted overrides, never boot.
+  backend costs the persisted overrides and does not delay startup.
 - **Services:** `BridgeActivityFeed`, `TxLifecycleService`, `WithdrawalTrackingService`,
   `RegistryTagResolver`, `MasterKeyVault`, `TestAlphaAuthService`, `GlobalEventEmitter`. (The legacy
   `DepositTrackingService` poller died with its backend; `WithdrawalTrackingService` is back but
   re-pointed from relayer-HTTP-polling to on-chain watching (§2.4.2), taking an injected sdk
   `WithdrawalFinalizationReader` so it originates no contract call. SIPA tracking is client-driven
   in the mobile flow hook.) `resolveWithdrawalWiring` — the pure, unit-pinned tuple → portal-context
-  mapping every tracker boot shares (§2.4.2) — lives beside the bridge stores.
-- **L1 address screening:** `PredicateScreeningService` (`core/services/screening/`) — a Predicate `/v2/attestation` client behind the `AddressScreener` interface, config (`apiKey`/`verificationHash`/`chain`, optional `baseUrl` for Predicate's staging tier) constructor-injected, no env reads. It mirrors the screener oxide's relayer runs against the SAME managed policy at deposit-sweep and withdrawal-batching time, so the client verdict is a pre-flight of the relayer's, never a second policy. Verdicts cache per lowercased address until the attestation expires (blocked ones briefly); a transport failure THROWS — callers treat that as "verdict unknown" and fail closed, never as a pass. `passThroughScreener` stands in where screening is unconfigured (sandbox). `useAddressScreening` (hooks) runs a screener with stale-response discard — the caller debounces and gates on `compliant`, not "not blocked" — and `ScreeningProvider`/`useScreener` (contexts) carry the app's one screener instance and its verdict cache.
+  mapping every tracker startup shares (§2.4.2) — is defined with the bridge stores.
+- **L1 address screening:** `PredicateScreeningService` (`core/services/screening/`) — a Predicate `/v2/attestation` client behind the `AddressScreener` interface, config (`apiKey`/`verificationHash`/`chain`, optional `baseUrl` for Predicate's staging tier) constructor-injected, no env reads. It mirrors the screener oxide's relayer runs against the same managed policy at deposit-sweep and withdrawal-batching time, so the client verdict is a pre-flight of the relayer's, never a second policy. Verdicts cache per lowercased address until the attestation expires (blocked ones briefly); a transport failure throws — callers treat that as "verdict unknown" and fail closed, never as a pass. `passThroughScreener` is used where screening is unconfigured (sandbox). `useAddressScreening` (hooks) runs a screener with stale-response discard — the caller debounces and gates on `compliant`, not "not blocked" — and `ScreeningProvider` and `useScreener` provide the app's single screener instance and its verdict cache.
 - **Contact-chat assembly:** `core/paymentsChat.ts` — `buildChatMessages` / `buildContactPayload`, a
   pure presenter merging transfers, requests, paylinks, and bridge records (SIPA deposits + L1
   withdrawals) into neutral `ChatMessage` / `ContactChatPayload` shapes, with the explorer-URL
   builder injected. Mobile's `utils/paymentsChat.ts` binds the L2 explorer and re-types the output
-  to the structurally-identical SwiftUI DTOs; web feeds its own sources.
+  to the structurally-identical SwiftUI DTOs; web passes its own sources.
 - **Forward tag resolution** runs entirely in front-core: `composeWireNameHash` (relocated here from
   the mobile workspace to keep the resolver layer-legal — it raw-`namehash`es
   `<bareTag>.<ensDomain>` off the wire domain `tuple.ensDomain`: `oxidestaging.eth` on testnet,
@@ -1140,7 +1140,7 @@ decode as 6.
   handle input in the web onboarding: 1–32 chars of the X handle alphabet (`A-Za-z0-9_`, lowercased
   on normalization) plus `-`, which may not lead or trail because a tag renders as the
   `<tag>.zk.money` subdomain label in QR and handshake links. The charset is a strict superset of
-  X's because the web claim rail names an account after the signed-in X handle — enforced
+  X's because the web claim process names an account after the signed-in X handle — enforced
   server-side: the x-session stores the verified handle from `/2/users/me` and `/domain/sign`
   refuses any other nameHash (§3.4.3, §3.5) — a handle we cannot spell is a user we cannot
   onboard — while the wallet's own generated tags ("honk-goose"), claimed under App Attest with no
@@ -1152,9 +1152,9 @@ decode as 6.
   this resolver — send-to-tag, add-contact, QR-handshake
   verify, and the XMTP incoming-transfer sender check on mobile all consume it through the shared
   front-core `resolveTagViaRegistry` / `isTagRegisteredOnRegistry` helpers, which load the manifest
-  through the single `loadOxideManifestTuple` (the one place the mainnet prod-gate +
-  `entryPoint`/`ensDomain` overlay live) — or take a caller-supplied pre-loaded tuple that skips the
-  fetch — and take the L1 client + chain as config; mobile passes its Expo config through a thin
+  through `loadOxideManifestTuple` (which applies the mainnet production check and the
+  `entryPoint`/`ensDomain` overlay) — or take a caller-supplied pre-loaded tuple that skips the
+  fetch — and take the L1 client + chain as config; mobile passes its Expo config through a
   platform shim (always fetching), web's binder (`features/contacts/registryResolution.ts`) passes
   the process-cached `getOxideTuple` for debounced type-ahead and omits it on the commit path
   (add-contact confirm, handshake `verifyTag`) so a manifest rotated between resolution and commit
@@ -1168,19 +1168,19 @@ decode as 6.
   `@obsidion/core/oxide`), where `sig` is the account's deterministic XMTP EOA (§3.2) signing
   `OBSIDION_XMTP_BINDING:<version>:<chainId>:<account>`. `RegistryTagResolver` reads the recipient's
   slot after resolving their record (sdk `readXmtpBinding` → `OxideAccount.getData` → recover the
-  signer and accept ONLY if it equals the bound address — defeating a foreign-inbox publish and
-  cross-account / cross-chain replay), surfacing `xmtpAddress` so the intact `TransferBroadcaster`
+  signer and accept only if it equals the bound address — defeating a foreign-inbox publish and
+  cross-account / cross-chain replay), returning `xmtpAddress` so the intact `TransferBroadcaster`
   pipeline resumes sending `AztecSendTransfer` DMs; the read degrades to `null` on any absence /
   verification / transport failure so a resolvable tag never stops resolving. This is the
   **forward** (sender-discovery) direction only — the receiver still identifies the sender from the
   in-band `senderTag` verified against the on-chain `TransferEvent` (§2.7), needing no reverse
   lookup. The binding is auto-published as a trailing `setData` call in the onboarding batch
-  (§3.4.3) — popup-free in the same sponsored op, no separate ceremony — so every account claimed
-  after this shipped resolves forward out of the box. Still pending: a sponsored migration op that
-  back-publishes for accounts claimed _before_ this shipped (until one lands, such an account's
+  (§3.4.3). It is included in the same sponsored operation, without a popup or separate authentication step. Every account claimed
+  after this change supports forward resolution without more setup. Still pending: a sponsored migration operation that
+  publishes the binding for accounts claimed _before_ this change (until one is published, such an account's
   forward `xmtpAddress` resolves `null` and the broadcast skips), and the **reverse** direction
   (labeling a claim-less inbound DM by `xmtpAddress → account`).
-- **SIPA deposits** ride a dedicated additive store: `SIPADepositStore` (keyed by the counterfactual
+- **SIPA deposits** use a dedicated additive store: `SIPADepositStore` (keyed by the counterfactual
   SIPA address; phases
   `resolved / funding / funded / broadcast / sweeping / pendingClaim / claimed / failed / recoverable / recovered`,
   terminal = `{claimed, failed, recovered}` with `endTime` stamping). In the primary third-party
@@ -1190,15 +1190,20 @@ decode as 6.
   phase that makes the pending card visible the moment the user returns from their wallet). The record also carries the on-chain funding attribution (`fundingTxHash` / `fundingFromAddress`, first `Transfer(to = sipa)` observed — see §3.4.4), which backfills the sender-wallet display identity (`walletAddress` and friends) on third-party deposits.
   `BridgeActivityFeed` projects it as one of two bridge sources — alongside restored L2→L1
   withdrawals (§2.4.2), each an additive store the feed unions at read time (the legacy
-  CREATE2-deposit store is gone; persisted terminal legacy records are simply no longer rendered) —
+  CREATE2-deposit store is gone; persisted terminal legacy records are no longer rendered) —
   and `groupBridgeHistory` keys SIPA items under the recipient's own identity (`sipa:<recipientL2>`,
   provenance `sipa-recipient`, labeled by the newest resolved name) rather than a linked-wallet
   `provider:address` thread.
-- **React hooks:** thin wrappers over the storage and services, used identically from any React
-  surface. `useCachedRecords` is the cache-first read primitive over any `RecordStorage`-backed store (the `CachedRecordSource` contract: `load`/`list`/`onListChanged`): it renders whatever the store holds right now, kicks hydration from storage (a `list()` before `load()` is empty, so the hook is what guarantees the read happens), and reports `hydrated` so a screen can tell "still reading the cache" from "genuinely empty" — a failed load still flips it, since an empty list beats a placeholder that never resolves.
+- **React hooks:** wrappers over storage and services that are used by any React client.
+  `useCachedRecords` is the cache-first read method for any `RecordStorage`-backed store through the
+  `CachedRecordSource` contract (`load`, `list`, and `onListChanged`). It first renders the current
+  store contents, then loads persisted data. A `list()` call before `load()` returns an empty list,
+  so the hook ensures that loading occurs. It reports `hydrated` so a screen can distinguish an
+  incomplete cache read from an empty result. A failed load also sets `hydrated`, allowing the
+  screen to show an empty list instead of an unresolved placeholder.
 - **Logging:** app code never calls `console` directly, because on iOS console output reaches the
-  globally-readable system log (os_log, sysdiagnose, debug-cable capture), a surface that must never
-  see key material. front-core logs through its `logger` (`front-core/src/utils/logger.ts`, exported
+  globally-readable system log (os_log, sysdiagnose, debug-cable capture), a log that must never
+  contain key material. front-core logs through its `logger` (`front-core/src/utils/logger.ts`, exported
   from the package root); wallet-mobile logs through a local twin with the identical contract
   (`wallet-mobile/src/utils/logger.ts`, imported as `@/utils/logger`) rather than the front-core
   export — mobile tests mock `@obsidion/front-core` with per-file factories that enumerate exports,
@@ -1210,15 +1215,15 @@ decode as 6.
   timing-benchmark-in-Release check) must use `error` for exactly that reason. Defense in depth:
   release Metro bundles strip remaining `console.*` calls — ours or a dependency's — via
   `babel-plugin-transform-remove-console` (`error` excluded) in `wallet-mobile/babel.config.js`, so
-  a future stray `console.log` cannot ship. `wallet-mobile/src/polyfills.ts` is the one deliberate
+  a future stray `console.log` cannot be included in a release. `wallet-mobile/src/polyfills.ts` is the one deliberate
   exception (it patches `console` itself before anything loads).
 - **Paylink create-result contract:** `usePaylink.createDirectPaylink` /
-  `usePaylinkEmail.createEmailPaylink` carry submit evidence on the generic-failure path. A
+  `usePaylinkEmail.createEmailPaylink` include submission evidence on the generic-failure path. A
   _post-submit_ create failure (the deploy tx is already on-chain because `createPaylinkContract`
   returned a `txHash`, but a later patch / link-generation step throws) returns
   `submittedTrackingFailed: true` and leaves the synth row in its pre-mining state for the polling
   loop to reconcile — it is **not** mis-written `FAILED`. A true _pre-submit_ failure (the tx never
-  submitted) keeps the bare `{ success: false, error }` shape and writes `FAILED`. This generalizes
+  submitted) keeps the bare `{ success: false, error }` shape and writes the `FAILED` state. This generalizes
   the flag the `SubmittedPendingRecordPersistError` path already raised, so callers can treat any
   submit-evidence result as a non-retryable submitted state (re-tapping would double-escrow) and
   reserve retry affordances for the genuinely pre-submit case.
@@ -1260,7 +1265,7 @@ overrides have re-pointed `@aztec/*` to forks — which is what gives the upstre
 mobile-compatible deps without source modification.
 
 **Metro resolution** aliases `@obsidion/core/types` and `@obsidion/core/constants` to source files
-so Metro does not fall through to compiled `dist/` paths.
+so Metro does not resolve the compiled `dist/` paths.
 
 **App settings** persist through `SqliteStorageAdapter` (`wallet-mobile/src/platform/adapters/`), a
 generic op-sqlite KV adapter (one row per key) with its own `obsidion_config.sqlite` DB file, kept
@@ -1272,8 +1277,8 @@ Profile tab's Dev Mode toggle binds to `useDevMode()` through the `NativeProfile
 connection, since deleting the file under an open connection risks the same SIGABRT as a second
 PXE connection.
 
-**Generation coexistence (v4 frozen alongside canonical v5).** To carry both rollup generations in
-one binary across the migration cutover, the frozen v4 JS stack ships as a committed snapshot under
+**Generation coexistence (v4 frozen alongside canonical v5).** To include both rollup generations in
+one binary during migration, the frozen v4 JS stack is generated under
 `packages/mobile/generations/v4/` and resolves independently of the live v5 workspace. The pieces:
 
 - **`generationV4Resolver.js`** rewrites the version-specific scopes (`@aztec/*`, `@obsidion/*`,
@@ -1297,61 +1302,61 @@ The v4 migration tests run in-repo against the snapshot (`generations/v4/tests`,
 `packages/sdk/test/migration/run-migration-tests.sh`), so the dual-rollup e2e needs no separate v4
 worktree checkout.
 
-**The `GenerationStack` seam.** Above the JS/native forks, every generation is reached through one
-version-agnostic DTO interface (`GenerationStack` in `@obsidion/core/types`) so nothing above the
-seam branches on version. The interface is migration-only — live sends never cross it; they run
+**The `GenerationStack` interface.** Code above the JS and native forks accesses every generation through one
+version-independent DTO interface (`GenerationStack` in `@obsidion/core/types`) so higher-level code does not
+branch on version. The interface is used only for migration. Current sends do not use it; they run
 through the canonical generation's own service layer, which front-core reaches via the
-`setTokenServiceFactory` / `setPaylinkServiceFactory` seams that a v4-canonical device registers at
-boot. `packages/front-core/src/core/migration/` holds the single adapter, `makeV4GenerationStack`
+`setTokenServiceFactory` and `setPaylinkServiceFactory` interfaces that a v4-canonical device registers at
+startup. `packages/front-core/src/core/migration/` contains the single adapter, `makeV4GenerationStack`
 (the frozen generation — `syncToFreeze`/`enumerateFrozenNotes`/`buildExitProof`), built from
 injected structural deps so no `@aztec/*` types cross the boundary (the v4 deps are constructed
 mobile-side from `sdk-mobile-v4`). The canonical generation needs no adapter: it has nothing frozen
 to enumerate or exit. `MigrationService` also treats the portal wrapper structurally: the v4 exit
 path receives the frozen portal from the caller instead of importing the current v5 wrapper at
 module load, and reclaim-side portal construction resolves the constructor from whichever oxide
-package is active. `MigrationService` carries four exit flavors: the account's own notes
+package is active. `MigrationService` supports four exit types: the account's own notes
 (`buildExitProof`), unclaimed paylink escrows (`exitPaylinkEscrow`, injected owner/resolver/notes),
 swept-but-never-claimed deposits (`exitFrozenDeposit` — a deposit that never became a PXE note is
 invisible to both note enumerators; its refund proof shows the L1→L2 message in the freeze archive's
-message tree AND its claim nullifier absent, second-factor-signed under the recipient's `tsk_m` with
-the TEE co-signature; both oxide pins ship the same refund-era deposit API, so unlike frozen notes
-there is no escape-door feature detection), and deposits whose message was never absorbed into
+message tree and its claim nullifier absent, second-factor-signed under the recipient's `tsk_m` with
+the TEE co-signature; both oxide pins include the same refund-era deposit API, so unlike frozen notes
+there is no compatibility check for this API), and deposits whose message was never absorbed into
 proven history at the freeze (`exitUnprocessedDeposit` — the circuit proves the message slot lies
 beyond the frozen tree's absorption boundary, so there is no message-tree inclusion witness; the L1
-submit instead carries the message's L1 inbox membership path, and when a `messageKey` is supplied a
-cheap pre-proof guard rejects proven-absorbed messages — those belong to the frozen-deposit flavor —
-before the minutes-long proof). Refundable-deposit enumeration lives in front-core
+submission instead includes the message's L1 inbox membership path, and when a `messageKey` is supplied a
+cheap pre-proof guard rejects proven-absorbed messages — those belong to the frozen-deposit exit type —
+before the minutes-long proof). Front-core implements refundable-deposit enumeration
 (`refundableDeposits.ts`): it derives per-deposit inputs from persisted `SIPADepositRecord`s
-(`messageSecret`) plus durable L1 `Sweep`/`Deposit` log reads at (record × unclaimed sweep index)
-granularity, deduped against `claimedInboxIndexes` — never from L2 broadcaster notes, which may sit
+(`messageSecret`) plus durable L1 `Sweep` and `Deposit` log reads for each record and unclaimed sweep index,
+deduplicated against `claimedInboxIndexes`. It never uses L2 broadcaster notes, which may be stored
 in unproven blocks exactly when the portal freezes. The enumerator does not classify frozen-deposit
 vs unprocessed-deposit eligibility (that needs the freeze archive), so its output is a superset —
-classification is ATTEMPT-BASED (`exitDepositWithFallback`): try frozen first, fall back to
+classification is based on attempts (`exitDepositWithFallback`): try frozen first, then try
 unprocessed only on the exact message-membership-witness failure, mirroring oxide's own epoch-proof
-race fallback. Both deposit avenues split build from submit (`buildDepositRefundProof` /
+race fallback. Both deposit exit paths separate proof construction from submission (`buildDepositRefundProof` /
 `buildUnprocessedRefundProof` / `buildDepositExitWithFallback` — proof material only, no L1 writes),
 and proof-build failures classify through `DepositExitError`
 (`reason: "already-claimed" | "transient"`; the message is a fixed sanitized string, the raw error
 only on `cause`). `already-claimed` is a permanent write-off, so it demands positive evidence: the
 oxide message shape alone is never enough — the claim nullifier must be confirmed present at the
 freeze anchor, and an unconfirmed or failed check stays `transient` so the deposit is retried rather
-than silently abandoned. The unprocessed flavor's inbox membership path comes from sdk's
+than silently abandoned. The unprocessed exit type's inbox membership path comes from sdk's
 `buildInboxSiblingPath` — a bounded L1 `MessageSent` scan anchored on the sweep's block. Deposit
-refunds also need a TEE surface the note path never touches: finalization is co-signed via the
+refunds also need TEE APIs that the note path does not use: finalization is co-signed via the
 frozen enclave's `signFrozenDepositRefundFinalization` / `signUnprocessedDepositRefundFinalization`
 RPCs, and the dual-rollup e2e proves that round-trip through an in-process enclave behind
 `RemoteTeeSigner`. Migration-time callers additionally opt into the enumerator's
 `includeLocallyClaimed` mode, which demotes the `claimedInboxIndexes` dedup to advisory: at freeze
-local claim state can lie — a claim consumed only in unproven history is erased on-chain, leaving
-the deposit refundable while the record says claimed. Migration mode likewise drops the local phase
-gate — a sweep-in-flight or un-advanced record is refundable when the L1 `Sweep` log shows it, so
-the log read (not the record's phase) is the authority. The dual-rollup e2e stages every residual
-category oxide's testnet orchestrator enumerates (unspent notes, unclaimed escrow, swept-unclaimed,
-claim-erased, unprocessed) using a prove-ceiling knob in the vendored harness driver
+local claim state can be wrong. A claim consumed only in unproven history is erased on-chain, leaving
+the deposit refundable while the record says claimed. Migration mode likewise removes the local phase
+gate. A sweep in progress or a record whose phase has not advanced is refundable when the L1 `Sweep` log shows it, so
+the log read, not the record phase, determines eligibility. The dual-rollup end-to-end test creates every residual
+category that oxide's testnet orchestrator enumerates: unspent notes, unclaimed escrow, swept-unclaimed,
+claim-erased, and unprocessed. It uses a proof limit in the vendored harness driver
 (`packages/sdk/test/migration/harness/` — oxide deleted its local dual-rollup harness upstream in
 favor of a testnet-only nightly, so this repo owns the local full-cutover reproduction): the driver
-caps `markAsProven` at a state-file checkpoint, with deliberately no release on failure paths, so a
-crashed exit can never un-stage the unproven window the claim-erased/unprocessed categories live in.
+limits `markAsProven` to a state-file checkpoint and does not release it on failure, so a
+crashed exit cannot change the unproven window that contains the claim-erased and unprocessed categories.
 `getGenerationStack(version)` is the sole version branch and wraps every adapter's `buildExitProof`
 output through the fail-closed exit-bundle codec — the frozen adapter is old, pinned code and its
 output is untrusted. `MigrationService` is the only consumer that instantiates a non-canonical
@@ -1360,189 +1365,185 @@ cross-checked against the on-chain rollup registry via an injected `verifyCanoni
 cannot spoof a cutover — the registry read is injected to keep this module contract-call-free) and
 reports the migratable frozen set; `migrationCtaState` maps that to the prompt state, keeping a
 probe failure a distinct re-checkable `unknown` rather than folding it into "nothing to migrate".
-The migration itself is a resumable phase machine (`migrationFlow.ts` — `advanceMigration`) that
-survives a kill across the minutes-long L1 legs: it persists only progress markers (phase, freeze
+The migration uses a resumable state machine (`migrationFlow.ts` — `advanceMigration`) that
+continues after process termination during the long L1 stages. It persists only progress markers (phase, freeze
 block, amount, the withdrawal tx ref, a per-`(unitKey, batch)` operation entry — id, broadcast
 block, nullifiers, state — plus named deposit residuals and per-deposit-key attempt counts) — never
 portal/recipient/L1-asset (re-derived from chain on resume). Double-execution is bounded by the
 on-chain nullifier guard, not by client bookkeeping: two live operations for one batch can coexist,
 and the second reverts in the relayer's own profitability call. A chain reconcile still runs before
-publishing so a resume does not rebroadcast what already landed — that saves a fee, it is not what
-makes the flow safe. Production backs `persist` with the same `RecordStorage` kernel as the bridge
-`WithdrawalStorage`. Frozen swept-deposit units ride the same machine: the host step layer consumes
-the realm's per-unit outcomes FAIL-CLOSED (the frozen realm is integrity-untrusted, so only an exact
-match to the closed kind/outcome/reason enum is consumed — an `empty`/`already-claimed` deposit is
-the sole benign drop, excluded from the amount; anything unrecognized terminalizes for retry, never
-drop, never done). A `transient` failure — a masked deposit, or an escrow unit whose in-realm build
-failed (the runtime masks it `empty`/`transient` instead of silently dropping it, so sibling units
-can never drive the record to `done` with that paylink still frozen) — counts an attempt on the
-record and terminalizes; at `MAX_DEPOSIT_ATTEMPTS` the next run converts that unit to a named record
-residual (`{sipaAddress, reason}`; an escrow residual carries its row txHash in that slot) and
-proceeds — done-with-residual is visible on the persisted record, never log-only, and enumeration
-residuals (missing-message-secret, message-key-unreadable) land there the same way — the residual
+publishing so a resumed process does not rebroadcast an operation already included on-chain. This saves a fee but does not
+provide the safety guarantee. In production, `persist` uses the same `RecordStorage` implementation as the bridge
+`WithdrawalStorage`. Frozen swept-deposit units use the same state machine. The host step layer processes
+the realm's per-unit outcomes with fail-closed validation. The frozen realm is not trusted, so only an exact
+match to the closed kind, outcome, and reason enum is accepted. An `empty` or `already-claimed` deposit is
+the only non-error omission and is excluded from the amount. Any unrecognized value stops the run for retry and is not
+omitted or marked done. A `transient` failure — a masked deposit, or an escrow unit whose in-realm build
+failed (the runtime reports it as `empty`/`transient` instead of omitting it, so sibling units
+cannot set the record to `done` while that paylink remains frozen) — increments the attempt count and
+stops the current run. At `MAX_DEPOSIT_ATTEMPTS`, the next run converts that unit to a named record
+residual (`{sipaAddress, reason}`; an escrow residual stores its row txHash in that slot) and
+proceeds. The persisted record shows completion with a residual; it is not recorded only in logs. Enumeration
+residuals (`missing-message-secret` and `message-key-unreadable`) are stored there in the same way. The residual
 filter ignores local phase exactly as migration-mode candidate enumeration does, so every enumerated
-record is either a candidate or a named residual. The wiring (`depositExitDeps.ts`) binds
-front-core's `enumerateDepositExitCandidates` over the frozen band's portal + a viem Inbox
-`MessageSent` reader (inbox address from the frozen node's info), and one bound source feeds both
-seams: candidates → the v4 prover boot, the full enumeration → `createMigrationSteps`. Candidates
+record is either a candidate or a named residual. `depositExitDeps.ts` configures
+front-core's `enumerateDepositExitCandidates` over the frozen generation's portal and a viem Inbox
+`MessageSent` reader using the inbox address from the frozen node information. One configured source supplies both
+consumers: candidates go to v4 prover startup, and the full enumeration goes to `createMigrationSteps`. Candidates
 cross the host→realm boundary as hex descriptors
 (`{sipaAddress, messageSecret, messageKey, messageLeafIndex, amount, inboxSiblingPath}`) on the same
-`DeviceV4ProverDeps` slot the escrow descriptors ride (`getDepositCandidates`); both descriptor sets
-are re-resolved and pushed into the resident runtime before every enumeration (`setDescriptors` —
-the runtime outlives a drive because it holds the store's single sqlite connection), so a retry sees
-live rows/sweeps, never the first boot's snapshot. Escrow eligibility (front-core
+`DeviceV4ProverDeps` field used by the escrow descriptors (`getDepositCandidates`). Both descriptor sets
+are resolved again and passed to the resident runtime before every enumeration through `setDescriptors`.
+The runtime remains active between runs because it maintains the store's single SQLite connection, so a retry reads
+current rows and sweeps instead of the startup snapshot. Escrow eligibility (front-core
 `eligibleEscrowRows`) deliberately ignores local `isClaimed`/`isRefunded` flags — a pending-chain
 claim can be demoted at cutover, so spentness is decided in-realm against frozen chain state —
 excluding only migrated and refund-in-flight rows; the exit-bundle envelope is unchanged — each
 non-benign deposit unit folds into `noteCount` as 1. In-realm, `buildDepositUnit` mirrors the escrow
-unit: frozen-deposit refund first, unprocessed fallback on the exact membership-witness miss; landed
+unit: frozen-deposit refund first, then the unprocessed fallback on the exact membership-witness miss. Execution
 evidence is the pre-proof `computeClaimMessageNullifier` checked against the portal's
 `isRefundNullifierSpent`. Classification is typed in-realm — the sole benign class is the
 frozen-avenue claim-nullifier non-inclusion miss (either pin's message wording), everything else
-transient — and a benign unit reads exactly like an empty one, masked from every
-landed/submit/aggregate/flip gate. The `sdk-mobile-v4`-backed v4 exit is proven end-to-end through
-this seam by the dual-rollup harness (`run-migration-tests.sh`), which drives the real v4 UltraHonk
-exit through `makeV4GenerationStack`. The mobile surface (`wallet-mobile/src/migration/` —
-`MigrationFlowProvider`
+transient. A benign unit is reported as empty and is excluded from every
+execution, submission, aggregation, and state-update check. The dual-rollup harness
+(`run-migration-tests.sh`) tests the `sdk-mobile-v4`-backed exit through this interface with the real v4 UltraHonk
+proof and `makeV4GenerationStack`. The migration components under `wallet-mobile/src/migration/` are
+`MigrationFlowProvider`, `useMigrationDetection`, `MigrationProgressOverlay`, and the SwiftUI
+`NativeMigrationPrompt` screen. They wrap `advanceMigration` and `detectGenerations` and mount
+alongside `RefundFlowProvider`. They also supply the exit interface: `createMigrationSteps`
+registers the frozen v4 stack (`makeV4GenerationStack` over the mobile-built `v4StackDeps`) and
+runs `buildExit` as sync-to-freeze → enumerate → `buildExitProof`, producing the exit proof on the
+device as an `ExitBundleResult`. **The app has no L1 signer during this process.** The frozen exit
+runtime's only L1 client is read-only and handles freeze archive, TEE binding, and spent-nullifier
+checks. A third party submits the refund operation to L1. SIPA claims, recovery, and Registry
+registration require `deriveStealthKey`, but it never pays L1 gas.
 
-- `useMigrationDetection` + `MigrationProgressOverlay`, and the SwiftUI `NativeMigrationPrompt`
-  screen) wraps `advanceMigration`/`detectGenerations` and mounts alongside `RefundFlowProvider`. It
-  now supplies the live exit seam: `createMigrationSteps` registers the frozen v4 stack
-  (`makeV4GenerationStack` over the mobile-built `v4StackDeps`) and drives `buildExit` =
-  sync-to-freeze → enumerate → `buildExitProof`, producing the escape proof on-device as an
-  `ExitBundleResult`. **The app holds no L1 signer at any point in this flow.** The frozen exit
-  runtime's only L1 client is read-only — freeze archive, TEE binding, spent-nullifier checks — and
-  the refund reaches L1 as an operation a third party executes. `deriveStealthKey` remains
-  load-bearing for SIPA claims, recovery, and Registry registration; it is simply never an L1 gas
-  payer.
-
-The frozen band's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the oxide
+The frozen generation's L1 addresses are pinned on its `GENERATIONS` entry rather than read from the oxide
 manifest: `portalAddress`, and `exitSubsidyManager` — the exit-flow SubsidyManager the Atlatl Pool
 requires as a `processWithdrawals` argument, since a migration exit tips zero and the executor is
-paid from the subsidy instead. The frozen band's schema-v2 manifest publishes only the
-**deposit**-flow manager (surfaced as `subsidyManager` on the manifest tuple), so the exit-flow
+paid from the subsidy instead. The frozen generation's schema-v2 manifest publishes only the
+**deposit**-flow manager (named `subsidyManager` on the manifest tuple), so the exit-flow
 value is SSM-only and stays pinned until it appears there; the two are distinct contracts, and
-naming the deposit one in an exit payload quotes zero payout, so the operation is simply never
+using the deposit manager in an exit payload produces a zero payout, so the operation is never
 executed. Both are unbound calldata rather than proof-bound public inputs, so a wrong value cannot
 misdirect funds — it makes the operation permanently unexecutable, which is indistinguishable from a
-relayer that never picked it up. Sepolia also carries a second v4 portal at the same
+relayer that never processes it. Sepolia also has a second v4 portal at the same
 `ROLLUP_VERSION` over the same underlying but a different Pool, so the portal and manager must be
-sourced together and checked against each other (`PORTAL()` on the manager must equal the pinned
-portal) rather than taken individually on trust. Alongside the proof leg the v4 runtime emits an
+sourced together and checked against each other. `PORTAL()` on the manager must equal the pinned
+portal. In addition to the proof, the v4 runtime emits an
 **L1-operation payload** — `nextExitPayload` returns one
 `{unitKey, batch, target, payoutToken, calldata, nullifiers, amount}` per call, where `calldata` is
 an ABI-encoded `Pool.processWithdrawals` naming the frozen portal, the exit SubsidyManager, a single
 request, and zeroed reward floors. Routing through the Pool is mandatory rather than a choice: the
 portal's `processWithdrawal` requires `msg.sender == POOL`, and a direct portal call is forced to tip
-zero, which leaves an executor's payout at zero and so can never be picked up. One payload per call is
-deliberate — the caller fills its per-transaction batch by calling repeatedly with an accumulating
-unit-skip set, so proving stays lazy: only payloads that will be broadcast in the current round are
-built, and no v4 TEE work or single-use SIPA resolution is spent on a payload that gets discarded.
+zero, which leaves an executor's payout at zero, so an executor will not process it. Returning one payload per call
+allows the caller to fill a transaction batch through repeated calls with an accumulating unit-skip
+set. Only payloads that will be broadcast in the current round are proved. This avoids v4 TEE work
+and single-use SIPA resolution for a payload that will be discarded.
 `batch` indexes
 the note-slice being refunded, derived from on-chain nullifier spentness over
 `MAX_FROZEN_NOTES_PER_REFUND` rather than counted client-side, so retrying an unexecuted batch reuses
 its index while an executed one advances it, with no bookkeeping to survive a restart. Batch sequencing
-belongs to the caller: broadcast state is v5-side record data the frozen realm cannot see, and an
-in-flight batch's notes are still unspent, so the runtime is told which units are gated and rebuilds
-from an explicit persisted nullifier set rather than re-slicing. The payload crosses the device seam
+belongs to the caller because the frozen realm cannot read v5 broadcast records. An
+in-flight batch's notes are still unspent, so the caller tells the runtime which units are blocked and the runtime rebuilds
+from an explicit persisted nullifier set rather than creating the slices again. The payload crosses the device boundary
 (`MobileV4Prover.nextExitPayload`) as hex and primitives only, like every other value on that
-boundary. The recipient is resolved there per payload rather than reused from the runtime's boot:
-a resolved SIPA address is single-use, so each operation binds its own, re-passing the resolver's
-canonical-rollup / is-self / self-heal gates.
+boundary. The recipient is resolved for each payload instead of reusing the value from runtime startup.
+A resolved SIPA address is single-use, so each operation uses its own address and repeats the resolver's
+canonical-rollup, is-self, and post-update consistency checks.
 
-The phase machine models the gap between publishing and execution. `withdrawing` fills up to 4
-distinct-unit payloads per invocation — the account entrypoint's 5-slot `AppPayload` minus the sponsor-FPC fee call — and broadcasts them as ONE v5 `BatchCall` transaction (`MAX_EXIT_CALLS_PER_TX`), stale rebuilds drained first. A batch carries at most one slice per unit: a unit's round index derives from on-chain spent count, which only advances after landing. On a mid-fill proof failure the step stops filling, broadcasts what proved, and surfaces the failure only after those entries are persisted (`broadcast-many` with `entries` + `failure`), so a retry never discards or rebroadcasts a live operation; a first-payload failure skips the broadcast entirely. Batching trades privacy for cost: up to 4 single-use SIPA payout addresses ride one public transaction and are therefore correlated as one migration, where separate transactions left them unlinkable — accepted for one fee and one inclusion wait per batch. The machine stays in `withdrawing` while payloads remain; once none do, the record enters
+The state machine tracks the period between publication and execution. During `withdrawing`, each
+invocation fills up to four distinct-unit payloads. This is the account entrypoint's five-slot `AppPayload` minus the sponsor-FPC fee call. It broadcasts them as one v5 `BatchCall` transaction (`MAX_EXIT_CALLS_PER_TX`) after processing stale rebuilds. A batch has at most one slice per unit. A unit's round index comes from the on-chain spent count, which advances only after inclusion. If proof generation fails while filling a batch, the step stops adding payloads, broadcasts the completed proofs, and reports the failure after persisting those entries as `broadcast-many` with `entries` and `failure`. A retry therefore does not discard or rebroadcast an active operation. If the first payload fails, no broadcast occurs. Batching reduces cost but reduces privacy: up to four single-use SIPA payout addresses are included in one public transaction and are correlated as one migration. Separate transactions would not create that correlation. The accepted benefit is one fee and one inclusion wait per batch. The machine stays in `withdrawing` while payloads remain. When none remain, the record enters
 **`awaitingExecution`** — persisted, non-terminal, and non-self-advancing, because completion is a
-third party's L1 transaction. `advanceMigration` yields there rather than looping, and
-`MigrationFlowProvider` re-drives on mount and on `AppState` → active, the same triggers the paylink
-reconciler uses; there is deliberately no timer, since a resting migration must not keep the app
-awake waiting on someone else. Operations carry a lifecycle of `broadcast → executed | stale`:
+third party's L1 transaction. `advanceMigration` returns instead of looping.
+`MigrationFlowProvider` runs it again on mount and when `AppState` becomes active, using the same triggers as the paylink
+reconciler. There is no timer because a pending migration must not keep the app
+active while waiting for another party. Operations have a `broadcast → executed | stale` lifecycle:
 `executed` once that batch's own nullifiers read spent, `stale` once the broadcast L2 transaction
 finalized with them still unspent, meaning the node no longer serves the payload and no new relayer
-can discover it. `stale` permits a rebuild and does not assert the original is dead — a deferred
-relayer may still execute it — and repeating `stale → broadcast` is allowed, since capping it would
-strand a record on the second missed payload. Finality is read from the node's finalized block
-against the broadcast's own; there is no wall-clock fallback, because firing early would publish an
-extra live operation for no benefit. A batch that lands while its unit has further slices re-enters
+can discover it. `stale` permits a rebuild but does not prove that the original operation cannot execute. A delayed
+relayer may still execute it. Repeating `stale → broadcast` is allowed because a retry limit could
+leave a record incomplete after the second missed payload. Finality is determined by comparing the node's finalized block
+with the broadcast block. There is no time-based fallback because an early retry would publish an
+unnecessary additional operation. A batch that is included while its unit has further slices re-enters
 `withdrawing` rather than advancing.
 
-The record pins the canonical L2 account at exit start and re-checks it on every resume. Every
-operation binds a freshly-resolved SIPA address gated against the _current_ account, so without the
-pin a rebuild after the active account legitimately changed would pass those gates for a different
-one — the first operation could execute and pay account A while discovery, now running for B, never
-finds the note. The pinned value is an L2 identity, not an L1 recipient, so the rule that the record
-never holds portal / recipient / L1 asset still holds. Because the wait is unbounded, the migration
+The record stores the canonical L2 account at exit start and checks it on every resume. Every
+operation uses a newly resolved SIPA address checked against the _current_ account. Without the
+stored account, a rebuild after the active account changed would pass those checks for a different
+account. The first operation could execute and pay account A while discovery for account B would not
+find the note. The pinned value is an L2 identity, not an L1 recipient, so the rule that the record
+never stores the portal, recipient, or L1 asset still applies. Because the wait is unbounded, the migration
 overlay renders nothing during `awaitingExecution` — the phase suppresses it even while detection
 still reports a migratable balance, since the v4 notes stay unspent until L1 execution. The exit
-continues in the background and the flow completes on its own; the user keeps balance, send, and
-receive throughout. Surfacing that an exit is still settling belongs on a non-blocking element (a
-banner or an activity row), not on this full-screen modal.
+continues in the background and completes without user action. The user retains access to balance, send, and
+receive. The app should show settlement status in a non-blocking banner or activity row, not in this
+full-screen modal.
 
-**Two toolchain windows.** One exit invocation spans both native forks. The payload is built with
-the frozen generation bound — `setHonkGeneration` and its siblings mutate module-level globals, so
-the bound fork is ambient process state, and a mismatch there yields a wrong proof silently rather
-than an error. The canonical fork is restored before the broadcast, which is an ordinary v5
-transaction proved on the v5 stack. `withdrawing` therefore straddles both, and re-wrapping the
-whole step in the frozen guard would prove the v5 broadcast on the v4 fork. The lease in
-`generationToolchain` is what makes the exclusion total: canonical jobs share it, a frozen window
-excludes them for its whole duration, and code already inside a lease binds through an unlocked path
-so re-entering cannot deadlock it.
+**Two toolchain windows.** One exit invocation uses both native forks. The payload is built with the
+frozen generation selected. `setHonkGeneration` and related functions change module-level globals,
+so the selected fork is process state. A mismatch produces an incorrect proof without an error. The
+canonical fork is restored before broadcasting the ordinary v5 transaction, which is proved on the
+v5 stack. `withdrawing` therefore uses both forks. Wrapping the whole step in the frozen guard would
+incorrectly prove the v5 broadcast on the v4 fork. `generationToolchain` uses a lease to prevent
+canonical jobs from running during the complete frozen interval. Code already inside a lease uses
+an unlocked binding path so re-entry cannot deadlock.
 
-**The liveness dependency, stated plainly.** Execution requires a third party running an
+**Liveness dependency.** Execution requires a third party running an
 `l1-operations` relayer, and there is no fallback by design. The app publishes an operation and
 cannot compel anyone to execute it; a relayer that never polls, an exit SubsidyManager that runs
 dry, and one that under-quotes the executor's break-even are indistinguishable from the client's
-side — all three park the record in `awaitingExecution` with no signal. Nothing is lost in that
+side. All three leave the record in `awaitingExecution` without a status signal. No funds are lost in that
 state (the funds remain refundable and the payload rebuildable), but nothing completes either.
-`processorTip` is zero because a forced migration should not cost the user, and every part of this
-dependency descends from that one choice: a nonzero tip would make exits self-funding and delete it,
-at the cost of charging the user. It is a configuration change plus a re-prove, not a redesign,
+`processorTip` is zero because a forced migration should not cost the user. This choice creates the
+dependency. A nonzero tip would let the exit fund its own execution but would charge the user. This
+requires a configuration change and a new proof, not a protocol redesign,
 since the proof shape is identical either way.
 
 **Generation retention.** Deprecating a generation means deleting its `GENERATIONS` entry, so an app
-update can remove a user's ability to exit a band they never migrated. Keeping a frozen band
-exitable costs a bundled native fork, a frozen SDK snapshot, a funded exit SubsidyManager, and a v4
-enclave and node alive enough to co-sign and serve reads for a rebuild. It does _not_ cost a
-per-generation relayer: the broadcast channel is opaque, so a v6 relayer executes a v4 refund
-without knowing what it is. A straggler who migrates two generations late is therefore bounded by
-whichever of those retention legs lapses first, and that window is a product decision rather than a
+update can remove a user's ability to exit a generation they never migrated. Supporting exits from a frozen generation
+requires a bundled native fork, a frozen SDK snapshot, a funded exit SubsidyManager, and a v4
+enclave and node that can co-sign and serve reads for a rebuild. It does not require a
+per-generation relayer. The broadcast channel is opaque, so a v6 relayer can execute a v4 refund
+without interpreting it. A user who migrates two generations late is limited by
+the first retained dependency that becomes unavailable. The retention period is a product decision, not a
 technical one. The mapped result is stamped with the exit-bundle codec's **wire** `protocolVersion`
 (4, per the golden vector; the codec declares the literal rather than importing one, to stay
 dependency-free). The v4 proving runtime is the `mobileV4Prover`
-device-gated seam, and the `ExitBundleRequest` DTO is harness-shaped (raw keys for the SDK
+device-gated interface, and the `ExitBundleRequest` DTO matches the test harness (raw keys for the SDK
 exit-runner's ECDSA test accounts) so its key fields do not all map to a production account: only
 the Aztec `secretKey` is device-held (it decrypts the frozen notes); account authorization for the
 enumeration simulation uses the on-device passkey/WebAuthn signer (a raw ECDSA `signingKey` exists
 only in test mode); and the TEE co-signature is **remote** — a `RemoteTeeSigner` bound to the
 enclave, never a device `teeSecretKey`. That runtime logic is factored into injected, unit-tested
-helpers (`v4ProverRuntime`: `selectV4AuthMode` picks the signer by account mode,
+helpers. In `v4ProverRuntime`, `selectV4AuthMode` selects the signer by account mode,
 `connectFrozenTeeSigner` binds the RemoteTeeSigner to the frozen portal at the shared manifest
-enclaveUrl, `buildV4ProofMaterial` assembles the refund-proof output) that the device adapter
-composes with the real collaborators; only that composition + the native v4 bb probe are
-device-gated. Until the native v4 toolchain + that runtime land, a migrate tap fails loud with an
-actionable message rather than no-ops. The post-migration self-heal that follows a successful exit
+enclaveUrl, and `buildV4ProofMaterial` assembles the refund-proof output. The device adapter
+uses these helpers with the production dependencies. Only that integration and the native v4 bb probe are
+device-gated. Until the native v4 toolchain and runtime are implemented, selecting migrate returns an
+actionable error instead of doing nothing. The post-migration registry update after a successful exit
 is the sponsored `updateUserL2Address` op (§3.4.3).
 
 **Oxide env selector.** `EXPO_PUBLIC_OXIDE_ENV` (`staging` default, plus `dev`, `local`, or
-`sandbox`) picks which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit;
-`EXPO_PUBLIC_OXIDE_VERSION` optionally re-pins the stream but is allowlisted to the parity-verified
-`{v4}` — any other value fails fast at config load (the vendored artifacts match exactly one
-deployed bytecode lineage). `local`/`sandbox` uses `EXPO_PUBLIC_OXIDE_MANIFEST_URL` or defaults to
+`sandbox`) selects which oxide manifest (§3.2.1) the wallet resolves at runtime, with no source edit;
+`EXPO_PUBLIC_OXIDE_VERSION` can select a different version but accepts only the parity-verified
+`{v4}` value. Any other value fails during config loading because the vendored artifacts match one
+deployed bytecode version. `local` and `sandbox` use `EXPO_PUBLIC_OXIDE_MANIFEST_URL` or default to
 `http://localhost:8082/oxide/sandbox.json`, passed through the physical-device
 `EXPO_PUBLIC_DEV_MACHINE_IP` rewrite like the other local service URLs.
-`wallet-mobile/src/config.ts` turns the selection into one `OXIDE_ENV_OVERRIDE` profile and feeds
-that single value to **both** the release guards (via `resolveOxideEnvProfile`'s override arg) and
+`wallet-mobile/src/config.ts` converts the selection into one `OXIDE_ENV_OVERRIDE` profile and passes
+that value to both the release checks through the `resolveOxideEnvProfile` override argument and
 the runtime `ContractService` (set on `contractServiceOptions.oxideEnvProfile` in
 `app/_layout.tsx`), so the guarded URL and the fetched URL can never diverge. `dev.json` and local
-`sandbox.json` are blocked from a release binary unless the local-smoke escape hatch
+`sandbox.json` are blocked from a release binary unless the local smoke-test override
 `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4). On **mainnet** the profile is
-env-supplied rather than defaulted (Design B):
-`EXPO_PUBLIC_OXIDE_{MANIFEST_URL,VERSION,EXPECTED_GIT_SHA}_MAINNET` feed the same override arm, and
+supplied through environment variables rather than defaulted (Design B):
+`EXPO_PUBLIC_OXIDE_{MANIFEST_URL,VERSION,EXPECTED_GIT_SHA}_MAINNET` supplies the same override path, and
 the manifest is validated against the strict prod schema with a fatal same-sha `gitSha` (§3.2.1) — a
-wrong/partial mainnet manifest fails closed at boot rather than degrading to empty rows with real
-funds. Which network a build targets is `EXPO_PUBLIC_NETWORK`, and the mainnet arm additionally
-requires `EXPO_PUBLIC_ENABLE_MAINNET=true` — a shipped testnet build carries all mainnet code gated
-off (§5.7).
+wrong or partial mainnet manifest fails closed at startup instead of returning empty rows for real
+funds. `EXPO_PUBLIC_NETWORK` selects the build network, and mainnet also
+requires `EXPO_PUBLIC_ENABLE_MAINNET=true`. A testnet build includes all mainnet code but disables
+it (§5.7).
 
 #### 3.4.1 On-device PXE bootstrap
 
@@ -1556,16 +1557,16 @@ await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvide
 
 The native `{simulator, prover}` come from `generationToolchain.ts`'s registry, which binds the real
 JSI classes to each generation marked `GENERATIONS[].nativeRuntime` — reading that entry's
-`nativeHandles` to pick the right per-generation native image — and registers a **fail-loud stub**
-for any generation without a packaged fork. Both v4 and v5 are now `nativeRuntime` (their forks ship
-side by side — see the native packaging below), so each `getGenerationToolchain(version)` binds its
+`nativeHandles` to select the correct per-generation native image — and registers a stub that throws a clear error
+for any generation without a packaged fork. Both v4 and v5 are now `nativeRuntime` (their forks are packaged
+together; see the native packaging below), so each `getGenerationToolchain(version)` binds its
 own image; a future generation added without a fork would throw a clear "not packaged" error at the
-toolchain lookup rather than handing back the wrong version's classes and dying later at PXE init
-with a cryptic node RPC mismatch (`aztec_getL1ContractAddresses` on a 4.3.0 `node_*` node). The v4
-PXE is built by driving the v4-origin `sdk-mobile-v4` create path (whose `@aztec/pxe` resolves to
+toolchain lookup instead of returning classes for the wrong version and failing later during PXE initialization
+with an unclear node RPC mismatch (`aztec_getL1ContractAddresses` on a 4.3.0 `node_*` node). The v4
+PXE is built by using the v4-origin `sdk-mobile-v4` creation path (whose `@aztec/pxe` resolves to
 4.3.0 via `generationV4Resolver`) — front-core's `@aztec/pxe` import is type-only.
 
-**Dual-runtime native packaging.** Each of the three native tools ships as two distinct dynamic
+**Dual-runtime native packaging.** Each of the three native tools is packaged as two distinct dynamic
 frameworks — `BBRN_v4/v5`, `ACVMRN_v4/v5`, `NoircAbiRN_v4/v5` — built by each package's
 `Scripts/build-generations.sh`. They have distinct install names (`@rpath/ACVMRN_v4.framework/…` vs
 `…_v5…`) and **v-suffixed C symbols** (`bb_circuit_prove_v4` / `_v5`, all 50 bb exports), so both
@@ -1573,16 +1574,16 @@ generations link into one binary with no symbol collision. The Podfile links the
 acvm/noirc are one TurboModule pod per generation (`acvm-rn-v4`, `acvm-rn-v5`, `noirc-abi-rn-v4`,
 `noirc-abi-rn-v5`), each installing a JSI global (`__acvmnativeV4/V5`, `__noircabinativeV4/V5`); bb
 is a single Nitro module (`bb-rn`) hosting exactly two proving HybridObjects, `BBRNV4` and `BBRNV5`
-— `nitro.json` registers no unsuffixed box. The generation-agnostic default lives in JS instead:
-`bb-rn.js` holds an ambient handle name (`BBRNV5` at rest) that `setBbGeneration` flips, and any
+— `nitro.json` registers no unsuffixed object. The generation-independent default is implemented in JavaScript:
+`bb-rn.js` stores a process-wide handle name (`BBRNV5` by default) that `setBbGeneration` updates, and any
 consumer constructing `Barretenberg` without an explicit name binds to whichever generation is
-currently active. That indirection exists because upstream `@aztec/pxe` / `@aztec/stdlib` and the
-foundation fork reach bb through `BarretenbergNative.initSingleton()` with no generation context —
+currently active. This indirection is required because upstream `@aztec/pxe`, `@aztec/stdlib`, and the
+foundation fork call bb through `BarretenbergNative.initSingleton()` without generation context.
 poseidon2/pedersen/schnorr are generation-agnostic, but `vkAsFieldsMegaHonk` (the MegaHonk
 VK-to-fields step in kernel proving) is **not**: its VK size differs per bb version, so a v4 VK must
 be hashed on v4 bb. The toolchain lease is what keeps that binding stable for the duration of a job
 rather than only at its start. The pod vendors both frameworks. No unsuffixed single-runtime pods
-remain — the old static-lib `-force_load` `post_install` hack is gone since dynamic
+remain. The old static-library `-force_load` `post_install` workaround is not needed because dynamic
 `vendored_frameworks` link+embed automatically. The bb variants are generated from one
 `HybridBBRN.{hpp,mm}` template by `native/Scripts/gen-generation-hybrids.sh` (run in `codegen`
 before nitrogen): each variant's alias header (`bbrn_alias_v{4,5}.h`) redirects the unsuffixed
@@ -1603,40 +1604,40 @@ HybridObject + acvm JSI handle to the toolchain's generation (noirc stays ambien
 the same `nativeHandles` that select the chonk image select the honk one.
 
 PXE stores are keyed by generation×network (`dataDirectory = v{version}_{network}`, via front-core's
-`generationStorePrefix`). Before opening the live store, boot adopts (renames, never copies) a
+`generationStorePrefix`). Before opening the active store, startup renames without copying a
 pre-generation-prefix `${network}_pxe_data` store to the **pre-prefix lineage** generation's prefix
 — the oldest `GENERATIONS` entry (`prePrefixLineageVersion`), which post-cutover is the frozen
-generation — so an install-over from a pre-prefixing build feeds migration detection rather than the
+generation — so an update from a pre-prefixing build makes the store available to migration detection instead of the
 canonical PXE. Migration detection (`makeHasLocalState`) probes the prefixed store and, for the
 lineage generation, falls back to the unprefixed name; probes are existence-checked before any
-sqlite open, since op-sqlite creates missing DBs and a probe-created file would permanently trip the
+SQLite open, since op-sqlite creates missing databases and a file created by the probe would permanently trigger the
 adoption no-op guard.
 
 The encrypted `PendingTxStore` and `TxRaceStorage` use `EncryptedStorageAdapter` +
 `MskDerivedCryptoProvider`, which derives the storage key from the unlocked master secret key.
-`TxLifecycleService.attach` wires `provingProgress` events into the React UI and resumes any pending
+`TxLifecycleService.attach` connects `provingProgress` events to the React UI and resumes any pending
 transactions and races from the previous session.
 
 In test mode the auth service is `TestAlphaAuthService` + `TestModeAsyncStorageMasterKeyVault`
 (plain AsyncStorage, ECDSA K256). In production it's `MobileAlphaAuthService` → `SecureKeys.*` JSI
 bindings → iOS Keychain (Face-ID-gated, device-passcode fallback).
 
-`PXEInitializer` warms the master-secret cache eagerly: right after the auth-service singleton is
-constructed (and after the cross-mode test-residue guard) it fires a fire-and-forget
+`PXEInitializer` preloads the master-secret cache. After the auth-service singleton is
+constructed, and after the cross-mode test-residue check, it calls
 `authService.getSecretKey()`, gated on `AccountStorage.hasAccount()`. Reading the
 `[.biometryAny, .or, .devicePasscode]`-protected MSK Keychain slot is what triggers the unlock
-prompt (Face ID, or device passcode as fallback), so warming it here surfaces the unlock prompt at
+prompt (Face ID, or device passcode as fallback), so this read displays the unlock prompt at
 the **start** of the loading screen — concurrently with the slow `createStore` / `initializePXE`
-work — instead of lazily in `useAccount` (`getAccountContract` → `getSecretKey`) _after_ PXE init
-resolves, which previously made the prompt appear near the end of boot. The warm-up is
-correctness-safe because `MobileAlphaAuthService.get()` is the same process-wide singleton
-`useAuthenticator` later hands to `useAccount`, and `getSecretKey()` caches the MSK plus de-dups
+work. The call is not awaited. Previously, `useAccount` called `getAccountContract` and then `getSecretKey`
+after PXE initialization, which caused the prompt to appear near the end of startup. This early read is safe
+because `MobileAlphaAuthService.get()` returns the same process-wide singleton that
+`useAuthenticator` later provides to `useAccount`, and `getSecretKey()` caches the MSK and deduplicates
 in-flight reads — so the later `useAccount` read (and any encrypted-store consumer that races it)
-collapses onto the one Keychain round-trip and never re-prompts. It is called on the singleton
-directly (never via the `useAuthenticator` React hook) to preserve the FIX-CRIT1 auth↔wallet↔PXE
-boot-deadlock guard, gated on `hasAccount()` so a fresh-install / onboarding device never prompts,
-and on unlock cancel (Face ID or passcode) `getSecretKey()` resolves `undefined` (it does not throw)
-leaving the cache cold so `useAccount`'s existing `retryUnlock` path re-prompts unchanged.
+uses the same Keychain read and does not prompt again. The initializer calls the singleton
+directly, not through the `useAuthenticator` React hook, to preserve the FIX-CRIT1 protection against an
+authentication, wallet, and PXE startup deadlock. The `hasAccount()` check prevents the prompt on a new installation or during onboarding.
+If the user cancels Face ID or passcode entry, `getSecretKey()` resolves to `undefined` and does not throw,
+leaving the cache empty so the existing `useAccount.retryUnlock` path prompts again.
 
 #### 3.4.2 SwiftUI native screens via Expo Modules
 
@@ -1650,60 +1651,59 @@ ios/Screens/<Section>/<Name>ContentView.swift // SwiftUI view + #Preview blocks
 index.ts                                    // requireNativeViewManager + TS interface
 ```
 
-ViewModels are _never_ defined inside ExpoView files — that is what lets
+ViewModels must not be defined inside ExpoView files. This lets
 `modules/native-ui/PreviewApp/` compile screens for Xcode SwiftUI Previews without pulling in
 `ExpoModulesCore` (which would crash the preview respawner). A migration helper exists; the
-convention is enforced socially. The same Expo-free boundary is what lets
+convention is not enforced by tooling. The same Expo-free boundary lets
 `modules/native-ui/Package.swift` expose those five folders as the `NativeUIKit` SPM library
 (resources via `Bundle.module`, production podspec untouched), consumed by
 `modules/native-ui/StorybookApp/`, a StorybookKit catalogue app that auto-collects the module's
 named `#Preview` declarations at runtime; see `modules/native-ui/README.md`.
 
-Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation state lives in React,
+Screens are layered with `StyleSheet.absoluteFill` in tab pages; React manages navigation state,
 rendering is in SwiftUI.
 
 The bottom tab bar is Expo `expo-router` **`NativeTabs`** (the native iOS tab bar — the liquid-glass
 pill renders natively on iOS 26+). Its glass material follows the trait collection, not the
 `blurEffect` prop, so the app is pinned dark app-wide (`UIUserInterfaceStyle=Dark` / Expo
-`userInterfaceStyle: "dark"`) — that keeps the bar, and every other system surface (keyboards,
+`userInterfaceStyle: "dark"`) — that keeps the bar, and every other system UI element (keyboards,
 alerts, share sheets), dark under a light-mode device; the app's own colours are all hard-coded dark
 regardless. It shows four tabs that each navigate to a real screen: **Home** (`index`), **Send**
 (`payments`, the existing "New payment" landing), **Receive** (`receive`, the new "Receive money"
-page), and **Activity** (`activity`, a real tab since the 2026-07-16 UI review surfaced it from
-behind the Home header's history icon, which remains as a shortcut). This replaced an earlier custom
+page), and **Activity** (`activity`, added as a tab after the 2026-07-16 UI review; the Home header's history icon remains as a shortcut). This replaced an earlier custom
 SwiftUI glass-pill overlay (`NativeTabBarView` → `TabBarContentView`/`TabBarShell`, mounted over a
 JS `Tabs` navigator with `tabBar={() => null}`) once Send and Receive became real pages instead of
-modal launchers — the custom bar existed only to backport the iOS-26 look and to support
-modal-launching tabs, both now moot. `NativeTabs` cannot host a hidden-but-navigable tab (a `hidden`
-trigger throws on navigation), so **Profile and Settings are promoted out of the `(tabs)` group into
-the root `app/_layout.tsx` Stack** — they're pushed _over_ the tabs (reached from the Home header:
-avatar → Profile, bell → Notifications), and `UserProfileProvider` / `BottomSheetProvider` were
-lifted to the root layout so those screens can still read them. Profile gained a nav-bar back
+modal launchers. The custom bar was used only to reproduce the iOS 26 appearance on earlier versions and to support
+modal-launching tabs. Neither use remains. `NativeTabs` cannot host a hidden but navigable tab (a `hidden`
+trigger throws on navigation), so **Profile and Settings are outside the `(tabs)` group and in
+the root `app/_layout.tsx` Stack**. They are shown over the tabs and are reached from the Home header:
+avatar → Profile and bell → Notifications. `UserProfileProvider` and `BottomSheetProvider` are
+in the root layout so those screens can still read them. Profile now has a navigation-bar back
 chevron (a new native `onBack` event → `router.back()`) now that it no longer relies on the overlay
-bar to exit. Activity lives at `app/(tabs)/activity.tsx` (its ViewModel now split into
+bar to exit. Activity is implemented at `app/(tabs)/activity.tsx` (its ViewModel now split into
 `Screens/Activity/ActivityViewModel.swift` per the ExpoView convention), hides its nav back chevron
-as a tab (`showBack: false`), and gained pull-to-refresh with a visible native spinner: the shared
+as a tab (`showBack: false`), and now has pull-to-refresh with a visible native spinner: the shared
 `PullToRefreshAnchor` + `isRefreshing`/`onRefresh` bridge props, following Home's pattern. The
-unfunded Home leads with a "Get your first funds in / Receive funds" card that navigates to the
+unfunded Home displays a "Get your first funds in / Receive funds" card that navigates to the
 Receive page; the funded Home shows the transactions list. The Send and Receive pages are one shared
 React screen, **`PaymentLandingScreen`** (`src/components/`), parameterised by a
-`variant: "send" | "receive"` prop threaded into `NewPaymentContentView` (a new native `variant`
+`variant: "send" | "receive"` prop passed to `NewPaymentContentView` (a new native `variant`
 prop): the contact picker — search + recent contacts + "view all contacts" (`NativeContactsView`) +
 tap → `NativeContactDetailView` chat — is identical, and the variant only switches the title ("Send
 money" vs "Receive money") and the bottom section. Receive shows an "Other ways to receive money"
 pair (each icon in a 48pt purple→cyan gradient circle): "From an Ethereum address" → the onchain
 (stealth) deposit flow, and "Via payment link" → the **Receive-money-via-link flow** (below — a
-requester-side payment-link surface, NOT the send-side escrow paylink); Send mirrors it with an
-"Other ways to send" pair in the same gradient-circle chrome — "Via payment link" → the redesigned
+requester-side payment-link screen, not the send-side escrow paylink); Send mirrors it with an
+"Other ways to send" pair with the same gradient-circle style — "Via payment link" → the redesigned
 **Send-money-via-link** escrow flow directly (the create form, §3.4 send-paylink paragraph below)
 and "To an Ethereum address" (the `icon-wallet-line` glyph) → the L2→L1 withdraw flow directly (the
-recipient picker, §3.4 withdraw paragraph below) — having dropped the legacy "Claim payment link"
+recipient picker, §3.4 withdraw paragraph below) — after removing the legacy "Claim payment link"
 card and the "Coming soon" (Bank transfer / Pay to email) section; the search placeholder is "Search
 @tag" in both variants. Across the receive flow contacts share one identity treatment: a per-tag
 colored gradient initial avatar (`AvatarPalette`, a Swift mirror of `avatarColorsForTag` so a
-contact's colour matches across surfaces), the bold `@handle`, and a muted `.zk.money` / `zk.money`
+contact's colour matches across screens), the bold `@handle`, and a muted `.zk.money` / `zk.money`
 line (headers split the full `@<tag>.zk.money` the way `HomeTopBar` splits the user's own handle).
-This drives the contact rows (`ContactRowView`, shared by Receive recents + the Contacts list), the
+This style is used by the contact rows (`ContactRowView`, shared by Receive recents and the Contacts list), the
 contact-detail and request-amount headers, and the "Request from" identity cards. The Contacts list
 adds a top-right purple→cyan gradient QR-code button (the exact Figma `icon-qr-code-line` glyph,
 `onShowMyCode`), uses the placeholder "Search @tag", and the recents link reads "View all contacts".
@@ -1711,7 +1711,7 @@ Both the Send/Receive picker and the full Contacts list resolve an unsaved @tag 
 the search query has no exact local-contact match they debounce a `resolveTagViaRegistry` lookup
 (`useInlineAddContact`, `onResolveTagRequest`) and render an inline panel that steps "Looking up
 @tag…" → "Add @tag as a new contact" (on a hit; tap saves the cached address and opens the new
-contact's chat) → "No user found for @tag" (on a miss). The two surfaces run independent
+contact's chat) → "No user found for @tag" (on a miss). The two screens run independent
 `useInlineAddContact` instances since both native views are mounted at once. `useContactsDirectory`,
 `useAddContactSheet`, and `useInlineAddContact` are front-core shared hooks (Registry tag resolution
 injected per platform; the add pipeline rejects duplicates and the user's own tag); the mobile
@@ -1719,46 +1719,46 @@ wrappers add tab-focus refresh, the SwiftUI `contactsJson` derivation, and the a
 binding. Both amount screens (`NativeContactAmountFlowView`) are now the same single glass card — a
 pill over a signless amount ("$0" muted → typed value white) under the stacked contact header:
 `FlowMode='request'` shows a mirrored "Request" pill, and `'send'` shows a non-mirrored "Send ↗"
-pill with a `Balance: $X` / `MAX` row above the card. Overspend gating rides a `balanceLoaded`
-bridge prop (assets-fetch completion from `useBalance`, so a genuine $0 account still gates rather
-than hiding behind a never-loading asset): while the balance is unknown the CTA stays active and a
-tap rides the send-readiness wait below, and once loaded any amount above the balance paints the
+pill with a `Balance: $X` / `MAX` row above the card. Overspend validation uses a `balanceLoaded`
+bridge prop. It indicates that `useBalance` finished fetching assets, so a zero-balance account is
+still validated. While the balance is unknown, the CTA stays active and a
+tap uses the send-readiness wait below. After loading, any amount above the balance makes the
 amount pink, shows a "You don't have enough balance." helper leading-aligned beneath the balance
-row, and disables the CTA. The CTAs read "Request money" / "Send money". On both screens the bottom
-action tray (the CTA + quick-fill chips) rides a rounded-top solid panel (`AppTheme.background`, top
-corners only) that is shown only while the amount field is focused — it rises from the keyboard;
-when the field is unfocused the panel fades out and the CTA floats on the screen with no surface
+row and disables the CTA. The CTAs read "Request money" and "Send money". On both screens, the bottom
+action area containing the CTA and quick-fill chips uses a solid panel with rounded top corners
+(`AppTheme.background`). It is shown only while the amount field is focused and appears above the keyboard.
+When the field is unfocused, the panel fades out and the CTA remains on the screen with no panel
 behind it. The chips are flat (non-glass) pills, and the amount keeps the same 50pt size whether or
-not the field is focused (the focused `TextField` drops `minimumScaleFactor` so it no longer shrinks
+not the field is focused (the focused `TextField` omits `minimumScaleFactor` so it no longer shrinks
 below the unfocused `Text`). The legacy Receive-options sheet (`NativeAddFundsSheet`) is retained as
-transitional code — it still backs the Home "Deposit" quick-action. The custom `NativeTabBarView`
+transitional code — it still supports the Home "Deposit" quick-action. The custom `NativeTabBarView`
 bridge was removed in the unused-screen cleanup, but its `TabBarShell`/`TabBarContentView` SwiftUI
 views are kept because several screens' `#Preview` blocks still reference them to reproduce the
-overlay at preview time. The request-funds chain reuses the Payments-route surfaces
+overlay at preview time. The request-funds chain reuses the Payments-route screens
 (`NativeContactsView` → `NativeContactDetailView` chat → `NativeContactAmountFlowView` request,
 `FlowMode='request'`). Both confirm sheets (`ContactConfirmationSheet`) now share one layout (a
 circular back-chevron pinned leading + a centered "Confirm request" / "Confirm details" title + a
 "Request from" / "Send to" `@tag.zk.money` row wrapped in a purple→cyan gradient border + a
 Date/Fees/Estimated-time/[divider]/Amount table + a "Confirm & request" / "Confirm & send" CTA), via
-the shared `sheetHeader` / `confirmBody` / `recipientCardBackground` — the old send From/To
-party-card layout (and its centered "Transaction confirmation" header) is gone. The modal is a
+the shared `sheetHeader` / `confirmBody` / `recipientCardBackground`. The old send From/To
+party-card layout and its centered "Transaction confirmation" header were removed. The modal is a
 floating custom overlay (a `sheetSurface` card with 24pt corners over a dimmed scrim — the
-onboarding look) drawn in `ContactAmountFlowContentView`, NOT a system `.sheet` (see the
+onboarding look) drawn in `ContactAmountFlowContentView`, not a system `.sheet` (see the
 sheet-chrome paragraph below for why iOS 26 forces this). Because a custom overlay has no built-in
 swipe-to-dismiss, the card re-implements it: a downward drag follows the finger (the scrim lightens
-as it moves) and dismisses past a distance/velocity threshold, else springs back — gated to the
-confirm step so a drag can't tear the modal off mid-proving. Amounts render signless and
+as it moves) and dismisses past a distance or velocity threshold; otherwise it returns to its original position.
+Drag dismissal is enabled only during the confirm step, so it cannot dismiss the modal during proving. Amounts render without a sign and
 decimal-trimmed ("$10", not "$10.00"). Tapping "Confirm & request" persists the request and returns
 to the chat immediately — no undo window, no success screen: `usePaymentFlow` calls
 `addOutgoingRequest` and the "Requested" bubble appears, while the confirmation sheet dismisses
 (only the send flow uses the `.sending` step). The request is requester-side/local; delivery to the
-requestee over XMTP (`RequestDelivery.announce` → `RequestBroadcaster`) fires in the background,
+requestee over XMTP (`RequestDelivery.announce` → `RequestBroadcaster`) runs in the background,
 independent of the local row. Tapping the resulting "Requested" chat bubble opens the request-detail
 sheet (the `ContactChatDetailSheet` `.outgoingRequest` variant): a "Requested" pill + the signless
 amount + a "Request from @tag.zk.money" card with a purple→cyan gradient border + a Date / Fees /
 Transaction ID / Status (Pending, gold dot) card + a "Cancel request" destructive action. The four
 request/transfer detail variants (`.outgoingRequest`, `.receivedTransfer`, `.sentTransfer`,
-`.declined`) now share one unified body — the large in-sheet avatar was dropped in favour of a
+`.declined`) now share one unified body — the large in-sheet avatar was removed in favour of a
 gradient-bordered identity card (labelled "Request from" / "Receive from" / "Send to"), and the
 Transaction ID row (with an external-link icon) is shown across all of them. The chat renders the
 request lifecycle: an outgoing request is a purple→cyan gradient "Requested" bubble while `pending`,
@@ -1766,11 +1766,11 @@ becomes a "Received" bubble when `fulfilled` (the contact paid → the requester
 mapped to `received-confirmed`) or a strikethrough "Declined" bubble (a red "✕ Declined" pill) when
 `declined` (the `declinedRequest` role). These terminal states are driven by the local
 `RequestStorage` status, now transitioned by the delivery layer (§2.3 payment-request paragraph):
-when the requestee pays, the payer signals `request-fulfilled` and the requester's row flips to
+when the requestee pays, the payer signals `request-fulfilled` and the requester's row changes to
 Received; a decline signals `request-declined` and renders the Declined bubble. The payment also
 arrives as the transfer itself (same tx hash — §2.3): once that incoming transaction renders in the
-chat, `buildChatMessages` drops the fulfilled request row (matched on `fulfillmentTxHash`) so the
-payment shows once; until the transfer lands, the request bubble is the interim "Received" record.
+chat, `buildChatMessages` omits the fulfilled request row (matched on `fulfillmentTxHash`) so the
+payment shows once. Until the transfer is included, the request bubble is the temporary "Received" record.
 The declined bubble is now tappable and opens a declined-detail sheet (the new `.declined` variant:
 a red-tinted "Requested" pill + strikethrough amount + the "Request from" card + Date / Fees /
 Transaction ID / Status (red "✕ Declined", an X glyph rather than a status dot) + a "See all N
@@ -1780,145 +1780,143 @@ layout via `.transfer`): "Received" pill + the signless amount + the gradient-bo
 from" card + a Date / Fees / Transaction ID / Status (Completed, green dot) card + a "See all N
 transactions" footer that navigates to Activity (the `onSeeAllTransactions` bridge event).
 
-**Send readiness (ULT-391 screen 21).** `startSend` never surfaces a bare service-unavailable alert.
-Its one fast-fail invariant is `!flowContact` (reset to the amount step); missing account/token
-services are treated as still-initializing: `startSend` mints its attempt token first, then polls a
-latest-value ref of `{obsidionAccount, tokenService, sendToken}` (250ms, up to 15s), bailing
-silently if the user cancels the attempt, and on timeout routes into the confirm sheet's existing
-`failed` state with retryable copy ("Your wallet is still getting ready. Please try again in a
+**Send readiness (ULT-391 screen 21).** `startSend` does not show a generic service-unavailable alert.
+Its only immediate failure condition is `!flowContact`, which returns to the amount step. Missing account or token
+services are treated as still initializing. `startSend` creates its attempt token first, then polls a
+current reference to `{obsidionAccount, tokenService, sendToken}` every 250 ms for up to 15 seconds. It stops
+without an error if the user cancels the attempt. On timeout, it sets the confirm sheet's existing
+`failed` state with a retryable message ("Your wallet is still getting ready. Please try again in a
 moment."). The pipeline also has no dependency on a loaded `boldAsset`: token identity comes from
-`resolveAssetConstants(NETWORK).BOLD` plus `tokenService.tokenAddress`, and the lazy-start
-speculative-prepare arm gate drops its balance dependency (the prepare fingerprint's asset component
-is the constant `"BOLD"`), so speculation is not blocked by a slow balance fetch. Upstream,
-front-core `useAsset` retries a failed init with exponential backoff (4s doubling to a 60s cap) and
-re-drives the first asset load on retry, so one rejected init cannot leave `tokenService` or the
+`resolveAssetConstants(NETWORK).BOLD` plus `tokenService.tokenAddress`. The lazy-start
+speculative preparation no longer depends on the balance. The asset component of the preparation cache key
+is the constant `"BOLD"`, so a slow balance fetch does not block preparation. Upstream,
+front-core `useAsset` retries failed initialization with exponential backoff, starting at 4 seconds and doubling to a 60-second limit. It
+restarts the first asset load on retry, so one initialization failure cannot leave `tokenService` or the
 balance empty for the rest of the session; a failed asset refresh keeps the last known assets
-instead of fabricating an empty list. Cold start gets the mirror-image treatment: `BalanceStorage`
+instead of creating an empty list. `BalanceStorage` also handles startup without cached process state. It
 is a `RecordStorage`-backed store of `{scope, tokenAddress, balance}` records (it migrates the
-legacy flat `{ "scope:token": raw }` blob once on first load), so `useAsset` hydrates it through
-the shared `useCachedRecords` read (§3.3) and a fill-only effect derives the cached records into
+legacy flat `{ "scope:token": raw }` object once on first load). `useAsset` loads it through
+the shared `useCachedRecords` read (§3.3), and a fill-only effect converts the cached records into
 assets (account read from `AccountStorage` — no wallet/PXE needed, re-running when the network
 loads so no init ordering can skip it). A returning user sees their previous balance instead of $0
 while the first on-chain fetch is in flight; cached values only fill an empty asset state and the
-fetch — the sole live writer — always overwrites, and a fresh install (nothing cached) keeps the
+fetch is the only current writer and always overwrites them. A fresh install with no cached data keeps the
 loading state rather than showing a fabricated $0. Records are scoped
-`${network}:${account}` per token so a repointed build or account change can never surface another
+`${network}:${account}` per token so a build using another environment or account change cannot display another
 scope's balance (the contract-reset flow that clears stale state is user-confirmation-gated, so
 hydration can't rely on it having run). Cached values are display-only: `useBalance().assetsLoaded`
 reflects `liveAssetsLoaded` — set only by a successful on-chain fetch — so overspend gating treats
-a hydrated balance as unknown, and the init-failure retry keeps re-driving until a live fetch
-lands; `useBalance().balanceKnown` (`assets !== null`, cached or live) is the display gate, so a
-loading placeholder never sits over a balance the cache exists to show. The background TEE-signer connect gets the same treatment:
+a loaded cached balance as unknown, and the initialization retry continues until a current fetch
+succeeds. `useBalance().balanceKnown` (`assets !== null`, cached or current) controls display, so a
+loading placeholder does not cover an available cached balance. The background TEE-signer connection uses the same retry behavior:
 each attempt is bounded by a 60s watchdog and a failure self-retries on the same backoff curve. The
-oxide manifest's `subscribe` tick only fires when the tuple CHANGES, so on a static manifest
-(sandbox, e2e) a single transient enclave/L1 hiccup would otherwise leave the signer — and every
-sponsored flow's CTA — stuck at "Connecting…" until app restart.
+oxide manifest's `subscribe` callback runs only when the tuple changes, so on a static manifest
+(sandbox or end-to-end tests) one temporary enclave or L1 error would otherwise leave the signer and every
+sponsored flow CTA at "Connecting…" until the app restarts.
 
 The **transaction list** — the Home recent-activity card (`HomeTransactionsCard`) and the
 full-screen `ActivityView`, both rendering one shared `ActivityListRow` — was redesigned to the
-Figma (7645-4203 Home Transactions / 7645-4792 Home Pending / 7649-5548 Activity); this milestone is
-**visual-only**, wiring the transaction kinds that exist today (sent / received / paylink-send /
-deposit / withdraw) while building the row + Pending structure so money requests slot in later
-(delivery is still deferred — requests live only in the per-contact chat, §2.3, not yet aggregated
-into the feed). The per-row **kind chip** (the old `TransactionKindChip` "Received / You sent /
-Deposit / Withdrawal" capsule under the amount) was dropped: direction is now conveyed by amount
+Figma designs 7645-4203 Home Transactions, 7645-4792 Home Pending, and 7649-5548 Activity. This change is
+visual only. It supports the existing sent, received, paylink-send, deposit, and withdrawal transaction kinds
+and prepares the row and Pending structures for money requests. Request aggregation is still deferred; requests are stored only in the per-contact chat (§2.3) and are not yet included
+in the feed. The per-row **kind chip** (the old `TransactionKindChip` "Received / You sent /
+Deposit / Withdrawal" capsule under the amount) was removed: direction is now conveyed by amount
 colour alone (sign-driven — incoming `+` is `accentGreen`, outgoing `−` is `primaryText`, so the
-colour stays correct for every kind incl. requests) plus the avatar, and replaced by a **trailing
-status badge** rendered only on unsettled / actionable rows — a subtle `colour@3%` pill with the
+colour remains correct for every kind, including requests) plus the avatar. It was replaced by a **trailing
+status badge** rendered only on unsettled or actionable rows: a `colour@3%` pill with the
 Figma clock glyph (`ClockIconShape`): gold (`accentGold`) for a money request's "Owes you" / "You
 owe", orange (`#EE9B4E`) for a generic "Pending", and text-only `accentPink` "Failed" / grey
 "Cancelled" / "Replaced" for terminal non-success states. The row's secondary line is now **always
-the timestamp** (the old phase-indicator subline folded into the badge). Avatars gained two
+the timestamp** (the old phase-indicator subline moved into the badge). Avatars now include two
 **brand-gradient glyph** variants (`HomeTransactionAvatar.linkGlyph` / `.walletGlyph`, decoded from
 new `"linkGlyph"` / `"walletGlyph"` DTO avatar types): paylink rows render the `ChainLinkIconShape`,
 bridge deposit / withdraw rows the `icon-wallet-line` glyph (white in the purple→cyan circle),
 replacing the prior contact-letter / blank-gradient avatars — and a deposit's counterparty is now
 the linked wallet name (e.g. "Rainbow", falling back to "Stealth deposit"). Paylink rows are titled
 **"Sent via link" / "Received via link" / "Refunded via link"** (create / claim / refund — replacing
-the old "Paylink (flavor)" labels, per Figma 7693-7508), and a created-but-unclaimed paylink carries
+the old paylink-type labels, per Figma 7693-7508), and a created-but-unclaimed paylink includes
 the orange **"Pending"** badge (and is included under the Pending tab / filter) until it is claimed
 or refunded. Every row now shows a **signed fiat** amount (`transformTransactions` formats receives
 as `+$…` too, falling back to a 1:1 USD rate when `tx.token.price` is unset, the same assumption the
 bridge rows make); a received row with no resolvable sender is labelled **"Private Money"** (a new
 `resolveReceiveCounterparty`) with a matching letter avatar rather than a bare address, and a
 received row whose sender is the **zero address** (a token mint) is labelled **"Faucet"** with its
-own letter avatar — a zero-address guard at the head of `resolveReceiveCounterparty` (and the
+own letter avatar. A zero-address check at the start of `resolveReceiveCounterparty` (and the
 parallel `displayFrom` in `TransferReceiveNotificationProducer`) catches both the 64-hex Aztec zero
 and the 40-hex Ethereum-style zero via the shared `isZeroAddress` helper (`@obsidion/front-core`),
-so a mint never surfaces as `0x000…` on the row, in the tx-detail sheet (which passes the row's
+so a mint never appears as `0x000…` on the row, in the transaction-detail sheet (which passes the row's
 `counterparty` through), or in the receive notification. The `ActivityView` filter chips are
-**Received / Sent / Requests / Links / Pending** — deposits fold into Received and withdrawals into
+**Received / Sent / Requests / Links / Pending** — deposits are included in Received and withdrawals in
 Sent; **Requests** matches contact money requests (`incomingRequest` / non-link `outgoingRequest`)
-and **Links** matches paylinks and link-shared requests (`outgoingLink` plus any row carrying the
+and **Links** matches paylinks and link-shared requests (`outgoingLink` plus any row with the
 chain-link glyph — the discriminator that splits a link-shared request from a contact one, since
 both project to `outgoingRequest`). The Home card's **"Pending" tab** was broadened from
-bridge-deposits-only to **all unsettled items** (pending P2P transfers from the merged feed plus the
-live in-flight deposits / withdrawals; request / paylink-awaiting-claim rows slot in once wired) and
+bridge deposits only to **all unsettled items** (pending P2P transfers from the merged feed plus current
+deposits and withdrawals in progress; request and paylink-awaiting-claim rows will be included after integration) and
 keeps its count badge. The two Home tabs are **mutually exclusive**: a pure helper
 `splitHomeTransactions(merged, inFlightDeposits, inFlightWithdrawals)` (in `app/activity.tsx`)
 partitions the merged feed so the **"Transactions"** tab shows **settled rows only** (capped to the
 most-recent few via a `settledLimit` arg, default 5) — it excludes any merged row whose `id` appears
 in the pending list (pending transfers and in-flight bridge rows share their `id` with the merged
-feed), fixing an earlier double-show where a pending tx appeared under both tabs; during the
-in-flight transformer's ~1.5s terminal-flash window a just-completed bridge row stays under Pending
-only and reappears under Transactions once the flash lapses. A funded user with no settled history
+feed). This prevents a pending transaction from appearing under both tabs. During the
+in-flight transformer's approximately 1.5-second terminal display period, a completed bridge row remains under Pending
+and reappears under Transactions after that period ends. A funded user with no settled history
 yet (e.g. only an in-flight deposit) now sees a "No transactions yet" empty state on the
 Transactions tab rather than a blank list. The inline two-button action row (`Cancel` + `Remind` /
-`Send` / `Share`, styled per Figma) has its bridge plumbing wired end-to-end:
+`Send` / `Share`, styled per Figma) is connected through the native bridge:
 `NativeHomeTransactionDTO.actions?: NativeTransactionRowActionDTO[]`
 (`{id, title, style: "neutral" | "gradient", icon?: "share"}`) decodes
 (`NativeHomeTransactionMapper`) into `TransactionRowAction` (an optional `ShareActionIconShape`
 leading glyph — traced from the Figma `share-forward-2-line` vector — renders for `icon: "share"`),
-and a tap fires `onTransactionAction({id, actionId})` on both `NativeHomeView` and
+and a tap calls `onTransactionAction({id, actionId})` on both `NativeHomeView` and
 `NativeActivityView`; a new `outgoingRequest` kind (a money request the user sent, projecting to
 `transferSent` in the detail-sheet kind maps and folding into the Pending filter alongside
-`incomingRequest`) rides the same DTO. The row still renders empty in practice until a later
-milestone's row-builder populates `actions` at runtime — this milestone is the wire format only. The
+`incomingRequest`) uses the same DTO. The row has no actions until a later
+change populates `actions` at runtime. This change defines only the wire format. The
 per-transaction **detail sheet is unchanged** this round (it keeps its own kind-driven status pill —
 see the sheet-chrome paragraph below).
 
 The Receive page's "From an Ethereum address" card opens a dedicated
-**Receive-from-an-Ethereum-address flow** — a redesign + re-ordering of the existing onchain deposit
-flow that reuses its real SIPA backend wholesale (`useWalletConnect` → Reown AppKit / Coinbase MWP /
+**Receive-from-an-Ethereum-address flow.** This redesign changes the order of the existing on-chain deposit
+flow and reuses the existing SIPA backend (`useWalletConnect` → Reown AppKit / Coinbase MWP /
 viem / EIP-681, `resolveSipaAddress`'s fresh single-use SIPA address, and `SIPADepositStore` phase
-tracking advanced by the always-mounted Home `useSIPADepositFlow` sync loop) while re-drawing the
-screens to match Figma. It is **additive** (product decision, 2026-06-18): the new screens are wired
+tracking advanced by the always-mounted Home `useSIPADepositFlow` sync loop). Its screens match Figma. It is **additive** (product decision, 2026-06-18): the new screens are connected
 only to this Receive entry, and the legacy deposit flow (`useDepositFlow` on Home —
 `NativeConnectWallet` / `NativeWalletDetail` / `NativeManualTransfer`, reached from the Home
-"Deposit" quick-action and the Home `useDepositFlow` wallet-thread "Deposit again" CTA) is left
-intact, so the two eth-deposit UXs coexist until a later unification. The first screen,
+"Deposit" quick-action and the Home `useDepositFlow` wallet-thread "Deposit again" CTA) remains
+unchanged, so the two Ethereum deposit interfaces coexist until they are combined. The first screen,
 **`NativeReceiveEthAddress`** (frame 7406-7052), inverts the old ordering so the one-time-address
 screen is the entry and the wallet picker becomes a card on it (not the entry): a purple→cyan
 "Private by default" gradient card (a bundled shield-eye illustration + "this address can't be
 linked to your @tag"), a card showing the fresh single-use SIPA address (truncated first 8 + `...` +
-last 6) beside an inline copy button (a real button riding the same first-tap warning gate as the
-big Copy) and a regenerate button (`onRefreshTap`, re-resolving a fresh single-use address via the
-existing CCIP path; the abandoned record stays watched by the deposit sync loop), with Token
+last 6) beside an inline copy button (a real button using the same first-tap warning as the main
+Copy button) and a regenerate button (`onRefreshTap`, which resolves a new single-use address through the
+existing CCIP path; the deposit synchronization loop continues to monitor the previous record), with Token
 (BOLD) + Network (Ethereum) rows, a glass **Share** + gradient **Copy** pair, an "or" divider, a
 "Connect your mobile wallet" card (→ the wallet picker), and an "Additional information" section.
-The three one-time-address warnings (Risk of loss / changes every time / keep single use) live in
+The three one-time-address warnings (Risk of loss / changes every time / keep single use) are defined in
 one reusable `OneTimeAddressInfoCard` shared between this section and the first-tap warning sheet
 (frame 7458-8078, `OneTimeAddressWarningSheet`). That warning sheet — an alert glyph + "This is a
 unique one-time address" + the shared info card + a "Got it!" CTA, presented through the homogeneous
-`floatingSheet` chrome — is gated natively inside the screen: the first Copy/Share/Connect tap opens
+`floatingSheet` style — is controlled natively inside the screen. The first Copy, Share, or Connect tap opens
 it (once per screen session) and the originally-tapped action proceeds on "Got it!" (the seen-once
 flag is in-memory, not yet persisted across launches). There is **no 5-second undo window** in this
 flow (a second product decision): an L1 transfer signed in the external wallet broadcasts
-immediately and can't be aborted, so "Confirm & Send" hands off to the wallet at once — frame
-7585-11244 (Cancel 5s) and the in-progress "Cancel transaction" affordance are dropped, while the
+immediately and cannot be aborted, so "Confirm & Send" opens the wallet at once. Frame
+7585-11244 (Cancel 5s) and the in-progress "Cancel transaction" control are removed, while the
 received-transfer detail still shows an in-progress (gold spinner) → completed (green) status. The
 wallet picker (frame 7522-5521) is a dedicated `NativeReceiveWalletPicker` — it reuses the shared
 `WalletItem` model + the real WalletConnect / EIP-681 connect backend, but renders gold "Recent"
-badges, lists WalletConnect as a normal row, and drops the "Transfer manually" button, so the legacy
-deposit-flow `NativeConnectWallet` picker stays untouched. The amount-entry screen (frames
+badges, lists WalletConnect as a normal row, and omits the "Transfer manually" button, so the legacy
+deposit-flow `NativeConnectWallet` picker remains unchanged. The amount-entry screen (frames
 7585-11042/11092) is a dedicated `NativeReceiveEthAmount` — it reuses the deposit flow's
 `AmountChipRow` + balance parsing from `WalletDetail` but with the Figma receive layout: a
 connected-wallet nav header ("Rainbow" + truncated address + a gradient wallet badge), a Balance/MAX
 row, a small "Receive" `LiquidGlassPill` over a signless amount (`$` white, digits dimmed at zero),
 the Token/Network card, and a "Send money" CTA + flat quick-amount chips. Amount entry uses the iOS
 **decimal-pad keyboard** (the `TextField` + `@FocusState` focused/unfocused overlay shared with the
-L2 `ContactAmountFlow` send screen) instead of the custom `NumpadView`, so the two amount surfaces
-read identically; the CTA + chips ride a rounded-top `AppTheme.background` panel that rises with the
+L2 `ContactAmountFlow` send screen) instead of the custom `NumpadView`, so the two amount screens
+behave the same. The CTA and chips use a rounded-top `AppTheme.background` panel that appears above the
 keyboard and fades when it is dismissed. All SwiftUI amount inputs accept both `.` and `,` decimal
 separators — the decimal-pad keyboard inserts the device locale's separator, and `NumpadView`'s
 decimal key shows/inserts it. Shared helpers in `NumpadView.swift` (`parseAmount` /
@@ -1926,7 +1924,7 @@ decimal key shows/inserts it. Shared helpers in `NumpadView.swift` (`parseAmount
 dot-canonical. The Confirm-details sheet (frame 7585-11142) is `ReceiveConfirmSheet`, presented
 inline on the amount module via `floatingSheet`: a back-chevron + centered "Confirm details" header,
 a purple→cyan-bordered "Receive from `<addr>`" row, a Date/Fees/Estimated-time/[divider]/Amount
-table, the Token/Network card, and a "Confirm & Send" CTA that hands off to the external wallet
+table, the Token/Network card, and a "Confirm & Send" CTA that opens the external wallet
 immediately (no 5s window). The received-transfer detail (frames 7585-11350/11455) is a dedicated
 `ReceiveDetailSheet` (hosted by `NativeReceiveDetail` as a scrim + bottom-anchored card): a
 "Received" pill + the amount + the "Receive from `<addr>`" card + a
@@ -1934,58 +1932,58 @@ Date/Fees/Estimated-time/[divider]/Status row + the Token/Network card. The Stat
 in-progress gold spinner with a remaining-time string, resolving to a green "Completed" — or a red
 "Failed" on a `failed`/`recoverable`/`recovered` deposit (none of which complete the receive on
 their own) — driven by the shared `SIPADepositStore` record's phase (`claimed` → completed); per the
-skip-5s decision there is no "Cancel transaction" button. The flow is wired by `useReceiveFromEth`
-(an additive sibling of `useSIPADepositFlow` that reuses the same real SIPA backend —
+skip-5-second decision, there is no "Cancel transaction" button. `useReceiveFromEth` implements the flow.
+It is an additive sibling of `useSIPADepositFlow` and reuses the existing SIPA backend:
 `resolveSipaAddress`, WalletConnect `connect` / `sendErc20Transfer`, the Coinbase EIP-681 deeplink,
 and `SIPADepositStore` — in an address-first order, resolving a fresh single-use SIPA address on
-open and holding it in hook-local state (`sipaAddress` + ref), then passing it **explicitly as the
+open and storing it in hook-local state (`sipaAddress` + ref), then passing it **explicitly as the
 recipient** to `sendErc20Transfer` / the EIP-681 URI so a wallet-switch disconnect or the concurrent
 Home flow can't misroute or fail the deposit. It enforces the same `depositFee` floor before
-sending, writes a `resolved` record on resolve and flips it to `funding` on the send (the WC receipt
-then confirms `funded`/`failed`), and — deliberately not running its own discovery/sync loop —
-relies on the always-mounted Home `useSIPADepositFlow` loop to advance the shared record through
-`broadcast` → `sweeping` → `claimed`) and a `ReceiveFromEthNative` wrapper that hosts the four
-native screens in an `address → picker → amount → detail` step machine behind a `visible` /
-`onClose` surface (mirroring `SendFundsLinkNative`). The wrapper renders the steps as a push/pop
-navigation stack rather than a single visible screen: each `ModalContainerView` screen stays mounted
+sending, writes a `resolved` record on resolution, and changes it to `funding` on send. The WalletConnect receipt
+then confirms `funded` or `failed`. It does not run a separate discovery or sync loop. Instead, it
+uses the always-mounted Home `useSIPADepositFlow` loop to advance the shared record through
+`broadcast` → `sweeping` → `claimed`. A `ReceiveFromEthNative` wrapper contains the four
+native screens in an `address → picker → amount → detail` state machine with a `visible` /
+`onClose` interface (matching `SendFundsLinkNative`). The wrapper renders the steps as a push/pop
+navigation stack rather than a single visible screen. Each `ModalContainerView` screen remains mounted
 in place beneath the ones above it (strictly increasing `zIndex`, only the top screen interactive),
 so a forward step slides the new screen in over the current one and a back step pops the top screen
-off to the right to reveal the previous screen already sitting underneath — instead of tearing the
-current screen down to the bare Receive page and then re-animating the previous one in (which left a
-one-frame gap where the Receive page flashed through). Back navigation flips the React step
-immediately and lets `ModalContainerView`'s `isVisible` drive the slide, rather than each screen
-running a manual self-dismiss delay. The flow has two entries, both flipping
-`setReceiveEthVisible(true)` and mounting the wrapper: `PaymentLandingScreen`'s
+off to the right to reveal the previous mounted screen. This avoids unmounting the current screen,
+showing the Receive page, and then animating the previous screen. That sequence caused the Receive
+page to appear for one frame. Back navigation updates the React step immediately and uses
+`ModalContainerView.isVisible` for the slide instead of having each screen
+run a manual self-dismiss delay. The flow has two entry points. Both call
+`setReceiveEthVisible(true)` and mount the wrapper: `PaymentLandingScreen`'s
 `onPaymentMethodTap("ethereum-address")` (the Receive page's "From an Ethereum address" card) and
 the `NativeContactDetailView` "Deposit" button (`onDeposit={handleContactDeposit}`, shown for a
 saved `ethereum-l1` contact beside "Withdraw"); the Home SIPA deposit flow (`useSIPADepositFlow`)
 and its entry points (the Home "Deposit" quick-action and the wallet-thread "Deposit again" CTA) are
-untouched. Because this flow lives on the **non-default Receive tab** while an external wallet
-re-foregrounds the app via the bare `zkmoney://` redirect — which expo-router would otherwise
-resolve to the default Home tab, stranding the user off the flow (the bug was masked on the legacy
-flow, which lives _on_ Home) — the WalletConnect connect — and the send, which re-foregrounds the
-wallet again — arm a module-global flag (`src/wallet/pendingReceiveEthReturn.ts`) that
-`app/+native-intent.tsx` reads as a **non-consuming peek within a TTL** (one send round-trip yields
-several `zkmoney://` returns — session approval, then the chain switch + the transfer signing — so a
-single-consume would only catch the first) to redirect those returns to `/receive`, where the
-still-mounted overlay resumes at the amount/detail step. The flag is scoped to this flow alone: it
-is disarmed when the flow (re)opens or closes **and when the Home deposit flow opens** — so an arm
-the user abandoned (e.g. cancelling in the wallet and returning via the iOS app-switcher, which
-fires no deep link to consume it) can't hijack the Home flow's identical `zkmoney://` return — with
-the TTL as a final backstop, so the Home deposit flow still lands on Home. New bundled assets follow
+unchanged. This flow is on the **non-default Receive tab**. An external wallet
+returns the app to the foreground through the bare `zkmoney://` redirect, which expo-router would otherwise
+resolve to the default Home tab and close the flow. The legacy flow did not expose this bug because
+it is on Home. The WalletConnect connection and the send can each return the wallet to the foreground.
+They set a module-global flag (`src/wallet/pendingReceiveEthReturn.ts`).
+`app/+native-intent.tsx` reads the flag without clearing it during its TTL. One send sequence produces
+several `zkmoney://` returns for session approval, chain switching, and transfer signing, so
+clearing the flag after one use would handle only the first. The handler redirects those returns to `/receive`, where the
+mounted overlay resumes at the amount or detail step. Only this flow uses the flag. It
+is cleared when the flow opens, reopens, or closes, and when the Home deposit flow opens. This prevents a stale flag,
+for example after the user cancels in the wallet and returns through the iOS app switcher, which
+does not send a deep link to clear it, from redirecting the Home flow's identical `zkmoney://` return.
+The TTL provides a final limit, so the Home deposit flow still returns to Home. New bundled assets follow
 the exact-Figma rule: template SVG glyphs
 `icon-{file-copy,coins,reset-left,question,alert,share-forward-2,shield-check}-line` plus rasters
 `privacy-shield-eye` / `eth-network-icon` / `wallet-walletconnect` / `wallet-coinbase`. `WalletItem`
-carries an optional `logoName` (a bundled asset-catalog name): when set the picker row renders that
+includes an optional `logoName` (a bundled asset-catalog name): when set the picker row renders that
 asset instead of fetching the remote `imageUrl` — used for the synthetic WalletConnect row and for
 Coinbase, whose WalletConnect-CDN logo is a solid-blue placeholder square rather than the brand
 mark.
 
 The Receive page's "Via payment link" card opens a dedicated **Receive-money-via-link flow** (frames
-7406-7050 form / 7406-7051 result) — the requester-side payment-link surface: a shareable link that
-lets _anyone_ pay the user's `@tag`, with an OPTIONAL amount + note and an expiry picked from
-7/30-day presets, a dev-only "~5 min (test)" row, or a "Custom…" sheet taking 1 to 365 days. This is
-the **inverse** of the send-side escrow paylink (§2.3, `SendFundsLinkNative` → `usePaylink` /
+7406-7050 form / 7406-7051 result). This requester-side payment-link interface creates a shareable link that
+lets anyone pay the user's `@tag`, with an optional amount and note and an expiry selected from
+7/30-day presets, a development-only "~5 min (test)" row, or a "Custom…" sheet taking 1 to 365 days. This differs from
+the send-side escrow paylink (§2.3, `SendFundsLinkNative` → `usePaylink` /
 `PaylinkService`, where the _sender_ locks funds for a recipient to _claim_); a receive link locks
 no funds and deploys no contract — the fragment IS the whole request. "Create link"
 (`useReceiveMoneyLink` → the pure `mintRequestLink` in `packages/front-core/src/core/paymentRequest/requestLinkMint.ts`) mints a
@@ -2005,10 +2003,10 @@ no tokenAddress) re-mint as null and the action no-ops. Payer-side open-routing 
 `PaymentLandingScreen` (`?openRequest`, §2.3). The flow is one native view, **`NativeReceiveMoneyLink`**, with an internal
 `form` / `result` step (a single screen whose content swaps, not a multi-screen stack — the
 `ScreenNavBar` ("Request money by paylink", the app's first user-facing "paylink", paired with the
-send side's "Send money by paylink") + privacy banner persist across the step), wrapped in
-`ModalContainerView` and driven by the `useReceiveMoneyLink` step machine + a
+send side's "Send money by paylink") and privacy banner remain visible in both states. The screen is wrapped in
+`ModalContainerView` and controlled by the `useReceiveMoneyLink` state machine and a
 `ReceiveMoneyLinkNative` wrapper mounted on `PaymentLandingScreen` as an absoluteFill sibling (a
-`useOverlayVisibility` slot added to both tab-bar aggregate lists, mirroring
+`useOverlayVisibility` entry added to both tab-bar aggregate lists, matching
 `ReceiveFromEthNative`). The **form** (7406-7050) shows a shared `OnchainPrivacyBanner` (a
 purple→cyan gradient card reusing the `privacy-shield-eye` illustration + "Private by default" /
 "This is a one-time unique address. It can't be linked to your zk.money @tag."), a "New payment
@@ -2021,114 +2019,105 @@ raster).
 The Send page's "Via payment link" card opens the redesigned **Send-money-via-link flow** (frames
 7585-10551/10671 create form / 7585-11728 result) — the send-side escrow paylink (§2.3,
 `SendFundsLinkNative` → `usePaylink` / `usePaylinkEmail` / `PaylinkService`, which locks the
-_sender's_ BOLD for a recipient to _claim_, email-protectable and refundable) re-skinned onto the
-same "money via link" visual language as the receive-money-link flow above. Its rendered
+sender's BOLD for a recipient to claim, with optional email protection and refunds) now uses the
+same styles as the receive-money-link flow above. Its
 `ScreenNavBar` title is "Send money by paylink" on both the form and success steps, the terminology
-pair of the receive side's "Request money by paylink". Confirmed product decision (2026-06-19,
-AskUserQuestion): this drives the **real escrow paylink**, not a request link — so the entire escrow
-logic, the cancel/refund orchestration (`useInFlowCancel` ×2 + the symbol-guarded pre-mint windows),
-and the proving handoff in `SendFundsLinkNative.tsx` are **unchanged**; only the native UI was
+pair of the receive side's "Request money by paylink". A product decision on 2026-06-19 confirmed that this uses the **real escrow paylink**, not a request link. The escrow
+logic, the cancel and refund logic (`useInFlowCancel` ×2 + the symbol-guarded pre-mint windows),
+and the transition to proving in `SendFundsLinkNative.tsx` are unchanged. Only the native UI was
 redesigned. The card opens the full-screen flow **directly** (`setSendLinkVisible(true)`); the
 former `NativePaymentLinkIntroSheet` "Send payment" bottom-sheet has been **removed**, and the
-Add-funds sheet's `?openPaylink` deeplink now opens the create flow directly too (both formerly
-routed through that intro sheet). The flow is **form → proving → result** — there is no confirm step
+Add Funds sheet's `?openPaylink` deep link now also opens the create flow directly. Both previously
+opened the intro sheet. The flow is **form → proving → result**. There is no confirm step
 (`PaymentLinkConfirmSheet` / `PaymentLinkDraft` were removed with it). The create form
 (`PaymentLinkAmountView`) shows the shared `OnchainPrivacyBanner`, a "Create your payment link" card
 (Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), a **required** amount
-($10/$25/$50 chips + a custom `$`field — the Figma "(optional)" label is dropped since an escrow can't lock $0, so the CTA gates on amount > 0), an optional note, the shared`PaymentLinkExpiration`7/15/30/60-day dropdown, and a **Protect payment → Require email to claim** toggle + email field (email-only; the X-handle binding stays hidden) — over a Back / gradient "Create link" pair that fires `onSendTap(amount,
+($10, $25, and $50 chips and a custom `$` field). The Figma "(optional)" label is omitted because an escrow cannot lock $0, so the CTA requires an amount greater than 0. The form also has an optional note, the shared `PaymentLinkExpiration` 7-, 15-, 30-, and 60-day dropdown, and a **Protect payment → Require email to claim** toggle with an email field. Email is the only protection option; the X-handle binding is hidden. Back and gradient "Create link" buttons appear below the form. "Create link" calls `onSendTap(amount,
 note, expirationDays, protectionEnabled, "email",
-email)`straight into`createDirectPaylink`/`createEmailPaylink`. With no confirm dwell to overlap, nothing arms a lazy-start speculative prepare in this flow: the shared `useLazyPrepare` hook's **eager path** (`resolveConfirm()` with nothing armed) hands the runner an already-resolved SDK confirm gate, so the create starts on the tap while keeping the hook's single-flight drain guard. The result (`PaymentLinkSuccessStep`, rewritten from the old `ActivityTransactionDetailSheet`wrapper) shows the banner, a "Share link to send payment" header with the link +`ChainLinkIconShape` + copy glyph, the gradient-masked QR (`QRCodeCard`, `showLabel:
-false`), a details card (Amount face value / Note / Expiry duration / Validation = the bound email when protected), a glass **Share** + gradient **Copy link** pair, an "Additional information" section (*Link expiry* — the send-adapted *About the link* info point was dropped). It carries **no reclaim/refund affordance**: a paylink is reclaimable only after its expiry (the escrow gates `refund_pre_claim`/`refund_post_claim`on the claim window, and the create flow sets`from_claimable
-=
-creation`), and this result always shows a just-created — hence still-active, non-expired — link, so reclaiming lives on the transaction detail sheet instead. The note is **display-only** (round-trips via the`onSendTap` `note`field into`successDetail`; not written on-chain). A new bridge `userAddress`prop (from`PaymentLandingScreen`'s `currentUserTag`) feeds the "Your address" row, and `successDetail`gained`note`+`expiryDuration`fields. Tab-bar hiding is already covered by`PaymentLandingScreen`'s `useOverlayVisibility` (`sendLinkVisible`is in the aggregate). **Proving + success animations (2026-06-26, frames 8208-6529 create-loading / 8208-6746 link-ready):** the create flow's`sending`/`success` states are no longer a full-screen circular spinner — they render as two bottom-sheet overlays floating over the *dimmed* create form (`SendFundsLinkContentView`, all native — the `step`plumbing and the entire TS abort/refund orchestration are unchanged; the old per-second`provingElapsed`counter is no longer shown, the Cancel pill being a self-contained native countdown now). While proving, a **"Creating link…"** sheet shows a plain white spinner (a scaled`ProgressView`; the looping zk-proof Lottie was disliked in the 2026-07-16 UI review and its asset removed) above a gradient **"Cancel (Ns)"** pill with a single leading spinner — the exact Figma loading glyph (Remix `loader-4-line`, a 270° open ring, bundled as `icon-loader-4-line`and continuously rotated, replacing the system`ProgressView`); the same tap still fires `onBack`→ the abort path. The "(Ns)" is a **fixed 40s countdown** (a rough proving estimate, owned natively by`PaylinkProvingSheet`via a`@State` `Timer.publish`so it survives parent re-renders), clamping to a plain "Cancel" at 0. It **pauses while the native passkey/WebAuthn signing modal is up** — a user-paced manual step that shouldn't burn the estimate:`MobileAlphaAuthService.createSignFn`brackets the passkey assertion with new`provingProgress.emitSigningStart()`/`emitSigningEnd()` events (`signing-start`/`signing-end`, fired in a `try/finally`), which `SendFundsLinkNative`relays into a`signing`bridge prop the sheet reads as`paused`. (Test-account ECDSA signing never routes through that passkey path, so the countdown simply runs.) On success a one-shot **"Link ready"** checkmark Lottie (`transaction-sent`) plays once and auto-advances to the `PaymentLinkSuccessStep`result via Lottie's completion callback (a 3.5s timer is a fallback for a missed completion), gated on a genuine`sending
+email)` and then `createDirectPaylink` or `createEmailPaylink` directly. This flow has no confirm state, so it does not start speculative preparation. The shared `useLazyPrepare` hook uses its eager path: `resolveConfirm()` returns an already resolved SDK confirmation gate. Creation starts on tap, and the hook's single-flight check prevents concurrent runs. The result (`PaymentLinkSuccessStep`, rewritten from the old `ActivityTransactionDetailSheet` wrapper) shows the banner; a "Share link to send payment" header with the link, `ChainLinkIconShape`, and copy glyph; and the gradient-masked QR (`QRCodeCard`, `showLabel:
+false`), a details card for Amount face value, Note, Expiry duration, and the bound email under Validation when protection is enabled; glass **Share** and gradient **Copy link** buttons; and an "Additional information" section for *Link expiry*. The send-specific *About the link* item was removed. The screen has no reclaim or refund action. The escrow permits `refund_pre_claim` and `refund_post_claim` only after the claim window, and the create flow sets `from_claimable = creation`. A newly created link is still active, so refund actions are available from the transaction detail sheet instead. The note is display only. `onSendTap` passes the `note` field to `successDetail`; it is not written on-chain. A new `userAddress` bridge prop from `PaymentLandingScreen.currentUserTag` supplies the "Your address" row, and `successDetail` adds `note` and `expiryDuration`. `PaymentLandingScreen.useOverlayVisibility` already hides the tab bar because `sendLinkVisible` is in its aggregate state. **Proving and success animations (2026-06-26, frames 8208-6529 create-loading and 8208-6746 link-ready):** the `sending` and `success` states use two bottom-sheet overlays over the dimmed native `SendFundsLinkContentView` form instead of a full-screen circular spinner. The `step` state and TypeScript abort and refund behavior are unchanged. The old per-second `provingElapsed` value is not shown because the Cancel button now displays the countdown. During proving, a **"Creating link…"** sheet shows a scaled white `ProgressView` and a gradient **"Cancel (Ns)"** button with one leading spinner. The looping ZK-proof Lottie was removed after the 2026-07-16 UI review. The button uses the Figma Remix `loader-4-line` glyph, a 270-degree open ring bundled as `icon-loader-4-line` and rotated continuously, instead of the system `ProgressView`. Tapping it calls `onBack` and starts cancellation. `PaylinkProvingSheet` defines the fixed 40-second estimate with a `@State` `Timer.publish`; the label becomes "Cancel" at 0. The timer pauses while the native passkey or WebAuthn modal is open so user interaction time is not counted. `MobileAlphaAuthService.createSignFn` emits `provingProgress.emitSigningStart()` and `emitSigningEnd()` events named `signing-start` and `signing-end` around the assertion in a `try/finally`. `SendFundsLinkNative` passes them through a `signing` bridge prop read by the sheet as `paused`. Test-account ECDSA signing does not use this passkey path, so its countdown continues. On success, the **"Link ready"** `transaction-sent` Lottie plays once and then changes to `PaymentLinkSuccessStep` through its completion callback. A 3.5-second timer handles a missing completion callback. It runs only for an actual `sending → success` transition, so returning to `success` after a refund does not replay it. The success animation is included in `NativeUI.bundle` as `Animations/*.json` through `NativeUI.podspec` and is drawn with a `lottie-ios` dependency. It is compiled under `#if canImport(Lottie)`, so the standalone PreviewApp, which does not link Lottie, still compiles each sheet with a static gradient placeholder. This requires no `generate.rb` run or new `.swift` file. **Refund proving:** the `refunding` state is now reached only from the transaction detail sheet's reclaim flow through `RefundFlowProvider`; the create result no longer shows a reclaim CTA. Refund proving uses the same `PaylinkProvingSheet` component over the dimmed screen, with a "Cancelling link…" title, the plain spinner, and the "Cancel (Ns)" button. The legacy full-screen `refundingView` circular spinner was removed. `PaylinkProvingSheet` accepts a `title` and cancel accessibility id so create and refund share one component. **Animation setting:** `PaylinkAnimationSheet.animationName` is optional. Every proving sheet passes `nil` and renders the plain spinner. When set, the name selects a bundled Lottie in the 160×164 card. A `contentFillsFrame` flag removes the sheet's card and inset for assets that include their own. **Success animation:** the `transaction-sent` Lottie includes its own rounded `white@10%` card without an opaque full-canvas background, so its bundled copy is trimmed to that card (`354×380
 →
-success`transition so the refund flow's return to`success`never replays it. The success animation is bundled into`NativeUI.bundle` (`Animations/\*.json`in`NativeUI.podspec`) and drawn through a `lottie-ios` (`s.dependency
-'lottie-ios'`) wrapper gated behind `#if
-canImport(Lottie)`, so the standalone PreviewApp — which links no Lottie — still compiles each sheet with a static gradient placeholder (no `generate.rb`rerun, no new`.swift` files). The **refund** proving (`refunding`step, now reached only from the transaction detail sheet's reclaim flow via `RefundFlowProvider` — the create result no longer surfaces a reclaim CTA) reuses the same`PaylinkProvingSheet`chrome over the dimmed screen — a "Cancelling link…" title above the same plain spinner + "Cancel (Ns)" pill (the legacy full-screen circular spinner`refundingView`was removed) —`PaylinkProvingSheet`takes a`title`+ cancel-accessibility-id so create and refund share one component. **Animation slot:** `PaylinkAnimationSheet`'s `animationName`is optional; every proving sheet passes nil and renders the plain spinner, while a set name renders the bundled Lottie in the 160×164 card slot (a`contentFillsFrame` flag drops the sheet's own card + inset for assets that bake their own). **Success-animation fill:** the`transaction-sent`Lottie bakes its own rounded`white@10%` card (no opaque full-canvas backdrop), so its bundled copy is canvas-trimmed to that card (`354×380
-→
-201×207`, re-centred via the single root null) and `PaylinkLinkReadySheet`passes`contentFillsFrame:
-true`. The "Link ready" / "Money received" checkmark fills its`160×164`slot instead of floating small inside a double card. (The designer's untrimmed`354×380`drop is the source of truth; the trim is applied to the bundled`NativeUI.bundle`
-copy only, mirroring the proving asset.)
+201×207` and recentered through the single root null). `PaylinkLinkReadySheet` passes `contentFillsFrame: true`. The "Link ready" and "Money received" checkmark fills its `160×164` area instead of appearing small inside two cards. The designer's untrimmed `354×380` file defines the original asset. Only the copy in `NativeUI.bundle` is trimmed, matching the proving asset.
 
-A paylink the recipient opens — via deeplink or the manual **"Claim a link"** entry — surfaces the
+A paylink the recipient opens through a deep link or the manual **"Claim a link"** entry shows the
 redesigned **claim confirmation sheet** (`ClaimPaylinkNative` → `ClaimPaylinkContentView`'s new
 `confirm` step, frame 8155-6506): a floating `SheetSurface` card over a dimmed scrim (Home shows
 through) with a back arrow, a gold **"Owes you"** pill, the amount, a purple→cyan-bordered **"Sent
-from"** card, a Date / **● Pending** (gold) details card, and **Close / Accept**. This **fully
-replaces** the old paste-parsed `Payment Details` card + per-flavor Claim/Apple/Google button stack;
-the URL-paste `input` step is kept only for the manual entry (on a successful parse it advances to
-`confirm`; a deeplink shows a loading shell then `confirm`; a parse failure renders inline in the
-sheet). **Accept routes by flavor** and the existing claim machinery is untouched: a `Direct` link
+from"** card, a Date / **● Pending** (gold) details card, and **Close / Accept**. This
+replaces the old paste-parsed `Payment Details` card and the separate Claim, Apple, and Google buttons for each type.
+The URL-paste `input` step is kept only for manual entry. On a successful parse, it advances to
+`confirm`; a deeplink shows a loading view and then `confirm`; a parse failure renders inline in the
+sheet. **Accept selects the flow based on the paylink type**, and the existing claim behavior is unchanged. A `Direct` link
 (or a matched cached zkJWT proof) claims immediately via `claimDirectPaylink` / the cached path,
 while an email/ZK link reveals an Apple/Google choice (`onClaimWithApple` / `onClaimWithGoogle`) →
-OAuth → prove → claim — all behind the same `useInFlowCancel` symbol-guarded cancel/proving
-orchestration as before. **Close** (the leading button — relabelled from "Decline" 2026-06-29 since
-you don't _decline_ a paylink, you just ignore it) simply dismisses the sheet (`onBack` →
-`handleBack`); a closed link is **not** remembered — the front-core `PaylinkDismissalStore` (and its
+OAuth → prove → claim. Both use the same `useInFlowCancel` symbol-guarded cancel/proving
+cancellation logic as before. **Close** is the leading button. It was renamed from "Decline" on 2026-06-29 because
+closing does not decline a paylink. It dismisses the sheet through `onBack` and
+`handleBack`. A closed link is not remembered. The front-core `PaylinkDismissalStore`, its
 `onDecline` → `handleDecline` handler, the `DISMISSED_PAYLINKS_STORAGE_KEY`, and the
-`paylinkHashFromUrl` dedupe helper) was removed 2026-07-01 because declining a paylink isn't a
-meaningful concept, so re-opening the same deeplink just re-presents the sheet. The claim overlay
-was **lifted out of the Send tab to a global root mount**: `PaylinkClaimMount` (reading a new
-`PaylinkClaimProvider`) sits next to the `Stack` in `app/_layout.tsx`, inside `BottomSheetProvider`
+`paylinkHashFromUrl` deduplication helper were removed on 2026-07-01 because declining a paylink is not a
+meaningful concept, so reopening the same deep link shows the sheet again. The claim overlay
+was moved from the Send tab to a global root mount. `PaylinkClaimMount` reads a new
+`PaylinkClaimProvider` and is next to the `Stack` in `app/_layout.tsx`, inside `BottomSheetProvider`
 (for tab-bar hiding) and `ObsidionAppProvider` (for the claim hooks), so a deeplink can present the
 sheet over **Home**, not only inside the Send landing; `PaymentLandingScreen`'s `claim-paylink` card
-now calls `usePaylinkClaim().openClaimManual()` instead of a local `useOverlayVisibility` slot.
-**Deeplinks** are handled by `usePaylinkDeeplink` (`Linking.getInitialURL` cold + an
-`addEventListener("url")` warm subscription): it recognises `zkmoney://claim/#<payload>` (custom
+now calls `usePaylinkClaim().openClaimManual()` instead of a local `useOverlayVisibility` entry.
+**Deep links** are handled by `usePaylinkDeeplink` through `Linking.getInitialURL` at startup and an
+`addEventListener("url")` subscription while running. It recognizes `zkmoney://claim/#<payload>` (custom
 scheme — registered **only** in the native `Info.plist` `CFBundleURLTypes`, testable without a
 verified AASA) and `https://paylink.zk.money/claim#<payload>` (universal link —
 `applinks:paylink.zk.money` / `applinks:paylink.test.zk.money` in `app.json` + the iOS entitlements,
 served by `packages/paylink-web`'s AASA), normalises a **claim** link to the canonical https form
-(`src/utils/paylinkUrl.ts`, which rewrites the custom scheme before parsing since RN's `URL` is
-flaky on non-special schemes) and calls `openClaim`. `paylinkKind` classifies the `/claim` vs
+(`src/utils/paylinkUrl.ts`, which rewrites the custom scheme before parsing because React Native's `URL` is
+unreliable for non-special schemes) and calls `openClaim`. `paylinkKind` classifies the `/claim` and
 `/request` path and `canonicalPaylinkUrl` returns null for a request link, so an opened `/request`
-link is left alone (its routing is deferred). The `zkmoney` scheme is registered **only natively**
-(`Info.plist` `CFBundleURLTypes`), kept out of `app.json` `scheme` — but that alone is not enough,
-because expo-router extracts a route path from **any** incoming deeplink (stripping the scheme and
-**dropping the `#<payload>` fragment**) and renders its built-in **"Unmatched Route"** screen for
+link is ignored because its routing is deferred. The `zkmoney` scheme is registered only natively
+through `Info.plist` `CFBundleURLTypes` and is omitted from the `app.json` `scheme`. Expo Router still
+extracts a route path from any incoming deep link, removing the scheme and
+**removing the `#<payload>` fragment**. It then renders its built-in **"Unmatched Route"** screen for
 the unmatched `claim`/`request` path. The fix is **`app/+native-intent.tsx`**: its
-`redirectSystemPath` returns `null` (= "no redirection") for any paylink deeplink (`zkmoney://` /
-`paylink.zk.money/` / a `claim/…` or `request/…` path), for both the cold-launch initial URL and
-warm `url` events, so the router leaves the current screen alone. (The same hook also redirects an
-**armed Receive-from-Eth WalletConnect return** — a bare `zkmoney://` — to `/receive` instead of
+`redirectSystemPath` returns `null`, meaning no redirection, for any paylink deep link (`zkmoney://` /
+`paylink.zk.money/` / a `claim/…` or `request/…` path), for both the startup URL and
+later `url` events, so the router leaves the current screen unchanged. The same hook also redirects a
+**pending Receive-from-Eth WalletConnect return** — a bare `zkmoney://` — to `/receive` instead of
 passing it through to the default Home tab; see §3.4's Receive-from-an-Ethereum-address flow for the
-`pendingReceiveEthReturn` flag that scopes this to that flow alone.) The real claim runs through
-`usePaylinkDeeplink`'s raw react-native `Linking.getInitialURL` / `addEventListener("url")` — a path
-**independent** of the expo-router hook, so it still receives the full URL with the fragment intact.
-**Data gap:** `PaylinkService.parsePaylinkUrl` yields only amount + flavor (no sender, no creation
-date), so **"Sent from"** defaults to **"Someone"** (a prop a future claim-from-contact-chat path
+`pendingReceiveEthReturn` flag that limits this behavior to that flow. The claim uses
+`usePaylinkDeeplink`'s raw React Native `Linking.getInitialURL` and `addEventListener("url")`. This path
+is independent of the Expo Router hook, so it still receives the full URL with the fragment intact.
+**Missing data:** `PaylinkService.parsePaylinkUrl` returns only the amount and `flavor` field, not the sender or creation
+date, so **"Sent from"** defaults to **"Someone"** (a prop a future claim-from-contact-chat path
 can fill) and **Date** shows the open time; the gold **"Owes you"** badge matches the Figma
-verbatim. **Share behavior:** every actionable handoff of a paylink — copy, share, and the QR
+verbatim. **Share behavior:** every way to share a paylink — copy, share, and the QR
 payload — uses the `https://paylink.zk.money/claim#<payload>` universal link **directly** (the
-earlier `zkmoney://` emission stopgap and its `deeplinkPaylinkUrl` / Swift `paylinkDeeplink` helpers
-were removed once the AASA went live). Copy + share run at all three paylink-detail sites — the send
-success screen (`SendFundsLinkNative`, incl. the auto-copy-on-create) and the activity **and** Home
+earlier temporary `zkmoney://` emission and its `deeplinkPaylinkUrl` / Swift `paylinkDeeplink` helpers
+were removed once the AASA was deployed). Copy and share run at all three paylink-detail locations: the send
+success screen (`SendFundsLinkNative`, including automatic copying after creation) and the Activity and Home
 tab paylink tx-details (`handlePaylinkCopy` / `handlePaylinkShare`) — and the QR at
 `PaymentLinkSuccessStep` encodes `detail.claimURL` (the same string shown above it) as-is. The
-`zkmoney://` scheme stays registered in `Info.plist` as a still-accepted **inbound** entry (useful
+`zkmoney://` scheme remains registered in `Info.plist` as an accepted **inbound** entry (useful
 for testing deeplinks without a verified AASA), but nothing emits it anymore.
 
-**Inline claim (2026-06-29).** The claim no longer leaves the modal for a full-screen Aurora
-takeover: tapping **Accept** swaps the confirm sheet for a dedicated **loading view that mirrors the
+**Inline claim (2026-06-29).** The claim remains in the modal instead of opening a full-screen Aurora
+view. Tapping **Accept** replaces the confirm sheet with a dedicated **loading view that matches the
 link-creation proving sheet** — the send flow's `PaylinkProvingSheet` (a plain white spinner + a
-gradient **Cancel** button carrying the shared `PaylinkSpinner` and a `Cancel (Ns)` countdown that
-**pauses while the passkey/WebAuthn modal is up**), titled "Claiming…". The countdown + spinner live
+gradient **Cancel** button with the shared `PaylinkSpinner` and a `Cancel (Ns)` countdown that
+**pauses while the passkey or WebAuthn modal is open**), titled "Claiming…". The countdown and spinner are defined
 entirely in that shared sheet; the confirm step's **Close / Accept** buttons are unchanged (no
-disabled/spinner state). The countdown-pause is wired like the send flow: `ClaimPaylinkNative`
+disabled or spinner state). The countdown pause is connected like the send flow: `ClaimPaylinkNative`
 subscribes to `provingProgress` `signing-start`/`signing-end` (gated on `step === "claiming"`) → a
 new `signing` state → a new `signing` native prop → `ClaimPaylinkViewModel.signing` → the proving
-sheet's `paused`. The proving sheet's Cancel button routes to the existing `onCancelClaim` →
+sheet's `paused`. The proving sheet's Cancel button calls the existing `onCancelClaim` →
 `handleCancelClaim` (the `useInFlowCancel` symbol-guarded cancel path, unchanged). When the claim
-reaches Mining the modal swaps to a one-shot **"Money received"** checkmark (Figma 8233-8023) — the
-send flow's `PaylinkLinkReadySheet` (generalised with a `title` param + a one-shot `onFinished`
-guard, and its `PaylinkSpinner` un-`private`d for reuse) over the `transaction-sent` Lottie — which
-auto-closes the modal on completion (replacing the old "Claimed!" + manual Done page). A claim that
-fails surfaces inline in the confirm sheet (`claimErrorBody`: Retry / Close) instead of the dropped
-full-screen error step. `body_` now routes `confirm`/`error` → the confirm sheet,
+reaches Mining, the modal shows the **"Money received"** checkmark animation once (Figma 8233-8023).
+This uses the send flow's `PaylinkLinkReadySheet` over the `transaction-sent` Lottie. The sheet now accepts a
+`title` parameter and calls `onFinished` once, and `PaylinkSpinner` is no longer private so it can be reused.
+The modal closes when the animation completes, replacing the old "Claimed!" page with a Done button. A failed claim
+appears inline in the confirm sheet (`claimErrorBody`: Retry / Close) instead of the removed
+full-screen error step. `body_` now maps `confirm` and `error` to the confirm sheet,
 `claiming`/`cleaning-up` → the proving sheet, `success` → the "Money received" sheet, and `input` →
 the manual-paste Aurora screen; the former full-screen `claiming`/`success`/`error`/`cleaning-up`
-step views were removed. `provingStage`/`provingElapsed` are now unread by the native view (left as
-dead props/fields).
+step views were removed. `provingStage` and `provingElapsed` are now unused by the native view (the
+properties and fields remain).
 
 **Claim sheet copy + provider CTAs (2026-06-29).** The `confirm` sheet's ready state gained the
 Figma's **"Claim your payment"** heading plus a step-aware subtitle (Figma 8296-8419 direct /
