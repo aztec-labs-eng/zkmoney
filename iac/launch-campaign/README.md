@@ -22,7 +22,8 @@ Switching environments means re-running `init` against the other backend (or usi
 
 - `zkmoney-launch-campaign-og-<env>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
 - `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires).
-- `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) shared by the broadcast CLI and the worker.
+- `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for the broadcast CLI and the dev drain.
+- `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Build the bundle before applying: `cd packages/launch-campaign-web && pnpm build:push-lambda`. Its env (`DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) is set out-of-band via `aws lambda update-function-configuration` so no secret enters TF state (`ignore_changes` keeps applies from wiping it).
 
 ## Wiring into Vercel
 

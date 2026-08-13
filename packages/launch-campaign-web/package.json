@@ -14,6 +14,7 @@
     "db:reset": "tsx server/reset-cli.ts",
     "push:broadcast": "tsx scripts/broadcast-push.ts",
     "push:worker": "tsx scripts/push-worker.ts",
+    "build:push-lambda": "esbuild server/push-lambda.ts --bundle --platform=node --target=node22 --format=cjs --external:pg-native --outfile=dist-lambda/index.js && cd dist-lambda && zip -q -X push-lambda.zip index.js",
     "generate:eligibility-tree": "tsx scripts/generate-eligible-address-tree.ts",
     "build:circuit": "cd circuits/eligibility && nargo compile && cp target/eligibility.json ../../lib/eligibility/circuit/eligibility.json"
   },
@@ -46,6 +47,7 @@
     "@types/react-dom": "^19.1.0",
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react-swc": "^3.7.2",
+    "esbuild": "^0.28.2",
     "tsx": "^4",
     "typescript": "5.7.3",
     "vercel": "^58.9.5",

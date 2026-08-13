@@ -6,7 +6,12 @@ import {
   resolveUsers,
   type PushSender,
 } from "../server/push"
-import { dispatchNotifications, processQueueOnce, type PushQueue } from "../server/push-dispatch"
+import {
+  dispatchNotifications,
+  processQueueOnce,
+  processSqsRecords,
+  type PushQueue,
+} from "../server/push-dispatch"
 import { createTestBackend, mockXOAuth, signInWithMockedX, type TestBackend } from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())
@@ -259,6 +264,29 @@ describe("worker queue processing", () => {
     // A duplicate redelivery of the now-sent row is skipped but still deleted.
     await processQueueOnce(db, pushEnv, { queue: queueWith(sender), sender })
     expect(deleted).toHaveLength(2)
+    expect(sender.send).toHaveBeenCalledTimes(1)
+  })
+
+  it("processSqsRecords (the Lambda handler shape) reports only transient outcomes back", async () => {
+    const { db, notificationId, notification } = await broadcastSetup()
+    const record = (id: string, body: string) => ({ messageId: id, body })
+    const goodBody = JSON.stringify({ notificationId })
+
+    // Transient failure: the message id comes back so Lambda returns it to the queue.
+    const transient = await processSqsRecords(db, failingSender(503), [
+      record("m-transient", goodBody),
+      record("m-malformed", "not-json"),
+    ])
+    expect(transient.batchItemFailures).toEqual([{ itemIdentifier: "m-transient" }])
+    expect(notification().status).toBe("queued")
+
+    // Redelivery succeeds; a later duplicate is skipped. Both settle (no failures reported).
+    const sender = okSender()
+    for (const messageId of ["m-retry", "m-duplicate"]) {
+      const result = await processSqsRecords(db, sender, [record(messageId, goodBody)])
+      expect(result.batchItemFailures).toEqual([])
+    }
+    expect(notification().status).toBe("sent")
     expect(sender.send).toHaveBeenCalledTimes(1)
   })
 })

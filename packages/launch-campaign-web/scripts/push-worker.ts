@@ -1,9 +1,8 @@
-// `pnpm push:worker [-- --once]` — the SQS consumer: long-polls the push queue and delivers each
-// message's recorded notification via web-push. Settled messages (sent, permanently failed,
-// already-sent duplicates) are deleted; transient failures keep their message so the visibility
-// timeout redelivers it and the DLQ redrive caps the attempts. --once runs a single receive
-// batch and exits (cron-friendly); the default is a long-running loop.
-import { parseArgs } from "node:util"
+// `pnpm push:worker` — drains the SQS push queue and exits: receives batches until one comes
+// back empty, delivering each message's recorded notification via web-push. This is the dev-side
+// counterpart of the serverless consumer (the Lambda behind the SQS event source mapping,
+// iac/launch-campaign/lambda.tf) for when dev opts into the SQS path; staging/production deliver
+// through the Lambda, so nothing polls and nothing runs long anywhere.
 import { closeDb, createDb } from "../server/db"
 import { loadDbEnv, loadPushEnv } from "../server/env"
 import { processQueueOnce } from "../server/push-dispatch"
@@ -16,23 +15,23 @@ for (const file of [".env", ".env.local"]) {
   }
 }
 
-const argv = process.argv.slice(2)
-if (argv[0] === "--") argv.shift()
-const { values } = parseArgs({ args: argv, options: { once: { type: "boolean", default: false } } })
-
 const pushEnv = loadPushEnv()
 if (!pushEnv.sqsQueueUrl) {
-  console.error("PUSH_SQS_QUEUE_URL is required to run the worker")
+  console.error("PUSH_SQS_QUEUE_URL is required to drain the queue")
   process.exit(1)
 }
 
 const db = await createDb(loadDbEnv())
 try {
-  console.log(`polling ${pushEnv.sqsQueueUrl}${values.once ? " (single batch)" : ""}`)
-  do {
-    const processed = await processQueueOnce(db, pushEnv)
-    if (processed > 0) console.log(`processed ${processed} messages`)
-  } while (!values.once)
+  console.log(`draining ${pushEnv.sqsQueueUrl}`)
+  let total = 0
+  for (;;) {
+    // Short receive wait: this is a drain, not a listener.
+    const processed = await processQueueOnce(db, pushEnv, {}, 2)
+    if (processed === 0) break
+    total += processed
+  }
+  console.log(`drained ${total} messages`)
 } finally {
   await closeDb(db)
 }

@@ -160,21 +160,57 @@ export async function dispatchNotifications(
 }
 
 /**
- * One worker pass: receive a batch, deliver each, delete every settled message. Transient
- * failures keep their message (redelivered after the visibility timeout; the DLQ redrive caps
- * the attempts). Returns the number of messages received.
+ * One receive pass for the dev drain CLI: fetch a batch, deliver each, delete every settled
+ * message. Transient failures keep their message (redelivered after the visibility timeout; the
+ * DLQ redrive caps the attempts). Returns the number of messages received.
  */
 export async function processQueueOnce(
   db: Db,
   env: PushEnv,
   deps: DispatchDeps = {},
+  waitSeconds = 20,
 ): Promise<number> {
   const queue = deps.queue ?? createSqsPushQueue(env)
   const sender = deps.sender ?? createWebPushSender(env)
-  const messages = await queue.receive(10, 20)
+  const messages = await queue.receive(10, waitSeconds)
   for (const message of messages) {
     const outcome = await deliverNotification(db, sender, message.notificationId)
     if (outcome !== "retry") await queue.delete(message.receiptHandle)
   }
   return messages.length
+}
+
+export interface SqsRecordLike {
+  messageId: string
+  body: string
+}
+
+/**
+ * Batch processing in the shape Lambda's SQS event source mapping expects
+ * (ReportBatchItemFailures): only transient outcomes report their message id back for
+ * redelivery; sent, permanently failed, already-sent duplicates, and malformed bodies all count
+ * as settled, so Lambda deletes them.
+ */
+export async function processSqsRecords(
+  db: Db,
+  sender: PushSender,
+  records: SqsRecordLike[],
+): Promise<{ batchItemFailures: { itemIdentifier: string }[] }> {
+  const batchItemFailures: { itemIdentifier: string }[] = []
+  for (const record of records) {
+    let notificationId: string | null = null
+    try {
+      const parsed = JSON.parse(record.body) as { notificationId?: unknown }
+      if (typeof parsed.notificationId === "string") notificationId = parsed.notificationId
+    } catch {
+      // fall through to the malformed drop below
+    }
+    if (!notificationId) {
+      debugLog("push queue message %s malformed, dropping", record.messageId)
+      continue
+    }
+    const outcome = await deliverNotification(db, sender, notificationId)
+    if (outcome === "retry") batchItemFailures.push({ itemIdentifier: record.messageId })
+  }
+  return { batchItemFailures }
 }
