@@ -290,6 +290,8 @@ export interface CampaignContext {
   inviteBaseUrl: string
   inviteCookieDomain: string | undefined
   og: OgImageService | null
+  /** Directory GET /api/og-images serves from (the dev disk store); null = route disabled. */
+  ogImagesDir: string | null
 }
 
 export interface ServerContext {
@@ -321,6 +323,7 @@ export function getServerContext(): Promise<ServerContext> {
       inviteBaseUrl: env.inviteBaseUrl,
       inviteCookieDomain: env.inviteCookieDomain,
       og,
+      ogImagesDir: env.og.localDir ?? null,
     }
     return { auth, db, campaign }
   })())

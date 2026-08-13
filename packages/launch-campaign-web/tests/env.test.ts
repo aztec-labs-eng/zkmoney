@@ -17,6 +17,8 @@ describe("loadServerEnv", () => {
     expect(env.inviteBaseUrl).toBe("http://localhost:3000/invite")
     expect(env.inviteCookieDomain).toBeUndefined()
     expect(env.og.bucket).toBeUndefined()
+    // No bucket outside deployed environments: OG cards fall back to the local disk store.
+    expect(env.og.localDir).toBe(".data/og-images")
   })
 
   it("takes the dedicated invite domain and cookie domain from env", () => {
@@ -45,6 +47,15 @@ describe("loadServerEnv", () => {
       xaiApiKey: "xai-key",
       xaiModel: "grok-imagine-image-2.0",
     })
+    // A configured bucket wins over the disk store, and deployed envs never get one.
+    expect(env.og.localDir).toBeUndefined()
+    const deployed = loadServerEnv({
+      ...valid,
+      VERCEL: "1",
+      BETTER_AUTH_URL: "https://campaign.zk.money",
+      DATABASE_URL: "postgresql://user:pass@host/db",
+    })
+    expect(deployed.og.localDir).toBeUndefined()
   })
 
   it("lists every missing variable at once", () => {

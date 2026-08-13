@@ -3,8 +3,8 @@
 // service is null when the env is not configured (local dev without S3/xAI), and invite links
 // simply carry no card then.
 
-import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import {
@@ -57,6 +57,28 @@ function createS3Store(env: OgImageEnv): OgObjectStore {
     },
     publicUrl(key) {
       return `${publicBase}/${key}`
+    },
+  }
+}
+
+/** Dev stand-in for S3: cards land under `dir` and GET /api/og-images serves them. */
+export function createFsStore(dir: string): OgObjectStore {
+  return {
+    async exists(key) {
+      try {
+        await stat(join(dir, key))
+        return true
+      } catch {
+        return false
+      }
+    },
+    async put(key, body) {
+      const path = join(dir, key)
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, body)
+    },
+    publicUrl(key) {
+      return `/api/og-images/${key}`
     },
   }
 }
@@ -119,9 +141,16 @@ export interface OgImageDeps {
   generate?: (handle: string) => Promise<Uint8Array>
 }
 
-/** Null when S3 or xAI is unconfigured (overridable per piece for tests). */
+/** Null when the store (S3, or local disk in dev) or xAI is unconfigured (overridable per piece
+ * for tests). */
 export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): OgImageService | null {
-  const store = deps.store ?? (env.bucket && env.region ? createS3Store(env) : null)
+  const store =
+    deps.store ??
+    (env.bucket && env.region
+      ? createS3Store(env)
+      : env.localDir
+        ? createFsStore(env.localDir)
+        : null)
   const generate =
     deps.generate ?? (env.xaiApiKey ? (handle: string) => generateCardImage(env, handle) : null)
   if (!store || !generate) return null

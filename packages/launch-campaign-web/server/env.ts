@@ -18,6 +18,10 @@ export interface OgImageEnv {
   secretAccessKey: string | undefined
   /** Overrides the derived S3 URL (e.g. a CloudFront domain in front of the bucket). */
   publicBaseUrl: string | undefined
+  /** Local-disk store directory: the dev stand-in for S3, set only when no bucket is
+   * configured outside deployed environments. Cards land here and are served by
+   * GET /api/og-images. */
+  localDir: string | undefined
 }
 
 export interface ServerEnv {
@@ -78,14 +82,17 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
 
   // OG generation is a feature flag by presence: all-or-nothing per concern (S3, xAI), and a
   // missing concern only disables card images, never the deploy.
+  const bucket = env.OG_IMAGE_BUCKET?.trim() || undefined
   const og: OgImageEnv = {
     xaiApiKey: env.XAI_API_KEY?.trim() || undefined,
     xaiModel: env.XAI_IMAGE_MODEL?.trim() || XAI_IMAGE_MODEL_DEFAULT,
-    bucket: env.OG_IMAGE_BUCKET?.trim() || undefined,
+    bucket,
     region: env.OG_IMAGE_S3_REGION?.trim() || undefined,
     accessKeyId: env.OG_IMAGE_S3_ACCESS_KEY_ID?.trim() || undefined,
     secretAccessKey: env.OG_IMAGE_S3_SECRET_ACCESS_KEY?.trim() || undefined,
     publicBaseUrl: env.OG_IMAGE_PUBLIC_BASE_URL?.trim() || undefined,
+    // Deployed function filesystems are ephemeral, so the disk stand-in is dev-only.
+    localDir: !deployed && !bucket ? ".data/og-images" : undefined,
   }
   if (og.bucket && !og.region) {
     problems.push("OG_IMAGE_S3_REGION is required when OG_IMAGE_BUCKET is set")

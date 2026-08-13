@@ -1,3 +1,6 @@
+import { mkdtemp } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   INVITE_CODE_ALPHABET,
@@ -7,7 +10,7 @@ import {
 } from "../lib/invite/constants"
 import { inviteDomainRewrite } from "../middleware"
 import { generateInviteCode } from "../server/invites"
-import type { OgImageService } from "../server/og-image"
+import { createOgImageService, type OgImageService } from "../server/og-image"
 import {
   createTestBackend,
   mockXOAuth,
@@ -242,6 +245,50 @@ describe("OG card wiring", () => {
     const html = await page.text()
     expect(html).toContain('property="og:image" content="https://cards.example/og/goosetavo.png"')
     expect(html).toContain("summary_large_image")
+  })
+})
+
+describe("dev disk store", () => {
+  it("stores the card locally and serves it via /api/og-images", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "og-serve-"))
+    const og = createOgImageService(
+      {
+        xaiApiKey: "unused",
+        xaiModel: "unused",
+        bucket: undefined,
+        region: undefined,
+        accessKeyId: undefined,
+        secretAccessKey: undefined,
+        publicBaseUrl: undefined,
+        localDir: dir,
+      },
+      { generate: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]) },
+    )!
+    const backend = await createTestBackend("http://localhost:3000", {
+      og,
+      campaign: { ogImagesDir: dir },
+    })
+    const cookie = await signIn(backend)
+
+    await vi.waitFor(async () => {
+      const links = await myLinks(backend, cookie)
+      expect(links[0].ogImageUrl).toBe("/api/og-images/og/goosetavo.png")
+    })
+
+    const served = await backend.handler(
+      new Request(`${backend.baseURL}/api/og-images/og/goosetavo.png`),
+    )
+    expect(served.status).toBe(200)
+    expect(served.headers.get("content-type")).toBe("image/png")
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    )
+
+    // Traversal-shaped and unknown keys 404.
+    for (const path of ["/api/og-images/og/../secrets.png", "/api/og-images/og/missing.png"]) {
+      const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
+      expect(res.status).toBe(404)
+    }
   })
 })
 

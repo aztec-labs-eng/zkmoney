@@ -1,4 +1,4 @@
-# Local SQLite databases
+# Local dev data (SQLite database, OG card images)
 .data
 
 res

@@ -10,6 +10,7 @@ import {
   invitesMineGet,
   inviteVisitGet,
   meGet,
+  ogImageGet,
   rewardsGet,
 } from "./handlers"
 
@@ -32,6 +33,7 @@ export const apiRoutes: { method?: "get" | "post"; route: string; handler: Event
   { method: "post", route: "/api/actions/:action", handler: actionPost },
   { method: "get", route: "/invite/:code", handler: inviteVisitGet },
   { method: "get", route: "/api/invite-visit/:code", handler: inviteVisitGet },
+  { method: "get", route: "/api/og-images/**", handler: ogImageGet },
 ]
 
 const CAMPAIGN_DEFAULTS: CampaignContext = {
@@ -39,6 +41,7 @@ const CAMPAIGN_DEFAULTS: CampaignContext = {
   inviteBaseUrl: "http://localhost:3000/invite",
   inviteCookieDomain: undefined,
   og: null,
+  ogImagesDir: null,
 }
 
 export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): App {

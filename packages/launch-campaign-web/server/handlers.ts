@@ -1,4 +1,6 @@
 // All /api route handlers; the apiRoutes table in server/app.ts mounts them.
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
 import {
   createError,
   defineEventHandler,
@@ -148,6 +150,24 @@ ${
 </body>
 </html>
 `
+})
+
+// Exactly one path segment under og/, so the key can never traverse out of the store directory.
+const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
+
+/** Serves cards from the local disk store (the dev stand-in for S3; production serves from the
+ * bucket URL and this route stays 404). */
+export const ogImageGet = defineEventHandler(async (event) => {
+  const dir = useCampaign(event).ogImagesDir
+  const key = getRouterParam(event, "_") ?? ""
+  if (!dir || !OG_KEY_RE.test(key)) {
+    throw createError({ statusCode: 404, statusMessage: "Not found" })
+  }
+  const bytes = await readFile(join(dir, key)).catch(() => null)
+  if (!bytes) throw createError({ statusCode: 404, statusMessage: "Not found" })
+  setHeader(event, "content-type", "image/png")
+  setHeader(event, "cache-control", "public, max-age=300")
+  return bytes
 })
 
 /** Client-asserted reward actions (share on X, enable push); the rest are awarded server-side. */

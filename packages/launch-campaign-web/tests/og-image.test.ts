@@ -1,3 +1,6 @@
+import { mkdtemp, readFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { OG_IMAGE_WIDTH, XAI_IMAGE_EDIT_URL, ogImageKey } from "../lib/invite/constants"
 import type { OgImageEnv } from "../server/env"
@@ -18,6 +21,7 @@ const OG_ENV: OgImageEnv = {
   accessKeyId: undefined,
   secretAccessKey: undefined,
   publicBaseUrl: undefined,
+  localDir: undefined,
 }
 
 function memoryStore(): OgObjectStore & { objects: Map<string, Uint8Array> } {
@@ -48,6 +52,21 @@ describe("createOgImageService", () => {
     expect(
       createOgImageService({ ...OG_ENV, xaiApiKey: undefined, bucket: "b", region: "r" }),
     ).toBeNull()
+  })
+
+  it("stores on local disk when localDir is set (the dev stand-in for S3)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "og-store-"))
+    const generate = vi.fn(async () => new Uint8Array([9, 9, 9]))
+    const service = createOgImageService({ ...OG_ENV, localDir: dir }, { generate })!
+    expect(service).not.toBeNull()
+
+    const key = await service.ensure("goosetavo")
+    expect(new Uint8Array(await readFile(join(dir, key)))).toEqual(new Uint8Array([9, 9, 9]))
+    expect(service.publicUrl(key)).toBe(`/api/og-images/${key}`)
+
+    // The stored file counts as existing; no regeneration.
+    await service.ensure("goosetavo")
+    expect(generate).toHaveBeenCalledTimes(1)
   })
 
   it("generates once per handle and reuses the stored card afterwards", async () => {
