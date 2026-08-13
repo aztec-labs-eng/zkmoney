@@ -17,7 +17,7 @@ usage() {
 Usage: scripts/deployctl <layer> <action> --target <target>
 
   infra deploy      --target staging|prod [--dry-run]   terraform apply of iac/deployment (--dry-run plans only)
-  backend deploy        (not wired yet)
+  backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy      (not wired yet)
 
 Targets are defined in targets/<target>.json.
@@ -30,11 +30,14 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" dry_run=false
+target="" dry_run=false services="" build_only=false roll_only=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
+    --services) services="${2:?--services needs a value}"; shift 2 ;;
+    --build-only) build_only=true; shift ;;
+    --roll-only) roll_only=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -54,8 +57,21 @@ check_aws_account() {
     die "credentials belong to account ${actual_account}, not ${target}'s account ${expected_account}"
 }
 
+source_commit() {
+  need git
+  git rev-parse HEAD
+}
+
+require_clean_tracked_worktree() {
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    die "tracked worktree changes present; check out and deploy the exact commit you intend to deploy"
+  fi
+}
+
 case "${layer} ${action}" in
   "infra deploy")
+    [ -z "${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
+      die "'infra deploy' takes only --target and --dry-run"
     need terraform
     check_aws_account
     if [ "${dry_run}" = true ]; then
@@ -63,8 +79,24 @@ case "${layer} ${action}" in
     fi
     exec .github/scripts/tf-apply.sh "apply-${target}-app"
     ;;
-  "backend deploy"|"contracts deploy")
-    [ "${dry_run}" = false ] || die "'${layer} ${action}' does not take --dry-run"
+  "backend deploy")
+    [ "${dry_run}" = false ] || die "'backend deploy' does not take --dry-run"
+    [ "${build_only}${roll_only}" != truetrue ] ||
+      die "--build-only and --roll-only are mutually exclusive"
+    check_aws_account
+    require_clean_tracked_worktree
+    commit="$(source_commit)"
+    if [ "${roll_only}" != true ]; then
+      need docker
+      .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
+    fi
+    if [ "${build_only}" != true ]; then
+      .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+    fi
+    ;;
+  "contracts deploy")
+    [ -z "${services}" ] && [ "${dry_run}${build_only}${roll_only}" = falsefalsefalse ] ||
+      die "'contracts deploy' is not wired yet"
     die "'${layer} ${action}' is not wired yet"
     ;;
   *)
