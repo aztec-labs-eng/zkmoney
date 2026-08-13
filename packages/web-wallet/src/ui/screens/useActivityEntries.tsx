@@ -7,8 +7,6 @@ import {
   TransactionStorage,
   buildRequestRows,
   depositAmounts,
-  formatDateLabel,
-  formatTimeLabel,
   globalEventEmitter,
   isWithdrawalDelayed,
   useAssetContext,
@@ -31,24 +29,12 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
+import { rowTimestamp, shortAddr } from "../format"
 import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
   return ActivityFeed.get(SIPADepositStore.get(new WebStorageAdapter()), getWithdrawalStore())
-}
-
-function shortAddress(address: string): string {
-  return `${address.slice(0, 6)}…${address.slice(-4)}`
-}
-
-function formatTimestamp(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
 }
 
 const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
@@ -71,10 +57,10 @@ function WithdrawalRow({
   const statusLabel = delayed ? "Pending" : WITHDRAWAL_PHASE_LABEL[record.phase]
   return (
     <ActivityListRow
-      counterparty={record.recipientAlias ?? shortAddress(record.recipient)}
+      counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
       counterpartyBadge="Withdrawal"
       timestamp={
-        delayed ? "Taking longer than usual" : formatTimestamp(record.endTime ?? record.startTime)
+        delayed ? "Taking longer than usual" : rowTimestamp(record.endTime ?? record.startTime)
       }
       amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={statusLabel}
@@ -97,7 +83,7 @@ function DepositRow({ record }: { record: SIPADepositRecord }) {
   return (
     <ActivityListRow
       counterparty="Deposit"
-      timestamp={formatTimestamp(record.endTime ?? record.startTime)}
+      timestamp={rowTimestamp(record.endTime ?? record.startTime)}
       amount={known ? `+${amounts.netDisplay} ${record.tokenSymbol}` : "Detecting amount…"}
       statusLabel={pending ? "Pending" : undefined}
       avatarIcon="arrow-down-circle"
@@ -145,7 +131,7 @@ function RequestRow({
     <ActivityListRow
       counterparty={row.counterparty}
       counterpartyBadge="Requested"
-      timestamp={`${formatDateLabel(row.timestampMs)}, ${formatTimeLabel(row.timestampMs)}`}
+      timestamp={rowTimestamp(row.timestampMs)}
       amount={row.amount}
       statusLabel={row.statusLabel}
       avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}

@@ -17,18 +17,13 @@ import {
   useTagPresentationPending,
 } from "../../features/onboarding/webRegistration"
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
+import { usdBalance } from "../format"
 import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import type { ActivityRowView } from "./activityView"
 import { TxDetailModal } from "./TxDetailModal"
 import { useActivityEntries } from "./useActivityEntries"
-
-function formatUsd(balance: string): string {
-  const n = Number(balance)
-  if (!Number.isFinite(n)) return `$${balance}`
-  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
 
 /**
  * Home. Reached only with a claimed identity (App.tsx gate). Balance comes from
@@ -100,7 +95,7 @@ export function HomeScreen() {
                 color: "transparent",
               }}
             >
-              {hideBal ? "$••••••" : formatUsd(boldBalance)}
+              {hideBal ? "$••••••" : usdBalance(boldBalance)}
             </span>
           )}
           <GlassCircleButton

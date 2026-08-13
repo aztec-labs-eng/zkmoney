@@ -35,7 +35,8 @@ export function useAsyncAction() {
     try {
       await fn()
     } catch (e) {
-      showReportableError(e, actionName ? `action:${actionName}` : "action")
+      // Same context convention as the screens that own their own catch (e.g. "withdraw:submit").
+      showReportableError(e, actionName ?? "action")
       if (actionName) fireEvent("action_failed", { action: actionName, code: failureCode(e) })
     } finally {
       setBusy(false)
