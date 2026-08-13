@@ -53,7 +53,10 @@ export async function proxyAnalytics(
     const body = await request.arrayBuffer()
     if (body.byteLength > MAX_BODY_BYTES) return new Response("Payload too large", { status: 413 })
 
-    const res = await fetch(`${upstream}${route}`, { method: "POST", headers, body })
+    // Treat a copied origin URL with a trailing slash the same as its canonical form. Without this,
+    // the concatenation produces `//events`, which CloudFront forwards as a different route.
+    const upstreamOrigin = upstream.replace(/\/+$/, "")
+    const res = await fetch(`${upstreamOrigin}${route}`, { method: "POST", headers, body })
     // Status through, body not: an origin error page is no use to a beacon.
     return new Response(null, { status: res.status })
   } catch {
