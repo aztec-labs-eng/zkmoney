@@ -2,13 +2,17 @@ import { z } from "zod"
 
 /**
  * One document per profile, stored at `profiles/<profileId>.json` with filename == profileId. The
- * profile id names the deployment tier (`staging`, `mainnet`, an ephemeral stack's own id); the
+ * profile id names the deployment tier and the rollup generation it runs on (`staging-v5`); the
  * `network` enum names the chain, and is closed so a preview env cannot side-step mainnet
  * fail-closed logic by inventing a network value.
+ *
+ * A migration onto a new rollup is a new document (`staging-v6`), never a new version inside this
+ * one — which is why `rollupVersion` sits in `shared`. Within a document versions accumulate and
+ * the highest is live, so the only pointer a consumer ever re-aims is at a migration.
  */
 
 /**
- * Still "1" across a wire-incompatible reshape, deliberately: no profile has ever been published,
+ * Still "1" across wire-incompatible reshapes, deliberately: no profile has ever been published,
  * so no consumer holds a document of the earlier v1 shape to be confused by this one. Bumping would
  * also collide with a "2" already in use elsewhere for a different shape. The next shape change
  * after a document ships must bump.
@@ -35,9 +39,11 @@ const httpUrl = z.url({ protocol: /^https?$/ })
 const profileId = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "profileId: lowercase alphanumeric + dashes, max 64 chars")
-const versionId = z
-  .string()
-  .regex(/^[a-z0-9][a-z0-9._-]{0,31}$/, "version id: lowercase alphanumeric + [._-], max 32 chars")
+/**
+ * Our own deployment counter, not the aztec generation — that is in the profile id. Leading zeros
+ * are refused so the numeric suffix is a total order and `v10` cannot sort below `v9`.
+ */
+const versionId = z.string().regex(/^v[1-9][0-9]{0,3}$/, "version id: v1, v2, … (no leading zeros)")
 const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
@@ -46,7 +52,7 @@ const contractName = z
  * One entry per contract the wallet needs to know about, on either layer.
  *
  * On L2, `classId` is required and `address` is not: a contract can have a class without a
- * canonical instance (paylinks are deployed per link, alphaAccount per user), but an entry with no
+ * single deployed instance (paylinks are deployed per link, alphaAccount per user), but an entry with no
  * class is an entry the wallet cannot verify. On L1 the reverse holds — there is no class to
  * verify, only a deployed address — so the two shapes are separate rather than one shape with
  * everything optional, which would let an L2 entry omit its class and still validate.
@@ -88,14 +94,17 @@ export function isL2ContractEntry(entry: ConfigContractEntry): entry is ConfigL2
 const sharedSchema = z.strictObject({
   l1ChainId: z.int().positive(),
   xmtpEnv: z.enum(["local", "dev", "production"]),
+  /** The rollup every version here runs on. A different rollup is a different document. */
+  rollupVersion: z.string().regex(/^\d+$/, "on-chain rollupVersion as a decimal string"),
 })
 
 /**
  * A version is a self-contained snapshot of one deployment: everything that can move between
  * deployments lives here, so reading an older version tells you what it actually shipped with
- * rather than borrowing whatever the current one uses. `shared` holds what every deployment on the
- * profile agrees on: the chain id, which is pinned to `network`, and the messaging network, which
- * is enumerated but not pinned — nothing stops a testnet profile naming `production` there.
+ * rather than borrowing whatever the current one uses. `shared` holds what no deployment on the
+ * profile can change: the chain id, which is pinned to `network`; the rollup, which is what the
+ * document is scoped to; and the messaging network, which is enumerated but not pinned — nothing
+ * stops a testnet profile naming `production` there.
  *
  * The name collides with the oxide manifest's own `versions` map, which keys oxide's stack. They
  * are different axes: `oxide.stack` is the key into theirs.
@@ -103,7 +112,6 @@ const sharedSchema = z.strictObject({
 const versionSchema = z.strictObject({
   /** The obsidion commit this deployment was cut from — ours, distinct from `oxide.expectedGitSha`. */
   gitSha: fullGitSha.optional(),
-  rollupVersion: z.string().regex(/^\d+$/, "on-chain rollupVersion as a decimal string"),
   nodeUrl: httpUrl,
   l1RpcUrl: httpUrl,
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
@@ -151,9 +159,8 @@ const baseSchema = z.strictObject({
    * its own `gitSha` for the deployment it describes, which is a different question.
    */
   gitSha: fullGitSha.optional(),
-  // Top-level pointer, not per-version status: cutover is one atomic field edit and two canonicals
-  // are unrepresentable. A version removed from `versions` is retired.
-  canonical: versionId,
+  // No live pointer: versions accumulate and the highest is the live one, so a cutover is an
+  // appended entry. A consumer that must not move underneath itself pins a version instead.
   shared: sharedSchema,
   versions: z.record(versionId, versionSchema),
 })
@@ -167,16 +174,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       message: "versions must not be empty",
       input: p.versions,
       path: ["versions"],
-    })
-  }
-  // Own keys only: `in` would accept "constructor" and friends off the prototype chain, and the
-  // resolver would then hand a consumer `Object` typed as a version.
-  if (!Object.hasOwn(p.versions, p.canonical)) {
-    ctx.issues.push({
-      code: "custom",
-      message: `canonical "${p.canonical}" is not a key of versions (${Object.keys(p.versions).join(", ")})`,
-      input: p.canonical,
-      path: ["canonical"],
     })
   }
   const expectedChainId = NETWORK_L1_CHAIN_IDS[p.network]

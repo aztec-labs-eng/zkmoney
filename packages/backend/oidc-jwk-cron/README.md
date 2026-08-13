@@ -15,7 +15,7 @@ The cron boots from a config profile: `CONFIG_PROFILE_URL` names the document, a
 `CONFIG_EXPECTED_PROFILE_ID` is the id that document must declare. Both are required — there is no
 default, because a default would be some tier's config, and writing JWKs into the wrong tier's
 registry is the failure this exists to prevent. The node URL and every contract address come from
-the profile's canonical version, so they cannot disagree with each other or with `NETWORK`.
+the profile's live (highest) version, so they cannot disagree with each other or with `NETWORK`.
 
 The two variables only catch a mixup if they have independent sources. In `iac`, the URL comes from
 `config_profile_id` (an operator knob: which document to fetch) while the expected id comes from the
@@ -29,8 +29,8 @@ Locally, serve the shipped profiles and point at them:
 
 ```bash
 pnpm --prefix ../config-service start   # localhost:8083
-CONFIG_PROFILE_URL=http://localhost:8083/profiles/staging.json \
-CONFIG_EXPECTED_PROFILE_ID=staging NETWORK=testnet pnpm start
+CONFIG_PROFILE_URL=http://localhost:8083/profiles/staging-v5.json \
+CONFIG_EXPECTED_PROFILE_ID=staging-v5 NETWORK=testnet pnpm start
 ```
 
 Operator scripts for manual registry maintenance:

@@ -225,9 +225,9 @@ variable "config_service_bucket_name" {
 }
 
 variable "config_profile_id" {
-  description = "Which profile document this tier's services fetch, without the .json (one file under packages/backend/config-service/profiles/). Selects the URL only."
+  description = "Which profile document this tier's services fetch, without the .json (one file under packages/backend/config-service/profiles/). Selects the URL only. Names the tier AND its rollup generation, so a rollup migration bumps it."
   type        = string
-  default     = "staging"
+  default     = "staging-v5"
 }
 
 variable "config_expected_profile_id" {

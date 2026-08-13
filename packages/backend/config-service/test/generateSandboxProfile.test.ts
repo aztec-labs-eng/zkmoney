@@ -131,7 +131,7 @@ describe("sandbox profile document", () => {
     expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
     expect(profile.profileId).toBe("sandbox")
     expect(profile.network).toBe("sandbox")
-    expect(profile.canonical).toBe(SANDBOX_VERSION_ID)
+    expect(Object.keys(profile.versions)).toEqual([SANDBOX_VERSION_ID])
   })
 
   it("expires 24h after publication", async () => {
@@ -189,7 +189,7 @@ describe("sandbox profile document", () => {
     const profile = await build()
     expect(profile.versions[SANDBOX_VERSION_ID].oxide.stack).toBe("v4")
     expect(profile.versions[SANDBOX_VERSION_ID].oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)
-    expect(profile.versions[SANDBOX_VERSION_ID].rollupVersion).toBe("1821665230")
+    expect(profile.shared.rollupVersion).toBe("1821665230")
   })
 })
 

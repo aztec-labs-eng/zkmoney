@@ -9,24 +9,23 @@ import { resolveProfileBoot, type ProfileBootEnv } from "../src/profileBoot.js"
 
 const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 
-const PROFILE_URL = "https://config.example/profiles/staging.json"
+const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 const NODE_URL = "https://node.example"
 const FACTORY = "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
 
 function profileDoc(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     schemaVersion: "1",
-    profileId: "staging",
+    profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-11T00:00:00.000Z",
-    canonical: "v5",
     shared: {
       l1ChainId: 11155111,
       xmtpEnv: "dev",
+      rollupVersion: "1821665230",
     },
     versions: {
-      v5: {
-        rollupVersion: "1821665230",
+      v1: {
         nodeUrl: NODE_URL,
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
@@ -51,12 +50,12 @@ function serving(doc: unknown) {
 
 const ENV: ProfileBootEnv = {
   CONFIG_PROFILE_URL: PROFILE_URL,
-  CONFIG_EXPECTED_PROFILE_ID: "staging",
+  CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
   NETWORK: "testnet",
 }
 
 describe("resolveProfileBoot", () => {
-  it("resolves the canonical version's node URL and contract snapshot", async () => {
+  it("resolves the live version's node URL and contract snapshot", async () => {
     const fetchImpl = serving(profileDoc())
     const boot = await resolveProfileBoot(ENV, fetchImpl as unknown as typeof fetch)
 
@@ -93,14 +92,14 @@ describe("resolveProfileBoot", () => {
   it("names both ids when the right chain serves the wrong profile", async () => {
     const doc = profileDoc({ profileId: "staging-preview" })
     await expect(resolveProfileBoot(ENV, serving(doc) as never)).rejects.toThrow(
-      /identifies as "staging-preview" but CONFIG_EXPECTED_PROFILE_ID is "staging"/,
+      /identifies as "staging-preview" but CONFIG_EXPECTED_PROFILE_ID is "staging-v5"/,
     )
   })
 
   it("rejects a version whose oidcKeyRegistry is class-only, not deployed", async () => {
     const doc = profileDoc()
     const versions = doc.versions as Record<string, { contracts: Record<string, unknown> }>
-    versions.v5.contracts.oidcKeyRegistry = { classId: F32(103) }
+    versions.v1.contracts.oidcKeyRegistry = { classId: F32(103) }
 
     const failure = resolveProfileBoot(ENV, serving(doc) as never)
     await expect(failure).rejects.toBeInstanceOf(ConfigProfileError)
@@ -110,7 +109,7 @@ describe("resolveProfileBoot", () => {
   it("rejects a version whose oidcKeyRegistry is an L1 entry, not this chain's registry", async () => {
     const doc = profileDoc()
     const versions = doc.versions as Record<string, { contracts: Record<string, unknown> }>
-    versions.v5.contracts.oidcKeyRegistry = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
+    versions.v1.contracts.oidcKeyRegistry = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
 
     await expect(resolveProfileBoot(ENV, serving(doc) as never)).rejects.toThrow(
       /no deployed oidcKeyRegistry address/,
@@ -120,7 +119,7 @@ describe("resolveProfileBoot", () => {
   it("rejects a version that omits oidcKeyRegistry entirely", async () => {
     const doc = profileDoc()
     const versions = doc.versions as Record<string, { contracts: Record<string, unknown> }>
-    delete versions.v5.contracts.oidcKeyRegistry
+    delete versions.v1.contracts.oidcKeyRegistry
 
     await expect(resolveProfileBoot(ENV, serving(doc) as never)).rejects.toThrow(
       /no deployed oidcKeyRegistry address/,

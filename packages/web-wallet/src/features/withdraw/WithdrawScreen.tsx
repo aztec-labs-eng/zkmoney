@@ -23,6 +23,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { useL1Wallet } from "../deposit/l1Wallet"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { StageProgress } from "../../ui/StageProgress"
@@ -61,6 +62,9 @@ export function WithdrawScreen() {
   // Connected-wallet quick pick — withdrawing back to the wallet you funded
   // from is the common case, and the injected provider already knows it.
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  // The desktop launcher's Chrome profile carries no wallet extension, so the quick pick has
+  // nothing to read
+  const bridgeMode = isDesktopL1SubmitActive()
 
   const [phase, setPhase] = useState<Phase>("form")
   const [recipient, setRecipient] = useState("")
@@ -184,7 +188,7 @@ export function WithdrawScreen() {
                 )}
               </div>
             )}
-            {!l1.account && (
+            {!l1.account && !bridgeMode && (
               <button type="button" style={rowButtonStyle} onClick={() => void l1.connect()}>
                 <GlassRowCard>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

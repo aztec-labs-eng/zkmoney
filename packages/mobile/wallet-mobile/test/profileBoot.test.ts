@@ -28,14 +28,14 @@ const PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
 const CLASS_ID = `0x${"11".repeat(32)}`
 const FACTORY = `0x${"ab".repeat(20)}`
 const GIT_SHA = "3e22bc848458039c94b406de93075581e00177e5"
-/** A version naming any other rollup is refused — this build's runtime could not speak it. */
+/** A document scoped to any other rollup is refused — this build's runtime could not speak it. */
 const CANONICAL_ROLLUP = String(GENERATIONS.find((g) => g.status === "canonical")!.version)
 
 type Json = Record<string, unknown>
 
 /**
  * A sandbox-shaped document: expiring, localhost everywhere. Overrides are merged at the top level
- * so a case can flip network/canonical without restating the rest.
+ * so a case can flip network without restating the rest.
  */
 function sandboxProfile(overrides: Json = {}): Json {
   return {
@@ -44,14 +44,13 @@ function sandboxProfile(overrides: Json = {}): Json {
     network: "sandbox",
     publishedAt: "2026-08-12T00:00:00Z",
     expiresAt: "2126-08-12T00:00:00Z",
-    canonical: "v5",
     shared: {
       l1ChainId: 31337,
       xmtpEnv: "local",
+      rollupVersion: CANONICAL_ROLLUP,
     },
     versions: {
       v5: {
-        rollupVersion: CANONICAL_ROLLUP,
         nodeUrl: "http://localhost:8080",
         l1RpcUrl: "http://localhost:8545",
         accountServiceUrl: "http://localhost:5060",
@@ -68,21 +67,20 @@ function sandboxProfile(overrides: Json = {}): Json {
   }
 }
 
-/** A staging-shaped testnet document; `version` patches the canonical version. */
+/** A staging-shaped testnet document; `version` patches the live version. */
 function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
   return {
     schemaVersion: "1",
     profileId: "staging",
     network: "testnet",
     publishedAt: "2026-08-12T00:00:00Z",
-    canonical: "v5",
     shared: {
       l1ChainId: 11155111,
       xmtpEnv: "dev",
+      rollupVersion: CANONICAL_ROLLUP,
     },
     versions: {
       v5: {
-        rollupVersion: CANONICAL_ROLLUP,
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
@@ -162,7 +160,7 @@ describe("mobile profile boot", () => {
     process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "sandbox"
   }
 
-  it("resolves the snapshot and the node URL from the canonical version", async () => {
+  it("resolves the snapshot and the node URL from the live version", async () => {
     armSandbox()
     const { resolveProfileBoot } = await loadBoot()
 
@@ -382,7 +380,7 @@ describe("mobile profile boot", () => {
       {
         profileId: "mainnet",
         network: "mainnet",
-        shared: { l1ChainId: 1, xmtpEnv: "production" },
+        shared: { l1ChainId: 1, xmtpEnv: "production", rollupVersion: CANONICAL_ROLLUP },
       },
     )
 
@@ -417,7 +415,7 @@ describe("mobile profile boot", () => {
       {
         profileId: "mainnet",
         network: "mainnet",
-        shared: { l1ChainId: 1, xmtpEnv: "production" },
+        shared: { l1ChainId: 1, xmtpEnv: "production", rollupVersion: CANONICAL_ROLLUP },
       },
     )
 
