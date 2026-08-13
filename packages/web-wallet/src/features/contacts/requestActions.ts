@@ -3,11 +3,11 @@
  * singletons. Mirrors mobile's useRequestRowActions dispatch: decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { getActiveNetworkId, RequestBroadcaster, resolveAssetConstants } from "@obsidion/front-core"
+import { getActiveNetworkId, resolveAssetConstants } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
+import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
 import { announceOutgoingRequest, declineIncomingRequest, fulfillRequest } from "./requestFlow"
@@ -17,10 +17,9 @@ export async function resolveXmtpAddress(tag: string): Promise<string | null> {
 }
 
 export async function declineRequestById(id: string): Promise<boolean> {
-  const sender = getXmtpSender()
   return declineIncomingRequest(id, {
     store: getRequestStorage(new WebStorageAdapter()),
-    broadcaster: sender ? new RequestBroadcaster(sender) : null,
+    broadcaster: getRequestBroadcaster(),
     resolveXmtpAddress,
     // The rollup address published at boot — the wire value peers compare on receive.
     networkId: getActiveNetworkId()!,
@@ -34,10 +33,9 @@ export async function cancelRequestById(id: string): Promise<boolean> {
 
 /** Payer side after a fulfilling send lands: flip the local row and signal the requester. */
 export async function fulfillRequestById(id: string, txHash: string): Promise<boolean> {
-  const sender = getXmtpSender()
   return fulfillRequest(id, txHash, {
     store: getRequestStorage(new WebStorageAdapter()),
-    broadcaster: sender ? new RequestBroadcaster(sender) : null,
+    broadcaster: getRequestBroadcaster(),
     resolveXmtpAddress,
     networkId: getActiveNetworkId()!,
   })
@@ -46,13 +44,13 @@ export async function fulfillRequestById(id: string, txHash: string): Promise<bo
 /** Re-announce a stored outgoing request over XMTP. `tokenAddress` comes from the asset context. */
 export async function remindRequestById(id: string, tokenAddress?: string): Promise<boolean> {
   const target = await getRequestStorage(new WebStorageAdapter()).findById(id)
-  const sender = getXmtpSender()
+  const broadcaster = getRequestBroadcaster()
   const requesterTag = loadWalletIdentity()?.handle
-  if (!target || !sender || !requesterTag || !tokenAddress) return false
+  if (!target || !broadcaster || !requesterTag || !tokenAddress) return false
   const config = getConfig()
   const bold = resolveAssetConstants(config.network).BOLD
   await announceOutgoingRequest(target, {
-    broadcaster: new RequestBroadcaster(sender),
+    broadcaster,
     resolveXmtpAddress,
     requesterTag,
     networkId: getActiveNetworkId()!,

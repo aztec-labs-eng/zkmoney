@@ -153,7 +153,7 @@ export function OnboardingScreen() {
       const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
       credentialRef.current = session.credential
       setHandle(session.handle)
-      const status = await getClaimStatus(session.handle, config)
+      const status = await getClaimStatus(session.handle)
       fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
       if (status === "claimed")
         navigate(`/enter?handle=${encodeURIComponent(session.handle)}`, { replace: true })

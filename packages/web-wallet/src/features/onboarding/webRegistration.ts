@@ -7,18 +7,16 @@
  * account-service client plus public RPC.
  */
 import { useSyncExternalStore } from "react"
-import { createPublicClient } from "viem"
 import {
   AccountServiceClient,
   NameClaimStore,
   PendingRegistrationStore,
   matchWireNameHash,
   createOxideL1Reader,
-  fetchSignupResolver,
   isRegistrationEscalated,
-  oxideEnvFromTuple,
   registrationUiState,
   resumeOxideRegistration,
+  type NameClaimRecord,
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
@@ -27,8 +25,8 @@ import {
 import { readNameClaimLog } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
 
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import {
@@ -87,18 +85,11 @@ export async function buildWebDetectionDeps(
   config: WebWalletConfig,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
-  const tuple = await getOxideTuple(config)
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
-  const env = oxideEnvFromTuple(tuple, {
-    resolver,
-    l1ChainId: config.l1ChainId,
-    accountFactory: requireTupleField(tuple, "accountFactory") as Hex,
-  })
+  const { env, publicClient } = await oxideEnvFor(config)
   return {
     env,
     l1: createOxideL1Reader(publicClient),
-    publicClient: publicClient as PublicClient,
+    publicClient,
     readClient: new AccountServiceClient(config.accountServiceUrl, { readOnly: true }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
@@ -145,7 +136,7 @@ function applyConfirmedSideEffects(deps: WebDetectionDeps, record: PendingRegist
   if (record.submittedAt !== undefined) {
     fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.submittedAt })
   }
-  void cacheNameClaim(deps.publicClient, deps.env.registry, record).catch(warnCacheFailure)
+  void cacheNameClaimFromLog(deps.publicClient, deps.env.registry, record).catch(warnCacheFailure)
 }
 
 /** The subject of a cache write: which account to read the log from, and who to file it under. */
@@ -160,25 +151,28 @@ function warnCacheFailure(err: unknown): void {
 }
 
 /**
- * Cache the `NameClaimed` entry the Registry actually holds, keyed by L2 account. Never the domain
- * signer's response: a reissued signature carries a different nonce/deadline than the one on chain,
- * and the cache's whole contract is that every entry is the on-chain artifact.
+ * Cache the `NameClaimed` entry the Registry actually holds, keyed by L2 account, and return the
+ * record (null when the Registry logged nothing for the account). Never the domain signer's
+ * response: a reissued signature carries a different nonce/deadline than the one on chain, and
+ * the cache's whole contract is that every entry is the on-chain artifact.
  */
-async function cacheNameClaim(
+export async function cacheNameClaimFromLog(
   publicClient: PublicClient,
   registry: Address,
   subject: ConfirmedClaimSubject,
-): Promise<void> {
+): Promise<NameClaimRecord | null> {
   const log = await readNameClaimLog(publicClient, registry, subject.account as Address)
-  if (!log) return
-  await getNameClaimStore().put({
+  if (!log) return null
+  const record: NameClaimRecord = {
     address: subject.l2Address,
     handle: subject.tag,
     nameHash: log.nameHash,
     signature: log.signature,
     nonce: log.nonce,
     deadline: log.deadline,
-  })
+  }
+  await getNameClaimStore().put(record)
+  return record
 }
 
 /**
@@ -194,8 +188,7 @@ export function cacheConfirmedNameClaim(
   void (async () => {
     const tuple = await getOxideTuple(config)
     const registry = requireTupleField(tuple, "registry") as Address
-    const publicClient = createPublicClient({ transport: l1Transport(config) }) as PublicClient
-    await cacheNameClaim(publicClient, registry, subject)
+    await cacheNameClaimFromLog(l1PublicClient(config), registry, subject)
   })().catch(warnCacheFailure)
 }
 

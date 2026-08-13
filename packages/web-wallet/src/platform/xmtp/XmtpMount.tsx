@@ -47,6 +47,7 @@ import {
   setXmtpInboxState,
   setXmtpSender,
   setXmtpUiState,
+  withTimeout,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
 
@@ -103,6 +104,8 @@ async function mountReceivePipeline(
       else console.warn(message)
     },
   }
+  // The `{ log }` port shape some front-core helpers take, over the same console.warn sink.
+  const warnLog = { log: (message: string, ...args: unknown[]) => console.warn(message, ...args) }
 
   const contactStorage = ContactStorage.get()
   const connectBackReceiver = new ConnectBackReceiver(
@@ -165,21 +168,17 @@ async function mountReceivePipeline(
   const drain = driver
     .pollNow()
     .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
-  void (async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      drain,
-      new Promise((resolve) => (timer = setTimeout(resolve, XMTP_CATCH_UP_TIMEOUT_MS))),
-    ])
-    clearTimeout(timer)
-    if (!disposed) setXmtpInboxState("ready")
-  })()
+  void withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS, "xmtp catch-up drain")
+    .catch(() => {}) // a wedged drain flips "ready" anyway; it keeps running in the background
+    .then(() => {
+      if (!disposed) setXmtpInboxState("ready")
+    })
 
   // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
   void flushPendingConnectBacks(
     PendingConnectBackStorage.get(storage),
     { sendConnectBack: (peer, content) => client.sendConnectBack(peer, content) },
-    { log: (message, ...args) => console.warn(message, ...args) },
+    warnLog,
   ).catch((err) => console.warn("[XmtpMount] connect-back flush failed", err))
 
   return {

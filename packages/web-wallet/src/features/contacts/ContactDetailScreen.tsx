@@ -2,7 +2,6 @@ import { Fragment, useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
-  RequestBroadcaster,
   TransactionStorage,
   getActiveNetworkId,
   globalEventEmitter,
@@ -32,8 +31,8 @@ import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
+  getRequestBroadcaster,
   getXmtpInboxState,
-  getXmtpSender,
   subscribeXmtpInboxState,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { ChatBubble } from "./ChatBubble"
@@ -128,12 +127,12 @@ export function ContactDetailScreen() {
       await getRequestStorage(new WebStorageAdapter()).add(row)
       setRequesting(false)
       setRequestAmount("")
-      const sender = getXmtpSender()
+      const broadcaster = getRequestBroadcaster()
       const requesterTag = loadWalletIdentity()?.handle
       const tokenAddress = tokenService?.tokenAddress?.toString()
-      if (!sender || !requesterTag || !tokenAddress) return
+      if (!broadcaster || !requesterTag || !tokenAddress) return
       void announceOutgoingRequest(row, {
-        broadcaster: new RequestBroadcaster(sender),
+        broadcaster,
         resolveXmtpAddress,
         requesterTag,
         // The rollup address published at boot — the wire value peers compare on receive.

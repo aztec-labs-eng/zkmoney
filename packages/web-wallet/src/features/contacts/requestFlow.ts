@@ -78,30 +78,6 @@ export interface DeclineDeps {
   networkId: string
 }
 
-/**
- * Decline an incoming request: the store's monotonic guard flips pending → declined (a fulfilled
- * or already-declined row never regresses), then the requester is signalled best-effort over XMTP.
- * Returns whether the local flip applied.
- */
-export async function declineIncomingRequest(id: string, deps: DeclineDeps): Promise<boolean> {
-  const target = await deps.store.findById(id)
-  const { applied } = await deps.store.applyStatus(id, "declined")
-  if (!applied) return false
-  if (!deps.broadcaster || !target?.contactTag) return true
-  try {
-    const xmtpAddress = await deps.resolveXmtpAddress(target.contactTag)
-    if (!xmtpAddress) return true
-    await deps.broadcaster.signalDeclined({
-      recipientXmtpAddress: xmtpAddress,
-      requestId: id,
-      networkId: target.networkId ?? deps.networkId,
-    })
-  } catch (err) {
-    console.warn("[requestFlow] decline signal failed", err)
-  }
-  return true
-}
-
 export interface FulfillDeps {
   store: Pick<RequestStorage, "findById" | "applyStatus">
   /** Null when no leader XMTP client exists — the local flip still applies. */
@@ -111,31 +87,62 @@ export interface FulfillDeps {
 }
 
 /**
- * Payer side of a send that fulfills a request: flip pending → fulfilled with the tx hash
- * (monotonic guard — fulfilled always wins), then signal the requester best-effort over XMTP so
- * their outgoing row flips too. Mirrors mobile's post-send fulfillment in usePaymentFlow; the
- * on-chain transfer stays the requester's fallback source of truth.
+ * The shared transition both terminal flips ride: the store's monotonic guard applies the status
+ * (a fulfilled or already-declined row never regresses), then the peer is signalled best-effort
+ * over XMTP. Returns whether the local flip applied.
+ */
+async function applyStatusAndSignal(
+  id: string,
+  deps: Pick<DeclineDeps, "store" | "resolveXmtpAddress" | "networkId">,
+  status: "declined" | "fulfilled",
+  txHash: string | undefined,
+  signal: ((to: { recipientXmtpAddress: string; networkId: string }) => Promise<unknown>) | null,
+): Promise<boolean> {
+  const target = await deps.store.findById(id)
+  const { applied } = await deps.store.applyStatus(id, status, txHash)
+  if (!applied) return false
+  if (!signal || !target?.contactTag) return true
+  try {
+    const xmtpAddress = await deps.resolveXmtpAddress(target.contactTag)
+    if (!xmtpAddress) return true
+    await signal({
+      recipientXmtpAddress: xmtpAddress,
+      networkId: target.networkId ?? deps.networkId,
+    })
+  } catch (err) {
+    console.warn(`[requestFlow] ${status} signal failed`, err)
+  }
+  return true
+}
+
+/** Decline an incoming request; the requester's row flips via the XMTP signal. */
+export async function declineIncomingRequest(id: string, deps: DeclineDeps): Promise<boolean> {
+  const b = deps.broadcaster
+  return applyStatusAndSignal(
+    id,
+    deps,
+    "declined",
+    undefined,
+    b && ((to) => b.signalDeclined({ ...to, requestId: id })),
+  )
+}
+
+/**
+ * Payer side of a send that fulfills a request: flip pending → fulfilled with the tx hash, then
+ * signal the requester so their outgoing row flips too. Mirrors mobile's post-send fulfillment;
+ * the on-chain transfer stays the requester's fallback source of truth.
  */
 export async function fulfillRequest(
   id: string,
   txHash: string,
   deps: FulfillDeps,
 ): Promise<boolean> {
-  const target = await deps.store.findById(id)
-  const { applied } = await deps.store.applyStatus(id, "fulfilled", txHash)
-  if (!applied) return false
-  if (!deps.broadcaster || !target?.contactTag) return true
-  try {
-    const xmtpAddress = await deps.resolveXmtpAddress(target.contactTag)
-    if (!xmtpAddress) return true
-    await deps.broadcaster.signalFulfilled({
-      recipientXmtpAddress: xmtpAddress,
-      requestId: id,
-      fulfillmentTxHash: txHash,
-      networkId: target.networkId ?? deps.networkId,
-    })
-  } catch (err) {
-    console.warn("[requestFlow] fulfilled signal failed", err)
-  }
-  return true
+  const b = deps.broadcaster
+  return applyStatusAndSignal(
+    id,
+    deps,
+    "fulfilled",
+    txHash,
+    b && ((to) => b.signalFulfilled({ ...to, requestId: id, fulfillmentTxHash: txHash })),
+  )
 }

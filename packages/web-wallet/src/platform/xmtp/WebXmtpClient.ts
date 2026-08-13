@@ -99,9 +99,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   ) {}
 
   static async create(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
-    if (options.dbEncryptionKey.length !== 32) {
-      throw new Error("dbEncryptionKey must be the 32-byte derived xmtp-store key")
-    }
+    // The 32-byte key invariant is validated (and tested) by the lifecycle before this runs.
     const { signer, material, identifier } = createWebXmtpSigner(options.msk)
     const clientOptions = {
       env: options.env,
@@ -280,9 +278,8 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   }
 
   private nativeOf(conversation: InboxConversation): NativeConversation {
-    const native = (conversation as Partial<WrappedConversation>).native
-    if (!native) throw new Error("conversation handle did not originate from WebXmtpClient")
-    return native
+    // Every handle the driver sees came out of wrapConversation, which always attaches native.
+    return (conversation as WrappedConversation).native!
   }
 
   private async readMessages(

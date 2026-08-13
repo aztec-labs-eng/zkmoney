@@ -16,7 +16,7 @@
  * name claim plus the device master key, and `recoverNameClaim` rebuilds it from the Registry's
  * `NameClaimed` log whenever the local cache is missing.
  */
-import { createPublicClient, type Hex, type PublicClient } from "viem"
+import type { Hex } from "viem"
 import {
   createOxideL1Reader,
   deriveBootstrapKey,
@@ -25,21 +25,26 @@ import {
 } from "@obsidion/front-core"
 import {
   hasClaimFpcSubscription,
-  readNameClaimLog,
+  loadClaimFpcPolicy,
+  registerSponsorFpc,
+  type ClaimSponsorContext,
   type ClaimSubscribeContext,
+  type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { getConfig, type WebWalletConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import {
   buildClaimSubscribeWitness,
   collectOnboardingKeys,
   setupPubkeyHalves,
 } from "./oxideOnboarding"
+import { cacheNameClaimFromLog } from "./webRegistration"
 
 export interface SponsorLegDeps {
   wallet: ObsidionWallet
@@ -47,6 +52,45 @@ export interface SponsorLegDeps {
   config: WebWalletConfig
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+}
+
+export interface ClaimSponsorDeps {
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  contractService: ContractService
+}
+
+/**
+ * ClaimFPC coordinates + the subscribe leg (below) — the shared preamble of every sponsored
+ * rail (send, paylink, withdraw, SIPA broadcast). `register` additionally registers the FPC
+ * instance in the wallet's PXE and returns the registered artifact — the SIPA broadcast is the
+ * first tx a fresh wallet ever sends, so nothing upstream has registered it. Every shipped
+ * network carries a ClaimFPC (deploys fail closed without it), so the address is asserted.
+ */
+export async function claimSponsorContext(
+  deps: ClaimSponsorDeps,
+  opts: { register?: boolean } = {},
+): Promise<ClaimSponsorContext> {
+  const [{ policy, fpcAddress }, artifact] = await Promise.all([
+    loadClaimFpcPolicy(deps.contractService),
+    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+  ])
+  const address = fpcAddress!
+  const fpcArtifact = opts.register
+    ? await registerSponsorFpc(deps.wallet, { fpcAddress: address, fpcArtifact: artifact, policy })
+    : artifact
+  return {
+    fpcAddress: address,
+    fpcArtifact,
+    policy,
+    subscribe: await subscribeContext({
+      wallet: deps.wallet,
+      account: deps.account,
+      config: getConfig(),
+      fpcAddress: address,
+      fpcArtifact,
+    }),
+  }
 }
 
 // Initialization is terminal, so only a confirmed "initialized" is held; "needs init" re-asks
@@ -117,26 +161,17 @@ async function recoverNameClaim(
   const tuple = await getOxideTuple(config)
   const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
   const registry = requireTupleField(tuple, "registry") as Hex
-  const publicClient = createPublicClient({ transport: l1Transport(config) }) as PublicClient
-  const l1 = createOxideL1Reader(publicClient)
+  const publicClient = l1PublicClient(config)
 
-  const oxideAccount = await l1.predictAccountAddress(
+  const oxideAccount = await createOxideL1Reader(publicClient).predictAccountAddress(
     accountFactory,
     deriveBootstrapKey(secretKey).address,
   )
-  const log = await readNameClaimLog(publicClient, registry, oxideAccount)
-  if (!log) return null
-
-  const record: NameClaimRecord = {
-    address,
-    handle: loadWalletIdentity()?.handle ?? "",
-    nameHash: log.nameHash,
-    signature: log.signature,
-    nonce: log.nonce,
-    deadline: log.deadline,
-  }
-  await NameClaimStore.get().put(record)
-  return record
+  return cacheNameClaimFromLog(publicClient, registry, {
+    account: oxideAccount,
+    tag: loadWalletIdentity()?.handle ?? "",
+    l2Address: address,
+  })
 }
 
 /**
