@@ -300,6 +300,8 @@ export interface CampaignContext {
   og: OgImageService | null
   /** Directory GET /api/og-images serves from (the dev disk store); null = route disabled. */
   ogImagesDir: string | null
+  /** VAPID public key handed to browsers for PushManager.subscribe; null = push disabled. */
+  pushPublicKey: string | null
 }
 
 export interface ServerContext {
@@ -332,6 +334,7 @@ export function getServerContext(): Promise<ServerContext> {
       inviteCookieDomain: env.inviteCookieDomain,
       og,
       ogImagesDir: env.og.localDir ?? null,
+      pushPublicKey: env.push.vapidPublicKey ?? null,
     }
     return { auth, db, campaign }
   })())

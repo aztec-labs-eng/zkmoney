@@ -38,14 +38,18 @@ describe("POST /api/actions/:action", () => {
 
     const repeat = await post(backend, "/api/actions/share-tag-on-x", cookie)
     expect(await repeat.json()).toEqual({ awarded: false })
-
-    const push = await post(backend, "/api/actions/enable-push-notifications", cookie)
-    expect(await push.json()).toEqual({ awarded: true })
   })
 
   it("rejects unknown and non-client-assertable actions", async () => {
     const { backend, cookie } = await signedInBackend()
-    for (const action of ["add-email", "invite-signup", "past-zkmoney-user", "nope"]) {
+    // enable-push-notifications is server-awarded by the subscription upload, not assertable.
+    for (const action of [
+      "add-email",
+      "invite-signup",
+      "past-zkmoney-user",
+      "enable-push-notifications",
+      "nope",
+    ]) {
       const res = await post(backend, `/api/actions/${action}`, cookie)
       expect(res.status).toBe(400)
     }
@@ -62,7 +66,17 @@ describe("GET /api/rewards", () => {
   it("lists the user's actions with points from the type table", async () => {
     const { backend, cookie } = await signedInBackend()
     await post(backend, "/api/actions/share-tag-on-x", cookie)
-    await post(backend, "/api/actions/enable-push-notifications", cookie)
+    // The push reward arrives via the real subscription upload.
+    await backend.handler(
+      new Request(`${backend.baseURL}/api/push/subscriptions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({
+          endpoint: "https://push.example/reg/rewards-test",
+          keys: { p256dh: "k", auth: "a" },
+        }),
+      }),
+    )
 
     const res = await backend.handler(
       new Request(`${backend.baseURL}/api/rewards`, { headers: { cookie } }),

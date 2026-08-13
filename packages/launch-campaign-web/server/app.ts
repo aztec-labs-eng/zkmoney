@@ -11,6 +11,8 @@ import {
   inviteVisitGet,
   meGet,
   ogImageGet,
+  pushPublicKeyGet,
+  pushSubscribePost,
   rewardsGet,
 } from "./handlers"
 
@@ -31,6 +33,8 @@ export const apiRoutes: { method?: "get" | "post"; route: string; handler: Event
   { method: "get", route: "/api/invites/:code", handler: inviteInfoGet },
   { method: "get", route: "/api/rewards", handler: rewardsGet },
   { method: "post", route: "/api/actions/:action", handler: actionPost },
+  { method: "get", route: "/api/push/public-key", handler: pushPublicKeyGet },
+  { method: "post", route: "/api/push/subscriptions", handler: pushSubscribePost },
   { method: "get", route: "/invite/:code", handler: inviteVisitGet },
   { method: "get", route: "/api/invite-visit/:code", handler: inviteVisitGet },
   { method: "get", route: "/api/og-images/**", handler: ogImageGet },
@@ -42,6 +46,7 @@ const CAMPAIGN_DEFAULTS: CampaignContext = {
   inviteCookieDomain: undefined,
   og: null,
   ogImagesDir: null,
+  pushPublicKey: null,
 }
 
 export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): App {

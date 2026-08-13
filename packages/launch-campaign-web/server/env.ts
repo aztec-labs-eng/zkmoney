@@ -24,6 +24,20 @@ export interface OgImageEnv {
   localDir: string | undefined
 }
 
+export interface PushEnv {
+  /** VAPID keypair (generate once: npx web-push generate-vapid-keys). Both or neither; unset
+   * disables the real subscribe flow (the Enable button falls back to permission-only). */
+  vapidPublicKey: string | undefined
+  vapidPrivateKey: string | undefined
+  vapidSubject: string
+  /** SQS queue for broadcast dispatch (staging/production; iac/launch-campaign provisions it).
+   * Unset = the broadcast CLI sends directly and blocks until done (dev). */
+  sqsQueueUrl: string | undefined
+  sqsRegion: string | undefined
+  sqsAccessKeyId: string | undefined
+  sqsSecretAccessKey: string | undefined
+}
+
 export interface ServerEnv {
   /** True when running on Vercel (any environment). */
   deployed: boolean
@@ -39,12 +53,27 @@ export interface ServerEnv {
    * set on invite.zk.money reach the OAuth callback on zk.money); unset = host-only. */
   inviteCookieDomain: string | undefined
   og: OgImageEnv
+  push: PushEnv
 }
 
 export function loadDbEnv(env: NodeJS.ProcessEnv = process.env): DbEnv {
   return {
     databaseUrl: env.DATABASE_URL?.trim() || undefined,
     sqlitePath: env.SQLITE_PATH?.trim() || ".data/launch-campaign.sqlite",
+  }
+}
+
+/** Standalone so the push CLIs can load it without the full server env; the concrete consumers
+ * (web-push sender, SQS client) validate what they actually need at use time. */
+export function loadPushEnv(env: NodeJS.ProcessEnv = process.env): PushEnv {
+  return {
+    vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim() || undefined,
+    vapidPrivateKey: env.VAPID_PRIVATE_KEY?.trim() || undefined,
+    vapidSubject: env.VAPID_SUBJECT?.trim() || "mailto:hello@zk.money",
+    sqsQueueUrl: env.PUSH_SQS_QUEUE_URL?.trim() || undefined,
+    sqsRegion: env.PUSH_SQS_REGION?.trim() || undefined,
+    sqsAccessKeyId: env.PUSH_SQS_ACCESS_KEY_ID?.trim() || undefined,
+    sqsSecretAccessKey: env.PUSH_SQS_SECRET_ACCESS_KEY?.trim() || undefined,
   }
 }
 
@@ -98,6 +127,14 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     problems.push("OG_IMAGE_S3_REGION is required when OG_IMAGE_BUCKET is set")
   }
 
+  const push = loadPushEnv(env)
+  if (Boolean(push.vapidPublicKey) !== Boolean(push.vapidPrivateKey)) {
+    problems.push("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together")
+  }
+  if (push.sqsQueueUrl && !push.sqsRegion) {
+    problems.push("PUSH_SQS_REGION is required when PUSH_SQS_QUEUE_URL is set")
+  }
+
   if (problems.length > 0) {
     throw new Error(`Invalid server environment:\n  - ${problems.join("\n  - ")}`)
   }
@@ -111,5 +148,6 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     inviteBaseUrl,
     inviteCookieDomain: env.INVITE_COOKIE_DOMAIN?.trim() || undefined,
     og,
+    push,
   }
 }

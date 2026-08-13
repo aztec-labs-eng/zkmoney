@@ -3,8 +3,7 @@ import envelope from "../assets/envelope.png"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
-import { enablePushNotifications } from "../mocks"
-import { postRewardAction } from "../rewards"
+import { enableWebPush } from "../push"
 import { useApp } from "../state/app"
 
 type Step = "main" | "email" | "thanks"
@@ -24,14 +23,13 @@ export function NotificationsFlow() {
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied">("idle")
   const [saving, setSaving] = useState(false)
 
-  // Dismissing the prompt returns "default", which stays retryable; only an explicit denial locks
-  // the button.
+  // Dismissing the prompt (or a failed subscription upload) returns "default", which stays
+  // retryable; only an explicit denial locks the button. The backend awards the reward when the
+  // subscription lands (src/push.ts).
   const enablePush = async () => {
-    const permission = await enablePushNotifications()
-    if (permission === "granted") {
-      setPushState("enabled")
-      postRewardAction("enable-push-notifications")
-    } else if (permission === "denied") setPushState("denied")
+    const permission = await enableWebPush()
+    if (permission === "granted") setPushState("enabled")
+    else if (permission === "denied") setPushState("denied")
     else setPushState("idle")
   }
 

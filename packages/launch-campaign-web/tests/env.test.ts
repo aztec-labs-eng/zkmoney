@@ -31,6 +31,29 @@ describe("loadServerEnv", () => {
     expect(env.inviteCookieDomain).toBe(".zk.money")
   })
 
+  it("validates the push env pairs", () => {
+    expect(() => loadServerEnv({ ...valid, VAPID_PUBLIC_KEY: "pub" })).toThrowError(
+      /VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together/,
+    )
+    expect(() =>
+      loadServerEnv({ ...valid, PUSH_SQS_QUEUE_URL: "https://sqs.example/q" }),
+    ).toThrowError(/PUSH_SQS_REGION/)
+    const env = loadServerEnv({
+      ...valid,
+      VAPID_PUBLIC_KEY: "pub",
+      VAPID_PRIVATE_KEY: "priv",
+      PUSH_SQS_QUEUE_URL: "https://sqs.example/q",
+      PUSH_SQS_REGION: "eu-west-2",
+    })
+    expect(env.push).toMatchObject({
+      vapidPublicKey: "pub",
+      vapidPrivateKey: "priv",
+      vapidSubject: "mailto:hello@zk.money",
+      sqsQueueUrl: "https://sqs.example/q",
+      sqsRegion: "eu-west-2",
+    })
+  })
+
   it("requires the S3 region once the OG bucket is set", () => {
     expect(() => loadServerEnv({ ...valid, OG_IMAGE_BUCKET: "bucket" })).toThrowError(
       /OG_IMAGE_S3_REGION/,

@@ -14,6 +14,7 @@ const ALL_MIGRATIONS = [
   "0005_reward_actions.sql",
   "0006_invite_links.sql",
   "0007_invite_counts.sql",
+  "0008_push.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth

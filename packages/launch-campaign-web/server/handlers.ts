@@ -6,6 +6,7 @@ import {
   defineEventHandler,
   getRequestHeader,
   getRouterParam,
+  readBody,
   sendRedirect,
   setCookie,
   setHeader,
@@ -27,6 +28,7 @@ import {
   findInviteByCode,
   recordInviteVisit,
 } from "./invites"
+import { isValidSubscription, savePushSubscription } from "./push"
 import { awardReward, listRewardActions, totalPoints } from "./rewards"
 
 export const authCatchall = defineEventHandler((event) => {
@@ -170,7 +172,29 @@ export const ogImageGet = defineEventHandler(async (event) => {
   return bytes
 })
 
-/** Client-asserted reward actions (share on X, enable push); the rest are awarded server-side. */
+/** The VAPID public key browsers subscribe with; 404 while push is unconfigured, which the
+ * client treats as "fall back to permission-only". */
+export const pushPublicKeyGet = defineEventHandler((event) => {
+  const publicKey = useCampaign(event).pushPublicKey
+  if (!publicKey) throw createError({ statusCode: 404, statusMessage: "Push not configured" })
+  return { publicKey }
+})
+
+/** Stores the browser's push subscription (upsert by endpoint) and awards the
+ * enable-push-notifications reward; the reward is server-verified here, not client-asserted. */
+export const pushSubscribePost = defineEventHandler(async (event) => {
+  const userId = await requireUserId(event)
+  const body = (await readBody(event).catch(() => null)) as unknown
+  if (!isValidSubscription(body)) {
+    throw createError({ statusCode: 400, statusMessage: "Invalid subscription payload" })
+  }
+  const db = useDb(event)
+  await savePushSubscription(db, userId, body, getRequestHeader(event, "user-agent") ?? null)
+  const awarded = await awardReward(db, { userId, typeId: "enable-push-notifications" })
+  return { ok: true, awarded }
+})
+
+/** Client-asserted reward actions (share on X); the rest are awarded server-side. */
 export const actionPost = defineEventHandler(async (event) => {
   const userId = await requireUserId(event)
   const action = getRouterParam(event, "action") as RewardActionTypeId

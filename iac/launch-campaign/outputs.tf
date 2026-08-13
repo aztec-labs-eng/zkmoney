@@ -17,3 +17,13 @@ output "writer_user_name" {
   description = "IAM user whose access key feeds OG_IMAGE_S3_ACCESS_KEY_ID / OG_IMAGE_S3_SECRET_ACCESS_KEY (create the key out-of-band)."
   value       = aws_iam_user.og_writer.name
 }
+
+output "push_queue_url" {
+  description = "Set PUSH_SQS_QUEUE_URL to this (and PUSH_SQS_REGION to the bucket_region output)."
+  value       = aws_sqs_queue.push.url
+}
+
+output "push_user_name" {
+  description = "IAM user whose access key feeds PUSH_SQS_ACCESS_KEY_ID / PUSH_SQS_SECRET_ACCESS_KEY (create the key out-of-band)."
+  value       = aws_iam_user.push.name
+}

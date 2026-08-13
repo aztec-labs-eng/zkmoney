@@ -30,8 +30,6 @@ export const REWARD_ACTION_TYPES: RewardActionType[] = [
 export const REWARD_ACTION_TYPE_IDS = REWARD_ACTION_TYPES.map((t) => t.id)
 
 /** Actions the client may self-report via POST /api/actions/:action. The rest are awarded
- * server-side (proof verification, signup attribution, contact-email save). */
-export const CLIENT_ASSERTED_ACTIONS: RewardActionTypeId[] = [
-  "share-tag-on-x",
-  "enable-push-notifications",
-]
+ * server-side (proof verification, signup attribution, contact-email save, push subscription
+ * upload). */
+export const CLIENT_ASSERTED_ACTIONS: RewardActionTypeId[] = ["share-tag-on-x"]

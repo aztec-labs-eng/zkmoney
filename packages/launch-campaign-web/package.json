@@ -12,11 +12,14 @@
     "test": "vitest run",
     "db:migrate": "tsx server/migrate-cli.ts",
     "db:reset": "tsx server/reset-cli.ts",
+    "push:broadcast": "tsx scripts/broadcast-push.ts",
+    "push:worker": "tsx scripts/push-worker.ts",
     "generate:eligibility-tree": "tsx scripts/generate-eligible-address-tree.ts",
     "build:circuit": "cd circuits/eligibility && nargo compile && cp target/eligibility.json ../../lib/eligibility/circuit/eligibility.json"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.658.0",
+    "@aws-sdk/client-sqs": "^3.1109.0",
     "@aztec/bb.js": "5.0.0-nightly.20260324",
     "@neondatabase/serverless": "^1.1.0",
     "@noir-lang/noir_js": "1.0.0-beta.20",
@@ -32,7 +35,8 @@
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "viem": "^2.47.6",
-    "wagmi": "^3.5.0"
+    "wagmi": "^3.5.0",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/debug": "^4.1.13",
@@ -40,6 +44,7 @@
     "@types/pg": "^8.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react-swc": "^3.7.2",
     "tsx": "^4",
     "typescript": "5.7.3",

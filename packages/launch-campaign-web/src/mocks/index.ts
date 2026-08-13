@@ -129,16 +129,6 @@ export function referralLink(user: WaitlistUser): string {
   return `invite.zk.money/?${user.handle}`
 }
 
-/**
- * Mock stand-in: the permission prompt alone cannot deliver web push. The real implementation
- * registers a service worker, creates a PushManager subscription, and uploads it to the backend;
- * "granted" must only be reported after all of that completes.
- */
-export async function enablePushNotifications(): Promise<NotificationPermission> {
-  if (!("Notification" in window)) return "denied"
-  return Notification.requestPermission()
-}
-
 // ---------------------------------------------------------------------------
 // Live queue stats. Mocked as a slowly drifting feed so the UI demonstrably
 // updates live; the backend replaces this with real polling or a socket.
