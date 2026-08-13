@@ -1,16 +1,15 @@
 /**
- * Profile-mode boot for the app tree: fetch the config profile, verify identity, and derive the
- * runtime values this device dials.
+ * The app tree's boot: fetch the config profile, verify identity, and derive the runtime values
+ * this device dials.
  *
  * Two jobs only this layer can do. `toDeviceUrl` has to reach the node and manifest URLs the
  * version carries, not just the profile URL — a phone that rewrites only the pointer it was handed
- * then dials its own ports 8080/8082. And the release guards in config.ts run at module load, where
+ * then dials its own ports 8080/8083. And the release guards in config.ts run at module load, where
  * a version that arrives over HTTP is invisible, so the same invariants are re-checked here against
  * the pointer the app will actually use.
  */
 
 import {
-  ProfileNetworkMismatchError,
   resolveWalletProfile,
   type ConfigProfile,
   type WalletProfileBoot,
@@ -127,10 +126,9 @@ function assertPointerUsable(oxide: OxideEnvProfile, isDev: boolean): void {
 }
 
 /**
- * The profile the app tree boots from, or `null` for the address-registry path — no profile URL,
- * or a profile describing another network, a build misconfiguration to warn past rather than brick
- * a funded wallet over. Every other failure throws: a torn-down or wrong-identity profile must not
- * boot.
+ * The profile the app tree boots from. Every failure throws — no profile URL, a profile
+ * describing another network, a torn-down or wrong-identity document — and the boot gate renders
+ * the error with a retry rather than mounting a wallet on values nobody chose.
  *
  * Pure with respect to the oxide accessor: the caller seeds it with `oxideProfile` once it has
  * decided this result is the one it will mount, so an attempt the gate abandoned cannot leave its
@@ -138,32 +136,26 @@ function assertPointerUsable(oxide: OxideEnvProfile, isDev: boolean): void {
  */
 export async function resolveProfileBoot(
   input: ResolveProfileBootInput = {},
-): Promise<MobileProfileBoot | null> {
-  if (!PROFILE_MODE) return null
+): Promise<MobileProfileBoot> {
+  if (!PROFILE_MODE) {
+    throw new Error(
+      "EXPO_PUBLIC_CONFIG_PROFILE_URL is not set — the wallet boots from a config profile and " +
+        "has no other address source.",
+    )
+  }
   const isDev = input.isDev ?? isDevBuild()
 
-  let boot: WalletProfileBoot
-  try {
-    boot = await resolveWalletProfile({
-      profileUrl: CONFIG_PROFILE_URL,
-      expectedProfileId: CONFIG_EXPECTED_PROFILE_ID || undefined,
-      network: NETWORK,
-      expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
-      // The toolchain, PXE store prefix and boot path all come from the compiled canonical
-      // generation, so a version running another rollup cannot be adopted by this binary.
-      expectedRollupVersion: compiledRollupVersion(),
-      fetchImpl: input.fetchImpl,
-      now: input.now,
-    })
-  } catch (e) {
-    if (!(e instanceof ProfileNetworkMismatchError)) throw e
-    // Degrading needs somewhere to degrade TO. A build whose env selects no oxide pointer (a
-    // sandbox or mainnet profile build) has no registry-mode authority at all, so the mismatch
-    // stays fatal rather than booting a wallet that throws on its first tag lookup.
-    if (!OXIDE_ENV_OVERRIDE) throw e
-    logger.warn(`[profileBoot] ${e.message} — booting from the address registry instead`)
-    return null
-  }
+  const boot: WalletProfileBoot = await resolveWalletProfile({
+    profileUrl: CONFIG_PROFILE_URL,
+    expectedProfileId: CONFIG_EXPECTED_PROFILE_ID || undefined,
+    network: NETWORK,
+    expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
+    // The toolchain, PXE store prefix and boot path all come from the compiled canonical
+    // generation, so a version running another rollup cannot be adopted by this binary.
+    expectedRollupVersion: compiledRollupVersion(),
+    fetchImpl: input.fetchImpl,
+    now: input.now,
+  })
 
   if (boot.zkJwtVkeySkew) {
     logger.error(

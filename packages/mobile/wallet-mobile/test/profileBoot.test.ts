@@ -14,11 +14,10 @@ vi.mock("expo-constants", () => ({
   default: { expoConfig: { extra: { BENCHMARK_BUILD: "false" } } },
 }))
 vi.mock("@obsidion/sdk", () => ({
-  ADDRESS_REGISTRY_URL: "https://registry.example/addresses",
   AZTEC_NODE_URL: "http://localhost:8080",
   L1_RPC_URL: { LOCAL: "http://localhost:8545", MAINNET: "https://eth-mainnet.example" },
   Network: { SANDBOX: "sandbox", TESTNET: "testnet", MAINNET: "mainnet" },
-  SERVICE_PORTS: { addressRegistry: 8082 },
+  SERVICE_PORTS: { configService: 8083 },
   TESTNET_NODE_URL: "https://testnet.example",
   resolveOxideEnvProfile: (_net: unknown, override: unknown) => override,
   readTimingBenchFlag: () => false,
@@ -57,7 +56,7 @@ function sandboxProfile(overrides: Json = {}): Json {
         accountServiceUrl: "http://localhost:5060",
         zkmoneyApiUrl: "http://localhost:5070",
         paylinkDomain: "http://localhost:5173",
-        oxide: { manifestUrl: "http://localhost:8082/oxide/sandbox.json", stack: "v5" },
+        oxide: { manifestUrl: "http://localhost:8083/oxide/sandbox.json", stack: "v5" },
         contracts: {
           accountFactory: { address: FACTORY },
           sponsorFPC: { address: CLASS_ID, classId: CLASS_ID },
@@ -191,11 +190,11 @@ describe("mobile profile boot", () => {
     expect(config.CONFIG_PROFILE_URL).toBe("http://192.168.1.50:8083/profiles/sandbox.json")
     expect(fetchImpl.mock.calls[0]?.[0]).toBe("http://192.168.1.50:8083/profiles/sandbox.json")
     expect(boot!.nodeUrl).toBe("http://192.168.1.50:8080")
-    expect(boot!.oxideProfile.manifestUrl).toBe("http://192.168.1.50:8082/oxide/sandbox.json")
+    expect(boot!.oxideProfile.manifestUrl).toBe("http://192.168.1.50:8083/oxide/sandbox.json")
     // Localization derives; it never writes back into the document.
     expect(boot!.profile.versions.v5!.nodeUrl).toBe("http://localhost:8080")
     expect(boot!.profile.versions.v5!.oxide.manifestUrl).toBe(
-      "http://localhost:8082/oxide/sandbox.json",
+      "http://localhost:8083/oxide/sandbox.json",
     )
   })
 
@@ -208,7 +207,7 @@ describe("mobile profile boot", () => {
       isDev: true,
     })
 
-    expect(boot!.oxideProfile.manifestUrl).toBe("http://localhost:8082/oxide/sandbox.json")
+    expect(boot!.oxideProfile.manifestUrl).toBe("http://localhost:8083/oxide/sandbox.json")
     expect(boot!.snapshot.oxide).toBe(boot!.oxideProfile)
     // Resolution is pure; the boot gate installs the winner once it commits to mounting it, so an
     // abandoned attempt cannot leave its pointer behind the winner's.
@@ -232,16 +231,17 @@ describe("mobile profile boot", () => {
     expect(boot!.snapshot.oxide).toBe(boot!.oxideProfile)
   })
 
-  it("no profile URL → registry mode, and the accessor serves the baked pointer", async () => {
+  it("no profile URL is fatal — nothing fetched, the accessor stays unseeded", async () => {
     process.env.EXPO_PUBLIC_NETWORK = "testnet"
     const { resolveProfileBoot, config } = await loadBoot()
     const fetchImpl = vi.fn(fetchServing(sandboxProfile()))
 
-    expect(await resolveProfileBoot({ fetchImpl, isDev: true })).toBeNull()
+    await expect(resolveProfileBoot({ fetchImpl, isDev: true })).rejects.toThrow(
+      /EXPO_PUBLIC_CONFIG_PROFILE_URL/,
+    )
     expect(fetchImpl).not.toHaveBeenCalled()
     expect(config.PROFILE_MODE).toBe(false)
-    expect(config.getOxideEnvProfile()).toBe(config.OXIDE_ENV_OVERRIDE)
-    expect(config.getOxideEnvProfile().manifestUrl).toContain("staging.json")
+    expect(() => config.getOxideEnvProfile()).toThrow(/No oxide manifest pointer is resolved/)
   })
 
   it("a profile URL with no expected id is fatal", async () => {
@@ -254,43 +254,27 @@ describe("mobile profile boot", () => {
     ).rejects.toThrow(/expected profile id is required/)
   })
 
-  it("an expected id with no URL is inert — registry mode, no error", async () => {
+  it("an expected id with no URL still fails for the missing URL", async () => {
     process.env.EXPO_PUBLIC_NETWORK = "testnet"
     process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "testnet"
     const { resolveProfileBoot, config } = await loadBoot()
 
     expect(config.PROFILE_MODE).toBe(false)
-    expect(await resolveProfileBoot({ isDev: true })).toBeNull()
+    await expect(resolveProfileBoot({ isDev: true })).rejects.toThrow(
+      /EXPO_PUBLIC_CONFIG_PROFILE_URL/,
+    )
   })
 
-  it("a profile for another network degrades to the registry path with a warning", async () => {
-    process.env.EXPO_PUBLIC_NETWORK = "testnet"
-    process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = PROFILE_URL
-    process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "sandbox"
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const { resolveProfileBoot, config } = await loadBoot()
-
-    const boot = await resolveProfileBoot({
-      fetchImpl: fetchServing(sandboxProfile()),
-      isDev: true,
-    })
-
-    expect(boot).toBeNull()
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('is for network "sandbox"'))
-    expect(config.getOxideEnvProfile()).toBe(config.OXIDE_ENV_OVERRIDE)
-    warn.mockRestore()
-  })
-
-  it("a network mismatch stays fatal when the build has no baked pointer to fall back on", async () => {
-    // Sandbox has no shipped oxide profile, so registry mode here has no manifest authority.
+  it("a profile for another network is fatal", async () => {
     armSandbox()
     const { resolveProfileBoot, config } = await loadBoot()
     const testnetDoc = testnetProfile({}, { profileId: "sandbox" })
 
-    expect(config.OXIDE_ENV_OVERRIDE).toBeUndefined()
     await expect(
       resolveProfileBoot({ fetchImpl: fetchServing(testnetDoc), isDev: true }),
     ).rejects.toThrow(/is for network "testnet" but this build is on "sandbox"/)
+    // The refused document never reaches the accessor.
+    expect(() => config.getOxideEnvProfile()).toThrow(/No oxide manifest pointer is resolved/)
   })
 
   it("a fetch failure is fatal — nothing is seeded", async () => {
@@ -356,7 +340,7 @@ describe("mobile profile boot", () => {
       resolveProfileBoot({ fetchImpl: fetchServing(doc), isDev: false }),
     ).rejects.toThrow(/not a parity-verified oxide stream/)
     // The refused pointer never reaches the accessor.
-    expect(config.getOxideEnvProfile()).toBe(config.OXIDE_ENV_OVERRIDE)
+    expect(() => config.getOxideEnvProfile()).toThrow(/No oxide manifest pointer is resolved/)
   })
 
   it("a mainnet document cannot supply the pointer its own same-sha pin is checked against", async () => {
