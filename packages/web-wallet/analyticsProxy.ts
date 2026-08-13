@@ -8,7 +8,7 @@ export const ANALYTICS_PREFIX = "/svc/analytics"
 /** Ingest routes only: /health and anything added later stay unreachable from a browser. */
 const ROUTES = new Set(["/events", "/error-reports", "/paylink-events"])
 
-/** Matches zkmoney-api's own cap. */
+/** Bytes, matching the 16kb express limit at the origin. */
 const MAX_BODY_BYTES = 16 * 1024
 
 export const INGEST_KEY_HEADER = "x-ingest-key"
@@ -22,6 +22,10 @@ export async function proxyAnalytics(
   request: Request,
   env: Record<string, string | undefined> = process.env,
 ): Promise<Response | undefined> {
+  // The middleware carries no matcher, so every asset request reaches this line — reject before the
+  // URL parse rather than after it.
+  if (!request.url.includes(ANALYTICS_PREFIX)) return undefined
+
   const url = new URL(request.url)
   if (url.pathname !== ANALYTICS_PREFIX && !url.pathname.startsWith(`${ANALYTICS_PREFIX}/`)) {
     return undefined
@@ -37,9 +41,6 @@ export async function proxyAnalytics(
     return new Response("Not found", { status: 404 })
   }
 
-  const body = await request.text()
-  if (body.length > MAX_BODY_BYTES) return new Response("Payload too large", { status: 413 })
-
   // Built fresh, not forwarded: the inbound request's Authorization header, cookies and the viewer's
   // address don't belong at a service that stores no identity. User-Agent is kept per row.
   const headers = new Headers({ "content-type": "application/json", [INGEST_KEY_HEADER]: key })
@@ -47,10 +48,16 @@ export async function proxyAnalytics(
   if (userAgent) headers.set("user-agent", userAgent)
 
   try {
+    // Read inside the catch: a client that drops mid-body would otherwise reject out of the
+    // middleware as a 500. Bytes straight off the wire, so the cap is the origin's own.
+    const body = await request.arrayBuffer()
+    if (body.byteLength > MAX_BODY_BYTES) return new Response("Payload too large", { status: 413 })
+
     const res = await fetch(`${upstream}${route}`, { method: "POST", headers, body })
     // Status through, body not: an origin error page is no use to a beacon.
     return new Response(null, { status: res.status })
   } catch {
+    // A dropped body or an unreachable origin must not surface as a failure.
     return new Response(null, { status: 204 })
   }
 }
