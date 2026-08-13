@@ -6,7 +6,7 @@ import { ConfettiBurst } from "../components/ConfettiBurst"
 import { Modal } from "../components/Modal"
 import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
-import { displayInviteUrl, useInviteUrl } from "../invites"
+import { displayInviteUrl, useInviteUrl, useOgCardUrl } from "../invites"
 import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
@@ -19,6 +19,7 @@ export function ShareTagFlow() {
   const { user, closeFlow, markTagShared } = useApp()
   const [step, setStep] = useState<"entry" | "success">("entry")
   const shareUrl = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
+  const ogCardUrl = useOgCardUrl()
   if (!user) return null
 
   const onShare = () => {
@@ -55,7 +56,7 @@ export function ShareTagFlow() {
         <p className="lcw-share__subtext">
           Show your support for private payments by sharing your @tag.
         </p>
-        <ShareCard user={user} link={displayInviteUrl(shareUrl)} />
+        <ShareCard user={user} link={displayInviteUrl(shareUrl)} ogImageUrl={ogCardUrl} />
         <GradientButton className="lcw-share__cta" onClick={onShare}>
           Share on <XGlyph />
         </GradientButton>
