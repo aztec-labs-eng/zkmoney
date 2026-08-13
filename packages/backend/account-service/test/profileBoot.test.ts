@@ -4,11 +4,11 @@ import { resolveProfileConfig, selectAccountFactory } from "../src/profileBoot.j
 import { configProfile, PROFILE_ACCOUNT_FACTORY, routedFetch } from "./fixtures/configProfile.js"
 import { MANIFEST_SHARED, oxideManifest } from "./fixtures/oxideManifest.js"
 
-const PROFILE_URL = "https://config.example/profiles/staging.json"
+const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
 const env = (overrides: Record<string, string | undefined> = {}) => ({
   CONFIG_PROFILE_URL: PROFILE_URL,
-  CONFIG_EXPECTED_PROFILE_ID: "staging",
+  CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
   NETWORK: "testnet",
   ...overrides,
 })
@@ -31,8 +31,8 @@ describe("resolveProfileConfig", () => {
     const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments() })
 
     expect(config.provenance).toEqual({
-      profileId: "staging",
-      versionId: "v5",
+      profileId: "staging-v5",
+      versionId: "v2",
       network: "testnet",
       profileUrl: PROFILE_URL,
       manifestUrl: "https://manifest.example/staging.json",
@@ -42,17 +42,17 @@ describe("resolveProfileConfig", () => {
 
   it("pins a version through CONFIG_VERSION while the document grows past it", async () => {
     const profile = configProfile()
-    profile.versions.v4 = {
-      ...profile.versions.v5,
-      l1RpcUrl: "https://v4.staging.example/rpc",
-    } as (typeof profile.versions)["v5"]
+    profile.versions.v1 = {
+      ...profile.versions.v2,
+      l1RpcUrl: "https://v1.staging.example/rpc",
+    } as (typeof profile.versions)["v2"]
 
-    const config = await resolveProfileConfig(env({ CONFIG_VERSION: "v4" }), {
+    const config = await resolveProfileConfig(env({ CONFIG_VERSION: "v1" }), {
       fetchImpl: bothDocuments(profile),
     })
 
-    expect(config.provenance.versionId).toBe("v4")
-    expect(config.l1RpcUrl).toBe("https://v4.staging.example/rpc")
+    expect(config.provenance.versionId).toBe("v1")
+    expect(config.l1RpcUrl).toBe("https://v1.staging.example/rpc")
   })
 })
 
@@ -92,7 +92,7 @@ describe("resolveProfileConfig — refusals", () => {
       resolveProfileConfig(env({ CONFIG_EXPECTED_PROFILE_ID: "mainnet" }), {
         fetchImpl: bothDocuments(),
       }),
-    ).rejects.toThrow(/identifies as "staging"/)
+    ).rejects.toThrow(/identifies as "staging-v5"/)
   })
 
   it.each([
@@ -134,7 +134,7 @@ describe("resolveProfileConfig — refusals", () => {
 })
 
 describe("selectAccountFactory", () => {
-  const version = configProfile().versions.v5
+  const version = configProfile().versions.v2
   const tuple = { accountFactory: MANIFEST_SHARED.accountFactory } as never
 
   it("takes oxide's factory off mainnet", () => {

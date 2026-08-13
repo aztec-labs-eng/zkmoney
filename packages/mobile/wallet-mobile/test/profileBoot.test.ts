@@ -50,7 +50,7 @@ function sandboxProfile(overrides: Json = {}): Json {
       rollupVersion: CANONICAL_ROLLUP,
     },
     versions: {
-      v5: {
+      v1: {
         nodeUrl: "http://localhost:8080",
         l1RpcUrl: "http://localhost:8545",
         accountServiceUrl: "http://localhost:5060",
@@ -71,7 +71,7 @@ function sandboxProfile(overrides: Json = {}): Json {
 function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
   return {
     schemaVersion: "1",
-    profileId: "staging",
+    profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-12T00:00:00Z",
     shared: {
@@ -80,7 +80,7 @@ function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
       rollupVersion: CANONICAL_ROLLUP,
     },
     versions: {
-      v5: {
+      v1: {
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
@@ -170,7 +170,7 @@ describe("mobile profile boot", () => {
     })
 
     expect(boot).not.toBeNull()
-    expect(boot!.versionId).toBe("v5")
+    expect(boot!.versionId).toBe("v1")
     expect(boot!.nodeUrl).toBe("http://localhost:8080")
     expect(boot!.snapshot.contracts.sponsorFPC?.classId).toBe(CLASS_ID)
     expect(boot!.snapshot.l1.factory).toBe(FACTORY)
@@ -191,8 +191,8 @@ describe("mobile profile boot", () => {
     expect(boot!.nodeUrl).toBe("http://192.168.1.50:8080")
     expect(boot!.oxideProfile.manifestUrl).toBe("http://192.168.1.50:8082/oxide/sandbox.json")
     // Localization derives; it never writes back into the document.
-    expect(boot!.profile.versions.v5!.nodeUrl).toBe("http://localhost:8080")
-    expect(boot!.profile.versions.v5!.oxide.manifestUrl).toBe(
+    expect(boot!.profile.versions.v1!.nodeUrl).toBe("http://localhost:8080")
+    expect(boot!.profile.versions.v1!.oxide.manifestUrl).toBe(
       "http://localhost:8082/oxide/sandbox.json",
     )
   })
@@ -329,8 +329,8 @@ describe("mobile profile boot", () => {
 
   it("a release tier refuses a profile pointing at dev.json", async () => {
     process.env.EXPO_PUBLIC_NETWORK = "testnet"
-    process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = "https://config.example/profiles/staging.json"
-    process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "staging"
+    process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = "https://config.example/profiles/staging-v5.json"
+    process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "staging-v5"
     const { resolveProfileBoot } = await loadBoot()
     const doc = testnetProfile({
       oxide: { manifestUrl: "https://oxide.example/dev.json", stack: "v5" },
@@ -343,8 +343,8 @@ describe("mobile profile boot", () => {
 
   it("a release tier refuses a profile on an off-allowlist stream", async () => {
     process.env.EXPO_PUBLIC_NETWORK = "testnet"
-    process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = "https://config.example/profiles/staging.json"
-    process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "staging"
+    process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL = "https://config.example/profiles/staging-v5.json"
+    process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "staging-v5"
     const { resolveProfileBoot, config } = await loadBoot()
     const doc = testnetProfile({
       oxide: { manifestUrl: "https://oxide.example/staging.json", stack: "vtest" },
@@ -449,8 +449,8 @@ describe("mobile profile boot", () => {
     const { resolveProfileBoot } = await loadBoot()
     const served = `0x${"cd".repeat(32)}`
     const doc = sandboxProfile()
-    ;(doc.versions as Json).v5 = {
-      ...((doc.versions as Json).v5 as Json),
+    ;(doc.versions as Json).v1 = {
+      ...((doc.versions as Json).v1 as Json),
       vkeys: { zkJwtVkeyHash: served },
     }
 
