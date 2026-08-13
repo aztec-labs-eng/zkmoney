@@ -43,6 +43,19 @@ class MemoryDynamo implements DynamoSender {
     ) {
       throw Object.assign(new Error("identity"), { name: "ConditionalCheckFailedException" })
     }
+    /**
+     * Honour the compare-and-set guard, or the concurrency test below would pass against a store
+     * that never rejects anything.
+     */
+    const condition: string = input.ConditionExpression ?? ""
+    if (condition.includes("attribute_not_exists(#plan)") && this.item.plan) {
+      throw Object.assign(new Error("plan exists"), { name: "ConditionalCheckFailedException" })
+    }
+    if (condition.includes("#plan = :observed")) {
+      if (JSON.stringify(this.item.plan) !== JSON.stringify(values[":observed"])) {
+        throw Object.assign(new Error("plan moved"), { name: "ConditionalCheckFailedException" })
+      }
+    }
     if (input.UpdateExpression.includes("#plan")) this.item.plan = values[":plan"] as DeploymentRelease["plan"]
     else if (input.UpdateExpression.includes("components.infra")) {
       this.item.components.infra = values[":infra"] as DeploymentRelease["components"]["infra"]
@@ -246,5 +259,76 @@ describe("backend results", () => {
     await expect(releases.assertBackendPlanned(IDENTITY, ["account-service", "zkmoney-api"])).rejects.toThrow(
       /not planned/,
     )
+  })
+})
+
+describe("declarePlan under concurrency", () => {
+  const plan = (contracts: string[], services: string[] = []) => ({
+    infra: false,
+    backendServices: services,
+    contracts,
+  })
+
+  // The distinction that matters: an addition landing BETWEEN this caller's read and its write is
+  // not something this caller asked to remove. An addition already present at read time is.
+  it("keeps a concurrent correction's addition instead of overwriting it", async () => {
+    const dynamo = new MemoryDynamo()
+    const store = new ReleaseStore("t", dynamo, () => NOW)
+    await store.declarePlan(IDENTITY, plan(["adminAccount"]))
+
+    // Both correctors read the same plan. The first lands; the second's conditional write fails,
+    // and its retry must union rather than clobber.
+    let injected = false
+    const original = dynamo.send.bind(dynamo)
+    dynamo.send = async (command: any) => {
+      if (!injected && command.constructor.name === "UpdateItemCommand" && command.input.ConditionExpression?.includes("#plan = :observed")) {
+        injected = true
+        // Simulate the other writer landing between our read and our write.
+        dynamo.item!.plan = plan(["adminAccount", "sponsorFPC"])
+      }
+      return original(command)
+    }
+
+    const action = await store.declarePlan(IDENTITY, plan(["adminAccount", "obsidionFPC"]), true)
+    expect(action).toBe("corrected")
+    // Neither addition was lost.
+    expect(dynamo.item!.plan!.contracts).toEqual(["adminAccount", "obsidionFPC", "sponsorFPC"])
+  })
+
+  it("still refuses a correction that drops what the operator saw", async () => {
+    const dynamo = new MemoryDynamo()
+    const store = new ReleaseStore("t", dynamo, () => NOW)
+    await store.declarePlan(IDENTITY, plan(["adminAccount", "sponsorFPC"]))
+    await expect(store.declarePlan(IDENTITY, plan(["adminAccount"]), true)).rejects.toThrow(
+      /may not remove anything/,
+    )
+  })
+
+  it("refuses a second differing plan without --correct-plan", async () => {
+    const dynamo = new MemoryDynamo()
+    const store = new ReleaseStore("t", dynamo, () => NOW)
+    await store.declarePlan(IDENTITY, plan(["adminAccount"]))
+    await expect(store.declarePlan(IDENTITY, plan(["adminAccount", "sponsorFPC"]))).rejects.toThrow(
+      /pass --correct-plan/,
+    )
+  })
+
+  it("gives up after exhausting its retries", async () => {
+    const dynamo = new MemoryDynamo()
+    const store = new ReleaseStore("t", dynamo, () => NOW)
+    await store.declarePlan(IDENTITY, plan(["adminAccount"]))
+
+    // A writer that moves the plan on every single attempt.
+    let n = 0
+    const original = dynamo.send.bind(dynamo)
+    dynamo.send = async (command: any) => {
+      if (command.constructor.name === "UpdateItemCommand" && command.input.ConditionExpression?.includes("#plan = :observed")) {
+        dynamo.item!.plan = plan(["adminAccount", `other${n++}`])
+      }
+      return original(command)
+    }
+    await expect(
+      store.declarePlan(IDENTITY, plan(["adminAccount", "obsidionFPC"]), true, 3),
+    ).rejects.toThrow(/ConditionalCheckFailed|plan moved/)
   })
 })

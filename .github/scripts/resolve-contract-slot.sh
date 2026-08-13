@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Resolve which registry slot to deploy into. The checkout's CONTRACT_SERVICE_VERSION is the
-# default because that is the slot clients built from this commit will read; an override is
-# allowed but warned about, since nothing built here would read it.
+# Resolve which registry slot to deploy into: always the checkout's CONTRACT_SERVICE_VERSION, which
+# is the slot clients built from this commit read. There is deliberately no override at any layer —
+# deploying into a slot no client reads produces addresses nothing can find, and the warning the
+# override used to print was not a substitute for making it impossible.
 #
-# The resolved slot goes to STDOUT so a caller can capture it; the human messages go to stderr, and
+# The resolved slot goes to STDOUT so a caller can capture it; human messages go to stderr, and
 # GITHUB_ENV is written only when there is one. Runs the same on a workstation as in Actions.
 #
-# Usage: resolve-contract-slot.sh [version-override]
-
+# Usage: resolve-contract-slot.sh
 set -euo pipefail
+
+[ $# -eq 0 ] || { echo "resolve-contract-slot.sh takes no arguments (the slot is not overridable)" >&2; exit 1; }
 
 CONSTANTS=packages/core/src/constants/index.ts
 constant=$(sed -n 's/^export const CONTRACT_SERVICE_VERSION = "\(.*\)"$/\1/p' "${CONSTANTS}")
@@ -18,13 +20,6 @@ if [ -z "${constant}" ]; then
   exit 1
 fi
 
-v="${1:-}"
-if [ -z "${v}" ]; then
-  v="${constant}"
-  echo "Using the checkout's CONTRACT_SERVICE_VERSION: ${v}" >&2
-elif [ "${v}" != "${constant}" ]; then
-  echo "::warning::Slot override ${v} differs from the checkout's CONTRACT_SERVICE_VERSION (${constant}) — no client built from this commit reads this slot" >&2
-fi
-
-echo "${v}"
-[ -z "${GITHUB_ENV:-}" ] || echo "SLOT_VERSION=${v}" >> "${GITHUB_ENV}"
+echo "Using the checkout's CONTRACT_SERVICE_VERSION: ${constant}" >&2
+echo "${constant}"
+[ -z "${GITHUB_ENV:-}" ] || echo "SLOT_VERSION=${constant}" >> "${GITHUB_ENV}"

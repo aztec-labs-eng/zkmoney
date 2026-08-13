@@ -8,8 +8,10 @@
 # One credential set must outlive the whole sequence — the staging deploy role's session is 2h for
 # exactly this reason. Splitting it across jobs is what used to strand a deploy mid-way.
 #
-# Usage: contracts-deploy.sh <env> <full-source-commit> [--contracts <csv>] [--slot <version>]
-#        [--dry-run] [--force]
+# Usage: contracts-deploy.sh <env> <full-source-commit> [--contracts <csv>] [--dry-run] [--force]
+#
+# The slot is not an argument: it is always the checkout's CONTRACT_SERVICE_VERSION, because that is
+# the slot clients built from this commit read.
 
 set -euo pipefail
 
@@ -20,11 +22,10 @@ ENV_NAME="${1:?environment required}"
 shift
 SOURCE_COMMIT="${1:?full source commit required}"
 shift
-contracts="" slot="" dry_run=false force=false
+contracts="" dry_run=false force=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --contracts) contracts="${2:?--contracts needs a value}"; shift 2 ;;
-    --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --force) force=true; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
@@ -46,8 +47,7 @@ export AWS_REGION
     address-registry/bucket address-registry/distribution-id deployments/table-name
 )
 
-# Empty override = the checkout's CONTRACT_SERVICE_VERSION, which is what clients compile in.
-SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
+SLOT="$("${HERE}/resolve-contract-slot.sh")"
 
 # What to deploy comes from the release plan unless the caller narrowed it; either way it must be
 # planned, so an unplanned contract fails before any key is loaded.
@@ -58,6 +58,7 @@ contracts="$(pnpm --silent --dir packages/backend/config-service release -- "${s
 # Deploy secrets: SSM → this process's environment, via fetch-deploy-params.sh writing a private temp
 # file that is parsed (not sourced) and deleted. Values are never echoed.
 env_file="$(mktemp)"
+trap 'rm -f "${env_file}"' EXIT
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/common/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
@@ -103,11 +104,27 @@ if [ -f "${REGISTRY_FILE}" ]; then
 fi
 [ "${status}" -eq 0 ] || exit "${status}"
 
-S3_BUCKET="${REGISTRY_BUCKET}" SLOT_VERSION="${SLOT}" "${HERE}/publish-contract-addresses.sh"
-aws cloudfront create-invalidation --distribution-id "${DISTRIBUTION_ID}" --paths "/addresses/*"
-
+# Record the results BEFORE the public registry moves. Flipping latest.json first meant a failure
+# here left the edge advertising addresses that no release record described — the registry ahead of
+# the release, with nothing to reconcile from. Recording first makes the worst case a published
+# release whose latest.json has not caught up, which a re-run finishes.
 record_args=(record-contracts --env "${ENV_NAME}" --table "${TABLE}" --source-commit "${SOURCE_COMMIT}"
   --ledger "${REGISTRY_FILE}" --version "${SLOT}")
 [ -z "${contracts}" ] || record_args+=(--contracts "${contracts}")
 pnpm --dir packages/backend/config-service release -- "${record_args[@]}"
+
+S3_BUCKET="${REGISTRY_BUCKET}" SLOT_VERSION="${SLOT}" "${HERE}/publish-contract-addresses.sh"
+
+# The flip has already happened, so a dropped invalidation only means the edge serves a stale
+# ledger until the TTL expires. Retry rather than failing the deploy over it.
+for attempt in 1 2 3; do
+  if aws cloudfront create-invalidation --distribution-id "${DISTRIBUTION_ID}" --paths "/addresses/*"; then
+    break
+  fi
+  if [ "${attempt}" -eq 3 ]; then
+    echo "::warning::CloudFront invalidation failed after ${attempt} attempts; the edge will catch up on TTL" >&2
+  else
+    sleep $((attempt * 5))
+  fi
+done
 echo "contract results recorded — next: deployctl config reconcile --env ${ENV_NAME}"

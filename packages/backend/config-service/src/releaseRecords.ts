@@ -232,6 +232,21 @@ function assertIdentity(identity: ReleaseIdentity): void {
   if (!identity.target || !identity.profileId) throw new Error("release target and profileId are required")
 }
 
+/** How many times a conditional plan write re-reads and re-merges before giving up. */
+const PLAN_WRITE_ATTEMPTS = 4
+
+/**
+ * The union of two plans. `--correct-plan` may add but never remove, so merging a concurrent writer's
+ * plan with this one is exactly the operation the flag already promises.
+ */
+function unionPlans(left: ReleasePlan, right: ReleasePlan): ReleasePlan {
+  return normalizeReleasePlan({
+    infra: left.infra || right.infra,
+    backendServices: [...left.backendServices, ...right.backendServices],
+    contracts: [...left.contracts, ...right.contracts],
+  })
+}
+
 function samePlan(left: ReleasePlan, right: ReleasePlan): boolean {
   return JSON.stringify(normalizeReleasePlan(left)) === JSON.stringify(normalizeReleasePlan(right))
 }
@@ -327,13 +342,16 @@ export class ReleaseStore {
     setExpression: string,
     values: Record<string, unknown>,
     names: Record<string, string> = {},
+    /** Extra guard ANDed onto the identity condition, for a compare-and-set write. */
+    guard?: string,
   ): Promise<void> {
+    const identityCondition = "#target = :target AND profileId = :profileId AND #network = :network"
     await this.client.send(
       new UpdateItemCommand({
         TableName: this.tableName,
         Key: marshall({ sourceCommit: identity.sourceCommit }),
         UpdateExpression: `SET ${setExpression}, updatedAt = :updatedAt`,
-        ConditionExpression: "#target = :target AND profileId = :profileId AND #network = :network",
+        ConditionExpression: guard ? `${identityCondition} AND (${guard})` : identityCondition,
         ExpressionAttributeNames: { "#target": "target", "#network": "network", ...names },
         ExpressionAttributeValues: marshall(
           {
@@ -353,23 +371,67 @@ export class ReleaseStore {
     identity: ReleaseIdentity,
     requested: ReleasePlan,
     correctPlan = false,
+    attempts = PLAN_WRITE_ATTEMPTS,
   ): Promise<"created" | "unchanged" | "corrected"> {
-    const record = await this.ensure(identity)
     const plan = normalizeReleasePlan(requested)
-    validatePlanAgainstRecord(record, plan)
-    if (record.plan && samePlan(record.plan, plan)) return "unchanged"
-    if (record.plan) {
-      if (!correctPlan) throw new Error("release already has a different plan; pass --correct-plan to add components")
-      if (
-        (record.plan.infra && !plan.infra) ||
-        !includesAll(plan.backendServices, record.plan.backendServices) ||
-        !includesAll(plan.contracts, record.plan.contracts)
-      ) {
-        throw new Error("--correct-plan may add components but may not remove anything from the existing plan")
+    /**
+     * The plan the operator was reasoning about. The removal check is made against this and never
+     * against a later read: a component another writer added concurrently is not something this
+     * caller asked to remove, and treating it that way turns a correctable race into a hard error.
+     */
+    let observedByOperator: ReleasePlan | undefined
+    let created = false
+
+    for (let attempt = 1; ; attempt++) {
+      const record = await this.ensure(identity)
+      observedByOperator ??= record.plan
+      created = !record.plan
+
+      validatePlanAgainstRecord(record, plan)
+      if (record.plan && samePlan(record.plan, plan)) return "unchanged"
+      if (observedByOperator) {
+        if (!correctPlan) {
+          throw new Error("release already has a different plan; pass --correct-plan to add components")
+        }
+        if (
+          (observedByOperator.infra && !plan.infra) ||
+          !includesAll(plan.backendServices, observedByOperator.backendServices) ||
+          !includesAll(plan.contracts, observedByOperator.contracts)
+        ) {
+          throw new Error("--correct-plan may add components but may not remove anything from the existing plan")
+        }
+      }
+
+      /**
+       * Union with what is stored right now, so a concurrent correction's addition survives this
+       * one. `--correct-plan` may only ever add, so a union is exactly its semantics rather than a
+       * convenient approximation.
+       */
+      const merged = record.plan ? unionPlans(record.plan, plan) : plan
+      if (record.plan && samePlan(record.plan, merged)) return "unchanged"
+
+      try {
+        /**
+         * Conditioned on the plan we just observed, not merely on identity. Without this, two
+         * concurrent `--correct-plan` runs both read plan P, both write their own P+one, and the
+         * later write silently drops the other's addition.
+         */
+        await this.update(
+          identity,
+          "#plan = :plan",
+          { ":plan": merged, ...(record.plan ? { ":observed": record.plan } : {}) },
+          { "#plan": "plan" },
+          record.plan ? "#plan = :observed" : "attribute_not_exists(#plan)",
+        )
+        return created ? "created" : "corrected"
+      } catch (error) {
+        const conflict =
+          error instanceof ConditionalCheckFailedException ||
+          (error as { name?: string }).name === "ConditionalCheckFailedException"
+        if (!conflict || attempt >= attempts) throw error
+        // Another writer moved the plan under us: re-read, re-merge, try again.
       }
     }
-    await this.update(identity, "#plan = :plan", { ":plan": plan }, { "#plan": "plan" })
-    return record.plan ? "corrected" : "created"
   }
 
   /**

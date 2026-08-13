@@ -9,12 +9,6 @@ env:
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description:
-          "Registry slot override (empty = the checkout's CONTRACT_SERVICE_VERSION). A slot, not a
-          release number — clients only read the slot compiled into them."
-        required: false
-        type: string
       includes:
         description: "Comma-separated contract names to deploy (empty = all)"
         required: false
@@ -118,20 +112,15 @@ jobs:
           role-duration-seconds: 7200
 
       # One call: resolve the slot, load the deploy secrets from SSM, restore the slot checkpoint,
-      # deploy, persist, publish the ledger, invalidate, and record the results against this commit.
-      # The same command a workstation runs.
-      # One call: resolve the slot, load the deploy secrets from SSM, restore the slot checkpoint,
-      # deploy, persist, publish the ledger, invalidate, and record the results against this commit.
+      # deploy, persist, record the results against this commit, publish the ledger and invalidate.
       # The same command a workstation runs.
       - name: Deploy contracts
         env:
-          SLOT: ${{ inputs.version }}
           INCLUDES: ${{ inputs.includes }}
           DRY_RUN: ${{ inputs.dry_run }}
           FORCE: ${{ inputs.force }}
         run: |
           args=(staging "${GITHUB_SHA}")
-          [ -z "${SLOT}" ] || args+=(--slot "${SLOT}")
           [ -z "${INCLUDES}" ] || args+=(--contracts "${INCLUDES}")
           [ "${DRY_RUN}" != true ] || args+=(--dry-run)
           [ "${FORCE}" != true ] || args+=(--force)
