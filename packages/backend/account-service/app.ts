@@ -13,10 +13,12 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
+import { createHash } from "node:crypto"
 import { pathToFileURL } from "url"
 
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
+import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
 import { createLimiterPool, createPool } from "./src/db/pool.js"
 import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
@@ -182,7 +184,20 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // validation would otherwise OOG and strand onboarding with an opaque AA23.
   // a1-only: the domain signer reads nothing but timestamps, so a domain-only
   // tier must boot on chains without EIP-7951.
-  if (needsL1 && publicClient && !(await hasP256Precompile(publicClient))) {
+  // viem embeds the full transport URL in an RPC error's message, cause and stack. On a deployed
+  // tier that URL is the keyed SSM endpoint, so the original must not escape to the boot log.
+  let hasPrecompile = true
+  if (needsL1 && publicClient) {
+    try {
+      hasPrecompile = await hasP256Precompile(publicClient)
+    } catch (e) {
+      throw new Error(
+        `L1 preflight failed against ${redactRpcUrl(config.l1RpcUrl)}: ${(e as Error).name}. ` +
+          `The endpoint is unreachable or is not answering eth_call.`,
+      )
+    }
+  }
+  if (needsL1 && publicClient && !hasPrecompile) {
     throw new Error(
       `the L1 chain at OXIDE_ACCOUNT_L1_RPC_URL has no P-256 precompile at 0x100 — onboarding would ` +
         `revert with 'AA23 reverted' (out-of-gas in WebAuthn validation). The target chain must have ` +
@@ -305,13 +320,71 @@ export async function loadTierSecrets(): Promise<void> {
   }
 }
 
+/**
+ * The record of what config this process is actually running on.
+ *
+ * Config is resolved once at boot and never refreshed, so this line is the standing answer to
+ * "which Registry is it enforcing" — the question that took days to answer the last time a tier was
+ * pointed at the wrong deployment. Shape is fixed so it can be alerted on and diffed between two
+ * deployments; `chainId` is a bigint, which JSON.stringify throws on rather than serializing.
+ */
+/**
+ * Host plus a short digest of the whole URL.
+ *
+ * Keyed providers carry the API key in the path or query, and on a deployed tier this URL comes
+ * from SSM — logging it verbatim would publish the credential to CloudWatch on every boot. The host
+ * answers "which provider", and the digest distinguishes two keys on the same host across
+ * deployments without disclosing either.
+ */
+function redactRpcUrl(url: string | undefined): string {
+  if (!url) return "(unset)"
+  const digest = createHash("sha256").update(url).digest("hex").slice(0, 8)
+  try {
+    return `${new URL(url).host} (${digest})`
+  } catch {
+    // Not parseable: never fall back to the raw value.
+    return `(unparseable) (${digest})`
+  }
+}
+
+export function configResolvedEvent(
+  config: AccountServiceConfig,
+  provenance: ResolvedProfileConfig["provenance"],
+) {
+  return {
+    event: "account-service.config.resolved",
+    ...provenance,
+    chainId: config.chainId.toString(),
+    l1Rpc: redactRpcUrl(config.l1RpcUrl),
+    registry: config.registry,
+    factory: config.factory,
+    ensDomain: config.ensDomain,
+  }
+}
+
+/**
+ * Setting CONFIG_PROFILE_URL is what selects profile mode — the same switch both wallets use, and
+ * unsetting it is the revert. The expected-id variable is inert on its own, so a leftover one
+ * cannot strand a rollback.
+ */
+export async function resolveBootConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  deps: { fetchImpl?: typeof fetch } = {},
+): Promise<{ config: AccountServiceConfig; provenance?: ResolvedProfileConfig["provenance"] }> {
+  if (!env.CONFIG_PROFILE_URL) return { config: loadConfig() }
+
+  const resolved = await resolveProfileConfig(env, deps)
+  return { config: loadConfig(resolved), provenance: resolved.provenance }
+}
+
 async function main() {
   console.log("=".repeat(60))
   console.log("Obsidion account-service")
   console.log("=".repeat(60))
 
   await loadTierSecrets()
-  const config = loadConfig()
+  const { config, provenance } = await resolveBootConfig()
+  if (provenance) console.log(JSON.stringify(configResolvedEvent(config, provenance)))
   const { app, domainService, shutdown } = await createApp(config)
 
   app.listen(config.port, () => {
@@ -355,9 +428,25 @@ async function main() {
   })
 }
 
+/**
+ * Defence in depth for the boot log. Named sinks are sanitized where they are thrown; this catches
+ * the ones nobody has thought of, because any library that embeds a request URL in an error will
+ * put the keyed SSM endpoint into CloudWatch the first time it fails.
+ */
+export function scrubUrls(text: string): string {
+  // Biased toward confidentiality over fidelity: the run stops only at whitespace, a double quote or a backtick, so a
+  // trailing `)` or `,` is absorbed rather than ending the match. Ending on punctuation is what
+  // leaves `b?key=SECRET` behind when a URL contains a paren or sits inside brackets. `ws`/`wss`
+  // are included because a keyed websocket endpoint is the same credential.
+  return text.replace(/\b(?:https?|wss?):\/\/[^\s"`]+/gi, (url) =>
+    redactRpcUrl(url.replace(/['").,;\]}]+$/, "")),
+  )
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    console.error("Failed to start account-service:", error)
+    const detail = error instanceof Error ? (error.stack ?? error.message) : String(error)
+    console.error("Failed to start account-service:", scrubUrls(detail))
     process.exit(1)
   })
 }

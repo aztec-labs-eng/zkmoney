@@ -277,6 +277,17 @@ staging deploy**, not just account-service — so seed them in the same window.
 The three `*_PRIVATE_KEY` values are secrets: read them from the staging key
 store into the shell, never paste them inline or into a shared log.
 
+> **`OXIDE_ACCOUNT_REGISTRY` and `OXIDE_ACCOUNT_FACTORY` are superseded on any tier with
+> `enable_account_service_profile` on** — the service resolves those, the chain id and the ENS
+> domain from its config profile and the oxide manifest that profile points at, and ignores the
+> values below. They are still seeded during the bridge window so an image predating profile mode
+> can boot, and a follow-up removes them. Mainnet still uses them — profile mode is refused there.
+>
+> **`OXIDE_ACCOUNT_L1_RPC_URL` keeps working and still wins.** A keyed endpoint is a credential and
+> the profile is served publicly, so the document can only carry a public node — seed the paid
+> endpoint here and profile mode will not displace it. Leave it unset only if the public node in the
+> profile is genuinely what you want.
+
 ```sh
 # addresses + RPC
 for kv in \
@@ -623,3 +634,46 @@ account-service's runtime L1 signers are the **raw operator keys** seeded at
   `kms-import-material.sh`, no `byok = true`. Moving it into KMS (recommended
   for the non-rotatable domainOwner in prod) is optional hardening, not part of
   staging bring-up. Sponsorship gas is Pimlico's — nothing on-chain to fund.
+
+## Turning on account-service profile mode
+
+Reconcile **before** flipping anything. The oxide manifest's `shared` block has rolled at least once
+since the three SSM addresses were last set by hand, so their freshness is unknown:
+
+1. Read the live values:
+   `aws ssm get-parameter --region eu-west-2 --with-decryption --name /obsidion/staging/account-service/OXIDE_ACCOUNT_REGISTRY`
+   (and `…/OXIDE_ACCOUNT_FACTORY`).
+2. Read the manifest the wallet uses — the `oxide.manifestUrl` of the profile's canonical version —
+   and take `shared.accountRegistry` and `shared.accountFactory`.
+3. If they differ, staging onboarding is **already** broken or about to be, independently of this
+   change. Record that now, so profile mode is not blamed for an outage it fixes.
+
+Then:
+
+1. iac applies on merge. Harmless — old and new variables are both present.
+2. Confirm the staging profile is published and its canonical version's oxide pointer resolves to the
+   manifest the mobile client uses.
+3. Roll the account-service image.
+4. Check the boot event against **both** sources, which are not interchangeable:
+   - against the fetched profile: `profileId`, `versionId`, `network`
+   - `l1Rpc` is logged as host + digest, never the URL — the endpoint is a keyed credential. Check the
+     host is the paid provider, and compare the digest across deployments to spot a silent change
+   - against the selected manifest: `registry`, `factory`, `ensDomain`, `manifestGitSha`
+   - `chainId` against both — that cross-source check is the one worth re-reading by hand
+
+   ```sh
+   aws logs tail /ecs/obsidion-staging-account-service --since 10m --region eu-west-2 \
+     --filter-pattern '"account-service.config.resolved"'
+   ```
+5. Exercise **both** dependent surfaces. `config.registry` feeds the op allowlist *and* the EIP-712
+   `verifyingContract`, so sponsorship passing does not prove signing does:
+   - one real `userSignup` through `/paymaster/sponsor`
+   - one `/domain/sign` NameClaim accepted on-chain
+6. Follow-up PR drops the profile-owned identity variables — `OXIDE_ACCOUNT_{CHAIN_ID,REGISTRY,FACTORY,ENS_DOMAIN}`
+   — from the task definition and from `seed-prod-secrets.sh` / `secrets-expected` / `validate-secrets.sh`.
+   **`OXIDE_ACCOUNT_L1_RPC_URL` stays.** It is the one value the env deliberately wins on: the profile
+   is served publicly so its `l1RpcUrl` can only be a public node, and removing the secret would move
+   a funded operator onto that shared node on the next boot.
+
+Rolling before publishing is a crash loop by design — the boot is fatal on a missing or mismatched
+document. The bridge removes every silent failure mode and leaves the loud one.

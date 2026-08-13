@@ -148,6 +148,9 @@ importers:
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
+      '@obsidion/config-service':
+        specifier: workspace:*
+        version: link:../../config-service
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core

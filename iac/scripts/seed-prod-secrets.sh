@@ -14,6 +14,10 @@
 #      - account-service/OXIDE_ACCOUNT_L1_RPC_URL   (paid mainnet RPC)
 #      - account-service/OXIDE_ACCOUNT_REGISTRY     (deployed Registry addr)
 #      - account-service/OXIDE_ACCOUNT_FACTORY      (deployed OxideAccountFactory)
+#        These three are still prompted for on MAINNET, which refuses profile mode
+#        (it has no independently-baked manifest pair to check a document against).
+#        Non-prod tiers with enable_account_service_profile resolve them from the
+#        config profile and the oxide manifest instead.
 #      - account-service/OXIDE_ACCOUNT_PIMLICO_API_KEY               (Pimlico dashboard)
 #      - account-service/OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID (Pimlico dashboard)
 #
