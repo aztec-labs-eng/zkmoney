@@ -1,5 +1,5 @@
-# Dispatch-only: profile edits — notably a canonical-band cutover — are deliberate operator
-# actions, never a side effect of a deploy. All logic lives in the package's publish CLI;
+# Dispatch-only: profile edits — notably appending the version a cutover moves to — are deliberate
+# operator actions, never a side effect of a deploy. All logic lives in the package's publish CLI;
 # this file only wires credentials and arguments.
 
 name: Publish config profiles
@@ -11,7 +11,7 @@ on:
         description: "Profile document to publish (path under packages/backend/config-service)"
         required: false
         type: string
-        default: "profiles/testnet.json"
+        default: "profiles/staging-v5.json"
       dry_run:
         description: "Print the publish plan without touching AWS"
         required: false
