@@ -49,6 +49,9 @@ const MANIFEST_FIX =
 
 export class DriftError extends Error {}
 
+/** Mirrors the `versionId` grammar in @obsidion/config-service's schema. */
+const VERSION_ID = /^v[1-9][0-9]{0,3}$/
+
 /** Reject malformed values BEFORE any comparison — a malformed value is its
  *  own loud failure, never a comparison input. Strict 64-nibble form, matching
  *  the L2_ADDRESS validation in OxideEnvRegistryClient / sync-from-oxide:
@@ -160,15 +163,22 @@ export function resolveStagingOxidePointer(profileDoc: any): {
   stack: string
 } {
   const versions = profileDoc?.versions
-  if (!versions || typeof versions !== "object") {
+  if (!versions || typeof versions !== "object" || Array.isArray(versions)) {
     throw new DriftError("staging profile carries no `versions` map")
   }
-  let liveId: string | undefined
-  for (const id of Object.keys(versions)) {
-    if (liveId === undefined || Number(id.slice(1)) > Number(liveId.slice(1))) liveId = id
-  }
-  if (!liveId) {
+  const ids = Object.keys(versions)
+  if (ids.length === 0) {
     throw new DriftError("staging profile carries no versions")
+  }
+  // Same id grammar the schema enforces. Leading zeros are refused there so the numeric suffix is
+  // a total order; accepting `v01` here would rank it against `v1` as an equal.
+  const malformed = ids.filter((id) => !VERSION_ID.test(id))
+  if (malformed.length > 0) {
+    throw new DriftError(`staging profile has malformed version ids: ${malformed.join(", ")}`)
+  }
+  let liveId = ids[0]!
+  for (const id of ids) {
+    if (Number(id.slice(1)) > Number(liveId.slice(1))) liveId = id
   }
   const version = versions[liveId]
   if (!version || typeof version !== "object") {
@@ -270,12 +280,27 @@ async function main(): Promise<void> {
   )
 
   if (oxideManifestMode) {
-    const profileDoc = JSON.parse(
-      readFileSync(
-        resolve(repoRoot, "packages/backend/config-service/profiles/staging-v5.json"),
-        "utf-8",
-      ),
+    // A rollup migration is a NEW document (staging-v6.json), not a new version inside this one,
+    // so the filename is a moving target: the scheduled job passes the current one and the
+    // default only serves a local run. The document must own the id its filename claims, or the
+    // guard could sit green against a retired deployment.
+    const profileId = process.env.STAGING_PROFILE_ID || "staging-v5"
+    const profilePath = resolve(
+      repoRoot,
+      `packages/backend/config-service/profiles/${profileId}.json`,
     )
+    if (!existsSync(profilePath)) {
+      throw new DriftError(
+        `no committed profile at ${profilePath} — set STAGING_PROFILE_ID to the current staging document`,
+      )
+    }
+    const profileDoc = JSON.parse(readFileSync(profilePath, "utf-8"))
+    if (profileDoc?.profileId !== profileId) {
+      throw new DriftError(
+        `profile ${profileId}.json declares profileId "${profileDoc?.profileId}" — the committed ` +
+          "document and its filename disagree",
+      )
+    }
     const pointer = resolveStagingOxidePointer(profileDoc)
     // Retry transient fetch failures so an infra blip reads as "manifest
     // unreachable", not a drift-shaped red that trains people to ignore B.

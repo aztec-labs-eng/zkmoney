@@ -118,12 +118,10 @@ export const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
 export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
 
-// ─── Config-profile bridge ──────────────────────────────────────────────────
-// A set profile URL boots the app from a config profile; unset boots from the address registry.
-// Static EXPO_PUBLIC_ reads, so Metro inlines them and the mode is known at module load — that is
-// what lets the release guards below stay registry-only and lets the oxide resolver stop demanding
-// env values a profile version supplies. The expected id is inert on its own, so unsetting the URL is
-// the whole revert. Boot itself lives in src/boot/profileBoot.ts.
+// ─── Config profile ─────────────────────────────────────────────────────────
+// The document the app boots from — its only address source. Static EXPO_PUBLIC_ reads, so Metro
+// inlines them and the release guards below can inspect the same values boot will use. A release
+// build without the URL throws at module load. Boot itself lives in src/boot/profileBoot.ts.
 export const CONFIG_PROFILE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL ?? "")
 export const CONFIG_EXPECTED_PROFILE_ID = process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID ?? ""
 export const PROFILE_MODE = CONFIG_PROFILE_URL !== ""
@@ -232,7 +230,7 @@ if (!__DEV__ && !PROFILE_MODE) {
 // `override` arg to BOTH resolveOxideEnvProfile here (so the guards inspect the
 // selected URL) AND ContractService at runtime (set on
 // `contractServiceOptions.oxideEnvProfile` in app/_layout.tsx) — one exported
-// value, so the guard and the runtime fetch can never diverge (origin D3).
+// value, so the guard and the runtime fetch can never diverge.
 //
 // EXPO_PUBLIC_OXIDE_VERSION optionally re-pins the stream. Only the two
 // parity-verified lineages are allowed — v5 (canonical band) and v4 (frozen

@@ -31,7 +31,8 @@ fi
 
 # VITE_ACCOUNT_SERVICE_URL is optional: empty keeps the wallet's relative /svc/account
 # default, which the local server proxies (config/default.json).
-REQUIRED_KEYS=(VITE_NETWORK VITE_NODE_URL VITE_L1_RPC_URL VITE_REGISTRY_URL VITE_PASSKEY_RP_ID)
+REQUIRED_KEYS=(VITE_NETWORK VITE_NODE_URL VITE_L1_RPC_URL VITE_CONFIG_PROFILE_URL
+  VITE_CONFIG_EXPECTED_PROFILE_ID VITE_PASSKEY_RP_ID)
 for key in "${REQUIRED_KEYS[@]}"; do
   if [[ -z "${!key:-}" ]]; then
     echo "ERROR: $key is unset or empty — export it or fill $ENV_FILE" >&2
@@ -100,34 +101,11 @@ fi
 rsync -a --delete "$WALLET_DIR/dist/" "$PKG_DIR/web/"
 echo "Wallet bundle copied to $PKG_DIR/web ($(du -sh "$PKG_DIR/web" | cut -f1))"
 
-# Registry snapshot: the launcher serves this as the registry of last resort when
-# the live registry is unreachable. Best-effort — a sandbox build without the local
-# stack running just ships no snapshot. meta.json records provenance for the
-# settings page, plus the baked L1 RPC URL so the launcher's startup probe knows
-# what to check (the URL is already public inside the JS bundle).
-SNAP_DIR="$PKG_DIR/registry-snapshot"
-# VITE_ADDRESS_REGISTRY_URL is usually unset (the wallet derives it from
-# VITE_REGISTRY_URL) — guard the expansion, set -u is in force.
-REGISTRY_BASE="${VITE_ADDRESS_REGISTRY_URL:-}"
-REGISTRY_BASE="${REGISTRY_BASE%/addresses/latest.json}"
-REGISTRY_BASE="${REGISTRY_BASE:-$VITE_REGISTRY_URL}"
-rm -rf "$SNAP_DIR" && mkdir -p "$SNAP_DIR"
-if curl -fsS --max-time 15 "$REGISTRY_BASE/addresses/latest.json" -o "$SNAP_DIR/latest.json"; then
-  SNAP_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('$SNAP_DIR/latest.json','utf8')).version ?? ''")"
-  if [[ -n "$SNAP_VERSION" ]]; then
-    curl -fsS --max-time 15 "$REGISTRY_BASE/addresses/$SNAP_VERSION.json" -o "$SNAP_DIR/$SNAP_VERSION.json" \
-      || { echo "ERROR: registry pointer resolved to $SNAP_VERSION.json but the document fetch failed" >&2; exit 1; }
-  fi
-  node -e "require('fs').writeFileSync('$SNAP_DIR/meta.json', JSON.stringify({
-    fetchedAt: new Date().toISOString(),
-    source: '$REGISTRY_BASE',
-    bakedL1RpcUrl: process.env.VITE_L1_RPC_URL,
-    bakedNodeUrl: process.env.VITE_NODE_URL,
-  }, null, 2) + '\n')"
-  echo "Registry snapshot bundled from $REGISTRY_BASE (version ${SNAP_VERSION:-pointer-only})"
-else
-  # Keep the (empty) dir — electron-builder's extraResources needs it to exist;
-  # the launcher treats a snapshot without latest.json as "no snapshot".
-  rm -f "$SNAP_DIR"/*
-  echo "WARNING: registry at $REGISTRY_BASE unreachable — no snapshot bundled (offline fallback disabled)" >&2
-fi
+# Build provenance for the settings page, plus the baked endpoints so the launcher's
+# startup probe knows what to check (both are already public inside the JS bundle).
+node -e "require('fs').writeFileSync('$PKG_DIR/build-meta.json', JSON.stringify({
+  builtAt: new Date().toISOString(),
+  bakedL1RpcUrl: process.env.VITE_L1_RPC_URL,
+  bakedNodeUrl: process.env.VITE_NODE_URL,
+}, null, 2) + '\n')"
+

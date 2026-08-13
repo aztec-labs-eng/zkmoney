@@ -1,15 +1,13 @@
 /**
  * Node-side Aztec sandbox wallet bootstrap.
  *
- * Mirrors the bootstrap pattern from `packages/backend/bridge-relayer/src/createRelayerBackend.ts`
- * and the deploy-script's sponsor-FPC handling in `packages/backend/src/deploy.ts`:
+ * Mirrors the deploy-script's sponsor-FPC handling in `packages/backend/src/deploy.ts`:
  *   - in-process PXE via `ObsidionWalletBackend.create(node)` (`@aztec/pxe/server`)
- *   - sponsor FPC: prefer the deployed sandbox SponsorFPC fetched via
- *     `ContractService` from `address-registry`; fall back to Aztec Labs'
- *     default `SponsoredFPC` only if the registry has no entry
+ *   - sponsor FPC: prefer the deployed sandbox SponsorFPC the config profile's
+ *     snapshot names; fall back to Aztec Labs' default `SponsoredFPC` only when
+ *     the snapshot carries no entry
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
- * NOTE: the previous `drip(amount)` faucet wrapper has been removed in U7.
  * The wallet must be pre-funded via the L1-deposit flow before
  * `transferToTag` will succeed — see `commands/sendPayment.ts` for the
  * known-regression note.
@@ -150,7 +148,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const aztecNode = createAztecNodeClient(nodeUrl)
 
   // Prover off on sandbox (fast iteration), on for testnet/mainnet where the
-  // network rejects unproven txs. Matches `bridge-relayer` (createRelayerBackend.ts:79).
+  // network rejects unproven txs.
   const proverEnabled = network !== Network.SANDBOX
   const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled })
   log.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)

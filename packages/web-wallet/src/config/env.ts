@@ -251,6 +251,8 @@ export interface ResolveBootConfigInput {
   env?: Record<string, string | undefined>
   fetchImpl?: typeof fetch
   now?: () => Date
+  /** Host-injected endpoint overrides; defaults to reading the desktop launcher's global. */
+  runtime?: RuntimeEndpoints
 }
 
 export interface WebBootConfig {
@@ -272,6 +274,7 @@ function mergeProfileConfig(
   env: Record<string, string | undefined>,
   base: WebWalletConfig,
   boot: WalletProfileBoot,
+  runtime: RuntimeEndpoints,
 ): WebWalletConfig {
   // No pointer means no token, portal or tag resolution. The leaf maps one from every version, so
   // refuse rather than fall back to the baked profile and split oxide against the snapshot.
@@ -290,10 +293,12 @@ function mergeProfileConfig(
   assertPointerUsable(oxideProfile, boot, base.network)
   return {
     ...base,
+    // A host-injected endpoint outranks both: the desktop launcher writes the user's saved
+    // override into the page, and a profile value replacing it would make that setting inert.
     // `||`, not `??`: the deploy script writes every allow-listed key into .env.production even
     // when the operator left it unset, so an omitted var arrives as "" rather than undefined.
-    nodeUrl: env.VITE_NODE_URL || boot.nodeUrl,
-    l1RpcUrl: env.VITE_L1_RPC_URL || boot.version.l1RpcUrl,
+    nodeUrl: runtime.nodeUrl || env.VITE_NODE_URL || boot.nodeUrl,
+    l1RpcUrl: runtime.l1RpcUrl || env.VITE_L1_RPC_URL || boot.version.l1RpcUrl,
     // The account service listens on a browser-restricted port in sandbox, which a document cannot
     // express: the schema demands an absolute URL and only the same-origin proxy is reachable. A
     // loopback origin therefore keeps whatever `loadConfig` resolved.
@@ -422,8 +427,9 @@ export async function resolveBootConfig(
     )
   }
 
-  const config = loadConfig(versionOxideEnv(env, boot))
-  const merged = mergeProfileConfig(env, config, boot)
+  const runtime = input.runtime ?? runtimeEndpoints()
+  const config = loadConfig(versionOxideEnv(env, boot), runtime)
+  const merged = mergeProfileConfig(env, config, boot, runtime)
   return seed({
     config: merged,
     contractServiceOptions: {

@@ -295,15 +295,20 @@ echo "Generating sandbox config profile..."
   OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-$MANIFEST_PATH}" \
   "${PNPM[@]}" start) &
 PID_CONFIG=$!
+# One predicate for the wait and the verdict: a listener answering only the manifest is the
+# wrong server (or the wrong profiles dir), and starting the relayer against it would strand
+# every profile-only wallet.
+config_service_ready() {
+  curl -sf "http://localhost:$CONFIG_PORT/profiles/sandbox.json" >/dev/null 2>&1 \
+    && curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.json" >/dev/null 2>&1
+}
 for _ in $(seq 1 30); do
-  if curl -sf "http://localhost:$CONFIG_PORT/profiles/sandbox.json" >/dev/null 2>&1 \
-    && curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.json" >/dev/null 2>&1; then
-    break
-  fi
+  config_service_ready && break
+  kill -0 $PID_CONFIG 2>/dev/null || break
   sleep 1
 done
-if ! curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.json" >/dev/null 2>&1; then
-  echo "config-service is not serving the sandbox profile + oxide manifest on :$CONFIG_PORT"
+if ! config_service_ready; then
+  echo "config-service is not serving BOTH /profiles/sandbox.json and /oxide/sandbox.json on :$CONFIG_PORT"
   kill $PID_CONFIG 2>/dev/null || true
   exit 1
 fi

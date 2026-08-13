@@ -75,6 +75,26 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
     ).toBe("https://manifests.test/ten.json")
   })
 
+  it("rejects version ids the schema would reject, rather than ranking them", () => {
+    for (const bad of ["v0", "v01", "v10000", "garbage", "V1", "v"]) {
+      expect(() =>
+        resolveStagingOxidePointer({
+          versions: { [bad]: { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+        }),
+      ).toThrow(DriftError)
+    }
+    // One malformed key alongside valid ones is still malformed — it may be the live one.
+    expect(() =>
+      resolveStagingOxidePointer({
+        versions: {
+          v1: { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
+          v01: { oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
+        },
+      }),
+    ).toThrow(DriftError)
+    expect(() => resolveStagingOxidePointer({ versions: [] })).toThrow(DriftError)
+  })
+
   it("raises DriftError on a malformed profile, never an incidental TypeError", () => {
     expect(() => resolveStagingOxidePointer({})).toThrow(DriftError)
     expect(() => resolveStagingOxidePointer({ versions: {} })).toThrow(DriftError)

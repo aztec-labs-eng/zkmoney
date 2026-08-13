@@ -183,6 +183,10 @@ jobs:
         run: pnpm install --frozen-lockfile --prod=false
 
       - name: Check registry vs live oxide manifest (B)
+        # The staging document is per-rollup: a migration publishes staging-v6.json and this
+        # follows it by id rather than silently guarding the retired one.
+        env:
+          STAGING_PROFILE_ID: ${{ vars.STAGING_CONFIG_PROFILE_ID || 'staging-v5' }}
         run: |
           out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts --oxide-manifest)
           echo "$out"

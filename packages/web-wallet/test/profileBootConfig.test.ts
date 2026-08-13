@@ -88,8 +88,12 @@ function serve(document: unknown, status = 200) {
   })) as unknown as typeof fetch
 }
 
-function boot(env: Record<string, string | undefined>, fetchImpl: typeof fetch) {
-  return resolveBootConfig({ env, fetchImpl })
+function boot(
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch,
+  runtime?: { nodeUrl?: string; l1RpcUrl?: string },
+) {
+  return resolveBootConfig({ env, fetchImpl, ...(runtime ? { runtime } : {}) })
 }
 
 afterEach(() => {
@@ -292,6 +296,27 @@ describe("degradations", () => {
     }
 
     await expect(boot(PROFILE_ENV, serve(profile))).rejects.toThrow(/is for network "testnet"/)
+  })
+
+  // The desktop launcher injects the user's saved endpoints into the page. Profile boot is
+  // mandatory, so a merge that let the profile win would make that settings screen inert.
+  it("a host-injected endpoint outranks the profile's", async () => {
+    const result = await boot(PROFILE_ENV, serve(sandboxProfile()), {
+      nodeUrl: "http://desktop-node.test",
+      l1RpcUrl: "http://desktop-l1.test",
+    })
+
+    expect(result.config.nodeUrl).toBe("http://desktop-node.test")
+    expect(result.config.l1RpcUrl).toBe("http://desktop-l1.test")
+  })
+
+  it("the profile supplies the endpoints no host override names", async () => {
+    const result = await boot(PROFILE_ENV, serve(sandboxProfile()), {
+      nodeUrl: "http://desktop-node.test",
+    })
+
+    expect(result.config.nodeUrl).toBe("http://desktop-node.test")
+    expect(result.config.l1RpcUrl).toBe("http://profile-l1.test")
   })
 
   it("vkey skew is reported and boot proceeds", async () => {
