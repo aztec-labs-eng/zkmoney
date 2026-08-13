@@ -9,11 +9,13 @@ locals {
     "address-registry/bucket"          = module.backend_tier.address_registry_bucket
     "address-registry/distribution-id" = module.backend_tier.address_registry_distribution_id
     "address-registry/url"             = module.backend_tier.address_registry_url
-    # Stable service DNS, not the CloudFront domain. Suffix == zone in both tiers;
-    # mirrors the service_domain_suffix ternary in environment.tf.
-    "services/account-service/url" = "https://account.${var.environment == "prod" ? "zk.money" : "staging.zk.money"}"
+    "backend/ecr-url"                  = module.backend_tier.ecr_url
+    "backend/cluster"                  = module.backend_tier.ecs_cluster_name
+    "backend/services"                 = join(",", module.backend_tier.backend_services)
+    "backend/buildcache-url"           = coalesce(module.backend_tier.buildcache_url, "NONE")
+    "services/account-service/url"     = module.backend_tier.account_service_url
+    "services/zkmoney-api/url"         = module.backend_tier.zkmoney_api_url
   }
-
 }
 
 resource "aws_ssm_parameter" "fact" {

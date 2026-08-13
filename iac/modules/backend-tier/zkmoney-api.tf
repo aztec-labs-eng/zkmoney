@@ -2,6 +2,12 @@
 # the web wallet. Plain Express + Postgres, no SDK — the module's default
 # cpu/memory fit.
 
+locals {
+  # One definition, as with account-service: the published fact is only as truthful as the record it
+  # is derived from, so both read this.
+  zkmoney_api_host = "zkmoney.${var.service_domain_suffix}"
+}
+
 module "zkmoney_api" {
   count  = var.enable_zkmoney_api ? 1 : 0
   source = "../lib/ecs-service"
@@ -27,7 +33,7 @@ module "zkmoney_api" {
   runtime_secret_arns = [module.secrets["zkmoney-api"].arn_pattern, module.secrets["zkmoney-api"].path_arn]
 
   listener_rule = {
-    host_headers = ["zkmoney.${var.service_domain_suffix}"]
+    host_headers = [local.zkmoney_api_host]
     priority     = 160
   }
 
@@ -51,7 +57,7 @@ module "zkmoney_api_cloudfront" {
   comment            = "zkmoney-api edge (TTL=0, mutating)"
   origin_domain_name = module.core.alb_dns_name
 
-  aliases             = ["zkmoney.${var.service_domain_suffix}"]
+  aliases             = [local.zkmoney_api_host]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
@@ -68,7 +74,7 @@ resource "aws_route53_record" "zkmoney_api" {
   count = var.publish_dns && var.enable_zkmoney_api ? 1 : 0
 
   zone_id = data.aws_route53_zone.service.zone_id
-  name    = "zkmoney.${var.service_domain_suffix}"
+  name    = local.zkmoney_api_host
   type    = "A"
 
   alias {

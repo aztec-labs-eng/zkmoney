@@ -5,6 +5,12 @@
 # Non-rotatable root key: a leak mints arbitrary names and can't be rotated without redeploying the
 # Registry. BYOK so we hold an offline backup and can Registry-authorize the derived address
 # (kms-eoa-address.mjs) before the service runs.
+locals {
+  # One definition: the ALB rule, the CloudFront alias, the DNS record, and the published fact must
+  # never disagree about where account-service answers.
+  account_service_host = "account.${var.service_domain_suffix}"
+}
+
 module "account_service_domain_owner" {
   count  = var.domain_owner_key_mode == "kms" ? 1 : 0
   source = "../lib/kms-signing-key"
@@ -76,7 +82,7 @@ module "account_service" {
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["account-service"].arn_pattern, module.secrets["account-service"].path_arn]
 
   listener_rule = {
-    host_headers = ["account.${var.service_domain_suffix}"]
+    host_headers = [local.account_service_host]
     priority     = 140
   }
 
@@ -120,7 +126,7 @@ module "account_service_cloudfront" {
   comment            = "account-service edge (TTL=0, mutating)"
   origin_domain_name = module.core.alb_dns_name
 
-  aliases             = ["account.${var.service_domain_suffix}"]
+  aliases             = [local.account_service_host]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
@@ -148,7 +154,7 @@ resource "aws_route53_record" "account_service" {
   count = var.publish_dns ? 1 : 0
 
   zone_id = data.aws_route53_zone.service.zone_id
-  name    = "account.${var.service_domain_suffix}"
+  name    = local.account_service_host
   type    = "A"
 
   alias {
