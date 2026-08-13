@@ -451,7 +451,7 @@ export function ReceiveScreen() {
                   fontSize: 13,
                 }}
               >
-                {stage ? DEPOSIT_STAGE_LABEL[stage] : "Working…"}
+                {stage ? STAGE_LABEL[stage] : "Working…"}
               </div>
             )}
           </div>
