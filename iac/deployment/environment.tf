@@ -75,6 +75,9 @@ module "backend_tier" {
   enable_zkmoney_api    = var.environment == "prod" ? false : true
   enable_paylink        = var.environment == "prod" ? false : true
   enable_config_service = false
+  # Desktop installers are published from a release tag on one channel, straight to dl.zk.money —
+  # there is no staging download audience, so no second distribution.
+  enable_desktop_downloads = var.environment == "prod" ? true : false
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # Prod tracks; staging pins until the first CI roll registers the renamed (ex-email-registry)
@@ -108,5 +111,6 @@ module "backend_tier" {
   paylink_get_lambda_zip_path   = var.paylink_get_lambda_zip_path
   paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
 
-  config_service_bucket_name = var.config_service_bucket_name
+  config_service_bucket_name    = var.config_service_bucket_name
+  desktop_downloads_bucket_name = var.desktop_downloads_bucket_name
 }

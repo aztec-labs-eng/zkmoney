@@ -9,6 +9,10 @@ This README is for developers building and releasing the app. For the other audi
 - [HOW-IT-WORKS.md](./HOW-IT-WORKS.md) — detailed explanation of the origin trick, written for users
   who want to understand what the app does to their machine.
 
+Both docs are also published on the download page (`packages/desktop-download-web` bundles them at
+build time and serves them at `download.zk.money/guide` and `/how-it-works`) — edits here go live on
+the next page deploy, which the deploy workflow triggers automatically when either file changes.
+
 ## How it works
 
 Electron here is a packager and process manager only — there is no BrowserWindow. On launch the app:
@@ -209,11 +213,129 @@ deterministic unsigned build, so releases never block on credentials):
 | `DESKTOP_APPLE_TEAM_ID`               | the team id (`YL5MS3Z639`)                                                                                                                                   |
 
 With only the first two set, builds are signed but not notarized; all five gives sign + notarize +
-staple. Windows signing stays a follow-up (see Security notes); the workflow carries a commented
-Azure Trusted Signing skeleton for when the service is procured.
+staple.
+
+**Windows signing (Azure Trusted Signing)** is wired the same way — it activates when all six of
+these secrets exist and builds unsigned when the first is absent (a partial set fails the build
+rather than shipping unsigned by accident):
+
+| Secret                                   | Value                                                                                   |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `DESKTOP_WIN_AZURE_TENANT_ID`            | Entra tenant id of the Azure subscription                                               |
+| `DESKTOP_WIN_AZURE_CLIENT_ID`            | service principal with the Trusted Signing Certificate Profile Signer role              |
+| `DESKTOP_WIN_AZURE_CLIENT_SECRET`        | that service principal's client secret                                                  |
+| `DESKTOP_WIN_AZURE_ENDPOINT`             | the Trusted Signing account's region endpoint, e.g. `https://eus.codesigning.azure.net` |
+| `DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT` | the Trusted Signing account name                                                        |
+| `DESKTOP_WIN_AZURE_CERT_PROFILE`         | the certificate profile name inside that account                                        |
+
+The code side is complete; what remains is procurement (see Follow-ups): an Azure subscription with
+a Trusted Signing account, and Microsoft's identity validation of the legal entity — that validation
+is also what determines the certificate's publisher name.
+
+### One-time enablement runbook
+
+This section walks an admin through everything that has to be set up **once** before desktop
+releases can ship. Nothing here changes code, and every step is safe to repeat. When you are done,
+shipping a release is simply: push a tag, then publish the draft release that appears.
+
+Two names come up throughout:
+
+- **`dl.zk.money`** — where the installer files themselves are served from. An S3 bucket behind
+  CloudFront, created by Terraform in step 1 and filled by
+  `.github/workflows/publish-desktop-cdn.yml` every time a release is published.
+- **`download.zk.money`** — the public download page (`packages/desktop-download-web`). It reads
+  `dl.zk.money/desktop/latest.json` in the browser, so it always shows the newest release without
+  being redeployed.
+
+> **⚠ Choose `dl.zk.money` for good — it is effectively permanent.** The address is written into
+> every published `latest.json`, and once auto-update ships, every installed app will poll it for
+> updates forever. Treat it like the passkey RP ID: picked once, deliberately. Moving it later would
+> strand every app already installed.
+
+**Step 1 — Create the CDN (Terraform).**
+
+Apply `iac/deployment` against prod. This creates the `obsidion-prod-desktop-downloads` bucket, the
+CloudFront distribution in front of it (versioned files cached forever, `latest*` files for 60
+seconds), and the `dl.zk.money` DNS record with its TLS certificate. Nothing else is needed for that
+domain — it works as soon as the apply finishes.
+
+Then give the publish workflow a way in. In `iac/accounts/prod`, set two variables and apply:
+
+- `desktop_downloads_distribution_id` — the distribution id the first apply printed. This narrows
+  the workflow's cache-invalidation permission to just this distribution.
+- `desktop_publish_allow_latest_delete = true` — the publish job mirrors the newest release into
+  `desktop/latest/` and deletes the previous version's files from it; this lets it do that, and only
+  inside that folder.
+
+This second apply creates the `github-actions-desktop-publish-prod` AWS role that the publish
+workflow assumes. No long-lived AWS keys are stored anywhere.
+
+**Step 2 — Create the `desktop-release` environment on GitHub.**
+
+In the repo, go to **Settings → Environments** and create an environment named `desktop-release`.
+The AWS role from step 1 only trusts publish jobs running inside this environment — without it,
+every publish run fails when it tries to sign in to AWS. You don't need to add required reviewers: a
+human clicking "publish" on the draft release is already the approval step.
+
+**Step 3 — Fill in the GitHub variables and secrets.**
+
+In **Settings → Secrets and variables → Actions**, add:
+
+| Name                                 | Kind   | Value                                                                 |
+| ------------------------------------ | ------ | --------------------------------------------------------------------- |
+| `WEB_WALLET_DESKTOP_RELEASE_ENABLED` | var    | `true` — the shared on/off switch for the release + publish workflows |
+| `AWS_DESKTOP_PUBLISH_ROLE`           | secret | role ARN from `iac/accounts/prod` output `desktop_publish_role_arn`   |
+| `DESKTOP_S3_BUCKET`                  | var    | deployment output `desktop_downloads_bucket`                          |
+| `DESKTOP_CDN_DISTRIBUTION_ID`        | var    | deployment output `desktop_downloads_distribution_id`                 |
+| `DESKTOP_DL_BASE_URL`                | var    | `https://dl.zk.money/desktop` (no trailing slash)                     |
+| `DESKTOP_CDN_AWS_REGION`             | var    | `eu-west-2`                                                           |
+
+You also need the macOS signing secrets (table above) and the `WEB_WALLET_*` network target shared
+with `deploy-web-wallet.yml`.
+
+If a value is missing, the publish job stops with a clear error before touching anything — and the
+installers are still attached to the GitHub release either way, so nothing is lost.
+
+**Step 4 — Create the Vercel project for the download page.**
+
+In the zkpassport Vercel team, create a project named `desktop-download-web`:
+
+- Root Directory: leave **empty** (the deploy workflow runs the CLI with the right directory).
+- **Do not connect a Git repository** — the GitHub workflow is meant to be the only deploy path.
+- Add a custom environment named `staging` (Project Settings → Environments); pushes to `next`
+  deploy there.
+- Attach the `download.zk.money` domain to production.
+
+Then add the repo secret `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID` with the project's id. The shared
+`VERCEL_ORG_ID` and `VERCEL_TOKEN` already exist and are reused.
+
+**Step 5 — Finish the DNS for the page.**
+
+The Vercel project's **Domains** tab shows the CNAME target for `download.zk.money`. Put it in place
+of the placeholder on the `download` record in `iac/accounts/prod/dns.tf` and apply once more.
+(`dl.zk.money` needs no manual step — step 1 covered it fully.)
+
+**Step 6 — Cut the first release from a commit that has the publish workflow.**
+
+GitHub runs `release:` workflows from the code **as of the tag's commit**. So the first tag you
+publish must point at a commit that already contains `publish-desktop-cdn.yml` — publishing a
+release for an older tag will never trigger the CDN sync.
+
+**What a release looks like from now on:**
+
+1. Push a `desktop-v*` tag — the build workflow attaches installers (signed, when the secrets exist)
+   and `SHA256SUMS` to a **draft** GitHub release.
+2. A human checks the draft and clicks **publish**.
+3. The publish workflow copies everything to `dl.zk.money` and refreshes `latest.json` —
+   `download.zk.money` shows the new version with no page redeploy.
+4. Load the page once to confirm. Publishing the same release again just re-runs the sync — it is
+   safe.
+
+One maintenance note: the download-verification commands live in two places — USER-GUIDE.md
+("Verifying your download", the canonical copy) and `packages/desktop-download-web/src/platform.ts`
+— and must stay identical.
 
 ## Follow-ups
 
-Windows code signing (Azure Trusted Signing); auto-update via electron-updater (viable for macOS
-once signing secrets are configured); `wallet.zk.money` migration once the web wallet itself moves
-(U9); Windows registry App-Paths Chrome lookup.
+- auto-update via electron-updater (viable for macOS once signing secrets are configured).
+- `wallet.zk.money` migration once the web wallet itself moves (U9)

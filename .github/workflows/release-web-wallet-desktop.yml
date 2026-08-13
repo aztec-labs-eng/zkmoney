@@ -271,14 +271,12 @@ jobs:
       #   macOS: DESKTOP_MAC_CSC_LINK (base64 Developer ID Application .p12) +
       #          DESKTOP_MAC_CSC_KEY_PASSWORD sign; APPLE_ID +
       #          APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID additionally notarize.
-      #   Windows: pending a cloud-signing service (certs must live in HSMs now).
-      #          When procured, electron-builder supports Azure Trusted Signing
-      #          natively — uncomment and fill:
-      #            npx electron-builder --win nsis \
-      #              -c.win.azureSignOptions.publisherName="..." \
-      #              -c.win.azureSignOptions.endpoint="..." \
-      #              -c.win.azureSignOptions.certificateProfileName="..."
-      #            (auth via AZURE_TENANT_ID/AZURE_CLIENT_ID + OIDC federation)
+      #   Windows: the six DESKTOP_WIN_AZURE_* secrets sign via Azure Trusted
+      #          Signing (electron-builder's native azureSignOptions; service-
+      #          principal auth through the AZURE_* env vars). All-or-nothing:
+      #          a partial set fails the build rather than shipping unsigned by
+      #          accident. Blocked on procurement — an Azure subscription with a
+      #          Trusted Signing account and Microsoft identity validation.
       #   Linux: no OS-level signing; the release ships SHA256SUMS instead.
       - name: Build installers
         env:
@@ -287,6 +285,12 @@ jobs:
           APPLE_ID: ${{ secrets.DESKTOP_APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.DESKTOP_APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.DESKTOP_APPLE_TEAM_ID }}
+          DESKTOP_WIN_AZURE_TENANT_ID: ${{ secrets.DESKTOP_WIN_AZURE_TENANT_ID }}
+          DESKTOP_WIN_AZURE_CLIENT_ID: ${{ secrets.DESKTOP_WIN_AZURE_CLIENT_ID }}
+          DESKTOP_WIN_AZURE_CLIENT_SECRET: ${{ secrets.DESKTOP_WIN_AZURE_CLIENT_SECRET }}
+          DESKTOP_WIN_AZURE_ENDPOINT: ${{ secrets.DESKTOP_WIN_AZURE_ENDPOINT }}
+          DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT: ${{ secrets.DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT }}
+          DESKTOP_WIN_AZURE_CERT_PROFILE: ${{ secrets.DESKTOP_WIN_AZURE_CERT_PROFILE }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             VERSION="${GITHUB_REF_NAME#desktop-v}"
@@ -305,6 +309,29 @@ jobs:
               echo "macOS: signing + notarizing"
             else
               echo "macOS: signing (no notarization credentials)"
+            fi
+          fi
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            if [[ -n "$DESKTOP_WIN_AZURE_TENANT_ID" ]]; then
+              for required in DESKTOP_WIN_AZURE_CLIENT_ID DESKTOP_WIN_AZURE_CLIENT_SECRET \
+                  DESKTOP_WIN_AZURE_ENDPOINT DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT \
+                  DESKTOP_WIN_AZURE_CERT_PROFILE; do
+                if [[ -z "${!required}" ]]; then
+                  echo "::error::$required is unset but DESKTOP_WIN_AZURE_TENANT_ID is set — partial Azure Trusted Signing config"
+                  exit 1
+                fi
+              done
+              export AZURE_TENANT_ID="$DESKTOP_WIN_AZURE_TENANT_ID"
+              export AZURE_CLIENT_ID="$DESKTOP_WIN_AZURE_CLIENT_ID"
+              export AZURE_CLIENT_SECRET="$DESKTOP_WIN_AZURE_CLIENT_SECRET"
+              EB_ARGS+=(
+                -c.win.azureSignOptions.endpoint="$DESKTOP_WIN_AZURE_ENDPOINT"
+                -c.win.azureSignOptions.codeSigningAccountName="$DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT"
+                -c.win.azureSignOptions.certificateProfileName="$DESKTOP_WIN_AZURE_CERT_PROFILE"
+              )
+              echo "Windows: signing via Azure Trusted Signing"
+            else
+              echo "Windows signing secrets absent — building unsigned"
             fi
           fi
           npx electron-builder "${EB_ARGS[@]}"

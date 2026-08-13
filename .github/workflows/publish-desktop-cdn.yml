@@ -1,0 +1,168 @@
+name: Publish Desktop CDN
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Mirrors a PUBLISHED desktop release to the public download CDN
+# ─────────────────────────────────────────────────────────────────────────────
+# release-web-wallet-desktop.yml builds installers on a `desktop-v*` tag and
+# attaches them + SHA256SUMS to a DRAFT release. A human publishing that draft
+# is the trust gate; publishing is what fires this workflow. This repo is
+# private, so release assets are unreachable to downloaders — this copies them
+# to an S3 bucket fronted by CloudFront (DESKTOP_DL_BASE_URL) and writes the
+# `latest.json` manifest the download page reads.
+#
+# Layout under the bucket, all public:
+#   desktop/<version>/*      installers + SHA256SUMS, immutable (max-age 1y)
+#   desktop/latest/*         mirror of the newest version, max-age 60
+#   desktop/latest.json      version + per-platform url/sha256/size, max-age 60
+# Checksums in latest.json are copied from the release's SHA256SUMS, never
+# recomputed, so nothing this workflow does can change what a digest attests.
+#
+# ── DISABLED BY DEFAULT ──
+# Gated on the repo variable WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true', the
+# same kill switch release-web-wallet-desktop.yml uses. The job also skips
+# unless the tag starts with `desktop-v`, because `release` events fire for
+# every release in the repo (backend, mobile, …).
+#
+# ── CAVEAT: the tag must contain this file ──
+# For `release` events GitHub resolves the workflow definition from the TAG'S
+# commit, not the default branch. A `desktop-v*` tag cut before this file
+# landed will never trigger it, no matter how often the release is
+# re-published — the assets have to be pushed by hand for that one (see the
+# aws commands below), or the tag re-cut from a commit that contains this file.
+#
+# Config (Settings → Secrets and variables → Actions), all supplied by the
+# terraform that provisions the bucket/distribution/role:
+#   var    DESKTOP_S3_BUCKET             bucket behind the distribution
+#   var    DESKTOP_CDN_DISTRIBUTION_ID   CloudFront distribution to invalidate
+#   var    DESKTOP_DL_BASE_URL           public base, no trailing slash
+#   var    DESKTOP_CDN_AWS_REGION        region of the bucket
+#   secret AWS_DESKTOP_PUBLISH_ROLE      OIDC role ARN (no static keys)
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  id-token: write # OIDC role assumption
+  contents: read # gh release download
+
+concurrency:
+  # Never cancel: a cancelled run can leave desktop/latest/ half-swapped.
+  group: publish-desktop-cdn-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if:
+      vars.WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true' && startsWith(github.event.release.tag_name,
+      'desktop-v')
+    runs-on: ubuntu-latest
+    # The publish role's OIDC trust accepts ONLY this environment's subject
+    # (iac/accounts/prod/desktop-publish-role.tf) — a bare tag subject would let
+    # any desktop-v* job publish binaries users download and run. The GitHub
+    # Environment must exist (reviewers optional; publishing the release is
+    # already the human gate).
+    environment: desktop-release
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      BUCKET: ${{ vars.DESKTOP_S3_BUCKET }}
+      DL_BASE_URL: ${{ vars.DESKTOP_DL_BASE_URL }}
+    steps:
+      # Fails before anything is downloaded or assumed, naming what is unset.
+      - name: Check CDN publish config presence
+        env:
+          PRESENT: |
+            var DESKTOP_S3_BUCKET ${{ vars.DESKTOP_S3_BUCKET != '' }}
+            var DESKTOP_CDN_DISTRIBUTION_ID ${{ vars.DESKTOP_CDN_DISTRIBUTION_ID != '' }}
+            var DESKTOP_DL_BASE_URL ${{ vars.DESKTOP_DL_BASE_URL != '' }}
+            var DESKTOP_CDN_AWS_REGION ${{ vars.DESKTOP_CDN_AWS_REGION != '' }}
+            secret AWS_DESKTOP_PUBLISH_ROLE ${{ secrets.AWS_DESKTOP_PUBLISH_ROLE != '' }}
+        run: |
+          missing=$(awk '$3 == "false" { printf "%s %s, ", $2, $1 }' <<<"$PRESENT")
+          if [ -n "$missing" ]; then
+            echo "::error::unset desktop CDN publish config: ${missing%, } — set it from the terraform outputs"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Self-test the manifest builder
+        run: node .github/scripts/desktop-latest-json.mjs --self-test
+
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
+          if [ ! -f release-assets/SHA256SUMS ]; then
+            echo "::error::release $TAG has no SHA256SUMS asset — nothing to verify installers against"
+            exit 1
+          fi
+          echo "VERSION=${TAG#desktop-v}" >> "$GITHUB_ENV"
+          ls -l release-assets
+
+      # Warns and omits a platform whose installer is absent — a partial release
+      # publishes the platforms it does have rather than bricking the page.
+      - name: Build latest.json
+        env:
+          PUBLISHED_AT: ${{ github.event.release.published_at }}
+        run: |
+          node .github/scripts/desktop-latest-json.mjs \
+            --dir release-assets \
+            --tag "$TAG" \
+            --published-at "$PUBLISHED_AT" \
+            --base-url "$DL_BASE_URL" \
+            --out latest.json
+          {
+            echo "### \`$DL_BASE_URL/latest.json\`"
+            echo '```json'
+            cat latest.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DESKTOP_PUBLISH_ROLE }}
+          aws-region: ${{ vars.DESKTOP_CDN_AWS_REGION }}
+
+      - name: Upload versioned assets
+        run: |
+          aws s3 cp release-assets/ "s3://$BUCKET/desktop/$VERSION/" \
+            --recursive --no-progress \
+            --cache-control "public,max-age=31536000,immutable"
+
+      # --delete so the previous version's installers stop being served from
+      # latest/. Freshly downloaded files always out-date what S3 holds, so the
+      # one name shared across versions (SHA256SUMS) re-uploads too.
+      - name: Mirror assets to latest/
+        run: |
+          aws s3 sync release-assets/ "s3://$BUCKET/desktop/latest/" \
+            --delete --no-progress \
+            --cache-control "public,max-age=60"
+
+      - name: Upload latest.json
+        run: |
+          aws s3 cp latest.json "s3://$BUCKET/desktop/latest.json" \
+            --no-progress \
+            --content-type application/json \
+            --cache-control "public,max-age=60"
+
+      # The versioned prefix is immutable and freshly written, so only the two
+      # mutable paths need flushing; the wildcard spans / and covers both.
+      - name: Invalidate CDN
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ vars.DESKTOP_CDN_DISTRIBUTION_ID }}" \
+            --paths "/desktop/latest*" \
+            --query "Invalidation.Id" --output text
+          echo "::notice::published $TAG to $DL_BASE_URL/$VERSION/ (latest.json updated)"

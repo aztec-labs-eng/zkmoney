@@ -62,7 +62,52 @@ restores everything.
   approve, and your wallet asks you to confirm it. Approve it and close the tab; the app picks the
   result up on its own.
 - **Only install official releases.** The app contains a full copy of the wallet, so a tampered copy
-  could steal your funds. Never download it from a third-party website.
+  could steal your funds. Never download it from a third-party website — and see "Verifying your
+  download" below to check the file you got.
+
+---
+
+## Verifying your download (optional, recommended)
+
+Every release publishes a small file called `SHA256SUMS` — a list of fingerprints, one per
+installer. Checking the fingerprint proves the file on your disk is byte-for-byte the one we
+published, and wasn't corrupted or tampered with on the way.
+
+Download `SHA256SUMS` from the
+[official GitHub releases page](https://github.com/aztec-labs-eng/obsidion-wallet/releases/download),
+separate from the websites the installers come from. Put it into the same folder as the installer
+(usually Downloads), then:
+
+**macOS** — open Terminal and run:
+
+```
+cd ~/Downloads
+shasum -a 256 --check --ignore-missing SHA256SUMS
+```
+
+You should see the file you downloaded followed by `OK`.
+
+**Windows** — open PowerShell and run (with your file's exact name):
+
+```
+cd ~\Downloads
+Get-FileHash "zk.money Desktop Setup 0.1.0.exe"
+```
+
+Open `SHA256SUMS` in Notepad and compare the long code PowerShell printed with the one next to your
+file's name — the whole string must be identical (upper/lower case doesn't matter).
+
+**Linux** — open a terminal and run:
+
+```
+cd ~/Downloads
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+You should see the file you downloaded followed by `OK`.
+
+**If the check says `FAILED` or the codes differ, don't open the installer — delete it and download
+it again from the official download page.**
 
 ---
 

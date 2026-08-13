@@ -99,3 +99,12 @@ variable "config_service_bucket_name" {
   default     = null
   nullable    = true
 }
+
+# ─── Desktop downloads ───────────────────────────────────────────────────────
+
+variable "desktop_downloads_bucket_name" {
+  description = "Globally-unique S3 bucket name for the desktop download CDN. null derives <name_prefix>-desktop-downloads (prod: obsidion-prod-desktop-downloads). Overriding it means overriding iac/accounts/prod's matching variable in the same change — the publish role's policy is scoped by this name, not by a state read."
+  type        = string
+  default     = null
+  nullable    = true
+}

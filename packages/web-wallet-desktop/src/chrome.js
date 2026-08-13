@@ -3,7 +3,7 @@
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { spawn } = require("node:child_process")
+const { execFileSync, spawn } = require("node:child_process")
 
 const MAC_CHROME_CANDIDATES = Object.freeze([
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -56,6 +56,49 @@ function platformCandidates(platform = process.platform, homeDirectory = os.home
   return [...LINUX_CHROME_CANDIDATES]
 }
 
+// Chrome's installer registers its real location under App Paths — the one lookup that works
+// when Chrome lives outside the standard ProgramFiles/LocalAppData roots. HKCU first: a
+// per-user install shadows a machine-wide one for that user.
+const WINDOWS_APP_PATHS_KEYS = Object.freeze([
+  "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe",
+  "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe",
+])
+
+// Keys off the REG_SZ type token, not the value name — "(Default)" is localized
+// ("(Standard)" on German Windows, etc).
+function parseRegQueryValue(output) {
+  for (const line of String(output).split(/\r?\n/)) {
+    const match = /\sREG_(?:EXPAND_)?SZ\s+(.+\S)\s*$/.exec(line)
+    if (match) {
+      return match[1]
+    }
+  }
+  return undefined
+}
+
+function appPathsLookup(platform = process.platform) {
+  if (platform !== "win32") {
+    return undefined
+  }
+  for (const key of WINDOWS_APP_PATHS_KEYS) {
+    try {
+      const output = execFileSync("reg", ["query", key, "/ve"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 3000,
+        windowsHide: true,
+      })
+      const value = parseRegQueryValue(output)
+      if (value && fs.existsSync(value)) {
+        return value
+      }
+    } catch {
+      // key absent or reg.exe unavailable
+    }
+  }
+  return undefined
+}
+
 function pathLookup(names = PATH_LOOKUP_NAMES, platform = process.platform) {
   const directories = (process.env.PATH || "").split(path.delimiter).filter(Boolean)
   const extensions = platform === "win32" ? [".exe"] : [""]
@@ -77,7 +120,7 @@ function chromeNotFoundMessage(platform = process.platform) {
     return "Google Chrome, Chrome Beta, Chrome Canary, or Chromium was not found in /Applications or ~/Applications."
   }
   if (platform === "win32") {
-    return "Google Chrome was not found under %ProgramFiles%, %ProgramFiles(x86)% or %LocalAppData%. Install Chrome or set CHROME_PATH."
+    return "Google Chrome was not found under %ProgramFiles%, %ProgramFiles(x86)%, %LocalAppData% or the Windows registry. Install Chrome or set CHROME_PATH."
   }
   return "google-chrome / chromium was not found in the usual install locations or on PATH. Install Chrome or set CHROME_PATH."
 }
@@ -86,7 +129,11 @@ function findChrome() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
     return process.env.CHROME_PATH
   }
-  return platformCandidates().find((candidate) => fs.existsSync(candidate)) || pathLookup()
+  return (
+    platformCandidates().find((candidate) => fs.existsSync(candidate)) ||
+    appPathsLookup() ||
+    pathLookup()
+  )
 }
 
 function buildChromeArguments({
@@ -141,10 +188,12 @@ module.exports = {
   MAC_CHROME_CANDIDATES,
   PATH_LOOKUP_NAMES,
   WINDOWS_CHROME_RELATIVE_PATHS,
+  appPathsLookup,
   buildChromeArguments,
   chromeNotFoundMessage,
   findChrome,
   launchChrome,
+  parseRegQueryValue,
   pathLookup,
   platformCandidates,
 }

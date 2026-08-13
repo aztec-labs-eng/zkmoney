@@ -6,7 +6,12 @@ const http = require("node:http")
 const https = require("node:https")
 const os = require("node:os")
 const path = require("node:path")
-const { buildChromeArguments, findChrome } = require("../src/chrome")
+const {
+  appPathsLookup,
+  buildChromeArguments,
+  findChrome,
+  parseRegQueryValue,
+} = require("../src/chrome")
 const {
   loadConfig,
   loadEndpoints,
@@ -513,6 +518,28 @@ async function main() {
     assert.ok(args.some((value) => value.startsWith("--ignore-certificate-errors-spki-list=")))
     assert.ok(args.includes("--test-type"))
     assert.ok(args.includes(`--app=https://${hostname}/`))
+
+    // windows App-Paths registry lookup: type-token parsing (the value name is localized),
+    // REG_EXPAND_SZ accepted, garbage rejected, and the lookup is a no-op off win32
+    const regOut =
+      "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe\r\n" +
+      "    (Default)    REG_SZ    C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\r\n\r\n"
+    assert.equal(
+      parseRegQueryValue(regOut),
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    )
+    assert.equal(
+      parseRegQueryValue("    (Standard)    REG_EXPAND_SZ    C:\\Custom Dir\\chrome.exe"),
+      "C:\\Custom Dir\\chrome.exe",
+    )
+    assert.equal(
+      parseRegQueryValue("ERROR: The system was unable to find the specified key."),
+      undefined,
+    )
+    assert.equal(parseRegQueryValue(""), undefined)
+    if (process.platform !== "win32") {
+      assert.equal(appPathsLookup(), undefined)
+    }
 
     // localhost (sandbox dev) mode: no resolver mapping, explicit port in the URL,
     // and cert generation accepts the single-label name

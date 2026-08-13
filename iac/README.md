@@ -52,6 +52,7 @@ iac/
         paylink-api/          #   serverless paylink storage (DynamoDB + Lambdas + APIGW + CloudFront)
         address-registry/     #   S3 + CloudFront for addresses/<version>.json
         config-service/       #   S3 + CloudFront for profiles/<profileId>.json
+        desktop-downloads/    #   S3 + CloudFront for desktop installers (dl.zk.money, prod-only)
     lib/                      # generic single-concern primitives — the reusable vocabulary;
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,
@@ -62,7 +63,9 @@ iac/
     nonprod/                  # DNSSEC signing (dnssec.tf) + the staging tier's 3 CI OIDC roles (oidc.tf)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # oidc_roles.tf (github-actions-infra-core{,-plan} roles) +
-                              # deploy-role.tf (github-actions-admin-prod, the prod deploy role)
+                              # deploy-role.tf (github-actions-admin-prod, the prod deploy role) +
+                              # desktop-publish-role.tf (github-actions-desktop-publish-prod,
+                              # the narrow desktop-CDN publish role)
   deployment/                 # THE tier root, both tiers: thin backend-tier instantiation,
                               # `-var environment=staging|prod` picks each input via inline
                               # ternaries (environment.tf: testnet/raw-key/all-services-on vs
@@ -88,7 +91,7 @@ today, because they're vocabulary future roots should reach without importing ti
 
 ## Account infra
 
-`accounts/prod` (one flat root, `dns.tf` + `oidc_roles.tf` + `deploy-role.tf`) holds account-level
+`accounts/prod` (one flat root, `dns.tf` + `oidc_roles.tf` + `deploy-role.tf` + `desktop-publish-role.tf`) holds account-level
 infrastructure that isn't shaped like a deployment tier and doesn't ship on the release-tag
 cadence — a DNS record change has nothing to do with cutting an `rc*`/`v*` tag. It is one flag in
 `detect-domains.mjs` with an apply job named for it (see "Infra CI" below). `deploy-role.tf` is
