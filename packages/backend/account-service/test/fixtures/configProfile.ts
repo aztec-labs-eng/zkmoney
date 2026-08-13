@@ -20,7 +20,7 @@ export function configProfile(
 ) {
   return {
     schemaVersion: "1",
-    profileId: "staging",
+    profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-01T10:00:00.000Z",
     shared: {
@@ -30,7 +30,7 @@ export function configProfile(
       ...overrides.shared,
     },
     versions: {
-      v5: {
+      v2: {
         nodeUrl: "https://node.staging.example",
         l1RpcUrl: "https://sepolia.staging.example/rpc",
         accountServiceUrl: "https://account.staging.example",

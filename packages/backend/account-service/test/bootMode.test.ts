@@ -37,14 +37,14 @@ describe("resolveBootConfig", () => {
     const env = {
       ...process.env,
       CONFIG_PROFILE_URL: PROFILE_URL,
-      CONFIG_EXPECTED_PROFILE_ID: "staging",
+      CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
       NETWORK: "testnet",
     }
 
     const { config, provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
 
     expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
-    expect(provenance?.profileId).toBe("staging")
+    expect(provenance?.profileId).toBe("staging-v5")
   })
 
   it("selects registry mode when it is unset, without touching the network", async () => {
@@ -60,7 +60,7 @@ describe("resolveBootConfig", () => {
 
   it("treats the expected-id variable as inert on its own, so a rollback is not stranded", async () => {
     process.env.OXIDE_ACCOUNT_REGISTRY = "0x0b903b95000000000000000000000000000000aa"
-    const env = { ...process.env, CONFIG_EXPECTED_PROFILE_ID: "staging" }
+    const env = { ...process.env, CONFIG_EXPECTED_PROFILE_ID: "staging-v5" }
 
     const { provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
 
@@ -72,7 +72,7 @@ describe("resolveBootConfig", () => {
     const env = {
       ...process.env,
       CONFIG_PROFILE_URL: PROFILE_URL,
-      CONFIG_EXPECTED_PROFILE_ID: "staging",
+      CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
       NETWORK: "testnet",
     }
     const fetchImpl = (async () => new Response("nope", { status: 404 })) as unknown as typeof fetch
@@ -87,7 +87,7 @@ describe("configResolvedEvent", () => {
     const env = {
       ...process.env,
       CONFIG_PROFILE_URL: PROFILE_URL,
-      CONFIG_EXPECTED_PROFILE_ID: "staging",
+      CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
       NETWORK: "testnet",
     }
     const { config, provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
@@ -101,8 +101,8 @@ describe("configResolvedEvent", () => {
 
     expect(event).toEqual({
       event: "account-service.config.resolved",
-      profileId: "staging",
-      versionId: "v5",
+      profileId: "staging-v5",
+      versionId: "v2",
       network: "testnet",
       profileUrl: PROFILE_URL,
       manifestUrl: "https://manifest.example/staging.json",
