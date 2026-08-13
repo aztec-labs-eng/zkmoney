@@ -30,7 +30,11 @@ vi.mock("@obsidion/web-ds", () => ({
       <span>{value}</span>
     </div>
   ),
-  GlassRowCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  CopyableLinkRow: ({ url, onCopy }: { url: string; onCopy: () => void }) => (
+    <button aria-label="Copy request link" onClick={onCopy}>
+      {url}
+    </button>
+  ),
   GradientInitialAvatar: () => null,
   Icon: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
@@ -54,7 +58,7 @@ const NOW = 1_800_000_000_000
 const request: PaymentRequest = {
   id: FIELD_ID,
   contactTag: "",
-  amount: 25,
+  amount: 1250,
   asset: "BOLD",
   direction: "outgoing",
   status: "pending",
@@ -119,6 +123,7 @@ describe("RequestLinkDetailModal", () => {
     expect(writeText).toHaveBeenCalledOnce()
     expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
     expect(container.textContent).toContain("Dinner")
+    expect(container.textContent).toContain("$1,250.00")
   })
 
   it("shares the reconstructed URL through the Web Share API", async () => {

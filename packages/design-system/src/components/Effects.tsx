@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react"
+import { Icon } from "./Icon"
 
 export interface ShimmerProps {
   /** false renders children untouched at full opacity. Default true. */
@@ -124,5 +125,42 @@ export function TitledGlassRowCard({ title, children, className, ...rest }: Titl
       <span className="zkm-titled-glass-row-card__title">{title}</span>
       <GlassRowCard {...rest}>{children}</GlassRowCard>
     </div>
+  )
+}
+
+export interface CopyableLinkRowProps {
+  url: string
+  copied?: boolean
+  onCopy: () => void
+  ariaLabel?: string
+  className?: string
+  style?: CSSProperties
+}
+
+/** Truncated URL in a glass row — tap copies. Copy/share CTAs stay with the caller. */
+export function CopyableLinkRow({
+  url,
+  copied = false,
+  onCopy,
+  ariaLabel = "Copy link",
+  className,
+  style,
+}: CopyableLinkRowProps) {
+  return (
+    <button
+      type="button"
+      className={["zkm-btn-reset zkm-pressable", className].filter(Boolean).join(" ")}
+      style={{ width: "100%", display: "block", textAlign: "inherit", ...style }}
+      aria-label={ariaLabel}
+      onClick={onCopy}
+    >
+      <GlassRowCard>
+        <div className="zkm-copyable-link-row">
+          <Icon name="link" size={18} color="var(--text-secondary)" />
+          <span className="zkm-copyable-link-row__url">{url}</span>
+          <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
+        </div>
+      </GlassRowCard>
+    </button>
   )
 }

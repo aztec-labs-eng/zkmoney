@@ -102,6 +102,7 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientToggle: () => null,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   ConfirmationSheetDetailRow: () => null,
+  CopyableLinkRow: () => null,
   DoubleCheckIcon: () => null,
   GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,

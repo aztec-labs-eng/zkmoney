@@ -17,6 +17,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import {
   mintRequestLink,
   paylinkLandingBaseUrl,
+  formatExpiryDuration,
   RequestLinkMintError,
   useAztecContext,
 } from "@obsidion/front-core"
@@ -158,9 +159,16 @@ export function useReceiveMoneyLink({
 
       setLinkUrl(minted.url)
       setLinkDisplay(`${new URL(baseUrl).host}/request`)
-      setAmountLabel(minted.amountLabel)
+      setAmountLabel(
+        minted.row.amount > 0
+          ? `$${minted.row.amount.toLocaleString("en-US", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}`
+          : "Any amount",
+      )
       setNote(minted.note ?? "")
-      setExpiryLabel(minted.expiryLabel)
+      setExpiryLabel(formatExpiryDuration(durationMs))
       setStep("result")
     },
     [userTag, requesterAddress, rollupAddress, currentNetwork?.type],

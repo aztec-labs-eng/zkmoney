@@ -26,11 +26,14 @@ import {
   declineRequestById,
   remindRequestById,
 } from "../../features/contacts/requestActions"
+import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
 import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
+import { TxDetailModal } from "./TxDetailModal"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -165,6 +168,7 @@ export interface ActivityEntriesState {
   entries: ActivityEntry[]
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
+  detailModals: ReactNode
 }
 
 /**
@@ -175,13 +179,10 @@ export interface ActivityEntriesState {
  * empty state: until every persisted source has been read back, an empty feed
  * means "still loading", not "no activity".
  *
- * `onRowDetail` makes L2 transaction rows tappable and `onRequestLinkDetail`
- * does the same for outgoing request-link rows. The caller owns both modals.
+ * `TxDetailModal` and `RequestLinkDetailModal` live here so Home and Activity share one open/close
+ * path instead of duplicating the state plumbing.
  */
-export function useActivityEntries(
-  onRowDetail: (row: ActivityRowView) => void,
-  onRequestLinkDetail?: (request: PaymentRequest) => void,
-): ActivityEntriesState {
+export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
@@ -196,6 +197,8 @@ export function useActivityEntries(
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
+  const [detail, setDetail] = useState<ActivityRowView | null>(null)
+  const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -271,10 +274,10 @@ export function useActivityEntries(
           onCancel={onCancel}
           onRemind={onRemind}
           onOpen={
-            row.kind === "outgoingLink" && onRequestLinkDetail
+            row.kind === "outgoingLink"
               ? () => {
                   const request = requestsById.get(row.id)
-                  if (request) onRequestLinkDetail(request)
+                  if (request) setRequestLinkDetail(request)
                 }
               : undefined
           }
@@ -291,7 +294,7 @@ export function useActivityEntries(
           type="button"
           className="zkm-btn-reset zkm-pressable"
           style={{ width: "100%", display: "block", textAlign: "inherit" }}
-          onClick={() => onRowDetail(row)}
+          onClick={() => setDetail(row)}
         >
           <ActivityListRow
             counterparty={row.counterparty}
@@ -347,5 +350,17 @@ export function useActivityEntries(
   return {
     entries,
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
+    detailModals: (
+      <>
+        {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+        {requestLinkDetail && (
+          <RequestLinkDetailModal
+            request={requestLinkDetail}
+            requesterTag={loadWalletIdentity()?.handle ?? ""}
+            onClose={() => setRequestLinkDetail(null)}
+          />
+        )}
+      </>
+    ),
   }
 }

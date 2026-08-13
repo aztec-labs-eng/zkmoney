@@ -1,6 +1,7 @@
 /**
  * Pure request-link minting shared by mobile and web. Platform callers own
- * request-id generation, wallet/network lookups, persistence, and sharing UI.
+ * request-id generation, wallet/network lookups, persistence, sharing UI, and
+ * amount/expiry display formatting from the returned row.
  */
 import { Network } from "@obsidion/core/constants"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
@@ -58,9 +59,7 @@ export interface MintRequestLinkArgs {
 export interface MintedRequestLink {
   url: string
   row: PaymentRequest
-  amountLabel: string
   note?: string
-  expiryLabel: string
 }
 
 export class RequestLinkMintError extends Error {
@@ -156,14 +155,6 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
   return {
     url: requestLinkUrl(args.baseUrl, fragment),
     row,
-    amountLabel:
-      human > 0
-        ? `$${human.toLocaleString("en-US", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })}`
-        : "Any amount",
     note,
-    expiryLabel: formatExpiryDuration(args.durationMs),
   }
 }

@@ -92,15 +92,14 @@ describe("mintRequestLink", () => {
   it("mints an any-amount link from a blank or non-positive amount", () => {
     for (const amountInput of ["  ", "0", "-1"]) {
       const minted = mintRequestLink(args({ amountInput }))
-      expect(minted.amountLabel).toBe("Any amount")
       expect(minted.row.amount).toBe(0)
       expect(minted.row.amountAtomic).toBe("0")
       expect(decodeRequestInline(minted.url.split("#")[1]).amountAtomic).toBe(0n)
     }
   })
 
-  it("formats the amount label with grouping and 2dp", () => {
-    expect(mintRequestLink(args({ amountInput: "1250" })).amountLabel).toBe("$1,250.00")
+  it("stores the human amount on the row", () => {
+    expect(mintRequestLink(args({ amountInput: "1250" })).row.amount).toBe(1250)
   })
 
   it("throws RequestLinkMintError on an unparseable non-empty amount", () => {

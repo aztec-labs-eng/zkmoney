@@ -10,6 +10,7 @@ import {
   Card,
   ComingSoonPill,
   ConfirmationSheetDetailRow,
+  CopyableLinkRow,
   ConfirmationSheetHeader,
   ConfirmationSheetPartyCard,
   ConfirmationSheetSectionLabel,
@@ -511,6 +512,9 @@ export const AllComponents: Story = {
             <DetailRow label="Network fee" value="$0.12" />
             <DetailRow label="Total" value="$50.12" />
           </TitledGlassRowCard>
+        </Specimen>
+        <Specimen name="CopyableLinkRow" width={320}>
+          <CopyableLinkRow url="https://paylink.test.zk.money/request#abc123" onCopy={() => {}} />
         </Specimen>
       </Section>
 

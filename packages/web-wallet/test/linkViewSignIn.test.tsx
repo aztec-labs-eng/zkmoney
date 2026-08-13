@@ -79,8 +79,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 // The DS drags in liquid-glass optics jsdom can't render; the test is about which CTA appears.
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  CopyableLinkRow: ({ url }: { url: string }) => <div>{url}</div>,
   DoubleCheckIcon: () => null,
-  GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
   PrimaryGradientButton: ({
     title,
